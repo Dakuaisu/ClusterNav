@@ -42,6 +42,17 @@ struct DiagnosticProbeTests {
         #expect(!c.isShowingDiagnosticFrame)
     }
 
+    @Test func probeClearsAtExactFreshnessDeadline() throws {
+        let c = ready(SessionConfiguration(freshness: .seconds(5)))
+        #expect(c.showDiagnosticFrame(try roundabout(nibble: 3)))
+        clock.advance(by: .seconds(5) - .milliseconds(1))
+        c.tick()
+        #expect(c.isShowingDiagnosticFrame)
+        clock.advance(by: .milliseconds(1))
+        c.tick()
+        #expect(!c.isShowingDiagnosticFrame)
+    }
+
     @Test func probeRefusedDuringNavigationAndCancelledByIt() throws {
         let c = ready()
         let frame = try roundabout(nibble: 1)

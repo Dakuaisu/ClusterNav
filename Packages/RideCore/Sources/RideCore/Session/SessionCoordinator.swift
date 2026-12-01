@@ -458,7 +458,7 @@ public final class SessionCoordinator {
         }
         let now = clock.now
         if let held = diagnosticFrame,
-           machine.session != nil || now.duration(since: held.startedAt) > configuration.freshness {
+           machine.session != nil || now.duration(since: held.startedAt) >= configuration.freshness {
             diagnosticFrame = nil
         }
         guard linkRelease == nil, let pump else { return }
