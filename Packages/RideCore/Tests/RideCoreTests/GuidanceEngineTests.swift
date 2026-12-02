@@ -78,6 +78,34 @@ struct ManeuverClassifierTests {
         #expect(classify("At the roundabout, take the exit", near: -40, far: nil).0 == .unsupported)
     }
 
+    @Test func wrappedRoundaboutAnglesUseCalibratedExitDirections() {
+        let cues = ManeuverClassifier.cues("At the roundabout, take the exit")
+        let cases: [(Double, RoundaboutDirection, Int, Int)] = [
+            (205, .sharpLeft, 1, 6), (225, .sharpLeft, 1, 6),
+            (270, .left, 2, 5), (360, .straight, 4, 3),
+            (-270, .right, 6, 1), (-360, .straight, 4, 3),
+        ]
+        for (angle, direction, clockwise, counterClockwise) in cases {
+            for (side, value) in [(DrivingSide.left, clockwise), (.right, counterClockwise)] {
+                let result = ManeuverClassifier.roundabout(cues, angle: angle, drivingSide: side)
+                #expect(result.1 == direction, "angle \(angle), side \(side)")
+                #expect(ManeuverMapper.roundaboutExit(for: result.0, direction: result.1) == value,
+                        "angle \(angle), side \(side)")
+                let classified = ManeuverClassifier.classify(cues, G(near: nil, far: angle), drivingSide: side)
+                #expect(classified.1 == direction, "classify angle \(angle), side \(side)")
+                #expect(ManeuverMapper.roundaboutExit(for: classified.0, direction: classified.1) == value)
+            }
+        }
+    }
+
+    @Test func unknownAndTrueRoundaboutUTurnsRemainSuppressed() {
+        let cues = ManeuverClassifier.cues("At the roundabout, take the exit")
+        for angle: Double? in [nil, .nan, .infinity, -.infinity, 180, -180, 540, -540] {
+            let result = ManeuverClassifier.roundabout(cues, angle: angle, drivingSide: .left)
+            #expect(ManeuverMapper.roundaboutExit(for: result.0, direction: result.1) == nil, "angle \(String(describing: angle))")
+        }
+    }
+
     @Test func uTurnSideFollowsTrafficSide() {
         #expect(classify("Make a U-turn", near: 178).0 == .uTurnRight)
         #expect(classify("Make a U-turn", near: 178, side: .right).0 == .uTurnLeft)

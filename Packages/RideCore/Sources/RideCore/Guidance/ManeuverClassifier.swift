@@ -189,7 +189,8 @@ public enum ManeuverClassifier {
 
     /// Eight 45-degree sectors centred on the compass directions relative to the entry.
     static func roundaboutDirection(_ angle: Double) -> RoundaboutDirection {
-        switch angle {
+        guard angle.isFinite else { return .uTurn }
+        return switch RoutePolyline.turn(from: 0, to: angle) {
         case -22.5..<22.5: .straight
         case 22.5..<67.5: .slightRight
         case 67.5..<112.5: .right
