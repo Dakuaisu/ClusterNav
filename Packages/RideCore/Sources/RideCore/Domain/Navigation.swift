@@ -60,6 +60,12 @@ public struct GuidanceStep: Sendable, Equatable {
     /// Position of this maneuver in its route, when the source knows it. Tells two
     /// identical turns in a row apart.
     public var sequence: Int?
+    /// Measured heading change from the approach to the exit, positive for right turns.
+    /// Diagnostic GPX only; `nil` when unavailable or not a roundabout.
+    public var roundaboutAngleDegrees: Double? = nil
+    /// Two-stage countdown target: `"entry"` (including the zero hold at entry) or `"exit"`.
+    /// Diagnostic GPX only; `nil` when there is no distinct entry or not a roundabout.
+    public var roundaboutPhase: String? = nil
 
     public init(maneuver: Maneuver, roundaboutExit: Int? = nil, roundaboutDirection: RoundaboutDirection? = nil,
                 distanceMetres: Int, roadText: String? = nil, sequence: Int? = nil) {
@@ -69,6 +75,16 @@ public struct GuidanceStep: Sendable, Equatable {
         self.distanceMetres = distanceMetres
         self.roadText = roadText
         self.sequence = sequence
+    }
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        // Diagnostic metadata must not affect guidance or snapshot equality.
+        lhs.maneuver == rhs.maneuver
+            && lhs.roundaboutExit == rhs.roundaboutExit
+            && lhs.roundaboutDirection == rhs.roundaboutDirection
+            && lhs.distanceMetres == rhs.distanceMetres
+            && lhs.roadText == rhs.roadText
+            && lhs.sequence == rhs.sequence
     }
 }
 

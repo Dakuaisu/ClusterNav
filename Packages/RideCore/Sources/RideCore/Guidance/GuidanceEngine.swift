@@ -94,15 +94,26 @@ public final class GuidanceEngine {
         /// Where the countdown ends (for a roundabout: where you enter the ring).
         var countdownAlong: Double
         var exitNumber: Int?
+        var roundaboutAngleDegrees: Double?
 
         init(along: Double, maneuver: Maneuver, roundaboutDirection: RoundaboutDirection? = nil, road: String? = nil,
-             countdownAlong: Double? = nil, exitNumber: Int? = nil) {
+             countdownAlong: Double? = nil, exitNumber: Int? = nil, roundaboutAngleDegrees: Double? = nil) {
             self.along = along
             self.maneuver = maneuver
             self.roundaboutDirection = roundaboutDirection
             self.road = road
             self.countdownAlong = countdownAlong ?? along
             self.exitNumber = exitNumber
+            self.roundaboutAngleDegrees = roundaboutAngleDegrees
+        }
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.along == rhs.along
+                && lhs.maneuver == rhs.maneuver
+                && lhs.roundaboutDirection == rhs.roundaboutDirection
+                && lhs.road == rhs.road
+                && lhs.countdownAlong == rhs.countdownAlong
+                && lhs.exitNumber == rhs.exitNumber
         }
     }
 
@@ -171,7 +182,7 @@ public final class GuidanceEngine {
                                                                           drivingSide: configuration.drivingSide)
                 maneuvers.append(PlannedManeuver(along: along, maneuver: maneuver, roundaboutDirection: direction,
                                                  road: Self.road(instructions), countdownAlong: ring?.entry,
-                                                 exitNumber: cues.exit))
+                                                 exitNumber: cues.exit, roundaboutAngleDegrees: ring?.angle))
                 continue
             }
             let geometry = Self.geometry(polyline, at: along, stepLength: next - along, roundabout: false)
@@ -256,15 +267,34 @@ public final class GuidanceEngine {
 
     private func guidance(at instant: MonotonicInstant) -> NavigationSnapshot {
         if rerouting { return snapshot(.rerouting, at: instant) }
-        let index = maneuvers.firstIndex { $0.along > progressMetres + 1 } ?? maneuvers.count - 1
+        let index = maneuvers.firstIndex {
+            $0.countdownAlong < $0.along
+                ? $0.along >= progressMetres - 0.5
+                : $0.along > progressMetres + 1
+        } ?? maneuvers.count - 1
         let next = maneuvers[index]
         let remaining = max(totalMetres - progressMetres, 0)
         var s = snapshot(.active, at: instant)
-        // A roundabout counts down to its entry and stays current until its exit.
-        s.step = GuidanceStep(maneuver: next.maneuver, roundaboutExit: next.exitNumber,
-                              roundaboutDirection: next.roundaboutDirection,
-                              distanceMetres: Int(max(next.countdownAlong - progressMetres, 0).rounded()),
-                              roadText: next.road, sequence: index)
+        // The entry is estimated in 5 m pieces. Keep zero around that estimate,
+        // then count the remaining ring; a skipped entry needs no intermediate fix.
+        let entryGap = next.countdownAlong - progressMetres
+        let hasDistinctEntry = next.countdownAlong < next.along
+        let distance: Double
+        let phase: String?
+        if hasDistinctEntry && entryGap < -5 {
+            distance = next.along - progressMetres
+            phase = "exit"
+        } else {
+            distance = hasDistinctEntry && entryGap <= 5 ? 0 : entryGap
+            phase = hasDistinctEntry ? "entry" : nil
+        }
+        var step = GuidanceStep(maneuver: next.maneuver, roundaboutExit: next.exitNumber,
+                                roundaboutDirection: next.roundaboutDirection,
+                                distanceMetres: Int(max(distance, 0).rounded()),
+                                roadText: next.road, sequence: index)
+        step.roundaboutAngleDegrees = next.roundaboutAngleDegrees
+        step.roundaboutPhase = phase
+        s.step = step
         s.remainingMetres = Int(remaining.rounded())
         s.remainingSeconds = totalMetres > 0 ? Int((expectedTravelSeconds * remaining / totalMetres).rounded()) : 0
         return s
@@ -305,8 +335,8 @@ public final class GuidanceEngine {
                            drivingSide: DrivingSide) -> (entry: Double, angle: Double)? {
         let piece = 5.0
         let circulation = drivingSide == .left ? 1.0 : -1.0
-        let outEnd = exit + max(min(35, stepAfter), 10)
-        guard let out = line.bearing(from: min(exit + 5, outEnd - 5), to: outEnd) else { return nil }
+        let outEnd = exit + min(35, max(stepAfter, 0))
+        guard let out = line.bearing(from: max(exit, min(exit + 5, outEnd - 5)), to: outEnd) else { return nil }
         var ring: [Double] = []
         var curved = 0.0, straight = 0.0, firstRingPiece = 0
         while ring.count < 100, exit - Double(ring.count + 1) * piece >= floor {
@@ -343,9 +373,9 @@ public final class GuidanceEngine {
     static func leavesAgainstCirculation(_ line: RoutePolyline, exit: Double, stepAfter: Double,
                                          drivingSide: DrivingSide) -> Bool {
         let circulation = drivingSide == .left ? 1.0 : -1.0
-        let outEnd = exit + max(min(35, stepAfter), 10)
+        let outEnd = exit + min(35, max(stepAfter, 0))
         guard let last = line.bearing(from: exit - 5, to: exit),
-              let out = line.bearing(from: min(exit + 5, outEnd - 5), to: outEnd) else { return false }
+              let out = line.bearing(from: max(exit, min(exit + 5, outEnd - 5)), to: outEnd) else { return false }
         return circulation * RoutePolyline.turn(from: last, to: out) <= -20
     }
 
