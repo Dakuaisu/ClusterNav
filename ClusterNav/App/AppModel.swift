@@ -164,6 +164,8 @@ final class AppModel {
     @ObservationIgnored var locationAuthorization: () -> CLAuthorizationStatus = { CLLocationManager().authorizationStatus }
     /// Injectable for tests; follows a short link's redirects.
     @ObservationIgnored var expandLink: (URL) async -> URL? = { await LinkExpander.expand($0) }
+    @ObservationIgnored private var expandingLinks: Set<UUID> = []
+    @ObservationIgnored private var openingLink: UUID?
     @ObservationIgnored private var fixture: FixtureNavigationSource?
     @ObservationIgnored private var lastLinkSummary: DiagnosticsLog.LinkSummary?
     @ObservationIgnored let liveActivity: RideLiveActivity
@@ -702,20 +704,27 @@ final class AppModel {
             inbox.setStatus(id, .failed("No location in this link."))
             return
         }
+        guard expandingLinks.insert(id).inserted else { return }
+        openingLink = id
         linkMessage = "Opening shared link…"
         Task { [weak self] in
             let expanded = await self?.expandLink(link)
-            guard let self, inbox.item(id) != nil else { return }
+            guard let self else { return }
+            expandingLinks.remove(id)
+            let ownsMessage = openingLink == id && linkMessage == "Opening shared link…"
+            if openingLink == id { openingLink = nil }
+            if ownsMessage { linkMessage = nil }
+            guard inbox.item(id) != nil else { return }
             if let expanded, case .place(let coordinate, let name) = MapLinkParser.parse(url: expanded) {
                 // Reopen only once the resolved place is stored; otherwise the link would be expanded again.
                 guard inbox.resolve(id, coordinate: coordinate, label: name) else {
-                    linkMessage = "Found the place, but couldn't save it on this phone. Try again later."
+                    if ownsMessage { linkMessage = "Found the place, but couldn't save it on this phone. Try again later." }
                     return
                 }
-                openInboxItem(id)
+                if ownsMessage && (stage == .choosing || isFailed) { openInboxItem(id) }
             } else {
                 inbox.setStatus(id, .failed("Couldn't read a location from that link."))
-                linkMessage = "Couldn't read a location from that link."
+                if ownsMessage { linkMessage = "Couldn't read a location from that link." }
             }
         }
     }
