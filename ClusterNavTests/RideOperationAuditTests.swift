@@ -5,6 +5,117 @@ import Testing
 
 @MainActor
 struct RideOperationAuditTests {
+    enum Ending: CaseIterable, Equatable, Sendable { case failure, timeout, cancel, stop, arrival, commitFailure }
+
+    @Test(arguments: Ending.allCases)
+    func failedReplacementReturnsInboxItemToPending(_ ending: Ending) throws {
+        let h = RideHarness()
+        h.startRide()
+        let activeSession = h.session
+        h.model.handleIncoming("geo:13.01,77.58")
+        let item = try #require(h.model.inbox.items.first)
+        h.wait()
+        h.model.replaceDestination(with: item.id)
+        let answer = try #require(h.spy.pendingRoute)
+        let handle = try #require(h.spy.preparedHandle)
+        #expect(h.model.inbox.item(item.id)?.status == .accepted)
+        switch ending {
+        case .failure: answer(.failure(.network))
+        case .timeout: h.timers.advance(by: .seconds(30))
+        case .cancel: h.model.cancelRouteOperation()
+        case .stop: h.model.stopNavigation()
+        case .arrival: h.emit(.arrived, session: activeSession)
+        case .commitFailure:
+            h.spy.commitSucceeds = false
+            answer(.success(h.spy.options))
+            #expect(h.spy.discarded.contains(handle))
+        }
+        #expect(h.model.inbox.item(item.id)?.status == .pending)
+        if ending != .commitFailure && ending != .failure {
+            answer(.success(h.spy.options))
+            #expect(h.spy.discarded.contains(handle))
+            #expect(h.spy.committed.count == 1)
+        }
+    }
+
+    @Test func failedAddedStopReturnsItsInboxItem() throws {
+        let h = RideHarness()
+        h.startRide()
+        h.model.handleIncoming("geo:13.01,77.58")
+        let item = try #require(h.model.inbox.items.first)
+        let coordinate = try #require(item.coordinate)
+        h.wait()
+        h.model.addStop(RideDestination(coordinate: coordinate, label: "Fuel", provenance: .shared), inboxItem: item.id)
+        h.spy.pendingRoute?(.failure(.network))
+        #expect(h.model.inbox.item(item.id)?.status == .pending)
+        #expect(h.model.ride?.itinerary.stop == nil)
+    }
+
+    @Test func supersededReplacementCannotAffectTheNewRequest() throws {
+        let h = RideHarness()
+        h.startRide()
+        h.model.handleIncoming("geo:13.01,77.58")
+        let item = try #require(h.model.inbox.items.first)
+        h.wait()
+        h.model.replaceDestination(with: item.id)
+        let oldAnswer = try #require(h.spy.pendingRoute)
+        let oldHandle = try #require(h.spy.preparedHandle)
+        h.model.cancelRouteOperation()
+        h.wait()
+        h.model.replaceDestination(with: item.id)
+        let newAnswer = try #require(h.spy.pendingRoute)
+        oldAnswer(.success(h.spy.options))
+        #expect(h.spy.discarded.contains(oldHandle))
+        #expect(h.model.inbox.item(item.id)?.status == .accepted)
+        #expect(h.model.routeOperation == .preparing(.replacement))
+        newAnswer(.success(h.spy.options))
+        #expect(h.model.inbox.item(item.id) == nil && h.spy.committed.count == 2)
+    }
+
+    @Test func replacementAfterArrivalIsRejected() throws {
+        let h = RideHarness()
+        h.startRide()
+        h.model.handleIncoming("geo:13.01,77.58")
+        let item = try #require(h.model.inbox.items.first)
+        h.emit(.arrived)
+        h.wait()
+        h.model.replaceDestination(with: item.id)
+        #expect(h.spy.requests.count == 1)
+        #expect(h.model.inbox.item(item.id)?.status == .pending)
+        #expect(h.model.routeOperation == .failed(.replacement, "You've arrived. End this ride, then start a new one from there."))
+    }
+
+    @Test func replacementStartsANewSessionAndConsumesTheItem() throws {
+        let h = RideHarness()
+        h.startRide()
+        let oldSession = h.session
+        h.model.handleIncoming("geo:13.01,77.58")
+        let item = try #require(h.model.inbox.items.first)
+        h.wait()
+        h.model.replaceDestination(with: item.id)
+        let newSession = try #require(h.spy.requests.last?.session)
+        #expect(newSession != oldSession)
+        h.spy.pendingRoute?(.success(h.spy.options))
+        #expect(h.spy.committed.count == 2)
+        #expect(h.model.inbox.item(item.id) == nil)
+        h.emit(session: oldSession)
+        #expect(h.model.guidance == nil)
+        h.emit(session: newSession)
+        #expect(h.model.guidance?.session == newSession)
+    }
+
+    @Test func failedRerouteCommitDiscardsItsHandle() throws {
+        let h = RideHarness()
+        h.startRide()
+        h.wait()
+        h.model.requestReroute()
+        let handle = try #require(h.spy.preparedHandle)
+        h.spy.commitSucceeds = false
+        h.spy.pendingReroute?(.success(()))
+        #expect(h.spy.discarded.contains(handle))
+        #expect(h.spy.committed.count == 1)
+    }
+
     @Test func linkExpansionIsDeduplicatedAndDoesNotOverwriteNewerMessages() async throws {
         let h = RideHarness()
         var calls = 0

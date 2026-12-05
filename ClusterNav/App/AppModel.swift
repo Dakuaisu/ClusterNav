@@ -192,6 +192,7 @@ final class AppModel {
         let reason: RouteReason
         let context: RideContext
         let session: SessionID
+        let sourceSession: SessionID?
         let generation: RouteGeneration
         let pending: PendingDestination
         let deadline: TimerToken
@@ -879,6 +880,7 @@ final class AppModel {
         let generation = keeps ? coordinator.generation.next : RouteGeneration(0)
         let deadline = timers.schedule(after: Self.operationDeadline) { [weak self] in self?.operationTimedOut(id) }
         operation = Operation(id: id, ticket: ticket, reason: reason, context: context, session: session,
+                              sourceSession: coordinator.session,
                               generation: generation, pending: pending, deadline: deadline)
         if reason == .manual || reason == .offRoute, isRiding, coordinator.session == session {
             coordinator.beginReroute(id: id, session: session)
@@ -917,8 +919,9 @@ final class AppModel {
     /// Cancels and releases the calculation in flight, if any, and clears its status.
     private func retireOperation() {
         if let op = operation {
-            provider?.cancelPreparation(op.id)
             finishOperation(op)
+            restoreReplacementInbox(op)
+            provider?.cancelPreparation(op.id)
             record(.routeRequest(.cancelled))
         }
         routeOperation = .idle
@@ -931,21 +934,33 @@ final class AppModel {
         coordinator.endReroute(id: op.id)
     }
 
+    private func restoreReplacementInbox(_ op: Operation) {
+        if op.reason == .replacement, let item = op.pending.inboxItem {
+            inbox.setStatus(item, .pending)
+        }
+    }
+
     private func operationTimedOut(_ id: UUID) {
         guard operation?.id == id else { return }
-        provider?.cancelPreparation(id)
         prepared(id, .failure(.timedOut))
+        provider?.cancelPreparation(id)
     }
 
     /// The answer to the calculation `id`. Answers for anything else are ignored.
     private func prepared(_ id: UUID, _ result: Result<PreparedRoute, RouteRequestFailure>) {
-        guard let op = operation, op.id == id else { return }
+        guard let op = operation, op.id == id else {
+            if case .success(let route) = result, proposal?.handle != route.handle {
+                provider?.discardPrepared(route.handle)
+            }
+            return
+        }
         let keepReplacementMessage: Bool = if op.reason.keepsSession, case .failed(.replacement, _) = routeOperation {
             true
         } else { false }
         finishOperation(op)
         switch result {
         case .failure(let failure):
+            restoreReplacementInbox(op)
             record(.routeRequest(Self.summary(for: failure)))
             switch op.reason {
             case .initial, .recovery:
@@ -976,8 +991,10 @@ final class AppModel {
                 routeOperation = .idle
                 showOptions(route.options, for: op.pending)
             case .manual, .offRoute:
-                guard isRiding, provider?.commitPreparedRoute(route.handle, option: route.options[0].id) == true,
-                      coordinator.session == op.session else {
+                guard isRiding, !arrivalFinalized, coordinator.session == op.session,
+                      let option = route.options.first,
+                      provider?.commitPreparedRoute(route.handle, option: option.id) == true else {
+                    provider?.discardPrepared(route.handle)
                     if !keepReplacementMessage { routeOperation = .failed(op.reason, "The new route couldn't be used.") }
                     break
                 }
@@ -987,7 +1004,11 @@ final class AppModel {
                 history.breakSegment()
                 if !keepReplacementMessage { routeOperation = .idle }
             case .replacement:
-                guard isRiding, provider?.commitPreparedRoute(route.handle, option: route.options[0].id) == true else {
+                guard isRiding, !arrivalFinalized, let source = op.sourceSession, coordinator.session == source,
+                      let option = route.options.first,
+                      provider?.commitPreparedRoute(route.handle, option: option.id) == true else {
+                    provider?.discardPrepared(route.handle)
+                    restoreReplacementInbox(op)
                     routeOperation = .failed(.replacement, "The new route couldn't be used.")
                     break
                 }
@@ -1146,8 +1167,9 @@ final class AppModel {
 
     func cancelRouteOperation() {
         guard let op = operation else { return }
-        provider?.cancelPreparation(op.id)
         finishOperation(op)
+        restoreReplacementInbox(op)
+        provider?.cancelPreparation(op.id)
         record(.routeRequest(.cancelled))
         switch op.reason {
         case .initial, .recovery:
@@ -1168,8 +1190,9 @@ final class AppModel {
 
     func stopNavigation() {
         if let op = operation {
-            provider?.cancelPreparation(op.id)
             finishOperation(op)
+            restoreReplacementInbox(op)
+            provider?.cancelPreparation(op.id)
         }
         if let proposal {
             provider?.discardPrepared(proposal.handle)
@@ -1260,7 +1283,12 @@ final class AppModel {
 
     /// Replaces the final destination mid-ride. The old route stays until the new one is ready.
     func replaceDestination(with itemID: UUID) {
-        guard case .navigating = stage, let item = inbox.item(itemID), let coordinate = item.coordinate,
+        guard case .navigating = stage else { return }
+        guard !arrivalFinalized else {
+            routeOperation = .failed(.replacement, "You've arrived. End this ride, then start a new one from there.")
+            return
+        }
+        guard let item = inbox.item(itemID), let coordinate = item.coordinate,
               let context = RideContext(itinerary: Itinerary(final: RideDestination(
                 coordinate: coordinate, label: item.label, provenance: .shared)), preferences: routePreferences)
         else { return }
