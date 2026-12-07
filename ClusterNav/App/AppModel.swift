@@ -1349,18 +1349,22 @@ final class AppModel {
     func resumeRecovery(usePending: Bool = true) {
         guard stage == .choosing, let offer = recoveryOffer else { return }
         let context: RideContext
+        let startedAt: Date?
         switch offer {
         case .resume(let intent):
             context = intent.context
-            rideStartedAt = intent.startedAt
+            startedAt = intent.startedAt
         case .unfinishedStart(let pending, let previous):
             if !usePending, let previous {
                 context = previous.context
-                rideStartedAt = previous.startedAt
+                startedAt = previous.startedAt
             } else {
                 context = pending.context
+                startedAt = nil
             }
         }
+        guard context.phase == .atStop || mode == .live else { return }
+        rideStartedAt = startedAt
         recovery.clearPendingStart()
         if context.phase == .atStop {
             ride = context
@@ -1374,7 +1378,6 @@ final class AppModel {
             updateHealth()
             return
         }
-        guard mode == .live else { return }
         requestRoute(.recovery, context: context, pending: Self.pending(for: context),
                      fix: FixRequirement(maxAge: 5, maxAccuracy: 50, measuredAfter: clock.wallNow))
     }

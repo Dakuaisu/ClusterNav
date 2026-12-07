@@ -116,6 +116,24 @@ struct RideOperationAuditTests {
         #expect(h.spy.committed.count == 1)
     }
 
+    @Test func simulationRecoveryDoesNotClearPendingStart() throws {
+        let storage = TestStorage.directory()
+        let defaults = UserDefaults(suiteName: "RideOperationAudit-\(UUID())")!
+        let first = RideHarness(storage: storage, defaults: defaults)
+        first.model.recovery.setEnabled(true)
+        let context = try #require(RideContext(itinerary: Itinerary(final: RideDestination(
+            coordinate: first.office, label: "Office", provenance: .manual)), preferences: RoutePreferences()))
+        first.model.recovery.recordPendingStart(context, reason: "initial", now: first.clock.wallNow)
+        let restarted = RideHarness(storage: storage, defaults: defaults)
+        let before = restarted.model.recovery.journal
+        #expect(before.pendingStart != nil)
+        restarted.model.setSimulationMode(true)
+        restarted.model.resumeRecovery()
+        #expect(restarted.model.recovery.journal == before)
+        #expect(restarted.model.recoveryOffer != nil && restarted.spy.requests.isEmpty)
+        #expect(RideHarness(storage: storage, defaults: defaults).model.recovery.journal == before)
+    }
+
     @Test func linkExpansionIsDeduplicatedAndDoesNotOverwriteNewerMessages() async throws {
         let h = RideHarness()
         var calls = 0
