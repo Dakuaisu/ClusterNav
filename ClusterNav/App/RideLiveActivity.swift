@@ -114,13 +114,13 @@ final class RideLiveActivity {
     /// `staleDate` is when the current position stops being evidence.
     func update(_ snapshot: NavigationSnapshot, health: RideHealth, linkReady: Bool, staleDate: Date?) {
         guard activityID != nil, let shown = shownState else { return }
-        let state = Self.state(for: snapshot, health: health, linkReady: linkReady)
+        let time = now()
+        let state = Self.state(for: snapshot, health: health, linkReady: linkReady, now: time)
         let step = snapshot.state == .active ? snapshot.step.map {
             StepIdentity(session: snapshot.session, generation: snapshot.generation, sequence: $0.sequence)
         } : nil
         let newManeuver = step != stepIdentity
         stepIdentity = step
-        let time = now()
         if let staleDate, latestStaleDate.map({ staleDate > $0 }) ?? true { latestStaleDate = staleDate }
         if staleDate == nil { latestStaleDate = nil }
         if newManeuver || state.symbol != shown.symbol || state.warning != shown.warning {
@@ -209,7 +209,7 @@ final class RideLiveActivity {
     }
 
     static func state(for snapshot: NavigationSnapshot, health: RideHealth,
-                      linkReady: Bool) -> RideActivityAttributes.ContentState {
+                      linkReady: Bool, now: Date) -> RideActivityAttributes.ContentState {
         if snapshot.state == .arrived {
             return .init(symbol: "flag.checkered", headline: "Arrived", detail: "", arrival: nil, remaining: "", warning: false)
         }
@@ -222,7 +222,8 @@ final class RideLiveActivity {
             return .init(symbol: snapshot.state == .rerouting ? "arrow.triangle.branch" : "exclamationmark.triangle",
                          headline: headline, detail: health.primary.message, arrival: nil, remaining: "", warning: true)
         }
-        let arrival = snapshot.remainingSeconds.map { minute(Date().addingTimeInterval(TimeInterval($0))) }
+        let eta = snapshot.destinationETA ?? snapshot.remainingSeconds.map { now + TimeInterval($0) }
+        let arrival = eta.map(minute)
         let remaining = [snapshot.remainingMetres.map { Format.distance(Double($0)) },
                          snapshot.remainingSeconds.map { Format.duration(Double($0)) }]
             .compactMap { $0 }.joined(separator: " · ")

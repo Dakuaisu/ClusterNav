@@ -116,6 +116,21 @@ struct RideOperationAuditTests {
         #expect(h.spy.committed.count == 1)
     }
 
+    @Test func changedStopRestartsActivityWithActiveTarget() async {
+        let sink = FakeActivitySink()
+        let h = RideHarness(activities: sink)
+        h.startRide()
+        h.wait()
+        h.model.addStop(RideDestination(coordinate: h.fuel.coordinate, label: "Fuel", provenance: .manual))
+        h.spy.pendingRoute?(.success(h.spy.options))
+        #expect(sink.calls.contains(.start("Fuel")))
+        h.wait()
+        h.model.skipStop()
+        h.spy.pendingRoute?(.success(h.spy.options))
+        #expect(sink.calls.filter { $0 == .start("Office") }.count == 2)
+        await h.model.liveActivity.settle()
+    }
+
     @Test func simulationRecoveryDoesNotClearPendingStart() throws {
         let storage = TestStorage.directory()
         let defaults = UserDefaults(suiteName: "RideOperationAudit-\(UUID())")!

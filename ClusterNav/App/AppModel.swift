@@ -1097,6 +1097,7 @@ final class AppModel {
     /// The route changed mid-ride (skip stop, add stop, new destination): new session, generation zero.
     private func commitReplacement(_ op: Operation) {
         let newJourney = op.context.id != ride?.id
+        let targetChanged = ride?.activeTarget != op.context.activeTarget
         coordinator.beginSession(op.session)
         let now = clock.wallNow
         if newJourney {
@@ -1115,7 +1116,7 @@ final class AppModel {
         stage = .navigating(op.pending)
         arrivalFinalized = false
         voice.reset()
-        if newJourney { liveActivity.start(destination: RideView.title(op.pending)) }
+        if newJourney || targetChanged { liveActivity.start(destination: RideView.title(op.pending)) }
         recovery.commit(op.context, startedAt: rideStartedAt ?? now, now: now)
         if let item = op.pending.inboxItem { inbox.consume(item) }
         routeOperation = .idle
