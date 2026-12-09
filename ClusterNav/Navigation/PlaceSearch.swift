@@ -26,6 +26,7 @@ final class PlaceSearch: NSObject {
     @ObservationIgnored private let completer = MKLocalSearchCompleter()
     @ObservationIgnored private var completions: [MKLocalSearchCompletion] = []
     @ObservationIgnored private let locationManager = CLLocationManager()
+    @ObservationIgnored private var resolution: (id: UUID, cancel: () -> Void)?
 
     override init() {
         super.init()
@@ -35,30 +36,45 @@ final class PlaceSearch: NSObject {
 
     func clear() {
         query = ""
-        suggestions = []
-        completions = []
-        errorMessage = nil
     }
 
     /// Resolves a suggestion to a named coordinate.
     func resolve(_ suggestion: Suggestion, completion: @escaping @MainActor (Coordinate, String) -> Void) {
         guard completions.indices.contains(suggestion.id) else { return }
+        let search = MKLocalSearch(request: MKLocalSearch.Request(completion: completions[suggestion.id]))
+        resolve(title: suggestion.title, start: { reply in
+            search.start { response, _ in
+                // MapKit guarantees this callback on the main queue.
+                MainActor.assumeIsolated { reply(response?.mapItems.first) }
+            }
+        }, cancel: search.cancel, completion: completion)
+    }
+
+    func resolve(title: String, start: (@escaping @MainActor (MKMapItem?) -> Void) -> Void,
+                 cancel: @escaping () -> Void, completion: @escaping @MainActor (Coordinate, String) -> Void) {
+        cancelResolution()
+        let id = UUID()
+        resolution = (id, cancel)
         isResolving = true
         errorMessage = nil
-        let search = MKLocalSearch(request: MKLocalSearch.Request(completion: completions[suggestion.id]))
-        search.start { response, _ in
-            let item = response?.mapItems.first
-            let name = item?.name ?? suggestion.title
-            let point = item.map(Self.coordinate)
-            MainActor.assumeIsolated {
-                self.isResolving = false
-                guard let point, let coordinate = Coordinate(latitude: point.latitude, longitude: point.longitude) else {
-                    self.errorMessage = "Couldn't find that place. Try another result."
-                    return
-                }
-                completion(coordinate, name)
+        start { [weak self] item in
+            guard let self, self.resolution?.id == id else { return }
+            self.resolution = nil
+            self.isResolving = false
+            guard let point = item.map(Self.coordinate),
+                  let coordinate = Coordinate(latitude: point.latitude, longitude: point.longitude) else {
+                self.errorMessage = "Couldn't find that place. Try another result."
+                return
             }
+            completion(coordinate, item?.name ?? title)
         }
+    }
+
+    private func cancelResolution() {
+        guard let resolution else { return }
+        self.resolution = nil
+        isResolving = false
+        resolution.cancel()
     }
 
     nonisolated private static func coordinate(_ item: MKMapItem) -> CLLocationCoordinate2D {
@@ -70,6 +86,7 @@ final class PlaceSearch: NSObject {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         errorMessage = nil
         guard trimmed.count >= 2 else {
+            cancelResolution()
             completer.cancel()
             suggestions = []
             completions = []
