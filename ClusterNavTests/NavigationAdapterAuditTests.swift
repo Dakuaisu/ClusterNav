@@ -45,6 +45,17 @@ struct NavigationAdapterAuditTests {
         #expect(search.errorMessage == nil)
     }
 
+    @Test func negativeAndUnrecognizedMapKitCodesUseTheFallback() {
+        #expect(MapKitDirectionsClient.failure(NSError(domain: MKErrorDomain, code: -1)) == .other("MapKit -1"))
+        #expect(MapKitDirectionsClient.failure(NSError(domain: MKErrorDomain, code: Int.max)) == .other("MapKit \(Int.max)"))
+    }
+
+    @Test func recognizedMapKitCodesKeepTheirSpecificFailures() {
+        #expect(MapKitDirectionsClient.failure(MKError(.loadingThrottled)) == .throttled)
+        #expect(MapKitDirectionsClient.failure(MKError(.directionsNotFound)) == .noRoute)
+        #expect(MapKitDirectionsClient.failure(MKError(.serverFailure)) == .network)
+    }
+
     private func mapItem(named name: String) -> MKMapItem {
         let location = CLLocation(latitude: 12.97, longitude: 77.59)
         let item: MKMapItem

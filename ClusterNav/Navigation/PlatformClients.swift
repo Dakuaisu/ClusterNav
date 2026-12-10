@@ -145,11 +145,11 @@ final class MapKitDirectionsClient: DirectionsClient {
         return raw.compactMap { Coordinate(latitude: $0.latitude, longitude: $0.longitude) }
     }
 
-    nonisolated private static func failure(_ error: Error) -> RouteRequestFailure {
+    nonisolated static func failure(_ error: Error) -> RouteRequestFailure {
         let nsError = error as NSError
         if nsError.domain == "MKLocationErrorDomain" { return .locationUnavailable }
         if nsError.domain == MKErrorDomain {
-            switch MKError.Code(rawValue: UInt(nsError.code)) {
+            switch UInt(exactly: nsError.code).flatMap(MKError.Code.init(rawValue:)) {
             case .loadingThrottled: return .throttled
             case .directionsNotFound: return .noRoute
             case .serverFailure: return .network

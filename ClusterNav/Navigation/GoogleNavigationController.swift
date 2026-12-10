@@ -96,7 +96,7 @@ final class GoogleNavigationController: NSObject, LiveNavigationProvider {
             completion(.failure(.other("Google reroutes automatically")))
             return
         }
-        guard session == nil || !mapView.navigator!.isGuidanceActive else {
+        guard session == nil || mapView.navigator?.isGuidanceActive != true else {
             completion(.failure(.other("can't replace the route during guidance")))
             return
         }
