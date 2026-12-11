@@ -424,16 +424,52 @@ struct AppModelProviderTests {
         #expect(model.clearTestFrame() == "Bike not connected.")
     }
 
-    @Test func callPresetsPauseTheAppsStatusPacketsUntilCallEnded() throws {
+    @Test func submittedCallPresetsPauseTheAppsStatusPacketsUntilCallEnded() throws {
         model.setStatusProfile(.legacy55)
         let presets = BluetoothConsole.presets(statusProfile: .legacy55)
         let incoming = try #require(presets.first { $0.name.hasPrefix("Incoming call") })
         let ended = try #require(presets.first { $0.name.hasPrefix("Call ended") })
-        model.console.run(incoming)
-        #expect(model.console.target == ClusterGATT.generalStatus)
-        model.console.run(ended)
+        var writes: [[UInt8]] = []
+        let console = BluetoothConsole(bike: ReadyConsoleLink { [model] bytes, channel, withResponse in
+            #expect(channel == ClusterGATT.generalStatus)
+            #expect(withResponse)
+            #expect(model.statusPaused, "Periodic status packets must be paused before submitting either preset.")
+            writes.append(bytes)
+            return nil
+        })
+        console.host = model
+
+        #expect(!model.statusPaused)
+        console.run(incoming)
+        #expect(model.statusPaused)
+        #expect(writes == [incoming.bytes])
+        console.run(ended)
+        #expect(!model.statusPaused)
+        #expect(writes == [incoming.bytes, ended.bytes])
+        #expect(console.entries.map(\.kind) == [.sent, .sent])
         let notes = model.console.entries.map(\.text).filter { $0.hasPrefix("App's status packets") }
         #expect(notes == ["App's status packets resumed.", "App's status packets paused for this test."])
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func refusedCallPresetsOnReadyLinkRestoreThePriorHold(alreadyHeld: Bool, endsStatusTest: Bool) throws {
+        model.setStatusProfile(.legacy55)
+        model.holdStatusForConsole(alreadyHeld)
+        let reason = "Channel not found. Explore services first."
+        let console = BluetoothConsole(bike: ReadyConsoleLink { [model] _, _, _ in
+            #expect(model.statusPaused)
+            return reason
+        })
+        console.host = model
+        let preset = try #require(BluetoothConsole.presets(statusProfile: .legacy55).first {
+            $0.target == ClusterGATT.generalStatus && $0.endsStatusTest == endsStatusTest
+        })
+
+        console.run(preset)
+
+        #expect(model.statusPaused == alreadyHeld)
+        #expect(console.entries.map(\.kind) == [.error])
+        #expect(console.entries.map(\.text) == [reason])
     }
 
     @Test func firmwareUpdateChannelsAreBlocked() {
@@ -454,5 +490,25 @@ struct AppModelProviderTests {
         model.bike.onConsoleEvent?(.read(characteristic: control, bytes: [0, 1], error: nil))
         model.bike.onConsoleEvent?(.read(characteristic: control, bytes: [0, 2], error: nil))
         #expect(model.console.entries.map(\.text).prefix(2) == ["byte 1: 01→02", "Length changed 0 → 2 bytes: 00 01"])
+    }
+}
+
+@MainActor
+private final class ReadyConsoleLink: BluetoothConsoleLink {
+    let state = BikeLinkState.ready(ClusterLinkInfo(
+        navigationWriteMode: .withResponse, statusWriteMode: .withResponse, maximumWriteLength: 185))
+    let gattServices: [GattServiceInfo] = []
+    var onConsoleEvent: ((ConsoleLinkEvent) -> Void)?
+    private let write: ([UInt8], String, Bool) -> String?
+
+    init(write: @escaping ([UInt8], String, Bool) -> String?) {
+        self.write = write
+    }
+
+    func exploreGatt() {}
+    func rawRead(_ uuid: String) -> String? { "Not configured for reads." }
+
+    func rawWrite(_ bytes: [UInt8], to uuid: String, withResponse: Bool) -> String? {
+        write(bytes, uuid, withResponse)
     }
 }

@@ -2,6 +2,18 @@ import Foundation
 import Observation
 import RideCore
 
+@MainActor
+protocol BluetoothConsoleLink: AnyObject {
+    var state: BikeLinkState { get }
+    var gattServices: [GattServiceInfo] { get }
+    var onConsoleEvent: ((ConsoleLinkEvent) -> Void)? { get set }
+    func exploreGatt()
+    func rawRead(_ uuid: String) -> String?
+    func rawWrite(_ bytes: [UInt8], to uuid: String, withResponse: Bool) -> String?
+}
+
+extension BikeConnection: BluetoothConsoleLink {}
+
 /// Parked-bike Bluetooth console: send raw bytes to a chosen channel, watch the
 /// dashboard's control channel for button presses, and keep a log. Safety rules:
 /// locked while riding or simulating, firmware-update service never written,
@@ -53,10 +65,10 @@ final class BluetoothConsole {
     var confirmingUnknown = false
 
     weak var host: AppModel?
-    let bike: BikeConnection
+    private let bike: any BluetoothConsoleLink
     @ObservationIgnored private var pollTask: Task<Void, Never>?
 
-    init(bike: BikeConnection) {
+    init(bike: any BluetoothConsoleLink) {
         self.bike = bike
         bike.onConsoleEvent = { [weak self] in self?.handle($0) }
     }
@@ -83,6 +95,10 @@ final class BluetoothConsole {
     }
 
     func send(confirmed: Bool = false) {
+        send(confirmed: confirmed, endsStatusTest: false)
+    }
+
+    private func send(confirmed: Bool, endsStatusTest: Bool) {
         if let reason = host?.diagnosticsLockReason { return log(.error, target, "Refused: \(reason)") }
         guard let bytes = parsed else { return log(.error, target, "Not valid hex.") }
         if isNavigationTarget {
@@ -98,10 +114,15 @@ final class BluetoothConsole {
             confirmingUnknown = true
             return
         }
-        if target == ClusterGATT.generalStatus { host?.holdStatusForConsole(true) }
+        let isStatus = target == ClusterGATT.generalStatus
+        // rawWrite requires periodic status packets to be paused before it can submit a status write.
+        let needsHold = isStatus && bike.state.isReady && host?.statusProfile != nil && host?.statusPaused == false
+        if needsHold { host?.holdStatusForConsole(true) }
         if let problem = bike.rawWrite(bytes, to: target, withResponse: withResponse) {
+            if needsHold { host?.holdStatusForConsole(false) }
             return log(.error, target, problem)
         }
+        if isStatus { host?.holdStatusForConsole(!endsStatusTest) }
         log(.sent, target, HexBytes.format(bytes) + (withResponse ? "  (waiting for the bike)" : ""))
     }
 
@@ -116,8 +137,7 @@ final class BluetoothConsole {
         target = preset.target
         hexText = HexBytes.format(preset.bytes)
         fixChecksum = true
-        send()
-        if preset.endsStatusTest { host?.holdStatusForConsole(false) }
+        send(confirmed: false, endsStatusTest: preset.endsStatusTest)
     }
 
     func note(_ text: String) {
@@ -228,7 +248,7 @@ final class BluetoothConsole {
             for service in services {
                 let characteristics = service.characteristics.map { characteristic in
                     "\(characteristic.id.prefix(8)) \(BluetoothConsoleView.describe(characteristic.properties))"
-                        + (BikeConnection.isBlocked(characteristic.id) ? " BLOCKED" : "")
+                        + (BikeConnection.isBlocked(characteristic.id, service: service.id) ? " BLOCKED" : "")
                 }
                 log(.info, service.id, "Service \(service.id): " + characteristics.joined(separator: "; "))
             }
