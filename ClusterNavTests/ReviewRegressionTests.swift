@@ -926,6 +926,42 @@ struct VoiceCutoffTests {
         #expect(speech.texts.count == 2)
     }
 
+    @Test func losingAnExternalHeadsetNamedIPhonePausesVoiceUntilAnotherHeadsetConnects() {
+        audio.outputName = "iPhone"
+        let voice = VoiceGuide(speech: speech, audio: audio)
+        voice.speakSample("Turn left.")
+
+        audio.headsetRemoved()
+
+        #expect(voice.holds.contains(.speakerFallback))
+        #expect(speech.stops == 1)
+        audio.headsetConnected()
+        #expect(!voice.holds.contains(.speakerFallback))
+        #expect(voice.outputName == "Helmet")
+    }
+
+    @Test func switchingFromTheBuiltInReceiverToTheSpeakerDoesNotPauseVoice() {
+        audio.outputName = "Receiver"
+        audio.isExternalOutput = false
+        let voice = VoiceGuide(speech: speech, audio: audio)
+        voice.speakSample("Turn left.")
+
+        audio.headsetRemoved()
+
+        #expect(voice.holds.isEmpty)
+        #expect(speech.stops == 0)
+        #expect(voice.outputName == "iPhone")
+    }
+
+    @Test func anOtherRouteChangeStillRefreshesThePreviousOutputType() {
+        let voice = VoiceGuide(speech: speech, audio: audio)
+        audio.isExternalOutput = false
+        audio.onRouteChange?(.other)
+        audio.headsetRemoved()
+
+        #expect(voice.holds.isEmpty, "the previous route was already built-in, even though its name did not change")
+    }
+
     @Test func gpsLossAndRouteChangeStillCutIt() {
         let voice = VoiceGuide(speech: speech, audio: audio)
         voice.handle(snap(290), eligible: true)

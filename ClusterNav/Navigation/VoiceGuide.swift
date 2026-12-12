@@ -58,6 +58,7 @@ final class VoiceGuide {
 
     @ObservationIgnored private let speech: SpeechClient
     @ObservationIgnored private let audio: AudioSessionClient
+    @ObservationIgnored private var outputWasExternal: Bool
     @ObservationIgnored private var planner: VoicePromptPlanner
     @ObservationIgnored private var enabled = true
     @ObservationIgnored private var current: (tag: Int, prompt: VoicePrompt)?
@@ -77,6 +78,7 @@ final class VoiceGuide {
         self.style = style
         planner = VoicePromptPlanner(style: style)
         outputName = audio.outputName
+        outputWasExternal = audio.isExternalOutput
         speech.onFinish = { [weak self] in self?.finished($0) }
         audio.onInterruption = { [weak self] began in self?.interruption(began) }
         audio.onRouteChange = { [weak self] in self?.routeChanged($0) }
@@ -266,12 +268,14 @@ final class VoiceGuide {
     }
 
     private func routeChanged(_ change: AudioRouteChange) {
-        let wasExternal = outputName != "iPhone"
+        let wasExternal = outputWasExternal
+        let isExternal = audio.isExternalOutput
+        outputWasExternal = isExternal
         outputName = audio.outputName
         switch change {
-        case .outputLost where wasExternal && !audio.isExternalOutput:
+        case .outputLost where wasExternal && !isExternal:
             setHold(.speakerFallback, true)
-        case .outputAdded where audio.isExternalOutput:
+        case .outputAdded where isExternal:
             setHold(.speakerFallback, false)
         default:
             break
