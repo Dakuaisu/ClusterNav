@@ -1,4 +1,5 @@
 import AVFoundation
+import ObjectiveC
 import Observation
 import RideCore
 
@@ -287,11 +288,18 @@ final class VoiceGuide {
 
 @MainActor
 final class SystemSpeechClient: NSObject, SpeechClient, AVSpeechSynthesizerDelegate {
-    var onFinish: ((Int) -> Void)?
-    private let synthesizer = AVSpeechSynthesizer()
-    private var tags: [ObjectIdentifier: Int] = [:]
+    private final class AssociationKey: Sendable {}
+    private nonisolated static let utteranceIDKey = AssociationKey()
+    private nonisolated static var utteranceIDPointer: UnsafeRawPointer {
+        UnsafeRawPointer(Unmanaged.passUnretained(utteranceIDKey).toOpaque())
+    }
 
-    override init() {
+    var onFinish: ((Int) -> Void)?
+    private let synthesizer: AVSpeechSynthesizer
+    private var tags: [UUID: Int] = [:]
+
+    init(synthesizer: AVSpeechSynthesizer = AVSpeechSynthesizer()) {
+        self.synthesizer = synthesizer
         super.init()
         synthesizer.delegate = self
     }
@@ -300,27 +308,33 @@ final class SystemSpeechClient: NSObject, SpeechClient, AVSpeechSynthesizerDeleg
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = AVSpeechSynthesisVoice(language: "en-IN") ?? AVSpeechSynthesisVoice(language: "en-GB")
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
-        tags[ObjectIdentifier(utterance)] = tag
+        // The delegate can read this immutable token on any queue, and it outlives address reuse.
+        let id = UUID()
+        objc_setAssociatedObject(utterance, Self.utteranceIDPointer, id, .OBJC_ASSOCIATION_RETAIN)
+        tags[id] = tag
         synthesizer.speak(utterance)
     }
 
     func stop() {
-        synthesizer.stopSpeaking(at: .immediate)
         // Cancelled utterances may not all report back; their tags are retired here.
         tags.removeAll()
+        synthesizer.stopSpeaking(at: .immediate)
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        let id = ObjectIdentifier(utterance)
-        MainActor.assumeIsolated { done(id) }
+        enqueueCompletion(of: utterance)
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-        let id = ObjectIdentifier(utterance)
-        MainActor.assumeIsolated { done(id) }
+        enqueueCompletion(of: utterance)
     }
 
-    private func done(_ id: ObjectIdentifier) {
+    private nonisolated func enqueueCompletion(of utterance: AVSpeechUtterance) {
+        guard let id = objc_getAssociatedObject(utterance, Self.utteranceIDPointer) as? UUID else { return }
+        DispatchQueue.main.async { [weak self] in self?.done(id) }
+    }
+
+    private func done(_ id: UUID) {
         guard let tag = tags.removeValue(forKey: id) else { return }
         onFinish?(tag)
     }

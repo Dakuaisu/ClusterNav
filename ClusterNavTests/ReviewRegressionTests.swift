@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import RideCore
 import Testing
@@ -971,6 +972,67 @@ struct VoiceCutoffTests {
         voice.handle(snap(50), eligible: true)
         voice.handle(snap(300, generation: 1), eligible: true)
         #expect(speech.stops == 2, "new route: the old instruction is cut")
+    }
+}
+
+@MainActor
+struct SpeechDelegateTests {
+    private final class RecordingSynthesizer: AVSpeechSynthesizer {
+        var utterances: [AVSpeechUtterance] = []
+
+        override func speak(_ utterance: AVSpeechUtterance) { utterances.append(utterance) }
+
+        override func stopSpeaking(at boundary: AVSpeechBoundary) -> Bool {
+            guard let utterance = utterances.last else { return false }
+            delegate?.speechSynthesizer?(self, didCancel: utterance)
+            return true
+        }
+    }
+
+    @Test func finishAndCancelReachTheMainActorOncePerUtterance() async throws {
+        let synthesizer = RecordingSynthesizer()
+        let speech = SystemSpeechClient(synthesizer: synthesizer)
+        var finished: [Int] = []
+        speech.onFinish = {
+            MainActor.preconditionIsolated()
+            finished.append($0)
+        }
+        speech.speak("Turn left.", tag: 1)
+        speech.speak("Turn right.", tag: 2)
+        let first = try #require(synthesizer.utterances.first)
+        let second = try #require(synthesizer.utterances.last)
+
+        speech.speechSynthesizer(synthesizer, didFinish: first)
+        speech.speechSynthesizer(synthesizer, didCancel: first)
+        speech.speechSynthesizer(synthesizer, didCancel: second)
+        #expect(finished.isEmpty, "delegate callbacks must not deliver reentrantly")
+        await drainCallbacks()
+        #expect(finished == [1, 2])
+    }
+
+    @Test func aQueuedOrLateCancellationCannotFinishAReplacementWithTheSameTag() async throws {
+        let synthesizer = RecordingSynthesizer()
+        let speech = SystemSpeechClient(synthesizer: synthesizer)
+        var finished: [Int] = []
+        speech.onFinish = { finished.append($0) }
+        speech.speak("Turn left.", tag: 1)
+        let retired = try #require(synthesizer.utterances.first)
+        speech.stop()
+        speech.speak("Turn right.", tag: 1)
+        let replacement = try #require(synthesizer.utterances.last)
+        speech.speechSynthesizer(synthesizer, didCancel: retired)
+        await drainCallbacks()
+        #expect(finished.isEmpty, "neither cancellation belongs to the replacement")
+
+        speech.speechSynthesizer(synthesizer, didFinish: replacement)
+        await drainCallbacks()
+        #expect(finished == [1])
+    }
+
+    private func drainCallbacks() async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
     }
 }
 
