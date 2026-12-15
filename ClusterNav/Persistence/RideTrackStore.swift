@@ -6,6 +6,13 @@ struct RideTrackPoint: Codable, Equatable, Sendable {
     let coordinate: Coordinate
     let timestamp: Date
     let horizontalAccuracy: Double
+    var altitude: Double? = nil
+    var verticalAccuracy: Double? = nil
+    var speed: Double? = nil
+    var speedAccuracy: Double? = nil
+    var course: Double? = nil
+    var courseAccuracy: Double? = nil
+    var navigation: TrackNavigation? = nil
 }
 
 struct RideTrack: Codable, Identifiable, Equatable, Sendable {
@@ -46,23 +53,21 @@ struct RideTrack: Codable, Identifiable, Equatable, Sendable {
                 !(first...last).contains(offset + index) || anchors.contains { anchor in
                     point.coordinate.distance(to: anchor.coordinate) <= radius + anchor.horizontalAccuracy
                 }
-            }.map { $0.map(\.element) }
+            }.map { part in
+                part.map { _, point in
+                    var point = point
+                    point.navigation?.sequence = nil
+                    point.navigation?.stepMetres = nil
+                    point.navigation?.remainingMetres = nil
+                    point.navigation?.remainingSeconds = nil
+                    return point
+                }
+            }
         }
         return shared
     }
 
-    /// GPX 1.1 keeps segment boundaries and the original measurement time and accuracy.
-    var gpx: String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let body = segments.filter { !$0.isEmpty }.map { segment in
-            let points = segment.map { point in
-                "<trkpt lat=\"\(point.coordinate.latitude)\" lon=\"\(point.coordinate.longitude)\"><time>\(formatter.string(from: point.timestamp))</time><extensions><pv:horizontalAccuracy>\(point.horizontalAccuracy)</pv:horizontalAccuracy></extensions></trkpt>"
-            }.joined()
-            return "<trkseg>\(points)</trkseg>"
-        }.joined()
-        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?><gpx version=\"1.1\" creator=\"ClusterNav\" xmlns=\"http://www.topografix.com/GPX/1/1\" xmlns:pv=\"urn:clusternav:gpx:1\"><trk>\(body)</trk></gpx>"
-    }
+    var gpx: String { RideGPX.encode(self) }
 }
 
 struct RideTrackMetadata: Codable, Identifiable, Equatable {
@@ -107,12 +112,13 @@ final class RideTrackStore {
     @ObservationIgnored private var legStartedAt: Date?
     @ObservationIgnored private var hasGap = false
     @ObservationIgnored private var lastFlush: Date?
+    @ObservationIgnored private var awaitingNavigationFlush = false
     private static let enabledKey = "rideTracksEnabled"
     private static let epochKey = "rideTracksConsentEpoch"
     static let maxPoints = 20_000
     static let maxTracks = 100
-    /// A full track is under 3 MiB of JSON.
-    private static let maxTrackBytes = 4 * 1_024 * 1_024
+    /// Allow space for sensor readings and navigation metadata on every point.
+    private static let maxTrackBytes = 32 * 1_024 * 1_024
     private static let unreadable = "Some saved tracks couldn't be read. Delete all GPS tracks to discard them."
     private static let saveFailed = "Tracks couldn't be saved; the recording may be incomplete."
     private static let incomplete = "This track is incomplete."
@@ -210,16 +216,18 @@ final class RideTrackStore {
         flush()
     }
 
-    func add(_ sample: LocationSample, now: Date) {
+    @discardableResult
+    func add(_ sample: LocationSample, now: Date) -> Bool {
+        awaitingNavigationFlush = false
         guard enabled, let recorded = active?.pointCount, let legStartedAt, sample.timestamp >= legStartedAt,
               sample.timestamp.timeIntervalSinceReferenceDate.isFinite,
-              sample.horizontalAccuracy.isFinite, sample.horizontalAccuracy >= 0 else { return }
+              sample.horizontalAccuracy.isFinite, sample.horizontalAccuracy >= 0 else { return false }
         let lastPoint = active?.segments.reversed().lazy.compactMap(\.last).first
-        if let lastPoint, sample.timestamp <= lastPoint.timestamp { return }
+        if let lastPoint, sample.timestamp <= lastPoint.timestamp { return false }
         guard recorded < Self.maxPoints else {
             hasGap = true
             problem = "Track point limit reached; this recording is incomplete."
-            return
+            return false
         }
         // Mutated in place: a copy here would duplicate the whole recording on every fix.
         if active?.segments.isEmpty == true { active?.segments.append([]) }
@@ -229,13 +237,38 @@ final class RideTrackStore {
             problem = Self.incomplete
         }
         if let segment = active?.segments.indices.last {
+            let sensor = LocationSample(coordinate: sample.coordinate, horizontalAccuracy: sample.horizontalAccuracy,
+                                        timestamp: sample.timestamp, altitude: sample.altitude,
+                                        verticalAccuracy: sample.verticalAccuracy, speed: sample.speed,
+                                        speedAccuracy: sample.speedAccuracy, course: sample.course,
+                                        courseAccuracy: sample.courseAccuracy)
             active?.segments[segment].append(
                 RideTrackPoint(coordinate: sample.coordinate, timestamp: sample.timestamp,
-                               horizontalAccuracy: sample.horizontalAccuracy))
+                               horizontalAccuracy: sample.horizontalAccuracy,
+                               altitude: sensor.altitude, verticalAccuracy: sensor.verticalAccuracy,
+                               speed: sensor.speed, speedAccuracy: sensor.speedAccuracy,
+                               course: sensor.course, courseAccuracy: sensor.courseAccuracy))
         }
         if let active { record(active) }
         publish()
-        if now.timeIntervalSince(lastFlush ?? now) >= 20 { lastFlush = now; flush() }
+        if now.timeIntervalSince(lastFlush ?? now) >= 20 {
+            lastFlush = now
+            flush()
+            awaitingNavigationFlush = true
+        }
+        return true
+    }
+
+    func attachNavigation(_ navigation: TrackNavigation, timestamp: Date) {
+        guard enabled, legStartedAt != nil, let segment = active?.segments.indices.last,
+              let point = active?.segments[segment].indices.last,
+              active?.segments[segment][point].timestamp == timestamp,
+              active?.segments[segment][point].navigation == nil else { return }
+        active?.segments[segment][point].navigation = navigation
+        if awaitingNavigationFlush {
+            awaitingNavigationFlush = false
+            flush()
+        }
     }
 
     /// Pause at a stop; no fixes are accepted until a new leg starts.

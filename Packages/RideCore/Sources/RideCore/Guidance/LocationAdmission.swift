@@ -7,11 +7,31 @@ public struct LocationSample: Sendable, Equatable {
     public var horizontalAccuracy: Double
     /// When the sensor measured it (`CLLocation.timestamp`).
     public var timestamp: Date
+    /// Sensor values in metres, metres/second and degrees, respectively.
+    public var altitude: Double?
+    public var verticalAccuracy: Double?
+    public var speed: Double?
+    public var speedAccuracy: Double?
+    public var course: Double?
+    public var courseAccuracy: Double?
 
-    public init(coordinate: Coordinate, horizontalAccuracy: Double, timestamp: Date) {
+    public init(coordinate: Coordinate, horizontalAccuracy: Double, timestamp: Date,
+                altitude: Double? = nil, verticalAccuracy: Double? = nil,
+                speed: Double? = nil, speedAccuracy: Double? = nil,
+                course: Double? = nil, courseAccuracy: Double? = nil) {
         self.coordinate = coordinate
         self.horizontalAccuracy = horizontalAccuracy
         self.timestamp = timestamp
+        func nonnegative(_ value: Double?) -> Double? {
+            guard let value, value.isFinite, value >= 0 else { return nil }
+            return value
+        }
+        self.verticalAccuracy = nonnegative(verticalAccuracy)
+        self.altitude = self.verticalAccuracy != nil && altitude?.isFinite == true ? altitude : nil
+        self.speed = nonnegative(speed)
+        self.speedAccuracy = self.speed == nil ? nil : nonnegative(speedAccuracy)
+        self.course = nonnegative(course).flatMap { $0 < 360 ? $0 : nil }
+        self.courseAccuracy = self.course == nil ? nil : nonnegative(courseAccuracy)
     }
 }
 

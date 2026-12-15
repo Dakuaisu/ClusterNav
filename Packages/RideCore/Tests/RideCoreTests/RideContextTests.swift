@@ -63,6 +63,19 @@ struct LocationAdmissionTests {
         LocationSample(coordinate: place, horizontalAccuracy: accuracy, timestamp: receipt.addingTimeInterval(-age))
     }
 
+    @Test func optionalSensorValuesAreValidated() {
+        let valid = LocationSample(coordinate: place, horizontalAccuracy: 5, timestamp: receipt,
+                                   altitude: -20, verticalAccuracy: 3, speed: 4, speedAccuracy: 1,
+                                   course: 359, courseAccuracy: 2)
+        #expect(valid.altitude == -20 && valid.verticalAccuracy == 3)
+        #expect(valid.speed == 4 && valid.speedAccuracy == 1 && valid.course == 359 && valid.courseAccuracy == 2)
+        let invalid = LocationSample(coordinate: place, horizontalAccuracy: 5, timestamp: receipt,
+                                     altitude: .infinity, verticalAccuracy: -1, speed: .nan, speedAccuracy: 1,
+                                     course: 360, courseAccuracy: 2)
+        #expect(invalid.altitude == nil && invalid.verticalAccuracy == nil)
+        #expect(invalid.speed == nil && invalid.speedAccuracy == nil && invalid.course == nil && invalid.courseAccuracy == nil)
+    }
+
     @Test func acceptsCurrentSamplesAtTheirMeasurementTime() throws {
         var admission = LocationAdmission()
         let fix = try admission.admit(sample(age: 2), receiptWall: receipt, receiptMonotonic: monotonic).get()

@@ -180,6 +180,14 @@ final class AppModel {
     @ObservationIgnored private var wakeAt: MonotonicInstant?
     @ObservationIgnored private var rideStartedAt: Date?
     @ObservationIgnored private var arrivalFinalized = false
+    private struct PendingTrackFix {
+        let measuredAt: MonotonicInstant
+        let expiresAt: MonotonicInstant
+        let timestamp: Date
+        let session: SessionID
+        let generation: RouteGeneration
+    }
+    @ObservationIgnored private var pendingTrackFix: PendingTrackFix?
     /// A journey was started (or restored at its stop) and hasn't been finished yet, even
     /// while the screen shows the next leg's calculation or preview.
     @ObservationIgnored private var journeyStarted = false
@@ -315,10 +323,16 @@ final class AppModel {
         provider?.onRerouteNeeded = { [weak self] in self?.requestReroute(.offRoute) }
         provider?.onFix = { [weak self] fix in
             guard let self else { return }
+            pendingTrackFix = nil
             lastFixTime = fix.sample.timestamp
             history.add(fix.fix, now: clock.wallNow)
-            if mode == .live, journeyStarted, isRiding, !arrivalFinalized {
-                tracks.add(fix.sample, now: clock.wallNow)
+            let now = clock.wallNow
+            if mode == .live, journeyStarted, isRiding, !arrivalFinalized,
+               let session = coordinator.session,
+               tracks.add(fix.sample, now: now) {
+                pendingTrackFix = PendingTrackFix(measuredAt: fix.measuredAt, expiresAt: fix.expiresAt,
+                                                  timestamp: fix.sample.timestamp,
+                                                  session: session, generation: coordinator.generation)
             }
             updateHealth()
             scheduleWake()
@@ -1394,9 +1408,20 @@ final class AppModel {
 
     private func receive(_ snapshot: NavigationSnapshot) {
         counters.snapshots += 1
+        let pending = pendingTrackFix
+        pendingTrackFix = nil
         if case .success = coordinator.receive(snapshot) {
             guidance = snapshot
             updateNavigationState()
+            if let pending, mode == .live, journeyStarted, isRiding, !arrivalFinalized,
+               pending.session == snapshot.session, pending.generation == snapshot.generation,
+               coordinator.session == pending.session, coordinator.generation == pending.generation,
+               snapshot.measurementAt == pending.measuredAt, snapshot.observedAt == pending.measuredAt,
+               clock.now >= pending.measuredAt, clock.now < pending.expiresAt,
+               let navigation = TrackNavigation.capture(snapshot, intent: coordinator.intent,
+                                                        delivery: coordinator.delivery, linkReady: bike.state.isReady) {
+                tracks.attachNavigation(navigation, timestamp: pending.timestamp)
+            }
             if snapshot.state == .arrived, isRiding { handleArrival() }
             updateHealth()
             if isRiding {

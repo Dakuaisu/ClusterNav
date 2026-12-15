@@ -71,7 +71,10 @@ final class CoreLocationClient: NSObject, LocationClient, CLLocationManagerDeleg
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         let samples = locations.compactMap { location in
             Coordinate(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude).map {
-                LocationSample(coordinate: $0, horizontalAccuracy: location.horizontalAccuracy, timestamp: location.timestamp)
+                LocationSample(coordinate: $0, horizontalAccuracy: location.horizontalAccuracy, timestamp: location.timestamp,
+                               altitude: location.altitude, verticalAccuracy: location.verticalAccuracy,
+                               speed: location.speed, speedAccuracy: location.speedAccuracy,
+                               course: location.course, courseAccuracy: location.courseAccuracy)
             }
         }
         MainActor.assumeIsolated { onSamples?(samples) }
