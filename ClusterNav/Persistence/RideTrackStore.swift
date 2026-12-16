@@ -77,14 +77,31 @@ struct RideTrackMetadata: Codable, Identifiable, Equatable {
     var complete: Bool
     var pointCount: Int
     var segmentCount: Int
+    var distanceMetres: Double?
+    var averageKmh: Double?
+    var maximumKmh: Double?
 
-    init(_ track: RideTrack) {
+    init(_ track: RideTrack, calculatingMetrics: Bool = true) {
         id = track.id
         startedAt = track.startedAt
         endedAt = track.endedAt
         complete = track.complete
         pointCount = track.pointCount
         segmentCount = track.segments.filter { !$0.isEmpty }.count
+        if calculatingMetrics {
+            var distance = 0.0
+            var hasPair = false
+            for segment in track.segments {
+                for (first, second) in zip(segment, segment.dropFirst()) {
+                    distance += first.coordinate.distance(to: second.coordinate)
+                    hasPair = true
+                }
+            }
+            distanceMetres = hasPair ? distance : nil
+            let speeds = track.speedSummary
+            averageKmh = speeds.averageKmh
+            maximumKmh = speeds.maximumKmh
+        }
     }
 }
 
@@ -249,7 +266,7 @@ final class RideTrackStore {
                                speed: sensor.speed, speedAccuracy: sensor.speedAccuracy,
                                course: sensor.course, courseAccuracy: sensor.courseAccuracy))
         }
-        if let active { record(active) }
+        if let active { record(active, calculatingMetrics: false) }
         publish()
         if now.timeIntervalSince(lastFlush ?? now) >= 20 {
             lastFlush = now
@@ -410,9 +427,14 @@ final class RideTrackStore {
         try? indexFile.save(index)
     }
 
-    private func record(_ track: RideTrack) {
-        let entry = RideTrackMetadata(track)
+    private func record(_ track: RideTrack, calculatingMetrics: Bool = true) {
+        var entry = RideTrackMetadata(track, calculatingMetrics: calculatingMetrics)
         if let position = index.firstIndex(where: { $0.id == track.id }) {
+            if !calculatingMetrics {
+                entry.distanceMetres = index[position].distanceMetres
+                entry.averageKmh = index[position].averageKmh
+                entry.maximumKmh = index[position].maximumKmh
+            }
             index[position] = entry
         } else {
             index.append(entry)
