@@ -18,6 +18,41 @@ struct RideHistoryEntryTests {
         RideTrack(id: id, startedAt: date, consentEpoch: "epoch", endedAt: date, complete: true, segments: [])
     }
 
+    @Test func unionIncludesOrphansAndSortsTiesByID() throws {
+        let a = RideID(UUID(uuidString: "00000000-0000-0000-0000-000000000001")!)
+        let b = RideID(UUID(uuidString: "00000000-0000-0000-0000-000000000002")!)
+        let c = RideID(UUID(uuidString: "00000000-0000-0000-0000-000000000003")!)
+        let rows = RideHistoryEntry.merged(summaries: [summary(b, at: start), summary(a, at: start)],
+                                           tracks: [RideTrackMetadata(track(b, at: start.addingTimeInterval(10))),
+                                                    RideTrackMetadata(track(c, at: start.addingTimeInterval(20)))])
+        #expect(rows.map(\.id) == [c, a, b])
+        #expect(rows[0].summary == nil && rows[0].track != nil)
+        #expect(rows[1].summary != nil && rows[1].track == nil)
+        #expect(rows[2].summary != nil && rows[2].track != nil && rows[2].startedAt == start)
+    }
+
+    @Test func independentlyDeletedSourcesLeaveTheOtherRow() throws {
+        let history = RideHistoryStore(directory: directory, now: start, defaults: defaults)
+        let tracks = RideTrackStore(directory: directory, defaults: defaults)
+        history.setEnabled(true)
+        tracks.setEnabled(true)
+        let first = RideID(), second = RideID()
+        for id in [first, second] {
+            history.begin(id, startedAt: start, now: start)
+            history.finish(.completed, now: start)
+            tracks.begin(id, startedAt: start)
+            tracks.finish(id, now: start)
+        }
+        #expect(history.delete(first))
+        #expect(tracks.delete(second))
+        let rows = RideHistoryEntry.merged(summaries: history.rides, tracks: tracks.tracks)
+        #expect(rows.count == 2)
+        #expect(rows.first { $0.id == first }?.summary == nil)
+        #expect(rows.first { $0.id == first }?.track != nil)
+        #expect(rows.first { $0.id == second }?.summary != nil)
+        #expect(rows.first { $0.id == second }?.track == nil)
+    }
+
     @Test func checkpointsRestoreMetricsAndRebuildWithoutBridgingGaps() throws {
         let store = RideTrackStore(directory: directory, defaults: defaults)
         let id = RideID()
