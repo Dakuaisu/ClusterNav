@@ -2,7 +2,7 @@ import XCTest
 
 final class RideRecapUITests: XCTestCase {
     @MainActor
-    func testRecordingDisclosureCanBeCancelled() {
+    func testHistorySettingsRecordingDisclosureCanBeCancelled() {
         continueAfterFailure = false
         let app = XCUIApplication()
         // The argument domain overrides the initial state without changing stored consent.
@@ -15,11 +15,13 @@ final class RideRecapUITests: XCTestCase {
         XCTAssertTrue(history.waitForExistence(timeout: 10))
         history.tap()
 
-        let recaps = app.buttons["historyRecapsLink"]
-        XCTAssertTrue(recaps.waitForExistence(timeout: 5))
-        recaps.tap()
+        let settings = app.buttons["historySettingsButton"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
 
+        XCTAssertTrue(app.switches["historyTabToggle"].waitForExistence(timeout: 5))
         let recording = app.switches["trackRecordingToggle"]
+        for _ in 0..<4 where !recording.isHittable { app.swipeUp() }
         XCTAssertTrue(recording.waitForExistence(timeout: 5))
         XCTAssertEqual(recording.value as? String, "0")
         attachScreenshot(of: app, named: "recaps-recording-off")
@@ -27,8 +29,10 @@ final class RideRecapUITests: XCTestCase {
         recording.switches.firstMatch.tap()
         let disclosure = app.alerts["Record GPS tracks?"]
         XCTAssertTrue(disclosure.waitForExistence(timeout: 5))
-        let message = "Future rides can save precise locations, timestamps and GPS accuracy on this phone. "
-            + "Recording starts with your next new ride. Turning it off stops recording but does not delete saved tracks."
+        let message = "Future rides can save precise GPS locations, timestamps and accuracy on this phone, "
+            + "along with available speed, altitude, course and navigation and dashboard data, including turn distances, "
+            + "states and reasons for clearing the dashboard. Recording starts with your next new ride. "
+            + "Turning it off stops recording but does not delete saved tracks."
         XCTAssertTrue(disclosure.staticTexts.matching(NSPredicate(format: "label == %@", message)).firstMatch.exists)
         XCTAssertTrue(disclosure.buttons["Turn on recording"].exists)
         XCTAssertTrue(disclosure.buttons["Cancel"].exists)

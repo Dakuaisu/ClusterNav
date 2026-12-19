@@ -83,24 +83,6 @@ struct RideSettingsView: View {
                     Text("You can resume for 24 hours after the last checkpoint. ClusterNav keeps the destination, any stop and your route options on this phone until the next recovery check after expiry. No route, directions or position is kept. Turning this off deletes the record.")
                 }
 
-                Section {
-                    Toggle("Keep ride history", isOn: Binding(get: { model.history.enabled },
-                                                              set: { model.history.setEnabled($0) }))
-                        .accessibilityIdentifier("historyToggle")
-                    NavigationLink("Ride history") { RideHistoryView() }
-                        .accessibilityIdentifier("historyLink")
-                    if model.history.isBlocked {
-                        Text("Stored history can't be read. Open Ride history to discard it.")
-                            .font(.footnote).foregroundStyle(.orange)
-                    } else if let problem = model.history.problem {
-                        Text(problem).font(.footnote).foregroundStyle(.orange)
-                    }
-                } header: {
-                    Text("History")
-                } footer: {
-                    Text("Off by default. Saves only the date, ride time and an estimated distance, on this phone, for 30 days (up to 100 rides). Never positions or a track. Starts with your next ride.")
-                }
-
                 Section("Places") {
                     shortcutRow("Home", place: model.places.home, shortcut: .home)
                     shortcutRow("Work", place: model.places.work, shortcut: .work)
@@ -137,84 +119,6 @@ struct RideSettingsView: View {
                 }
         } else {
             LabeledContent(title, value: "Not set")
-        }
-    }
-}
-
-struct RideHistoryView: View {
-    @Environment(AppModel.self) private var model
-    @State private var confirmingDeleteAll = false
-    @State private var confirmingDiscard = false
-
-    var body: some View {
-        List {
-            Section {
-                NavigationLink {
-                    RideRecapView()
-                } label: {
-                    Label("GPS Recaps", systemImage: "location")
-                }
-                .accessibilityIdentifier("historyRecapsLink")
-            } footer: {
-                Text("GPS recording is separate from ride summaries and is off by default.")
-            }
-
-            Section {
-                Toggle("Keep ride history", isOn: Binding(get: { model.history.enabled },
-                                                          set: { model.history.setEnabled($0) }))
-                    .accessibilityIdentifier("historyTabToggle")
-                if model.history.rides.isEmpty {
-                    Text(model.history.enabled ? "No rides yet. Your next ride will appear here."
-                         : "Turn this on to keep a summary of your next ride.")
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(model.history.rides) { ride in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(ride.startedAt.formatted(date: .abbreviated, time: .shortened)).font(.headline)
-                        Text("\(Format.duration(ride.activeSeconds)) · about \(Format.distance(ride.estimatedMetres))")
-                            .font(.subheadline)
-                        Text(Self.outcome(ride.outcome)).font(.caption).foregroundStyle(.secondary)
-                    }
-                    .swipeActions {
-                        Button("Delete", role: .destructive) { model.history.delete(ride.id) }
-                    }
-                }
-                if let problem = model.history.problem {
-                    Text(problem).font(.footnote).foregroundStyle(.orange)
-                }
-                if model.history.isBlocked {
-                    Button("Discard stored history", role: .destructive) { confirmingDiscard = true }
-                        .accessibilityIdentifier("discardHistoryButton")
-                }
-            } header: {
-                Text("Ride summaries")
-            } footer: {
-                Text("Only the date, ride time and an estimated distance, on this phone, for 30 days. Never positions.")
-            }
-            if !model.history.rides.isEmpty {
-                Section {
-                    ShareLink(item: model.history.exportJSON()) { Label("Export summaries", systemImage: "square.and.arrow.up") }
-                    Button("Delete all history", role: .destructive) { confirmingDeleteAll = true }
-                } footer: {
-                    Text("Distances are estimates from GPS, not the bike's odometer.")
-                }
-            }
-        }
-        .navigationTitle("History")
-        .confirmationDialog("Delete every saved ride?", isPresented: $confirmingDeleteAll, titleVisibility: .visible) {
-            Button("Delete all", role: .destructive) { model.history.deleteAll() }
-        }
-        .confirmationDialog("Discard the stored history? It can't be read by this version.",
-                            isPresented: $confirmingDiscard, titleVisibility: .visible) {
-            Button("Discard", role: .destructive) { model.history.discardStored() }
-        }
-    }
-
-    static func outcome(_ outcome: RideSummary.Outcome) -> String {
-        switch outcome {
-        case .completed: "Arrived"
-        case .endedByRider: "Ended early"
-        case .interrupted: "Interrupted"
         }
     }
 }

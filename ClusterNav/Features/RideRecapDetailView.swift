@@ -8,70 +8,156 @@ struct RideRecapDetailView: View {
     let id: RideID
 
     @State private var sharingTrack: RideTrack?
-    @State private var confirmingDelete = false
+    @State private var confirmingTrackDelete = false
+    @State private var confirmingSummaryDelete = false
     @State private var showingExporter = false
     @State private var exportDocument: RideRecapGPXDocument?
     @State private var actionError: String?
 
     var body: some View {
-        List {
-            if model.tracks.tracks.contains(where: { $0.id == id }), let track = model.tracks.route(id) {
-                let geometry = RideRecapGeometry(track: track)
-                Section {
-                    if geometry.segments.isEmpty {
-                        Text("No recorded GPS points are available to show on the map.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        RideRecapMap(track: track, geometry: geometry)
-                    }
-                } header: {
-                    Text("Recorded route")
-                } footer: {
-                    if geometry.segments.count > 1 {
-                        Text("Separate lines and points show the recorded segments; gaps are not connected.")
-                    }
-                }
+        let summary = model.history.rides.first { $0.id == id }
+        let metadata = model.tracks.tracks.first { $0.id == id }
+        let track = metadata.flatMap { _ in model.tracks.route(id) }
 
-                Section {
-                    LabeledContent("Started", value: track.startedAt.formatted(date: .abbreviated, time: .shortened))
-                    if let endedAt = track.endedAt {
-                        LabeledContent("Ended", value: endedAt.formatted(date: .abbreviated, time: .shortened))
-                        if endedAt >= track.startedAt {
-                            LabeledContent("Elapsed time", value: Self.elapsed(endedAt.timeIntervalSince(track.startedAt)))
+        ScrollView {
+            VStack(alignment: .leading, spacing: RideRecapStyle.sectionSpacing) {
+                if let track {
+                    let geometry = RideRecapGeometry(track: track)
+                    let speeds = track.speedSummary
+
+                    VStack(alignment: .leading, spacing: RideRecapStyle.elementSpacing) {
+                        Text("Recorded route")
+                            .font(.headline)
+                            .accessibilityAddTraits(.isHeader)
+                        if geometry.segments.isEmpty {
+                            Text("No recorded GPS points are available to show on the map.")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            RideRecapMap(track: track, geometry: geometry)
+                                .recapMapInset()
                         }
-                    } else {
-                        LabeledContent("Ended", value: "Not recorded")
+                        if geometry.segments.count > 1 {
+                            Text("Separate lines and points show the recorded segments; gaps are not connected.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                     }
-                    LabeledContent("GPS distance", value: geometry.distance.map { "About \(Format.distance($0))" } ?? "Not enough points")
-                    LabeledContent("GPS points", value: "\(track.pointCount)")
-                    LabeledContent("Segments", value: "\(geometry.segments.count)")
-                    LabeledContent("Status", value: Self.status(track))
-                } header: {
-                    Text("Summary")
-                } footer: {
-                    Text("Distance is estimated from GPS within each segment, not the bike's odometer. Elapsed time includes any stops. An unfinished or incomplete track may be missing part of the ride.")
-                }
 
-                Section {
-                    Button {
-                        sharingTrack = track
-                    } label: {
-                        Label("Export GPX", systemImage: "square.and.arrow.up")
+                    VStack(alignment: .leading, spacing: RideRecapStyle.compactSpacing) {
+                        Text("Recorded ride")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Text(track.startedAt.formatted(date: .abbreviated, time: .shortened))
+                            .font(.title2.weight(.semibold))
+                        Label(Self.status(track), systemImage: track.endedAt == nil || !track.complete
+                              ? "exclamationmark.circle" : "checkmark.circle")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(track.endedAt == nil || !track.complete ? Color.orange : Color.secondary)
                     }
-                    .disabled(track.pointCount == 0)
-                    .accessibilityIdentifier("exportTrackButton")
-                    Button("Delete recap", role: .destructive) { confirmingDelete = true }
-                        .accessibilityIdentifier("deleteTrackButton")
-                } footer: {
-                    Text("Exported copies can be shared and remain wherever you save them, even after this recap is deleted.")
+
+                    VStack(alignment: .leading, spacing: RideRecapStyle.elementSpacing) {
+                        Text("Ride summary")
+                            .font(.headline)
+                            .accessibilityAddTraits(.isHeader)
+                        RideRecapStats(
+                            distance: geometry.distance.map { "About \(Format.distance($0))" } ?? "Not enough points",
+                            elapsed: Self.elapsed(track),
+                            average: speeds.averageKmh.map { String(format: "%.1f km/h", $0) } ?? "Not recorded",
+                            maximum: speeds.maximumKmh.map { String(format: "%.1f km/h", $0) } ?? "Not recorded")
+                        Text("Distance is estimated from GPS within each segment, not the bike's odometer. Elapsed time includes any stops. Average speed includes recorded stops. An unfinished or incomplete track may be missing part of the ride.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    if let summary {
+                        DisclosureGroup("Ride history details") {
+                            VStack(alignment: .leading, spacing: RideRecapStyle.elementSpacing) {
+                                LabeledContent("Outcome", value: RideHistoryView.outcome(summary.outcome))
+                                LabeledContent("Active time", value: Self.summaryTime(summary.activeSeconds))
+                                LabeledContent("Estimated distance", value: Self.summaryDistance(summary.estimatedMetres))
+                                Text("This distance is an estimate from the ride summary, not the bike's odometer.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.top, RideRecapStyle.elementSpacing)
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: RideRecapStyle.elementSpacing) {
+                        Button {
+                            sharingTrack = track
+                        } label: {
+                            Label("Export GPX", systemImage: "square.and.arrow.up")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity, minHeight: RideRecapStyle.controlHeight)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(track.pointCount == 0)
+                        .accessibilityIdentifier("exportTrackButton")
+                        Text("Exported copies can be shared and remain wherever you save them, even after this recap is deleted.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    DisclosureGroup("Recording details") {
+                        VStack(alignment: .leading, spacing: RideRecapStyle.elementSpacing) {
+                            LabeledContent("Started", value: track.startedAt.formatted(date: .abbreviated, time: .shortened))
+                            LabeledContent("Ended", value: track.endedAt?.formatted(date: .abbreviated, time: .shortened)
+                                           ?? "Not recorded")
+                            LabeledContent("GPS points", value: "\(track.pointCount)")
+                            LabeledContent("Segments", value: "\(geometry.segments.count)")
+                            LabeledContent("Status", value: Self.status(track))
+                        }
+                        .padding(.top, RideRecapStyle.elementSpacing)
+                    }
+                } else if let summary {
+                    summaryOnly(summary, unreadableTrack: metadata != nil)
+                } else if let metadata {
+                    VStack(alignment: .leading, spacing: RideRecapStyle.elementSpacing) {
+                        Text(metadata.startedAt.formatted(date: .abbreviated, time: .shortened))
+                            .font(.title2.weight(.semibold))
+                        Label("The recorded GPS track couldn't be read.", systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("This ride is no longer available.").foregroundStyle(.secondary)
                 }
-            } else {
-                Text("This recap is no longer available.").foregroundStyle(.secondary)
+                if summary != nil || metadata != nil {
+                    Divider()
+                    VStack(alignment: .leading, spacing: RideRecapStyle.compactSpacing) {
+                        if summary != nil {
+                            Button(role: .destructive) {
+                                confirmingSummaryDelete = true
+                            } label: {
+                                Label("Delete ride summary", systemImage: "trash")
+                                    .frame(minHeight: RideRecapStyle.controlHeight)
+                            }
+                            .accessibilityIdentifier("deleteSummaryButton")
+                        }
+                        if metadata != nil {
+                            Button(role: .destructive) {
+                                confirmingTrackDelete = true
+                            } label: {
+                                Label("Delete GPS track", systemImage: "trash")
+                                    .frame(minHeight: RideRecapStyle.controlHeight)
+                            }
+                            .accessibilityIdentifier("deleteTrackButton")
+                        }
+                    }
+                }
+                if let problem = model.history.problem {
+                    Text(problem).font(.footnote).foregroundStyle(.orange)
+                }
+                if let problem = model.tracks.problem {
+                    Text(problem).font(.footnote).foregroundStyle(.orange)
+                }
             }
-            if let problem = model.tracks.problem {
-                Text(problem).font(.footnote).foregroundStyle(.orange)
-            }
+            .frame(maxWidth: RideRecapStyle.contentWidth, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.horizontal, RideRecapStyle.horizontalPadding)
+            .padding(.vertical, RideRecapStyle.sectionSpacing)
         }
+        .background(Color(.systemGroupedBackground))
         .navigationTitle("Ride recap")
         .navigationBarTitleDisplayMode(.inline)
         // The file picker opens only once this sheet has gone: two can't be presented at once.
@@ -81,16 +167,27 @@ struct RideRecapDetailView: View {
                 sharingTrack = nil
             }
         }
-        .confirmationDialog("Delete this recap?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("Delete recap", role: .destructive) {
+        .confirmationDialog("Delete this GPS track?", isPresented: $confirmingTrackDelete, titleVisibility: .visible) {
+            Button("Delete GPS track", role: .destructive) {
                 if model.tracks.delete(id) {
-                    dismiss()
+                    if !model.history.rides.contains(where: { $0.id == id }) { dismiss() }
                 } else {
-                    actionError = model.tracks.problem ?? "The recap could not be deleted. Please try again."
+                    actionError = model.tracks.problem ?? "The GPS track could not be deleted. Please try again."
                 }
             }
         } message: {
-            Text("This stops recording this track if it is still in progress. Ride-history summaries and exported copies are not deleted.")
+            Text("This stops recording this track if it is still in progress. The ride summary and exported copies are not deleted.")
+        }
+        .confirmationDialog("Delete this ride summary?", isPresented: $confirmingSummaryDelete, titleVisibility: .visible) {
+            Button("Delete ride summary", role: .destructive) {
+                if model.history.delete(id) {
+                    if !model.tracks.tracks.contains(where: { $0.id == id }) { dismiss() }
+                } else {
+                    actionError = model.history.problem ?? "The ride summary could not be deleted. Please try again."
+                }
+            }
+        } message: {
+            Text("This stops recording this summary if the ride is still in progress. The GPS track and exported copies are not deleted.")
         }
         .fileExporter(isPresented: $showingExporter, document: exportDocument,
                       contentTypes: [RideRecapGPXDocument.contentType], defaultFilename: "ClusterNav-ride.gpx") { result in
@@ -113,14 +210,165 @@ struct RideRecapDetailView: View {
             }
     }
 
+    private func summaryOnly(_ summary: RideSummary, unreadableTrack: Bool) -> some View {
+        VStack(alignment: .leading, spacing: RideRecapStyle.sectionSpacing) {
+            VStack(alignment: .leading, spacing: RideRecapStyle.compactSpacing) {
+                Text("Ride summary")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text(summary.startedAt.formatted(date: .abbreviated, time: .shortened))
+                    .font(.title2.weight(.semibold))
+                Text(RideHistoryView.outcome(summary.outcome))
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+
+            RideSummaryStats(activeTime: Self.summaryTime(summary.activeSeconds),
+                             distance: Self.summaryDistance(summary.estimatedMetres))
+
+            Text("Distance is an estimate from GPS, not the bike's odometer.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+
+            Label(unreadableTrack ? "The recorded GPS track couldn't be read."
+                  : "No GPS track is available for this ride.", systemImage: "location.slash")
+                .foregroundStyle(.secondary)
+        }
+    }
+
     private static func status(_ track: RideTrack) -> String {
         if track.endedAt == nil { return "Unfinished" }
         return track.complete ? "Complete" : "Incomplete"
     }
 
+    private static func summaryTime(_ seconds: TimeInterval) -> String {
+        guard seconds.isFinite, seconds >= 0, seconds < TimeInterval(Int.max) else { return "Not recorded" }
+        return elapsed(seconds)
+    }
+
+    private static func summaryDistance(_ metres: Double) -> String {
+        guard metres.isFinite, metres >= 0 else { return "Not recorded" }
+        return "About \(Format.distance(metres))"
+    }
+
     private static func elapsed(_ seconds: TimeInterval) -> String {
         if seconds < 60 { return "\(Int(seconds.rounded())) sec" }
         return Format.duration(seconds)
+    }
+
+    private static func elapsed(_ track: RideTrack) -> String {
+        guard let endedAt = track.endedAt, endedAt >= track.startedAt else { return "Not recorded" }
+        return elapsed(endedAt.timeIntervalSince(track.startedAt))
+    }
+}
+
+private enum RideRecapStyle {
+    static let compactSpacing: CGFloat = 8
+    static let elementSpacing: CGFloat = 12
+    static let horizontalPadding: CGFloat = 20
+    static let sectionSpacing: CGFloat = 24
+    static let mapInset: CGFloat = 8
+    static let mapCornerRadius: CGFloat = 16
+    static let controlHeight: CGFloat = 44
+    static let contentWidth: CGFloat = 680
+}
+
+private extension View {
+    func recapMapInset() -> some View {
+        padding(RideRecapStyle.mapInset)
+            .background(Color(.secondarySystemGroupedBackground),
+                        in: RoundedRectangle(cornerRadius: RideRecapStyle.mapCornerRadius))
+    }
+}
+
+private struct RideRecapStats: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let distance: String
+    let elapsed: String
+    let average: String
+    let maximum: String
+
+    var body: some View {
+        if dynamicTypeSize >= .xxxLarge {
+            singleColumn
+        } else {
+            ViewThatFits(in: .horizontal) {
+                Grid(alignment: .leading, horizontalSpacing: RideRecapStyle.sectionSpacing,
+                     verticalSpacing: RideRecapStyle.horizontalPadding) {
+                    GridRow(alignment: .top) {
+                        RideRecapStat(title: "GPS distance", value: distance)
+                        RideRecapStat(title: "Elapsed time", value: elapsed)
+                    }
+                    GridRow(alignment: .top) {
+                        RideRecapStat(title: "Average speed", value: average)
+                        RideRecapStat(title: "Max speed", value: maximum)
+                    }
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                singleColumn
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var singleColumn: some View {
+        VStack(alignment: .leading, spacing: RideRecapStyle.horizontalPadding) {
+            RideRecapStat(title: "GPS distance", value: distance)
+            RideRecapStat(title: "Elapsed time", value: elapsed)
+            RideRecapStat(title: "Average speed", value: average)
+            RideRecapStat(title: "Max speed", value: maximum)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct RideSummaryStats: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let activeTime: String
+    let distance: String
+
+    var body: some View {
+        if dynamicTypeSize >= .xxxLarge {
+            singleColumn
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: RideRecapStyle.sectionSpacing) {
+                    RideRecapStat(title: "Active time", value: activeTime)
+                    RideRecapStat(title: "Estimated distance", value: distance)
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                singleColumn
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var singleColumn: some View {
+        VStack(alignment: .leading, spacing: RideRecapStyle.horizontalPadding) {
+            RideRecapStat(title: "Active time", value: activeTime)
+            RideRecapStat(title: "Estimated distance", value: distance)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct RideRecapStat: View {
+    let title: String
+    let value: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: RideRecapStyle.compactSpacing) {
+            Text(title)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.title3.weight(.semibold))
+                .monospacedDigit()
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(Text(value))
     }
 }
 
@@ -135,42 +383,60 @@ private struct RideRecapExportSheet: View {
         let shared = hideEnds ? track.hidingEnds() : track
         let geometry = RideRecapGeometry(track: shared)
         NavigationStack {
-            List {
-                Section {
-                    Toggle("Hide the start and end", isOn: $hideEnds)
-                        .accessibilityIdentifier("hideEndsToggle")
-                } footer: {
-                    Text("Leaves out at least \(Int(RideTrack.privacyRadiusMetres)) m around the recorded start and end. Less accurate GPS can hide more of the track.")
-                }
+            ScrollView {
+                VStack(alignment: .leading, spacing: RideRecapStyle.sectionSpacing) {
+                    VStack(alignment: .leading, spacing: RideRecapStyle.compactSpacing) {
+                        Text("What will be shared")
+                            .font(.title2.weight(.semibold))
+                            .accessibilityAddTraits(.isHeader)
+                        Text("Preview the GPS points included in this file.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
 
-                Section {
                     if geometry.segments.isEmpty {
-                        Text("Nothing is left to share with the start and end hidden.")
+                        Text(hideEnds ? "Nothing is left to share with the start and end hidden."
+                             : "No recorded GPS points are available to share.")
                             .foregroundStyle(.secondary)
                     } else {
                         RideRecapMap(track: shared, geometry: geometry)
+                            .id(hideEnds)
+                            .recapMapInset()
                     }
-                    LabeledContent("Points in the file", value: "\(shared.pointCount) of \(track.pointCount)")
-                        .accessibilityIdentifier("exportPointCount")
-                } header: {
-                    Text("What will be shared")
-                } footer: {
-                    Text("The file contains these precise coordinates, their timestamps and GPS accuracy. Anyone you share it with can see where and when you travelled. Times are not altered.")
-                }
 
-                Section {
+                    LabeledContent("Points in the file", value: "\(shared.pointCount) of \(track.pointCount)")
+                        .font(.headline)
+                        .accessibilityIdentifier("exportPointCount")
+
+                    VStack(alignment: .leading, spacing: RideRecapStyle.compactSpacing) {
+                        Toggle("Hide the start and end", isOn: $hideEnds)
+                            .accessibilityIdentifier("hideEndsToggle")
+                        Text("Leaves out at least \(Int(RideTrack.privacyRadiusMetres)) m around the recorded start and end. Less accurate GPS can hide more of the track.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Text("The file contains these precise coordinates, their timestamps and GPS accuracy. It may also include available speed, altitude, course and navigation and dashboard data, including turn distances, states and reasons for clearing the dashboard. Anyone you share it with can see where and when you travelled; hiding the ends does not change remaining timestamps. Road names and IDs are not exported.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+
                     Button {
                         export(shared)
                     } label: {
-                        Text("Choose where to save").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                        Label("Choose where to save", systemImage: "square.and.arrow.down")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: RideRecapStyle.controlHeight)
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(shared.pointCount == 0)
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
                     .accessibilityIdentifier("confirmExportButton")
                 }
+                .frame(maxWidth: RideRecapStyle.contentWidth, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.horizontal, RideRecapStyle.horizontalPadding)
+                .padding(.vertical, RideRecapStyle.sectionSpacing)
             }
+            .background(Color(.systemGroupedBackground))
             .navigationTitle("Export GPX")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

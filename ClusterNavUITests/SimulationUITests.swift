@@ -226,9 +226,19 @@ final class SimulationUITests: XCTestCase {
         recovery.switches.firstMatch.tap()
         XCTAssertTrue(app.alerts["Keep interrupted rides?"].waitForExistence(timeout: 5), "turning it on explains first")
         app.alerts.buttons["Cancel"].tap()
-        let history = app.switches["historyToggle"]
-        for _ in 0..<3 where !history.exists { app.swipeUp() }
+        let oldHistory = app.switches["historyToggle"]
+        for _ in 0..<3 where !oldHistory.exists { app.swipeUp() }
+        XCTAssertFalse(oldHistory.exists, "Ride history no longer has an inline switch in Ride settings")
+        app.buttons["Done"].tap()
+
+        let history = app.buttons["History"]
         XCTAssertTrue(history.waitForExistence(timeout: 5))
+        history.tap()
+        let historySettings = app.buttons["historySettingsButton"]
+        XCTAssertTrue(historySettings.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.switches["historyTabToggle"].exists, "History settings are not inline")
+        historySettings.tap()
+        XCTAssertTrue(app.switches["historyTabToggle"].waitForExistence(timeout: 5))
     }
 
     /// The test runner is a separate process from the same developer team, like the
@@ -276,7 +286,7 @@ final class RideTabUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Diagnostics"].exists, "Opting out should persist after relaunch")
     }
 
-    func testHistoryOpensRecapsAndKeepsRecordingConsent() {
+    func testUnifiedHistorySettingsKeepRecordingConsent() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments += ["-simulationMode", "YES", "-disableLiveActivity", "YES",
@@ -284,12 +294,17 @@ final class RideTabUITests: XCTestCase {
         app.launch()
 
         app.buttons["History"].tap()
-        XCTAssertTrue(app.staticTexts["Ride summaries"].waitForExistence(timeout: 5))
-        let recaps = app.buttons["historyRecapsLink"]
-        XCTAssertTrue(recaps.waitForExistence(timeout: 5))
-        recaps.tap()
+        let settings = app.buttons["historySettingsButton"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["historyRecapsLink"].exists)
+        XCTAssertFalse(app.switches["historyTabToggle"].exists)
+        XCTAssertFalse(app.switches["trackRecordingToggle"].exists)
+        XCTAssertEqual(app.switches.count, 0, "History must not show inline switches")
+        settings.tap()
 
+        XCTAssertTrue(app.switches["historyTabToggle"].waitForExistence(timeout: 5))
         let recording = app.switches["trackRecordingToggle"]
+        for _ in 0..<4 where !recording.isHittable { app.swipeUp() }
         XCTAssertTrue(recording.waitForExistence(timeout: 5))
         XCTAssertEqual(recording.value as? String, "0")
         recording.switches.firstMatch.tap()

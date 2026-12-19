@@ -1,86 +1,328 @@
+import RideCore
 import SwiftUI
 
-struct RideRecapView: View {
+struct RideHistoryView: View {
     @Environment(AppModel.self) private var model
-    @State private var showingConsent = false
-    @State private var confirmingDeleteAll = false
-    @State private var deleteFailed = false
+    @State private var showingSettings = false
 
     var body: some View {
+        let groupedDays = days
         List {
-            Section {
-                Toggle("Record GPS tracks", isOn: Binding(
-                    get: { model.tracks.enabled },
-                    set: { on in
-                        if on {
-                            showingConsent = true
-                        } else {
-                            model.tracks.setEnabled(false)
-                        }
-                    }))
-                    .accessibilityIdentifier("trackRecordingToggle")
-            } header: {
-                Text("Recording")
-            } footer: {
-                Text("Off by default and separate from ride history. Recording starts with your next new ride. Turning it off stops the current recording but keeps saved tracks until you delete them. The latest \(RideTrackStore.maxTracks) recaps are kept; the oldest is removed when a new recording starts.")
+            if let problem = model.history.problem {
+                Section {
+                    Label(problem, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                }
+            }
+            if let problem = model.tracks.problem {
+                Section {
+                    Label(problem, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                }
             }
 
-            Section("Saved recaps") {
-                if model.tracks.tracks.isEmpty {
-                    Text(model.tracks.problem != nil ? "No recaps are currently available."
-                         : model.tracks.enabled ? "No recaps yet." : "No recaps yet. Turn on recording to save a future ride.")
-                        .foregroundStyle(.secondary)
+            if groupedDays.isEmpty {
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label(hasStorageProblem ? "Rides unavailable" : "No rides yet",
+                              systemImage: "clock.arrow.circlepath")
+                            .font(.headline)
+                        Text(emptyMessage)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 4)
                 }
-                ForEach(model.tracks.tracks) { track in
-                    NavigationLink {
-                        RideRecapDetailView(id: track.id)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(track.startedAt.formatted(date: .abbreviated, time: .shortened))
-                                .font(.headline)
-                            Text("\(track.pointCount) GPS points · \(track.segmentCount) segments")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                            if !track.complete {
-                                Text(track.endedAt == nil ? "Unfinished" : "Incomplete")
-                                    .font(.caption)
-                                    .foregroundStyle(.orange)
+            } else {
+                ForEach(groupedDays) { day in
+                    Section {
+                        ForEach(day.entries) { entry in
+                            NavigationLink(value: entry.id) {
+                                RideHistoryRow(entry: entry)
                             }
                         }
+                    } header: {
+                        Text(dayTitle(day.date))
                     }
                 }
-                if let problem = model.tracks.problem {
-                    Text(problem).font(.footnote).foregroundStyle(.orange)
-                }
             }
+        }
+        .navigationDestination(for: RideID.self) { id in
+            RideRecapDetailView(id: id)
+        }
+        .navigationTitle("History")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showingSettings = true
+                } label: {
+                    Image(systemName: "gearshape")
+                }
+                .accessibilityLabel("History settings")
+                .accessibilityIdentifier("historySettingsButton")
+            }
+        }
+        .sheet(isPresented: $showingSettings) { RideHistorySettingsView() }
+    }
 
-            if !model.tracks.tracks.isEmpty || model.tracks.problem != nil {
-                Section {
-                    Button("Delete all GPS tracks", role: .destructive) { confirmingDeleteAll = true }
-                        .accessibilityIdentifier("deleteAllTracksButton")
-                } footer: {
-                    Text("Deleting tracks does not delete ride-history summaries or copies you've exported.")
+    private var days: [RideHistoryDay] {
+        let entries = RideHistoryEntry.merged(summaries: model.history.rides, tracks: model.tracks.tracks)
+        let grouped = Dictionary(grouping: entries) { Calendar.current.startOfDay(for: $0.startedAt) }
+        return grouped.keys.sorted(by: >).map { RideHistoryDay(date: $0, entries: grouped[$0] ?? []) }
+    }
+
+    private var emptyMessage: String {
+        if hasStorageProblem {
+            return "Saved rides may be unavailable. Open History settings for details."
+        }
+        return model.history.enabled || model.tracks.enabled
+            ? "Your next recorded ride will appear here."
+            : "Turn on ride summaries or GPS recording in History settings to save your next ride."
+    }
+
+    private var hasStorageProblem: Bool {
+        model.history.problem != nil || model.tracks.problem != nil
+    }
+
+    private func dayTitle(_ date: Date) -> String {
+        if Calendar.current.isDateInToday(date) { return "Today" }
+        if Calendar.current.isDateInYesterday(date) { return "Yesterday" }
+        return date.formatted(date: .abbreviated, time: .omitted)
+    }
+
+    static func outcome(_ outcome: RideSummary.Outcome) -> String {
+        switch outcome {
+        case .completed: "Arrived"
+        case .endedByRider: "Ended early"
+        case .interrupted: "Interrupted"
+        }
+    }
+}
+
+private struct RideHistoryDay: Identifiable {
+    let date: Date
+    let entries: [RideHistoryEntry]
+    var id: Date { date }
+}
+
+private struct RideHistoryRow: View {
+    let entry: RideHistoryEntry
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(entry.startedAt.formatted(date: .omitted, time: .shortened))
+                .font(.headline)
+                .monospacedDigit()
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    distanceLabel
+                    durationLabel
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 4) {
+                    distanceLabel
+                    durationLabel
                 }
             }
-        }
-        .navigationTitle("GPS Recaps")
-        .alert("Record GPS tracks?", isPresented: $showingConsent) {
-            Button("Turn on recording") { model.tracks.setEnabled(true) }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Future rides can save precise locations, timestamps and GPS accuracy on this phone. Recording starts with your next new ride. Turning it off stops recording but does not delete saved tracks.")
-        }
-        .confirmationDialog("Delete all GPS tracks?", isPresented: $confirmingDeleteAll, titleVisibility: .visible) {
-            Button("Delete all tracks", role: .destructive) {
-                if !model.tracks.deleteAll() { deleteFailed = true }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            if !speeds.isEmpty {
+                Label(speeds.joined(separator: " · "), systemImage: "speedometer")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             }
-        } message: {
-            Text("This also discards any unreadable saved tracks and stops the current track. Ride-history summaries and exported copies are not deleted.")
+            Text(status)
+                .font(.caption)
+                .foregroundStyle(isIncomplete ? Color.orange : Color.secondary)
         }
-        .alert("Couldn't delete tracks", isPresented: $deleteFailed) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(model.tracks.problem ?? "The saved tracks could not be deleted. Please try again.")
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var distanceLabel: some View {
+        Label(distance, systemImage: "point.topleft.down.curvedto.point.bottomright.up")
+    }
+
+    private var durationLabel: some View {
+        Label(duration, systemImage: "timer")
+    }
+
+    private var distance: String {
+        if let metres = entry.track?.distanceMetres, metres.isFinite, metres >= 0 {
+            return "GPS \(Format.distance(metres))"
+        }
+        if let metres = entry.summary?.estimatedMetres, metres.isFinite, metres >= 0 {
+            return "About \(Format.distance(metres))"
+        }
+        return "Distance unavailable"
+    }
+
+    private var duration: String {
+        if let seconds = entry.summary?.activeSeconds, let value = formattedDuration(seconds) {
+            return "Active \(value)"
+        }
+        if let track = entry.track, let endedAt = track.endedAt,
+           let value = formattedDuration(endedAt.timeIntervalSince(track.startedAt)) {
+            return "Elapsed \(value)"
+        }
+        return "Duration unavailable"
+    }
+
+    private func formattedDuration(_ seconds: TimeInterval) -> String? {
+        guard seconds.isFinite, seconds >= 0 else { return nil }
+        let formatter = DateComponentsFormatter()
+        formatter.allowedUnits = [.hour, .minute, .second]
+        formatter.unitsStyle = .abbreviated
+        formatter.maximumUnitCount = 2
+        return formatter.string(from: seconds)
+    }
+
+    private var speeds: [String] {
+        var values: [String] = []
+        if let speed = entry.track?.averageKmh, speed.isFinite, speed >= 0 {
+            values.append("Avg \(String(format: "%.1f km/h", speed))")
+        }
+        if let speed = entry.track?.maximumKmh, speed.isFinite, speed >= 0 {
+            values.append("Max \(String(format: "%.1f km/h", speed))")
+        }
+        return values
+    }
+
+    private var isIncomplete: Bool {
+        guard let track = entry.track else { return false }
+        return track.endedAt == nil || !track.complete
+    }
+
+    private var status: String {
+        var values: [String] = []
+        if let summary = entry.summary { values.append(RideHistoryView.outcome(summary.outcome)) }
+        if let track = entry.track {
+            if track.endedAt == nil {
+                values.append("GPS unfinished")
+            } else if !track.complete {
+                values.append("GPS incomplete")
+            } else if entry.summary == nil {
+                values.append("Complete")
+            }
+        } else {
+            values.append("Summary only")
+        }
+        return values.joined(separator: " · ")
+    }
+}
+
+private struct RideHistorySettingsView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var showingConsent = false
+    @State private var confirmingDeleteSummaries = false
+    @State private var confirmingDiscard = false
+    @State private var confirmingDeleteTracks = false
+    @State private var actionError: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Toggle("Keep ride history", isOn: Binding(get: { model.history.enabled },
+                                                              set: { model.history.setEnabled($0) }))
+                        .accessibilityIdentifier("historyTabToggle")
+                    if let problem = model.history.problem {
+                        Text(problem).font(.footnote).foregroundStyle(.orange)
+                    }
+                    if model.history.isBlocked {
+                        Button("Discard stored history", role: .destructive) { confirmingDiscard = true }
+                            .accessibilityIdentifier("discardHistoryButton")
+                    }
+                    if !model.history.rides.isEmpty {
+                        ShareLink(item: model.history.exportJSON()) {
+                            Label("Export summaries (JSON)", systemImage: "square.and.arrow.up")
+                        }
+                    }
+                    Button("Delete all summaries", role: .destructive) { confirmingDeleteSummaries = true }
+                        .disabled(model.history.isBlocked || (model.history.rides.isEmpty && !model.history.isRecording))
+                } header: {
+                    Text("Ride summaries")
+                } footer: {
+                    Text("Off by default. Saves only the date, ride time and an estimated distance, on this phone, for 30 days (up to 100 rides). Never positions or a track. Starts with your next ride. Deleting summaries does not delete GPS tracks or exported copies.")
+                }
+
+                Section {
+                    Toggle(isOn: Binding(
+                        get: { model.tracks.enabled },
+                        set: { on in
+                            if on {
+                                showingConsent = true
+                            } else {
+                                model.tracks.setEnabled(false)
+                            }
+                        })) {
+                            Label {
+                                Text("Record GPS tracks")
+                            } icon: {
+                                Image(systemName: "location.circle.fill")
+                                    .foregroundStyle(Color.accentColor)
+                            }
+                        }
+                    .accessibilityIdentifier("trackRecordingToggle")
+                    if let problem = model.tracks.problem {
+                        Text(problem).font(.footnote).foregroundStyle(.orange)
+                    }
+                    Button("Delete all GPS tracks", role: .destructive) { confirmingDeleteTracks = true }
+                        .disabled(model.tracks.tracks.isEmpty && model.tracks.problem == nil)
+                        .accessibilityIdentifier("deleteAllTracksButton")
+                } header: {
+                    Text("GPS tracks")
+                } footer: {
+                    Text("Off by default and separate from ride history. Recording starts with your next new ride. Turning it off stops the current recording but keeps saved tracks until you delete them. The latest \(RideTrackStore.maxTracks) tracks are kept. GPS distances are estimates, not the bike's odometer. Deleting tracks does not delete summaries or exported copies.")
+                }
+            }
+            .navigationTitle("History settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .alert("Record GPS tracks?", isPresented: $showingConsent) {
+                Button("Turn on recording") { model.tracks.setEnabled(true) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Future rides can save precise GPS locations, timestamps and accuracy on this phone, along with available speed, altitude, course and navigation and dashboard data, including turn distances, states and reasons for clearing the dashboard. Recording starts with your next new ride. Turning it off stops recording but does not delete saved tracks.")
+            }
+            .confirmationDialog("Delete all ride summaries?", isPresented: $confirmingDeleteSummaries, titleVisibility: .visible) {
+                Button("Delete all summaries", role: .destructive) {
+                    if !model.history.deleteAll() {
+                        actionError = model.history.problem ?? "The summaries could not be deleted. Please try again."
+                    }
+                }
+            } message: {
+                Text("This stops the current summary recording. GPS tracks and exported copies are not deleted.")
+            }
+            .confirmationDialog("Discard the stored history? It can't be read by this version.",
+                                isPresented: $confirmingDiscard, titleVisibility: .visible) {
+                Button("Discard", role: .destructive) {
+                    model.history.discardStored()
+                    if model.history.isBlocked {
+                        actionError = model.history.problem ?? "The stored history could not be discarded. Please try again."
+                    }
+                }
+            }
+            .confirmationDialog("Delete all GPS tracks?", isPresented: $confirmingDeleteTracks, titleVisibility: .visible) {
+                Button("Delete all tracks", role: .destructive) {
+                    if !model.tracks.deleteAll() {
+                        actionError = model.tracks.problem ?? "The saved tracks could not be deleted. Please try again."
+                    }
+                }
+            } message: {
+                Text("This also discards any unreadable saved tracks and stops the current track. Ride-history summaries and exported copies are not deleted.")
+            }
+            .alert("Couldn't complete the action", isPresented: Binding(
+                get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
+                    Button("OK", role: .cancel) { actionError = nil }
+                } message: {
+                    Text(actionError ?? "Please try again.")
+                }
         }
     }
 }
