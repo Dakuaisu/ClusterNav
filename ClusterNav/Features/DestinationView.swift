@@ -2,8 +2,6 @@ import MapKit
 import RideCore
 import SwiftUI
 
-/// Where-to screen: search by name first, then favourites, the map, and pasted
-/// coordinates. Every path goes through the same confirmation.
 struct DestinationPicker: View {
     @Environment(AppModel.self) private var model
     @State private var pasted = ""
@@ -11,6 +9,13 @@ struct DestinationPicker: View {
     @State private var showCoordinates = false
     @State private var renaming: Favourite?
     @State private var newLabel = ""
+    @State private var shortcutSetup: ShortcutTarget?
+    @State private var shortcutReplacement: ShortcutReplacement?
+    @State private var showShortcutReplacement = false
+    @FocusState private var searchFocused: Bool
+
+    var expandPanel: () -> Void = {}
+    var collapsePanel: () -> Void = {}
 
     var body: some View {
         @Bindable var search = model.search
@@ -18,9 +23,10 @@ struct DestinationPicker: View {
         Section {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search places, landmarks, addresses", text: $search.query)
+                TextField("Where to?", text: $search.query)
                     .autocorrectionDisabled()
                     .submitLabel(.search)
+                    .focused($searchFocused)
                     .accessibilityIdentifier("searchField")
                 if model.search.isResolving {
                     ProgressView()
@@ -34,52 +40,151 @@ struct DestinationPicker: View {
                     .accessibilityLabel("Clear search")
                 }
             }
-            .padding(.vertical, 6)
+            .font(.body.weight(.medium))
+            .padding(.horizontal, 16)
+            .frame(minHeight: 50)
+            .background(Color.primary.opacity(0.08), in: Capsule())
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+        }
+        .onChange(of: searchFocused) { _, focused in
+            if focused { expandPanel() }
+        }
+        .sheet(item: $shortcutSetup) { target in
+            ShortcutSetup(target: target)
+        }
 
-            ForEach(model.search.suggestions) { suggestion in
-                Button {
-                    model.useSearchSuggestion(suggestion)
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "mappin.circle.fill")
-                            .font(.title2)
-                            .foregroundStyle(.red)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(suggestion.title).foregroundStyle(.primary)
-                            if !suggestion.subtitle.isEmpty {
-                                Text(suggestion.subtitle)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(2)
+        Section {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ShortcutButton(title: "Home", systemImage: "house.fill", place: model.places.home) {
+                        searchFocused = false
+                        expandPanel()
+                        shortcutSetup = .home
+                    }
+                    ShortcutButton(title: "Work", systemImage: "briefcase.fill", place: model.places.work) {
+                        searchFocused = false
+                        expandPanel()
+                        shortcutSetup = .work
+                    }
+                    PasteButton(payloadType: String.self) { strings in
+                        guard let text = strings.first else { return }
+                        Task { @MainActor in model.handleIncoming(text) }
+                    }
+                    .labelStyle(.titleAndIcon)
+                    .buttonBorderShape(.capsule)
+                    .tint(RideTheme.cobalt)
+                    .fixedSize()
+                    .accessibilityIdentifier("pasteLinkButton")
+                    Button {
+                        expandPanel()
+                        searchFocused = false
+                        withAnimation(.snappy) { showCoordinates.toggle() }
+                    } label: {
+                        HStack {
+                            Image(systemName: "number")
+                            Text("Coords")
+                                .accessibilityLabel("Coordinates or plus code")
+                        }
+                    }
+                    .buttonStyle(PillStyle())
+                    .accessibilityIdentifier("coordinatesButton")
+                    .accessibilityValue(showCoordinates ? "Expanded" : "Collapsed")
+                    .accessibilityHint("Show or hide coordinate entry")
+                    Button {
+                        searchFocused = false
+                        collapsePanel()
+                    } label: {
+                        HStack {
+                            Image(systemName: "hand.tap")
+                            Text("Pick on map")
+                        }
+                    }
+                    .buttonStyle(PillStyle())
+                    .accessibilityIdentifier("mapPickButton")
+                    .disabled(model.provider == nil)
+                    .accessibilityHint(model.provider == nil ? "Map unavailable" : "Long-press the map to choose a destination")
+                }
+            }
+            .scrollClipDisabled()
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            if let message = model.linkMessage {
+                Text(message).font(.footnote).foregroundStyle(.orange)
+            }
+        }
+        .alert("Replace shortcut?", isPresented: $showShortcutReplacement, presenting: shortcutReplacement) { replacement in
+            Button("Replace \(replacement.target.title)", role: .destructive) {
+                model.setShortcut(replacement.target.shortcut, label: replacement.place.label,
+                                  coordinate: replacement.place.coordinate)
+                shortcutReplacement = nil
+            }
+            Button("Cancel", role: .cancel) { shortcutReplacement = nil }
+        } message: { replacement in
+            Text("Replace your current \(replacement.target.title) shortcut with \(replacement.place.label)?")
+        }
+
+        if showCoordinates {
+            Section("Coordinates or plus code") {
+                HStack {
+                    TextField("12.9716, 77.5946 or 7J4VWHC2+VG", text: $pasted)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                        .accessibilityIdentifier("pasteField")
+                    Button("Use") {
+                        if let error = model.proposePasted(pasted) {
+                            pasteError = Self.message(for: error)
+                        } else {
+                            pasteError = nil
+                            pasted = ""
+                        }
+                    }
+                    .disabled(pasted.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .accessibilityIdentifier("usePastedButton")
+                }
+                if let pasteError {
+                    Text(pasteError)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                        .accessibilityIdentifier("pasteError")
+                }
+            }
+        }
+
+        if !model.search.suggestions.isEmpty || model.search.errorMessage != nil {
+            Section {
+                ForEach(model.search.suggestions) { suggestion in
+                    Button {
+                        searchFocused = false
+                        model.useSearchSuggestion(suggestion)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "mappin.circle.fill")
+                                .font(.title2)
+                                .foregroundStyle(.red)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(suggestion.title).foregroundStyle(.primary)
+                                if !suggestion.subtitle.isEmpty {
+                                    Text(suggestion.subtitle)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                }
                             }
                         }
                     }
+                    .accessibilityIdentifier("suggestion-\(suggestion.id)")
                 }
-                .accessibilityIdentifier("suggestion-\(suggestion.id)")
-            }
-            if let error = model.search.errorMessage {
-                Text(error).font(.footnote).foregroundStyle(.orange)
-            }
-        } footer: {
-            if model.search.suggestions.isEmpty {
+                if let error = model.search.errorMessage {
+                    Text(error).font(.footnote).foregroundStyle(.orange)
+                }
+            } footer: {
                 Text("Search uses Apple Maps.")
             }
         }
 
         if model.search.suggestions.isEmpty {
-            Section {
-                HStack(spacing: 12) {
-                    ShortcutButton(title: "Home", systemImage: "house.fill", place: model.places.home)
-                    ShortcutButton(title: "Work", systemImage: "briefcase.fill", place: model.places.work)
-                }
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-            } footer: {
-                if model.places.home == nil || model.places.work == nil {
-                    Text("Set Home or Work when you confirm a destination.")
-                }
-            }
-
             WaitingDestinations()
 
             if !model.plans.items.isEmpty {
@@ -122,56 +227,6 @@ struct DestinationPicker: View {
                 }
             }
 
-            Section {
-                PasteButton(payloadType: String.self) { strings in
-                    guard let text = strings.first else { return }
-                    Task { @MainActor in model.handleIncoming(text) }
-                }
-                .labelStyle(.titleAndIcon)
-                .accessibilityIdentifier("pasteLinkButton")
-                if let message = model.linkMessage {
-                    Text(message).font(.footnote).foregroundStyle(.orange)
-                }
-            } header: {
-                Text("From another app")
-            } footer: {
-                Text("Copy a place from Apple Maps, Google Maps or WhatsApp and paste it here, or use Share → ClusterNav.")
-            }
-
-            Section {
-                if model.provider != nil {
-                    Button {
-                        model.selectedTab = .map
-                    } label: {
-                        Label("Pick a spot on the map", systemImage: "hand.tap")
-                    }
-                }
-                DisclosureGroup("Coordinates or plus code", isExpanded: $showCoordinates) {
-                    HStack {
-                        TextField("12.9716, 77.5946 or 7J4VWHC2+VG", text: $pasted)
-                            .textInputAutocapitalization(.characters)
-                            .autocorrectionDisabled()
-                            .accessibilityIdentifier("pasteField")
-                        Button("Use") {
-                            if let error = model.proposePasted(pasted) {
-                                pasteError = Self.message(for: error)
-                            } else {
-                                pasteError = nil
-                                pasted = ""
-                            }
-                        }
-                        .disabled(pasted.trimmingCharacters(in: .whitespaces).isEmpty)
-                        .accessibilityIdentifier("usePastedButton")
-                    }
-                    if let pasteError {
-                        Text(pasteError)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                            .accessibilityIdentifier("pasteError")
-                    }
-                }
-            }
-
             Section("Favourites") {
                 if model.favourites.items.isEmpty {
                     Text("Save a destination when you confirm it, and it shows up here.")
@@ -193,10 +248,10 @@ struct DestinationPicker: View {
                     }
                     .contextMenu {
                         Button("Set as Home", systemImage: "house") {
-                            model.setShortcut(.home, label: favourite.label, coordinate: favourite.coordinate)
+                            setShortcut(.home, to: favourite)
                         }
                         Button("Set as Work", systemImage: "briefcase") {
-                            model.setShortcut(.work, label: favourite.label, coordinate: favourite.coordinate)
+                            setShortcut(.work, to: favourite)
                         }
                     }
                 }
@@ -209,6 +264,20 @@ struct DestinationPicker: View {
                 }
                 Button("Cancel", role: .cancel) { renaming = nil }
             }
+            Section {
+                Text("Copy a place from Apple Maps, Google Maps or WhatsApp and paste it here, or use Share → ClusterNav.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func setShortcut(_ target: ShortcutTarget, to place: Favourite) {
+        if target.currentPlace(in: model) != nil {
+            shortcutReplacement = ShortcutReplacement(target: target, place: place)
+            showShortcutReplacement = true
+        } else {
+            model.setShortcut(target.shortcut, label: place.label, coordinate: place.coordinate)
         }
     }
 
@@ -224,31 +293,167 @@ struct DestinationPicker: View {
     }
 }
 
-/// One-tap Home/Work: goes straight to route options when set.
+private enum ShortcutTarget: String, Identifiable {
+    case home = "Home"
+    case work = "Work"
+
+    var id: String { rawValue }
+    var title: String { rawValue }
+    var shortcut: AppModel.Shortcut { self == .home ? .home : .work }
+
+    @MainActor
+    func currentPlace(in model: AppModel) -> Favourite? {
+        self == .home ? model.places.home : model.places.work
+    }
+}
+
+private struct ShortcutReplacement {
+    let target: ShortcutTarget
+    let place: Favourite
+}
+
 private struct ShortcutButton: View {
     @Environment(AppModel.self) private var model
     let title: String
     let systemImage: String
     let place: Favourite?
+    let onUnset: () -> Void
 
     var body: some View {
         Button {
-            if let place { model.navigate(to: place) }
-        } label: {
-            VStack(spacing: 6) {
-                Image(systemName: systemImage).font(.title2)
-                Text(title).font(.headline)
-                Text(place == nil ? "Not set" : "Go")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            if let place {
+                model.navigate(to: place)
+            } else {
+                onUnset()
             }
-            .frame(maxWidth: .infinity, minHeight: 84)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        } label: {
+            HStack {
+                Image(systemName: systemImage)
+                Text(title)
+            }
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(place == nil ? Color.secondary : Color.accentColor)
-        .disabled(place == nil)
+        .buttonStyle(PillStyle())
+        .accessibilityHint(place == nil ? "Set your \(title) shortcut" : "Get routes to \(title)")
         .accessibilityIdentifier("shortcut-\(title)")
+    }
+}
+
+private struct ShortcutSetup: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var search = PlaceSearch()
+    @State private var candidate: Favourite?
+    @State private var showReplacement = false
+    @FocusState private var searchFocused: Bool
+
+    let target: ShortcutTarget
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let candidate {
+                    confirmation(for: candidate)
+                } else {
+                    searchContent
+                }
+            }
+            .navigationTitle(candidate == nil ? "Set \(target.title)" : "Confirm \(target.title)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .accessibilityIdentifier("cancelShortcutSetupButton")
+                }
+            }
+            .alert("Replace \(target.title)?", isPresented: $showReplacement, presenting: candidate) { place in
+                Button("Replace \(target.title)", role: .destructive) { save(place) }
+                Button("Cancel", role: .cancel) { }
+            } message: { place in
+                Text("Replace your current \(target.title) shortcut with \(place.label)?")
+            }
+        }
+        .onAppear { searchFocused = true }
+        .onDisappear { search.clear() }
+    }
+
+    @ViewBuilder
+    private var searchContent: some View {
+        @Bindable var search = search
+        List {
+            Section {
+                HStack {
+                    TextField("Search for \(target.title)", text: $search.query)
+                        .autocorrectionDisabled()
+                        .submitLabel(.search)
+                        .focused($searchFocused)
+                        .accessibilityIdentifier("shortcutSearchField")
+                    if search.isResolving { ProgressView() }
+                }
+                ForEach(search.suggestions) { suggestion in
+                    Button {
+                        search.resolve(suggestion) { coordinate, name in
+                            searchFocused = false
+                            search.clear()
+                            candidate = Favourite(label: name, coordinate: coordinate)
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(suggestion.title).foregroundStyle(.primary)
+                            if !suggestion.subtitle.isEmpty {
+                                Text(suggestion.subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("shortcutSuggestion-\(suggestion.id)")
+                }
+                if let error = search.errorMessage {
+                    Text(error).font(.footnote).foregroundStyle(.orange)
+                }
+            } footer: {
+                Text("Search uses Apple Maps. Choose a result to review it before saving.")
+            }
+        }
+    }
+
+    private func confirmation(for place: Favourite) -> some View {
+        let location = CLLocationCoordinate2D(latitude: place.coordinate.latitude, longitude: place.coordinate.longitude)
+        return Form {
+            Section {
+                Map(initialPosition: .region(MKCoordinateRegion(center: location, latitudinalMeters: 900,
+                                                                longitudinalMeters: 900))) {
+                    Marker(place.label, coordinate: location)
+                }
+                .frame(height: 200)
+                .listRowInsets(EdgeInsets())
+                .allowsHitTesting(false)
+                .accessibilityLabel("Map showing the shortcut location")
+                Text(place.label)
+            } footer: {
+                Text(String(format: "%.6f, %.6f", place.coordinate.latitude, place.coordinate.longitude))
+                    .font(.caption.monospaced())
+            }
+            Section {
+                Button("Save \(target.title)") {
+                    if target.currentPlace(in: model) != nil {
+                        showReplacement = true
+                    } else {
+                        save(place)
+                    }
+                }
+                .accessibilityIdentifier("saveShortcutButton")
+                Button("Choose a different place") {
+                    candidate = nil
+                    searchFocused = true
+                }
+            }
+        }
+    }
+
+    private func save(_ place: Favourite) {
+        model.setShortcut(target.shortcut, label: place.label, coordinate: place.coordinate)
+        dismiss()
     }
 }
 
@@ -261,6 +466,7 @@ struct DestinationConfirmation: View {
     @State private var saveAsFavourite = false
     @State private var shortcut: AppModel.Shortcut?
     @State private var stopID: UUID?
+    @State private var showShortcutReplacement = false
 
     init(pending: AppModel.PendingDestination) {
         self.pending = pending
@@ -317,8 +523,11 @@ struct DestinationConfirmation: View {
 
                 Section {
                     Button {
-                        model.confirmDestination(label: label, saveAsFavourite: saveAsFavourite, shortcut: shortcut,
-                                                 stop: model.stopCandidates.first { $0.id == stopID })
+                        if shortcutAlreadySet {
+                            showShortcutReplacement = true
+                        } else {
+                            confirm()
+                        }
                     } label: {
                         Text(model.mode == .simulation ? "Use this destination" : "Get routes")
                             .font(.headline)
@@ -340,7 +549,34 @@ struct DestinationConfirmation: View {
                         .accessibilityIdentifier("cancelDestinationButton")
                 }
             }
+            .alert("Replace \(shortcutTitle)?", isPresented: $showShortcutReplacement) {
+                Button("Replace and continue", role: .destructive) { confirm() }
+                Button("Cancel", role: .cancel) { }
+            } message: {
+                Text("Your current \(shortcutTitle) shortcut will be replaced with this destination.")
+            }
         }
+    }
+
+    private var shortcutAlreadySet: Bool {
+        switch shortcut {
+        case .some(.home): model.places.home != nil
+        case .some(.work): model.places.work != nil
+        case .none: false
+        }
+    }
+
+    private var shortcutTitle: String {
+        switch shortcut {
+        case .some(.home): "Home"
+        case .some(.work): "Work"
+        case .none: "shortcut"
+        }
+    }
+
+    private func confirm() {
+        model.confirmDestination(label: label, saveAsFavourite: saveAsFavourite, shortcut: shortcut,
+                                 stop: model.stopCandidates.first { $0.id == stopID })
     }
 
     private var footer: String {
