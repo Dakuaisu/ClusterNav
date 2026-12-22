@@ -41,14 +41,39 @@ struct RootView: View {
     @State private var shortcutMessage: String?
 
     var body: some View {
+        tabsWithFeedback
+        .sheet(item: confirmationBinding) { pending in
+            DestinationConfirmation(pending: pending.value)
+                .interactiveDismissDisabled()
+        }
+        .alert("Route preview", isPresented: shortcutMessageBinding) {
+            Button("OK") { shortcutMessage = nil }
+        } message: {
+            Text(shortcutMessage ?? "")
+        }
+        .task {
+            consumeShortcutsIfActive()
+            updateIdleTimer()
+        }
+        .onChange(of: scenePhase) { _, _ in
+            consumeShortcutsIfActive()
+            updateIdleTimer()
+        }
+        .onChange(of: model.stage) { _, _ in updateIdleTimer() }
+        .onChange(of: model.navigationState) { _, _ in updateIdleTimer() }
+        .onChange(of: model.guidance?.state) { _, _ in updateIdleTimer() }
+        .onChange(of: model.energySaving) { _, _ in updateIdleTimer() }
+        .onChange(of: shortcutHandoff.pending) { _, _ in consumeShortcutsIfActive() }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .tint(RideTheme.cobalt)
+    }
+
+    private var tabs: some View {
         @Bindable var model = model
-        TabView(selection: $model.selectedTab) {
+        return TabView(selection: $model.selectedTab) {
             RideView()
                 .tabItem { Label("Ride", systemImage: "location.north.line.fill") }
                 .tag(AppModel.Tab.ride)
-            MapTabView()
-                .tabItem { Label("Map", systemImage: "map") }
-                .tag(AppModel.Tab.map)
             BikeView()
                 .tabItem { Label("Bike", systemImage: "antenna.radiowaves.left.and.right") }
                 .tag(AppModel.Tab.bike)
@@ -61,21 +86,43 @@ struct RootView: View {
                     .tag(AppModel.Tab.diagnostics)
             }
         }
-        .sheet(item: confirmationBinding) { pending in
-            DestinationConfirmation(pending: pending.value)
-                .interactiveDismissDisabled()
+    }
+
+    private var tabsWithFeedback: some View {
+        tabs.sensoryFeedback(.success, trigger: arrivalFeedbackState, condition: shouldNotifyArrival)
+    }
+
+    private var shortcutMessageBinding: Binding<Bool> {
+        Binding(get: { shortcutMessage != nil }, set: { if !$0 { shortcutMessage = nil } })
+    }
+
+    private enum ArrivalFeedbackState: Equatable {
+        case other, riding, atStop, arrived
+    }
+
+    private func shouldNotifyArrival(_ old: ArrivalFeedbackState, _ new: ArrivalFeedbackState) -> Bool {
+        scenePhase == .active && old == .riding && (new == .arrived || new == .atStop)
+    }
+
+    private var arrivalFeedbackState: ArrivalFeedbackState {
+        switch model.stage {
+        case .navigating:
+            model.navigationState == .arrived || model.guidance?.state == .arrived ? .arrived : .riding
+        case .atStop:
+            .atStop
+        default:
+            .other
         }
-        .alert("Route preview", isPresented: Binding(
-            get: { shortcutMessage != nil },
-            set: { if !$0 { shortcutMessage = nil } }
-        )) {
-            Button("OK") { shortcutMessage = nil }
-        } message: {
-            Text(shortcutMessage ?? "")
+    }
+
+    private func updateIdleTimer() {
+        let navigating: Bool
+        if case .navigating = model.stage {
+            navigating = model.navigationState != .arrived && model.guidance?.state != .arrived
+        } else {
+            navigating = false
         }
-        .task { consumeShortcutsIfActive() }
-        .onChange(of: scenePhase) { _, _ in consumeShortcutsIfActive() }
-        .onChange(of: shortcutHandoff.pending) { _, _ in consumeShortcutsIfActive() }
+        UIApplication.shared.isIdleTimerDisabled = scenePhase == .active && navigating && !model.energySaving
     }
 
     private func consumeShortcutsIfActive() {
@@ -89,7 +136,7 @@ struct RootView: View {
         var id: String { "\(value.coordinate.latitude),\(value.coordinate.longitude)" }
     }
 
-    /// Shown from any tab: long-press on the Map tab, search, favourites and pasted
+    /// Shown from any tab: long-press on the map, search, favourites and pasted
     /// coordinates all lead to the same confirmation.
     private var confirmationBinding: Binding<Identified?> {
         Binding(

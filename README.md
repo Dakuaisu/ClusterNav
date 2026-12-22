@@ -94,8 +94,8 @@ open ClusterNav.xcodeproj
 
 1. Select the **ClusterNav** scheme and an iPhone simulator, then run the app.
 2. Open **Ride settings → Advanced** and enable **Simulation mode**.
-3. On the Ride tab, expand **Coordinates or plus code**, enter `12.9716, 77.5946`, confirm the destination, then tap **Start**.
-4. Watch the turn card and distance update on the synthetic route. Tap **End ride** to return to the picker.
+3. On the Ride tab, tap **Coords**, enter `12.9716, 77.5946`, confirm the destination, then tap **Start**.
+4. Watch the turn card and distance update on the synthetic route. Tap the red stop button and confirm **End ride** to return to the picker.
 
 **Show Diagnostics tab**, in the same settings section, reveals the bench tools.
 
@@ -112,7 +112,8 @@ The [setup guide](docs/setup.md) covers Xcode first-launch setup, Developer Mode
 ## Using the app
 
 - **Pre-Ride Ready.** While parked, check **Route**, **Position**, **Bike** and **Helmet audio** in the route preview. **Start** checks your current position in live mode. Bike connection and spoken directions do not block starting.
-- **Route alternatives.** In a live preview, tap **See routes on the map**. Tap a route line or its time-and-distance label to select it, then return to **Ride** and tap **Start**.
+- **Route alternatives.** In a live preview, the routes are drawn on the map behind the panel. Pick one in the list, or tap its line or time-and-distance label, then tap **Start**.
+- **Cockpit.** While riding, tap the gauge button for a black, high-contrast view of the next turn; tap the map button to go back. The screen stays awake while riding unless Energy saving is on.
 - **Siri Home or Work preview.** Save **Home** or **Work** under **Ride settings → Places**, then try "Preview my route home in ClusterNav". Siri opens the app for a preview; tap **Start** separately. Siri invocation has not been validated on a physical iPhone.
 - **Rehearse the route.** In the route preview, open **Rehearse this route** to step through each turn and tap **Hear it**. The cue plays on the audio output in use, so it also checks the headset.
 - **Stops on the way.** In a live preview with no stop yet, open **Fuel or a rest stop on the way**. Places come from Apple Maps, listed with the least added time first; picking one plans the ride again, to the stop first. Not yet tried against live Apple Maps results.

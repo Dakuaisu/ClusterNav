@@ -2,58 +2,56 @@ import MapKit
 import SwiftUI
 import UIKit
 
-/// Full-screen map: long-press to choose a destination, see route options before
-/// starting, and follow the ride.
-struct MapTabView: View {
+/// The one map behind the whole Ride tab. Panels float over it and report the
+/// space they cover, so it is never rebuilt or resized between planning and riding.
+struct RideMap: View {
     @Environment(AppModel.self) private var model
+    let insets: UIEdgeInsets
 
     var body: some View {
         if let provider = model.provider {
-            ZStack(alignment: .bottom) {
-                ProviderMapHost(view: provider.mapHostView)
-                    .ignoresSafeArea(edges: .top)
-                    .accessibilityLabel("Map. \(hint).")
-                    .onAppear { provider.setMapVisible(true) }
-                    .onDisappear { provider.setMapVisible(false) }
-
-                HStack(spacing: 12) {
-                    Label(hint, systemImage: hintSymbol)
-                        .font(.subheadline.weight(.medium))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .background(.regularMaterial, in: Capsule())
-                    Spacer()
-                    Button {
-                        provider.recenter()
-                    } label: {
-                        Image(systemName: "location.fill")
-                            .font(.title3)
-                            .frame(width: 48, height: 48)
-                            .background(.regularMaterial, in: Circle())
-                    }
-                    .accessibilityLabel("Re-centre map")
-                }
-                .padding()
-            }
+            ProviderMapHost(view: provider.mapHostView)
+                .accessibilityLabel("Map. \(Self.hint(for: model) ?? "")")
+                .onAppear { provider.setMapVisible(true) }
+                .onDisappear { provider.setMapVisible(false) }
+                .onChange(of: insets, initial: true) { _, insets in provider.setMapInsets(insets) }
         } else {
             ContentUnavailableView("Map unavailable", systemImage: "map",
                                    description: Text("This build has no live map provider."))
         }
     }
 
-    private var hint: String {
+    /// Nil when the panels already say everything.
+    static func hint(for model: AppModel) -> String? {
         switch model.stage {
-        case .choosing, .confirming, .failed: "Long-press to set a destination"
-        case .requesting: "Finding routes…"
-        case .preview: "Tap a route to select it"
-        case .navigating: model.mode == .simulation ? "Simulated ride - not drawn on the map" : "Navigating"
-        case .atStop: "At your stop"
+        case .choosing, .confirming: "Long-press to set a destination"
+        case .preview: model.mode == .simulation ? "Simulation: route not drawn on the map" : "Tap a route to select it"
+        case .navigating: model.mode == .simulation ? "Simulated ride - not drawn on the map" : nil
+        case .failed, .requesting, .atStop: nil
         }
     }
+}
 
-    private var hintSymbol: String {
-        if case .navigating = model.stage { return "location.north.line.fill" }
-        return "hand.tap"
+/// Hint and re-centre button, resting on whichever panel is below them.
+struct MapControls: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if let provider = model.provider {
+            HStack(spacing: 12) {
+                if let hint = RideMap.hint(for: model) {
+                    Text(hint)
+                        .font(.footnote.weight(.medium))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                        .glassSurface(Capsule())
+                }
+                Spacer(minLength: 0)
+                GlassCircleButton(systemImage: "location.fill") { provider.recenter() }
+                    .accessibilityLabel("Re-centre map")
+                    .accessibilityIdentifier("recenterMapButton")
+            }
+        }
     }
 }
 
@@ -181,7 +179,7 @@ enum RoutePreviewGeometry {
         guard map.bounds.width > 0, map.bounds.height > 0 else { return }
         let lines = annotations.map { screenPoints(for: $0.overlay, on: map) }
         let order = annotations.indices.sorted { annotations[$0].selected && !annotations[$1].selected }
-        let visible = map.bounds.insetBy(dx: 8, dy: 8)
+        let visible = map.bounds.inset(by: map.layoutMargins).insetBy(dx: 8, dy: 8)
         var occupied: [CGRect] = []
 
         for index in order {

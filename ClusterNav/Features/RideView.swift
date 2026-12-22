@@ -3,81 +3,142 @@ import SwiftUI
 
 struct RideView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showSettings = false
+    @State private var panelSize: RidePanelSize = .medium
+    @State private var showingCockpit = false
+    @State private var coveredTop: CGFloat = 0
+    @State private var coveredBottom: CGFloat = 0
 
     var body: some View {
         NavigationStack {
-            List {
-                StatusChips()
-
-                if model.mode == .live, !model.termsAccepted, let provider = model.provider {
-                    Section("Before your first ride") {
-                        Text(provider.termsNotice).font(.footnote)
-                        Button("I understand") { model.acceptTerms() }
-                            .accessibilityIdentifier("acceptTermsButton")
+            GeometryReader { geometry in
+                ZStack {
+                    if ridingTo == nil || !showingCockpit {
+                        RideMap(insets: UIEdgeInsets(top: geometry.safeAreaInsets.top + coveredTop + 8, left: 8,
+                                                     bottom: geometry.safeAreaInsets.bottom + coveredBottom + 8, right: 8))
+                            .ignoresSafeArea()
+                            .transition(.opacity)
+                    }
+                    if let ridingTo {
+                        ActiveRideView(pending: ridingTo, showingCockpit: $showingCockpit,
+                                       coveredTop: $coveredTop, coveredBottom: $coveredBottom)
+                            .transition(.opacity)
+                    } else {
+                        planning(height: geometry.size.height)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
-
-                switch model.stage {
-                case .choosing, .confirming:
-                    if model.recoveryOffer != nil { RecoveryPrompt() }
-                    DestinationPicker()
-                case .requesting(let pending):
-                    Section {
-                        HStack(spacing: 12) {
-                            ProgressView()
-                            Text("Finding routes to \(Self.title(pending))…")
-                        }
-                        .padding(.vertical, 8)
-                        Button("Cancel", role: .cancel) { model.cancelRouteOperation() }
-                            .accessibilityIdentifier("cancelRequestButton")
-                    }
-                case .preview(let pending):
-                    RouteChoice(pending: pending)
-                case .navigating(let pending):
-                    Navigating(pending: pending)
-                case .atStop(let pending):
-                    AtStop(pending: pending)
-                case .failed(_, let message):
-                    Section {
-                        Label(message, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                            .accessibilityIdentifier("routeError")
-                        Button("Try again") { model.retry() }
-                        Button("Choose another destination") { model.cancelDestination() }
-                    } header: {
-                        Text("Couldn't get a route")
-                    }
-                }
-
-                Section {
-                    EmptyView()
-                } footer: {
-                    Text(routeUsageText)
-                }
+                .animation(reduceMotion ? nil : RideTheme.motion, value: ridingTo == nil)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: showingCockpit)
             }
-            .navigationTitle(navigationTitle)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showSettings = true
-                    } label: {
-                        Image(systemName: "gearshape")
-                    }
-                    .accessibilityLabel("Ride settings")
-                    .accessibilityIdentifier("rideSettingsButton")
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
+            .toolbar(ridingTo != nil && showingCockpit ? .hidden : .automatic, for: .tabBar)
+            .navigationTitle("Ride")
             .sheet(isPresented: $showSettings) { RideSettingsView() }
+            .onChange(of: model.stage) { _, stage in
+                withAnimation(reduceMotion ? nil : RideTheme.motion) {
+                    switch stage {
+                    case .choosing, .requesting, .preview, .atStop, .failed:
+                        panelSize = .medium
+                        showingCockpit = false
+                    case .confirming, .navigating: break
+                    }
+                }
+            }
+            .sensoryFeedback(.selection, trigger: model.selectedRouteID) { old, new in
+                old != nil && new != nil && old != new
+            }
         }
     }
 
-    private var navigationTitle: String {
+    private var ridingTo: AppModel.PendingDestination? {
+        if case .navigating(let pending) = model.stage { return pending }
+        return nil
+    }
+
+    private func planning(height: CGFloat) -> some View {
+        VStack(spacing: 10) {
+            GlassGroup {
+                HStack(spacing: 8) {
+                    StatusChips()
+                    Spacer(minLength: 0)
+                    GlassCircleButton(systemImage: "gearshape.fill", size: 44) { showSettings = true }
+                        .accessibilityLabel("Ride settings")
+                        .accessibilityIdentifier("rideSettingsButton")
+                }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { coveredTop = $0 }
+            Spacer(minLength: 0)
+            MapControls()
+            RidePanel(size: $panelSize, availableHeight: height - 60, onSettle: { coveredBottom = $0 + 58 }) {
+                planningList
+            } footer: {
+                if case .preview = model.stage { PreviewActions() }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.bottom, 8)
+    }
+
+    private var planningList: some View {
+        List {
+            Group { planningSections }
+                .listRowBackground(RideTheme.card)
+        }
+        .listStyle(.insetGrouped)
+        .listSectionSpacing(14)
+        .contentMargins(.horizontal, 14, for: .scrollContent)
+        .contentMargins(.top, 4, for: .scrollContent)
+        .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    @ViewBuilder private var planningSections: some View {
+        if model.mode == .live, !model.termsAccepted, let provider = model.provider {
+            Section("Before your first ride") {
+                Text(provider.termsNotice).font(.footnote)
+                Button("I understand") { model.acceptTerms() }
+                    .accessibilityIdentifier("acceptTermsButton")
+            }
+        }
+
         switch model.stage {
-        case .navigating: "Navigating"
-        case .preview: "Choose a route"
-        case .atStop: "At your stop"
-        default: "Where to?"
+        case .choosing, .confirming:
+            if model.recoveryOffer != nil { RecoveryPrompt() }
+            DestinationPicker(expandPanel: { panelSize = .expanded }, collapsePanel: { panelSize = .compact })
+        case .requesting(let pending):
+            Section {
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text("Finding routes to \(Self.title(pending))…")
+                }
+                .padding(.vertical, 8)
+                Button("Cancel", role: .cancel) { model.cancelRouteOperation() }
+                    .accessibilityIdentifier("cancelRequestButton")
+            }
+        case .preview(let pending):
+            RouteChoice(pending: pending)
+        case .atStop(let pending):
+            AtStop(pending: pending)
+        case .failed(_, let message):
+            Section {
+                Label(message, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .accessibilityIdentifier("routeError")
+                Button("Try again") { model.retry() }
+                Button("Choose another destination") { model.cancelDestination() }
+            } header: {
+                Text("Couldn't get a route")
+            }
+        case .navigating:
+            EmptyView()
+        }
+
+        Section {
+            EmptyView()
+        } footer: {
+            Text(routeUsageText)
         }
     }
 
@@ -105,28 +166,21 @@ private struct StatusChips: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        Section {
-            HStack(spacing: 8) {
-                Button {
-                    model.selectedTab = .bike
-                } label: {
-                    Chip(text: model.bike.state.isReady ? "Bike connected" : "Bike not connected",
-                         systemImage: model.bike.state.isReady ? "checkmark.circle.fill"
-                             : "antenna.radiowaves.left.and.right.slash",
-                         tint: model.bike.state.isReady ? .green : .orange)
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Opens the Bike tab")
-                .accessibilityIdentifier("linkStatus")
-                if model.mode == .simulation {
-                    Chip(text: "Simulation", systemImage: "testtube.2", tint: .purple)
-                        .accessibilityIdentifier("simulationBadge")
-                } else {
-                    Chip(text: model.provider?.name ?? "Live", systemImage: "map.fill", tint: .blue)
-                }
-            }
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets())
+        Button {
+            model.selectedTab = .bike
+        } label: {
+            Chip(text: model.bike.state.isReady ? "Bike connected" : "No bike",
+                 systemImage: model.bike.state.isReady ? "checkmark.circle.fill"
+                     : "antenna.radiowaves.left.and.right.slash",
+                 tint: model.bike.state.isReady ? .green : .orange)
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel(model.bike.state.isReady ? "Bike connected" : "Bike not connected")
+        .accessibilityHint("Opens the Bike tab")
+        .accessibilityIdentifier("linkStatus")
+        if model.mode == .simulation {
+            Chip(text: "Simulation", systemImage: "testtube.2", tint: .purple)
+                .accessibilityIdentifier("simulationBadge")
         }
     }
 }
@@ -137,12 +191,16 @@ struct Chip: View {
     let tint: Color
 
     var body: some View {
-        Label(text, systemImage: systemImage)
-            .font(.subheadline.weight(.semibold))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(tint.opacity(0.15), in: Capsule())
-            .foregroundStyle(tint)
+        Label {
+            Text(text).foregroundStyle(.primary)
+        } icon: {
+            Image(systemName: systemImage).foregroundStyle(tint)
+        }
+        .font(.subheadline.weight(.semibold))
+        .lineLimit(1)
+        .padding(.horizontal, 14)
+        .frame(minHeight: 44)
+        .glassSurface(Capsule())
     }
 }
 
@@ -163,15 +221,16 @@ private struct RouteChoice: View {
                     HStack(alignment: .center, spacing: 12) {
                         Image(systemName: option.id == model.selectedRouteID ? "checkmark.circle.fill" : "circle")
                             .font(.title2)
-                            .foregroundStyle(option.id == model.selectedRouteID ? Color.accentColor : .secondary)
+                            .foregroundStyle(option.id == model.selectedRouteID ? RideTheme.cobalt : .secondary)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(Format.duration(option.expectedSeconds))
                                 .font(.title3.weight(.semibold))
+                                .monospacedDigit()
                             Text("\(Format.distance(option.distanceMetres))\(option.name.isEmpty ? "" : " · via \(option.name)")")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                             HStack(spacing: 6) {
-                                if option.id == model.routeOptions.first?.id { Tag(text: "Fastest", tint: .green) }
+                                if model.routeOptions.count > 1, option.id == model.routeOptions.first?.id { Tag(text: "Fastest", tint: .green) }
                                 if option.hasHighways { Tag(text: "Highway", tint: .blue) }
                                 if option.hasTolls { Tag(text: "Tolls", tint: .orange) }
                             }
@@ -182,20 +241,21 @@ private struct RouteChoice: View {
                     .padding(.vertical, 4)
                 }
                 .buttonStyle(.plain)
+                .disabled(model.startStatus == .checking || model.previewExpired)
+                .accessibilityAddTraits(option.id == model.selectedRouteID ? .isSelected : [])
                 .accessibilityIdentifier("routeOption-\(option.id)")
-            }
-            if model.mode == .live {
-                Button {
-                    model.selectedTab = .map
-                } label: {
-                    Label("See routes on the map", systemImage: "map")
-                }
             }
         } header: {
             Text("To \(RideView.title(pending))")
+                .font(.title3.weight(.bold))
+                .foregroundStyle(Color.primary)
+                .textCase(nil)
+                .accessibilityAddTraits(.isHeader)
         } footer: {
-            Text(model.mode == .simulation ? "Synthetic demo route" : model.provider?.routingLabel ?? "")
+            if model.mode == .live, let label = model.provider?.routingLabel { Text(label) }
         }
+
+        PreRideReady()
 
         if let stop = pending.stop {
             Section {
@@ -203,38 +263,6 @@ private struct RouteChoice: View {
             } footer: {
                 Text("Times and distances are for the leg to the stop. The rest is calculated when you continue from it.")
             }
-        }
-
-        Section {
-            switch model.startStatus {
-            case .checking:
-                HStack(spacing: 12) {
-                    ProgressView()
-                    Text("Checking your position…")
-                }
-            case .blocked(let reason):
-                Label(reason, systemImage: "location.slash").foregroundStyle(.orange)
-                    .accessibilityIdentifier("startBlocked")
-                Button("Recalculate") { model.recalculatePreview() }
-            case .idle:
-                if model.previewExpired {
-                    Label("This route is more than two minutes old.", systemImage: "clock.badge.exclamationmark")
-                        .foregroundStyle(.orange)
-                    Button("Recalculate") { model.recalculatePreview() }
-                }
-            }
-        }
-
-        Section {
-            startButton
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-        }
-
-        Section {
-            Button("Cancel", role: .cancel) { model.cancelPreview() }
-                .frame(maxWidth: .infinity)
-                .accessibilityIdentifier("cancelPreviewButton")
         }
 
         if model.canSuggestStops {
@@ -245,8 +273,6 @@ private struct RouteChoice: View {
                     Label("Fuel or a rest stop on the way", systemImage: "fuelpump")
                 }
                 .accessibilityIdentifier("findStopsLink")
-            } footer: {
-                Text("Looks along this route and ranks places by the minutes they add, then plans the ride through the one you pick.")
             }
         }
 
@@ -258,11 +284,6 @@ private struct RouteChoice: View {
             }
             .disabled(model.rehearsalSteps.isEmpty)
             .accessibilityIdentifier("rehearseRouteLink")
-        } footer: {
-            Text("Step through every turn of this route and hear its cue through your headset before you leave.")
-        }
-
-        Section {
             Button {
                 planName = RideView.title(pending)
                 namingPlan = true
@@ -274,8 +295,6 @@ private struct RouteChoice: View {
                 Text(planMessage).font(.footnote).foregroundStyle(.secondary)
                     .accessibilityIdentifier("planMessage")
             }
-        } footer: {
-            Text("Keeps this destination, its stop and the toll and highway choices together for another day.")
         }
         .alert("Name this ride plan", isPresented: $namingPlan) {
             TextField("Name", text: $planName)
@@ -284,52 +303,176 @@ private struct RouteChoice: View {
             }
             Button("Cancel", role: .cancel) {}
         }
+    }
+}
 
-        PreRideReady()
+private struct PreviewActions: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            startMessage
+            HStack(spacing: 10) {
+                Button(role: .cancel) { model.cancelPreview() } label: {
+                    Image(systemName: "xmark")
+                        .font(.headline)
+                        .frame(width: 56, height: 56)
+                        .background(Color.primary.opacity(0.1), in: Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(PressStyle())
+                .foregroundStyle(.primary)
+                .accessibilityLabel("Cancel")
+                .accessibilityIdentifier("cancelPreviewButton")
+
+                Button {
+                    model.startNavigation()
+                } label: {
+                    Label("Start", systemImage: "location.north.fill")
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
+                        .frame(maxWidth: .infinity, minHeight: 56)
+                        .background(RideTheme.cobalt.gradient, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(PressStyle())
+                .disabled(model.startStatus == .checking || model.previewExpired || model.selectedRouteID == nil)
+                .accessibilityIdentifier("startNavigationButton")
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 10)
+        .padding(.bottom, 14)
     }
 
-    private var startButton: some View {
-        Button {
-            model.startNavigation()
-        } label: {
-            Label("Start", systemImage: "location.fill")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, minHeight: 44)
+    @ViewBuilder private var startMessage: some View {
+        switch model.startStatus {
+        case .checking:
+            HStack(spacing: 8) {
+                ProgressView()
+                Text("Checking your position…")
+            }
+            .font(.footnote)
+        case .blocked(let reason):
+            Label(reason, systemImage: "location.slash")
+                .font(.footnote)
+                .foregroundStyle(.orange)
+                .accessibilityIdentifier("startBlocked")
+            recalculate
+        case .idle:
+            if model.previewExpired {
+                Label("This route is more than two minutes old.", systemImage: "clock.badge.exclamationmark")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+                recalculate
+            }
         }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.large)
-        .disabled(model.startStatus == .checking || model.previewExpired)
-        .accessibilityIdentifier("startNavigationButton")
+    }
+
+    private var recalculate: some View {
+        Button("Recalculate") { model.recalculatePreview() }
+            .frame(minHeight: 44)
     }
 }
 
 private struct PreRideReady: View {
     @Environment(AppModel.self) private var model
+    @State private var expanded = false
 
     var body: some View {
         Section {
-            ReadyStatusRow(title: "Route", detail: routeDetail, systemImage: "point.topleft.down.curvedto.point.bottomright.up",
-                           tint: model.previewExpired || selectedRoute == nil ? .orange : .accentColor)
-                .accessibilityIdentifier("readyRouteStatus")
-            ReadyStatusRow(title: "Position", detail: positionDetail, systemImage: "location",
-                           tint: .secondary)
-                .accessibilityIdentifier("readyPositionStatus")
-            ReadyStatusRow(title: "Bike", detail: LinkStatusRow.text(model.bike.state), systemImage: "motorcycle",
-                           tint: model.bike.state.isReady ? .green : .orange)
-                .accessibilityIdentifier("readyBikeStatus")
-            ReadyStatusRow(title: "Helmet audio", detail: audioDetail, systemImage: "headphones",
-                           tint: model.voice.holdReason == nil ? .accentColor : .orange)
-                .accessibilityIdentifier("readyAudioStatus")
-        } header: {
-            Label("Pre-Ride Ready", systemImage: "checklist")
-        } footer: {
-            Text("Review while parked. The bike connection and spoken directions do not prevent Start.")
+            VStack(alignment: .leading, spacing: 8) {
+                Button {
+                    withAnimation(.snappy(duration: 0.25)) { expanded.toggle() }
+                } label: {
+                    HStack {
+                        Label("Pre-Ride Ready", systemImage: "checklist").font(.headline)
+                        Spacer()
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                            .accessibilityHidden(true)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                .accessibilityHint("Shows or hides readiness details")
+                .accessibilityIdentifier("rideReadinessButton")
+
+                Text("Review while parked. Bike and audio do not block Start.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+
+                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+                    GridRow {
+                        ReadyIndicator(title: "Route", status: routeStatus, detail: routeDetail,
+                                       symbol: routeReady ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+                                       tint: routeReady ? RideTheme.cobalt : .orange, identifier: "readyRouteStatus")
+                        ReadyIndicator(title: "Position", status: positionStatus, detail: positionDetail,
+                                       symbol: "location.circle", tint: .secondary, identifier: "readyPositionStatus")
+                    }
+                    GridRow {
+                        ReadyIndicator(title: "Bike", status: bikeStatus, detail: LinkStatusRow.text(model.bike.state),
+                                       symbol: model.bike.state.isReady ? "checkmark.circle.fill" : "exclamationmark.triangle",
+                                       tint: model.bike.state.isReady ? .green : .orange, identifier: "readyBikeStatus")
+                        ReadyIndicator(title: "Audio", status: audioStatus, detail: audioDetail,
+                                       symbol: model.voiceEnabled && model.voice.holdReason == nil ? "speaker.wave.2" : "speaker.slash",
+                                       tint: model.voiceEnabled && model.voice.holdReason == nil ? RideTheme.cobalt : .secondary,
+                                       identifier: "readyAudioStatus")
+                    }
+                }
+
+                if expanded {
+                    ReadyStatusRow(title: "Route", detail: routeDetail,
+                                   systemImage: "point.topleft.down.curvedto.point.bottomright.up",
+                                   tint: routeReady ? RideTheme.cobalt : .orange)
+                    ReadyStatusRow(title: "Position", detail: positionDetail, systemImage: "location", tint: .secondary)
+                    ReadyStatusRow(title: "Bike", detail: LinkStatusRow.text(model.bike.state), systemImage: "motorcycle",
+                                   tint: model.bike.state.isReady ? .green : .orange)
+                    ReadyStatusRow(title: "Helmet audio", detail: audioDetail, systemImage: "headphones",
+                                   tint: model.voiceEnabled && model.voice.holdReason == nil ? RideTheme.cobalt : .secondary)
+                }
+            }
         }
     }
 
     private var selectedRoute: RouteOption? {
         model.routeOptions.first { $0.id == model.selectedRouteID }
+    }
+
+    private var routeReady: Bool { !model.previewExpired && selectedRoute != nil }
+
+    private var routeStatus: String {
+        if model.previewExpired { return "Expired" }
+        return selectedRoute == nil ? "None" : "Selected"
+    }
+
+    private var positionStatus: String {
+        if model.mode == .simulation { return "Simulated" }
+        if model.startStatus == .checking { return "Checking" }
+        if case .blocked = model.startStatus { return "Check" }
+        return model.lastFixTime == nil ? "No fix" : "Cached"
+    }
+
+    private var bikeStatus: String {
+        switch model.bike.state {
+        case .unavailable(.unauthorized): "Permission off"
+        case .unavailable(.poweredOff): "Bluetooth off"
+        case .unavailable: "Unavailable"
+        case .idle: "Disconnected"
+        case .scanning: "Scanning"
+        case .connecting: "Connecting"
+        case .discovering: "Checking"
+        case .ready: "Connected"
+        case .reconnecting: "Reconnecting"
+        case .failed: "Failed"
+        }
+    }
+
+    private var audioStatus: String {
+        if !model.voiceEnabled { return "Off" }
+        return model.voice.holdReason == nil ? "On" : "Paused"
     }
 
     private var routeDetail: String {
@@ -342,6 +485,7 @@ private struct PreRideReady: View {
     private var positionDetail: String {
         if model.mode == .simulation { return "Simulated position; Start does not check GPS." }
         if model.startStatus == .checking { return "Checking your current position against the route start…" }
+        if case .blocked(let reason) = model.startStatus { return reason }
         guard let measured = model.lastFixTime else {
             return "No cached fix. Start checks your current position and route origin."
         }
@@ -353,6 +497,29 @@ private struct PreRideReady: View {
         let state = model.voiceEnabled ? "Spoken directions on" : "Spoken directions off"
         let reason = model.voice.holdReason.map { " \($0)" } ?? ""
         return "\(state) · Output: \(model.voice.outputName).\(reason)"
+    }
+}
+
+private struct ReadyIndicator: View {
+    let title: String
+    let status: String
+    let detail: String
+    let symbol: String
+    let tint: Color
+    let identifier: String
+
+    var body: some View {
+        Label {
+            Text("\(title): \(status)")
+        } icon: {
+            Image(systemName: symbol).foregroundStyle(tint)
+        }
+        .font(.caption)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title): \(detail)")
+        .accessibilityValue(status)
+        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -396,76 +563,6 @@ private struct Tag: View {
     }
 }
 
-private struct Navigating: View {
-    @Environment(AppModel.self) private var model
-    let pending: AppModel.PendingDestination
-
-    var body: some View {
-        Section {
-            TurnCard(snapshot: model.guidance, eligible: model.health.directionEligible)
-            RideHealthView(health: model.health)
-        } header: {
-            Text("To \(RideView.title(pending))")
-        } footer: {
-            DashboardIntentView(intent: model.intent, delivery: model.dashboardDelivery)
-        }
-
-        if !model.inbox.waiting.isEmpty {
-            Section {
-                NavigationLink {
-                    QueuedDestinationsView()
-                } label: {
-                    Label("\(model.inbox.waiting.count) destination\(model.inbox.waiting.count == 1 ? "" : "s") waiting",
-                          systemImage: "tray.full")
-                }
-                .accessibilityIdentifier("queuedDestinations")
-            }
-        }
-
-        Section {
-            RouteOperationRow()
-            if model.voiceEnabled {
-                Button {
-                    model.repeatInstruction()
-                } label: {
-                    Label("Repeat instruction", systemImage: "speaker.wave.2")
-                }
-                .disabled(!model.health.directionEligible)
-                .accessibilityIdentifier("repeatInstructionButton")
-            }
-            if model.ride?.phase == .toStop {
-                Button {
-                    model.skipStop()
-                } label: {
-                    Label("Skip the stop", systemImage: "forward.end")
-                }
-                .accessibilityIdentifier("skipStopButton")
-            }
-        } header: {
-            Text("Controls")
-        } footer: {
-            Text("Use these only while parked, or ask a pillion to.")
-        }
-
-        Section {
-            Button(role: .destructive) {
-                model.stopNavigation()
-            } label: {
-                Label("End ride", systemImage: "stop.fill")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(.red)
-            .controlSize(.large)
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
-            .accessibilityIdentifier("stopButton")
-        }
-    }
-}
-
 /// Large next-turn display: arrow, distance, road, arrival time. No arrow is
 /// drawn unless ride health says guidance is current.
 struct TurnCard: View {
@@ -492,15 +589,16 @@ struct TurnCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(headline)
                     .font(.largeTitle.weight(.bold))
+                    .monospacedDigit()
                     .minimumScaleFactor(0.6)
                     .lineLimit(1)
                 if eligible, snapshot?.state == .active, let road = snapshot?.step?.roadText {
                     Text(road).font(.headline).lineLimit(2)
                 }
-                if eligible, snapshot?.state == .active, let remaining = snapshot?.remainingSeconds,
-                   let metres = snapshot?.remainingMetres {
-                    Text("Arrive \(Date().addingTimeInterval(TimeInterval(remaining)).formatted(date: .omitted, time: .shortened)) · \(Format.distance(Double(metres))) · \(Format.duration(Double(remaining)))")
+                if let tripSummary {
+                    Text(tripSummary)
                         .font(.subheadline)
+                        .monospacedDigit()
                         .foregroundStyle(.secondary)
                 }
             }
@@ -509,6 +607,18 @@ struct TurnCard: View {
         .padding(.vertical, 8)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("currentTurn")
+    }
+
+    private var tripSummary: String? {
+        guard eligible, let snapshot, snapshot.state == .active else { return nil }
+        let eta = snapshot.destinationETA ?? snapshot.remainingSeconds.map {
+            Date().addingTimeInterval(TimeInterval($0))
+        }
+        var parts: [String] = []
+        if let eta { parts.append("Arrive \(eta.formatted(date: .omitted, time: .shortened))") }
+        if let metres = snapshot.remainingMetres { parts.append(Format.distance(Double(metres))) }
+        if let seconds = snapshot.remainingSeconds { parts.append(Format.duration(Double(seconds))) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private var headline: String {

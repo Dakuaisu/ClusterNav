@@ -1,0 +1,480 @@
+import RideCore
+import SwiftUI
+
+/// Everything shown over the map while riding, or the full cockpit instead of it.
+/// Dark in every appearance: glare matters more than matching the system.
+struct ActiveRideView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showingDetails = false
+    @State private var showingSettings = false
+    @State private var confirmingEnd = false
+
+    let pending: AppModel.PendingDestination
+    @Binding var showingCockpit: Bool
+    @Binding var coveredTop: CGFloat
+    @Binding var coveredBottom: CGFloat
+
+    private static let glassTint = Color.black.opacity(0.64)
+    private static let cardShape = RoundedRectangle(cornerRadius: 30, style: .continuous)
+
+    var body: some View {
+        ZStack {
+            if showingCockpit {
+                cockpit.transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 1.04)))
+            } else {
+                overMap.transition(.opacity)
+            }
+        }
+        .environment(\.colorScheme, .dark)
+        #if os(iOS)
+        .statusBarHidden(showingCockpit)
+        #endif
+        .sheet(isPresented: $showingDetails) { details }
+        .confirmationDialog("End this ride?", isPresented: $confirmingEnd, titleVisibility: .visible) {
+            Button("End ride", role: .destructive) { model.stopNavigation() }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    // MARK: Over the map
+
+    private var overMap: some View {
+        VStack(spacing: 10) {
+            turnBanner
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { coveredTop = $0 }
+            Spacer(minLength: 0)
+            MapControls()
+            ScrollView {
+                hud
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .fixedSize(horizontal: false, vertical: dynamicTypeSize < .accessibility1)
+            .padding(14)
+            .glassSurface(Self.cardShape, tint: Self.glassTint)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { coveredBottom = $0 + 58 }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 10)
+        .padding(.bottom, 8)
+    }
+
+    private var hud: some View {
+        VStack(spacing: 12) {
+            metrics(font: .title2)
+            statusRow
+            actions
+        }
+    }
+
+    private var turnBanner: some View {
+        HStack(alignment: .center, spacing: 16) {
+            Image(systemName: turnSymbol ?? "exclamationmark.triangle.fill")
+                .font(.system(size: 46, weight: .bold))
+                .foregroundStyle(turnSymbol == nil ? Color.orange : Color.cyan)
+                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                .frame(width: 60, height: 60)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                turnHeading
+                    .font(.system(.largeTitle, design: .rounded).weight(.bold))
+                    .minimumScaleFactor(0.6)
+                    .lineLimit(1)
+                turnText(primary: .headline, secondary: .subheadline)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("currentTurn")
+        .overlay(alignment: .topTrailing) { simulationLabel }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .glassSurface(Self.cardShape, tint: Self.glassTint)
+    }
+
+    // MARK: Cockpit
+
+    private var cockpit: some View {
+        GeometryReader { geometry in
+            let arrow = min(max(min(geometry.size.width * 0.5, geometry.size.height * 0.27), 88), 220)
+            ScrollView {
+                VStack(spacing: 20) {
+                    simulationLabel.frame(maxWidth: .infinity, alignment: .trailing)
+                    Spacer(minLength: 0)
+                    VStack(spacing: 6) {
+                        Image(systemName: turnSymbol ?? "exclamationmark.triangle.fill")
+                            .font(.system(size: arrow * 0.86, weight: .heavy))
+                            .foregroundStyle(turnSymbol == nil ? Color.orange : Color.cyan)
+                            .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                            .frame(height: arrow)
+                            .accessibilityHidden(true)
+                        turnHeading
+                            .font(.system(size: 88, weight: .bold, design: .rounded))
+                            .minimumScaleFactor(0.35)
+                            .lineLimit(1)
+                        turnText(primary: .title.weight(.semibold), secondary: .title3)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("currentTurn")
+                    Spacer(minLength: 0)
+                    if let gpsSpeed {
+                        Text(gpsSpeed)
+                            .font(.system(.title, design: .rounded).weight(.semibold))
+                            .monospacedDigit()
+                            .accessibilityLabel("GPS speed \(gpsSpeed)")
+                    }
+                    metrics(font: .title2)
+                    statusRow
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .frame(minHeight: geometry.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .foregroundStyle(.white)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            actions.padding(.horizontal, 14).padding(.vertical, 10)
+        }
+        .background(Color.black.ignoresSafeArea())
+    }
+
+    // MARK: Shared pieces
+
+    @ViewBuilder
+    private func turnText(primary: Font, secondary: Font) -> some View {
+        if let instruction = turnInstruction {
+            Text(instruction).font(primary)
+        }
+        if let road = currentStep?.roadText, !road.isEmpty {
+            Text(road).font(secondary).foregroundStyle(.white.opacity(0.75))
+        }
+    }
+
+    @ViewBuilder
+    private var simulationLabel: some View {
+        if model.mode == .simulation {
+            Label("Simulation", systemImage: "testtube.2")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.white.opacity(0.75))
+                .accessibilityIdentifier("simulationBadge")
+        }
+    }
+
+    private func metrics(font: Font) -> some View {
+        let layout = dynamicTypeSize >= .xxxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            RideHUDMetric(title: "Arrive", value: arrivalTime, font: font)
+            RideHUDMetric(title: "Time left", value: remainingTime, font: font)
+            RideHUDMetric(title: "Distance", value: remainingDistance, font: font, numericValue: remainingMetres)
+        }
+    }
+
+    /// One line for the most important problem; the bike and audio are glyphs beside it.
+    private var statusRow: some View {
+        HStack(spacing: 8) {
+            Button { showingDetails = true } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: model.health.items.isEmpty ? "checkmark.seal.fill"
+                          : RideHealthView.symbol(model.health.primary))
+                        .foregroundStyle(model.health.items.isEmpty ? Color.green : Color.orange)
+                    Text(model.health.primary.message)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.85)
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    if model.health.items.count > 1 {
+                        Text("+\(model.health.items.count - 1)").foregroundStyle(.white.opacity(0.7))
+                    }
+                }
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 14)
+                .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                .background(Color.white.opacity(0.1), in: Capsule())
+                .contentShape(Capsule())
+            }
+            .accessibilityHint("Opens ride details and recovery actions")
+            .accessibilityIdentifier("rideHealth")
+
+            Button { model.selectedTab = .bike } label: {
+                statusGlyph("motorcycle.fill", tint: model.bike.state.isReady ? .green : .orange)
+            }
+            .accessibilityLabel(LinkStatusRow.text(model.bike.state))
+            .accessibilityHint("Opens the Bike tab")
+            .accessibilityIdentifier("linkStatus")
+
+            statusGlyph(audioReady ? "headphones" : "speaker.slash.fill", tint: audioReady ? .green : .orange)
+                .accessibilityElement()
+                .accessibilityLabel(audioDescription)
+        }
+        .buttonStyle(PressStyle())
+    }
+
+    private func statusGlyph(_ name: String, tint: Color) -> some View {
+        Image(systemName: name)
+            .font(.headline)
+            .foregroundStyle(tint)
+            .frame(width: 56, height: 56)
+            .background(tint.opacity(0.16), in: Circle())
+            .contentShape(Circle())
+    }
+
+    private var audioReady: Bool { model.voiceEnabled && model.voice.holdReason == nil }
+
+    private var audioDescription: String {
+        if !model.voiceEnabled { return "Spoken directions off" }
+        if let reason = model.voice.holdReason { return "Audio paused: \(reason)" }
+        return "Audio: \(model.voice.outputName)"
+    }
+
+    private var actions: some View {
+        HStack(spacing: 10) {
+            action("ellipsis", label: "Ride details and controls") { showingDetails = true }
+            action(showingCockpit ? "map.fill" : "gauge.with.dots.needle.67percent",
+                   label: showingCockpit ? "Show map" : "Show cockpit") { showingCockpit.toggle() }
+                .accessibilityIdentifier("cockpitToggle")
+            action(canRepeat ? "speaker.wave.2.fill" : "speaker.slash.fill", label: "Repeat instruction") {
+                model.repeatInstruction()
+            }
+            .disabled(!canRepeat)
+            .accessibilityHint(repeatHint)
+            .accessibilityIdentifier("repeatInstructionButton")
+            action("stop.fill", label: "End ride", fill: Color(red: 0.78, green: 0.13, blue: 0.16)) { confirmingEnd = true }
+                .accessibilityIdentifier("stopButton")
+        }
+        .foregroundStyle(.white)
+        .buttonStyle(PressStyle())
+    }
+
+    private func action(_ symbol: String, label: String, fill: Color = .white.opacity(0.16),
+                        perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            Image(systemName: symbol)
+                .font(.title2.weight(.semibold))
+                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                .frame(maxWidth: .infinity, minHeight: 60)
+                .background(fill, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        }
+        .accessibilityLabel(label)
+    }
+
+    private var details: some View {
+        NavigationStack {
+            List {
+                Section("Ride status") {
+                    Text("To \(destinationTitle)")
+                    RideHealthView(health: model.health)
+                    dashboardStatus
+                }
+
+                if !model.inbox.waiting.isEmpty {
+                    Section {
+                        NavigationLink {
+                            QueuedDestinationsView()
+                        } label: {
+                            Label("\(model.inbox.waiting.count) destination\(model.inbox.waiting.count == 1 ? "" : "s") waiting",
+                                  systemImage: "tray.full")
+                                .frame(minHeight: 56)
+                        }
+                        .accessibilityIdentifier("queuedDestinations")
+                    }
+                }
+
+                Section {
+                    RouteOperationRow()
+                        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                    if model.ride?.phase == .toStop {
+                        Button { model.skipStop() } label: {
+                            Label("Skip the stop", systemImage: "forward.end")
+                                .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityIdentifier("skipStopButton")
+                    }
+                } header: {
+                    Text("Controls")
+                } footer: {
+                    Text("Use these only while parked, or ask a pillion to.")
+                }
+
+                Section {
+                    Button("Ride settings", systemImage: "gearshape") { showingSettings = true }
+                }
+            }
+            .environment(\.defaultMinListRowHeight, 56)
+            .navigationTitle("Ride details")
+            .sheet(isPresented: $showingSettings) { RideSettingsView() }
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { showingDetails = false }
+                        .frame(minWidth: 56, minHeight: 56)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var dashboardStatus: some View {
+        if currentStep != nil {
+            DashboardIntentView(intent: model.intent, delivery: model.dashboardDelivery)
+        } else if case .clear = model.intent {
+            DashboardIntentView(intent: model.intent, delivery: model.dashboardDelivery)
+        } else {
+            Label("Dashboard guidance paused", systemImage: "gauge.with.dots.needle.0percent")
+        }
+    }
+
+    private var destinationTitle: String {
+        pending.label.isEmpty
+            ? String(format: "%.5f, %.5f", pending.coordinate.latitude, pending.coordinate.longitude)
+            : pending.label
+    }
+
+    private var canRepeat: Bool {
+        model.voiceEnabled && model.health.directionEligible
+    }
+
+    private var repeatHint: String {
+        if !model.voiceEnabled { return "Turn on spoken directions in Ride settings." }
+        if !model.health.directionEligible { return "Available when guidance is current." }
+        return "Repeats the current spoken direction."
+    }
+
+    /// Never derive a maneuver or estimate from a snapshot that health has paused.
+    private var currentSnapshot: NavigationSnapshot? {
+        guard model.health.directionEligible, let snapshot = model.guidance,
+              snapshot.state == .active || snapshot.state == .arrived else { return nil }
+        return snapshot
+    }
+
+    private var currentStep: GuidanceStep? {
+        guard let snapshot = currentSnapshot, snapshot.state == .active,
+              let step = snapshot.step, step.maneuver != .unsupported, step.distanceMetres >= 0 else { return nil }
+        return step
+    }
+
+    private var turnSymbol: String? {
+        guard let snapshot = currentSnapshot else { return nil }
+        if snapshot.state == .arrived { return TurnCard.symbol(for: .arrival) }
+        return currentStep.map { TurnCard.symbol(for: $0.maneuver) }
+    }
+
+    private var turnHeading: some View {
+        Group {
+            if let step = currentStep {
+                Text(Format.distance(Double(step.distanceMetres)))
+                    .monospacedDigit()
+                    .contentTransition(.numericText(value: Double(step.distanceMetres)))
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: step.distanceMetres)
+            } else {
+                Text(turnTitle)
+            }
+        }
+        .transaction { transaction in
+            if reduceMotion || currentStep == nil {
+                transaction.animation = nil
+                transaction.disablesAnimations = true
+            }
+        }
+    }
+
+    private var turnTitle: String {
+        guard let snapshot = currentSnapshot else {
+            return model.health.directionEligible ? "Waiting for guidance" : "Guidance paused"
+        }
+        if snapshot.state == .arrived { return "Arrived" }
+        guard let step = currentStep else { return "Waiting for a maneuver" }
+        return Format.distance(Double(step.distanceMetres))
+    }
+
+    private var turnInstruction: String? {
+        guard let step = currentStep else { return nil }
+        let phrase = VoicePromptPlanner.phrase(step, roads: false)
+        return phrase.prefix(1).uppercased() + phrase.dropFirst()
+    }
+
+    private var arrivalTime: String {
+        guard let snapshot = currentSnapshot else { return "--" }
+        let fallback = snapshot.remainingSeconds.flatMap { seconds in
+            seconds >= 0 ? Date().addingTimeInterval(TimeInterval(seconds)) : nil
+        }
+        guard let eta = snapshot.destinationETA ?? fallback,
+              eta.timeIntervalSinceReferenceDate.isFinite else { return "--" }
+        return eta.formatted(date: .omitted, time: .shortened)
+    }
+
+    private var remainingTime: String {
+        guard let seconds = currentSnapshot?.remainingSeconds, seconds >= 0 else { return "--" }
+        return Format.duration(Double(seconds))
+    }
+
+    private var remainingDistance: String {
+        guard let metres = remainingMetres else { return "--" }
+        return Format.distance(Double(metres))
+    }
+
+    private var remainingMetres: Int? {
+        guard let metres = currentSnapshot?.remainingMetres, metres >= 0 else { return nil }
+        return metres
+    }
+
+    /// Nil rather than a guess when there is no current measurement.
+    private var gpsSpeed: String? {
+        guard model.mode == .live, model.health.directionEligible,
+              let fix = model.provider?.lastFix, fix.sample.timestamp == model.lastFixTime,
+              let speed = fix.sample.speed, speed.isFinite, speed >= 0,
+              (speed * 3.6).isFinite else { return nil }
+        let age = Date().timeIntervalSince(fix.sample.timestamp)
+        guard age >= -LocationAdmission.futureTolerance,
+              age < RideHealthEvaluator.maxMeasurementAge.seconds else { return nil }
+        return String(format: "%.0f km/h", speed * 3.6)
+    }
+}
+
+private struct RideHUDMetric: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let title: String
+    let value: String
+    let font: Font
+    var numericValue: Int? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.65))
+            if let numericValue {
+                valueText
+                    .contentTransition(.numericText(value: Double(numericValue)))
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: numericValue)
+            } else {
+                valueText
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(value == "--" ? "Unavailable" : value)
+        .transaction { transaction in
+            if reduceMotion || numericValue == nil {
+                transaction.animation = nil
+                transaction.disablesAnimations = true
+            }
+        }
+    }
+
+    private var valueText: some View {
+        Text(value)
+            .font(font.weight(.bold))
+            .fontDesign(.rounded)
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+    }
+}

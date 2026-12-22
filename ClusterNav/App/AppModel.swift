@@ -40,7 +40,7 @@ final class AppModel {
     }
 
     enum Tab: Hashable {
-        case ride, map, bike, history, diagnostics
+        case ride, bike, history, diagnostics
     }
 
     enum RideStage: Equatable {
