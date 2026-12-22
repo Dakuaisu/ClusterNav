@@ -6,7 +6,8 @@ import UIKit
 /// Apple MapKit guidance: one car route per explicit request or throttled reroute,
 /// followed by RideCore's `GuidanceEngine` on live locations. Apple has no
 /// motorcycle profile, so routes are car-profile and labelled as such. Routes are
-/// held in memory for the session only (Apple Maps terms, Att. 6 §2.5).
+/// kept only for the ride they belong to and deleted when it ends (Apple Maps terms,
+/// Att. 6 §2.5 allows temporary, limited storage as necessary for using the service).
 ///
 /// A calculation is *prepared* without touching the active route; only
 /// `commitPreparedRoute` replaces it.
@@ -75,6 +76,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     private var shareHandler: ((LocationSample) -> Void)?
     private let location: LocationClient
     private let directions: DirectionsClient
+    /// Later legs, so that they never cancel a route the rider is waiting for.
+    private let legDirections: DirectionsClient
     private let clock: RideClock
     private let timers: RideTimers
     private let defaults: UserDefaults
@@ -84,6 +87,11 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     /// Outlives a leg, so a stop or a reroute never sends the rider back along the line.
     private var lineProgress: LineProgress?
     private(set) var approach: RouteApproach?
+    /// The phone knows it has no connection at all.
+    var isOffline: () -> Bool = { false }
+    /// Off the route, and the last attempt at a new one found no connection.
+    private var stranded = false
+    private var nextApproachRetry: MonotonicInstant?
     private var prepared: [PreparedRouteHandle: Prepared] = [:]
     private var previewing: (handle: PreparedRouteHandle, option: RouteOption.ID)?
     private var pendingOperation: UUID?
@@ -100,18 +108,23 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     private var hiddenTrackingMode: MKUserTrackingMode?
     private(set) var locationCallbacks = 0
 
+    /// Weak signal can leave a request hanging. With something to fall back on, don't wait longer.
+    static let directionsPatience: Duration = .seconds(12)
+    static let approachRetryInterval: Duration = .seconds(30)
     static let fixTimeout: Duration = .seconds(15)
     private static let termsKey = "appleRouteGuidanceNoticeAccepted"
     /// Counts and error codes only; never coordinates or place names.
     nonisolated private static let log = Logger(subsystem: "com.n250ride", category: "routing")
 
     init(clock: RideClock, timers: RideTimers, defaults: UserDefaults = .standard,
-         location: LocationClient? = nil, directions: DirectionsClient? = nil) {
+         location: LocationClient? = nil, directions: DirectionsClient? = nil,
+         legDirections: DirectionsClient? = nil) {
         self.clock = clock
         self.timers = timers
         self.defaults = defaults
         self.location = location ?? CoreLocationClient()
         self.directions = directions ?? MapKitDirectionsClient()
+        self.legDirections = legDirections ?? MapKitDirectionsClient()
         termsAccepted = defaults.bool(forKey: Self.termsKey)
         super.init()
         mapView.delegate = self
@@ -176,9 +189,12 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                                         avoidTolls: request.preferences.avoidTolls,
                                         avoidHighways: request.preferences.avoidHighways,
                                         alternatives: request.alternatives && request.follow == nil)
-            Self.log.info("directions request started reason=\(request.reason.rawValue, privacy: .public)")
-            self.directions.calculate(query) { [weak self] result in
+            let offline = self.offlineAnswer(request, from: sample.coordinate, followTarget: target, joinAlong: joinAlong)
+            let canWait = offline == nil && !request.reason.keepsSession
+            var patience: TimerToken?
+            let answer: @MainActor (Result<[PlannedCandidate], RouteRequestFailure>) -> Void = { [weak self] result in
                 guard let self, self.pendingOperation == operation else { return }
+                patience?.cancel()
                 self.finishOperation(operation)
                 switch result {
                 case .success(var candidates):
@@ -189,22 +205,73 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                     }
                     completion(self.keep(candidates, for: request, origin: sample.coordinate, joinAlong: joinAlong))
                 case .failure(let failure):
-                    // Everything needed to follow a saved line is on the phone. Only the way
-                    // to it needs a connection, so that part is left to the rider.
-                    if failure == .network, let follow = request.follow,
-                       [.initial, .recovery, .nextLeg].contains(request.reason) {
-                        completion(self.keep([Self.candidate(following: follow, from: joinAlong, leadIn: nil)], for: request,
-                                             origin: sample.coordinate, joinAlong: joinAlong, approaching: target))
-                        return
-                    }
-                    completion(.failure(failure))
+                    // Offline, MapKit's own reason can be anything, "no route" included.
+                    let failure = self.isOffline() ? .network : failure
+                    guard failure == .network else { return completion(.failure(failure)) }
+                    if request.reason.keepsSession { self.stranded = true }
+                    completion(offline?() ?? .failure(failure))
                 }
+            }
+            if !canWait, self.isOffline() { return answer(.failure(.network)) }
+            Self.log.info("directions request started reason=\(request.reason.rawValue, privacy: .public)")
+            if !canWait {
+                patience = self.timers.schedule(after: Self.directionsPatience) { [weak self] in
+                    guard let self, self.pendingOperation == operation else { return }
+                    self.directions.cancel()
+                    answer(.failure(.network))
+                }
+            }
+            self.directions.calculate(query, completion: answer)
+        }
+    }
+
+    /// What can be ridden without directions from here: a saved line, or a route calculated
+    /// earlier on this ride. Only the way to it is missing, and that is left to the rider.
+    private func offlineAnswer(_ request: NavigationRouteRequest, from here: Coordinate, followTarget: Coordinate,
+                               joinAlong: Double) -> (() -> Result<PreparedRoute, RouteRequestFailure>)? {
+        guard !request.reason.keepsSession, request.reason != .replacement else { return nil }
+        if let follow = request.follow {
+            return { [unowned self] in
+                keep([Self.candidate(following: follow, from: joinAlong, leadIn: nil)], for: request, origin: here,
+                     joinAlong: joinAlong, approaching: followTarget)
+            }
+        }
+        guard let fallback = request.fallback, let line = RouteLine(fallback.route) else { return nil }
+        return { [unowned self] in
+            // A later leg starts where it starts; an interrupted one can be picked up anywhere.
+            switch line.join(from: here, progress: request.reason == .nextLeg ? 0 : nil, resuming: true) {
+            case .onLine(let along):
+                return keep([Self.remainder(of: fallback, line, from: along)], for: request, origin: here, joinAlong: 0,
+                            savedEarlier: true)
+            case .reach(let place, let along):
+                // The whole route is kept, because the rider may meet it anywhere.
+                var whole = fallback
+                whole.option = Self.remainder(of: fallback, line, from: along).option
+                return keep([whole], for: request, origin: here, joinAlong: 0, approaching: place, savedEarlier: true)
             }
         }
     }
 
+    private static func remainder(of candidate: PlannedCandidate, _ line: RouteLine, from along: Double) -> PlannedCandidate {
+        let route = line.remainder(of: candidate.route, from: along)
+        var option = candidate.option
+        option.distanceMetres = max(line.length - along, 0)
+        option.expectedSeconds = route.expectedTravelSeconds
+        return PlannedCandidate(route: route, line: route.steps.flatMap(\.points), option: option)
+    }
+
+    var heldRoute: PlannedCandidate? { active.flatMap { $0.follow == nil ? $0.candidate : nil } }
+
+    func calculateLeg(from: Coordinate, to: Coordinate, preferences: RoutePreferences,
+                      completion: @escaping @MainActor (PlannedCandidate?) -> Void) {
+        legDirections.calculate(DirectionsQuery(origin: from, destination: to, avoidTolls: preferences.avoidTolls,
+                                                avoidHighways: preferences.avoidHighways, alternatives: false)) { result in
+            completion((try? result.get())?.first)
+        }
+    }
+
     private func keep(_ candidates: [PlannedCandidate], for request: NavigationRouteRequest, origin: Coordinate,
-                      joinAlong: Double, approaching target: Coordinate? = nil) -> Result<PreparedRoute, RouteRequestFailure> {
+                      joinAlong: Double, approaching target: Coordinate? = nil, savedEarlier: Bool = false) -> Result<PreparedRoute, RouteRequestFailure> {
         let usable = candidates.filter {
             GuidanceEngine(route: $0.route, session: request.session, generation: request.generation) != nil
         }
@@ -218,7 +285,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
             showWholeRoute()
         }
         return .success(PreparedRoute(handle: handle, options: usable.map(\.option), origin: origin,
-                                      approach: target.map { Self.approach(from: origin, to: $0) }))
+                                      approach: target.map { Self.approach(from: origin, to: $0) }, savedEarlier: savedEarlier))
     }
 
     private static func approach(from here: Coordinate, to place: Coordinate) -> RouteApproach {
@@ -277,6 +344,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         active = Active(engine: engine, candidate: candidate, follow: p.request.follow, joinAlong: p.joinAlong,
                         line: RouteLine(points: candidate.route.steps.flatMap(\.points)), approaching: p.approaching)
         approach = nil
+        stranded = false
+        nextApproachRetry = clock.now + Self.approachRetryInterval
         if let follow = p.request.follow, p.request.reason == .initial || lineProgress?.ref != follow.ref {
             lineProgress = LineProgress(ref: follow.ref)
         }
@@ -337,6 +406,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         }
         active = nil
         approach = nil
+        stranded = false
+        legDirections.cancel()
         prepared = [:]
         previewing = nil
         drawRoutes()
@@ -445,23 +516,38 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
             let along = follow.line.length - (active.engine.totalMetres - active.engine.progressMetres)
             if along >= active.joinAlong { lineProgress?.along = along }
         }
+        switch update.snapshot.state {
+        case .rerouting where stranded: approach = wayBack(from: fix.sample.coordinate, active)
+        case .active, .arrived:
+            stranded = false
+            approach = nil
+        default: approach = nil
+        }
         onSnapshot?(update.snapshot)
         if update.requestReroute { onRerouteNeeded?() }
     }
 
+    /// To the route that was left, a little further on than where it was left.
+    private func wayBack(from here: Coordinate, _ active: Active) -> RouteApproach? {
+        guard case .reach(let place, _) = active.line?.join(from: here, progress: active.engine.progressMetres) else { return nil }
+        return Self.approach(from: here, to: place)
+    }
+
     /// Turns begin wherever the rider meets the line. Until then only the way to it is known.
     private func reachedLine(_ fix: AdmittedFix) -> Bool {
-        guard let current = active, let follow = current.follow else { return true }
+        guard let current = active, let line = current.follow?.line ?? current.line else { return true }
         let here = fix.sample.coordinate, engine = current.engine
-        let known = lineProgress?.along
         if fix.sample.horizontalAccuracy <= FixRequirement.current.maxAccuracy {
-            switch follow.line.join(from: here, progress: known) {
+            let join = current.follow == nil ? line.join(from: here, progress: nil, resuming: true)
+                : line.join(from: here, progress: lineProgress?.along)
+            switch join {
             case .onLine(let along):
-                let candidate = Self.candidate(following: follow, from: along, leadIn: nil)
+                let candidate = current.follow.map { Self.candidate(following: $0, from: along, leadIn: nil) }
+                    ?? Self.remainder(of: current.candidate, line, from: along)
                 guard let joined = GuidanceEngine(route: candidate.route, session: engine.session,
                                                   generation: engine.generation) else { return true }
-                active = Active(engine: joined, candidate: candidate, follow: follow, joinAlong: along,
-                                line: RouteLine(points: candidate.route.steps.flatMap(\.points)))
+                active = Active(engine: joined, candidate: candidate, follow: current.follow, joinAlong: along,
+                                line: RouteLine(candidate.route))
                 approach = nil
                 drawRoutes()
                 return true
@@ -471,6 +557,10 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         }
         onSnapshot?(NavigationSnapshot(session: engine.session, generation: engine.generation, observedAt: clock.now,
                                        state: .rerouting, measurementAt: fix.measuredAt))
+        if let due = nextApproachRetry, clock.now >= due {
+            nextApproachRetry = clock.now + Self.approachRetryInterval
+            onRerouteNeeded?()
+        }
         return false
     }
 

@@ -12,7 +12,7 @@
 | "Connection failed: serviceNotFound" | The selected device is not the cluster, or the cluster firmware differs. Capture the service list with a BLE inspector (task 20). |
 | "writeLengthTooSmall" | The cluster accepts less than a 48-byte frame. Frames are never split; report the value. |
 | Dashboard shows an old arrow after the phone disconnected | A manual disconnect, forget or switch tries to clear a ready link before closing it, waiting at most one second. After an unexpected link loss the phone cannot clear it; the cluster's timeout is unverified. On reconnect the app requests a clear first. |
-| Bike stayed disconnected after a long stop | The app retries up to 20 times (about 9½ minutes if every connect times out). If it gives up, turn on the bike and tap **Bike → Connect** while parked. |
+| Bike stayed disconnected after a long stop | The app leaves a connection request with iOS, which connects when the bike is in range. If it doesn't, open the app with the ignition on, or tap **Bike → Connect** while parked. If you want to use the official Bajaj app, tap **Disconnect** first. |
 | Dashboard clear requested with "guidance is stale" / "GPS lost" | The newest genuine GPS measurement is 5 s old or more (a quiet GPS, a tunnel, or the phone suspended). Directions resume with the next real fix; re-sent old positions never count. |
 | Ride footer says "sent, not acknowledged" or "delivery uncertain" | The bike's Bluetooth didn't confirm the write. Only you can see what the dashboard shows; after a timed-out write the app reconnects and clears first. |
 | Arrow missing for a ramp/unknown maneuver | Deliberate: unclassifiable maneuvers clear the dashboard instead of guessing. |

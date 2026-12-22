@@ -13,6 +13,8 @@ struct SavedRoute: Codable, Identifiable, Equatable, Sendable {
     var gaps: [Int]?
     /// Nil when the file had no heights, or was imported before they were kept.
     var elevation: ElevationProfile?
+    /// First and last point; nil in older records.
+    var ends: [Coordinate]?
 }
 
 /// Routes imported from GPX files: a small index, and one file per line so listing them
@@ -47,7 +49,8 @@ final class RouteLibrary {
         let fallback = fallbackName.isEmpty ? "GPX route" : String(fallbackName.prefix(FavouritesList.maxLabelLength))
         let route = SavedRoute(id: UUID(), name: file.name ?? fallback, distanceMetres: file.distanceMetres,
                                longestGapMetres: file.longestGapMetres, recordedSeconds: file.recordedSeconds, importedAt: now,
-                               gaps: file.gaps, elevation: file.elevation)
+                               gaps: file.gaps, elevation: file.elevation,
+                               ends: [file.points[0], file.points[file.points.count - 1]])
         let line = lineFile(route.id)
         do {
             try line.save(file.points.flatMap { [$0.latitude, $0.longitude] })
@@ -72,6 +75,22 @@ final class RouteLibrary {
         guard replace(with: routes.filter { $0.id != id }) else { return }
         if cached?.id == id { cached = nil }
         try? lineFile(id).delete()
+    }
+
+    static let sameEndMetres = 500.0
+
+    /// Routes that end at a place, ridden backwards where they begin there.
+    func leading(to place: Coordinate) -> [SavedRouteRef] {
+        routes.compactMap { route in
+            guard let ends = route.ends, ends.count == 2 else { return nil }
+            if ends[1].distance(to: place) <= Self.sameEndMetres { return SavedRouteRef(id: route.id) }
+            return ends[0].distance(to: place) <= Self.sameEndMetres ? SavedRouteRef(id: route.id, reversed: true) : nil
+        }
+    }
+
+    func name(_ ref: SavedRouteRef) -> String {
+        let name = routes.first { $0.id == ref.id }?.name ?? ""
+        return ref.reversed ? "\(name), in reverse" : name
     }
 
     func elevation(_ ref: SavedRouteRef) -> ElevationProfile? {

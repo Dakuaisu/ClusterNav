@@ -169,11 +169,11 @@ struct BikeLinkLifecycleTests {
             teardowns += 1
             return action
         }
-        #expect(end() == .retry(attempt: 1, delay: .seconds(3)))
+        #expect(end() == .retry(attempt: 1, delay: .seconds(1)))
         #expect(end() == nil)
         #expect(teardowns == 1 && link.retryAttempt == 1)
         link.begin(bike)
-        #expect(end() == .retry(attempt: 2, delay: .seconds(6)), "a real second attempt can fail independently")
+        #expect(end() == .retry(attempt: 2, delay: .seconds(2)), "a real second attempt can fail independently")
     }
 
     @Test func selectingTheActiveBikeDoesNotInvalidateItsEpoch() {

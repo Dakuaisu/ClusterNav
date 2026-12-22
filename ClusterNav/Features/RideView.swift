@@ -131,7 +131,8 @@ struct RideView: View {
             RouteChoice(pending: pending)
         case .atStop(let pending):
             AtStop(pending: pending)
-        case .failed(_, let message):
+        case .failed(let pending, let message):
+            let own = model.savedRoutes(to: pending)
             Section {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
@@ -140,6 +141,20 @@ struct RideView: View {
                 Button("Choose another destination") { model.cancelDestination() }
             } header: {
                 Text("Couldn't get a route")
+            }
+            if !own.isEmpty {
+                Section {
+                    ForEach(own, id: \.self) { ref in
+                        Button(model.routes.name(ref), systemImage: "point.bottomleft.forward.to.point.topright.scurvepath.fill") {
+                            model.rideRoute(ref)
+                        }
+                        .accessibilityIdentifier("ownRoute-\(model.routes.name(ref))")
+                    }
+                } header: {
+                    Text("Your own routes there")
+                } footer: {
+                    Text("These are on this phone and work without a connection.")
+                }
             }
         case .navigating:
             EmptyView()
@@ -271,13 +286,13 @@ private struct RouteChoice: View {
                 .textCase(nil)
                 .accessibilityAddTraits(.isHeader)
         } footer: {
-            if pending.savedRoute != nil {
-                if let approach = model.routeApproach {
-                    Text("No connection for directions to this route. It is \(Format.distance(approach.metres)) to the \(approach.compass). You can start now: turns begin when you reach it.")
-                        .foregroundStyle(.orange)
-                } else {
-                    Text("Follows your saved route. Turns come from its shape, so there are no road names.")
-                }
+            if let approach = model.routeApproach {
+                Text("No connection for directions to this route. It is \(Format.distance(approach.metres)) to the \(approach.compass). You can start now: turns begin when you reach it.")
+                    .foregroundStyle(.orange)
+            } else if model.previewIsFromEarlier {
+                Text("No connection, so this is the route calculated earlier on this ride.").foregroundStyle(.orange)
+            } else if pending.savedRoute != nil {
+                Text("Follows your saved route. Turns come from its shape, so there are no road names.")
             } else if model.mode == .live, let label = model.provider?.routingLabel { Text(label) }
         }
 
@@ -808,7 +823,7 @@ struct LinkStatusRow: View {
         case .connecting: "Connecting…"
         case .discovering: "Checking cluster…"
         case .ready: "Bike connected"
-        case .reconnecting(let attempt): "Reconnecting (attempt \(attempt))"
+        case .reconnecting: "Bike out of reach - reconnects by itself"
         case .failed(let failure): "Connection failed: \(failure)"
         }
     }

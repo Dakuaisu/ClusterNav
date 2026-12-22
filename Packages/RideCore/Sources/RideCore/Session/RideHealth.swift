@@ -135,7 +135,7 @@ public enum RideHealthEvaluator {
         }
         if riding, input.approaching {
             items.append(.init(kind: .route, severity: .warning,
-                               message: "No connection for directions to your route. Turns start when you reach it.", action: .retryRoute))
+                               message: "No connection for directions. Ride to your route, or wait for signal: a new one is fetched by itself.", action: .retryRoute))
         } else if riding, input.navigationState == .rerouting {
             items.append(.init(kind: .route, severity: .warning, message: "Off route - finding a new route.", action: nil))
         }

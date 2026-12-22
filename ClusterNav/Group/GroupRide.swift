@@ -75,7 +75,9 @@ final class GroupRide {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let file: RecordFile<Membership>
     @ObservationIgnored private var position: LocationSample?
-    @ObservationIgnored private var note: (sent: GroupMessage.SentNote, until: MonotonicInstant)?
+    @ObservationIgnored private var note: OutgoingNote?
+    /// The network changed; the connection has until then to prove it still works.
+    @ObservationIgnored private var probe: (since: MonotonicInstant, until: MonotonicInstant)?
     @ObservationIgnored private var lastStamp: Int64 = 0
     @ObservationIgnored private var lastSent: MonotonicInstant?
     @ObservationIgnored private var lastHeard = MonotonicInstant(offset: .zero)
@@ -91,6 +93,24 @@ final class GroupRide {
     @ObservationIgnored private var apartSince: [UUID: MonotonicInstant] = [:]
     @ObservationIgnored private var planSentAt: MonotonicInstant?
 
+    private struct OutgoingNote {
+        let sent: GroupMessage.SentNote
+        let kind: GroupMessage.Note
+        let written: MonotonicInstant
+        /// It is repeated for a while from here on. Nil while there is no connection.
+        var firstSent: MonotonicInstant?
+
+        @MainActor func isOver(at now: MonotonicInstant) -> Bool {
+            if let firstSent { return now.duration(since: firstSent) >= GroupRide.noteLifetime }
+            // Old news isn't worth sending, except that someone needs help.
+            let limit = GroupRide.unsentNoteLifetime
+            return kind != .help && now.duration(since: written) >= limit
+        }
+    }
+
+    static let unsentNoteLifetime: Duration = .seconds(300)
+    static let probeLimit: Duration = .seconds(5)
+    static let pingInterval: Duration = .seconds(10)
     static let lifetime: TimeInterval = 12 * 3_600
     static let warnChoices = [0.0, 1_000, 2_000, 5_000]
     /// Apart for this long, not just for the moment a light takes to change.
@@ -98,7 +118,7 @@ final class GroupRide {
     static let planInterval: Duration = .seconds(10)
     static let tickInterval: Duration = .seconds(2)
     static let noteLifetime: Duration = .seconds(45)
-    static let silenceLimit: Duration = .seconds(40)
+    static let silenceLimit: Duration = .seconds(25)
     static let connectLimit: Duration = .seconds(12)
     static let groupFull = 4_001
     private static let nameKey = "groupRiderName"
@@ -213,7 +233,7 @@ final class GroupRide {
 
     func say(_ kind: GroupMessage.Note) {
         guard isActive else { return }
-        note = (GroupMessage.SentNote(kind: kind), clock.now + Self.noteLifetime)
+        note = OutgoingNote(sent: GroupMessage.SentNote(kind: kind), kind: kind, written: clock.now)
         send()
         show(connection == .online ? "Sent: \(Self.label(kind))" : "Will send when you're back online: \(Self.label(kind))")
     }
@@ -246,7 +266,7 @@ final class GroupRide {
             GroupMessage.Position(at: $0.coordinate, accuracy: max($0.horizontalAccuracy, 0), speed: $0.speed, course: $0.course,
                                   age: max(clock.wallNow.timeIntervalSince($0.timestamp), 0))
         }
-        if let note, clock.now >= note.until { self.note = nil }
+        if let note, note.isOver(at: clock.now) { self.note = nil }
         return GroupMessage(rider: membership?.rider ?? UUID(), sent: stamp(), name: name,
                             position: leaving == true ? nil : current, note: note?.sent, meet: roster.meet, leaving: leaving, role: role)
     }
@@ -269,14 +289,40 @@ final class GroupRide {
         guard let sealed = try? message.sealed(for: membership.invite), sealed.count <= GroupMessage.maxSealedLength else { return }
         lastSent = clock.now
         transport.send(sealed)
+        if let note, note.firstSent == nil {
+            self.note?.firstSent = clock.now
+            if clock.now.duration(since: note.written) > .seconds(1) { show("Sent: \(Self.label(note.kind))") }
+        }
     }
 
     // MARK: Connection
+
+    /// The phone's network came, went or changed. A connection made over the old one can look
+    /// fine while nothing gets through, and waiting out a retry with signal back helps nobody.
+    func networkChanged(online: Bool) {
+        guard isActive else { return }
+        switch connection {
+        case .online:
+            if probe == nil { probe = (clock.now, clock.now + Self.probeLimit) }
+            transport.ping()
+        case .connecting, .offline:
+            guard online else { return }
+            attempts = 0
+            retry?.cancel()
+            connect()
+        }
+    }
+
+    /// The app is in front again, perhaps after iOS had paused it.
+    func checkConnection() {
+        networkChanged(online: true)
+    }
 
     private func connect() {
         guard let membership, let relayHost,
               let url = URL(string: "wss://\(relayHost)/v1/room/\(membership.invite.room)") else { return }
         connection = .connecting
+        probe = nil
         lastHeard = clock.now
         transport.connect(to: url)
     }
@@ -305,6 +351,7 @@ final class GroupRide {
             return
         }
         connection = .offline
+        probe = nil
         let delay = min(1 << min(attempts, 5), 30)
         attempts += 1
         retry?.cancel()
@@ -327,12 +374,20 @@ final class GroupRide {
         }
         scheduleTick()
         roster.prune(now: now)
+        if let probe, now >= probe.until {
+            self.probe = nil
+            if connection == .online, lastHeard < probe.since {
+                attempts = 0
+                transport.close(after: nil)
+                closed(nil)
+            }
+        }
         if connection != .offline, now.duration(since: lastHeard) > (connection == .connecting ? Self.connectLimit : Self.silenceLimit) {
             transport.close(after: nil)
             closed(nil)
         } else if connection == .online {
             sendIfDue()
-            if now.duration(since: lastPing) >= .seconds(15) {
+            if now.duration(since: lastPing) >= Self.pingInterval {
                 lastPing = now
                 transport.ping()
             }

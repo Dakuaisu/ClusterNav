@@ -4,7 +4,7 @@ import UIKit
 
 /// One candidate route returned by a single request; choosing between them sends
 /// no further requests.
-struct RouteOption: Identifiable, Equatable, Sendable {
+struct RouteOption: Identifiable, Equatable, Sendable, Codable {
     let id: Int
     var name: String
     var distanceMetres: Double
@@ -53,6 +53,8 @@ struct NavigationRouteRequest: Sendable {
     let alternatives: Bool
     let fix: FixRequirement
     var follow: FollowedRoute? = nil
+    /// Calculated earlier on this ride; used when directions can't be had now.
+    var fallback: PlannedCandidate? = nil
 }
 
 /// Process-local token for a calculated but inactive route. Deliberately not Codable.
@@ -65,6 +67,8 @@ struct PreparedRoute: Sendable {
     let options: [RouteOption]
     let origin: Coordinate
     var approach: RouteApproach? = nil
+    /// The route was calculated earlier on this ride, not just now.
+    var savedEarlier = false
 }
 
 /// Whether the rider is still where a prepared route starts.
@@ -141,7 +145,12 @@ protocol LiveNavigationProvider: AnyObject {
     func showWholeGroup()
     /// The line being ridden and how far along it the rider is.
     var riddenLine: (line: RouteLine, along: Double)? { get }
-    /// Set while guiding towards a saved route without directions.
+    /// The calculated route being ridden, nil when it follows a saved line.
+    var heldRoute: PlannedCandidate? { get }
+    /// Calculates a later leg while there is a connection. Leaves everything else alone.
+    func calculateLeg(from: Coordinate, to: Coordinate, preferences: RoutePreferences,
+                      completion: @escaping @MainActor (PlannedCandidate?) -> Void)
+    /// Set while guiding towards a route without directions to it.
     var approach: RouteApproach? { get }
 }
 
@@ -166,6 +175,9 @@ extension LiveNavigationProvider {
     func showWholeGroup() {}
     var riddenLine: (line: RouteLine, along: Double)? { nil }
     var approach: RouteApproach? { nil }
+    var heldRoute: PlannedCandidate? { nil }
+    func calculateLeg(from: Coordinate, to: Coordinate, preferences: RoutePreferences,
+                      completion: @escaping @MainActor (PlannedCandidate?) -> Void) {}
     func rehearsalSteps(_ handle: PreparedRouteHandle, option: RouteOption.ID) -> [GuidanceStep] { [] }
     func routeLine(_ handle: PreparedRouteHandle, option: RouteOption.ID) -> [Coordinate] { [] }
 }

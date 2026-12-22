@@ -25,6 +25,11 @@ public struct RouteLine: Sendable, Equatable {
     private let polyline: RoutePolyline
     private let alongs: [Double]
 
+    /// The line of a calculated route.
+    public init?(_ route: PlannedRoute) {
+        self.init(points: route.steps.flatMap(\.points), seconds: route.expectedTravelSeconds)
+    }
+
     public init?(points: [Coordinate], seconds: Double? = nil, gaps: [Int] = []) {
         guard let polyline = RoutePolyline(points) else { return nil }
         self.points = points
@@ -103,6 +108,23 @@ public struct RouteLine: Sendable, Equatable {
         if length - from > 1 { steps.append(PlannedStep(points: slice(from, length), instructions: "", maneuver: .arrival)) }
         return PlannedRoute(steps: steps, expectedTravelSeconds: (leadIn?.expectedTravelSeconds ?? 0)
                             + seconds * max(length - along, 0) / length)
+    }
+
+    /// What is left of `route`, whose line this is, from `along`: maneuvers already passed are gone.
+    public func remainder(of route: PlannedRoute, from along: Double) -> PlannedRoute {
+        var steps: [PlannedStep] = []
+        var first = 0
+        for (i, step) in route.steps.enumerated() where !step.points.isEmpty {
+            let end = first + step.points.count
+            defer { first = end }
+            guard end <= alongs.count, alongs[end - 1] > along + 1 || i == route.steps.count - 1 else { continue }
+            var kept = step
+            if alongs[first] < along {
+                kept.points = [point(at: along)] + (first..<end).filter { alongs[$0] > along }.map { points[$0] }
+            }
+            steps.append(kept)
+        }
+        return PlannedRoute(steps: steps, expectedTravelSeconds: route.expectedTravelSeconds * max(length - along, 0) / length)
     }
 
     public func reversed() -> RouteLine {

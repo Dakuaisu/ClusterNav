@@ -54,6 +54,7 @@ ClusterNav is not affiliated with or endorsed by Bajaj Auto or Apple.
 | **Destinations from anywhere** | Search, Home and Work shortcuts, favourites and recents, a map long-press, coordinates or plus codes, pasted map links, the share extension, and Siri previews for Home, Work and favourites. |
 | **Several stops per trip** | Up to eight stops, reordered or removed before the ride. Each leg ends at its stop; continuing calculates a fresh route from where the rider is. Fuel and rest stops along the route can be suggested, ranked by the minutes they add. |
 | **GPX routes** | Import a GPX track and ride along its line in either direction. Turns are worked out from its shape; Apple Maps gives directions to the line when the rider is away from it, and it can be started without a connection. Shows the climb when the file has heights. |
+| **Riding without signal** | The routes of the current ride, later legs included, stay on the phone until it ends. Off the route with no signal, the phone points the way back and gets a new route as soon as it can. Recorded rides can be saved as routes and ridden with no connection. |
 | **Parked bike** | Saves where the bike was when it disconnects, with walking directions back to it. |
 | **Parked route rehearsal** | Step through every turn of the planned route before leaving and hear each cue through the selected headset. |
 | **Ride plans** | Save a destination, its stops and the toll and highway choices together; the route is calculated fresh each time. |
@@ -121,6 +122,7 @@ The [setup guide](docs/setup.md) covers Xcode first-launch setup, Developer Mode
 - **Rehearse the route.** In the route preview, open **Rehearse this route** to step through each turn and tap **Hear it**. The cue plays on the audio output in use, so it also checks the headset.
 - **Stops on the way.** Add stops when confirming a destination or with **Add stops** in a live preview. A stop added during a ride comes next. **Fuel, food or rest on the way** suggests places from Apple Maps, least added time first; during a ride, **Fuel, food or rest ahead** in the ride details does the same for the next 30 km. Not yet tried against live Apple Maps results.
 - **GPX routes.** Tap **Import a GPX file** on the Ride tab, or open a `.gpx` file from Files. Tap the saved route to preview it; its menu has **Ride it in reverse**, **Rename** and **Remove**. Files with only a few points far apart are refused because they don't show which roads to take. There are no road names. Without a connection, start anyway: the phone shows how far away the route is and in which direction, and turns begin when you reach it. Not yet tried on the road.
+- **Riding without signal.** Start with signal: with stops, the later legs are then calculated ahead, so **Continue** works at a stop without any. A new Apple Maps destination always needs a connection. For places you ride to often, open a recorded ride in **History** and tap **Save as a route to ride again**; if no route can be found to a place, your own routes that lead there are offered. Turn on **Offer to resume interrupted rides** to also carry on after the app was closed with no signal. The map picture itself may be blank where it wasn't loaded before. Not yet tried on the road.
 - **Group ride.** [Set up the relay](relay/README.md) once. Then tap the people button on the map, enter your name, and start a group; friends scan the QR code or open the link, and everyone needs ClusterNav built with the same relay. Coloured arrows at the edge of the map point to friends outside it. Everyone with the link sees your live position until you leave, end your ride, or 12 hours pass. Needs mobile data, and is not a way to call emergency services.
 - **Group routes and roles.** **Share my route with the group** offers your destination and stops (not GPX lines); friends tap **Follow** to use them. Pick Lead or Sweep under **My place**, and how far apart is worth a warning.
 - **Parked bike.** The Bike tab shows the last saved spot. It is saved when the bike disconnects during a ride or with the app open. A link lost on the move saves where you next stop, and a spot you saved yourself at the same stop is kept; use **Save where it's parked** otherwise.
@@ -159,8 +161,8 @@ scripts/test.sh all
 
 | Suite | Covers |
 | --- | --- |
-| RideCore (235 tests) | Frame encoding against golden vectors from the upstream protocol, write scheduling, route matching, rerouting, roundabouts, ride health, and deterministic replays of route fixtures. |
-| App unit tests (269 tests) | The app model on virtual time: route transactions, stops, recovery, history, GPS recaps, voice, and the Apple provider adapter with scripted locations and directions. |
+| RideCore (236 tests) | Frame encoding against golden vectors from the upstream protocol, write scheduling, route matching, rerouting, roundabouts, ride health, and deterministic replays of route fixtures. |
+| App unit tests (281 tests) | The app model on virtual time: route transactions, stops, recovery, history, GPS recaps, voice, and the Apple provider adapter with scripted locations and directions. |
 | Smoke test | One independent flow: enter a destination, check the pin, start a simulated ride, see a turn, end the ride. |
 | UI tests | Destination entry, confirmation, start and stop in simulation mode, settings, the bench tools and the Pre-Ride Ready panel. |
 
@@ -171,7 +173,7 @@ Neither suite validates road safety or physical-cluster compatibility. In the [r
 - Locked-screen and background operation on a physical device remain unverified. Declared background modes and simulator behaviour are not proof of reliability on the road.
 - Road reliability is not validated and six-hour endurance has not been verified. Do bike checks while parked.
 - Cluster timeout after disconnection remains unverified on the N250. Status packet profiles require separate parked validation.
-- Auto-reconnect makes up to 20 attempts (about 9½ minutes if every connection attempt times out). After that, use **Bike → Connect** while parked.
+- A bike that goes out of reach is reconnected by iOS when it is back in range, until you tap **Bike → Disconnect**. After about 100 failed connections in a row the app gives up until you open it again, start a ride or tap **Connect**.
 - Real helmet or earphone voice output and sharing from another app's Share sheet still need device testing.
 - ETA is Apple's route time scaled by remaining distance. Traffic is not refreshed until a reroute.
 - Guidance supports **left-hand traffic only**. Maneuver classification uses English instructions, with a more conservative geometry fallback for other languages.

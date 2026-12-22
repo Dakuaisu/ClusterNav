@@ -3,7 +3,7 @@ import Foundation
 /// One step of a provider route. Apple MapKit's instruction describes the maneuver
 /// at the END of the step's line (the line is the approach to it): verified on real
 /// Bengaluru routes 2026-11-12, where every turn angle matched the text this way.
-public struct PlannedStep: Sendable, Equatable {
+public struct PlannedStep: Sendable, Equatable, Codable {
     public var points: [Coordinate]
     public var instructions: String
     /// Already known from the route's source, so there is nothing to classify.
@@ -16,7 +16,7 @@ public struct PlannedStep: Sendable, Equatable {
     }
 }
 
-public struct PlannedRoute: Sendable, Equatable {
+public struct PlannedRoute: Sendable, Equatable, Codable {
     public var steps: [PlannedStep]
     public var expectedTravelSeconds: Double
 

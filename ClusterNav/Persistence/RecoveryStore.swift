@@ -3,8 +3,8 @@ import Observation
 import RideCore
 
 /// The journey journal for "resume after an interruption". Off until the rider
-/// accepts the disclosure. Stores intent only (destination, stop, leg, preferences),
-/// never a route, instructions or a position. An expired record (24 hours) is
+/// accepts the disclosure. Stores intent only (destination, stop, leg, preferences);
+/// the ride's own routes are kept beside it by `HeldRoutes` and go when it goes. An expired record (24 hours) is
 /// removed the next time recovery is checked.
 @MainActor
 @Observable
@@ -16,6 +16,7 @@ final class RecoveryStore {
 
     @ObservationIgnored private let file: RecordFile<RecoveryJournal>
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored var onDiscard: (() -> Void)?
     private static let enabledKey = "recoveryEnabled"
     private static let finishedKey = "recoveryFinishedRides"
 
@@ -109,6 +110,7 @@ final class RecoveryStore {
 
     func discard() {
         journal = RecoveryJournal()
+        onDiscard?()
         do {
             try file.delete()
             problem = nil

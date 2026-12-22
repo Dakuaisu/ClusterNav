@@ -23,7 +23,7 @@ struct DirectionsQuery: Sendable, Equatable {
 }
 
 /// A route candidate as plain values: MapKit objects never leave the client.
-struct PlannedCandidate: Sendable {
+struct PlannedCandidate: Sendable, Codable {
     var route: PlannedRoute
     var line: [Coordinate]
     var option: RouteOption

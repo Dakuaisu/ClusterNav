@@ -13,6 +13,8 @@ struct RideRecapDetailView: View {
     @State private var showingExporter = false
     @State private var exportDocument: RideRecapGPXDocument?
     @State private var actionError: String?
+    @State private var routeMessage: String?
+    @State private var savingRoute = false
     @State private var recap: Recap?
     @State private var loading = true
 
@@ -101,6 +103,21 @@ struct RideRecapDetailView: View {
                         .buttonStyle(PrimaryButtonStyle())
                         .disabled(track.pointCount == 0)
                         .accessibilityIdentifier("exportTrackButton")
+                        Button {
+                            savingRoute = true
+                            Task {
+                                routeMessage = await model.saveAsRoute(track)
+                                savingRoute = false
+                            }
+                        } label: {
+                            Label("Save as a route to ride again", systemImage: "arrow.clockwise")
+                                .frame(minHeight: RideRecapStyle.controlHeight)
+                        }
+                        .disabled(track.endedAt == nil || track.pointCount < 2 || savingRoute)
+                        .accessibilityIdentifier("saveTrackAsRouteButton")
+                        Text(routeMessage ?? "Your own rides work as routes without any connection.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                         Text("Exported copies can be shared and remain wherever you save them, even after this recap is deleted.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)

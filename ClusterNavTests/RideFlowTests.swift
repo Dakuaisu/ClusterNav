@@ -15,6 +15,7 @@ final class RideHarness {
     let speech = FakeSpeech()
     let audio = FakeAudio()
     let parking = FakeParkingLocator()
+    let connectivity = FakeConnectivity()
     let groupTransport: FakeGroupTransport
     let model: AppModel
     let office = Coordinate(latitude: 12.9716, longitude: 77.5946)!
@@ -30,7 +31,8 @@ final class RideHarness {
                                                          groupRelayHost: "relay.test"),
                          defaults: self.defaults, provider: spy,
                          dependencies: .virtual(timers, storage: storage, calls: calls, speech: speech, audio: audio,
-                                                activities: activities, parking: parking, groupTransport: groupTransport))
+                                                activities: activities, parking: parking, groupTransport: groupTransport,
+                                                connectivity: connectivity))
         model.locationAuthorization = { .authorizedWhenInUse }
     }
 

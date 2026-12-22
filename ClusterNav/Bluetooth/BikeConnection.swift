@@ -147,6 +147,11 @@ final class BikeConnection: NSObject {
         }
     }
 
+    /// Another chance after repeated failures, when the rider is back or sets off.
+    func resumeIfGivenUp() {
+        if case .failed(.gaveUp) = state { connectRemembered() }
+    }
+
     func disconnect() {
         releaseLink(thenConnect: nil)
     }
@@ -299,6 +304,10 @@ final class BikeConnection: NSObject {
         if target.state == .connected { return discoverLink(target) }
         state = lifecycle.retryAttempt == 0 ? .connecting : .reconnecting(attempt: lifecycle.retryAttempt)
         central.connect(target, options: nil)
+        // A first connection is given up after a while so the rider learns of it. A lost one
+        // is left standing: iOS then connects the moment the bike is in range again, with the
+        // phone locked too, which asking over and over can miss.
+        guard lifecycle.retryAttempt == 0 else { return }
         retryTask = Task { [weak self] in
             try? await Task.sleep(for: Self.connectTimeout)
             guard !Task.isCancelled, let self, self.lifecycle.owns(target.identifier, epoch: epoch),

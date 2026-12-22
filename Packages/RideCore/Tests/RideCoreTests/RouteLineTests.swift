@@ -166,4 +166,20 @@ struct RouteLineTests {
         #expect(line.ahead(from: 500, metres: 1_000).last!.distance(to: at(500, 1_000)) < 2)
         #expect(line.ahead(from: 2_900, metres: 1_000).last == line.points.last && line.ahead(from: 3_000, metres: 100).isEmpty)
     }
+
+    @Test func theRemainderOfARouteKeepsOnlyWhatIsAhead() throws {
+        let route = PlannedRoute(steps: [
+            PlannedStep(points: [at(0, 0)], instructions: ""),
+            PlannedStep(points: leg((0, 0), (0, 1_000)), instructions: "Turn right onto First Road"),
+            PlannedStep(points: leg((0, 1_000), (1_000, 1_000)), instructions: "Turn left onto Second Road"),
+            PlannedStep(points: leg((1_000, 1_000), (1_000, 2_000)), instructions: "Arrive at the destination"),
+        ], expectedTravelSeconds: 300)
+        let whole = try #require(RouteLine(route))
+        #expect(maneuvers(whole.remainder(of: route, from: 0)) == [.turnRight, .turnLeft, .arrival])
+        let rest = whole.remainder(of: route, from: 1_500)
+        #expect(maneuvers(rest) == [.turnLeft, .arrival] && abs(rest.expectedTravelSeconds - 150) < 1)
+        #expect(rest.steps[0].points[0].distance(to: at(500, 1_000)) < 1)
+        #expect(maneuvers(whole.remainder(of: route, from: whole.length)) == [] || !whole.remainder(of: route, from: whole.length).steps.isEmpty)
+        #expect(try JSONDecoder().decode(PlannedRoute.self, from: JSONEncoder().encode(route)) == route)
+    }
 }

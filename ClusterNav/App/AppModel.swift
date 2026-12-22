@@ -161,6 +161,12 @@ final class AppModel {
     let routes: RouteLibrary
     let parked: ParkedBikeStore
     let group: GroupRide
+    @ObservationIgnored private let connectivity: Connectivity
+    @ObservationIgnored private let heldRoutes: HeldRoutes
+    @ObservationIgnored private var legRequest: UUID?
+    @ObservationIgnored private var legTimer: TimerToken?
+    /// The last route failure was only a missing connection, so it may be tried again.
+    @ObservationIgnored private var failedForSignal = false
     var showingGroup = false
     /// What happened to the last GPX file opened.
     private(set) var routeMessage: String?
@@ -234,6 +240,7 @@ final class AppModel {
         let context: RideContext
         let session: SessionID
         let expiry: TimerToken
+        let savedEarlier: Bool
     }
 
     @ObservationIgnored private var operation: Operation?
@@ -299,6 +306,8 @@ final class AppModel {
         routes = RouteLibrary(directory: deps.storage)
         parked = ParkedBikeStore(directory: deps.storage, defaults: defaults)
         parking = deps.parking
+        connectivity = deps.connectivity
+        heldRoutes = HeldRoutes(directory: deps.storage, now: now)
         group = GroupRide(relayHost: configuration.groupRelayHost, transport: deps.groupTransport(), clock: clock,
                           timers: deps.timers, storage: deps.storage, defaults: defaults)
         let info = Bundle.main.infoDictionary ?? [:]
@@ -384,7 +393,11 @@ final class AppModel {
         callChanged(calls.callInProgress)
         applyEnergyMode()
         liveActivity.endOrphans()
+        recovery.onDiscard = { [weak self] in self?.heldRoutes.deleteFile() }
+        connectivity.onChange = { [weak self] in self?.connectivityChanged(online: $0) }
+        (provider as? AppleNavigationProvider)?.isOffline = { [connectivity] in !connectivity.isOnline }
         recoveryOffer = recovery.offer(now: now).flatMap { history.isFinished($0.rideID) ? nil : $0 }
+        if recoveryOffer == nil { heldRoutes.clear() }
         record(.appLaunched(live: mode == .live))
         if provider?.termsAccepted == true { acceptTerms() }
         updateHealth()
@@ -1255,8 +1268,95 @@ final class AppModel {
             operationID: id, session: session, generation: generation, target: target.coordinate,
             title: target.label.isEmpty ? "Destination" : target.label, preferences: context.preferences,
             reason: reason, alternatives: opensPreview,
-            fix: fix ?? (reason == .initial ? .initial : .current), follow: follow)
+            fix: fix ?? (reason == .initial ? .initial : .current), follow: follow,
+            fallback: follow == nil ? earlierRoute(for: context, reason: reason) : nil)
         provider.prepareRoute(request) { [weak self] result in self?.prepared(id, result) }
+    }
+
+    // MARK: Without a connection
+
+    /// The preview shows a route calculated earlier on this ride.
+    var previewIsFromEarlier: Bool { proposal?.savedEarlier == true }
+
+    private func earlierRoute(for context: RideContext, reason: RouteReason) -> PlannedCandidate? {
+        switch reason {
+        case .nextLeg:
+            guard case .atStop = ride?.phase, let from = ride?.itinerary.stop else { return nil }
+            return heldRoutes.leg(from: from.coordinate, to: context.activeTarget.coordinate,
+                                  preferences: context.preferences, ride: context.id)
+        case .recovery:
+            return heldRoutes.active(to: context.activeTarget.coordinate, ride: context.id)
+        case .initial, .manual, .offRoute, .replacement:
+            return nil
+        }
+    }
+
+    /// The route just committed, and the ones after it, for when the signal goes.
+    private func holdRoutes() {
+        guard mode == .live, let ride else { return }
+        heldRoutes.setActive(provider?.heldRoute, to: ride.activeTarget.coordinate, ride: ride.id)
+        saveHeldRoutes()
+        fetchNextLeg()
+    }
+
+    /// On disk only for a rider who asked for interrupted rides to be resumed.
+    private func saveHeldRoutes() {
+        if recovery.enabled { heldRoutes.save(now: clock.wallNow) }
+    }
+
+    /// Calculates later legs one at a time while there is a connection. Never for a provider
+    /// that charges or counts requests.
+    private func fetchNextLeg() {
+        legTimer?.cancel()
+        legRequest = nil
+        guard mode == .live, case .unmetered = routeGate.policy, connectivity.isOnline, let ride,
+              ride.phase != .toFinal else { return }
+        let last = ride.savedRoute == nil ? [ride.itinerary.final.coordinate] : []
+        let places = ride.itinerary.stops.map(\.coordinate) + last
+        let preferences = routePreferences
+        guard let (from, to) = zip(places, places.dropFirst()).first(where: {
+            heldRoutes.leg(from: $0, to: $1, preferences: preferences, ride: ride.id) == nil
+        }) else { return }
+        let id = UUID()
+        legRequest = id
+        legTimer = timers.schedule(after: .seconds(60)) { [weak self] in self?.fetchNextLeg() }
+        provider?.calculateLeg(from: from, to: to, preferences: preferences) { [weak self] route in
+            guard let self, legRequest == id, self.ride?.id == ride.id, let route else { return }
+            heldRoutes.add(.init(from: from, to: to, preferences: preferences, route: route), ride: ride.id)
+            saveHeldRoutes()
+            legTimer?.cancel()
+            // Unhurried: Apple limits how fast routes may be asked for, and a reroute matters more.
+            legTimer = timers.schedule(after: .seconds(3)) { [weak self] in self?.fetchNextLeg() }
+        }
+    }
+
+    private func dropHeldRoutes() {
+        legTimer?.cancel()
+        legRequest = nil
+        heldRoutes.clear()
+    }
+
+    private func connectivityChanged(online: Bool) {
+        group.networkChanged(online: online)
+        guard online else { return }
+        fetchNextLeg()
+        // Off the route, or on the way to one: don't wait for the next try to come round.
+        if isRiding, routeApproach != nil || guidance?.state == .rerouting { requestReroute(.offRoute) }
+    }
+
+    /// The rider's own saved routes that end, or begin, at the place no route could be found to.
+    func savedRoutes(to pending: PendingDestination) -> [SavedRouteRef] {
+        guard pending.savedRoute == nil, pending.stops.isEmpty else { return [] }
+        return routes.leading(to: pending.coordinate)
+    }
+
+    /// Keeps a recorded ride as a route. It is the rider's own GPS track, so unlike Apple's
+    /// routes it can be ridden again at any time without a connection.
+    func saveAsRoute(_ track: RideTrack) async -> String {
+        let name = "Ride on \(track.startedAt.formatted(date: .abbreviated, time: .omitted))"
+        let parsed = await Task.detached(priority: .userInitiated) { try? GPXFile.parse(Data(track.gpx.utf8)) }.value
+        guard let parsed else { return "This recording is too short or has too many gaps to follow." }
+        return routes.add(parsed, fallbackName: name, now: clock.wallNow) ?? "Saved. Find it under GPX routes on the Ride tab."
     }
 
     private func refuseRoute(_ reason: RouteReason, pending: PendingDestination, message: String) {
@@ -1321,12 +1421,16 @@ final class AppModel {
         case .failure(let failure):
             restoreReplacementInbox(op)
             record(.routeRequest(Self.summary(for: failure)))
+            failedForSignal = failure == .network || failure == .timedOut
             switch op.reason {
             case .initial, .recovery:
                 stage = .failed(op.pending, failure.message)
             case .nextLeg:
                 stage = .atStop(op.pending)
                 routeOperation = .failed(.nextLeg, failure.message)
+            case .offRoute where failedForSignal && routeGate.policy == .unmetered:
+                // Tried again by itself while off the route, and at once when signal returns.
+                if !keepReplacementMessage { routeOperation = .idle }
             case .manual, .offRoute, .replacement:
                 if !keepReplacementMessage { routeOperation = .failed(op.reason, failure.message) }
             }
@@ -1344,7 +1448,7 @@ final class AppModel {
                     }
                 }
                 proposal = Proposal(handle: route.handle, reason: op.reason, context: op.context, session: op.session,
-                                    expiry: expiry)
+                                    expiry: expiry, savedEarlier: route.savedEarlier)
                 previewExpired = false
                 startStatus = .idle
                 routeOperation = .idle
@@ -1362,6 +1466,7 @@ final class AppModel {
                 ride = op.context
                 recovery.commit(op.context, startedAt: rideStartedAt ?? clock.wallNow, now: clock.wallNow)
                 history.breakSegment()
+                holdRoutes()
                 if !keepReplacementMessage { routeOperation = .idle }
             case .replacement:
                 guard isRiding, !arrivalFinalized, let source = op.sourceSession, coordinator.session == source,
@@ -1450,6 +1555,8 @@ final class AppModel {
             tracks.begin(proposal.context.id, startedAt: now)
         }
         if let item = pending.inboxItem { inbox.consume(item) }
+        holdRoutes()
+        bike.resumeIfGivenUp()
         provider?.startGuidance()
         updateHealth()
         scheduleWake()
@@ -1480,6 +1587,7 @@ final class AppModel {
         if newJourney || targetChanged { liveActivity.start(destination: RideView.title(op.pending)) }
         recovery.commit(op.context, startedAt: rideStartedAt ?? now, now: now)
         if let item = op.pending.inboxItem { inbox.consume(item) }
+        holdRoutes()
         routeOperation = .idle
     }
 
@@ -1522,8 +1630,8 @@ final class AppModel {
     func requestReroute(_ reason: RouteReason = .manual) {
         guard case .navigating(let pending) = stage, let ride, coordinator.session != nil, !arrivalFinalized else { return }
         if operation != nil { return }
-        if reason == .offRoute, case .failed = routeOperation {
-            // A failed automatic reroute is retried only by the rider.
+        if reason == .offRoute, case .failed(let failed, _) = routeOperation, failed == .replacement || !failedForSignal {
+            // Apple found no route from here; asking again by itself won't change that.
             return
         }
         requestRoute(reason, context: ride, pending: pending)
@@ -1582,6 +1690,7 @@ final class AppModel {
             tracks.finish(ride.id, now: clock.wallNow)
         }
         ride = nil
+        dropHeldRoutes()
         rideStartedAt = nil
         journeyStarted = false
         stage = .choosing
@@ -1698,6 +1807,10 @@ final class AppModel {
             history.checkpoint(now: clock.wallNow)
             tracks.pause()
             recovery.commit(next, startedAt: rideStartedAt ?? clock.wallNow, now: clock.wallNow)
+            // The leg behind is done with; the ones ahead may still be missing.
+            heldRoutes.setActive(nil, to: next.activeTarget.coordinate, ride: next.id)
+            saveHeldRoutes()
+            fetchNextLeg()
             guidance = nil
         case .completed:
             arrivalFinalized = true
@@ -1708,6 +1821,7 @@ final class AppModel {
                 recovery.finish(ride.id, now: clock.wallNow)
                 tracks.finish(ride.id, now: clock.wallNow)
             }
+            dropHeldRoutes()
         case .ignored:
             break
         }
@@ -1755,6 +1869,7 @@ final class AppModel {
 
     func discardRecovery() {
         recovery.discard()
+        dropHeldRoutes()
         recoveryOffer = nil
         tracks.closeAbandonedDrafts()
         updateHealth()
@@ -1766,7 +1881,10 @@ final class AppModel {
         counters.snapshots += 1
         if case .success = coordinator.receive(snapshot) {
             guidance = snapshot
-            if isRiding { routeApproach = provider?.approach }
+            if isRiding {
+                routeApproach = provider?.approach
+                if routeApproach == nil { approachAnnounced = false }
+            }
             updateNavigationState()
             if let pending = pendingTrackFix, mode == .live, journeyStarted, isRiding, !arrivalFinalized,
                pending.session == snapshot.session, pending.generation == snapshot.generation,
@@ -1903,6 +2021,8 @@ final class AppModel {
         wake = nil
         wakeAt = nil
         wakeUp()
+        bike.resumeIfGivenUp()
+        group.checkConnection()
     }
 
     private func linkChanged() {

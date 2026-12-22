@@ -228,7 +228,7 @@ struct RoadmapTests {
             timers.advance(by: .seconds(10))
             location.deliver(point(x, 600), clock: timers.clock)
         }
-        #expect(states.allSatisfy { $0 == .rerouting } && reroutes == 0 && provider.riddenLine == nil, "no invented turns")
+        #expect(states.allSatisfy { $0 == .rerouting } && reroutes == 3 && provider.riddenLine == nil, "no invented turns")
         #expect(provider.approach != nil)
         timers.advance(by: .seconds(10))
         location.deliver(point(0, 600), clock: timers.clock)
@@ -240,7 +240,7 @@ struct RoadmapTests {
         h.startRide()
         h.spy.approach = RouteApproach(metres: 3_000, bearing: 44)
         h.emit(.rerouting)
-        #expect(h.model.health.primary.message.hasPrefix("No connection for directions to your route"))
+        #expect(h.model.health.primary.message.hasPrefix("No connection for directions"))
         #expect(h.speech.texts == ["No connection for directions. Your route is 3 kilometres to the north-east."])
         #expect(!h.model.canSuggestStops)
         h.emit(.rerouting)

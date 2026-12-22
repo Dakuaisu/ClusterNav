@@ -24,12 +24,13 @@ struct AppDependencies {
     var activitySink: ActivitySink
     var startBluetooth = true
     var parking: ParkingLocator
+    var connectivity: Connectivity
     var groupTransport: @MainActor () -> GroupTransport = { WebSocketGroupTransport() }
 
     static func live() -> AppDependencies {
         AppDependencies(clock: SystemRideClock(), timers: SystemRideTimers(), storage: StorageLocation.standard,
                         calls: CallMonitor(), speech: SystemSpeechClient(), audio: SystemAudioSessionClient(),
                         liveActivities: true, activitySink: ActivityKitSink(),
-                        parking: CoreLocationParkingLocator())
+                        parking: CoreLocationParkingLocator(), connectivity: PathConnectivity())
     }
 }

@@ -228,10 +228,10 @@ struct LinkPolicyTests {
 
     @Test func reconnectBackoffIsBounded() {
         let policy = ReconnectPolicy()
-        #expect(policy.delay(beforeAttempt: 1) == .seconds(3))
-        #expect(policy.delay(beforeAttempt: 4) == .seconds(12))
-        #expect(policy.delay(beforeAttempt: 6) == .seconds(15))
+        #expect(policy.delay(beforeAttempt: 1) == .seconds(1))
+        #expect(policy.delay(beforeAttempt: 4) == .seconds(4))
         #expect(policy.delay(beforeAttempt: 20) == .seconds(15))
-        #expect(policy.delay(beforeAttempt: 21) == nil)
+        #expect(policy.delay(beforeAttempt: 100) == .seconds(15))
+        #expect(policy.delay(beforeAttempt: 101) == nil)
     }
 }

@@ -109,7 +109,7 @@ public struct ReconnectPolicy: Sendable, Equatable {
     public var cap: Duration
     public var maxAttempts: Int
 
-    public init(step: Duration = .seconds(3), cap: Duration = .seconds(15), maxAttempts: Int = 20) {
+    public init(step: Duration = .seconds(1), cap: Duration = .seconds(15), maxAttempts: Int = 100) {
         self.step = step
         self.cap = cap
         self.maxAttempts = maxAttempts

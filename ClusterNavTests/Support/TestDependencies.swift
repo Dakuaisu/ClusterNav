@@ -102,7 +102,7 @@ extension AppDependencies {
                      speech: FakeSpeech = FakeSpeech(), audio: FakeAudio = FakeAudio()) -> AppDependencies {
         AppDependencies(clock: SystemRideClock(), timers: SystemRideTimers(), storage: storage, calls: calls,
                          speech: speech, audio: audio, liveActivities: false, activitySink: FakeActivitySink(),
-                         startBluetooth: false, parking: FakeParkingLocator())
+                         startBluetooth: false, parking: FakeParkingLocator(), connectivity: FakeConnectivity())
     }
 
     /// Virtual time: nothing happens until the test advances the timers.
@@ -111,10 +111,11 @@ extension AppDependencies {
                         speech: FakeSpeech = FakeSpeech(), audio: FakeAudio = FakeAudio(),
                         activities: FakeActivitySink? = nil,
                         parking: FakeParkingLocator = FakeParkingLocator(),
-                        groupTransport: GroupTransport = FakeGroupTransport()) -> AppDependencies {
+                        groupTransport: GroupTransport = FakeGroupTransport(),
+                        connectivity: Connectivity = FakeConnectivity()) -> AppDependencies {
         AppDependencies(clock: timers.clock, timers: timers, storage: storage, calls: calls, speech: speech, audio: audio,
                          liveActivities: activities != nil, activitySink: activities ?? FakeActivitySink(),
-                         startBluetooth: false, parking: parking, groupTransport: { groupTransport })
+                         startBluetooth: false, parking: parking, connectivity: connectivity, groupTransport: { groupTransport })
     }
 }
 
@@ -179,5 +180,16 @@ final class FakeGroupTransport: GroupTransport {
     func drop() {
         relay.members.removeAll { $0 === self }
         room = nil
+    }
+}
+
+@MainActor
+final class FakeConnectivity: Connectivity {
+    private(set) var isOnline = true
+    var onChange: ((Bool) -> Void)?
+
+    func set(_ online: Bool) {
+        isOnline = online
+        onChange?(online)
     }
 }
