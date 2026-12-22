@@ -52,8 +52,11 @@ struct MapControls: View {
                     }
                     Spacer(minLength: 0)
                     if !model.group.riders.isEmpty {
-                        GlassCircleButton(systemImage: "arrow.up.left.and.arrow.down.right") { provider.showWholeGroup() }
-                            .accessibilityLabel("Show everyone")
+                        GlassCircleButton(systemImage: model.mapShowsGroup ? "arrow.down.right.and.arrow.up.left"
+                                          : "arrow.up.left.and.arrow.down.right") {
+                            if model.mapShowsGroup { provider.recenter() } else { provider.showWholeGroup() }
+                        }
+                            .accessibilityLabel(model.mapShowsGroup ? "Back to me" : "Show everyone")
                             .accessibilityIdentifier("showGroupButton")
                     }
                     GlassCircleButton(systemImage: model.group.isActive ? "person.2.fill" : "person.2") { model.showingGroup = true }

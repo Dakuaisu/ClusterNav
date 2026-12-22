@@ -73,6 +73,11 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
 
     private let mapView = MKMapView()
     private lazy var groupLayer = GroupMapLayer(map: mapView)
+    /// Keeps everyone in view as they move, until the rider moves the map or goes back.
+    private var showsGroup = false {
+        didSet { if showsGroup != oldValue { onGroupViewChange?(showsGroup) } }
+    }
+    var onGroupViewChange: ((Bool) -> Void)?
     private var shareHandler: ((LocationSample) -> Void)?
     private let location: LocationClient
     private let directions: DirectionsClient
@@ -394,6 +399,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
 
     func startGuidance() {
         guiding = true
+        showsGroup = false
         drawRoutes()
         acquire(.guidance)
         mapView.setUserTrackingMode(.followWithHeading, animated: followAnimations)
@@ -424,6 +430,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     }
 
     func recenter() {
+        showsGroup = false
         if guiding || overlays.isEmpty {
             mapView.setUserTrackingMode(guiding ? .followWithHeading : .follow, animated: followAnimations)
         } else {
@@ -469,14 +476,21 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
 
     func showGroup(_ markers: [GroupMarker], meeting: Coordinate?) {
         groupLayer.show(markers, meeting: meeting, animated: followAnimations)
+        if markers.isEmpty { showsGroup = false } else if showsGroup { fitGroup() }
     }
 
     func focusOnRider(_ id: UUID) {
         guard let place = groupLayer.coordinate(of: id) else { return }
+        showsGroup = false
         frame([place], minimumMetres: 600)
     }
 
     func showWholeGroup() {
+        showsGroup = true
+        fitGroup()
+    }
+
+    private func fitGroup() {
         let me = lastFix.map { CLLocationCoordinate2D(latitude: $0.sample.coordinate.latitude,
                                                       longitude: $0.sample.coordinate.longitude) }
         frame(groupLayer.coordinates + [me].compactMap { $0 }, minimumMetres: 600)
@@ -764,6 +778,7 @@ extension AppleNavigationProvider: MKMapViewDelegate {
             let gestures = mapView.subviews.flatMap { $0.gestureRecognizers ?? [] }
             if gestures.contains(where: { $0.state == .began || $0.state == .changed || $0.state == .ended }) {
                 riderMovedMap = true
+                showsGroup = false
             }
         }
     }

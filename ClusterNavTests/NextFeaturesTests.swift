@@ -1,4 +1,5 @@
 import Foundation
+import MapKit
 import RideCore
 import Testing
 @testable import ClusterNav
@@ -41,5 +42,39 @@ struct NextFeaturesTests {
         me.emit(metres: 250)
         #expect(me.speech.texts.count == 1)
         #expect(!RideHarness(storage: me.storage, defaults: me.defaults).model.speaksGroupNews)
+    }
+
+    // MARK: Whole group on the map
+
+    @Test func theWholeGroupStaysInViewUntilTheRiderGoesBack() throws {
+        let timers = ManualRideTimers(clock: ManualClock())
+        let location = FakeLocation()
+        let provider = AppleNavigationProvider(clock: timers.clock, timers: timers, defaults: UserDefaults(suiteName: UUID().uuidString)!,
+                                               location: location, directions: FakeDirections())
+        let map = try #require(provider.mapHostView as? MKMapView)
+        map.frame = CGRect(x: 0, y: 0, width: 390, height: 800)
+        provider.setFollowAnimations(false)
+        var shows: [Bool] = []
+        provider.onGroupViewChange = { shows.append($0) }
+        provider.sharePositions { _ in }
+        location.deliver(h.office, clock: timers.clock)
+        func friend(_ metres: Double) -> Coordinate { FakeDirections.point(h.office, x: 0, y: metres) }
+        func show(_ metres: Double) {
+            provider.showGroup([GroupMarker(id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!, name: "Ravi", detail: "",
+                                            slot: 0, coordinate: friend(metres), course: 0, stale: false)], meeting: nil)
+        }
+        func inView(_ place: Coordinate) -> Bool {
+            map.visibleMapRect.contains(MKMapPoint(CLLocationCoordinate2D(latitude: place.latitude, longitude: place.longitude)))
+        }
+        show(3_000)
+        provider.showWholeGroup()
+        #expect(shows == [true] && inView(friend(3_000)) && inView(h.office))
+        show(9_000)
+        #expect(inView(friend(9_000)), "they rode on")
+        provider.recenter()
+        #expect(shows == [true, false])
+        provider.showWholeGroup()
+        provider.showGroup([], meeting: nil)
+        #expect(shows.last == false)
     }
 }

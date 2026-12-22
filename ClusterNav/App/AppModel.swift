@@ -187,6 +187,8 @@ final class AppModel {
     /// The last route failure was only a missing connection, so it may be tried again.
     @ObservationIgnored private var failedForSignal = false
     var showingGroup = false
+    /// The map is keeping everyone in the group in view.
+    private(set) var mapShowsGroup = false
     /// What happened to the last GPX file opened.
     private(set) var routeMessage: String?
     /// The way to a saved route when there are no directions to it: previewed or being ridden.
@@ -376,6 +378,7 @@ final class AppModel {
         (provider as? AppleNavigationProvider)?.onPreviewRouteSelection = { [weak self] handle, option in
             self?.selectPreviewRoute(handle, option: option)
         }
+        (provider as? AppleNavigationProvider)?.onGroupViewChange = { [weak self] in self?.mapShowsGroup = $0 }
         provider?.onLongPress = { [weak self] coordinate in
             guard let self, stage == .choosing else { return }
             propose(coordinate, provenance: .mapSelection)
