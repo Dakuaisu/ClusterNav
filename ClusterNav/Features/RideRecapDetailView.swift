@@ -15,6 +15,7 @@ struct RideRecapDetailView: View {
     @State private var actionError: String?
     @State private var routeMessage: String?
     @State private var savingRoute = false
+    @State private var choosingEnds = false
     @State private var recap: Recap?
     @State private var loading = true
 
@@ -104,17 +105,19 @@ struct RideRecapDetailView: View {
                         .disabled(track.pointCount == 0)
                         .accessibilityIdentifier("exportTrackButton")
                         Button {
-                            savingRoute = true
-                            Task {
-                                routeMessage = await model.saveAsRoute(track)
-                                savingRoute = false
-                            }
+                            choosingEnds = true
                         } label: {
                             Label("Save as a route to ride again", systemImage: "arrow.clockwise")
                                 .frame(minHeight: RideRecapStyle.controlHeight)
                         }
                         .disabled(track.endedAt == nil || track.pointCount < 2 || savingRoute)
                         .accessibilityIdentifier("saveTrackAsRouteButton")
+                        .confirmationDialog("Leave out the start and end?", isPresented: $choosingEnds, titleVisibility: .visible) {
+                            Button("Leave out the first and last 500 m") { save(track, hidingEnds: true) }
+                            Button("Save the whole ride") { save(track, hidingEnds: false) }
+                        } message: {
+                            Text("Useful when the ride began or ended in a driveway or car park.")
+                        }
                         Text(routeMessage ?? "Your own rides work as routes without any connection.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
@@ -253,6 +256,14 @@ struct RideRecapDetailView: View {
             } message: {
                 Text(actionError ?? "Please try again.")
             }
+    }
+
+    private func save(_ track: RideTrack, hidingEnds: Bool) {
+        savingRoute = true
+        Task {
+            routeMessage = await model.saveAsRoute(track, hidingEnds: hidingEnds)
+            savingRoute = false
+        }
     }
 
     private func summaryOnly(_ summary: RideSummary, unreadableTrack: Bool) -> some View {

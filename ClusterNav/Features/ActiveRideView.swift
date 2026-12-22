@@ -70,6 +70,7 @@ struct ActiveRideView: View {
 
     private var hud: some View {
         VStack(spacing: 12) {
+            rideBackButton
             metrics(font: .title2)
             statusRow
             actions
@@ -134,6 +135,7 @@ struct ActiveRideView: View {
                             .monospacedDigit()
                             .accessibilityLabel("GPS speed \(gpsSpeed)")
                     }
+                    rideBackButton
                     GroupStrip()
                     metrics(font: .title2)
                     statusRow
@@ -152,6 +154,14 @@ struct ActiveRideView: View {
     }
 
     // MARK: Shared pieces
+
+    @ViewBuilder private var rideBackButton: some View {
+        if model.routeBack != nil {
+            Button { model.rideBack() } label: { Label("Ride back the same way", systemImage: "arrow.uturn.backward") }
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityIdentifier("rideBackButton")
+        }
+    }
 
     @ViewBuilder
     private func turnText(primary: Font, secondary: Font) -> some View {

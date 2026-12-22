@@ -77,7 +77,8 @@ final class RouteLibrary {
         try? lineFile(id).delete()
     }
 
-    static let sameEndMetres = 500.0
+    /// Reaches a route saved without its first and last 500 m.
+    static let sameEndMetres = 800.0
 
     /// Routes that end at a place, ridden backwards where they begin there.
     func leading(to place: Coordinate) -> [SavedRouteRef] {

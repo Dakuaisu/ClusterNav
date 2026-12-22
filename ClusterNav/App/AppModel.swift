@@ -1389,10 +1389,13 @@ final class AppModel {
 
     /// Keeps a recorded ride as a route. It is the rider's own GPS track, so unlike Apple's
     /// routes it can be ridden again at any time without a connection.
-    func saveAsRoute(_ track: RideTrack) async -> String {
+    func saveAsRoute(_ track: RideTrack, hidingEnds: Bool = false) async -> String {
         let name = "Ride on \(track.startedAt.formatted(date: .abbreviated, time: .omitted))"
-        let parsed = await Task.detached(priority: .userInitiated) { try? GPXFile.parse(Data(track.gpx.utf8)) }.value
-        guard let parsed else { return "This recording is too short or has too many gaps to follow." }
+        let parsed = await Task.detached(priority: .userInitiated) {
+            try? GPXFile.parse(Data((hidingEnds ? track.hidingEnds() : track).gpx.utf8))
+        }.value
+        guard let parsed else { return hidingEnds ? "Too little is left to follow without the start and end."
+            : "This recording is too short or has too many gaps to follow." }
         return routes.add(parsed, fallbackName: name, now: clock.wallNow) ?? "Saved. Find it under GPX routes on the Ride tab."
     }
 
@@ -1697,7 +1700,20 @@ final class AppModel {
         updateHealth()
     }
 
-    func stopNavigation() {
+    /// The end of a saved route has been reached, so it can be ridden the other way.
+    var routeBack: SavedRouteRef? {
+        guard isRiding, arrivalFinalized, let ref = ride?.savedRoute else { return nil }
+        return SavedRouteRef(id: ref.id, reversed: !ref.reversed)
+    }
+
+    /// Ends this ride and previews the same route the other way. Friends stay connected.
+    func rideBack() {
+        guard let routeBack else { return }
+        stopNavigation(keepingGroup: true)
+        rideRoute(routeBack)
+    }
+
+    func stopNavigation(keepingGroup: Bool = false) {
         if let op = operation {
             finishOperation(op)
             restoreReplacementInbox(op)
@@ -1720,7 +1736,7 @@ final class AppModel {
         updateNavigationState()
         voice.reset()
         liveActivity.end()
-        if wasRiding || journeyStarted { group.leave() }
+        if wasRiding || journeyStarted, !keepingGroup { group.leave() }
         if wasRiding || journeyStarted, let ride, mode == .live {
             if !arrivalFinalized { history.finish(.endedByRider, now: clock.wallNow) }
             recovery.finish(ride.id, now: clock.wallNow)
