@@ -27,6 +27,8 @@ final class AppModel {
         var provenance: DestinationProvenance = .manual
         /// Stops on the way, in riding order.
         var stops: [RideDestination] = []
+        /// Followed instead of a calculated route to the destination.
+        var savedRoute: SavedRouteRef?
         /// The inbox item this destination came from, consumed once its ride starts.
         var inboxItem: UUID?
 
@@ -156,6 +158,9 @@ final class AppModel {
     let history: RideHistoryStore
     let tracks: RideTrackStore
     let setup: BikeSetupModel
+    let routes: RouteLibrary
+    /// What happened to the last GPX file opened.
+    private(set) var routeMessage: String?
 
     @ObservationIgnored private let clock: RideClock
     @ObservationIgnored private let timers: RideTimers
@@ -277,6 +282,7 @@ final class AppModel {
         inbox = IncomingInbox(directory: deps.storage, now: now)
         history = RideHistoryStore(directory: deps.storage, now: now, defaults: defaults)
         tracks = RideTrackStore(directory: deps.storage, defaults: defaults)
+        routes = RouteLibrary(directory: deps.storage)
         let info = Bundle.main.infoDictionary ?? [:]
         setup = BikeSetupModel(directory: deps.storage,
                                appVersion: "\(info["CFBundleShortVersionString"] as? String ?? "?") (\(info["CFBundleVersion"] as? String ?? "?"))")
@@ -469,6 +475,7 @@ final class AppModel {
     /// Retrying is always an explicit rider action; nothing retries automatically.
     func retry() {
         guard case .failed(let pending, _) = stage else { return }
+        if let ref = pending.savedRoute { return rideRoute(ref) }
         stage = .confirming(pending)
     }
 
@@ -520,10 +527,11 @@ final class AppModel {
 
     // MARK: Stops along the route
 
-    /// Whether the previewed ride's stops can be changed: a live first preview.
+    /// Whether the previewed ride's stops can be changed: a live first preview of a
+    /// calculated route.
     var canEditStops: Bool {
         guard mode == .live, case .preview = stage, let proposal else { return false }
-        return proposal.reason == .initial
+        return proposal.reason == .initial && proposal.context.savedRoute == nil
     }
 
     var canSuggestStops: Bool {
@@ -605,6 +613,50 @@ final class AppModel {
         requestRoute(.initial, context: context, pending: pending)
     }
 
+    // MARK: Saved routes
+
+    /// Reads a GPX file into the library. Nothing is ridden until the rider picks it.
+    func importRoute(from url: URL) async {
+        routeMessage = "Reading \(url.lastPathComponent)…"
+        switch await RouteLibrary.read(url) {
+        case .success(let file):
+            let name = url.deletingPathExtension().lastPathComponent
+            routeMessage = routes.add(file, fallbackName: name, now: clock.wallNow)
+                ?? "Saved \(file.name ?? name). Tap it to see it on the map."
+        case .failure(let problem):
+            routeMessage = switch problem {
+            case .tooLarge: "That file is too large to import."
+            case .unreadable: "That file couldn't be read as GPX."
+            case .noLine: "That file has no track or route to follow."
+            case .tooSparse: "That file only has points far apart, so it doesn't show which roads to take. Export it as a track instead."
+            }
+        }
+    }
+
+    func deleteRoute(_ id: UUID) {
+        guard ride?.savedRoute?.id != id else { return }
+        routes.delete(id)
+        routeMessage = nil
+    }
+
+    /// Previews riding along a saved route, with directions to it if it starts elsewhere.
+    func rideRoute(_ ref: SavedRouteRef) {
+        guard stage == .choosing || isFailed else { return }
+        guard mode == .live else {
+            routeMessage = "Turn off Simulation mode to ride a saved route."
+            return
+        }
+        guard let followed = routes.followed(ref), let end = followed.line.points.last,
+              let context = RideContext(itinerary: Itinerary(final: RideDestination(
+                coordinate: end, label: followed.name, provenance: .saved)),
+                                        preferences: routePreferences, savedRoute: ref) else {
+            routeMessage = "That route couldn't be opened."
+            return
+        }
+        routeMessage = nil
+        requestRoute(.initial, context: context, pending: Self.pending(for: context))
+    }
+
     @MainActor
     private final class StopTiming {
         var outstanding: Int
@@ -639,6 +691,7 @@ final class AppModel {
     /// with) for another day. Nil on success, otherwise why not.
     func savePlan(named name: String) -> String? {
         guard case .preview(let pending) = stage else { return "Open a route preview first." }
+        guard pending.savedRoute == nil else { return "This route is already saved." }
         let label = FavouritesList.normalised(pending.label, fallback: pending.coordinate)
         let plan = RidePlan(name: name, destination: Favourite(label: label, coordinate: pending.coordinate),
                             stops: pending.stops.map {
@@ -770,7 +823,13 @@ final class AppModel {
     }
 
     /// n250ride://open?ll=12.97,77.59&name=Office or n250ride://open?link=<url>.
+    /// Also a .gpx file opened from Files or another app.
     func handleOpenURL(_ url: URL) {
+        if url.isFileURL {
+            if stage == .choosing { selectedTab = .ride }
+            Task { await importRoute(from: url) }
+            return
+        }
         guard url.scheme == "n250ride" else { return }
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let value = { (name: String) in items.first { $0.name == name }?.value }
@@ -863,6 +922,14 @@ final class AppModel {
         context.preferences = routePreferences
         // The synthetic replay never contacts a route provider.
         guard let provider, mode == .live else { return }
+        var follow: FollowedRoute?
+        if context.isFinalLeg, let ref = context.savedRoute {
+            follow = routes.followed(ref)
+            guard follow != nil else {
+                refuseRoute(reason, pending: pending, message: "The saved route for this ride is no longer on this phone.")
+                return
+            }
+        }
         let opensPreview = reason == .initial || reason == .recovery || reason == .nextLeg
         if opensPreview {
             guard termsAccepted else {
@@ -931,7 +998,7 @@ final class AppModel {
             operationID: id, session: session, generation: generation, target: target.coordinate,
             title: target.label.isEmpty ? "Destination" : target.label, preferences: context.preferences,
             reason: reason, alternatives: opensPreview,
-            fix: fix ?? (reason == .initial ? .initial : .current))
+            fix: fix ?? (reason == .initial ? .initial : .current), follow: follow)
         provider.prepareRoute(request) { [weak self] result in self?.prepared(id, result) }
     }
 
@@ -1340,7 +1407,7 @@ final class AppModel {
     static func pending(for context: RideContext) -> PendingDestination {
         let target = context.activeTarget
         return PendingDestination(coordinate: target.coordinate, label: target.label, provenance: target.provenance,
-                                  stops: context.itinerary.stops)
+                                  stops: context.itinerary.stops, savedRoute: context.savedRoute)
     }
 
     private func handleArrival() {

@@ -21,6 +21,13 @@ enum RouteReason: String, Sendable, Equatable {
     var keepsSession: Bool { self == .manual || self == .offRoute }
 }
 
+/// A saved line to ride instead of the provider's own route to the target.
+struct FollowedRoute: Sendable, Equatable {
+    let ref: SavedRouteRef
+    let name: String
+    let line: RouteLine
+}
+
 /// One explicitly authorised calculation. `session`/`generation` are provisional:
 /// they gain authority only when the owner commits the prepared route.
 struct NavigationRouteRequest: Sendable {
@@ -33,6 +40,7 @@ struct NavigationRouteRequest: Sendable {
     let reason: RouteReason
     let alternatives: Bool
     let fix: FixRequirement
+    var follow: FollowedRoute? = nil
 }
 
 /// Process-local token for a calculated but inactive route. Deliberately not Codable.

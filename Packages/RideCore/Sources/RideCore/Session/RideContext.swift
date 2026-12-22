@@ -98,15 +98,28 @@ public enum LegPhase: String, Sendable, Hashable, Codable {
     case toStop, atStop, toFinal
 }
 
+/// A route from the rider's own library, ridden along its line instead of a calculated one.
+public struct SavedRouteRef: Sendable, Hashable, Codable {
+    public let id: UUID
+    public let reversed: Bool
+
+    public init(id: UUID, reversed: Bool = false) {
+        self.id = id
+        self.reversed = reversed
+    }
+}
+
 /// The durable intent of one journey: which itinerary, which leg, which preferences.
 public struct RideContext: Sendable, Hashable, Codable {
     public let id: RideID
     public private(set) var itinerary: Itinerary
     public private(set) var phase: LegPhase
     public var preferences: RoutePreferences
+    /// Followed on the leg to the final destination. Legs to a stop are calculated.
+    public let savedRoute: SavedRouteRef?
 
     public init?(id: RideID = RideID(), itinerary: Itinerary, phase: LegPhase? = nil,
-                 preferences: RoutePreferences = RoutePreferences()) {
+                 preferences: RoutePreferences = RoutePreferences(), savedRoute: SavedRouteRef? = nil) {
         let phase = phase ?? (itinerary.stop == nil ? .toFinal : .toStop)
         guard Self.isValid(phase, itinerary) else { return nil }
         self.id = id
@@ -114,6 +127,7 @@ public struct RideContext: Sendable, Hashable, Codable {
         if phase == .toFinal { self.itinerary.dropAllStops() }
         self.phase = phase
         self.preferences = preferences
+        self.savedRoute = savedRoute
     }
 
     static func isValid(_ phase: LegPhase, _ itinerary: Itinerary) -> Bool {
@@ -145,14 +159,15 @@ public struct RideContext: Sendable, Hashable, Codable {
         phase = .toStop
     }
 
-    private enum CodingKeys: String, CodingKey { case id, itinerary, phase, preferences }
+    private enum CodingKeys: String, CodingKey { case id, itinerary, phase, preferences, savedRoute }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let itinerary = try c.decode(Itinerary.self, forKey: .itinerary)
         let phase = try c.decode(LegPhase.self, forKey: .phase)
         guard let context = RideContext(id: try c.decode(RideID.self, forKey: .id), itinerary: itinerary, phase: phase,
-                                        preferences: try c.decode(RoutePreferences.self, forKey: .preferences)) else {
+                                        preferences: try c.decode(RoutePreferences.self, forKey: .preferences),
+                                        savedRoute: try c.decodeIfPresent(SavedRouteRef.self, forKey: .savedRoute)) else {
             throw DecodingError.dataCorruptedError(forKey: .phase, in: c, debugDescription: "phase needs a stop")
         }
         self = context

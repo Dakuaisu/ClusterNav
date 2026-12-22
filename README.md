@@ -53,6 +53,7 @@ ClusterNav is not affiliated with or endorsed by Bajaj Auto or Apple.
 | **Spoken directions** | Detailed or concise prompts through the helmet, earphones or speaker, with repeat, and a hold when a headset disconnects. |
 | **Destinations from anywhere** | Search, Home and Work shortcuts, favourites and recents, a map long-press, coordinates or plus codes, pasted map links, the share extension, and Siri previews for Home and Work. |
 | **Several stops per trip** | Up to eight stops, reordered or removed before the ride. Each leg ends at its stop; continuing calculates a fresh route from where the rider is. Fuel and rest stops along the route can be suggested, ranked by the minutes they add. |
+| **GPX routes** | Import a GPX track and ride along its line in either direction. Turns are worked out from its shape; Apple Maps gives directions to the line when the rider is away from it. |
 | **Parked route rehearsal** | Step through every turn of the planned route before leaving and hear each cue through the selected headset. |
 | **Ride plans** | Save a destination, its stops and the toll and highway choices together; the route is calculated fresh each time. |
 | **Live Activity** | The current turn on the Lock Screen and Dynamic Island on supported devices. |
@@ -117,6 +118,7 @@ The [setup guide](docs/setup.md) covers Xcode first-launch setup, Developer Mode
 - **Siri Home or Work preview.** Save **Home** or **Work** under **Ride settings → Places**, then try "Preview my route home in ClusterNav". Siri opens the app for a preview; tap **Start** separately. Siri invocation has not been validated on a physical iPhone.
 - **Rehearse the route.** In the route preview, open **Rehearse this route** to step through each turn and tap **Hear it**. The cue plays on the audio output in use, so it also checks the headset.
 - **Stops on the way.** Add stops when confirming a destination or with **Add stops** in a live preview. A stop added during a ride comes next. **Fuel or a rest stop on the way** suggests places from Apple Maps, least added time first. Not yet tried against live Apple Maps results.
+- **GPX routes.** Tap **Import a GPX file** on the Ride tab, or open a `.gpx` file from Files. Tap the saved route to preview it; its menu has **Ride it in reverse**, **Rename** and **Remove**. Files with only a few points far apart are refused because they don't show which roads to take. There are no road names. Not yet tried on the road.
 - **Favourites.** Use the menu beside a favourite to rename or remove it, or to set it as Home or Work.
 - **Ride plans.** In the route preview, tap **Save as a ride plan**. Plans appear on the Ride tab; using one sets Avoid tolls and Avoid highways to the plan's choices and asks for a fresh route.
 - **History.** On the **History** tab, tap the gear to open **History settings** and turn on **Keep ride history** or **Record GPS tracks** before a new ride. Both are off by default and work independently. One list groups rides by day, newest first, whether a ride has a summary, a track or both.

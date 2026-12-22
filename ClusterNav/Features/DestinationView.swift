@@ -214,6 +214,8 @@ struct DestinationPicker: View {
                 }
             }
 
+            SavedRoutesSection()
+
             if !model.places.recents.isEmpty {
                 Section("Recent") {
                     ForEach(model.places.recents) { place in

@@ -6,10 +6,13 @@ import Foundation
 public struct PlannedStep: Sendable, Equatable {
     public var points: [Coordinate]
     public var instructions: String
+    /// Already known from the route's source, so there is nothing to classify.
+    public var maneuver: Maneuver?
 
-    public init(points: [Coordinate], instructions: String) {
+    public init(points: [Coordinate], instructions: String, maneuver: Maneuver? = nil) {
         self.points = points
         self.instructions = instructions
+        self.maneuver = maneuver
     }
 }
 
@@ -164,6 +167,10 @@ public final class GuidanceEngine {
             let instructions = route.steps[index].instructions
             let along = ends[index]
             guard along > 0 || !instructions.isEmpty else { continue }
+            if let known = route.steps[index].maneuver {
+                maneuvers.append(PlannedManeuver(along: along, maneuver: known))
+                continue
+            }
             let next = index + 1 < ends.count ? ends[index + 1] : polyline.length
             let cues = ManeuverClassifier.cues(instructions)
             // Apple's roundabout step ends where the route leaves the ring; the ring is

@@ -1,0 +1,76 @@
+import RideCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// GPX routes on the Ride tab: import, ride either way, rename and remove.
+struct SavedRoutesSection: View {
+    @Environment(AppModel.self) private var model
+    @State private var importing = false
+    @State private var renaming: SavedRoute?
+    @State private var newName = ""
+
+    private static let gpx = UTType(importedAs: "com.topografix.gpx", conformingTo: .xml)
+
+    var body: some View {
+        Section {
+            ForEach(model.routes.routes) { route in
+                HStack {
+                    Button {
+                        model.rideRoute(SavedRouteRef(id: route.id))
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "point.bottomleft.forward.to.point.topright.scurvepath.fill")
+                                .foregroundStyle(.tint)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(route.name).foregroundStyle(Color.primary)
+                                Text(Self.detail(route)).font(.caption).foregroundStyle(Color.secondary)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("route-\(route.name)")
+                    RowMenu(name: route.name) {
+                        Button("Ride it in reverse", systemImage: "arrow.uturn.backward") {
+                            model.rideRoute(SavedRouteRef(id: route.id, reversed: true))
+                        }
+                        Button("Rename", systemImage: "pencil") {
+                            newName = route.name
+                            renaming = route
+                        }
+                        Button("Remove", systemImage: "trash", role: .destructive) { model.deleteRoute(route.id) }
+                    }
+                }
+                .buttonStyle(.borderless)
+                .swipeActions { Button("Remove", role: .destructive) { model.deleteRoute(route.id) } }
+            }
+            Button("Import a GPX file", systemImage: "square.and.arrow.down") { importing = true }
+                .accessibilityIdentifier("importGPXButton")
+                .fileImporter(isPresented: $importing, allowedContentTypes: [Self.gpx, .xml]) { result in
+                    if case .success(let url) = result { Task { await model.importRoute(from: url) } }
+                }
+            if let message = model.routeMessage ?? model.routes.problem {
+                Text(message).font(.footnote).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("routeMessage")
+            }
+        } header: {
+            Text("GPX routes")
+        } footer: {
+            Text("Follows the line in the file. Turns are worked out from its shape, so there are no road names.")
+        }
+        .alert("Rename route", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: $newName)
+            Button("Save") {
+                if let renaming { model.routes.rename(renaming.id, to: newName) }
+                renaming = nil
+            }
+            Button("Cancel", role: .cancel) { renaming = nil }
+        }
+    }
+
+    static func detail(_ route: SavedRoute) -> String {
+        let distance = Format.distance(route.distanceMetres)
+        return route.longestGapMetres > 500
+            ? "\(distance) · has a \(Format.distance(route.longestGapMetres)) gap with no road shown" : distance
+    }
+}

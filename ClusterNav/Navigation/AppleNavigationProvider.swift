@@ -37,11 +37,21 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         let request: NavigationRouteRequest
         let candidates: [PlannedCandidate]
         let origin: Coordinate
+        /// Where on the followed line this route joins it.
+        let joinAlong: Double
     }
 
     private struct Active {
         let engine: GuidanceEngine
         let candidate: PlannedCandidate
+        let follow: FollowedRoute?
+        let joinAlong: Double
+    }
+
+    /// How far a followed line has been ridden; `along` is nil until the rider reaches it.
+    private struct LineProgress {
+        let ref: SavedRouteRef
+        var along: Double?
     }
 
     private struct FixWaiter {
@@ -65,6 +75,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     private var admission = LocationAdmission()
     private var lastSample: LocationSample?
     private var active: Active?
+    /// Outlives a leg, so a stop or a reroute never sends the rider back along the line.
+    private var lineProgress: LineProgress?
     private var prepared: [PreparedRouteHandle: Prepared] = [:]
     private var previewing: (handle: PreparedRouteHandle, option: RouteOption.ID)?
     private var pendingOperation: UUID?
@@ -135,37 +147,70 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                 completion(.failure(.locationUnavailable))
                 return
             }
-            let query = DirectionsQuery(origin: sample.coordinate, destination: request.target,
+            var target = request.target
+            var joinAlong = 0.0
+            if let follow = request.follow {
+                let known = request.reason == .initial || self.lineProgress?.ref != follow.ref ? nil : self.lineProgress
+                switch follow.line.join(from: sample.coordinate, progress: known?.along,
+                                        resuming: known == nil && request.reason != .initial) {
+                case .onLine(let along):
+                    self.finishOperation(operation)
+                    completion(self.keep([Self.candidate(following: follow, from: along, leadIn: nil)], for: request,
+                                         origin: sample.coordinate, joinAlong: along))
+                    return
+                case .reach(let point, let along):
+                    target = point
+                    joinAlong = along
+                }
+            }
+            let query = DirectionsQuery(origin: sample.coordinate, destination: target,
                                         avoidTolls: request.preferences.avoidTolls,
                                         avoidHighways: request.preferences.avoidHighways,
-                                        alternatives: request.alternatives)
+                                        alternatives: request.alternatives && request.follow == nil)
             Self.log.info("directions request started reason=\(request.reason.rawValue, privacy: .public)")
             self.directions.calculate(query) { [weak self] result in
                 guard let self, self.pendingOperation == operation else { return }
                 self.finishOperation(operation)
                 switch result {
-                case .success(let candidates):
-                    let usable = candidates.filter {
-                        GuidanceEngine(route: $0.route, session: request.session, generation: request.generation) != nil
+                case .success(var candidates):
+                    if let follow = request.follow {
+                        candidates = candidates.prefix(1).map {
+                            Self.candidate(following: follow, from: joinAlong, leadIn: $0)
+                        }
                     }
-                    guard !usable.isEmpty else {
-                        completion(.failure(.other("empty route")))
-                        return
-                    }
-                    let handle = PreparedRouteHandle(id: UUID())
-                    self.prepared[handle] = Prepared(request: request, candidates: usable, origin: sample.coordinate)
-                    if !self.guiding, let first = usable.first {
-                        self.previewing = (handle, first.option.id)
-                        self.drawRoutes()
-                        self.showWholeRoute()
-                    }
-                    completion(.success(PreparedRoute(handle: handle, options: usable.map(\.option),
-                                                      origin: sample.coordinate)))
+                    completion(self.keep(candidates, for: request, origin: sample.coordinate, joinAlong: joinAlong))
                 case .failure(let failure):
                     completion(.failure(failure))
                 }
             }
         }
+    }
+
+    private func keep(_ candidates: [PlannedCandidate], for request: NavigationRouteRequest, origin: Coordinate,
+                      joinAlong: Double) -> Result<PreparedRoute, RouteRequestFailure> {
+        let usable = candidates.filter {
+            GuidanceEngine(route: $0.route, session: request.session, generation: request.generation) != nil
+        }
+        guard let first = usable.first else { return .failure(.other("empty route")) }
+        let handle = PreparedRouteHandle(id: UUID())
+        prepared[handle] = Prepared(request: request, candidates: usable, origin: origin, joinAlong: joinAlong)
+        if !guiding {
+            previewing = (handle, first.option.id)
+            drawRoutes()
+            showWholeRoute()
+        }
+        return .success(PreparedRoute(handle: handle, options: usable.map(\.option), origin: origin))
+    }
+
+    private static func candidate(following follow: FollowedRoute, from along: Double,
+                                  leadIn: PlannedCandidate?) -> PlannedCandidate {
+        let route = follow.line.route(from: along, leadIn: leadIn?.route)
+        let metres = follow.line.length - along + (leadIn?.option.distanceMetres ?? 0)
+        return PlannedCandidate(route: route, line: route.steps.flatMap(\.points),
+                                option: RouteOption(id: 0, name: follow.name, distanceMetres: metres,
+                                                    expectedSeconds: route.expectedTravelSeconds,
+                                                    hasTolls: leadIn?.option.hasTolls ?? false,
+                                                    hasHighways: leadIn?.option.hasHighways ?? false))
     }
 
     func previewPrepared(_ handle: PreparedRouteHandle, option: RouteOption.ID) -> Bool {
@@ -206,7 +251,10 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         guard let p = prepared[handle], let candidate = p.candidates.first(where: { $0.option.id == option }),
               let engine = GuidanceEngine(route: candidate.route, session: p.request.session,
                                           generation: p.request.generation) else { return false }
-        active = Active(engine: engine, candidate: candidate)
+        active = Active(engine: engine, candidate: candidate, follow: p.request.follow, joinAlong: p.joinAlong)
+        if let follow = p.request.follow, p.request.reason == .initial || lineProgress?.ref != follow.ref {
+            lineProgress = LineProgress(ref: follow.ref)
+        }
         prepared = [:]
         previewing = nil
         drawRoutes()
@@ -316,6 +364,10 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         guard guiding, let active else { return }
         onFix?(fix)
         let update = active.engine.update(fix.fix)
+        if let follow = active.follow {
+            let along = follow.line.length - (active.engine.totalMetres - active.engine.progressMetres)
+            if along >= active.joinAlong { lineProgress?.along = along }
+        }
         onSnapshot?(update.snapshot)
         if update.requestReroute { onRerouteNeeded?() }
     }

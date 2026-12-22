@@ -256,7 +256,9 @@ private struct RouteChoice: View {
                 .textCase(nil)
                 .accessibilityAddTraits(.isHeader)
         } footer: {
-            if model.mode == .live, let label = model.provider?.routingLabel { Text(label) }
+            if pending.savedRoute != nil {
+                Text("Follows your saved route. Turns come from its shape, so there are no road names.")
+            } else if model.mode == .live, let label = model.provider?.routingLabel { Text(label) }
         }
 
         PreRideReady()
@@ -303,13 +305,15 @@ private struct RouteChoice: View {
             }
             .disabled(model.rehearsalSteps.isEmpty)
             .accessibilityIdentifier("rehearseRouteLink")
-            Button {
-                planName = RideView.title(pending)
-                namingPlan = true
-            } label: {
-                Label("Save as a ride plan", systemImage: "bookmark")
+            if pending.savedRoute == nil {
+                Button {
+                    planName = RideView.title(pending)
+                    namingPlan = true
+                } label: {
+                    Label("Save as a ride plan", systemImage: "bookmark")
+                }
+                .accessibilityIdentifier("savePlanButton")
             }
-            .accessibilityIdentifier("savePlanButton")
             if let planMessage {
                 Text(planMessage).font(.footnote).foregroundStyle(.secondary)
                     .accessibilityIdentifier("planMessage")

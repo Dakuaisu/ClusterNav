@@ -1,0 +1,117 @@
+import Foundation
+import Testing
+@testable import RideCore
+
+private func leg(_ from: (Double, Double), _ to: (Double, Double), every step: Double = 20) -> [Coordinate] {
+    let length = hypot(to.0 - from.0, to.1 - from.1)
+    return stride(from: 0, to: length, by: step).map {
+        at(from.0 + (to.0 - from.0) * $0 / length, from.1 + (to.1 - from.1) * $0 / length)
+    } + [at(to.0, to.1)]
+}
+
+private func gpx(_ body: String) -> Data {
+    Data(#"<?xml version="1.0"?><gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">\#(body)</gpx>"#.utf8)
+}
+
+private func points(_ tag: String, _ line: [Coordinate], time: ((Int) -> String)? = nil) -> String {
+    line.enumerated().map { i, c in
+        "<\(tag) lat=\"\(c.latitude)\" lon=\"\(c.longitude)\">\(time.map { "<time>\($0(i))</time>" } ?? "")</\(tag)>"
+    }.joined()
+}
+
+@Suite("Following a saved line")
+struct RouteLineTests {
+    /// North 1 km, right for 1 km, left for 1 km.
+    let line = RouteLine(points: leg((0, 0), (0, 1_000)) + leg((0, 1_000), (1_000, 1_000)).dropFirst()
+                         + leg((1_000, 1_000), (1_000, 2_000)).dropFirst())!
+
+    private func maneuvers(_ route: PlannedRoute) -> [Maneuver] {
+        GuidanceEngine(route: route, session: SessionID(), generation: RouteGeneration(0))?.maneuvers.map(\.maneuver) ?? []
+    }
+
+    @Test func turnsComeFromTheShapeOfTheLine() throws {
+        #expect(maneuvers(line.route(from: 0)) == [.turnRight, .turnLeft, .arrival])
+        #expect(maneuvers(line.reversed().route(from: 0)) == [.turnRight, .turnLeft, .arrival])
+        let corners = line.corners()
+        #expect(abs(corners[0].along - 1_000) < 10 && abs(corners[1].along - 2_000) < 10)
+        #expect(maneuvers(line.route(from: 1_500)) == [.turnLeft, .arrival])
+    }
+
+    @Test func aLongBendIsNotATurn() throws {
+        let bend = (0...30).map { i -> Coordinate in
+            let a = Double(i) / 30 * .pi / 2
+            return at(150 - 150 * cos(a), 500 + 150 * sin(a))
+        }
+        let road = try #require(RouteLine(points: leg((0, 0), (0, 480)) + bend + leg((170, 650), (700, 650))))
+        #expect(maneuvers(road.route(from: 0)) == [.arrival])
+    }
+
+    @Test func aRoundaboutIsOneInstruction() throws {
+        // Clockwise from the south side of a 30 m ring to the north side.
+        let ring = (0...12).map { i -> Coordinate in
+            let a = Double(i) / 12 * .pi
+            return at(-30 * sin(a), 530 - 30 * cos(a))
+        }
+        let road = try #require(RouteLine(points: leg((0, 0), (0, 500)) + ring.dropFirst() + leg((0, 560), (0, 1_000)).dropFirst()))
+        #expect(maneuvers(road.route(from: 0)) == [.roundaboutClockwise, .arrival])
+    }
+
+    @Test func aStaircaseOfCornersIsNotARoundabout() throws {
+        let road = try #require(RouteLine(points: leg((0, 0), (0, 500)) + leg((0, 500), (-70, 500)).dropFirst()
+                                          + leg((-70, 500), (-70, 570)).dropFirst() + leg((-70, 570), (-500, 570)).dropFirst()))
+        #expect(maneuvers(road.route(from: 0)) == [.turnLeft, .turnRight, .turnLeft, .arrival])
+    }
+
+    @Test func anInterruptedRidePicksTheLineUpWhereTheRiderIs() {
+        guard case .reach(_, let along) = line.join(from: at(1_200, 1_600), progress: nil, resuming: true) else {
+            Issue.record("off the line")
+            return
+        }
+        #expect(abs(along - 2_750) < 3)
+    }
+
+    @Test func joiningDependsOnWhereTheRiderIs() {
+        #expect(line.join(from: at(20, -50), progress: nil) == .onLine(0))
+        guard case .onLine(let along) = line.join(from: at(10, 600), progress: nil) else { Issue.record("on the line"); return }
+        #expect(abs(along - 600) < 2)
+        #expect(line.join(from: at(5_000, 0), progress: nil) == .reach(line.points[0], along: 0))
+        guard case .reach(_, let rejoin) = line.join(from: at(300, 600), progress: 400) else { Issue.record("off the line"); return }
+        #expect(abs(rejoin - 750) < 2, "ahead of the nearest point")
+        guard case .reach(_, let ahead) = line.join(from: at(200, 100), progress: 500) else { Issue.record("off the line"); return }
+        #expect(ahead >= 500, "never sent back to a part already ridden")
+    }
+
+    @Test func aWayToTheLineDoesNotEndTheRide() throws {
+        let lead = PlannedRoute(steps: [PlannedStep(points: leg((-500, 0), (0, 0)), instructions: "Arrive at the destination")],
+                                expectedTravelSeconds: 60)
+        let route = line.route(from: 0, leadIn: lead)
+        #expect(maneuvers(route) == [.turnLeft, .turnRight, .turnLeft, .arrival])
+        #expect(abs(route.expectedTravelSeconds - 60 - line.seconds) < 1)
+    }
+
+    @Test func readsATrackWithItsNameAndTime() throws {
+        let track = leg((0, 0), (0, 1_000))
+        let formatter = ISO8601DateFormatter()
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let file = try GPXFile.parse(gpx("<trk><name>Nandi &amp; back</name><trkseg>"
+            + points("trkpt", track) { formatter.string(from: start + Double($0) * 2) } + "</trkseg></trk>"))
+        #expect(file.name == "Nandi & back" && file.recordedSeconds == 100)
+        #expect(abs(file.distanceMetres - 1_000) < 10 && file.points.count == track.count)
+    }
+
+    @Test func refusesWhatCannotBeFollowed() {
+        #expect(throws: GPXFile.Problem.unreadable) { try GPXFile.parse(Data("not xml".utf8)) }
+        #expect(throws: GPXFile.Problem.unreadable) { try GPXFile.parse(Data("<kml></kml>".utf8)) }
+        #expect(throws: GPXFile.Problem.noLine) { try GPXFile.parse(gpx(#"<wpt lat="1" lon="2"/>"#)) }
+        #expect(throws: GPXFile.Problem.tooSparse) {
+            try GPXFile.parse(gpx("<rte>" + points("rtept", [at(0, 0), at(0, 3_000), at(4_000, 3_000)]) + "</rte>"))
+        }
+    }
+
+    @Test func thinningKeepsTheEndAndTheCap() {
+        let dense = leg((0, 0), (0, 200_000), every: 10)
+        let thin = GPXFile.thinned(dense)
+        #expect(thin.count <= GPXFile.maxPoints && thin.first == dense.first && thin.last == dense.last)
+        #expect(GPXFile.thinned(Array(repeating: at(0, 0), count: 50)).count == 1)
+    }
+}

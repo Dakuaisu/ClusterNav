@@ -95,6 +95,49 @@ struct AppleProviderAdapterTests {
         #expect(latest.measurementAt == timers.clock.now)
     }
 
+    private func followed(_ reason: RouteReason, _ line: RouteLine, id: UUID, generation: Int = 0,
+                          session: SessionID) -> NavigationRouteRequest {
+        NavigationRouteRequest(operationID: UUID(), session: session, generation: RouteGeneration(generation),
+                               target: line.points.last!, title: "Nandi", preferences: RoutePreferences(), reason: reason,
+                               alternatives: true, fix: .initial,
+                               follow: FollowedRoute(ref: SavedRouteRef(id: id), name: "Nandi", line: line))
+    }
+
+    @Test func aSavedLineIsFollowedWithoutDirectionsAndRejoinedAhead() throws {
+        let line = try #require(RouteLine(points: (0...150).map { FakeDirections.point(origin, x: 0, y: Double($0) * 20) }))
+        let id = UUID(), session = SessionID()
+        var result: Result<PreparedRoute, RouteRequestFailure>?
+        provider.prepareRoute(followed(.initial, line, id: id, session: session)) { result = $0 }
+        location.deliver(origin, clock: timers.clock)
+        let first = try #require(result).get()
+        #expect(directions.queries.isEmpty, "already at the start of the line")
+        #expect(first.options.map(\.name) == ["Nandi"] && abs(first.options[0].distanceMetres - 3_000) < 5)
+        #expect(provider.commitPreparedRoute(first.handle, option: 0))
+        provider.startGuidance()
+        for y in stride(from: 100.0, through: 1_000, by: 100) {
+            timers.advance(by: .seconds(5))
+            location.deliver(FakeDirections.point(origin, x: 0, y: y), clock: timers.clock)
+        }
+        timers.advance(by: .seconds(5))
+        let away = FakeDirections.point(origin, x: 400, y: 900)
+        location.deliver(away, clock: timers.clock)
+        result = nil
+        provider.prepareRoute(followed(.offRoute, line, id: id, generation: 1, session: session)) { result = $0 }
+        let query = try #require(directions.queries.last)
+        #expect(!query.alternatives)
+        let expected = FakeDirections.point(origin, x: 0, y: 1_150)
+        #expect(query.destination.distance(to: expected) < 5, "rejoins ahead of the part already ridden")
+        let lead = PlannedCandidate(route: PlannedRoute(steps: [PlannedStep(points: [away, query.destination],
+                                                                          instructions: "Arrive at the destination")],
+                                                        expectedTravelSeconds: 60), line: [away, query.destination],
+                                    option: RouteOption(id: 3, name: "Side Road", distanceMetres: 470, expectedSeconds: 60,
+                                                        hasTolls: false, hasHighways: false))
+        directions.answer(.success([lead]))
+        let second = try #require(result).get()
+        #expect(abs(second.options[0].distanceMetres - (1_850 + 470)) < 10, "the rest of the line is kept")
+        #expect(second.options[0].name == "Nandi")
+    }
+
     @Test func cancelledAnswerIsIgnored() {
         var results: [Result<PreparedRoute, RouteRequestFailure>] = []
         let r = request()

@@ -1,0 +1,117 @@
+import Foundation
+import Observation
+import RideCore
+
+struct SavedRoute: Codable, Identifiable, Equatable, Sendable {
+    let id: UUID
+    var name: String
+    let distanceMetres: Double
+    let longestGapMetres: Double
+    let recordedSeconds: Double?
+    let importedAt: Date
+}
+
+/// Routes imported from GPX files: a small index, and one file per line so listing them
+/// never reads the lines.
+@MainActor
+@Observable
+final class RouteLibrary {
+    static let maxRoutes = 30
+
+    /// Newest first.
+    private(set) var routes: [SavedRoute] = []
+    private(set) var problem: String?
+    @ObservationIgnored private let directory: URL
+    @ObservationIgnored private let index: RecordFile<[SavedRoute]>
+    @ObservationIgnored private var cached: (id: UUID, line: RouteLine)?
+
+    init(directory: URL) {
+        self.directory = directory.appendingPathComponent("routes", isDirectory: true)
+        index = RecordFile(directory: self.directory, name: "index.json", schemaVersion: 1, maxBytes: 100_000)
+        do {
+            routes = try index.load() ?? []
+        } catch {
+            problem = "Saved routes can't be read right now."
+        }
+    }
+
+    /// Nil on success, otherwise why not.
+    func add(_ file: GPXFile, fallbackName: String, now: Date) -> String? {
+        guard routes.count < Self.maxRoutes else {
+            return "You already have \(Self.maxRoutes) saved routes. Remove one first."
+        }
+        let fallback = fallbackName.isEmpty ? "GPX route" : String(fallbackName.prefix(FavouritesList.maxLabelLength))
+        let route = SavedRoute(id: UUID(), name: file.name ?? fallback, distanceMetres: file.distanceMetres,
+                               longestGapMetres: file.longestGapMetres, recordedSeconds: file.recordedSeconds, importedAt: now)
+        let line = lineFile(route.id)
+        do {
+            try line.save(file.points.flatMap { [$0.latitude, $0.longitude] })
+            try index.save([route] + routes)
+        } catch {
+            try? line.delete()
+            return "Couldn't save the route on this phone."
+        }
+        routes.insert(route, at: 0)
+        return nil
+    }
+
+    func rename(_ id: UUID, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let i = routes.firstIndex(where: { $0.id == id }) else { return }
+        var changed = routes
+        changed[i].name = String(name.prefix(FavouritesList.maxLabelLength))
+        replace(with: changed)
+    }
+
+    func delete(_ id: UUID) {
+        guard replace(with: routes.filter { $0.id != id }) else { return }
+        if cached?.id == id { cached = nil }
+        try? lineFile(id).delete()
+    }
+
+    func followed(_ ref: SavedRouteRef) -> FollowedRoute? {
+        guard let route = routes.first(where: { $0.id == ref.id }) else { return nil }
+        if cached?.id != ref.id {
+            guard let values = try? lineFile(ref.id).load() else { return nil }
+            let points = stride(from: 0, to: values.count - 1, by: 2).compactMap {
+                Coordinate(latitude: values[$0], longitude: values[$0 + 1])
+            }
+            guard let line = RouteLine(points: points, seconds: route.recordedSeconds) else { return nil }
+            cached = (ref.id, line)
+        }
+        return cached.map { FollowedRoute(ref: ref, name: route.name, line: ref.reversed ? $0.line.reversed() : $0.line) }
+    }
+
+    @discardableResult
+    private func replace(with changed: [SavedRoute]) -> Bool {
+        do {
+            try index.save(changed)
+        } catch {
+            problem = "Couldn't update your saved routes."
+            return false
+        }
+        routes = changed
+        problem = nil
+        return true
+    }
+
+    private func lineFile(_ id: UUID) -> RecordFile<[Double]> {
+        RecordFile(directory: directory, name: "\(id.uuidString).json", schemaVersion: 1, maxBytes: 2_000_000)
+    }
+
+    nonisolated static func read(_ url: URL) async -> Result<GPXFile, GPXFile.Problem> {
+        await Task.detached(priority: .userInitiated) {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > GPXFile.maxBytes {
+                return .failure(.tooLarge)
+            }
+            guard let data = try? Data(contentsOf: url) else { return .failure(.unreadable) }
+            do throws(GPXFile.Problem) {
+                return .success(try GPXFile.parse(data))
+            } catch {
+                return .failure(error)
+            }
+        }.value
+    }
+}

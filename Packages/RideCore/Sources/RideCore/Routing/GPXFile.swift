@@ -1,0 +1,124 @@
+import Foundation
+
+/// A line to ride, read from a GPX file.
+public struct GPXFile: Sendable, Equatable {
+    public enum Problem: Error, Sendable, Equatable {
+        case tooLarge
+        case unreadable
+        case noLine
+        /// A list of waypoints: lines between them would not follow any road.
+        case tooSparse
+    }
+
+    public static let maxBytes = 20_000_000
+    public static let maxPoints = 10_000
+    static let minimumSpacingMetres = 5.0
+    static let maxAverageSpacingMetres = 200.0
+
+    public let name: String?
+    public let points: [Coordinate]
+    public let distanceMetres: Double
+    /// The longest straight jump between two points, e.g. where a recording was paused.
+    public let longestGapMetres: Double
+    /// From the recorded times, when every point has a believable one.
+    public let recordedSeconds: Double?
+
+    public static func parse(_ data: Data) throws(Problem) -> GPXFile {
+        guard data.count <= maxBytes else { throw .tooLarge }
+        let reader = Reader()
+        let parser = XMLParser(data: data)
+        parser.shouldResolveExternalEntities = false
+        parser.delegate = reader
+        guard parser.parse(), reader.sawGPX else { throw .unreadable }
+        // A planned route's own track is denser than its route points, so it wins.
+        let raw = reader.track.count >= 2 ? reader.track : reader.route
+        let line = thinned(raw.map(\.coordinate))
+        guard line.count >= 2 else { throw .noLine }
+        let gaps = zip(line, line.dropFirst()).map { $0.distance(to: $1) }
+        let distance = gaps.reduce(0, +)
+        guard distance >= 100 else { throw .noLine }
+        guard distance / Double(gaps.count) <= maxAverageSpacingMetres else { throw .tooSparse }
+        var seconds: Double?
+        let times = raw.compactMap(\.time)
+        if times.count == raw.count, let first = times.first, let last = times.last {
+            let elapsed = last.timeIntervalSince(first)
+            if elapsed > 0, (1.5...50).contains(distance / elapsed) { seconds = elapsed }
+        }
+        let name = reader.name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return GPXFile(name: name.flatMap { $0.isEmpty ? nil : String($0.prefix(FavouritesList.maxLabelLength)) },
+                       points: line, distanceMetres: distance, longestGapMetres: gaps.max() ?? 0, recordedSeconds: seconds)
+    }
+
+    /// Drops the jitter of a recording standing still, and enough detail to stay under the cap.
+    static func thinned(_ points: [Coordinate]) -> [Coordinate] {
+        var spacing = minimumSpacingMetres
+        while true {
+            var kept: [Coordinate] = []
+            for point in points where kept.last.map({ $0.distance(to: point) >= spacing }) ?? true { kept.append(point) }
+            if let end = points.last, kept.count > 1, kept.last != end { kept[kept.count - 1] = end }
+            if kept.count <= maxPoints { return kept }
+            spacing *= 1.5
+        }
+    }
+
+    private final class Reader: NSObject, XMLParserDelegate {
+        var sawGPX = false
+        var name: String?
+        var track: [(coordinate: Coordinate, time: Date?)] = []
+        var route: [(coordinate: Coordinate, time: Date?)] = []
+        private var path: [String] = []
+        private var text = ""
+        private var pending: (coordinate: Coordinate, time: Date?)?
+        private let plain = ISO8601DateFormatter()
+        private let fractional = ISO8601DateFormatter()
+
+        override init() {
+            fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        }
+
+        private func local(_ element: String) -> String {
+            element.split(separator: ":").last.map(String.init) ?? element
+        }
+
+        func parser(_ parser: XMLParser, didStartElement element: String, namespaceURI: String?, qualifiedName: String?,
+                    attributes: [String: String]) {
+            let element = local(element)
+            path.append(element)
+            text = ""
+            if path.count == 1 { sawGPX = element == "gpx" }
+            if element == "trkpt" || element == "rtept" {
+                pending = attributes["lat"].flatMap(Double.init).flatMap { lat in
+                    attributes["lon"].flatMap(Double.init).flatMap { Coordinate(latitude: lat, longitude: $0) }
+                }.map { ($0, nil) }
+            }
+        }
+
+        func parser(_ parser: XMLParser, foundCharacters string: String) {
+            text += string
+        }
+
+        func parser(_ parser: XMLParser, foundCDATA block: Data) {
+            text += String(decoding: block, as: UTF8.self)
+        }
+
+        func parser(_ parser: XMLParser, didEndElement element: String, namespaceURI: String?, qualifiedName: String?) {
+            let parent = path.dropLast().last
+            switch path.last {
+            case "name" where name == nil && ["trk", "rte", "metadata"].contains(parent):
+                name = text
+            case "time" where parent == "trkpt" || parent == "rtept":
+                let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                pending?.time = plain.date(from: value) ?? fractional.date(from: value)
+            case "trkpt":
+                if let pending { track.append(pending) }
+                pending = nil
+            case "rtept":
+                if let pending { route.append(pending) }
+                pending = nil
+            default: break
+            }
+            path.removeLast()
+            text = ""
+        }
+    }
+}
