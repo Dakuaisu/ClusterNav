@@ -22,6 +22,9 @@ struct RideSettingsView: View {
                         .pickerStyle(.segmented)
                         .disabled(!model.voiceEnabled)
                         .accessibilityIdentifier("voiceStylePicker")
+                        Toggle("Speak group ride news", isOn: $model.speaksGroupNews)
+                            .disabled(!model.voiceEnabled)
+                            .accessibilityIdentifier("groupVoiceToggle")
                         LabeledContent("Plays through", value: model.voice.outputName)
                         if let reason = model.voice.holdReason {
                             Label(reason, systemImage: "speaker.slash").foregroundStyle(.orange)
@@ -32,7 +35,7 @@ struct RideSettingsView: View {
                     } header: {
                         Text("Voice")
                     } footer: {
-                        Text("Uses whatever audio output the phone has chosen (helmet, earphones or speaker). Concise skips the early 1 km warning and road names. If your headset disconnects, voice pauses until it's back or you allow the speaker.")
+                        Text("Uses whatever audio output the phone has chosen (helmet, earphones or speaker). Concise skips the early 1 km warning and road names. With group ride news off, messages from friends, calls for help included, only show on the screen. If your headset disconnects, voice pauses until it's back or you allow the speaker.")
                     }
 
                     Section {

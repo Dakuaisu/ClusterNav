@@ -117,6 +117,10 @@ final class AppModel {
             updateHealth()
         }
     }
+    /// Off keeps the group's banners and map, without the voice.
+    var speaksGroupNews: Bool {
+        didSet { defaults.set(speaksGroupNews, forKey: Self.groupVoiceKey) }
+    }
     var voiceStyle: VoiceStyle {
         didSet {
             defaults.set(voiceStyle.rawValue, forKey: Self.voiceStyleKey)
@@ -291,6 +295,7 @@ final class AppModel {
     private static let placesKey = "savedPlaces"
     private static let plansKey = "ridePlans"
     private static let voiceKey = "voiceGuidance"
+    private static let groupVoiceKey = "speaksGroupNews"
     private static let voiceStyleKey = "voiceStyle"
     private static let routePreferencesKey = "routePreferences"
     private static let energyKey = "energySaving"
@@ -343,6 +348,7 @@ final class AppModel {
         plans = defaults.data(forKey: Self.plansKey)
             .flatMap { try? JSONDecoder().decode(RidePlanList.self, from: $0) } ?? RidePlanList()
         voiceEnabled = defaults.object(forKey: Self.voiceKey) as? Bool ?? true
+        speaksGroupNews = defaults.object(forKey: Self.groupVoiceKey) as? Bool ?? true
         let style = defaults.string(forKey: Self.voiceStyleKey).flatMap(VoiceStyle.init(rawValue:)) ?? .detailed
         voiceStyle = style
         voice = VoiceGuide(speech: deps.speech, audio: deps.audio, style: style)
@@ -402,7 +408,10 @@ final class AppModel {
         }
         group.routeProgress = { [weak self] in self?.provider?.riddenLine }
         group.savesEnergy = { [weak self] in self.map { $0.energySaving || $0.isHot } ?? false }
-        group.speak = { [weak self] in self?.voice.announce($0) }
+        group.speak = { [weak self] text in
+            guard let self, speaksGroupNews else { return }
+            voice.announce(text)
+        }
         if dependencies == nil {
             NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil,
                                                    queue: .main) { [weak self] _ in
