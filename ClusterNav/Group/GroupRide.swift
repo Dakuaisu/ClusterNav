@@ -59,6 +59,13 @@ final class GroupRide {
     }
     /// What this rider offered the group to follow.
     private(set) var offeredPlan: GroupMessage.Plan?
+    /// Shared here but not yet known to have reached the relay.
+    private(set) var planIsWaiting = false
+    private(set) var meetIsWaiting = false
+    /// A ping sent after a message is answered only once the relay has that message too.
+    @ObservationIgnored private var pings = (sent: 0, answered: 0)
+    @ObservationIgnored private var planPing: Int?
+    @ObservationIgnored private var meetPing: Int?
 
     /// Location sharing should start or stop.
     @ObservationIgnored var onSharingChange: ((Bool) -> Void)?
@@ -140,7 +147,7 @@ final class GroupRide {
         }
         transport.onOpen = { [weak self] in self?.opened() }
         transport.onText = { [weak self] in self?.received($0) }
-        transport.onAlive = { [weak self] in self?.heard() }
+        transport.onAlive = { [weak self] in self?.answered() }
         transport.onClose = { [weak self] in self?.closed($0) }
     }
 
@@ -214,6 +221,8 @@ final class GroupRide {
         apartSince = [:]
         role = nil
         offeredPlan = nil
+        planIsWaiting = false
+        meetIsWaiting = false
         onSharingChange?(false)
         onMapChange?()
     }
@@ -241,6 +250,8 @@ final class GroupRide {
     /// Nil calls the meeting point off.
     func meet(at place: Coordinate?) {
         guard isActive else { return }
+        meetIsWaiting = true
+        meetPing = nil
         roster.setMeet(GroupMessage.Meet(at: place, by: GroupMessage.cleaned(name), set: stamp()))
         send()
         onMapChange?()
@@ -250,6 +261,8 @@ final class GroupRide {
         guard isActive else { return }
         offeredPlan = roster.offer(.init(places: places, by: GroupMessage.cleaned(name), set: stamp()))
         planSentAt = nil
+        planIsWaiting = true
+        planPing = nil
         send()
         show(connection == .online ? "Shared your route with the group" : "Will share your route when you're back online")
     }
@@ -296,6 +309,11 @@ final class GroupRide {
         guard let sealed = withPlan ?? seal(message) else { return }
         lastSent = clock.now
         transport.send(sealed)
+        if planIsWaiting && planPing == nil && withPlan != nil || meetIsWaiting && meetPing == nil {
+            if withPlan != nil { planPing = pings.sent + 1 }
+            meetPing = pings.sent + 1
+            ping()
+        }
         if let note, note.firstSent == nil {
             self.note?.firstSent = clock.now
             if clock.now.duration(since: note.written) > .seconds(1) { show("Sent: \(Self.label(note.kind))") }
@@ -311,7 +329,7 @@ final class GroupRide {
         switch connection {
         case .online:
             if probe == nil { probe = (clock.now, clock.now + Self.probeLimit) }
-            transport.ping()
+            ping()
         case .connecting, .offline:
             guard online else { return }
             attempts = 0
@@ -330,6 +348,10 @@ final class GroupRide {
               let url = URL(string: "wss://\(relayHost)/v1/room/\(membership.invite.room)") else { return }
         connection = .connecting
         probe = nil
+        // Whatever the old connection didn't answer for is sent again on this one.
+        pings = (0, 0)
+        planPing = nil
+        meetPing = nil
         lastHeard = clock.now
         transport.connect(to: url)
     }
@@ -340,6 +362,18 @@ final class GroupRide {
         lastHeard = clock.now
         planSentAt = nil
         send()
+    }
+
+    private func ping() {
+        pings.sent += 1
+        transport.ping()
+    }
+
+    private func answered() {
+        pings.answered += 1
+        if let planPing, pings.answered >= planPing { planIsWaiting = false }
+        if let meetPing, pings.answered >= meetPing { meetIsWaiting = false }
+        heard()
     }
 
     private func heard() {
@@ -396,7 +430,7 @@ final class GroupRide {
             sendIfDue()
             if now.duration(since: lastPing) >= Self.pingInterval {
                 lastPing = now
-                transport.ping()
+                ping()
             }
         }
         warnAboutSeparation()
@@ -424,11 +458,16 @@ final class GroupRide {
             text = "\(Self.called(rider)): \(Self.label(kind))"
             urgent = kind == .help
             if kind == .allGood, banner?.text == "\(Self.called(rider)): \(Self.label(.help))" { dismissBanner() }
-        case .meet(let rider): text = "\(Self.called(rider)) set a meeting point"
-        case .meetCleared(let rider): text = "\(Self.called(rider)) called off the meeting point"
+        case .meet(let rider):
+            meetIsWaiting = false
+            text = "\(Self.called(rider)) set a meeting point"
+        case .meetCleared(let rider):
+            meetIsWaiting = false
+            text = "\(Self.called(rider)) called off the meeting point"
         case .plan(let rider):
             // Someone else's newer plan replaces the one offered here.
             offeredPlan = nil
+            planIsWaiting = false
             text = "\(Self.called(rider)) shared a route to follow"
         }
         show(text, urgent: urgent)

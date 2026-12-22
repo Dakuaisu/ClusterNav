@@ -213,6 +213,7 @@ struct GroupSheet: View {
                     }
                     .accessibilityIdentifier("sharePlanButton")
                 }
+                if group.planIsWaiting { waiting }
             } header: {
                 Text("Shared route")
             } footer: {
@@ -222,6 +223,7 @@ struct GroupSheet: View {
         }
 
         Section("Meeting point") {
+            if group.meetIsWaiting { waiting }
             if let meet = group.meetingPoint, let place = meet.at {
                 Label("Set by \(GroupRide.called(meet.by))", systemImage: "flag.fill")
                 Button("Ride there", systemImage: "location.north.fill") {
@@ -272,6 +274,13 @@ struct GroupSheet: View {
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("leaveGroupButton")
         }
+    }
+
+    private var waiting: some View {
+        Label("Waiting for signal. Friends don't see it yet.", systemImage: "clock.arrow.circlepath")
+            .font(.footnote)
+            .foregroundStyle(.orange)
+            .accessibilityIdentifier("groupWaiting")
     }
 
     private func note(_ title: String, _ symbol: String, _ kind: GroupMessage.Note) -> some View {

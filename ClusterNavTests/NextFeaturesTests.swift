@@ -249,4 +249,29 @@ struct NextFeaturesTests {
         let picture = try #require(RideRecapCardView.picture(hidden).flatMap { UIImage(data: $0) })
         #expect(picture.size.width * picture.scale == 1_080 && picture.size.height * picture.scale == 1_350)
     }
+
+    // MARK: Waiting for signal
+
+    @Test func sharedThingsWaitUntilTheRelayHasThem() {
+        h.model.group.name = "Asha"
+        h.model.startGroup()
+        let group = h.model.group
+        group.meet(at: h.office)
+        #expect(!group.meetIsWaiting, "answered at once")
+        h.groupTransport.reachable = false
+        h.groupTransport.drop()
+        h.groupTransport.onClose?(nil)
+        group.offer([.init(at: h.office, label: "Office")])
+        group.meet(at: h.fuel.coordinate)
+        #expect(group.planIsWaiting && group.meetIsWaiting)
+        h.groupTransport.answersPings = false
+        h.groupTransport.reachable = true
+        h.connectivity.set(true)
+        #expect(group.connection == .online && group.planIsWaiting && group.meetIsWaiting, "sent isn't received")
+        h.groupTransport.answersPings = true
+        h.wait(40)
+        #expect(!group.planIsWaiting && !group.meetIsWaiting)
+        group.leave()
+        #expect(!group.planIsWaiting && !group.meetIsWaiting)
+    }
 }
