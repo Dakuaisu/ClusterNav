@@ -220,7 +220,7 @@ final class RideLiveActivity {
             default: "Paused"
             }
             return .init(symbol: snapshot.state == .rerouting ? "arrow.triangle.branch" : "exclamationmark.triangle",
-                         headline: headline, detail: health.primary.message, arrival: nil, remaining: "", warning: true)
+                         headline: headline, detail: health.estimating ? "No GPS signal" : health.primary.message, arrival: nil, remaining: "", warning: true)
         }
         let eta = snapshot.destinationETA ?? snapshot.remainingSeconds.map { now + TimeInterval($0) }
         let arrival = eta.map(minute)

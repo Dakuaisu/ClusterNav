@@ -207,6 +207,9 @@ public final class GuidanceEngine {
         self.maneuvers = maneuvers
     }
 
+    /// The last fix on the route, unless the rider has since been seen off it or has arrived.
+    var onRouteSince: MonotonicInstant? { arrived || rerouting || offRouteCount > 0 ? nil : lastOnRoute }
+
     public func update(_ fix: LocationFix) -> GuidanceUpdate {
         var update = evaluate(fix)
         update.snapshot.measurementAt = fix.observedAt

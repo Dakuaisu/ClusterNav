@@ -80,7 +80,7 @@ struct ActiveRideView: View {
         HStack(alignment: .center, spacing: 16) {
             Image(systemName: turnSymbol ?? "exclamationmark.triangle.fill")
                 .font(.system(size: 46, weight: .bold))
-                .foregroundStyle(turnSymbol == nil ? Color.orange : Color.cyan)
+                .foregroundStyle(turnSymbol == nil || model.estimate != nil ? Color.orange : Color.cyan)
                 .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                 .frame(width: 60, height: 60)
                 .accessibilityHidden(true)
@@ -113,7 +113,7 @@ struct ActiveRideView: View {
                     VStack(spacing: 6) {
                         Image(systemName: turnSymbol ?? "exclamationmark.triangle.fill")
                             .font(.system(size: arrow * 0.86, weight: .heavy))
-                            .foregroundStyle(turnSymbol == nil ? Color.orange : Color.cyan)
+                            .foregroundStyle(turnSymbol == nil || model.estimate != nil ? Color.orange : Color.cyan)
                             .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                             .frame(height: arrow)
                             .accessibilityHidden(true)
@@ -158,7 +158,11 @@ struct ActiveRideView: View {
         if let instruction = turnInstruction {
             Text(instruction).font(primary)
         }
-        if let road = currentStep?.roadText, !road.isEmpty {
+        if model.estimate != nil {
+            Text("Estimated, no GPS").font(secondary).foregroundStyle(.orange)
+                .accessibilityIdentifier("estimatedLabel")
+        }
+        if let road = (model.estimate?.step ?? currentStep)?.roadText, !road.isEmpty {
             Text(road).font(secondary).foregroundStyle(.white.opacity(0.75))
         }
     }
@@ -397,6 +401,7 @@ struct ActiveRideView: View {
     }
 
     private var turnSymbol: String? {
+        if let estimate = model.estimate { return TurnCard.symbol(for: estimate.step.maneuver) }
         if approach != nil { return "point.bottomleft.forward.to.point.topright.scurvepath.fill" }
         guard let snapshot = currentSnapshot else { return nil }
         if snapshot.state == .arrived { return TurnCard.symbol(for: .arrival) }
@@ -423,6 +428,9 @@ struct ActiveRideView: View {
     }
 
     private var turnTitle: String {
+        if let estimate = model.estimate {
+            return estimate.isNear ? "Coming up" : "~\(Format.distance(Double(estimate.step.distanceMetres)))"
+        }
         if let approach { return Format.distance(approach.metres) }
         guard let snapshot = currentSnapshot else {
             return model.health.directionEligible ? "Waiting for guidance" : "Guidance paused"
@@ -434,7 +442,7 @@ struct ActiveRideView: View {
 
     private var turnInstruction: String? {
         if let approach { return "\(approach.compass.prefix(1).uppercased() + approach.compass.dropFirst()) to your route" }
-        guard let step = currentStep else { return nil }
+        guard let step = model.estimate?.step ?? currentStep else { return nil }
         let phrase = VoicePromptPlanner.phrase(step, roads: false)
         return phrase.prefix(1).uppercased() + phrase.dropFirst()
     }

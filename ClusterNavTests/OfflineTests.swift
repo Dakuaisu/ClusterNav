@@ -244,3 +244,77 @@ struct GroupConnectionTests {
         #expect(offline(400, note: .help) == "Sent: needs help")
     }
 }
+
+@MainActor
+struct EstimateTests {
+    let h = RideHarness()
+
+    private func guess(_ metres: Int, near: Bool = false) -> GuidanceEstimate {
+        GuidanceEstimate(step: GuidanceStep(maneuver: .turnLeft, distanceMetres: metres, sequence: 3), isNear: near)
+    }
+
+    @Test func aGapInGPSIsEstimatedOnThePhoneOnly() {
+        let transport = RecordingTransport()
+        let pump = h.attachBike(transport)
+        func answer() { while pump.hasWriteInFlight { pump.didCompleteWrite(on: .navigation, success: true) } }
+        h.startRide()
+        h.emit()
+        answer()
+        h.spy.guess = guess(800)
+        for _ in 0..<3 { h.wait(1); answer() }
+        #expect(h.model.estimate == nil, "the last position is still good")
+        for _ in 0..<4 { h.wait(1); answer() }
+        #expect(h.model.estimate?.step.distanceMetres == 800 && h.model.health.estimating)
+        #expect(!h.model.health.directionEligible && transport.writes.last == TbtFrame.stop(), "the dashboard is cleared as before")
+        #expect(h.speech.texts.filter { $0.contains("No GPS") }.isEmpty)
+        h.spy.guess = guess(400)
+        h.wait(3)
+        h.spy.guess = guess(100, near: true)
+        h.wait(3)
+        #expect(h.speech.texts.filter { $0.hasPrefix("No GPS. In about 400 metres, turn left") }.count == 1)
+        #expect(!h.speech.texts.contains { $0.hasPrefix("Now") })
+        h.speech.finish()
+        h.spy.guess = nil
+        h.wait(2)
+        #expect(h.model.estimate == nil && h.speech.texts.last == "Directions are paused until GPS is back.")
+        h.emit()
+        #expect(h.model.health.directionEligible && !h.model.health.estimating)
+    }
+
+    @Test func gpsComingBackEndsTheEstimateQuietly() {
+        h.startRide()
+        h.emit()
+        h.spy.guess = guess(900)
+        h.wait(8)
+        #expect(h.model.estimate != nil)
+        h.emit()
+        #expect(h.model.estimate == nil && h.model.health.directionEligible)
+        #expect(!h.speech.texts.contains { $0.contains("paused") })
+        h.model.stopNavigation()
+        #expect(h.model.estimate == nil)
+    }
+
+    @Test func theProviderGuessesFromTheLastSpeedOnTheRoute() throws {
+        let timers = ManualRideTimers(clock: ManualClock())
+        let location = FakeLocation(), directions = FakeDirections()
+        let origin = Coordinate(latitude: 12.97, longitude: 77.59)!
+        let provider = AppleNavigationProvider(clock: timers.clock, timers: timers, defaults: UserDefaults(suiteName: UUID().uuidString)!,
+                                               location: location, directions: directions, legDirections: FakeDirections())
+        var result: Result<PreparedRoute, RouteRequestFailure>?
+        provider.prepareRoute(NavigationRouteRequest(operationID: UUID(), session: SessionID(), generation: RouteGeneration(0),
+                                                     target: origin, title: "", preferences: RoutePreferences(), reason: .initial,
+                                                     alternatives: false, fix: .initial)) { result = $0 }
+        location.deliver(origin, clock: timers.clock)
+        directions.answer(.success([FakeDirections.route(from: origin)]))
+        #expect(provider.commitPreparedRoute(try #require(result).get().handle, option: 0))
+        provider.startGuidance()
+        timers.advance(by: .seconds(5))
+        location.onSamples?([LocationSample(coordinate: FakeDirections.point(origin, x: 0, y: 50), horizontalAccuracy: 5,
+                                            timestamp: timers.clock.wallNow, speed: 10)])
+        #expect(provider.estimate(at: timers.clock.now) == nil)
+        timers.advance(by: .seconds(15))
+        #expect(provider.estimate(at: timers.clock.now)?.step.distanceMetres == 300)
+        provider.stop()
+        #expect(provider.estimate(at: timers.clock.now) == nil)
+    }
+}

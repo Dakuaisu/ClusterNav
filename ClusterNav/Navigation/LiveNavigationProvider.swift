@@ -150,6 +150,8 @@ protocol LiveNavigationProvider: AnyObject {
     /// Calculates a later leg while there is a connection. Leaves everything else alone.
     func calculateLeg(from: Coordinate, to: Coordinate, preferences: RoutePreferences,
                       completion: @escaping @MainActor (PlannedCandidate?) -> Void)
+    /// A guess at the next turn from the last speed on the route, for a gap in GPS.
+    func estimate(at instant: MonotonicInstant) -> GuidanceEstimate?
     /// Set while guiding towards a route without directions to it.
     var approach: RouteApproach? { get }
 }
@@ -176,6 +178,7 @@ extension LiveNavigationProvider {
     var riddenLine: (line: RouteLine, along: Double)? { nil }
     var approach: RouteApproach? { nil }
     var heldRoute: PlannedCandidate? { nil }
+    func estimate(at instant: MonotonicInstant) -> GuidanceEstimate? { nil }
     func calculateLeg(from: Coordinate, to: Coordinate, preferences: RoutePreferences,
                       completion: @escaping @MainActor (PlannedCandidate?) -> Void) {}
     func rehearsalSteps(_ handle: PreparedRouteHandle, option: RouteOption.ID) -> [GuidanceStep] { [] }

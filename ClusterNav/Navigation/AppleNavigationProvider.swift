@@ -92,6 +92,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     /// Off the route, and the last attempt at a new one found no connection.
     private var stranded = false
     private var nextApproachRetry: MonotonicInstant?
+    private var lastSpeedOnRoute: Double?
     private var prepared: [PreparedRouteHandle: Prepared] = [:]
     private var previewing: (handle: PreparedRouteHandle, option: RouteOption.ID)?
     private var pendingOperation: UUID?
@@ -260,6 +261,11 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         return PlannedCandidate(route: route, line: route.steps.flatMap(\.points), option: option)
     }
 
+    func estimate(at instant: MonotonicInstant) -> GuidanceEstimate? {
+        guard guiding, let active, !active.approaching, let lastSpeedOnRoute else { return nil }
+        return active.engine.estimate(at: instant, speed: lastSpeedOnRoute)
+    }
+
     var heldRoute: PlannedCandidate? { active.flatMap { $0.follow == nil ? $0.candidate : nil } }
 
     func calculateLeg(from: Coordinate, to: Coordinate, preferences: RoutePreferences,
@@ -345,6 +351,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                         line: RouteLine(points: candidate.route.steps.flatMap(\.points)), approaching: p.approaching)
         approach = nil
         stranded = false
+        lastSpeedOnRoute = nil
         nextApproachRetry = clock.now + Self.approachRetryInterval
         if let follow = p.request.follow, p.request.reason == .initial || lineProgress?.ref != follow.ref {
             lineProgress = LineProgress(ref: follow.ref)
@@ -521,6 +528,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         case .active, .arrived:
             stranded = false
             approach = nil
+            lastSpeedOnRoute = fix.sample.speed
         default: approach = nil
         }
         onSnapshot?(update.snapshot)

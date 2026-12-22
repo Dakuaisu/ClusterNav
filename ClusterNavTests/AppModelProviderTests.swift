@@ -44,6 +44,8 @@ final class SpyProvider: LiveNavigationProvider {
     var riddenLine: (line: RouteLine, along: Double)?
     var approach: RouteApproach?
     var heldRoute: PlannedCandidate?
+    var guess: GuidanceEstimate?
+    func estimate(at instant: MonotonicInstant) -> GuidanceEstimate? { guess }
     var legs: [(from: Coordinate, to: Coordinate, answer: @MainActor (PlannedCandidate?) -> Void)] = []
     func calculateLeg(from: Coordinate, to: Coordinate, preferences: RoutePreferences,
                       completion: @escaping @MainActor (PlannedCandidate?) -> Void) {

@@ -38,9 +38,11 @@ public struct RideHealthInput: Sendable, Equatable {
     public var voice: Voice
     /// Riding to a saved route without directions, because there is no connection.
     public var approaching = false
+    /// The next turn is being guessed while there is no GPS.
+    public var estimating = false
 
     public init(phase: Phase, position: Position, navigationState: NavigationState, intent: DashboardIntent,
-                route: RouteStatus, link: Link, delivery: DashboardDelivery, voice: Voice, approaching: Bool = false) {
+                route: RouteStatus, link: Link, delivery: DashboardDelivery, voice: Voice, approaching: Bool = false, estimating: Bool = false) {
         self.phase = phase
         self.position = position
         self.navigationState = navigationState
@@ -50,6 +52,7 @@ public struct RideHealthInput: Sendable, Equatable {
         self.delivery = delivery
         self.voice = voice
         self.approaching = approaching
+        self.estimating = estimating
     }
 }
 
@@ -81,6 +84,7 @@ public struct RideHealth: Sendable, Equatable {
     /// Whether any surface may show a direction right now.
     public var directionEligible: Bool
     public var approaching = false
+    public var estimating = false
 
     public var severity: Severity { primary.severity }
 }
@@ -123,6 +127,12 @@ public enum RideHealthEvaluator {
             } else {
                 positionOK = true
             }
+        }
+
+        let estimating = riding && !positionOK && input.estimating && input.position != .permissionDenied
+        if estimating {
+            items = [.init(kind: .position, severity: .warning,
+                           message: "No GPS - the next turn is an estimate. Watch the road signs.", action: nil)]
         }
 
         switch input.route {
@@ -196,6 +206,7 @@ public enum RideHealthEvaluator {
         let eligible = riding && positionOK && stateAllows
         let primary = items.first ?? .init(kind: .route, severity: .ok,
                                            message: riding ? "Guidance is current." : "Ready.", action: nil)
-        return RideHealth(primary: primary, items: items, directionEligible: eligible, approaching: riding && input.approaching)
+        return RideHealth(primary: primary, items: items, directionEligible: eligible, approaching: riding && input.approaching,
+                          estimating: estimating)
     }
 }

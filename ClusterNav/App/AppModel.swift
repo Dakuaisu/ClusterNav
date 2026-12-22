@@ -172,6 +172,10 @@ final class AppModel {
     private(set) var routeMessage: String?
     /// The way to a saved route when there are no directions to it: previewed or being ridden.
     private(set) var routeApproach: RouteApproach?
+    /// The next turn as a guess during a gap in GPS. Shown on the phone's screen only: the
+    /// dashboard and the Lock Screen can't say that it is one.
+    private(set) var estimate: GuidanceEstimate?
+    @ObservationIgnored private var estimateWarned: Int?
     /// Runs once the group sheet has closed; two sheets can't be up at once.
     @ObservationIgnored private var afterGroupSheet: (() -> Void)?
     @ObservationIgnored private var approachAnnounced = false
@@ -1966,12 +1970,39 @@ final class AppModel {
         default: bike.rememberedBikeID == nil ? .notPaired : .down
         }
         let voiceState: RideHealthInput.Voice = !voiceEnabled ? .off : (voice.holdReason.map { .held($0) } ?? .ok)
-        let next = RideHealthEvaluator.evaluate(RideHealthInput(
+        var input = RideHealthInput(
             phase: phase, position: position, navigationState: navigationState, intent: intent, route: route,
             link: link, delivery: coordinator.delivery, voice: voiceState,
-            approaching: routeApproach != nil))
+            approaching: routeApproach != nil)
+        var next = RideHealthEvaluator.evaluate(input)
+        let guess = isRiding && mode == .live && !arrivalFinalized && next.items.contains { $0.kind == .position }
+            ? provider?.estimate(at: clock.now) : nil
+        input.estimating = guess != nil
+        if guess != nil { next = RideHealthEvaluator.evaluate(input) }
+        if !next.estimating { showEstimate(nil) } else { showEstimate(guess) }
         if next != health { health = next }
         voice.setEligible(isRiding && health.directionEligible)
+    }
+
+    /// One early spoken warning for each turn, and word when the guessing stops.
+    private func showEstimate(_ new: GuidanceEstimate?) {
+        let had = estimate != nil
+        if new != estimate { estimate = new }
+        guard let new else {
+            if had, isRiding, !arrivalFinalized, health.estimating, guidance.map({ !isCurrent($0) }) ?? true {
+                voice.announce("Directions are paused until GPS is back.")
+            }
+            estimateWarned = nil
+            return
+        }
+        guard new.isNear || new.step.distanceMetres <= 500, estimateWarned != new.step.sequence else { return }
+        estimateWarned = new.step.sequence
+        voice.announce(new.spokenWarning)
+    }
+
+    private func isCurrent(_ snapshot: NavigationSnapshot) -> Bool {
+        guard snapshot.state != .noLocation, let measured = snapshot.measurementAt else { return false }
+        return clock.now < measured + RideHealthEvaluator.maxMeasurementAge
     }
 
     // MARK: Scheduling
@@ -1984,6 +2015,7 @@ final class AppModel {
         if isRiding, let measured = guidance?.measurementAt {
             let expiry = measured + RideHealthEvaluator.maxMeasurementAge
             if expiry > clock.now { deadlines.append(expiry) }
+            if estimate != nil { deadlines.append(clock.now + .seconds(1)) }
         }
         guard let earliest = deadlines.min() else {
             wake?.cancel()
