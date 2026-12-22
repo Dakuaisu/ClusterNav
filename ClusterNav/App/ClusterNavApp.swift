@@ -1,4 +1,18 @@
 import SwiftUI
+import UIKit
+
+enum RideTheme {
+    static let cobalt = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.37, green: 0.58, blue: 0.92, alpha: 1)
+            : UIColor(red: 0.16, green: 0.32, blue: 0.65, alpha: 1)
+    })
+    /// Translucent card on a glass panel or the app backdrop.
+    static let card = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.08) : UIColor(white: 1, alpha: 0.62)
+    })
+    static let motion = Animation.spring(response: 0.42, dampingFraction: 0.86)
+}
 
 @main
 struct ClusterNavApp: App {

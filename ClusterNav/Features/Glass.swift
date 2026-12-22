@@ -1,0 +1,103 @@
+import SwiftUI
+
+/// Liquid Glass where the system has it, a frosted material before iOS 26.
+/// Both follow Reduce Transparency on their own.
+extension View {
+    @ViewBuilder
+    func glassSurface(_ shape: some InsettableShape, tint: Color? = nil, interactive: Bool = false) -> some View {
+        if #available(iOS 26.0, *) {
+            glassEffect(.regular.tint(tint).interactive(interactive), in: shape)
+        } else {
+            background {
+                ZStack {
+                    shape.fill(.regularMaterial)
+                    if let tint { shape.fill(tint) }
+                }
+                .compositingGroup()
+                .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
+            }
+            .overlay(shape.strokeBorder(.white.opacity(0.22), lineWidth: 0.7))
+        }
+    }
+
+    /// Bike and History: a calm backdrop with translucent cards on it.
+    func rideListStyle() -> some View {
+        scrollContentBackground(.hidden).background(RideBackdrop())
+    }
+}
+
+/// Neighbouring glass shapes must share one container to blend and render cheaply.
+struct GlassGroup<Content: View>: View {
+    var spacing: CGFloat = 12
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing) { content }
+        } else {
+            content
+        }
+    }
+}
+
+struct RideBackdrop: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let glow = colorScheme == .dark ? 0.34 : 0.20
+        ZStack {
+            Color(.systemGroupedBackground)
+            RadialGradient(colors: [RideTheme.cobalt.opacity(glow), .clear], center: .topLeading,
+                           startRadius: 0, endRadius: 460)
+            RadialGradient(colors: [Color.cyan.opacity(glow * 0.55), .clear], center: .bottomTrailing,
+                           startRadius: 0, endRadius: 420)
+        }
+        .ignoresSafeArea()
+    }
+}
+
+/// Round glass control floating over the map.
+struct GlassCircleButton: View {
+    let systemImage: String
+    var size: CGFloat = 48
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(.primary)
+                .frame(width: size, height: size)
+                .contentShape(Circle())
+        }
+        .buttonStyle(PressStyle())
+        .glassSurface(Circle(), interactive: true)
+    }
+}
+
+/// Gives every custom control the same soft press response.
+struct PressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
+/// Quick-action pill used inside a glass panel, where nested glass would turn muddy.
+struct PillStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(1)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .background(Color.primary.opacity(configuration.isPressed ? 0.16 : 0.08), in: Capsule())
+            .contentShape(Capsule())
+            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+    }
+}
