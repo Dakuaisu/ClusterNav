@@ -301,9 +301,11 @@ final class BikeSetupModel {
     private func save() {
         guard let bike = host?.bike.rememberedBikeID else { return }
         report.date = Date()
-        saved[bike.uuidString] = report
+        var updated = saved
+        updated[bike.uuidString] = report
         do {
-            try file.save(saved)
+            try file.save(updated)
+            saved = updated
         } catch {
             message = "The report couldn't be saved on this phone."
         }

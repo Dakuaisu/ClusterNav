@@ -5,6 +5,7 @@ import SwiftUI
 /// a Bluetooth acknowledgement is reported separately and never counts as "seen".
 struct BikeSetupView: View {
     @Environment(AppModel.self) private var model
+    @State private var confirmingRestart = false
 
     private var setup: BikeSetupModel { model.setup }
 
@@ -14,6 +15,10 @@ struct BikeSetupView: View {
                 Text("Step \(setup.step.rawValue + 1) of \(BikeSetupModel.Step.allCases.count): \(setup.step.title)")
                     .font(.headline)
                     .accessibilityIdentifier("setupStep")
+                ProgressView(value: Double(setup.step.rawValue + 1), total: Double(BikeSetupModel.Step.allCases.count))
+                    .accessibilityLabel("Check progress")
+                    .accessibilityValue("Step \(setup.step.rawValue + 1) of \(BikeSetupModel.Step.allCases.count)")
+                    .accessibilityIdentifier("setupProgress")
                 content
                 if let message = setup.message {
                     Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
@@ -27,10 +32,19 @@ struct BikeSetupView: View {
                         .accessibilityIdentifier("setupNext")
                 }
             }
-            Button("Start over", role: .destructive) { setup.restart() }
+            Button("Start over", role: .destructive) { confirmingRestart = true }
+                .accessibilityIdentifier("setupRestart")
         }
         .navigationTitle("Check this bike")
         .navigationBarTitleDisplayMode(.inline)
+        .alert("Start over?", isPresented: $confirmingRestart) {
+            Button("Start over", role: .destructive) { setup.restart() }
+                .accessibilityIdentifier("setupRestartConfirm")
+            Button("Cancel", role: .cancel) { }
+                .accessibilityIdentifier("setupRestartCancel")
+        } message: {
+            Text("Your current check progress will be lost.")
+        }
         .onAppear { setup.appeared() }
         .onDisappear { setup.disappeared() }
     }
