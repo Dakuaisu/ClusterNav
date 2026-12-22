@@ -156,4 +156,11 @@ struct GroupRideTests {
         #expect(roster.receive(message(3), heldFor: .zero, now: time(2)).isEmpty && roster.plan == plan(50), "kept between messages")
         #expect(roster.offer(plan(10)).set == 51 && roster.plan == nil)
     }
+
+    @Test func namesAreShortInBytesTooWithoutBreakingACharacter() {
+        let family = "👨‍👩‍👧‍👦"
+        let name = GroupMessage.cleaned(String(repeating: family, count: 24))
+        #expect(name.utf8.count <= GroupMessage.maxNameBytes && name.allSatisfy { String($0) == family } && !name.isEmpty)
+        #expect(GroupMessage.cleaned(String(repeating: "ಕ", count: 24)).count == 24)
+    }
 }

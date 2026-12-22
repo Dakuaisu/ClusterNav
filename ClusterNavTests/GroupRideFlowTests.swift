@@ -221,4 +221,12 @@ struct GroupRideFlowTests {
         }
         #expect(abs(taken[0].x - 195) < 1 && taken[0].y < 140 && taken[3].x > 340 && taken[4].y > 450)
     }
+
+    @Test func aCallForHelpGetsThroughEvenWithAPlanTooBigToSend() throws {
+        try joinBoth()
+        let places = (0..<60).map { _ in GroupMessage.Plan.Place(at: start, label: "A place with a long name") }
+        me.model.group.offer(places)
+        me.model.group.say(.help)
+        #expect(friend.model.group.banner?.text == "Asha: needs help" && friend.model.group.roster.plan == nil)
+    }
 }

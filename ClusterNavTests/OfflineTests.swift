@@ -25,6 +25,19 @@ struct OfflineRideTests {
         #expect(h.spy.requests.last?.fallback == nil)
     }
 
+    @Test func changingRouteChoicesOnTheWayFetchesTheLaterLegsAgain() {
+        h.startRide(stop: h.fuel)
+        h.spy.legs[0].answer(route(h.fuel.coordinate))
+        h.wait(5)
+        h.model.routePreferences.avoidTolls = true
+        #expect(h.spy.legs.count == 2)
+        h.spy.legs.last?.answer(route(h.fuel.coordinate))
+        h.emit(.arrived)
+        h.wait()
+        h.model.continueJourney()
+        #expect(h.spy.requests.last?.fallback != nil && h.spy.requests.last?.preferences.avoidTolls == true)
+    }
+
     @Test func legsWaitForAConnection() {
         h.connectivity.set(false)
         h.startRide(stop: h.fuel)
@@ -312,8 +325,15 @@ struct EstimateTests {
         location.onSamples?([LocationSample(coordinate: FakeDirections.point(origin, x: 0, y: 50), horizontalAccuracy: 5,
                                             timestamp: timers.clock.wallNow, speed: 10)])
         #expect(provider.estimate(at: timers.clock.now) == nil)
-        timers.advance(by: .seconds(15))
-        #expect(provider.estimate(at: timers.clock.now)?.step.distanceMetres == 300)
+        timers.advance(by: .seconds(1))
+        location.onSamples?([LocationSample(coordinate: FakeDirections.point(origin, x: 0, y: 60), horizontalAccuracy: 40,
+                                            timestamp: timers.clock.wallNow)])
+        timers.advance(by: .seconds(14))
+        #expect(provider.estimate(at: timers.clock.now)?.step.distanceMetres == 300, "a fix without a speed doesn't stop it")
+        location.onSamples?([LocationSample(coordinate: FakeDirections.point(origin, x: 0, y: 200), horizontalAccuracy: 5,
+                                            timestamp: timers.clock.wallNow)])
+        timers.advance(by: .seconds(6))
+        #expect(provider.estimate(at: timers.clock.now) == nil, "an old speed is no speed")
         provider.stop()
         #expect(provider.estimate(at: timers.clock.now) == nil)
     }

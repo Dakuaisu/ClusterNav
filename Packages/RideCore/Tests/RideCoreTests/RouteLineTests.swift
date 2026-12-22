@@ -179,7 +179,9 @@ struct RouteLineTests {
         let rest = whole.remainder(of: route, from: 1_500)
         #expect(maneuvers(rest) == [.turnLeft, .arrival] && abs(rest.expectedTravelSeconds - 150) < 1)
         #expect(rest.steps[0].points[0].distance(to: at(500, 1_000)) < 1)
-        #expect(maneuvers(whole.remainder(of: route, from: whole.length)) == [] || !whole.remainder(of: route, from: whole.length).steps.isEmpty)
+        for back in [0.0, 0.5, 3, 20] {
+            #expect(maneuvers(whole.remainder(of: route, from: whole.length - back)) == [.arrival], "\(back) m from the end")
+        }
         #expect(try JSONDecoder().decode(PlannedRoute.self, from: JSONEncoder().encode(route)) == route)
     }
 }

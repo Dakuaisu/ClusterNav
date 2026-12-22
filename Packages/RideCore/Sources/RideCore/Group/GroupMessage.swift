@@ -111,6 +111,8 @@ public struct GroupMessage: Sendable, Equatable, Codable {
     /// The relay ends the connection of anyone sending more than this.
     public static let maxSealedLength = 2_048
     public static let maxNameLength = 24
+    /// One character can be 25 bytes long, and a message has room for only so many.
+    static let maxNameBytes = 96
 
     public var v = GroupMessage.version
     public var rider: UUID
@@ -139,10 +141,15 @@ public struct GroupMessage: Sendable, Equatable, Codable {
         self.role = role?.rawValue
     }
 
+    /// Joiners count as control characters, but emoji and Indian scripts are written with them.
+    private static let unwanted = CharacterSet.controlCharacters.subtracting(CharacterSet(charactersIn: "\u{200C}\u{200D}"))
+
     public static func cleaned(_ name: String) -> String {
-        let oneLine = name.components(separatedBy: .controlCharacters).joined(separator: " ")
+        let oneLine = name.components(separatedBy: unwanted).joined(separator: " ")
             .trimmingCharacters(in: .whitespaces)
-        return String(oneLine.prefix(maxNameLength))
+        var name = String(oneLine.prefix(maxNameLength))
+        while name.utf8.count > maxNameBytes { name.removeLast() }
+        return name
     }
 
     public func sealed(for invite: GroupInvite) throws -> String {

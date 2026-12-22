@@ -281,12 +281,19 @@ final class GroupRide {
 
     private func send() {
         guard connection == .online, let membership else { return }
-        var message = message()
+        let message = message()
+        func seal(_ message: GroupMessage) -> String? {
+            (try? message.sealed(for: membership.invite)).flatMap { $0.count <= GroupMessage.maxSealedLength ? $0 : nil }
+        }
+        var withPlan: String?
         if let offeredPlan, planSentAt.map({ clock.now.duration(since: $0) >= Self.planInterval }) ?? true {
-            message.plan = offeredPlan
+            var full = message
+            full.plan = offeredPlan
+            withPlan = seal(full)
             planSentAt = clock.now
         }
-        guard let sealed = try? message.sealed(for: membership.invite), sealed.count <= GroupMessage.maxSealedLength else { return }
+        // Where the rider is and whether they need help matter more than a plan that won't fit.
+        guard let sealed = withPlan ?? seal(message) else { return }
         lastSent = clock.now
         transport.send(sealed)
         if let note, note.firstSent == nil {

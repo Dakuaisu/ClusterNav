@@ -10,7 +10,7 @@ struct RideStatusIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        .result(dialog: "\(AppModel.current?.spokenRideStatus() ?? AppModel.notRiding)")
+        .result(dialog: "\(AppModel.shared.spokenRideStatus())")
     }
 }
 
@@ -20,7 +20,7 @@ struct SkipStopIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        .result(dialog: "\(AppModel.current?.skipStopByVoice() ?? AppModel.notRiding)")
+        .result(dialog: "\(AppModel.shared.skipStopByVoice())")
     }
 }
 
@@ -53,7 +53,7 @@ struct TellGroupIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        .result(dialog: "\(AppModel.current?.tellGroupByVoice(message.note) ?? "You're not in a group ride.")")
+        .result(dialog: "\(AppModel.shared.tellGroupByVoice(message.note))")
     }
 }
 
@@ -64,7 +64,7 @@ struct FindParkedBikeIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        .result(dialog: "\(AppModel.current?.showParkedBike() ?? "Open ClusterNav to see your parked bike.")")
+        .result(dialog: "\(AppModel.shared.showParkedBike())")
     }
 }
 
@@ -87,7 +87,7 @@ struct FavouriteQuery: EntityQuery {
 
     @MainActor
     private var all: [FavouriteEntity] {
-        AppModel.current?.favourites.items.map { FavouriteEntity(id: $0.id, name: $0.label) } ?? []
+        AppModel.shared.favourites.items.map { FavouriteEntity(id: $0.id, name: $0.label) }
     }
 }
 
@@ -107,8 +107,8 @@ struct PreviewFavouriteIntent: AppIntent {
 
 extension AppModel {
     static let notRiding = "You're not on a ride."
-    /// The running app's model, for actions that arrive outside its screens.
-    static weak var current: AppModel?
+    /// The app's one model. Siri can ask before any screen exists, and then creates it.
+    static let shared = AppModel()
 
     func spokenRideStatus() -> String {
         if case .atStop = stage { return "You're at your stop. Continue in the app when you're ready." }

@@ -92,7 +92,9 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     /// Off the route, and the last attempt at a new one found no connection.
     private var stranded = false
     private var nextApproachRetry: MonotonicInstant?
-    private var lastSpeedOnRoute: Double?
+    private var lastSpeedOnRoute: (metresPerSecond: Double, at: MonotonicInstant)?
+    /// Weak fixes often come without a speed, but one older than this says little.
+    private static let speedLifetime: Duration = .seconds(10)
     private var prepared: [PreparedRouteHandle: Prepared] = [:]
     private var previewing: (handle: PreparedRouteHandle, option: RouteOption.ID)?
     private var pendingOperation: UUID?
@@ -263,7 +265,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
 
     func estimate(at instant: MonotonicInstant) -> GuidanceEstimate? {
         guard guiding, let active, !active.approaching, let lastSpeedOnRoute else { return nil }
-        return active.engine.estimate(at: instant, speed: lastSpeedOnRoute)
+        return active.engine.estimate(at: instant, speed: lastSpeedOnRoute.metresPerSecond)
     }
 
     var heldRoute: PlannedCandidate? { active.flatMap { $0.follow == nil ? $0.candidate : nil } }
@@ -528,7 +530,11 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         case .active, .arrived:
             stranded = false
             approach = nil
-            lastSpeedOnRoute = fix.sample.speed
+            if let speed = fix.sample.speed {
+                lastSpeedOnRoute = (speed, fix.measuredAt)
+            } else if let last = lastSpeedOnRoute, fix.measuredAt.duration(since: last.at) > Self.speedLifetime {
+                lastSpeedOnRoute = nil
+            }
         default: approach = nil
         }
         onSnapshot?(update.snapshot)
@@ -755,7 +761,7 @@ extension AppleNavigationProvider: MKMapViewDelegate {
 
     nonisolated func mapView(_ mapView: MKMapView, regionWillChangeAnimated animated: Bool) {
         MainActor.assumeIsolated {
-            let gestures = mapView.subviews.first?.gestureRecognizers ?? []
+            let gestures = mapView.subviews.flatMap { $0.gestureRecognizers ?? [] }
             if gestures.contains(where: { $0.state == .began || $0.state == .changed || $0.state == .ended }) {
                 riderMovedMap = true
             }

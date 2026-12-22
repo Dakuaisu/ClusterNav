@@ -111,7 +111,9 @@ public struct RouteLine: Sendable, Equatable {
     }
 
     /// What is left of `route`, whose line this is, from `along`: maneuvers already passed are gone.
-    public func remainder(of route: PlannedRoute, from along: Double) -> PlannedRoute {
+    public func remainder(of route: PlannedRoute, from start: Double) -> PlannedRoute {
+        // A route needs some length: right at the end, the last few metres are left.
+        let along = min(start, max(length - 5, 0))
         var steps: [PlannedStep] = []
         var first = 0
         for (i, step) in route.steps.enumerated() where !step.points.isEmpty {

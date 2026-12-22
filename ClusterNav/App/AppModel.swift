@@ -125,7 +125,11 @@ final class AppModel {
     }
     /// Applies to the next calculation of any kind, including reroutes of the current ride.
     var routePreferences: RoutePreferences {
-        didSet { defaults.set(try? JSONEncoder().encode(routePreferences), forKey: Self.routePreferencesKey) }
+        didSet {
+            defaults.set(try? JSONEncoder().encode(routePreferences), forKey: Self.routePreferencesKey)
+            // Later legs already calculated were for the old choices.
+            if routePreferences != oldValue, journeyStarted { fetchNextLeg() }
+        }
     }
     /// Fewer Live Activity updates and no map animations. Never changes GPS quality,
     /// freshness, rerouting or dashboard deadlines.
@@ -388,7 +392,6 @@ final class AppModel {
         group.routeProgress = { [weak self] in self?.provider?.riddenLine }
         group.savesEnergy = { [weak self] in self?.energySaving ?? false }
         group.speak = { [weak self] in self?.voice.announce($0) }
-        if dependencies == nil { Self.current = self }
         console.host = self
         setup.host = self
         bike.onStateChange = { [weak self] _ in self?.linkChanged() }

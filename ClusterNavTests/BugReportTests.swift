@@ -1,6 +1,7 @@
 import Foundation
 import MapKit
 import RideCore
+import SwiftUI
 import Testing
 import UIKit
 @testable import ClusterNav
@@ -105,5 +106,69 @@ struct BugReportTests {
         let before = try #require(arrow()).center.y
         provider.setMapInsets(UIEdgeInsets(top: 60, left: 8, bottom: 300, right: 8))
         #expect(try #require(arrow()).center.y < before - 100)
+    }
+
+    @Test func aRecordingIsReadWholeWhileOthersAreStillBeingSaved() async {
+        let directory = TestStorage.directory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let slow = RecordIO(write: { data, url in
+            if url.lastPathComponent != "index.json" { Thread.sleep(forTimeInterval: 0.08) }
+            try RecordIO.real.write(data, url)
+        }, excludeFromBackup: RecordIO.real.excludeFromBackup)
+        let store = RideTrackStore(directory: directory, defaults: UserDefaults(suiteName: UUID().uuidString)!, io: slow)
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        store.setEnabled(true)
+        let rides = [RideID(), RideID()]
+        for ride in rides {
+            store.begin(ride, startedAt: start)
+            for second in [20.0, 21, 22, 43, 44] {
+                store.add(LocationSample(coordinate: place, horizontalAccuracy: 5, timestamp: start.addingTimeInterval(second)),
+                          now: start.addingTimeInterval(second))
+            }
+            store.finish(ride, now: start.addingTimeInterval(45))
+        }
+        let first = await store.loadRoute(rides[0])
+        #expect(first?.pointCount == 5 && first?.endedAt != nil)
+    }
+
+    @Observable @MainActor final class Toggle { var on = true; var log: [Bool] = [] }
+
+    private struct Host: View {
+        let toggle: Toggle
+        let view: UIView
+        var body: some View {
+            ZStack {
+                if toggle.on {
+                    ProviderMapHost(view: view)
+                        .onAppear { toggle.log.append(true) }
+                        .onDisappear { toggle.log.append(false) }
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeInOut(duration: 0.28), value: toggle.on)
+        }
+    }
+
+    /// The one map view must survive the cockpit being opened and closed at any speed.
+    @Test(arguments: [10, 60, 140, 220, 270, 290, 330, 500])
+    func togglingTheCockpitNeverLosesTheMap(_ milliseconds: Int) async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let toggle = Toggle(), view = UIView()
+        window.rootViewController = UIHostingController(rootView: Host(toggle: toggle, view: view))
+        window.isHidden = false
+        try await Task.sleep(for: .milliseconds(200))
+        for on in [false, true, false, true] {
+            toggle.on = on
+            try await Task.sleep(for: .milliseconds(milliseconds))
+        }
+        try await Task.sleep(for: .milliseconds(800))
+        #expect(view.window === window && view.frame.width > 0 && view.alpha == 1 && toggle.log.last == true, "\(toggle.log)")
+        window.isHidden = true
+    }
+
+    @Test func mapGesturesAreWhereTheProviderLooks() throws {
+        let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
+        #expect(map.subviews.contains { $0.gestureRecognizers?.isEmpty == false })
     }
 }
