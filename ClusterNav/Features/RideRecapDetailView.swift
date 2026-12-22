@@ -258,7 +258,7 @@ struct RideRecapDetailView: View {
 
     private static func elapsed(_ track: RideTrack) -> String {
         guard let endedAt = track.endedAt, endedAt >= track.startedAt else { return "Not recorded" }
-        return elapsed(endedAt.timeIntervalSince(track.startedAt))
+        return summaryTime(endedAt.timeIntervalSince(track.startedAt))
     }
 }
 

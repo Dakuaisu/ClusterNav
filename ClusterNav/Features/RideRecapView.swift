@@ -108,43 +108,36 @@ private struct RideHistoryDay: Identifiable {
 private struct RideHistoryRow: View {
     let entry: RideHistoryEntry
 
+    @MainActor private static let durationFormatter: DateComponentsFormatter = {
+        let formatter = DateComponentsFormatter()
+        formatter.allowedUnits = [.hour, .minute, .second]
+        formatter.unitsStyle = .abbreviated
+        formatter.maximumUnitCount = 2
+        return formatter
+    }()
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(entry.startedAt.formatted(date: .omitted, time: .shortened))
                 .font(.headline)
                 .monospacedDigit()
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    distanceLabel
-                    durationLabel
-                }
-                .fixedSize(horizontal: true, vertical: false)
-                VStack(alignment: .leading, spacing: 4) {
-                    distanceLabel
-                    durationLabel
-                }
-            }
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
+            Text("\(distance) · \(duration)")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel(Text("\(distance), \(duration)"))
             if !speeds.isEmpty {
-                Label(speeds.joined(separator: " · "), systemImage: "speedometer")
+                Text(speeds.joined(separator: " · "))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                    .accessibilityLabel(Text(speeds.joined(separator: ", ")))
             }
             Text(status)
                 .font(.caption)
                 .foregroundStyle(isIncomplete ? Color.orange : Color.secondary)
         }
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
-    }
-
-    private var distanceLabel: some View {
-        Label(distance, systemImage: "point.topleft.down.curvedto.point.bottomright.up")
-    }
-
-    private var durationLabel: some View {
-        Label(duration, systemImage: "timer")
     }
 
     private var distance: String {
@@ -169,12 +162,8 @@ private struct RideHistoryRow: View {
     }
 
     private func formattedDuration(_ seconds: TimeInterval) -> String? {
-        guard seconds.isFinite, seconds >= 0 else { return nil }
-        let formatter = DateComponentsFormatter()
-        formatter.allowedUnits = [.hour, .minute, .second]
-        formatter.unitsStyle = .abbreviated
-        formatter.maximumUnitCount = 2
-        return formatter.string(from: seconds)
+        guard seconds.isFinite, seconds >= 0, seconds < TimeInterval(Int.max) else { return nil }
+        return Self.durationFormatter.string(from: seconds)
     }
 
     private var speeds: [String] {
