@@ -117,8 +117,9 @@ The [setup guide](docs/setup.md) covers Xcode first-launch setup, Developer Mode
 - **Rehearse the route.** In the route preview, open **Rehearse this route** to step through each turn and tap **Hear it**. The cue plays on the audio output in use, so it also checks the headset.
 - **Stops on the way.** In a live preview with no stop yet, open **Fuel or a rest stop on the way**. Places come from Apple Maps, listed with the least added time first; picking one plans the ride again, to the stop first. Not yet tried against live Apple Maps results.
 - **Ride plans.** In the route preview, tap **Save as a ride plan**. Plans appear on the Ride tab; using one sets Avoid tolls and Avoid highways to the plan's choices and asks for a fresh route.
-- **History.** Turn on **Keep ride history** in the History tab to keep the date, ride time and an estimated distance of each ride for 30 days. No positions are stored.
-- **GPS Recaps.** Open **History → GPS Recaps** and turn on **Record GPS tracks** before starting a new ride. It is off by default, separate from ride history, and never backfills earlier rides. A recap shows only the GPS fixes the app accepted; gaps are left unconnected. Open a recap to **Export GPX** or delete it. The export uses the track shown in the preview. By default it hides at least 500 m around the recorded start and end, with a larger trim for uncertain GPS fixes. An export contains precise coordinates, timestamps and GPS accuracy, and deleting the recap does not remove exported copies.
+- **History.** On the **History** tab, tap the gear to open **History settings** and turn on **Keep ride history** or **Record GPS tracks** before a new ride. Both are off by default and work independently. One list groups rides by day, newest first, whether a ride has a summary, a track or both.
+- **Ride details.** Open a ride with a track and tap **Export GPX** to preview and share it. The default preview hides at least 500 m around each endpoint, with a wider trim for uncertain GPS fixes. Deleting a track doesn't delete exported copies.
+- **Deletion and retention.** Delete summaries and tracks separately. Summaries contain no positions and are kept for up to 30 days, with a maximum of 100 rides. Tracks have a separate cap of 100 recordings and 20,000 points per recording.
 
 ## Project layout
 
