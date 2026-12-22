@@ -168,6 +168,7 @@ final class AppModel {
         let hot = state == .serious || state == .critical
         guard hot != isHot else { return }
         isHot = hot
+        record(.heat(hot: hot))
         applyEnergyMode()
         updateHealth()
     }
@@ -216,6 +217,7 @@ final class AppModel {
     /// dashboard and the Lock Screen can't say that it is one.
     private(set) var estimate: GuidanceEstimate?
     @ObservationIgnored private var estimateWarned: Int?
+    @ObservationIgnored private var lastRideFix: MonotonicInstant?
     /// Runs once the group sheet has closed; two sheets can't be up at once.
     @ObservationIgnored private var afterGroupSheet: (() -> Void)?
     @ObservationIgnored private var approachAnnounced = false
@@ -407,6 +409,7 @@ final class AppModel {
         provider?.onFix = { [weak self] fix in
             guard let self else { return }
             pendingTrackFix = nil
+            noteGap(before: fix)
             lastFixTime = fix.sample.timestamp
             parkIfStopped(fix.sample)
             history.add(fix.fix, now: clock.wallNow)
@@ -449,6 +452,20 @@ final class AppModel {
         }
         console.host = self
         setup.host = self
+        bike.onWriteEvent = { [weak self] in self?.record(.write(.init($0))) }
+        bike.onWriteAnswered = { [weak self] milliseconds in
+            guard let self else { return }
+            diagnostics.recordWrite(milliseconds: milliseconds, at: self.clock.now)
+        }
+        group.onConnection = { [weak self] state, code in
+            self?.record(.group(code.map { .closed(code: $0) } ?? {
+                switch state {
+                case .connecting: .connecting
+                case .online: .online
+                case .offline: .offline
+                }
+            }()))
+        }
         bike.onStateChange = { [weak self] _ in self?.linkChanged() }
         calls.onChange = { [weak self] active in self?.callChanged(active) }
         voice.setEnabled(voiceEnabled)
@@ -1439,7 +1456,16 @@ final class AppModel {
         heldRoutes.clear()
     }
 
+    /// Positions normally come every second or so while riding.
+    private func noteGap(before fix: AdmittedFix) {
+        defer { lastRideFix = fix.measuredAt }
+        guard let lastRideFix else { return }
+        let gap = fix.measuredAt.duration(since: lastRideFix)
+        if gap >= RideHealthEvaluator.maxMeasurementAge { record(.gpsGap(seconds: Int(gap.seconds))) }
+    }
+
     private func connectivityChanged(online: Bool) {
+        record(.network(online: online))
         group.networkChanged(online: online)
         guard online else { return }
         fetchNextLeg()
@@ -1663,6 +1689,7 @@ final class AppModel {
         if let item = pending.inboxItem { inbox.consume(item) }
         holdRoutes()
         bike.resumeIfGivenUp()
+        lastRideFix = nil
         provider?.startGuidance()
         updateHealth()
         scheduleWake()
@@ -1795,6 +1822,7 @@ final class AppModel {
         history.begin(ride.id, startedAt: now, now: now)
         tracks.begin(ride.id, startedAt: now)
         bike.resumeIfGivenUp()
+        lastRideFix = nil
         provider.startRoaming()
         updateHealth()
     }
@@ -2159,6 +2187,7 @@ final class AppModel {
     /// One early spoken warning for each turn, and word when the guessing stops.
     private func showEstimate(_ new: GuidanceEstimate?) {
         let had = estimate != nil
+        if had != (new != nil) { record(.estimate(on: new != nil)) }
         if new != estimate { estimate = new }
         guard let new else {
             if had, isRiding, !arrivalFinalized, health.estimating, guidance.map({ !isCurrent($0) }) ?? true {
@@ -2417,7 +2446,8 @@ final class AppModel {
         return diagnostics.export(
             appVersion: version,
             sdkVersion: provider.flatMap { p in p.sdkVersion.map { "\(p.name) \($0)" } ?? p.name },
-            osVersion: ProcessInfo.processInfo.operatingSystemVersionString
+            osVersion: ProcessInfo.processInfo.operatingSystemVersionString,
+            openedAt: clock.wallNow.addingTimeInterval(-clock.now.offset.seconds)
         )
     }
 

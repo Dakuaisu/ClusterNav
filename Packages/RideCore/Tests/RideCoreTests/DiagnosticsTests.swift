@@ -52,4 +52,19 @@ struct DiagnosticsTests {
         log.removeAll()
         #expect(log.entries.isEmpty)
     }
+
+    @Test func fieldEventsAreReadableAndOrdinaryAnswersDontFillTheLog() {
+        var log = DiagnosticsLog(capacity: 10)
+        func at(_ seconds: Int) -> MonotonicInstant { MonotonicInstant(offset: .seconds(seconds)) }
+        log.record(.gpsGap(seconds: 14), at: at(60))
+        for i in 0..<100 { log.recordWrite(milliseconds: 40, at: at(61 + i)) }
+        log.recordWrite(milliseconds: 1_240, at: at(200))
+        log.record(.group(.closed(code: 1_006)), at: at(201))
+        let text = log.export(appVersion: "1", sdkVersion: nil, osVersion: "27", openedAt: Date(timeIntervalSince1970: 1_800_000_000))
+        #expect(log.entries.count == 3)
+        for line in ["+0ms is 2027-01-15T08:00:00Z", "bike answers 101, average 51 ms, slowest 1240 ms", "+60000ms gps gap 14 s",
+                     "+200000ms bike answered after 1240 ms", "+201000ms group closed code=1006"] {
+            #expect(text.contains(line), "\(line)")
+        }
+    }
 }

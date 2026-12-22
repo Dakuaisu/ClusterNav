@@ -14,7 +14,23 @@ public struct DiagnosticsLog: Sendable, Equatable {
         case write(WriteSummary)
         case routeRequest(RouteRequestSummary)
         case permission(PermissionSummary)
+        /// Seconds without a position during a ride.
+        case gpsGap(seconds: Int)
+        case estimate(on: Bool)
+        case group(GroupLinkSummary)
+        case network(online: Bool)
+        case heat(hot: Bool)
+        /// The bike took unusually long to answer.
+        case slowWrite(milliseconds: Int)
     }
+
+    public enum GroupLinkSummary: Sendable, Equatable {
+        case connecting, online, offline
+        /// With the relay's or the system's WebSocket close code, when there was one.
+        case closed(code: Int?)
+    }
+
+    public static let slowWriteMilliseconds = 500
 
     public enum DashboardSummary: String, Sendable, Equatable {
         case guidance, clearedNoSession, clearedNotGuiding, clearedNoStep, clearedUnsupported
@@ -96,6 +112,16 @@ public struct DiagnosticsLog: Sendable, Equatable {
     }
 
     public private(set) var entries: [Entry] = []
+    private var writes = (count: 0, total: 0, slowest: 0)
+
+    public static func == (a: Self, b: Self) -> Bool { a.entries == b.entries && a.capacity == b.capacity && a.writes == b.writes }
+
+    /// Ordinary answers are only counted, or they would push everything else out.
+    public mutating func recordWrite(milliseconds: Int, at instant: MonotonicInstant) {
+        writes = (writes.count + 1, writes.total + milliseconds, max(writes.slowest, milliseconds))
+        if milliseconds >= Self.slowWriteMilliseconds { record(.slowWrite(milliseconds: milliseconds), at: instant) }
+    }
+
     public let capacity: Int
 
     public init(capacity: Int = 500) {
@@ -110,18 +136,24 @@ public struct DiagnosticsLog: Sendable, Equatable {
 
     public mutating func removeAll() {
         entries.removeAll()
+        writes = (0, 0, 0)
     }
 
     /// Plain-text export: versions, per-category counts and the event timeline.
-    public func export(appVersion: String, sdkVersion: String?, osVersion: String) -> String {
+    public func export(appVersion: String, sdkVersion: String?, osVersion: String, openedAt: Date? = nil) -> String {
         var lines = [
             "ClusterNav diagnostics",
             "app \(appVersion)",
             "os \(osVersion)",
             "navigation sdk \(sdkVersion ?? "not initialised")",
             "events \(entries.count) (capacity \(capacity))",
-            "",
         ]
+        // Lets "it happened around half past four" be found in the timeline.
+        if let openedAt { lines.append("+0ms is \(openedAt.formatted(.iso8601))") }
+        if writes.count > 0 {
+            lines.append("bike answers \(writes.count), average \(writes.total / writes.count) ms, slowest \(writes.slowest) ms")
+        }
+        lines.append("")
         var counts: [String: Int] = [:]
         for entry in entries { counts[Self.category(entry.event), default: 0] += 1 }
         lines += counts.keys.sorted().map { "count \($0) \(counts[$0]!)" }
@@ -142,6 +174,12 @@ public struct DiagnosticsLog: Sendable, Equatable {
         case .write: "write"
         case .routeRequest: "route"
         case .permission: "permission"
+        case .gpsGap: "gps gap"
+        case .estimate: "estimate"
+        case .group: "group"
+        case .network: "network"
+        case .heat: "heat"
+        case .slowWrite: "slow write"
         }
     }
 
@@ -154,6 +192,15 @@ public struct DiagnosticsLog: Sendable, Equatable {
         case .write(let s): "write \(s.rawValue)"
         case .routeRequest(let s): "route \(s.rawValue)"
         case .permission(let s): "permission \(s.rawValue)"
+        case .gpsGap(let seconds): "gps gap \(seconds) s"
+        case .estimate(let on): "estimate \(on ? "started" : "ended")"
+        case .group(.connecting): "group connecting"
+        case .group(.online): "group online"
+        case .group(.offline): "group offline"
+        case .group(.closed(let code)): "group closed code=\(code.map(String.init) ?? "none")"
+        case .network(let online): "network \(online ? "online" : "offline")"
+        case .heat(let hot): "phone \(hot ? "hot" : "cooled down")"
+        case .slowWrite(let ms): "bike answered after \(ms) ms"
         }
     }
 

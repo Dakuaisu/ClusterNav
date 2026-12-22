@@ -48,6 +48,9 @@ final class BikeConnection: NSObject {
     /// Filled by `exploreGatt()` for the Bluetooth console.
     private(set) var gattServices: [GattServiceInfo] = []
     @ObservationIgnored var onConsoleEvent: ((ConsoleLinkEvent) -> Void)?
+    @ObservationIgnored var onWriteEvent: ((ClusterWriteEvent) -> Void)?
+    /// How long the bike took to answer one of the app's own writes.
+    @ObservationIgnored var onWriteAnswered: ((_ milliseconds: Int) -> Void)?
     @ObservationIgnored private var exploring = false
     @ObservationIgnored private var router = WriteCompletionRouter()
 
@@ -93,6 +96,7 @@ final class BikeConnection: NSObject {
         #endif
         if startRadio { central = CBCentralManager(delegate: self, queue: .main, options: options) }
         coordinator.onWriteEvent = { [weak self] event in
+            self?.onWriteEvent?(event)
             switch event {
             case .unhealthy, .timedOut:
                 // A timed-out acknowledged write leaves the link's ordering unknown:
@@ -552,6 +556,7 @@ extension BikeConnection: CBPeripheralDelegate {
                 onConsoleEvent?(.wrote(characteristic: uuid, error: message))
                 pump?.channelReleased()
             case .pump(let channel):
+                if let sent = transport?.lastWrite { onWriteAnswered?(Int(sent.duration(to: .now).seconds * 1_000)) }
                 pump?.didCompleteWrite(on: channel, success: message == nil)
             case .none:
                 break
@@ -594,6 +599,8 @@ final class CoreBluetoothClusterTransport: ClusterWriteTransport {
     private let peripheral: CBPeripheral
     private let navigation: CBCharacteristic
     private let status: CBCharacteristic?
+    /// When the write now waiting for an answer was sent; there is never more than one.
+    private(set) var lastWrite: ContinuousClock.Instant?
 
     init(peripheral: CBPeripheral, navigation: CBCharacteristic, status: CBCharacteristic?) {
         self.peripheral = peripheral
@@ -609,6 +616,7 @@ final class CoreBluetoothClusterTransport: ClusterWriteTransport {
 
     func write(_ bytes: [UInt8], to channel: ClusterChannel, mode: WriteMode) {
         guard let characteristic = channel == .navigation ? navigation : status else { return }
+        lastWrite = mode == .withResponse ? .now : nil
         peripheral.writeValue(Data(bytes), for: characteristic, type: mode == .withResponse ? .withResponse : .withoutResponse)
     }
 }

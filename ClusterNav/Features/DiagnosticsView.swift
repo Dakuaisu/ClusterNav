@@ -116,7 +116,7 @@ struct DiagnosticsView: View {
                     }
 
                     Section {
-                        ShareLink(item: model.diagnosticsExport()) {
+                        ShareLink(item: DiagnosticFile(text: model.diagnosticsExport()), preview: SharePreview("ClusterNav log")) {
                             Label("Share diagnostics", systemImage: "square.and.arrow.up")
                         }
                         Button("Delete diagnostics log", role: .destructive) { model.clearDiagnostics() }

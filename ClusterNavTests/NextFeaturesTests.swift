@@ -274,4 +274,25 @@ struct NextFeaturesTests {
         group.leave()
         #expect(!group.planIsWaiting && !group.meetIsWaiting)
     }
+
+    // MARK: Diagnostic log
+
+    @Test func theLogTellsWhatHappenedOnARideButNotWhereOrWithWhom() {
+        h.model.group.name = "Asha"
+        h.model.startGroup()
+        h.startRide()
+        ride(0)
+        h.wait(20)
+        ride(200)
+        h.connectivity.set(false)
+        h.model.thermalStateChanged(.serious)
+        h.groupTransport.onClose?(1_006)
+        let text = h.model.diagnosticsExport()
+        for line in ["gps gap 20 s", "network offline", "phone hot", "group online", "group closed code=1006"] {
+            #expect(text.contains(line), "\(line)")
+        }
+        for secret in ["12.97", "77.59", "Office", "Asha", h.model.group.membership?.invite.room ?? "-"] {
+            #expect(!text.contains(secret), "\(secret)")
+        }
+    }
 }

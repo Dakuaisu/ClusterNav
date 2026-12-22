@@ -37,7 +37,11 @@ final class GroupRide {
     }
 
     private(set) var membership: Membership?
-    private(set) var connection = Connection.offline
+    private(set) var connection = Connection.offline {
+        didSet { if connection != oldValue { onConnection?(connection, nil) } }
+    }
+    /// For the diagnostics log: the state, or the code a connection was closed with.
+    @ObservationIgnored var onConnection: ((Connection, _ closeCode: Int?) -> Void)?
     private(set) var roster = GroupRoster()
     private(set) var banner: Banner?
     private(set) var problem: String?
@@ -384,6 +388,7 @@ final class GroupRide {
 
     private func closed(_ code: Int?) {
         guard isActive else { return }
+        if let code { onConnection?(.offline, code) }
         // Someone already in keeps trying: their own lost connection can still hold their place.
         if code == Self.groupFull, !admitted {
             leave()

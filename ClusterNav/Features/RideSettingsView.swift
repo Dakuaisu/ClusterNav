@@ -87,6 +87,17 @@ struct RideSettingsView: View {
                         Text("You can resume for 24 hours after the last checkpoint. ClusterNav keeps the destination, any stop and your route options on this phone until the next recovery check after expiry. The routes of the current ride are kept too, so it can go on without signal, and are deleted when it ends. Turning this off deletes everything.")
                     }
 
+                    Section {
+                        ShareLink(item: DiagnosticFile(text: model.diagnosticsExport()), preview: SharePreview("ClusterNav log")) {
+                            Label("Share diagnostic log", systemImage: "stethoscope")
+                        }
+                        .accessibilityIdentifier("shareLogButton")
+                    } header: {
+                        Text("Something went wrong?")
+                    } footer: {
+                        Text("The last 500 events since the app was opened: bike, GPS, group and route states with their times. No locations, road names, people or bike identifiers. Share it before closing the app; it isn't saved.")
+                    }
+
                     Section("Places") {
                         shortcutRow("Home", place: model.places.home, shortcut: .home)
                         shortcutRow("Work", place: model.places.work, shortcut: .work)
