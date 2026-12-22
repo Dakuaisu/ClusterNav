@@ -275,9 +275,9 @@ struct DestinationPicker: View {
                 Button("Cancel", role: .cancel) { renaming = nil }
             }
             Section {
+                EmptyView()
+            } footer: {
                 Text("Copy a place from Apple Maps, Google Maps or WhatsApp and paste it here, or use Share → ClusterNav.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -406,7 +406,14 @@ private struct ShortcutSetup: View {
                             .submitLabel(.search)
                             .focused($searchFocused)
                             .accessibilityIdentifier("shortcutSearchField")
-                        if search.isResolving { ProgressView() }
+                        if search.isResolving {
+                            ProgressView()
+                        } else if !search.query.isEmpty {
+                            Button("Clear search", systemImage: "xmark.circle.fill") { search.clear() }
+                                .labelStyle(.iconOnly)
+                                .buttonStyle(.plain)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     ForEach(search.suggestions) { suggestion in
                         Button {

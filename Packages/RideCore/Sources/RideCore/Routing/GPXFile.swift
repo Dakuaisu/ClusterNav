@@ -14,10 +14,15 @@ public struct GPXFile: Sendable, Equatable {
     public static let maxPoints = 10_000
     static let minimumSpacingMetres = 5.0
     static let maxAverageSpacingMetres = 200.0
+    /// Recordings often split where nothing is missing.
+    static let minimumGapMetres = 100.0
 
     public let name: String?
     public let points: [Coordinate]
     public let distanceMetres: Double
+    /// Indices of points that don't continue the road from the point before, because the
+    /// recording stopped there and carried on elsewhere.
+    public let gaps: [Int]
     /// The longest straight jump between two points, e.g. where a recording was paused.
     public let longestGapMetres: Double
     /// From the recorded times, when every point has a believable one.
@@ -31,13 +36,17 @@ public struct GPXFile: Sendable, Equatable {
         parser.delegate = reader
         guard parser.parse(), reader.sawGPX else { throw .unreadable }
         // A planned route's own track is denser than its route points, so it wins.
-        let raw = reader.track.count >= 2 ? reader.track : reader.route
-        let line = thinned(raw.map(\.coordinate))
+        let segments = reader.track.reduce(0) { $0 + $1.count } >= 2 ? reader.track.filter { !$0.isEmpty } : [reader.route]
+        let raw = segments.flatMap { $0 }
+        let parts = thinned(segments.map { $0.map(\.coordinate) })
+        let line = parts.flatMap { $0 }
         guard line.count >= 2 else { throw .noLine }
-        let gaps = zip(line, line.dropFirst()).map { $0.distance(to: $1) }
-        let distance = gaps.reduce(0, +)
+        var starts: [Int] = []
+        for part in parts.dropLast() { starts.append((starts.last ?? 0) + part.count) }
+        let steps = zip(line, line.dropFirst()).map { $0.distance(to: $1) }
+        let distance = steps.reduce(0, +)
         guard distance >= 100 else { throw .noLine }
-        guard distance / Double(gaps.count) <= maxAverageSpacingMetres else { throw .tooSparse }
+        guard distance / Double(steps.count) <= maxAverageSpacingMetres else { throw .tooSparse }
         var seconds: Double?
         let times = raw.compactMap(\.time)
         if times.count == raw.count, let first = times.first, let last = times.last {
@@ -46,17 +55,23 @@ public struct GPXFile: Sendable, Equatable {
         }
         let name = reader.name?.trimmingCharacters(in: .whitespacesAndNewlines)
         return GPXFile(name: name.flatMap { $0.isEmpty ? nil : String($0.prefix(FavouritesList.maxLabelLength)) },
-                       points: line, distanceMetres: distance, longestGapMetres: gaps.max() ?? 0, recordedSeconds: seconds)
+                       points: line, distanceMetres: distance,
+                       gaps: starts.filter { steps[$0 - 1] > minimumGapMetres }, longestGapMetres: steps.max() ?? 0, recordedSeconds: seconds)
     }
 
     /// Drops the jitter of a recording standing still, and enough detail to stay under the cap.
-    static func thinned(_ points: [Coordinate]) -> [Coordinate] {
+    static func thinned(_ segments: [[Coordinate]]) -> [[Coordinate]] {
         var spacing = minimumSpacingMetres
         while true {
-            var kept: [Coordinate] = []
-            for point in points where kept.last.map({ $0.distance(to: point) >= spacing }) ?? true { kept.append(point) }
-            if let end = points.last, kept.count > 1, kept.last != end { kept[kept.count - 1] = end }
-            if kept.count <= maxPoints { return kept }
+            let thin = segments.map { points in
+                var kept: [Coordinate] = []
+                for point in points where kept.last.map({ $0.distance(to: point) >= spacing }) ?? true { kept.append(point) }
+                if let end = points.last, kept.count > 1, kept.last != end { kept[kept.count - 1] = end }
+                return kept
+            }
+            // More segments than points allowed can't be thinned within them.
+            if thin.reduce(0, { $0 + $1.count }) <= maxPoints { return thin }
+            if thin.allSatisfy({ $0.count <= 1 }) { return thinned([thin.flatMap { $0 }]) }
             spacing *= 1.5
         }
     }
@@ -64,7 +79,7 @@ public struct GPXFile: Sendable, Equatable {
     private final class Reader: NSObject, XMLParserDelegate {
         var sawGPX = false
         var name: String?
-        var track: [(coordinate: Coordinate, time: Date?)] = []
+        var track: [[(coordinate: Coordinate, time: Date?)]] = []
         var route: [(coordinate: Coordinate, time: Date?)] = []
         private var path: [String] = []
         private var text = ""
@@ -85,6 +100,7 @@ public struct GPXFile: Sendable, Equatable {
             let element = local(element)
             path.append(element)
             text = ""
+            if element == "trkseg" { track.append([]) }
             if path.count == 1 { sawGPX = element == "gpx" }
             if element == "trkpt" || element == "rtept" {
                 pending = attributes["lat"].flatMap(Double.init).flatMap { lat in
@@ -110,7 +126,7 @@ public struct GPXFile: Sendable, Equatable {
                 let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 pending?.time = plain.date(from: value) ?? fractional.date(from: value)
             case "trkpt":
-                if let pending { track.append(pending) }
+                if let pending, !track.isEmpty { track[track.count - 1].append(pending) }
                 pending = nil
             case "rtept":
                 if let pending { route.append(pending) }

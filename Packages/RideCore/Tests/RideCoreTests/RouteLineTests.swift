@@ -110,8 +110,38 @@ struct RouteLineTests {
 
     @Test func thinningKeepsTheEndAndTheCap() {
         let dense = leg((0, 0), (0, 200_000), every: 10)
-        let thin = GPXFile.thinned(dense)
+        let thin = GPXFile.thinned([dense])[0]
         #expect(thin.count <= GPXFile.maxPoints && thin.first == dense.first && thin.last == dense.last)
-        #expect(GPXFile.thinned(Array(repeating: at(0, 0), count: 50)).count == 1)
+        #expect(GPXFile.thinned([Array(repeating: at(0, 0), count: 50)])[0].count == 1)
+    }
+
+    /// North 1 km, then the recording carries on 2 km east.
+    private func broken() throws -> GPXFile {
+        try GPXFile.parse(gpx("<trk><trkseg>" + points("trkpt", leg((0, 0), (0, 600))) + "</trkseg><trkseg></trkseg><trkseg>"
+            + points("trkpt", leg((0, 610), (0, 1_000))) + "</trkseg><trkseg>"
+            + points("trkpt", leg((2_000, 1_000), (2_000, 2_000))) + "</trkseg></trk>"))
+    }
+
+    @Test func aBreakInTheRecordingIsKeptButASplitWithNothingMissingIsNot() throws {
+        let file = try broken()
+        #expect(file.gaps.count == 1 && file.points[file.gaps[0]].distance(to: at(2_000, 1_000)) < 1)
+    }
+
+    @Test func theWayAcrossABreakIsCalculatedToItsFarEnd() throws {
+        let file = try broken()
+        let line = try #require(RouteLine(points: file.points, gaps: file.gaps))
+        for (position, progress) in [(at(700, 1_000), 1_000.0), (at(500, 1_400), 990), (at(-60, 980), 900)] {
+            guard case .reach(let place, let along) = line.join(from: position, progress: progress) else {
+                Issue.record("there is no road to join at \(position)")
+                continue
+            }
+            #expect(place.distance(to: at(2_000, 1_000)) < 2 && abs(along - 3_000) < 5)
+        }
+        #expect(maneuvers(line.route(from: 0)) == [.arrival], "no turns are invented at the break")
+        guard case .reach(let place, _) = line.reversed().join(from: at(1_000, 1_000), progress: 1_000) else {
+            Issue.record("the break is there in reverse too")
+            return
+        }
+        #expect(place.distance(to: at(0, 1_000)) < 2)
     }
 }

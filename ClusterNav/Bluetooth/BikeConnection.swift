@@ -61,6 +61,8 @@ final class BikeConnection: NSObject {
     @ObservationIgnored private var pump: ClusterWritePump?
     @ObservationIgnored private var wantConnection = false
     @ObservationIgnored private var releasingLink = false
+    /// The old bike is being let go so that another can be connected.
+    private(set) var isSwitching = false
     @ObservationIgnored private var bikeAfterRelease: CBPeripheral?
     @ObservationIgnored private var scanTimeout: Task<Void, Never>?
     @ObservationIgnored private var retryTask: Task<Void, Never>?
@@ -164,14 +166,19 @@ final class BikeConnection: NSObject {
         wantConnection = target != nil
         bikeAfterRelease = target
         retryTask?.cancel()
-        guard !releasingLink else { return }
+        guard !releasingLink else {
+            isSwitching = target != nil
+            return
+        }
         guard state.isReady, pump != nil, central == nil || peripheral?.state == .connected else { return finishLinkRelease() }
         releasingLink = true
+        isSwitching = target != nil
         coordinator.clearForLinkRelease { [weak self] in self?.finishLinkRelease() }
     }
 
     private func finishLinkRelease(cancelPeripheral: Bool = true) {
         releasingLink = false
+        isSwitching = false
         let next = bikeAfterRelease
         bikeAfterRelease = nil
         if let old = peripheral, lifecycle.isCurrent(old.identifier) {

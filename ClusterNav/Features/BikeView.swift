@@ -3,7 +3,6 @@ import SwiftUI
 
 struct BikeView: View {
     @Environment(AppModel.self) private var model
-    @State private var switchingBike = false
 
     private var selectedBike: DiscoveredBike? {
         model.bike.discovered.first { $0.id == model.bike.rememberedBikeID }
@@ -18,7 +17,7 @@ struct BikeView: View {
             List {
                 Group {
                 Section {
-                    if switchingBike && model.bike.state.isReady {
+                    if model.bike.isSwitching {
                         ProgressView("Switching bikes…")
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
@@ -48,9 +47,6 @@ struct BikeView: View {
                     Section("Nearby devices - tap your bike") {
                         ForEach(model.bike.discovered) { bike in
                             Button {
-                                if model.bike.state.isReady && bike.id != model.bike.rememberedBikeID {
-                                    switchingBike = true
-                                }
                                 model.bike.select(bike)
                             } label: {
                                 HStack {
@@ -84,24 +80,15 @@ struct BikeView: View {
                         Label("Check this bike", systemImage: "checklist.checked")
                     }
                     .accessibilityIdentifier("bikeSetupLink")
-                    if model.bike.state.isReady && !switchingBike {
-                        NavigationLink {
-                            BikeSetupView()
-                        } label: {
-                            Label("Test arrow", systemImage: "arrow.turn.up.right")
-                        }
-                        .disabled(model.diagnosticsLocked)
-                        .accessibilityHint("Opens the parked bike check before testing an arrow.")
-                        .accessibilityIdentifier("bikeTestArrow")
-                    } else if !model.bike.state.isReady, let report = confirmedReport {
+                    if !model.bike.state.isReady, let report = confirmedReport {
                         LabeledContent("Last check", value: checkStatus(report))
                             .accessibilityIdentifier("bikeCheckStatus")
                     }
                 } footer: {
                     if model.bike.state.isReady, let reason = model.diagnosticsLockReason {
-                        Text("Test arrow unavailable. \(reason)")
+                        Text("Can't test the dashboard now. \(reason)")
                     } else {
-                        Text("A parked, step-by-step check that the dashboard shows what the app sends.")
+                        Text("A parked, step-by-step check with test arrows, to see that the dashboard shows what the app sends.")
                     }
                 }
 
@@ -120,9 +107,6 @@ struct BikeView: View {
         }
         .sensoryFeedback(.success, trigger: model.bike.state.isReady) { wasReady, isReady in
             !wasReady && isReady
-        }
-        .onChange(of: model.bike.state.isReady) { _, isReady in
-            if !isReady { switchingBike = false }
         }
     }
 

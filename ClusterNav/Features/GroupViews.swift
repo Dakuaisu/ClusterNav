@@ -208,17 +208,7 @@ struct GroupSheet: View {
 
         if let link = group.link {
             Section {
-                if let code = Self.qrCode(link.absoluteString) {
-                    Image(uiImage: code)
-                        .interpolation(.none)
-                        .resizable()
-                        .scaledToFit()
-                        .padding(12)
-                        .background(.white, in: RoundedRectangle(cornerRadius: 16))
-                        .frame(maxWidth: 210)
-                        .frame(maxWidth: .infinity)
-                        .accessibilityLabel("QR code to join this group")
-                }
+                InviteCode(text: link.absoluteString)
                 ShareLink(item: link) { Label("Send the invite", systemImage: "square.and.arrow.up") }
                     .accessibilityIdentifier("shareGroupButton")
             } header: {
@@ -259,7 +249,27 @@ struct GroupSheet: View {
         dismiss()
     }
 
-    static func qrCode(_ text: String) -> UIImage? {
+}
+
+/// Its own view, so it is drawn once per invite and not each time a friend moves.
+private struct InviteCode: View {
+    let text: String
+
+    var body: some View {
+        if let code = Self.qrCode(text) {
+            Image(uiImage: code)
+                .interpolation(.none)
+                .resizable()
+                .scaledToFit()
+                .padding(12)
+                .background(.white, in: RoundedRectangle(cornerRadius: 16))
+                .frame(maxWidth: 210)
+                .frame(maxWidth: .infinity)
+                .accessibilityLabel("QR code to join this group")
+        }
+    }
+
+    private static func qrCode(_ text: String) -> UIImage? {
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(text.utf8)
         guard let image = filter.outputImage, let drawn = CIContext().createCGImage(image, from: image.extent) else { return nil }

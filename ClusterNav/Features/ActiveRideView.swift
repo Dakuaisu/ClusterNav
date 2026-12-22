@@ -12,6 +12,8 @@ struct ActiveRideView: View {
     @State private var confirmingEnd = false
     /// The controls slide in as the planning panel leaves, so the map is never left bare.
     @State private var arrived = false
+    @State private var hudHeight: CGFloat = 0
+    @State private var controlsRow: CGFloat = 48
 
     let pending: AppModel.PendingDestination
     @Binding var showingCockpit: Bool
@@ -49,7 +51,7 @@ struct ActiveRideView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { coveredTop = $0 }
                 .offset(y: arrived || reduceMotion ? 0 : -(coveredTop + 90))
             Spacer(minLength: 0)
-            MapControls()
+            MapControls(rowHeight: $controlsRow)
             ScrollView {
                 hud
             }
@@ -57,7 +59,8 @@ struct ActiveRideView: View {
             .fixedSize(horizontal: false, vertical: dynamicTypeSize < .accessibility1)
             .padding(14)
             .glassSurface(Self.cardShape, tint: Self.glassTint)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { coveredBottom = $0 + 58 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { hudHeight = $0 }
+            .onChange(of: hudHeight + controlsRow + 10, initial: true) { _, covered in coveredBottom = covered }
             .offset(y: arrived || reduceMotion ? 0 : coveredBottom + 90)
         }
         .foregroundStyle(.white)
@@ -187,7 +190,7 @@ struct ActiveRideView: View {
                 HStack(spacing: 8) {
                     Image(systemName: model.health.items.isEmpty ? "checkmark.seal.fill"
                           : RideHealthView.symbol(model.health.primary))
-                        .foregroundStyle(model.health.items.isEmpty ? Color.green : Color.orange)
+                        .foregroundStyle(RideHealthView.tint(model.health.primary.severity))
                     Text(model.health.primary.message)
                         .lineLimit(2)
                         .minimumScaleFactor(0.85)

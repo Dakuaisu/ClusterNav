@@ -183,7 +183,7 @@ final class GroupMapLayer: UIView {
         layoutEdges()
     }
 
-    private func layoutEdges() {
+    func layoutEdges() {
         guard let map, bounds.width > 0 else { return }
         var free = map.bounds.inset(by: map.layoutMargins)
         free.size.height -= Self.bottomControls

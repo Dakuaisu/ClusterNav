@@ -16,10 +16,11 @@ export class Room extends DurableObject {
       return new Response(null, { status: 101, webSocket: client });
     }
     this.ctx.acceptWebSocket(server);
+    // Clamped: after hibernating elsewhere the clock may be slightly behind.
     const now = Date.now();
     for (const other of others) {
       const state = other.deserializeAttachment();
-      if (state?.last) server.send(`${now - state.at} ${state.last}`);
+      if (state?.last) server.send(`${Math.max(0, now - state.at)} ${state.last}`);
     }
     return new Response(null, { status: 101, webSocket: client });
   }

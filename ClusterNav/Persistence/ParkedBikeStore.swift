@@ -75,10 +75,15 @@ protocol ParkingLocator: AnyObject {
 
 @MainActor
 final class CoreLocationParkingLocator: ParkingLocator {
-    private lazy var client = CoreLocationClient()
+    private lazy var client = makeClient()
+    private let makeClient: @MainActor () -> LocationClient
     private var best: LocationSample?
     private var completion: (@MainActor (LocationSample?) -> Void)?
     private var timeout: Task<Void, Never>?
+
+    init(makeClient: @escaping @MainActor () -> LocationClient = { CoreLocationClient() }) {
+        self.makeClient = makeClient
+    }
 
     static let goodAccuracy = 30.0
     static let usableAccuracy = 100.0
@@ -88,11 +93,12 @@ final class CoreLocationParkingLocator: ParkingLocator {
         self.completion = completion
         client.onSamples = { [weak self] in self?.received($0) }
         client.onAuthorizationDenied = { [weak self] in self?.finish() }
-        client.start(background: false)
+        // Before starting, which may answer at once.
         timeout = Task { [weak self] in
             try? await Task.sleep(for: .seconds(10))
             if !Task.isCancelled { self?.finish() }
         }
+        client.start(background: false)
     }
 
     func cancel() {

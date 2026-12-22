@@ -35,6 +35,8 @@ struct RideMap: View {
 /// Hint and re-centre button, resting on whichever panel is below them.
 struct MapControls: View {
     @Environment(AppModel.self) private var model
+    /// Without the group's news above it, which comes and goes.
+    @Binding var rowHeight: CGFloat
 
     var body: some View {
         if let provider = model.provider {
@@ -61,6 +63,7 @@ struct MapControls: View {
                         .accessibilityLabel("Re-centre map")
                         .accessibilityIdentifier("recenterMapButton")
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowHeight = $0 }
             }
         }
     }

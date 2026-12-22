@@ -20,12 +20,15 @@ public struct RouteLine: Sendable, Equatable {
     public let points: [Coordinate]
     public let length: Double
     public let seconds: Double
+    /// See `GPXFile.gaps`.
+    public let gaps: [Int]
     private let polyline: RoutePolyline
     private let alongs: [Double]
 
-    public init?(points: [Coordinate], seconds: Double? = nil) {
+    public init?(points: [Coordinate], seconds: Double? = nil, gaps: [Int] = []) {
         guard let polyline = RoutePolyline(points) else { return nil }
         self.points = points
+        self.gaps = gaps.filter { points.indices.dropFirst().contains($0) }
         self.polyline = polyline
         length = polyline.length
         self.seconds = seconds ?? polyline.length / Self.defaultMetresPerSecond
@@ -37,7 +40,12 @@ public struct RouteLine: Sendable, Equatable {
         self.alongs = alongs
     }
 
-    public static func == (a: RouteLine, b: RouteLine) -> Bool { a.points == b.points && a.seconds == b.seconds }
+    public static func == (a: RouteLine, b: RouteLine) -> Bool { a.points == b.points && a.seconds == b.seconds && a.gaps == b.gaps }
+
+    /// No road is known here, so the way across is calculated to its far end.
+    private func gap(at along: Double) -> ClosedRange<Double>? {
+        gaps.lazy.map { alongs[$0 - 1]...alongs[$0] }.first { $0.lowerBound + 1 < along && along < $0.upperBound - 1 }
+    }
 
     /// Where to pick the line up. `progress` is how far the rider has already followed it;
     /// nil when unknown: a ride just beginning, or with `resuming` one interrupted anywhere on it.
@@ -45,7 +53,7 @@ public struct RouteLine: Sendable, Equatable {
         if progress == nil, !resuming {
             if position.distance(to: points[0]) <= Self.endpointMetres { return .onLine(0) }
             if let near = polyline.project(position, within: 0, length), near.offset <= Self.onLineMetres,
-               length - near.along > Self.endpointMetres {
+               length - near.along > Self.endpointMetres, gap(at: near.along) == nil {
                 return .onLine(near.along)
             }
             return .reach(points[0], along: 0)
@@ -57,9 +65,11 @@ public struct RouteLine: Sendable, Equatable {
             nearest = polyline.project(position, within: from, length)
         }
         guard let nearest else { return .reach(points[points.count - 1], along: length) }
+        if let gap = gap(at: nearest.along) { return .reach(point(at: gap.upperBound), along: gap.upperBound) }
         if nearest.offset <= Self.onLineMetres { return .onLine(nearest.along) }
         // A little past the nearest point, so the way back doesn't start with a U-turn.
-        let along = min(nearest.along + Self.rejoinLeadMetres, length)
+        var along = min(nearest.along + Self.rejoinLeadMetres, length)
+        if let gap = gap(at: along) { along = gap.upperBound }
         return .reach(point(at: along), along: along)
     }
 
@@ -90,7 +100,7 @@ public struct RouteLine: Sendable, Equatable {
     }
 
     public func reversed() -> RouteLine {
-        RouteLine(points: points.reversed(), seconds: seconds) ?? self
+        RouteLine(points: points.reversed(), seconds: seconds, gaps: gaps.map { points.count - $0 }.reversed()) ?? self
     }
 
     struct Corner: Equatable {
@@ -107,6 +117,8 @@ public struct RouteLine: Sendable, Equatable {
         var at = 25.0
         while at <= length - 25 {
             defer { at += 5 }
+            // The line only looks like it turns where a gap begins and ends.
+            if gaps.contains(where: { alongs[$0 - 1] - 25 < at && at < alongs[$0] + 25 }) { continue }
             guard let angle = bend(at), abs(angle) >= 50 else { continue }
             if let last = found.last, at - last.along <= 40, (last.angle > 0) == (angle > 0) {
                 if abs(angle) > abs(last.angle) { found[found.count - 1] = Corner(along: at, angle: angle) }

@@ -27,6 +27,8 @@ enum RidePanelSize: Int, CaseIterable {
 struct RidePanel<Content: View, Footer: View>: View {
     @Binding private var size: RidePanelSize
     let availableHeight: CGFloat
+    /// What is really left beside the controls around it, which grow with text size and group news.
+    let limit: CGFloat
     private let onSettle: (CGFloat) -> Void
     private let content: Content
     private let footer: Footer
@@ -35,10 +37,11 @@ struct RidePanel<Content: View, Footer: View>: View {
     @State private var footerHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(size: Binding<RidePanelSize>, availableHeight: CGFloat, onSettle: @escaping (CGFloat) -> Void,
+    init(size: Binding<RidePanelSize>, availableHeight: CGFloat, limit: CGFloat, onSettle: @escaping (CGFloat) -> Void,
          @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
         _size = size
         self.availableHeight = availableHeight
+        self.limit = limit
         self.onSettle = onSettle
         self.content = content()
         self.footer = footer()
@@ -97,7 +100,7 @@ struct RidePanel<Content: View, Footer: View>: View {
         let preferredMapSpace = min(120, availableHeight * 0.18)
         let minimumMapSpace = min(80, availableHeight * 0.15)
         let spaceForControls = min(availableHeight - minimumMapSpace, 28 + footerHeight + 72)
-        return max(0, availableHeight - preferredMapSpace, spaceForControls)
+        return max(0, min(availableHeight - preferredMapSpace, limit), spaceForControls)
     }
 
     private var minimumHeight: CGFloat {

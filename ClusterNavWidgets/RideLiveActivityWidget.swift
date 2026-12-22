@@ -89,14 +89,16 @@ struct LockScreenRideView: View {
                     Text(destination.isEmpty ? "Destination unavailable" : destination)
                         .privacySensitive()
                         .truncationMode(.middle)
+                    Spacer(minLength: 8)
+                    let bike = presentation.bikeStatus(isStale: isStale)
+                    Label(bike.short, systemImage: "motorcycle.fill")
+                        .labelStyle(.titleAndIcon)
+                        .fixedSize()
+                        .accessibilityLabel(bike.spoken)
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                Text(presentation.bikeStatus(isStale: isStale))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
             }
             Spacer(minLength: 0)
         }
@@ -120,15 +122,16 @@ private struct CompactRideHeadline: View {
 
     var body: some View {
         let headline = RideActivityPresentation(state: state).compactHeadline
+        // The narrow Dynamic Island in landscape has room for a distance but not for a word.
         ViewThatFits(in: .horizontal) {
-            Text(headline)
-                .font(.system(.caption, design: .monospaced).weight(.bold))
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-            Text(headline)
-                .font(.system(.caption2, design: .monospaced).weight(.bold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.65)
+            ForEach([Font.system(.caption, design: .monospaced), .system(.caption2, design: .monospaced),
+                     .system(size: 8, design: .monospaced)], id: \.self) { font in
+                Text(headline)
+                    .font(font.weight(.bold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            Image(systemName: state.symbol)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(state.headline)
@@ -159,14 +162,13 @@ private struct RideActivityPresentation {
         }
     }
 
-    func bikeStatus(isStale: Bool) -> String {
-        guard !isStale else { return "Bike status unavailable" }
+    func bikeStatus(isStale: Bool) -> (short: String, spoken: String) {
+        let unknown = ("Unknown", "Bike status unavailable")
+        guard !isStale else { return unknown }
         if state.detail == "Bike not connected" {
-            return state.warning ? "Bike: last reported disconnected" : "Bike status unavailable"
+            return state.warning ? ("Disconnected", "Bike: last reported disconnected") : unknown
         }
-        guard !state.warning, compactDistance != nil || state.headline == "Follow the route" else {
-            return "Bike status unavailable"
-        }
-        return "Bike: last reported connected"
+        guard !state.warning, compactDistance != nil || state.headline == "Follow the route" else { return unknown }
+        return ("Connected", "Bike: last reported connected")
     }
 }

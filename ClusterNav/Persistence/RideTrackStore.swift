@@ -365,7 +365,11 @@ final class RideTrackStore {
             let metadata = RideTrackMetadata(active)
             DispatchQueue.main.async {
                 // Finished, deleted or replaced meanwhile: that already recorded its own result.
-                guard let self, self.active?.id == metadata.id else { return }
+                guard let self, let live = self.active, live.id == metadata.id else { return }
+                // Fixes that arrived during the save are already counted.
+                var metadata = metadata
+                metadata.pointCount = live.pointCount
+                metadata.segmentCount = live.segments.filter { !$0.isEmpty }.count
                 self.checkpointed(metadata, saved: saved)
             }
         }

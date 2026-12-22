@@ -9,6 +9,8 @@ struct SavedRoute: Codable, Identifiable, Equatable, Sendable {
     let longestGapMetres: Double
     let recordedSeconds: Double?
     let importedAt: Date
+    /// See `GPXFile.gaps`; nil for routes imported before gaps were kept.
+    var gaps: [Int]?
 }
 
 /// Routes imported from GPX files: a small index, and one file per line so listing them
@@ -42,7 +44,8 @@ final class RouteLibrary {
         }
         let fallback = fallbackName.isEmpty ? "GPX route" : String(fallbackName.prefix(FavouritesList.maxLabelLength))
         let route = SavedRoute(id: UUID(), name: file.name ?? fallback, distanceMetres: file.distanceMetres,
-                               longestGapMetres: file.longestGapMetres, recordedSeconds: file.recordedSeconds, importedAt: now)
+                               longestGapMetres: file.longestGapMetres, recordedSeconds: file.recordedSeconds, importedAt: now,
+                               gaps: file.gaps)
         let line = lineFile(route.id)
         do {
             try line.save(file.points.flatMap { [$0.latitude, $0.longitude] })
@@ -76,7 +79,7 @@ final class RouteLibrary {
             let points = stride(from: 0, to: values.count - 1, by: 2).compactMap {
                 Coordinate(latitude: values[$0], longitude: values[$0 + 1])
             }
-            guard let line = RouteLine(points: points, seconds: route.recordedSeconds) else { return nil }
+            guard let line = RouteLine(points: points, seconds: route.recordedSeconds, gaps: route.gaps ?? []) else { return nil }
             cached = (ref.id, line)
         }
         return cached.map { FollowedRoute(ref: ref, name: route.name, line: ref.reversed ? $0.line.reversed() : $0.line) }

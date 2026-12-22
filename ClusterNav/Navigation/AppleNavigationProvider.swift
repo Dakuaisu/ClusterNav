@@ -93,6 +93,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     /// The rider moved the map since it last framed the route; don't move it back.
     private var riderMovedMap = false
     private var centredOnce = false
+    private var hiddenTrackingMode: MKUserTrackingMode?
     private(set) var locationCallbacks = 0
 
     static let fixTimeout: Duration = .seconds(15)
@@ -331,7 +332,13 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     }
 
     func setMapVisible(_ visible: Bool) {
+        // Hiding the position ends following, so the mode is put back with the map.
+        if !visible, mapView.showsUserLocation { hiddenTrackingMode = mapView.userTrackingMode }
         mapView.showsUserLocation = visible
+        if visible, guiding, let hiddenTrackingMode, hiddenTrackingMode != .none {
+            mapView.setUserTrackingMode(hiddenTrackingMode, animated: false)
+        }
+        if visible { hiddenTrackingMode = nil }
         if visible { acquire(.map) } else { release(.map) }
         if visible, !centredOnce, !guiding, overlays.isEmpty {
             centredOnce = true
@@ -345,6 +352,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         mapView.layoutMargins = insets
         if !guiding, previewing != nil, !riderMovedMap { showWholeRoute() }
         layoutRouteAnnotations()
+        groupLayer.layoutEdges()
     }
 
     func setFollowAnimations(_ enabled: Bool) {

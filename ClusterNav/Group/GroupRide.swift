@@ -74,6 +74,9 @@ final class GroupRide {
     @ObservationIgnored private var lastHeard = MonotonicInstant(offset: .zero)
     @ObservationIgnored private var lastPing = MonotonicInstant(offset: .zero)
     @ObservationIgnored private var attempts = 0
+    /// The relay has let this rider in since they joined.
+    @ObservationIgnored private var admitted = false
+    @ObservationIgnored private var returning = false
     @ObservationIgnored private var tick: TimerToken?
     @ObservationIgnored private var retry: TimerToken?
     @ObservationIgnored private var bannerTimer: TimerToken?
@@ -142,12 +145,14 @@ final class GroupRide {
             forget()
             return
         }
-        join(rejoinable)
+        join(rejoinable, returning: true)
     }
 
-    private func join(_ new: Membership) {
+    private func join(_ new: Membership, returning: Bool = false) {
         guard relayHost != nil, hasName else { return }
         leave()
+        self.returning = returning
+        admitted = false
         offered = nil
         rejoinable = nil
         problem = nil
@@ -251,19 +256,22 @@ final class GroupRide {
     private func opened() {
         guard isActive else { return }
         connection = .online
-        heard()
+        lastHeard = clock.now
         send()
     }
 
     private func heard() {
         lastHeard = clock.now
         attempts = 0
+        admitted = true
     }
 
     private func closed(_ code: Int?) {
         guard isActive else { return }
-        if code == Self.groupFull {
+        // Someone already in keeps trying: their own lost connection can still hold their place.
+        if code == Self.groupFull, !admitted {
             leave()
+            if !returning { forget() }
             problem = "That group already has 16 riders."
             return
         }
