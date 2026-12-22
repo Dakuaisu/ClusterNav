@@ -60,6 +60,7 @@ ClusterNav is not affiliated with or endorsed by Bajaj Auto or Apple.
 | **Parked route rehearsal** | Step through every turn of the planned route before leaving and hear each cue through the selected headset. |
 | **Ride plans** | Save a destination, its stops and the toll and highway choices together; the route is calculated fresh each time. |
 | **Group rides** | See friends as arrows on the map with how far ahead or behind they are, send one-tap messages, share a route, mark a lead and a sweep, and set a meeting point. End-to-end encrypted, through [your own small relay](relay/README.md). |
+| **Hot phone** | When iOS reports that the phone is overheating, map animation and Lock Screen updates are reduced until it cools down. |
 | **Live Activity** | The current turn on the Lock Screen and Dynamic Island on supported devices. |
 | **Private by default** | Ride history, GPS recaps with GPX export, and ride recovery are each opt-in, stored on the phone only, and excluded from backups. The latest parked spot is saved by default on the phone only; turn it off or forget it on the Bike tab. A GPX export can leave out everything within 500 m of the start and end, with a preview of what will be shared. |
 | **Parked bench tools** | A simulation mode, a step-by-step bike compatibility check, a manual checklist and a Bluetooth console for inspecting what the cluster actually does. |

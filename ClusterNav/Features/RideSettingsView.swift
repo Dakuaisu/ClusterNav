@@ -50,7 +50,7 @@ struct RideSettingsView: View {
                         Toggle("Energy saving", isOn: $model.energySaving)
                             .accessibilityIdentifier("energyToggle")
                     } footer: {
-                        Text("Fewer Lock Screen updates and no map animations. GPS accuracy, rerouting and dashboard timing are unchanged. Savings haven't been measured yet.")
+                        Text("Fewer Lock Screen updates and no map animations. GPS accuracy, rerouting and dashboard timing are unchanged. Savings haven't been measured yet. Turns on by itself while the phone is hot.")
                     }
 
                     Section {

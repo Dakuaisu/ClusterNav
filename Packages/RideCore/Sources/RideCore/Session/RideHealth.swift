@@ -40,9 +40,12 @@ public struct RideHealthInput: Sendable, Equatable {
     public var approaching = false
     /// The next turn is being guessed while there is no GPS.
     public var estimating = false
+    /// The phone is hot enough for iOS to slow it down or dim it.
+    public var isHot = false
 
     public init(phase: Phase, position: Position, navigationState: NavigationState, intent: DashboardIntent,
-                route: RouteStatus, link: Link, delivery: DashboardDelivery, voice: Voice, approaching: Bool = false, estimating: Bool = false) {
+                route: RouteStatus, link: Link, delivery: DashboardDelivery, voice: Voice, approaching: Bool = false, estimating: Bool = false,
+                isHot: Bool = false) {
         self.phase = phase
         self.position = position
         self.navigationState = navigationState
@@ -53,6 +56,7 @@ public struct RideHealthInput: Sendable, Equatable {
         self.voice = voice
         self.approaching = approaching
         self.estimating = estimating
+        self.isHot = isHot
     }
 }
 
@@ -63,7 +67,7 @@ public struct RideHealth: Sendable, Equatable {
     }
 
     public enum Kind: Sendable, Equatable {
-        case position, route, confirmation, dashboard, voice
+        case position, route, confirmation, dashboard, voice, phone
     }
 
     public enum Action: Sendable, Equatable {
@@ -189,12 +193,16 @@ public enum RideHealthEvaluator {
                                    message: "Bike not connected - follow the phone.", action: .reconnectBike))
             }
 
+            if input.isHot {
+                items.append(.init(kind: .phone, severity: .warning,
+                                   message: "Phone is hot - map animation reduced to keep directions running.", action: nil))
+            }
             if case .held(let reason) = input.voice {
                 items.append(.init(kind: .voice, severity: .info, message: reason, action: .allowSpeaker))
             }
         }
 
-        let order: [RideHealth.Kind] = [.position, .route, .confirmation, .dashboard, .voice]
+        let order: [RideHealth.Kind] = [.position, .route, .confirmation, .dashboard, .phone, .voice]
         items.sort { a, b in
             let ia = order.firstIndex(of: a.kind) ?? 0, ib = order.firstIndex(of: b.kind) ?? 0
             return ia != ib ? ia < ib : a.severity > b.severity

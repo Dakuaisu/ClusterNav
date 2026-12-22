@@ -52,6 +52,7 @@ struct RideHealthView: View {
         case .confirmation: "hand.raised"
         case .dashboard: "gauge.with.dots.needle.0percent"
         case .voice: "speaker.slash"
+        case .phone: "thermometer.sun.fill"
         }
     }
 

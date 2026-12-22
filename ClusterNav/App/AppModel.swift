@@ -139,6 +139,17 @@ final class AppModel {
             applyEnergyMode()
         }
     }
+    /// Works like energy saving until the phone has cooled down, without touching the
+    /// rider's own setting. The screen stays awake: turning it off would hide the turns.
+    private(set) var isHot = false
+
+    func thermalStateChanged(_ state: ProcessInfo.ThermalState) {
+        let hot = state == .serious || state == .critical
+        guard hot != isHot else { return }
+        isHot = hot
+        applyEnergyMode()
+        updateHealth()
+    }
 
     /// Bench testing: replace the phone's real values in the status packet.
     var customStatusEnabled = false
@@ -390,8 +401,15 @@ final class AppModel {
             provider?.showGroup(group.markers, meeting: group.meetingPoint?.at)
         }
         group.routeProgress = { [weak self] in self?.provider?.riddenLine }
-        group.savesEnergy = { [weak self] in self?.energySaving ?? false }
+        group.savesEnergy = { [weak self] in self.map { $0.energySaving || $0.isHot } ?? false }
         group.speak = { [weak self] in self?.voice.announce($0) }
+        if dependencies == nil {
+            NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil,
+                                                   queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.thermalStateChanged(ProcessInfo.processInfo.thermalState) }
+            }
+            isHot = [.serious, .critical].contains(ProcessInfo.processInfo.thermalState)
+        }
         console.host = self
         setup.host = self
         bike.onStateChange = { [weak self] _ in self?.linkChanged() }
@@ -1976,7 +1994,7 @@ final class AppModel {
         var input = RideHealthInput(
             phase: phase, position: position, navigationState: navigationState, intent: intent, route: route,
             link: link, delivery: coordinator.delivery, voice: voiceState,
-            approaching: routeApproach != nil)
+            approaching: routeApproach != nil, isHot: isHot)
         var next = RideHealthEvaluator.evaluate(input)
         let guess = isRiding && mode == .live && !arrivalFinalized && next.items.contains { $0.kind == .position }
             ? provider?.estimate(at: clock.now) : nil
@@ -2088,8 +2106,8 @@ final class AppModel {
     }
 
     private func applyEnergyMode() {
-        liveActivity.minimumInterval = energySaving ? 10 : 2
-        provider?.setFollowAnimations(!energySaving)
+        liveActivity.minimumInterval = energySaving || isHot ? 10 : 2
+        provider?.setFollowAnimations(!energySaving && !isHot)
     }
 
     // MARK: Parked diagnostics
