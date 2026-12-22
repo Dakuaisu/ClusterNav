@@ -36,9 +36,11 @@ public struct RideHealthInput: Sendable, Equatable {
     public var link: Link
     public var delivery: DashboardDelivery
     public var voice: Voice
+    /// Riding to a saved route without directions, because there is no connection.
+    public var approaching = false
 
     public init(phase: Phase, position: Position, navigationState: NavigationState, intent: DashboardIntent,
-                route: RouteStatus, link: Link, delivery: DashboardDelivery, voice: Voice) {
+                route: RouteStatus, link: Link, delivery: DashboardDelivery, voice: Voice, approaching: Bool = false) {
         self.phase = phase
         self.position = position
         self.navigationState = navigationState
@@ -47,6 +49,7 @@ public struct RideHealthInput: Sendable, Equatable {
         self.link = link
         self.delivery = delivery
         self.voice = voice
+        self.approaching = approaching
     }
 }
 
@@ -77,6 +80,7 @@ public struct RideHealth: Sendable, Equatable {
     public var items: [Item]
     /// Whether any surface may show a direction right now.
     public var directionEligible: Bool
+    public var approaching = false
 
     public var severity: Severity { primary.severity }
 }
@@ -129,7 +133,10 @@ public enum RideHealthEvaluator {
         case .failed(let reason):
             items.append(.init(kind: .route, severity: .critical, message: reason, action: .retryRoute))
         }
-        if riding, input.navigationState == .rerouting {
+        if riding, input.approaching {
+            items.append(.init(kind: .route, severity: .warning,
+                               message: "No connection for directions to your route. Turns start when you reach it.", action: .retryRoute))
+        } else if riding, input.navigationState == .rerouting {
             items.append(.init(kind: .route, severity: .warning, message: "Off route - finding a new route.", action: nil))
         }
         if riding, case .failed = input.navigationState {
@@ -189,6 +196,6 @@ public enum RideHealthEvaluator {
         let eligible = riding && positionOK && stateAllows
         let primary = items.first ?? .init(kind: .route, severity: .ok,
                                            message: riding ? "Guidance is current." : "Ready.", action: nil)
-        return RideHealth(primary: primary, items: items, directionEligible: eligible)
+        return RideHealth(primary: primary, items: items, directionEligible: eligible, approaching: riding && input.approaching)
     }
 }

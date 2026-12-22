@@ -42,6 +42,7 @@ final class SpyProvider: LiveNavigationProvider {
     var markers: [GroupMarker] = []
     var meeting: Coordinate?
     var riddenLine: (line: RouteLine, along: Double)?
+    var approach: RouteApproach?
 
     func sharePositions(with handler: ((LocationSample) -> Void)?) { shareHandler = handler }
     func showGroup(_ markers: [GroupMarker], meeting: Coordinate?) {

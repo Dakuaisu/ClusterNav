@@ -108,6 +108,11 @@ public final class RouteRequestGate {
         self.policy = policy
     }
 
+    /// How long until a new request is no longer refused as too soon.
+    public var cooldown: Duration {
+        lastAuthorizedAt.map { max(debounce - clock.now.duration(since: $0), .zero) } ?? .zero
+    }
+
     /// Call immediately before dispatching. Success means the destinations are
     /// already counted and persisted; the caller must dispatch exactly once.
     public func authorize(destinationCount: Int) -> Result<RouteTicket, RouteRequestDenial> {

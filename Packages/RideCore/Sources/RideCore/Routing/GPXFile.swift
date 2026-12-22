@@ -1,5 +1,53 @@
 import Foundation
 
+/// Heights along a line, in metres.
+public struct ElevationProfile: Sendable, Equatable, Codable {
+    static let sampleCount = 80
+    /// GPS and map heights wander by a few metres; less than this is not a climb.
+    static let noiseMetres = 5.0
+
+    public let ascent: Double
+    public let descent: Double
+    /// Evenly spaced by distance, rounded to a metre.
+    public let samples: [Double]
+    public var highest: Double { samples.max() ?? 0 }
+
+    init(ascent: Double, descent: Double, samples: [Double]) {
+        self.ascent = ascent
+        self.descent = descent
+        self.samples = samples
+    }
+
+    /// Nil when too few points have a height to say anything about the whole line.
+    init?(_ points: [(coordinate: Coordinate, elevation: Double?)]) {
+        var known: [(along: Double, height: Double)] = []
+        var along = 0.0
+        for (i, point) in points.enumerated() {
+            if i > 0 { along += points[i - 1].coordinate.distance(to: point.coordinate) }
+            if let height = point.elevation { known.append((along, height)) }
+        }
+        guard along > 0, known.count >= 2, Double(known.count) >= 0.8 * Double(points.count) else { return nil }
+        var ascent = 0.0, descent = 0.0, reference = known[0].height
+        for (_, height) in known where abs(height - reference) >= Self.noiseMetres {
+            if height > reference { ascent += height - reference } else { descent += reference - height }
+            reference = height
+        }
+        var next = 1
+        let samples = (0..<Self.sampleCount).map { i -> Double in
+            let at = along * Double(i) / Double(Self.sampleCount - 1)
+            while next < known.count - 1, known[next].along < at { next += 1 }
+            let a = known[next - 1], b = known[next]
+            let t = b.along > a.along ? min(max((at - a.along) / (b.along - a.along), 0), 1) : 0
+            return (a.height + (b.height - a.height) * t).rounded()
+        }
+        self.init(ascent: ascent.rounded(), descent: descent.rounded(), samples: samples)
+    }
+
+    public var reversed: ElevationProfile {
+        ElevationProfile(ascent: descent, descent: ascent, samples: samples.reversed())
+    }
+}
+
 /// A line to ride, read from a GPX file.
 public struct GPXFile: Sendable, Equatable {
     public enum Problem: Error, Sendable, Equatable {
@@ -27,6 +75,7 @@ public struct GPXFile: Sendable, Equatable {
     public let longestGapMetres: Double
     /// From the recorded times, when every point has a believable one.
     public let recordedSeconds: Double?
+    public let elevation: ElevationProfile?
 
     public static func parse(_ data: Data) throws(Problem) -> GPXFile {
         guard data.count <= maxBytes else { throw .tooLarge }
@@ -56,7 +105,8 @@ public struct GPXFile: Sendable, Equatable {
         let name = reader.name?.trimmingCharacters(in: .whitespacesAndNewlines)
         return GPXFile(name: name.flatMap { $0.isEmpty ? nil : String($0.prefix(FavouritesList.maxLabelLength)) },
                        points: line, distanceMetres: distance,
-                       gaps: starts.filter { steps[$0 - 1] > minimumGapMetres }, longestGapMetres: steps.max() ?? 0, recordedSeconds: seconds)
+                       gaps: starts.filter { steps[$0 - 1] > minimumGapMetres }, longestGapMetres: steps.max() ?? 0, recordedSeconds: seconds,
+                       elevation: ElevationProfile(raw.map { ($0.coordinate, $0.elevation) }))
     }
 
     /// Drops the jitter of a recording standing still, and enough detail to stay under the cap.
@@ -79,11 +129,12 @@ public struct GPXFile: Sendable, Equatable {
     private final class Reader: NSObject, XMLParserDelegate {
         var sawGPX = false
         var name: String?
-        var track: [[(coordinate: Coordinate, time: Date?)]] = []
-        var route: [(coordinate: Coordinate, time: Date?)] = []
+        typealias Point = (coordinate: Coordinate, time: Date?, elevation: Double?)
+        var track: [[Point]] = []
+        var route: [Point] = []
         private var path: [String] = []
         private var text = ""
-        private var pending: (coordinate: Coordinate, time: Date?)?
+        private var pending: Point?
         private let plain = ISO8601DateFormatter()
         private let fractional = ISO8601DateFormatter()
 
@@ -105,7 +156,7 @@ public struct GPXFile: Sendable, Equatable {
             if element == "trkpt" || element == "rtept" {
                 pending = attributes["lat"].flatMap(Double.init).flatMap { lat in
                     attributes["lon"].flatMap(Double.init).flatMap { Coordinate(latitude: lat, longitude: $0) }
-                }.map { ($0, nil) }
+                }.map { ($0, nil, nil) }
             }
         }
 
@@ -125,6 +176,9 @@ public struct GPXFile: Sendable, Equatable {
             case "time" where parent == "trkpt" || parent == "rtept":
                 let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 pending?.time = plain.date(from: value) ?? fractional.date(from: value)
+            case "ele" where parent == "trkpt" || parent == "rtept":
+                pending?.elevation = Double(text.trimmingCharacters(in: .whitespacesAndNewlines))
+                    .flatMap { (-500...9_000).contains($0) ? $0 : nil }
             case "trkpt":
                 if let pending, !track.isEmpty { track[track.count - 1].append(pending) }
                 pending = nil

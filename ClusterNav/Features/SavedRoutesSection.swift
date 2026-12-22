@@ -69,7 +69,8 @@ struct SavedRoutesSection: View {
     }
 
     static func detail(_ route: SavedRoute) -> String {
-        let distance = Format.distance(route.distanceMetres)
+        var distance = Format.distance(route.distanceMetres)
+        if let climb = route.elevation?.ascent, climb >= 50 { distance += " · \(Int(climb)) m of climbing" }
         return route.longestGapMetres > 500
             ? "\(distance) · has a \(Format.distance(route.longestGapMetres)) gap with no road shown" : distance
     }

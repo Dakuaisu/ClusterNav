@@ -211,7 +211,7 @@ public struct VoicePromptPlanner: Sendable {
     }
 
     /// "300 metres" (nearest 50) or "1.5 kilometres".
-    static func spoken(_ metres: Int) -> String {
+    public static func spoken(_ metres: Int) -> String {
         if metres < 1_000 {
             let rounded = max(50, Int((Double(metres) / 50).rounded()) * 50)
             return "\(rounded) metres"

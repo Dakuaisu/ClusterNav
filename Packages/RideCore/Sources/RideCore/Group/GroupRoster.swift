@@ -10,6 +10,7 @@ public struct GroupRider: Sendable, Equatable, Identifiable {
     public var stoppedSince: MonotonicInstant?
     /// Smallest free number when they joined; picks their colour.
     public var slot: Int
+    public var role: GroupMessage.Role?
     var sent: Int64
     var anchor: Coordinate?
     var lastNote: UUID?
@@ -30,6 +31,7 @@ public struct GroupRoster: Sendable {
         case note(String, GroupMessage.Note)
         case meet(String)
         case meetCleared(String)
+        case plan(String)
     }
 
     public static let staleAfter: Duration = .seconds(25)
@@ -42,6 +44,9 @@ public struct GroupRoster: Sendable {
 
     public private(set) var riders: [GroupRider] = []
     public private(set) var meet: GroupMessage.Meet?
+    /// Offered by another rider; nil once this rider offers their own.
+    public private(set) var plan: GroupMessage.Plan?
+    private var lastPlanSet: Int64 = 0
     private var departed: [UUID: Int64] = [:]
 
     public init() {}
@@ -68,6 +73,7 @@ public struct GroupRoster: Sendable {
         }
         rider.sent = message.sent
         rider.name = message.name
+        rider.role = message.role.flatMap(GroupMessage.Role.init(rawValue:))
         if let position = message.position {
             rider.position = position
             rider.measuredAt = measured
@@ -86,6 +92,11 @@ public struct GroupRoster: Sendable {
             }
         }
         if let index { riders[index] = rider } else { riders.append(rider) }
+        if let new = message.plan, new.set > lastPlanSet {
+            lastPlanSet = new.set
+            plan = new
+            events.append(.plan(new.by))
+        }
         if let new = message.meet, new.set > meet?.set ?? 0 {
             let had = meet?.at != nil
             meet = new
@@ -98,6 +109,15 @@ public struct GroupRoster: Sendable {
     public mutating func setMeet(_ new: GroupMessage.Meet) {
         // Must beat the one it replaces even when that phone's clock runs ahead.
         meet = GroupMessage.Meet(at: new.at, by: new.by, set: max(new.set, (meet?.set ?? 0) + 1))
+    }
+
+    /// This phone's rider offers a plan, which replaces anyone else's.
+    public mutating func offer(_ new: GroupMessage.Plan) -> GroupMessage.Plan {
+        var new = new
+        new.set = max(new.set, lastPlanSet + 1)
+        lastPlanSet = new.set
+        plan = nil
+        return new
     }
 
     public mutating func prune(now: MonotonicInstant) {

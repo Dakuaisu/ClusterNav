@@ -9,6 +9,8 @@ struct ParkedSpot: Codable, Equatable, Sendable {
     let savedAt: Date
     /// The bike has connected again since, so it may have been moved.
     var connectedSince = false
+    /// Saved by the rider, not on a disconnection. Nil in older records.
+    var manual: Bool?
 }
 
 /// Where the bike was last left. Only the latest spot is kept, on this phone.
@@ -31,8 +33,14 @@ final class ParkedBikeStore {
         spot = (try? file.load()) ?? nil
     }
 
-    func save(_ sample: LocationSample) {
-        store(ParkedSpot(coordinate: sample.coordinate, accuracy: sample.horizontalAccuracy, savedAt: sample.timestamp))
+    static let sameStopMetres = 150.0
+
+    /// The rider's own pin is kept when the bike disconnects at that same stop.
+    func save(_ sample: LocationSample, manual: Bool) {
+        if !manual, let spot, spot.manual == true, !spot.connectedSince,
+           spot.coordinate.distance(to: sample.coordinate) < Self.sameStopMetres { return }
+        store(ParkedSpot(coordinate: sample.coordinate, accuracy: sample.horizontalAccuracy, savedAt: sample.timestamp,
+                         manual: manual))
     }
 
     func bikeConnected() {

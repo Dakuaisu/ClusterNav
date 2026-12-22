@@ -49,9 +49,16 @@ final class GroupRide {
     var name: String {
         didSet { defaults.set(GroupMessage.cleaned(name), forKey: Self.nameKey) }
     }
-    var warnsWhenFarBehind: Bool {
-        didSet { defaults.set(warnsWhenFarBehind, forKey: Self.warnKey) }
+    /// How far apart is worth a warning; 0 turns it off.
+    var warnMetres: Double {
+        didSet { defaults.set(warnMetres, forKey: Self.warnKey) }
     }
+    /// This rider's place in the group, until they leave it.
+    var role: GroupMessage.Role? {
+        didSet { if role != oldValue { send() } }
+    }
+    /// What this rider offered the group to follow.
+    private(set) var offeredPlan: GroupMessage.Plan?
 
     /// Location sharing should start or stop.
     @ObservationIgnored var onSharingChange: ((Bool) -> Void)?
@@ -81,17 +88,21 @@ final class GroupRide {
     @ObservationIgnored private var retry: TimerToken?
     @ObservationIgnored private var bannerTimer: TimerToken?
     @ObservationIgnored private var warned: Set<UUID> = []
+    @ObservationIgnored private var apartSince: [UUID: MonotonicInstant] = [:]
+    @ObservationIgnored private var planSentAt: MonotonicInstant?
 
     static let lifetime: TimeInterval = 12 * 3_600
-    static let farBehindMetres = 2_000.0
-    static let caughtUpMetres = 1_000.0
+    static let warnChoices = [0.0, 1_000, 2_000, 5_000]
+    /// Apart for this long, not just for the moment a light takes to change.
+    static let apartFor: Duration = .seconds(15)
+    static let planInterval: Duration = .seconds(10)
     static let tickInterval: Duration = .seconds(2)
     static let noteLifetime: Duration = .seconds(45)
     static let silenceLimit: Duration = .seconds(40)
     static let connectLimit: Duration = .seconds(12)
     static let groupFull = 4_001
     private static let nameKey = "groupRiderName"
-    private static let warnKey = "groupFarBehindWarning"
+    private static let warnKey = "groupWarnMetres"
 
     init(relayHost: String?, transport: GroupTransport, clock: RideClock, timers: RideTimers, storage: URL,
          defaults: UserDefaults) {
@@ -102,7 +113,7 @@ final class GroupRide {
         self.defaults = defaults
         now = clock.now
         name = defaults.string(forKey: Self.nameKey) ?? ""
-        warnsWhenFarBehind = defaults.object(forKey: Self.warnKey) as? Bool ?? true
+        warnMetres = defaults.object(forKey: Self.warnKey) as? Double ?? 2_000
         file = RecordFile(directory: storage, name: "group.json", schemaVersion: 1, maxBytes: 10_000)
         if let saved = (try? file.load()) ?? nil {
             if Self.isCurrent(saved, at: clock.wallNow) { rejoinable = saved } else { try? file.delete() }
@@ -180,6 +191,9 @@ final class GroupRide {
         note = nil
         lastSent = nil
         warned = []
+        apartSince = [:]
+        role = nil
+        offeredPlan = nil
         onSharingChange?(false)
         onMapChange?()
     }
@@ -212,6 +226,14 @@ final class GroupRide {
         onMapChange?()
     }
 
+    func offer(_ places: [GroupMessage.Plan.Place]) {
+        guard isActive else { return }
+        offeredPlan = roster.offer(.init(places: places, by: GroupMessage.cleaned(name), set: stamp()))
+        planSentAt = nil
+        send()
+        show(connection == .online ? "Shared your route with the group" : "Will share your route when you're back online")
+    }
+
     var here: Coordinate? { position?.coordinate }
 
     private func stamp() -> Int64 {
@@ -226,7 +248,7 @@ final class GroupRide {
         }
         if let note, clock.now >= note.until { self.note = nil }
         return GroupMessage(rider: membership?.rider ?? UUID(), sent: stamp(), name: name,
-                            position: leaving == true ? nil : current, note: note?.sent, meet: roster.meet, leaving: leaving)
+                            position: leaving == true ? nil : current, note: note?.sent, meet: roster.meet, leaving: leaving, role: role)
     }
 
     private func sendIfDue() {
@@ -238,7 +260,13 @@ final class GroupRide {
     }
 
     private func send() {
-        guard connection == .online, let membership, let sealed = try? message().sealed(for: membership.invite) else { return }
+        guard connection == .online, let membership else { return }
+        var message = message()
+        if let offeredPlan, planSentAt.map({ clock.now.duration(since: $0) >= Self.planInterval }) ?? true {
+            message.plan = offeredPlan
+            planSentAt = clock.now
+        }
+        guard let sealed = try? message.sealed(for: membership.invite), sealed.count <= GroupMessage.maxSealedLength else { return }
         lastSent = clock.now
         transport.send(sealed)
     }
@@ -257,6 +285,7 @@ final class GroupRide {
         guard isActive else { return }
         connection = .online
         lastHeard = clock.now
+        planSentAt = nil
         send()
     }
 
@@ -308,7 +337,7 @@ final class GroupRide {
                 transport.ping()
             }
         }
-        warnAboutStragglers()
+        warnAboutSeparation()
         onMapChange?()
     }
 
@@ -332,8 +361,13 @@ final class GroupRide {
         case .note(let rider, let kind):
             text = "\(Self.called(rider)): \(Self.label(kind))"
             urgent = kind == .help
+            if kind == .allGood, banner?.text == "\(Self.called(rider)): \(Self.label(.help))" { dismissBanner() }
         case .meet(let rider): text = "\(Self.called(rider)) set a meeting point"
         case .meetCleared(let rider): text = "\(Self.called(rider)) called off the meeting point"
+        case .plan(let rider):
+            // Someone else's newer plan replaces the one offered here.
+            offeredPlan = nil
+            text = "\(Self.called(rider)) shared a route to follow"
         }
         show(text, urgent: urgent)
         speak?(text)
@@ -353,18 +387,33 @@ final class GroupRide {
         banner = nil
     }
 
-    private func warnAboutStragglers() {
+    /// Once per separation: a friend far behind, or the lead far ahead.
+    private func warnAboutSeparation() {
         for rider in roster.riders where !rider.isStale(at: now) {
-            guard let gap = gap(to: rider), gap.side == .behind else {
-                if let gap = gap(to: rider), gap.metres < Self.caughtUpMetres { warned.remove(rider.id) }
+            guard let gap = gap(to: rider) else { continue }
+            if gap.metres < warnMetres / 2 { warned.remove(rider.id) }
+            let apart = warnMetres > 0 && gap.metres > warnMetres
+                && (gap.side == .behind || gap.side == .ahead && rider.role == .lead)
+            guard apart else {
+                apartSince[rider.id] = nil
                 continue
             }
-            if gap.metres < Self.caughtUpMetres { warned.remove(rider.id) }
-            guard warnsWhenFarBehind, gap.metres > Self.farBehindMetres, warned.insert(rider.id).inserted else { continue }
-            let text = "\(Self.called(rider.name)) is \(Int((gap.metres / 1_000).rounded())) kilometres behind"
+            let since = apartSince[rider.id] ?? now
+            apartSince[rider.id] = since
+            guard now.duration(since: since) >= Self.apartFor, warned.insert(rider.id).inserted else { continue }
+            let far = "\(Int((gap.metres / 1_000).rounded())) kilometre\(gap.metres < 1_500 ? "" : "s")"
+            let text = gap.side == .ahead ? "You are \(far) behind \(Self.called(rider.name)), the lead"
+                : "\(Self.called(rider.name))\(rider.role == .sweep ? ", the sweep," : "") is \(far) behind"
             show(text)
             speak?(text)
         }
+    }
+
+    static func title(_ role: GroupMessage.Role) -> String { role == .lead ? "Lead" : "Sweep" }
+
+    /// "Ravi · Lead", for the map and lists.
+    static func titled(_ rider: GroupRider) -> String {
+        called(rider.name) + (rider.role.map { " · \(title($0))" } ?? "")
     }
 
     static func called(_ name: String) -> String { name.isEmpty ? "A rider" : name }
@@ -374,6 +423,8 @@ final class GroupRide {
         case .fuel: "stopping for fuel"
         case .wait: "wait for me"
         case .goOn: "go on without me"
+        case .pullOver: "pulling over"
+        case .allGood: "all good"
         case .help: "needs help"
         }
     }
@@ -412,7 +463,7 @@ final class GroupRide {
             guard let place = rider.position else { return nil }
             let stale = rider.isStale(at: now)
             let moving = !stale && (place.speed ?? 0) > 1
-            return GroupMarker(id: rider.id, name: Self.called(rider.name), detail: detail(rider), slot: rider.slot,
+            return GroupMarker(id: rider.id, name: Self.titled(rider), detail: detail(rider), slot: rider.slot,
                                coordinate: place.at, course: moving ? place.course : nil, stale: stale)
         }
     }

@@ -144,4 +144,26 @@ struct RouteLineTests {
         }
         #expect(place.distance(to: at(0, 1_000)) < 2)
     }
+
+    @Test func climbsIgnoreNoiseAndNeedHeightsThroughout() throws {
+        let line = leg((0, 0), (0, 2_000))
+        func file(_ height: (Int) -> String) throws -> GPXFile {
+            try GPXFile.parse(gpx("<trk><trkseg>" + line.enumerated().map { i, c in
+                "<trkpt lat=\"\(c.latitude)\" lon=\"\(c.longitude)\">\(height(i))</trkpt>"
+            }.joined() + "</trkseg></trk>"))
+        }
+        let hill = try #require(try file { i in "<ele>\(900 + (i <= 50 ? i * 4 : 400 - i * 4) + i % 2 * 2)</ele>" }.elevation)
+        #expect(abs(hill.ascent - 200) <= 8 && abs(hill.descent - 200) <= 8 && abs(hill.highest - 1_100) <= 6)
+        #expect(hill.samples.count == 80 && hill.samples[0] == 900)
+        let flat = try #require(try file { "<ele>\(900 + $0 % 2 * 3)</ele>" }.elevation)
+        #expect(flat.ascent == 0 && flat.descent == 0)
+        #expect(try file { $0 < 50 ? "<ele>900</ele>" : "" }.elevation == nil)
+        let up = try #require(try file { "<ele>\(900 + $0)</ele>" }.elevation)
+        #expect(up.reversed.descent == up.ascent && up.reversed.samples.first == up.samples.last)
+    }
+
+    @Test func theStretchAheadStopsAtTheEnd() {
+        #expect(line.ahead(from: 500, metres: 1_000).last!.distance(to: at(500, 1_000)) < 2)
+        #expect(line.ahead(from: 2_900, metres: 1_000).last == line.points.last && line.ahead(from: 3_000, metres: 100).isEmpty)
+    }
 }

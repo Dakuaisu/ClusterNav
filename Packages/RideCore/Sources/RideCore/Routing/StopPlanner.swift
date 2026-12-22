@@ -24,6 +24,8 @@ public struct StopSuggestion: Sendable, Equatable, Identifiable {
     public var coordinate: Coordinate
     public var addedSeconds: Double
     public var offRouteMetres: Double
+    /// How far along the route it comes, when a ride is under way.
+    public var aheadMetres: Double?
 
     public init(name: String, coordinate: Coordinate, addedSeconds: Double, offRouteMetres: Double) {
         self.name = name
@@ -96,6 +98,12 @@ public enum StopPlanner {
                            addedSeconds: max($0.viaSeconds - baseSeconds, 0), offRouteMetres: $0.offRouteMetres)
         }
         .sorted { ($0.addedSeconds, $0.offRouteMetres) < ($1.addedSeconds, $1.offRouteMetres) }
+    }
+
+    /// Extra time for leaving the route and coming back, when it can't be asked for: riding
+    /// a saved line, whose own way to the end no route service knows.
+    public static func estimatedDetourSeconds(offRouteMetres: Double) -> Double {
+        2 * offRouteMetres * 1.3 / RouteLine.defaultMetresPerSecond
     }
 
     /// Metres from a point to the nearest part of the line.

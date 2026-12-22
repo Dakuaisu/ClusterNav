@@ -160,12 +160,16 @@ struct GroupRideFlowTests {
 
     @Test func aFriendFarBehindIsMentionedOnceUntilTheyCatchUp() throws {
         try joinBoth()
-        func ride(_ metres: Double) { move(me, to: start); move(friend, to: north(-metres)); wait(5) }
+        func ride(_ metres: Double) { move(me, to: start); move(friend, to: north(-metres)); wait(10) }
         ride(2_600)
+        #expect(me.speech.texts.isEmpty, "a red light is not falling behind")
+        ride(2_650)
         ride(2_700)
         #expect(me.speech.texts == ["Ravi is 3 kilometres behind"])
         me.speech.finish()
         ride(400)
+        ride(2_600)
+        ride(2_650)
         ride(2_600)
         #expect(me.speech.texts.count == 2)
     }

@@ -215,7 +215,7 @@ final class RideLiveActivity {
         }
         guard health.directionEligible else {
             let headline = switch snapshot.state {
-            case .rerouting: "Rerouting…"
+            case .rerouting: health.approaching ? "Ride to route" : "Rerouting…"
             case .noLocation: "No GPS"
             default: "Paused"
             }

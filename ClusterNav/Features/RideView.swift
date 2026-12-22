@@ -1,3 +1,4 @@
+import Charts
 import RideCore
 import SwiftUI
 
@@ -222,6 +223,14 @@ private struct RouteChoice: View {
     @State private var planName = ""
     @State private var planMessage: String?
 
+    private func preference(_ path: WritableKeyPath<RoutePreferences, Bool>) -> Binding<Bool> {
+        Binding(get: { model.routePreferences[keyPath: path] }, set: { on in
+            var changed = model.routePreferences
+            changed[keyPath: path] = on
+            model.changeRoutePreferences(changed)
+        })
+    }
+
     var body: some View {
         Section {
             ForEach(model.routeOptions) { option in
@@ -263,11 +272,31 @@ private struct RouteChoice: View {
                 .accessibilityAddTraits(.isHeader)
         } footer: {
             if pending.savedRoute != nil {
-                Text("Follows your saved route. Turns come from its shape, so there are no road names.")
+                if let approach = model.routeApproach {
+                    Text("No connection for directions to this route. It is \(Format.distance(approach.metres)) to the \(approach.compass). You can start now: turns begin when you reach it.")
+                        .foregroundStyle(.orange)
+                } else {
+                    Text("Follows your saved route. Turns come from its shape, so there are no road names.")
+                }
             } else if model.mode == .live, let label = model.provider?.routingLabel { Text(label) }
         }
 
+        if let ref = pending.savedRoute, let profile = model.routes.elevation(ref) {
+            Section("Climb") { ElevationSummary(profile: profile) }
+        }
+
         PreRideReady()
+
+        if model.mode == .live, pending.savedRoute == nil {
+            Section {
+                Toggle("Avoid tolls", isOn: preference(\.avoidTolls))
+                    .accessibilityIdentifier("previewAvoidTolls")
+                Toggle("Avoid highways", isOn: preference(\.avoidHighways))
+                    .accessibilityIdentifier("previewAvoidHighways")
+            } footer: {
+                Text("Changing these looks for routes again and applies to later rides too.")
+            }
+        }
 
         if !pending.stops.isEmpty || model.canEditStops {
             Section {
@@ -297,7 +326,7 @@ private struct RouteChoice: View {
                 NavigationLink {
                     StopSuggestionsView()
                 } label: {
-                    Label("Fuel or a rest stop on the way", systemImage: "fuelpump")
+                    Label("Fuel, food or rest on the way", systemImage: "fuelpump")
                 }
                 .accessibilityIdentifier("findStopsLink")
             }
@@ -332,6 +361,43 @@ private struct RouteChoice: View {
             }
             Button("Cancel", role: .cancel) {}
         }
+    }
+}
+
+private struct ElevationSummary: View {
+    let profile: ElevationProfile
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                stat("Up", profile.ascent, "arrow.up.right")
+                stat("Down", profile.descent, "arrow.down.right")
+                stat("Highest", profile.highest, "mountain.2.fill")
+            }
+            Chart(Array(profile.samples.enumerated()), id: \.offset) { index, height in
+                AreaMark(x: .value("Distance", index), yStart: .value("Lowest", floor), yEnd: .value("Height", height))
+                    .foregroundStyle(RideTheme.cobalt.opacity(0.25))
+                LineMark(x: .value("Distance", index), y: .value("Height", height))
+                    .foregroundStyle(RideTheme.cobalt)
+            }
+            .chartXAxis(.hidden)
+            .chartYAxis(.hidden)
+            .chartYScale(domain: floor...max(profile.highest, floor + 50))
+            .frame(height: 64)
+            .accessibilityHidden(true)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var floor: Double { profile.samples.min() ?? 0 }
+
+    private func stat(_ title: String, _ metres: Double, _ symbol: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Label(title, systemImage: symbol).font(.caption).foregroundStyle(.secondary)
+            Text("\(Int(metres)) m").font(.headline).monospacedDigit()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 

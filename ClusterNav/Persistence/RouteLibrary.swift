@@ -11,6 +11,8 @@ struct SavedRoute: Codable, Identifiable, Equatable, Sendable {
     let importedAt: Date
     /// See `GPXFile.gaps`; nil for routes imported before gaps were kept.
     var gaps: [Int]?
+    /// Nil when the file had no heights, or was imported before they were kept.
+    var elevation: ElevationProfile?
 }
 
 /// Routes imported from GPX files: a small index, and one file per line so listing them
@@ -45,7 +47,7 @@ final class RouteLibrary {
         let fallback = fallbackName.isEmpty ? "GPX route" : String(fallbackName.prefix(FavouritesList.maxLabelLength))
         let route = SavedRoute(id: UUID(), name: file.name ?? fallback, distanceMetres: file.distanceMetres,
                                longestGapMetres: file.longestGapMetres, recordedSeconds: file.recordedSeconds, importedAt: now,
-                               gaps: file.gaps)
+                               gaps: file.gaps, elevation: file.elevation)
         let line = lineFile(route.id)
         do {
             try line.save(file.points.flatMap { [$0.latitude, $0.longitude] })
@@ -70,6 +72,10 @@ final class RouteLibrary {
         guard replace(with: routes.filter { $0.id != id }) else { return }
         if cached?.id == id { cached = nil }
         try? lineFile(id).delete()
+    }
+
+    func elevation(_ ref: SavedRouteRef) -> ElevationProfile? {
+        routes.first { $0.id == ref.id }?.elevation.map { ref.reversed ? $0.reversed : $0 }
     }
 
     func followed(_ ref: SavedRouteRef) -> FollowedRoute? {

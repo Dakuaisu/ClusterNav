@@ -46,7 +46,7 @@ struct RootView: View {
             DestinationConfirmation(pending: pending.value)
                 .interactiveDismissDisabled()
         }
-        .sheet(isPresented: Bindable(model).showingGroup) { GroupSheet() }
+        .sheet(isPresented: Bindable(model).showingGroup, onDismiss: { model.groupSheetClosed() }) { GroupSheet() }
         .alert("Route preview", isPresented: shortcutMessageBinding) {
             Button("OK") { shortcutMessage = nil }
         } message: {
@@ -65,6 +65,8 @@ struct RootView: View {
         .onChange(of: model.guidance?.state) { _, _ in updateIdleTimer() }
         .onChange(of: model.energySaving) { _, _ in updateIdleTimer() }
         .onChange(of: shortcutHandoff.pending) { _, _ in consumeShortcutsIfActive() }
+        .onChange(of: shortcutHandoff.favourite) { _, _ in consumeShortcutsIfActive() }
+        .onChange(of: model.favourites, initial: true) { _, _ in SavedPlaceAppShortcuts.updateAppShortcutParameters() }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
         .tint(RideTheme.cobalt)
     }

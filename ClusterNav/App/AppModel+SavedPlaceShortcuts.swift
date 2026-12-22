@@ -1,5 +1,17 @@
+import Foundation
+import RideCore
+
 extension AppModel {
-    func previewSavedPlace(_ shortcut: Shortcut) -> String? {
+    func previewFavourite(_ id: UUID) -> String? {
+        if let reason = previewBlocker { return reason }
+        guard let place = favourites.items.first(where: { $0.id == id }) else { return "That favourite is no longer saved." }
+        selectedTab = .ride
+        linkMessage = nil
+        navigate(to: place)
+        return nil
+    }
+
+    private var previewBlocker: String? {
         guard recoveryOffer == nil, ride == nil else {
             return "Finish or discard your unfinished ride before opening another route."
         }
@@ -9,7 +21,11 @@ extension AppModel {
         default:
             return "Finish or cancel the current route before opening another route."
         }
+        return nil
+    }
 
+    func previewSavedPlace(_ shortcut: Shortcut) -> String? {
+        if let reason = previewBlocker { return reason }
         let place = shortcut == .home ? places.home : places.work
         guard let place else {
             selectedTab = .ride

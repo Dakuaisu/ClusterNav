@@ -164,6 +164,12 @@ final class AppModel {
     var showingGroup = false
     /// What happened to the last GPX file opened.
     private(set) var routeMessage: String?
+    /// The way to a saved route when there are no directions to it: previewed or being ridden.
+    private(set) var routeApproach: RouteApproach?
+    /// Runs once the group sheet has closed; two sheets can't be up at once.
+    @ObservationIgnored private var afterGroupSheet: (() -> Void)?
+    @ObservationIgnored private var approachAnnounced = false
+    @ObservationIgnored private var recalculation: TimerToken?
     private(set) var locatingParkedBike = false
 
     @ObservationIgnored private let clock: RideClock
@@ -183,6 +189,8 @@ final class AppModel {
     @ObservationIgnored private let calls: CallStateSource
     @ObservationIgnored private let parking: ParkingLocator
     @ObservationIgnored private var bikeWasReady = false
+    /// The bike's link was lost on the move, so it isn't parked yet.
+    @ObservationIgnored private var parksWhenStopped = false
     @ObservationIgnored private var callInProgress = false
     @ObservationIgnored private var consoleHoldsStatus = false
     /// The call stays on the dashboard at least this long after it starts ringing.
@@ -343,6 +351,7 @@ final class AppModel {
             guard let self else { return }
             pendingTrackFix = nil
             lastFixTime = fix.sample.timestamp
+            parkIfStopped(fix.sample)
             history.add(fix.fix, now: clock.wallNow)
             let now = clock.wallNow
             if mode == .live, journeyStarted, isRiding, !arrivalFinalized,
@@ -366,6 +375,7 @@ final class AppModel {
         group.routeProgress = { [weak self] in self?.provider?.riddenLine }
         group.savesEnergy = { [weak self] in self?.energySaving ?? false }
         group.speak = { [weak self] in self?.voice.announce($0) }
+        if dependencies == nil { Self.current = self }
         console.host = self
         setup.host = self
         bike.onStateChange = { [weak self] _ in self?.linkChanged() }
@@ -556,28 +566,71 @@ final class AppModel {
     }
 
     var canSuggestStops: Bool {
-        canEditStops && proposal?.context.itinerary.isFull == false
+        if isRiding {
+            return mode == .live && !arrivalFinalized && routeApproach == nil && ride?.itinerary.isFull == false
+        }
+        return canEditStops && proposal?.context.itinerary.isFull == false
     }
 
-    /// Searches Apple Maps around the previewed route and ranks what it finds by the
+    private struct StopSearchBasis {
+        let line: [Coordinate]
+        let legEnd: Coordinate
+        /// Nil when no route service can time the rest of the ride: it follows a saved line.
+        let seconds: Double?
+        let preferences: RoutePreferences
+        let ridden: (line: RouteLine, along: Double)?
+        let isCurrent: () -> Bool
+    }
+
+    /// Far enough ahead to plan for, near enough that the search stays detailed.
+    static let stopSearchAheadMetres = 30_000.0
+
+    private func stopSearchBasis() -> StopSearchBasis? {
+        guard canSuggestStops else { return nil }
+        if isRiding {
+            guard let ride, let session = coordinator.session, let ridden = provider?.riddenLine else { return nil }
+            let followsLine = ride.savedRoute != nil && ride.isFinalLeg
+            return StopSearchBasis(line: ridden.line.ahead(from: ridden.along, metres: Self.stopSearchAheadMetres),
+                                   legEnd: ride.activeTarget.coordinate,
+                                   seconds: followsLine ? nil : guidance?.remainingSeconds.map(Double.init),
+                                   preferences: ride.preferences, ridden: ridden) { [weak self] in
+                self?.isRiding == true && self?.coordinator.session == session
+            }
+        }
+        guard let proposal, let selectedRouteID,
+              let line = provider?.routeLine(proposal.handle, option: selectedRouteID),
+              let seconds = routeOptions.first(where: { $0.id == selectedRouteID })?.expectedSeconds else { return nil }
+        return StopSearchBasis(line: line, legEnd: proposal.context.activeTarget.coordinate, seconds: seconds,
+                               preferences: proposal.context.preferences, ridden: nil) { [weak self] in
+            self?.proposal?.handle == proposal.handle
+        }
+    }
+
+    /// Searches Apple Maps around the previewed route, or the road ahead on a ride, and ranks what it finds by the
     /// minutes each stop adds. Explicit rider action only; one search at a time.
     func findStops(_ kind: StopKind) {
         stopFinder.cancel()
-        guard canSuggestStops, let proposal, let selectedRouteID,
-              let base = routeOptions.first(where: { $0.id == selectedRouteID })?.expectedSeconds,
-              let line = provider?.routeLine(proposal.handle, option: selectedRouteID), let origin = line.first,
-              line.count >= 2 else {
+        guard let basis = stopSearchBasis(), let origin = basis.line.first, basis.line.count >= 2 else {
             stopSearch = .failed("Stops can be suggested only for an open route with room for another stop.")
             return
         }
         let token = UUID()
         stopSearchToken = token
         stopSearch = .searching(kind)
-        let preferences = proposal.context.preferences
-        let legEnd = proposal.context.activeTarget.coordinate
+        let line = basis.line
+        func show(_ stops: [StopSuggestion]) {
+            stopSearch = .results(kind, stops.map { stop in
+                var stop = stop
+                if let ridden = basis.ridden {
+                    stop.aheadMetres = ridden.line.along(stop.coordinate, near: ridden.along, within: StopPlanner.maxOffRouteMetres)
+                        .map { max($0 - ridden.along, 0) }
+                }
+                return stop
+            })
+        }
         stopFinder.places(kind, near: StopPlanner.searchPoints(along: line),
                           radius: StopPlanner.searchRadius(along: line)) { [weak self] found in
-            guard let self, stopSearchToken == token, self.proposal?.handle == proposal.handle else { return }
+            guard let self, stopSearchToken == token, basis.isCurrent() else { return }
             guard let found else {
                 stopSearch = .failed("Couldn't search Apple Maps. Check your connection and try again.")
                 return
@@ -587,17 +640,27 @@ final class AppModel {
                 stopSearch = .results(kind, [])
                 return
             }
+            guard let base = basis.seconds else {
+                show(shortlist.map {
+                    StopSuggestion(name: $0.candidate.name, coordinate: $0.candidate.coordinate,
+                                   addedSeconds: StopPlanner.estimatedDetourSeconds(offRouteMetres: $0.offRouteMetres),
+                                   offRouteMetres: $0.offRouteMetres)
+                })
+                return
+            }
             let timing = StopTiming(outstanding: shortlist.count)
             for item in shortlist {
-                stopFinder.travelSeconds(from: origin, via: item.candidate.coordinate, to: legEnd,
-                                         preferences: preferences) { [weak self] seconds in
-                    guard let self, stopSearchToken == token, self.proposal?.handle == proposal.handle else { return }
+                stopFinder.travelSeconds(from: origin, via: item.candidate.coordinate, to: basis.legEnd,
+                                         preferences: basis.preferences) { [weak self] seconds in
+                    guard let self, stopSearchToken == token, basis.isCurrent() else { return }
                     if let seconds { timing.timed.append((item.candidate, item.offRouteMetres, seconds)) }
                     timing.outstanding -= 1
                     guard timing.outstanding == 0 else { return }
-                    stopSearch = timing.timed.isEmpty
-                        ? .failed("Apple Maps couldn't time the detours. Try again in a moment.")
-                        : .results(kind, StopPlanner.ranked(timing.timed, baseSeconds: base))
+                    if timing.timed.isEmpty {
+                        stopSearch = .failed("Apple Maps couldn't time the detours. Try again in a moment.")
+                    } else {
+                        show(StopPlanner.ranked(timing.timed, baseSeconds: base))
+                    }
                 }
             }
         }
@@ -609,11 +672,12 @@ final class AppModel {
         stopSearch = .idle
     }
 
-    /// Adds the suggested stop to the previewed ride. It lies on the leg being shown, so
-    /// it comes first.
+    /// Adds the suggested stop to the ride. It lies on the leg being shown, so it comes first.
     func chooseStop(_ suggestion: StopSuggestion) {
-        guard canSuggestStops, let proposal else { return }
+        guard canSuggestStops else { return }
         let stop = RideDestination(coordinate: suggestion.coordinate, label: suggestion.name, provenance: .searchResult)
+        if isRiding { return addStop(stop) }
+        guard let proposal else { return }
         changeStops([stop] + proposal.context.itinerary.stops)
     }
 
@@ -632,6 +696,18 @@ final class AppModel {
         startStatus = .idle
         pending.stops = context.itinerary.stops
         requestRoute(.initial, context: context, pending: pending)
+    }
+
+    /// Changes the toll and highway choices from the preview and plans it again, once the
+    /// rider has stopped tapping and another request is allowed.
+    func changeRoutePreferences(_ preferences: RoutePreferences) {
+        guard preferences != routePreferences else { return }
+        routePreferences = preferences
+        recalculation?.cancel()
+        guard mode == .live, case .preview = stage else { return }
+        recalculation = timers.schedule(after: max(.seconds(1), routeGate.cooldown)) { [weak self] in
+            self?.recalculatePreview()
+        }
     }
 
     // MARK: Saved routes
@@ -722,31 +798,106 @@ final class AppModel {
         if isRiding {
             addStop(RideDestination(coordinate: place, label: "Meeting point", provenance: .shared))
         } else {
-            propose(place, label: "Meeting point", provenance: .shared)
+            proposeFromGroup(PendingDestination(coordinate: place, label: "Meeting point", provenance: .shared))
         }
+    }
+
+    /// Whether a place from the group can be opened now without upsetting anything.
+    var canOpenGroupPlace: Bool {
+        switch stage {
+        case .choosing, .failed, .navigating: !arrivalFinalized || !isRiding
+        case .preview: proposal?.reason == .initial
+        case .confirming, .requesting, .atStop: false
+        }
+    }
+
+    private func proposeFromGroup(_ pending: PendingDestination) {
+        guard canOpenGroupPlace else { return }
+        let open = { [weak self] in
+            guard let self else { return }
+            if case .preview = stage { cancelPreview() }
+            guard stage == .choosing || isFailed else { return }
+            selectedTab = .ride
+            stage = .confirming(pending)
+        }
+        if showingGroup {
+            afterGroupSheet = open
+            showingGroup = false
+        } else {
+            open()
+        }
+    }
+
+    func groupSheetClosed() {
+        let next = afterGroupSheet
+        afterGroupSheet = nil
+        next?()
+    }
+
+    /// The destination and stops that can be offered to the group, nil when there are none.
+    /// A saved route can't be: its line is far too long for one message.
+    var shareableItinerary: Itinerary? {
+        guard let context = proposal?.context ?? ride, context.savedRoute == nil else { return nil }
+        guard context.phase == .atStop else { return context.itinerary }
+        return Itinerary(final: context.itinerary.final, stops: Array(context.itinerary.stops.dropFirst()))
+    }
+
+    func sharePlanWithGroup() {
+        guard let itinerary = shareableItinerary else { return }
+        group.offer((itinerary.stops + [itinerary.final]).map {
+            GroupMessage.Plan.Place(at: $0.coordinate, label: FavouritesList.normalised($0.label, fallback: $0.coordinate))
+        })
+    }
+
+    /// Opens the plan a friend offered. During a ride it replaces the rest of the ride once
+    /// its route is ready; otherwise the usual confirmation comes first.
+    func followGroupPlan() {
+        guard canOpenGroupPlace, let plan = group.roster.plan else { return }
+        let places = plan.places.map { RideDestination(coordinate: $0.at, label: $0.label, provenance: .shared) }
+        guard let final = places.last else { return }
+        let stops = Array(places.dropLast())
+        guard isRiding else {
+            return proposeFromGroup(PendingDestination(coordinate: final.coordinate, label: final.label,
+                                                       provenance: .shared, stops: stops))
+        }
+        guard let context = RideContext(itinerary: Itinerary(final: final, stops: stops),
+                                        preferences: routePreferences) else { return }
+        if mode == .simulation { return restartSimulation(context) }
+        requestRoute(.replacement, context: context, pending: Self.pending(for: context))
     }
 
     // MARK: Parked bike
 
     func saveParkedBike() {
-        locateParkedBike(orUse: nil)
+        locateParkedBike(manual: true, orUse: nil)
     }
+
+    static let ridingMetresPerSecond = 3.0
 
     private func bikeLeft() {
         guard parked.automatic else { return }
         let now = clock.wallNow
         let recent = provider?.lastFix?.sample
         if let recent, FixRequirement(maxAge: 15, maxAccuracy: 30).accepts(recent, now: now) {
-            parked.save(recent)
+            // A link lost at speed is only a bad link; the ride goes on to where it really ends.
+            parksWhenStopped = isRiding && (recent.speed ?? 0) > Self.ridingMetresPerSecond
+            if !parksWhenStopped { parked.save(recent, manual: false) }
             return
         }
-        locateParkedBike(orUse: recent.flatMap {
+        locateParkedBike(manual: false, orUse: recent.flatMap {
             FixRequirement(maxAge: 60, maxAccuracy: 100).accepts($0, now: now) ? $0 : nil
         })
     }
 
+    /// After losing the link on the move: every stop from then on may be the last one.
+    private func parkIfStopped(_ sample: LocationSample) {
+        guard parksWhenStopped, let speed = sample.speed, speed < 1, (0...30).contains(sample.horizontalAccuracy) else { return }
+        if let spot = parked.spot, spot.manual == false, spot.coordinate.distance(to: sample.coordinate) < 30 { return }
+        parked.save(sample, manual: false)
+    }
+
     /// Never asks for permission itself: a disconnection is no moment for a prompt.
-    private func locateParkedBike(orUse fallback: LocationSample?) {
+    private func locateParkedBike(manual: Bool, orUse fallback: LocationSample?) {
         switch locationAuthorization() {
         case .authorizedAlways, .authorizedWhenInUse: break
         default:
@@ -757,7 +908,7 @@ final class AppModel {
         parking.locate { [weak self] sample in
             guard let self else { return }
             locatingParkedBike = false
-            if let sample = sample ?? fallback { parked.save(sample) } else { parked.missed() }
+            if let sample = sample ?? fallback { parked.save(sample, manual: manual) } else { parked.missed() }
         }
     }
 
@@ -1197,6 +1348,7 @@ final class AppModel {
                 previewExpired = false
                 startStatus = .idle
                 routeOperation = .idle
+                routeApproach = route.approach
                 showOptions(route.options, for: op.pending)
             case .manual, .offRoute:
                 guard isRiding, !arrivalFinalized, coordinator.session == op.session,
@@ -1277,6 +1429,7 @@ final class AppModel {
         stage = .navigating(pending)
         startStatus = .idle
         arrivalFinalized = false
+        approachAnnounced = false
         recoveryOffer = nil
         voice.reset()
         liveActivity.start(destination: RideView.title(pending))
@@ -1349,6 +1502,8 @@ final class AppModel {
         old.expiry.cancel()
         proposal = nil
         startStatus = .idle
+        routeApproach = nil
+        recalculation?.cancel()
         routeOptions = []
         selectedRouteID = nil
         switch old.reason {
@@ -1433,9 +1588,15 @@ final class AppModel {
         routeOptions = []
         selectedRouteID = nil
         guidance = nil
+        routeApproach = nil
+        recalculation?.cancel()
         routeOperation = .idle
         startStatus = .idle
         previewExpired = false
+        if parksWhenStopped {
+            parksWhenStopped = false
+            locateParkedBike(manual: false, orUse: provider?.lastFix?.sample)
+        }
         updateHealth()
         scheduleWake()
     }
@@ -1605,6 +1766,7 @@ final class AppModel {
         counters.snapshots += 1
         if case .success = coordinator.receive(snapshot) {
             guidance = snapshot
+            if isRiding { routeApproach = provider?.approach }
             updateNavigationState()
             if let pending = pendingTrackFix, mode == .live, journeyStarted, isRiding, !arrivalFinalized,
                pending.session == snapshot.session, pending.generation == snapshot.generation,
@@ -1619,11 +1781,21 @@ final class AppModel {
             if snapshot.state == .arrived, isRiding { handleArrival() }
             updateHealth()
             if isRiding {
-                voice.handle(snapshot, eligible: health.directionEligible)
+                if let routeApproach {
+                    announceApproach(routeApproach)
+                } else {
+                    voice.handle(snapshot, eligible: health.directionEligible)
+                }
                 liveActivity.update(snapshot, health: health, linkReady: bike.state.isReady, staleDate: staleDate)
             }
         }
         updateNavigationState()
+    }
+
+    private func announceApproach(_ approach: RouteApproach) {
+        guard !approachAnnounced else { return }
+        approachAnnounced = true
+        voice.announce("No connection for directions. Your route is \(VoicePromptPlanner.spoken(Int(approach.metres))) to the \(approach.compass).")
     }
 
     func repeatInstruction() {
@@ -1678,7 +1850,8 @@ final class AppModel {
         let voiceState: RideHealthInput.Voice = !voiceEnabled ? .off : (voice.holdReason.map { .held($0) } ?? .ok)
         let next = RideHealthEvaluator.evaluate(RideHealthInput(
             phase: phase, position: position, navigationState: navigationState, intent: intent, route: route,
-            link: link, delivery: coordinator.delivery, voice: voiceState))
+            link: link, delivery: coordinator.delivery, voice: voiceState,
+            approaching: routeApproach != nil))
         if next != health { health = next }
         voice.setEligible(isRiding && health.directionEligible)
     }
@@ -1741,6 +1914,7 @@ final class AppModel {
         if bike.state.isReady != bikeWasReady {
             bikeWasReady = bike.state.isReady
             if bikeWasReady {
+                parksWhenStopped = false
                 parking.cancel()
                 locatingParkedBike = false
                 parked.bikeConnected()

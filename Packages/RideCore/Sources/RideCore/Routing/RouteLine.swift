@@ -83,6 +83,12 @@ public struct RouteLine: Sendable, Equatable {
         return nil
     }
 
+    /// The stretch of line from `along`, at most `metres` long.
+    public func ahead(from along: Double, metres: Double) -> [Coordinate] {
+        let from = min(max(along, 0), length), to = min(from + metres, length)
+        return to - from > 1 ? slice(from, to) : []
+    }
+
     /// Guidance along the rest of the line, after an optional calculated way to it.
     public func route(from along: Double, leadIn: PlannedRoute? = nil) -> PlannedRoute {
         var steps = leadIn?.steps ?? []

@@ -38,7 +38,7 @@ struct GroupStrip: View {
                         }
                         ForEach(group.riders) { rider in
                             Button { model.provider?.focusOnRider(rider.id) } label: {
-                                chip(name: GroupRide.called(rider.name), detail: group.detail(rider),
+                                chip(name: GroupRide.titled(rider), detail: group.detail(rider),
                                      color: rider.isStale(at: group.now) ? .gray : GroupPalette.color(rider.slot))
                             }
                             .buttonStyle(PressStyle())
@@ -160,7 +160,9 @@ struct GroupSheet: View {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
                 note("Fuel stop", "fuelpump.fill", .fuel)
                 note("Wait for me", "hand.raised.fill", .wait)
+                note("Pulling over", "parkingsign", .pullOver)
                 note("Go on without me", "arrow.forward.circle.fill", .goOn)
+                note("All good", "hand.thumbsup.fill", .allGood)
                 note("Need help", "exclamationmark.triangle.fill", .help)
             }
             .buttonStyle(.plain)
@@ -179,10 +181,43 @@ struct GroupSheet: View {
             ForEach(group.riders) { rider in
                 HStack(spacing: 12) {
                     Circle().fill(rider.isStale(at: group.now) ? .gray : GroupPalette.color(rider.slot)).frame(width: 14, height: 14)
-                    Text(GroupRide.called(rider.name))
+                    Text(GroupRide.titled(rider))
                     Spacer()
                     Text(group.detail(rider)).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
                 }
+            }
+        }
+
+        if group.roster.plan != nil || model.shareableItinerary != nil {
+            Section {
+                if let plan = group.roster.plan, let final = plan.places.last {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("To \(final.label)")
+                        if plan.places.count > 1 {
+                            Text("via \(plan.places.dropLast().map(\.label).joined(separator: ", "))")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    Button("Follow \(GroupRide.called(plan.by))'s route", systemImage: "arrow.triangle.turn.up.right.diamond.fill") {
+                        model.followGroupPlan()
+                        dismiss()
+                    }
+                    .disabled(!model.canOpenGroupPlace)
+                    .accessibilityIdentifier("followPlanButton")
+                }
+                if model.shareableItinerary != nil {
+                    Button(group.offeredPlan == nil ? "Share my route with the group" : "Share my route again",
+                           systemImage: "square.and.arrow.up.on.square") {
+                        model.sharePlanWithGroup()
+                        dismiss()
+                    }
+                    .accessibilityIdentifier("sharePlanButton")
+                }
+            } header: {
+                Text("Shared route")
+            } footer: {
+                Text(model.isRiding ? "Following replaces the rest of your ride once the new route is ready. Each phone gets its own directions there."
+                     : "Shares the destination and stops. Each phone gets its own directions there.")
             }
         }
 
@@ -193,6 +228,7 @@ struct GroupSheet: View {
                     model.rideToMeetingPoint(place)
                     dismiss()
                 }
+                .disabled(!model.canOpenGroupPlace)
                 .accessibilityIdentifier("rideToMeetingButton")
                 Button("Call it off", systemImage: "flag.slash", role: .destructive) { group.meet(at: nil) }
             }
@@ -219,7 +255,17 @@ struct GroupSheet: View {
         }
 
         Section {
-            Toggle("Warn when a friend is over 2 km behind", isOn: $group.warnsWhenFarBehind)
+            Picker("My place", selection: $group.role) {
+                Text("Rider").tag(GroupMessage.Role?.none)
+                ForEach(GroupMessage.Role.allCases, id: \.self) { Text(GroupRide.title($0)).tag(GroupMessage.Role?.some($0)) }
+            }
+            .accessibilityIdentifier("groupRolePicker")
+            Picker("Warn when apart by", selection: $group.warnMetres) {
+                ForEach(GroupRide.warnChoices, id: \.self) { Text($0 == 0 ? "Off" : "\(Int($0 / 1_000)) km").tag($0) }
+            }
+            .accessibilityIdentifier("groupWarnPicker")
+        } footer: {
+            Text("Warns about friends behind you, and when you fall behind the lead. Sweep rides last.")
         }
         Section {
             Button("Leave the group", role: .destructive) { group.leave() }

@@ -298,6 +298,18 @@ struct ActiveRideView: View {
                         }
                     }
 
+                    if model.canSuggestStops {
+                        Section {
+                            NavigationLink {
+                                StopSuggestionsView()
+                            } label: {
+                                Label("Fuel, food or rest ahead", systemImage: "fuelpump.fill")
+                                    .frame(minHeight: 56)
+                            }
+                            .accessibilityIdentifier("findStopsAheadLink")
+                        }
+                    }
+
                     if model.mode == .live || model.ride?.phase == .toStop {
                         Section {
                             RouteOperationRow()
@@ -379,7 +391,13 @@ struct ActiveRideView: View {
         return step
     }
 
+    /// The way to a saved route without directions; hidden like any direction when GPS isn't current.
+    private var approach: RouteApproach? {
+        model.health.items.contains { $0.kind == .position } ? nil : model.routeApproach
+    }
+
     private var turnSymbol: String? {
+        if approach != nil { return "point.bottomleft.forward.to.point.topright.scurvepath.fill" }
         guard let snapshot = currentSnapshot else { return nil }
         if snapshot.state == .arrived { return TurnCard.symbol(for: .arrival) }
         return currentStep.map { TurnCard.symbol(for: $0.maneuver) }
@@ -405,6 +423,7 @@ struct ActiveRideView: View {
     }
 
     private var turnTitle: String {
+        if let approach { return Format.distance(approach.metres) }
         guard let snapshot = currentSnapshot else {
             return model.health.directionEligible ? "Waiting for guidance" : "Guidance paused"
         }
@@ -414,6 +433,7 @@ struct ActiveRideView: View {
     }
 
     private var turnInstruction: String? {
+        if let approach { return "\(approach.compass.prefix(1).uppercased() + approach.compass.dropFirst()) to your route" }
         guard let step = currentStep else { return nil }
         let phrase = VoicePromptPlanner.phrase(step, roads: false)
         return phrase.prefix(1).uppercased() + phrase.dropFirst()

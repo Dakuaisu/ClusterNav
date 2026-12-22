@@ -25,7 +25,7 @@ public struct GroupMessage: Sendable, Equatable, Codable {
     }
 
     public enum Note: String, Sendable, Codable, CaseIterable {
-        case fuel, wait, goOn, help
+        case fuel, wait, goOn, pullOver, allGood, help
     }
 
     public struct SentNote: Sendable, Equatable, Codable {
@@ -52,7 +52,64 @@ public struct GroupMessage: Sendable, Equatable, Codable {
         }
     }
 
+    /// A destination and stops someone offers the group to follow. The newest wins.
+    public struct Plan: Sendable, Equatable, Codable {
+        /// Short keys, few decimals and short labels: a full plan must fit in one message.
+        public struct Place: Sendable, Equatable, Codable {
+            public var at: Coordinate
+            public var label: String
+
+            public init(at: Coordinate, label: String) {
+                func rounded(_ value: Double) -> Double { (value * 100_000).rounded() / 100_000 }
+                self.at = Coordinate(latitude: rounded(at.latitude), longitude: rounded(at.longitude)) ?? at
+                self.label = Self.shortened(label)
+            }
+
+            static func shortened(_ label: String) -> String {
+                var short = GroupMessage.cleaned(label)
+                while short.utf8.count > GroupMessage.maxNameLength { short.removeLast() }
+                return short
+            }
+
+            private enum CodingKeys: String, CodingKey { case latitude = "a", longitude = "o", label = "l" }
+
+            public init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                guard let at = Coordinate(latitude: try c.decode(Double.self, forKey: .latitude),
+                                          longitude: try c.decode(Double.self, forKey: .longitude)) else {
+                    throw DecodingError.dataCorruptedError(forKey: .latitude, in: c, debugDescription: "out of range")
+                }
+                self.init(at: at, label: try c.decode(String.self, forKey: .label))
+            }
+
+            public func encode(to encoder: Encoder) throws {
+                var c = encoder.container(keyedBy: CodingKeys.self)
+                try c.encode(at.latitude, forKey: .latitude)
+                try c.encode(at.longitude, forKey: .longitude)
+                try c.encode(label, forKey: .label)
+            }
+        }
+
+        /// Stops in riding order, then the destination.
+        public var places: [Place]
+        public var by: String
+        /// Sender's clock, milliseconds since 1970.
+        public var set: Int64
+
+        public init(places: [Place], by: String, set: Int64) {
+            self.places = places
+            self.by = by
+            self.set = set
+        }
+    }
+
+    public enum Role: String, Sendable, Codable, CaseIterable {
+        case lead, sweep
+    }
+
     public static let version = 1
+    /// The relay ends the connection of anyone sending more than this.
+    public static let maxSealedLength = 2_048
     public static let maxNameLength = 24
 
     public var v = GroupMessage.version
@@ -64,9 +121,13 @@ public struct GroupMessage: Sendable, Equatable, Codable {
     public var note: SentNote?
     public var meet: Meet?
     public var leaving: Bool?
+    /// Only in some messages: it is large and rarely changes.
+    public var plan: Plan?
+    /// Raw, like a note's kind. See `Role`.
+    public var role: String?
 
     public init(rider: UUID, sent: Int64, name: String, position: Position? = nil, note: SentNote? = nil,
-                meet: Meet? = nil, leaving: Bool? = nil) {
+                meet: Meet? = nil, leaving: Bool? = nil, plan: Plan? = nil, role: Role? = nil) {
         self.rider = rider
         self.sent = sent
         self.name = Self.cleaned(name)
@@ -74,6 +135,8 @@ public struct GroupMessage: Sendable, Equatable, Codable {
         self.note = note
         self.meet = meet
         self.leaving = leaving
+        self.plan = plan
+        self.role = role?.rawValue
     }
 
     public static func cleaned(_ name: String) -> String {
@@ -99,6 +162,10 @@ public struct GroupMessage: Sendable, Equatable, Codable {
               message.v == version, message.sent > 0, message.sent < Int64.max / 2 else { return nil }
         message.name = cleaned(message.name)
         if let by = message.meet?.by { message.meet?.by = cleaned(by) }
+        if let plan = message.plan {
+            message.plan?.by = cleaned(plan.by)
+            if plan.places.isEmpty || plan.places.count > Itinerary.maxStops + 1 { message.plan = nil }
+        }
         if let p = message.position {
             guard p.accuracy.isFinite, (0...10_000).contains(p.accuracy), p.age.isFinite, (0...86_400).contains(p.age)
             else { return nil }

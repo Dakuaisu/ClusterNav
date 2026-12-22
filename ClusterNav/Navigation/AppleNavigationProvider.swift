@@ -39,6 +39,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         let origin: Coordinate
         /// Where on the followed line this route joins it.
         let joinAlong: Double
+        /// No directions to the line could be had: the rider finds their own way to it.
+        let approaching: Bool
     }
 
     private struct Active {
@@ -47,6 +49,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         let follow: FollowedRoute?
         let joinAlong: Double
         let line: RouteLine?
+        var approaching = false
     }
 
     /// How far a followed line has been ridden; `along` is nil until the rider reaches it.
@@ -80,6 +83,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     private var active: Active?
     /// Outlives a leg, so a stop or a reroute never sends the rider back along the line.
     private var lineProgress: LineProgress?
+    private(set) var approach: RouteApproach?
     private var prepared: [PreparedRouteHandle: Prepared] = [:]
     private var previewing: (handle: PreparedRouteHandle, option: RouteOption.ID)?
     private var pendingOperation: UUID?
@@ -185,6 +189,14 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                     }
                     completion(self.keep(candidates, for: request, origin: sample.coordinate, joinAlong: joinAlong))
                 case .failure(let failure):
+                    // Everything needed to follow a saved line is on the phone. Only the way
+                    // to it needs a connection, so that part is left to the rider.
+                    if failure == .network, let follow = request.follow,
+                       [.initial, .recovery, .nextLeg].contains(request.reason) {
+                        completion(self.keep([Self.candidate(following: follow, from: joinAlong, leadIn: nil)], for: request,
+                                             origin: sample.coordinate, joinAlong: joinAlong, approaching: target))
+                        return
+                    }
                     completion(.failure(failure))
                 }
             }
@@ -192,19 +204,25 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     }
 
     private func keep(_ candidates: [PlannedCandidate], for request: NavigationRouteRequest, origin: Coordinate,
-                      joinAlong: Double) -> Result<PreparedRoute, RouteRequestFailure> {
+                      joinAlong: Double, approaching target: Coordinate? = nil) -> Result<PreparedRoute, RouteRequestFailure> {
         let usable = candidates.filter {
             GuidanceEngine(route: $0.route, session: request.session, generation: request.generation) != nil
         }
         guard let first = usable.first else { return .failure(.other("empty route")) }
         let handle = PreparedRouteHandle(id: UUID())
-        prepared[handle] = Prepared(request: request, candidates: usable, origin: origin, joinAlong: joinAlong)
+        prepared[handle] = Prepared(request: request, candidates: usable, origin: origin, joinAlong: joinAlong,
+                                    approaching: target != nil)
         if !guiding {
             previewing = (handle, first.option.id)
             drawRoutes()
             showWholeRoute()
         }
-        return .success(PreparedRoute(handle: handle, options: usable.map(\.option), origin: origin))
+        return .success(PreparedRoute(handle: handle, options: usable.map(\.option), origin: origin,
+                                      approach: target.map { Self.approach(from: origin, to: $0) }))
+    }
+
+    private static func approach(from here: Coordinate, to place: Coordinate) -> RouteApproach {
+        RouteApproach(metres: here.distance(to: place), bearing: here.bearing(to: place))
     }
 
     private static func candidate(following follow: FollowedRoute, from along: Double,
@@ -257,7 +275,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
               let engine = GuidanceEngine(route: candidate.route, session: p.request.session,
                                           generation: p.request.generation) else { return false }
         active = Active(engine: engine, candidate: candidate, follow: p.request.follow, joinAlong: p.joinAlong,
-                        line: RouteLine(points: candidate.route.steps.flatMap(\.points)))
+                        line: RouteLine(points: candidate.route.steps.flatMap(\.points)), approaching: p.approaching)
+        approach = nil
         if let follow = p.request.follow, p.request.reason == .initial || lineProgress?.ref != follow.ref {
             lineProgress = LineProgress(ref: follow.ref)
         }
@@ -317,6 +336,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                                            observedAt: clock.now, state: .stopped))
         }
         active = nil
+        approach = nil
         prepared = [:]
         previewing = nil
         drawRoutes()
@@ -396,7 +416,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     }
 
     var riddenLine: (line: RouteLine, along: Double)? {
-        guard guiding, let active, let line = active.line else { return nil }
+        guard guiding, let active, !active.approaching, let line = active.line else { return nil }
         return (line, active.engine.progressMetres)
     }
 
@@ -416,8 +436,10 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     }
 
     private func handle(_ fix: AdmittedFix) {
-        guard guiding, let active else { return }
+        guard guiding, active != nil else { return }
         onFix?(fix)
+        if active?.approaching == true, !reachedLine(fix) { return }
+        guard let active else { return }
         let update = active.engine.update(fix.fix)
         if let follow = active.follow {
             let along = follow.line.length - (active.engine.totalMetres - active.engine.progressMetres)
@@ -425,6 +447,31 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         }
         onSnapshot?(update.snapshot)
         if update.requestReroute { onRerouteNeeded?() }
+    }
+
+    /// Turns begin wherever the rider meets the line. Until then only the way to it is known.
+    private func reachedLine(_ fix: AdmittedFix) -> Bool {
+        guard let current = active, let follow = current.follow else { return true }
+        let here = fix.sample.coordinate, engine = current.engine
+        let known = lineProgress?.along
+        if fix.sample.horizontalAccuracy <= FixRequirement.current.maxAccuracy {
+            switch follow.line.join(from: here, progress: known) {
+            case .onLine(let along):
+                let candidate = Self.candidate(following: follow, from: along, leadIn: nil)
+                guard let joined = GuidanceEngine(route: candidate.route, session: engine.session,
+                                                  generation: engine.generation) else { return true }
+                active = Active(engine: joined, candidate: candidate, follow: follow, joinAlong: along,
+                                line: RouteLine(points: candidate.route.steps.flatMap(\.points)))
+                approach = nil
+                drawRoutes()
+                return true
+            case .reach(let place, _):
+                approach = Self.approach(from: here, to: place)
+            }
+        }
+        onSnapshot?(NavigationSnapshot(session: engine.session, generation: engine.generation, observedAt: clock.now,
+                                       state: .rerouting, measurementAt: fix.measuredAt))
+        return false
     }
 
     /// Calls back with a sample meeting `requirement`, or nil after 15 s. Each wait

@@ -15,12 +15,12 @@ struct StopSuggestionsView: View {
                 Section {
                     Picker("Kind of stop", selection: $kind) {
                         Text("Fuel").tag(StopKind.fuel)
-                        Text("Rest").tag(StopKind.rest)
+                        Text("Food & rest").tag(StopKind.rest)
                     }
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("stopKindPicker")
                 } footer: {
-                    Text("Asks Apple Maps for places near this route and for the travel time through each. Rest covers cafes, restaurants and restrooms.")
+                    Text("Asks Apple Maps for places near this route\(model.isRiding ? ", up to 30 km ahead," : "") and for the travel time through each.")
                 }
 
                 switch model.stopSearch {
@@ -60,7 +60,7 @@ struct StopSuggestionsView: View {
                             } label: {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(stop.name).foregroundStyle(Color.primary)
-                                    Text("\(Self.added(stop.addedSeconds)) · \(Format.distance(stop.offRouteMetres)) from the route")
+                                    Text(Self.detail(stop))
                                         .font(.caption)
                                         .foregroundStyle(Color.secondary)
                                 }
@@ -70,7 +70,7 @@ struct StopSuggestionsView: View {
                     } header: {
                         Text("Least added time first")
                     } footer: {
-                        Text("Times are Apple Maps estimates for cars. Choosing a stop plans the ride again, to the stop first.")
+                        Text("Times are Apple Maps estimates for cars. \(model.isRiding ? "Your current route stays until the one to the stop is ready." : "Choosing a stop plans the ride again, to the stop first.")")
                     }
                 }
             }
@@ -82,6 +82,11 @@ struct StopSuggestionsView: View {
         .onAppear { model.findStops(kind) }
         .onChange(of: kind) { _, new in model.findStops(new) }
         .onDisappear { model.cancelStopSearch() }
+    }
+
+    static func detail(_ stop: StopSuggestion) -> String {
+        let ahead = stop.aheadMetres.map { "\(Format.distance($0)) ahead · " } ?? ""
+        return "\(ahead)\(added(stop.addedSeconds)) · \(Format.distance(stop.offRouteMetres)) from the route"
     }
 
     static func added(_ seconds: Double) -> String {

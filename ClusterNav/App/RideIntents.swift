@@ -1,0 +1,158 @@
+import AppIntents
+import Foundation
+import RideCore
+
+/// Voice actions that answer without opening the app, so they work from a helmet headset
+/// with the phone locked.
+struct RideStatusIntent: AppIntent {
+    static let title: LocalizedStringResource = "Ride status"
+    static let description = IntentDescription("Says how far is left, when you arrive and the next turn.")
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        .result(dialog: "\(AppModel.current?.spokenRideStatus() ?? AppModel.notRiding)")
+    }
+}
+
+struct SkipStopIntent: AppIntent {
+    static let title: LocalizedStringResource = "Skip the next stop"
+    static let description = IntentDescription("Leaves out the next stop and finds a route to whatever comes after it.")
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        .result(dialog: "\(AppModel.current?.skipStopByVoice() ?? AppModel.notRiding)")
+    }
+}
+
+/// Asking for help is left out: mishearing that one would alarm everybody.
+enum SpokenGroupMessage: String, AppEnum {
+    case fuel, wait, pullOver, goOn, allGood
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Group message"
+    static let caseDisplayRepresentations: [SpokenGroupMessage: DisplayRepresentation] = [
+        .fuel: "I'm stopping for fuel", .wait: "wait for me", .pullOver: "I'm pulling over",
+        .goOn: "go on without me", .allGood: "all good",
+    ]
+
+    var note: GroupMessage.Note {
+        switch self {
+        case .fuel: .fuel
+        case .wait: .wait
+        case .pullOver: .pullOver
+        case .goOn: .goOn
+        case .allGood: .allGood
+        }
+    }
+}
+
+struct TellGroupIntent: AppIntent {
+    static let title: LocalizedStringResource = "Tell my group"
+    static let description = IntentDescription("Sends a short message to everyone in your group ride.")
+
+    @Parameter(title: "Message") var message: SpokenGroupMessage
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        .result(dialog: "\(AppModel.current?.tellGroupByVoice(message.note) ?? "You're not in a group ride.")")
+    }
+}
+
+struct FindParkedBikeIntent: AppIntent {
+    static let title: LocalizedStringResource = "Find my parked bike"
+    static let description = IntentDescription("Shows where the bike was left, with walking directions.")
+    static let openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        .result(dialog: "\(AppModel.current?.showParkedBike() ?? "Open ClusterNav to see your parked bike.")")
+    }
+}
+
+struct FavouriteEntity: AppEntity {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Favourite"
+    static let defaultQuery = FavouriteQuery()
+    let id: UUID
+    let name: String
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
+}
+
+struct FavouriteQuery: EntityQuery {
+    @MainActor
+    func entities(for identifiers: [UUID]) async throws -> [FavouriteEntity] {
+        all.filter { identifiers.contains($0.id) }
+    }
+
+    @MainActor
+    func suggestedEntities() async throws -> [FavouriteEntity] { all }
+
+    @MainActor
+    private var all: [FavouriteEntity] {
+        AppModel.current?.favourites.items.map { FavouriteEntity(id: $0.id, name: $0.label) } ?? []
+    }
+}
+
+struct PreviewFavouriteIntent: AppIntent {
+    static let title: LocalizedStringResource = "Preview route to a favourite"
+    static let description = IntentDescription("Open a route preview to a favourite. Starting the ride requires a separate tap.")
+    static let openAppWhenRun = true
+
+    @Parameter(title: "Favourite") var favourite: FavouriteEntity
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        SavedPlaceShortcutHandoff.shared.enqueue(favourite: favourite.id)
+        return .result()
+    }
+}
+
+extension AppModel {
+    static let notRiding = "You're not on a ride."
+    /// The running app's model, for actions that arrive outside its screens.
+    static weak var current: AppModel?
+
+    func spokenRideStatus() -> String {
+        if case .atStop = stage { return "You're at your stop. Continue in the app when you're ready." }
+        guard isRiding else { return Self.notRiding }
+        if let routeApproach {
+            return "Your route is \(VoicePromptPlanner.spoken(Int(routeApproach.metres))) to the \(routeApproach.compass)."
+        }
+        if guidance?.state == .arrived { return "You have arrived." }
+        guard health.directionEligible, let guidance, let metres = guidance.remainingMetres,
+              let seconds = guidance.remainingSeconds else { return health.primary.message }
+        let label = ride?.activeTarget.label ?? ""
+        let arrival = Date().addingTimeInterval(Double(seconds)).formatted(date: .omitted, time: .shortened)
+        var text = "\(Format.distance(Double(metres))) to \(label.isEmpty ? "your destination" : label), arriving at \(arrival)."
+        if let step = guidance.step, step.maneuver != .unsupported, step.maneuver != .arrival {
+            text += " In \(VoicePromptPlanner.spoken(step.distanceMetres)), \(VoicePromptPlanner.phrase(step))."
+        }
+        return text
+    }
+
+    func skipStopByVoice() -> String {
+        guard isRiding, let ride else { return Self.notRiding }
+        guard ride.phase == .toStop, let stop = ride.itinerary.stop,
+              case .success(let next) = ItineraryPolicy.skipStop(ride) else { return "There's no stop left to skip." }
+        skipStop()
+        if case .failed(_, let message) = routeOperation { return message }
+        let after = next.activeTarget.label
+        return "Skipping \(stop.label.isEmpty ? "the stop" : stop.label). Finding a route to \(after.isEmpty ? "what comes next" : after)."
+    }
+
+    func tellGroupByVoice(_ note: GroupMessage.Note) -> String {
+        guard group.isActive else { return "You're not in a group ride." }
+        group.say(note)
+        return group.connection == .online ? "Sent to your group." : "No connection. It will be sent if you're back online soon."
+    }
+
+    func showParkedBike() -> String {
+        selectedTab = .bike
+        guard let spot = parked.spot else { return "No parked spot is saved." }
+        let left = spot.savedAt.formatted(.relative(presentation: .named))
+        guard let here = provider?.lastFix?.sample, Date().timeIntervalSince(here.timestamp) < 60 else {
+            return "You left your bike \(left). It's on the map."
+        }
+        let way = RouteApproach(metres: here.coordinate.distance(to: spot.coordinate),
+                                bearing: here.coordinate.bearing(to: spot.coordinate))
+        return "Your bike is \(Format.distance(way.metres)) to the \(way.compass). You left it \(left)."
+    }
+}

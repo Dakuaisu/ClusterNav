@@ -154,6 +154,7 @@ private struct RideActivityPresentation {
         switch state.headline {
         case "Starting…": return "Start"
         case "Rerouting…": return "Reroute"
+        case "Ride to route": return "To route"
         case "No GPS": return "No GPS"
         case "Paused", "Guidance paused": return "Paused"
         case "Follow the route": return "Route"

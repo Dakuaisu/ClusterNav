@@ -28,6 +28,18 @@ struct FollowedRoute: Sendable, Equatable {
     let line: RouteLine
 }
 
+/// How to get to a saved route when directions to it aren't available.
+struct RouteApproach: Sendable, Equatable {
+    let metres: Double
+    /// Degrees clockwise from north.
+    let bearing: Double
+
+    var compass: String {
+        let names = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"]
+        return names[Int((bearing / 45).rounded()) % 8]
+    }
+}
+
 /// One explicitly authorised calculation. `session`/`generation` are provisional:
 /// they gain authority only when the owner commits the prepared route.
 struct NavigationRouteRequest: Sendable {
@@ -52,6 +64,7 @@ struct PreparedRoute: Sendable {
     let handle: PreparedRouteHandle
     let options: [RouteOption]
     let origin: Coordinate
+    var approach: RouteApproach? = nil
 }
 
 /// Whether the rider is still where a prepared route starts.
@@ -128,6 +141,8 @@ protocol LiveNavigationProvider: AnyObject {
     func showWholeGroup()
     /// The line being ridden and how far along it the rider is.
     var riddenLine: (line: RouteLine, along: Double)? { get }
+    /// Set while guiding towards a saved route without directions.
+    var approach: RouteApproach? { get }
 }
 
 struct ProviderMapHost: UIViewRepresentable {
@@ -150,6 +165,7 @@ extension LiveNavigationProvider {
     func focusOnRider(_ id: UUID) {}
     func showWholeGroup() {}
     var riddenLine: (line: RouteLine, along: Double)? { nil }
+    var approach: RouteApproach? { nil }
     func rehearsalSteps(_ handle: PreparedRouteHandle, option: RouteOption.ID) -> [GuidanceStep] { [] }
     func routeLine(_ handle: PreparedRouteHandle, option: RouteOption.ID) -> [Coordinate] { [] }
 }

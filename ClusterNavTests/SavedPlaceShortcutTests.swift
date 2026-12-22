@@ -26,6 +26,20 @@ struct SavedPlaceShortcutTests {
         #expect(h.spy.routeRequests == 1 && h.spy.started == 0)
     }
 
+    @Test func aFavouriteOpensItsPreview() throws {
+        let h = RideHarness()
+        h.model.propose(h.office, label: "Office")
+        h.model.confirmDestination(label: "Office", saveAsFavourite: true)
+        h.model.cancelRouteOperation()
+        h.wait()
+        let handoff = SavedPlaceShortcutHandoff()
+        handoff.enqueue(favourite: try #require(h.model.favourites.items.first?.id))
+        #expect(handoff.consumeIfActive(false, model: h.model).isEmpty && h.spy.routeRequests == 1)
+        #expect(handoff.consumeIfActive(true, model: h.model).isEmpty && h.spy.routeRequests == 2 && h.spy.started == 0)
+        handoff.enqueue(favourite: UUID())
+        #expect(handoff.consumeIfActive(true, model: h.model).count == 1)
+    }
+
     @Test func missingPlacesGiveGuidanceWithoutRequests() {
         let h = RideHarness()
         let handoff = SavedPlaceShortcutHandoff()

@@ -126,4 +126,34 @@ struct GroupRideTests {
         parked.speed = 0
         #expect(GroupGap(from: parked, to: at(0, -500), route: nil).side == nil)
     }
+
+    @Test func theLargestPlanFitsInOneMessageAndSurvivesTheTrip() throws {
+        let place = Coordinate(latitude: -12.123456789, longitude: -177.123456789)!
+        let label = String(repeating: "ಕ", count: 60)
+        var full = message(Int64(1_800_000_000_000), at: place, note: .init(kind: .allGood),
+                           meet: .init(at: place, by: label, set: 1_800_000_000_000))
+        full.name = GroupMessage.cleaned(label)
+        full.role = GroupMessage.Role.sweep.rawValue
+        full.plan = .init(places: (0...Itinerary.maxStops).map { _ in .init(at: place, label: label) },
+                          by: GroupMessage.cleaned(label), set: 1_800_000_000_000)
+        let sealed = try full.sealed(for: invite)
+        #expect(sealed.count <= GroupMessage.maxSealedLength, "\(sealed.count)")
+        let opened = try #require(GroupMessage.open(frame: "0 " + sealed, invite: invite)).message
+        #expect(opened.plan == full.plan && opened.plan!.places[0].at.distance(to: place) < 2)
+    }
+
+    @Test func plansAreOfferedOnceAndTheNewestWins() {
+        var roster = GroupRoster()
+        func plan(_ set: Int64) -> GroupMessage.Plan { .init(places: [.init(at: at(0, 0), label: "Nandi")], by: "Ravi", set: set) }
+        var first = message(1)
+        first.plan = plan(50)
+        first.role = "lead"
+        #expect(roster.receive(first, heldFor: .zero, now: time(0)) == [.joined("Ravi"), .plan("Ravi")])
+        #expect(roster.riders[0].role == .lead)
+        var again = message(2)
+        again.plan = plan(50)
+        #expect(roster.receive(again, heldFor: .zero, now: time(1)).isEmpty)
+        #expect(roster.receive(message(3), heldFor: .zero, now: time(2)).isEmpty && roster.plan == plan(50), "kept between messages")
+        #expect(roster.offer(plan(10)).set == 51 && roster.plan == nil)
+    }
 }
