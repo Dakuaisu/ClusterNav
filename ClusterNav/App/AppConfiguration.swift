@@ -16,6 +16,8 @@ struct AppConfiguration {
     var liveNavigationAuthorized: Bool
     /// Set only after the N250 bench test proves a profile (task 9).
     var provenStatusProfile: GeneralStatusProfile?
+    /// The owner's relay for group rides, e.g. clusternav-relay.name.workers.dev.
+    var groupRelayHost: String?
 
     var liveRoutePolicy: RouteRequestPolicy {
         switch navigationProvider {
@@ -33,11 +35,13 @@ struct AppConfiguration {
     static func load(bundle: Bundle = .main) -> AppConfiguration {
         let info = bundle.infoDictionary ?? [:]
         let key = (info["N250GoogleAPIKey"] as? String) ?? ""
+        let relay = (info["N250GroupRelayHost"] as? String) ?? ""
         return AppConfiguration(
             navigationProvider: (info["N250NavigationProvider"] as? String).flatMap(NavigationProviderKind.init) ?? .apple,
             googleAPIKey: key.isEmpty || key.hasPrefix("$(") ? nil : key,
             liveNavigationAuthorized: (info["N250LiveNavigationAuthorized"] as? String) == "YES",
-            provenStatusProfile: (info["N250StatusProfile"] as? String).flatMap(GeneralStatusProfile.init(rawValue:))
+            provenStatusProfile: (info["N250StatusProfile"] as? String).flatMap(GeneralStatusProfile.init(rawValue:)),
+            groupRelayHost: relay.wholeMatch(of: /[A-Za-z0-9.-]+/) == nil ? nil : relay
         )
     }
 }

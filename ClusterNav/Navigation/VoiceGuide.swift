@@ -68,6 +68,9 @@ final class VoiceGuide {
     /// hold cut it. Its maneuver is spoken again, with the current distance, as soon as
     /// audio is back and it is still the next maneuver.
     @ObservationIgnored private var lost: VoicePrompt?
+    /// News about the group being spoken; any direction cuts it.
+    @ObservationIgnored private var announcing = false
+    @ObservationIgnored private var announcement: String?
     @ObservationIgnored private var latest: NavigationSnapshot?
     @ObservationIgnored private var nextTag = 0
     @ObservationIgnored private var eligible = false
@@ -170,6 +173,18 @@ final class VoiceGuide {
         say(VoicePrompt(text: text, priority: .status, session: SessionID(), generation: RouteGeneration(0)))
     }
 
+    /// News about the group. Waits for directions to finish and never delays one.
+    func announce(_ text: String) {
+        guard enabled, holds.isEmpty else { return }
+        guard current == nil else {
+            announcement = text
+            return
+        }
+        announcement = nil
+        say(VoicePrompt(text: text, priority: .status, session: SessionID(), generation: RouteGeneration(0)))
+        announcing = current != nil
+    }
+
     /// A call never silences directions. The interruption it causes (in either order) is ignored.
     func callChanged(_ active: Bool) {
         callActive = active
@@ -188,7 +203,7 @@ final class VoiceGuide {
         // A turn for another maneuver replaces one still being spoken: the rider has moved on.
         let supersedes = prompt.priority == .turn && current.prompt.priority == .turn
             && prompt.step != current.prompt.step
-        if prompt.priority > current.prompt.priority || supersedes {
+        if prompt.priority > current.prompt.priority || supersedes || announcing {
             pending = nil
             speech.stop()
             self.current = nil
@@ -205,6 +220,7 @@ final class VoiceGuide {
             return
         }
         activationFailed = false
+        announcing = false
         nextTag += 1
         current = (nextTag, prompt)
         speech.speak(prompt.text, tag: nextTag)
@@ -217,6 +233,8 @@ final class VoiceGuide {
         pending = nil
         if let next, holds.isEmpty, isCurrent(next, speaking: false) {
             say(next)
+        } else if let announcement {
+            announce(announcement)
         } else {
             audio.deactivate()
         }
@@ -245,6 +263,7 @@ final class VoiceGuide {
 
     private func silence() {
         pending = nil
+        announcement = nil
         if current != nil {
             current = nil
             speech.stop()

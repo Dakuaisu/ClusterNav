@@ -50,6 +50,8 @@
 	<true/>
 	<key>N250GoogleAPIKey</key>
 	<string>$(N250_GOOGLE_API_KEY)</string>
+	<key>N250GroupRelayHost</key>
+	<string>$(N250_GROUP_RELAY_HOST)</string>
 	<key>N250LiveNavigationAuthorized</key>
 	<string>$(N250_LIVE_NAVIGATION_AUTHORIZED)</string>
 	<key>N250NavigationProvider</key>

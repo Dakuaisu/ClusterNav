@@ -30,3 +30,6 @@ xcuserdata/
 *.provisionprofile
 scripts/oracle/.upstream/
 .DS_Store
+
+relay/node_modules/
+relay/.wrangler/

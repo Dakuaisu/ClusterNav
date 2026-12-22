@@ -120,6 +120,14 @@ protocol LiveNavigationProvider: AnyObject {
     func setFollowAnimations(_ enabled: Bool)
     func startGuidance()
     func stop()
+    /// Every accepted position goes to `handler`, riding or not and with the phone locked,
+    /// until this is called with nil.
+    func sharePositions(with handler: ((LocationSample) -> Void)?)
+    func showGroup(_ markers: [GroupMarker], meeting: Coordinate?)
+    func focusOnRider(_ id: UUID)
+    func showWholeGroup()
+    /// The line being ridden and how far along it the rider is.
+    var riddenLine: (line: RouteLine, along: Double)? { get }
 }
 
 struct ProviderMapHost: UIViewRepresentable {
@@ -137,6 +145,11 @@ extension LiveNavigationProvider {
 }
 
 extension LiveNavigationProvider {
+    func sharePositions(with handler: ((LocationSample) -> Void)?) {}
+    func showGroup(_ markers: [GroupMarker], meeting: Coordinate?) {}
+    func focusOnRider(_ id: UUID) {}
+    func showWholeGroup() {}
+    var riddenLine: (line: RouteLine, along: Double)? { nil }
     func rehearsalSteps(_ handle: PreparedRouteHandle, option: RouteOption.ID) -> [GuidanceStep] { [] }
     func routeLine(_ handle: PreparedRouteHandle, option: RouteOption.ID) -> [Coordinate] { [] }
 }

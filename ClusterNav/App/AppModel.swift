@@ -160,6 +160,8 @@ final class AppModel {
     let setup: BikeSetupModel
     let routes: RouteLibrary
     let parked: ParkedBikeStore
+    let group: GroupRide
+    var showingGroup = false
     /// What happened to the last GPX file opened.
     private(set) var routeMessage: String?
     private(set) var locatingParkedBike = false
@@ -289,6 +291,8 @@ final class AppModel {
         routes = RouteLibrary(directory: deps.storage)
         parked = ParkedBikeStore(directory: deps.storage, defaults: defaults)
         parking = deps.parking
+        group = GroupRide(relayHost: configuration.groupRelayHost, transport: deps.groupTransport(), clock: clock,
+                          timers: deps.timers, storage: deps.storage, defaults: defaults)
         let info = Bundle.main.infoDictionary ?? [:]
         setup = BikeSetupModel(directory: deps.storage,
                                appVersion: "\(info["CFBundleShortVersionString"] as? String ?? "?") (\(info["CFBundleVersion"] as? String ?? "?"))")
@@ -351,6 +355,17 @@ final class AppModel {
             updateHealth()
             scheduleWake()
         }
+        group.onSharingChange = { [weak self] on in
+            guard let self else { return }
+            provider?.sharePositions(with: on ? { [weak self] in self?.group.moved(to: $0) } : nil)
+        }
+        group.onMapChange = { [weak self] in
+            guard let self else { return }
+            provider?.showGroup(group.markers, meeting: group.meetingPoint?.at)
+        }
+        group.routeProgress = { [weak self] in self?.provider?.riddenLine }
+        group.savesEnergy = { [weak self] in self?.energySaving ?? false }
+        group.speak = { [weak self] in self?.voice.announce($0) }
         console.host = self
         setup.host = self
         bike.onStateChange = { [weak self] _ in self?.linkChanged() }
@@ -386,7 +401,7 @@ final class AppModel {
 
     /// Only between rides, so a running session never changes source.
     func setSimulationMode(_ on: Bool) {
-        guard stage == .choosing, provider != nil || on else { return }
+        guard stage == .choosing, provider != nil || on, !group.isActive else { return }
         simulationMode = on
         defaults.set(on, forKey: Self.simulationKey)
     }
@@ -663,6 +678,54 @@ final class AppModel {
         requestRoute(.initial, context: context, pending: Self.pending(for: context))
     }
 
+    // MARK: Group ride
+
+    /// Why a group ride can't be started or joined right now.
+    var groupBlocker: String? {
+        if group.relayHost == nil { return "This build has no relay for group rides yet. relay/README.md explains how to set one up." }
+        if mode == .simulation { return "Turn off Simulation mode to ride with a group." }
+        switch locationAuthorization() {
+        case .denied, .restricted: return "Location access is off. Enable it in Settings > ClusterNav > Location."
+        default: return nil
+        }
+    }
+
+    func startGroup() { whenLocationIsAllowed { group.start() } }
+    func joinGroup(_ invite: GroupInvite) { whenLocationIsAllowed { group.join(invite) } }
+    func rejoinGroup() { whenLocationIsAllowed { group.rejoin() } }
+
+    private func whenLocationIsAllowed(_ join: () -> Void) {
+        guard groupBlocker == nil else { return }
+        // Joining doesn't wait for the answer: friends show up either way.
+        if locationAuthorization() == .notDetermined { locationManager.requestWhenInUseAuthorization() }
+        join()
+    }
+
+    /// Offers the group a link belongs to; joining is a separate tap.
+    private func openGroupLink(_ text: String) -> Bool {
+        guard let invite = text.split(whereSeparator: \.isWhitespace).lazy.compactMap({ GroupInvite(link: String($0)) }).first
+        else { return false }
+        selectedTab = .ride
+        if group.membership?.invite != invite {
+            if group.isActive {
+                linkMessage = "Leave your current group before joining another."
+            } else {
+                group.offered = invite
+            }
+        }
+        showingGroup = true
+        return true
+    }
+
+    /// During a ride the meeting point becomes the next stop.
+    func rideToMeetingPoint(_ place: Coordinate) {
+        if isRiding {
+            addStop(RideDestination(coordinate: place, label: "Meeting point", provenance: .shared))
+        } else {
+            propose(place, label: "Meeting point", provenance: .shared)
+        }
+    }
+
     // MARK: Parked bike
 
     func saveParkedBike() {
@@ -792,6 +855,7 @@ final class AppModel {
 
     @discardableResult
     private func receiveIncoming(_ text: String) -> Bool {
+        if openGroupLink(text) { return true }
         let added: IncomingInbox.AddResult
         switch MapLinkParser.parse(text) {
         case .place(let coordinate, let name):
@@ -872,6 +936,7 @@ final class AppModel {
             return
         }
         guard url.scheme == "n250ride" else { return }
+        if openGroupLink(url.absoluteString) { return }
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let value = { (name: String) in items.first { $0.name == name }?.value }
         if let link = value("link") {
@@ -1355,6 +1420,7 @@ final class AppModel {
         updateNavigationState()
         voice.reset()
         liveActivity.end()
+        if wasRiding || journeyStarted { group.leave() }
         if wasRiding || journeyStarted, let ride, mode == .live {
             if !arrivalFinalized { history.finish(.endedByRider, now: clock.wallNow) }
             recovery.finish(ride.id, now: clock.wallNow)

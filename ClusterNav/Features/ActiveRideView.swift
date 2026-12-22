@@ -131,6 +131,7 @@ struct ActiveRideView: View {
                             .monospacedDigit()
                             .accessibilityLabel("GPS speed \(gpsSpeed)")
                     }
+                    GroupStrip()
                     metrics(font: .title2)
                     statusRow
                 }

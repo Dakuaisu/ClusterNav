@@ -1,0 +1,129 @@
+import Foundation
+import Testing
+@testable import RideCore
+
+private func time(_ seconds: Double) -> MonotonicInstant { MonotonicInstant(offset: .seconds(seconds)) }
+
+@Suite("Group ride")
+struct GroupRideTests {
+    let invite = GroupInvite()
+    let ravi = UUID()
+
+    func message(_ sent: Int64, at place: Coordinate = at(0, 0), speed: Double? = 10, note: GroupMessage.SentNote? = nil,
+                 meet: GroupMessage.Meet? = nil, leaving: Bool? = nil) -> GroupMessage {
+        GroupMessage(rider: ravi, sent: sent, name: "Ravi", position: .init(at: place, accuracy: 5, speed: speed, course: 90),
+                     note: note, meet: meet, leaving: leaving)
+    }
+
+    @Test func inviteLinksRoundTripInBothForms() throws {
+        let link = invite.link(relayHost: "relay.example.dev")
+        #expect(GroupInvite(link: link) == invite)
+        let app = "n250ride://group#" + (try #require(link.split(separator: "#").last))
+        #expect(GroupInvite(link: " \(app)\n") == invite)
+        #expect(invite.room.wholeMatch(of: /[0-9a-f]{32}/) != nil && invite.room != GroupInvite().room)
+        for bad in ["", "https://relay.example.dev/join", "https://relay.example.dev/join#short",
+                    "http://relay.example.dev/join#\(link.suffix(22))", "https://maps.apple.com/#\(link.suffix(22))"] {
+            #expect(GroupInvite(link: bad) == nil, "\(bad)")
+        }
+    }
+
+    /// Fixed values for an implementation on another platform to check itself against.
+    @Test func derivationIsFixed() throws {
+        let known = try #require(GroupInvite(link: "n250ride://group#AAECAwQFBgcICQoLDA0ODw"))
+        #expect(known.secret == Data(0...15))
+        #expect(known.room == "df27bf26618d21c341257263449820a9")
+    }
+
+    @Test func onlyTheGroupCanReadOrWriteMessages() throws {
+        let sent = message(5)
+        let sealed = try sent.sealed(for: invite)
+        #expect(sealed.count < 2_048 && !sealed.contains("Ravi"))
+        let opened = try #require(GroupMessage.open(frame: "1500 " + sealed, invite: invite))
+        #expect(opened.message == sent && opened.heldFor == .milliseconds(1_500))
+        #expect(GroupMessage.open(frame: "0 " + sealed, invite: GroupInvite()) == nil)
+        var bytes = try #require(Data(base64Encoded: sealed))
+        bytes[20] ^= 1
+        #expect(GroupMessage.open(frame: "0 " + bytes.base64EncodedString(), invite: invite) == nil)
+        for frame in ["", sealed, "-5 " + sealed, "x " + sealed, "0 !!"] {
+            #expect(GroupMessage.open(frame: frame, invite: invite) == nil)
+        }
+    }
+
+    @Test func hostileValuesAreCleaned() throws {
+        var odd = message(1)
+        odd.name = "A\nvery long name that goes on and on"
+        odd.position?.speed = 9_000
+        odd.position?.course = 720
+        let opened = try #require(GroupMessage.open(frame: "0 " + odd.sealed(for: invite), invite: invite)).message
+        #expect(opened.name.count <= GroupMessage.maxNameLength && !opened.name.contains("\n"))
+        #expect(opened.position?.speed == nil && opened.position?.course == nil)
+        odd.position?.accuracy = -1
+        #expect(GroupMessage.open(frame: "0 " + (try odd.sealed(for: invite)), invite: invite) == nil)
+    }
+
+    @Test func replaysAndOldMessagesChangeNothing() {
+        var roster = GroupRoster()
+        #expect(roster.receive(message(10), heldFor: .zero, now: time(0)) == [.joined("Ravi")])
+        #expect(roster.receive(message(9, at: at(0, 900)), heldFor: .zero, now: time(1)).isEmpty)
+        #expect(roster.riders[0].position?.at == at(0, 0))
+        #expect(roster.receive(message(11, leaving: true), heldFor: .zero, now: time(2)) == [.left("Ravi")])
+        #expect(roster.receive(message(10), heldFor: .zero, now: time(3)).isEmpty && roster.riders.isEmpty)
+        #expect(roster.receive(message(12), heldFor: .zero, now: time(4)) == [.joined("Ravi")], "they can come back")
+    }
+
+    @Test func aRiderWithoutNewsGoesStaleInsteadOfLookingLive() {
+        var roster = GroupRoster()
+        _ = roster.receive(message(1), heldFor: .seconds(20), now: time(100))
+        #expect(!roster.riders[0].isStale(at: time(104)))
+        #expect(roster.riders[0].isStale(at: time(106)), "the time the relay held it counts")
+        roster.prune(now: time(4_000))
+        #expect(roster.riders.isEmpty)
+    }
+
+    @Test func stoppedNeedsAMinuteInOnePlace() {
+        var roster = GroupRoster()
+        for i in 0...8 {
+            _ = roster.receive(message(Int64(i + 1), at: at(Double(i % 2) * 5, 0), speed: 0), heldFor: .zero, now: time(Double(i) * 10))
+            #expect(roster.riders[0].hasStopped(at: time(Double(i) * 10)) == (i >= 7))
+        }
+        _ = roster.receive(message(20, at: at(0, 200), speed: 8), heldFor: .zero, now: time(90))
+        #expect(!roster.riders[0].hasStopped(at: time(90)))
+    }
+
+    @Test func notesAreAnnouncedOnceAndOnlyWhenFresh() {
+        var roster = GroupRoster()
+        let fuel = GroupMessage.SentNote(kind: .fuel)
+        #expect(roster.receive(message(1, note: fuel), heldFor: .zero, now: time(0)) == [.joined("Ravi"), .note("Ravi", .fuel)])
+        #expect(roster.receive(message(2, note: fuel), heldFor: .zero, now: time(2)).isEmpty)
+        #expect(roster.receive(message(3, note: .init(kind: .help)), heldFor: .seconds(90), now: time(4)).isEmpty)
+        var future = GroupMessage.SentNote(kind: .help)
+        future.kind = "somethingNew"
+        #expect(roster.receive(message(4, note: future), heldFor: .zero, now: time(6)).isEmpty)
+    }
+
+    @Test func theNewestMeetingPointWins() {
+        var roster = GroupRoster()
+        _ = roster.receive(message(1), heldFor: .zero, now: time(0))
+        #expect(roster.receive(message(2, meet: .init(at: at(0, 500), by: "Ravi", set: 50)), heldFor: .zero, now: time(1)) == [.meet("Ravi")])
+        roster.setMeet(.init(at: at(0, 900), by: "Me", set: 40))
+        #expect(roster.meet?.at == at(0, 900) && roster.meet?.set == 51, "beats a phone whose clock runs ahead")
+        #expect(roster.receive(message(3, meet: .init(at: at(0, 500), by: "Ravi", set: 50)), heldFor: .zero, now: time(2)).isEmpty)
+        #expect(roster.receive(message(4, meet: .init(at: nil, by: "Ravi", set: 60)), heldFor: .zero, now: time(3)) == [.meetCleared("Ravi")])
+        #expect(roster.meet?.at == nil)
+    }
+
+    @Test func gapsFollowTheRouteWhenBothAreOnIt() throws {
+        let line = try #require(RouteLine(points: [at(0, 0), at(0, 2_000), at(2_000, 2_000)]))
+        let me = LocationSample(coordinate: at(0, 1_500), horizontalAccuracy: 5, timestamp: .now, speed: 12, course: 0)
+        let ahead = GroupGap(from: me, to: at(1_000, 2_010), route: (line, 1_500))
+        #expect(ahead.side == .ahead && ahead.alongRoute && abs(ahead.metres - 1_500) < 5)
+        let behind = GroupGap(from: me, to: at(0, 200), route: (line, 1_500))
+        #expect(behind.side == .behind && abs(behind.metres - 1_300) < 5)
+        let off = GroupGap(from: me, to: at(-3_000, 1_500), route: (line, 1_500))
+        #expect(off.side == nil && !off.alongRoute, "off to the side is neither")
+        #expect(GroupGap(from: me, to: at(0, -500), route: nil).side == .behind)
+        var parked = me
+        parked.speed = 0
+        #expect(GroupGap(from: parked, to: at(0, -500), route: nil).side == nil)
+    }
+}

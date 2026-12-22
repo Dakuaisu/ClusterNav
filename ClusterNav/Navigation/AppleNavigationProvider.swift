@@ -46,6 +46,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         let candidate: PlannedCandidate
         let follow: FollowedRoute?
         let joinAlong: Double
+        let line: RouteLine?
     }
 
     /// How far a followed line has been ridden; `along` is nil until the rider reaches it.
@@ -63,10 +64,12 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     }
 
     private enum LocationOwner: Hashable {
-        case acquisition(UUID), guidance, map
+        case acquisition(UUID), guidance, map, group
     }
 
     private let mapView = MKMapView()
+    private lazy var groupLayer = GroupMapLayer(map: mapView)
+    private var shareHandler: ((LocationSample) -> Void)?
     private let location: LocationClient
     private let directions: DirectionsClient
     private let clock: RideClock
@@ -115,6 +118,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         layoutObserver.accessibilityElementsHidden = true
         layoutObserver.onSizeChange = { [weak self] in self?.layoutRouteAnnotations() }
         mapView.addSubview(layoutObserver)
+        groupLayer.onSelect = { [weak self] in self?.focusOnRider($0) }
         mapView.showsUserLocation = false
         mapView.pointOfInterestFilter = .excludingAll
         mapView.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(longPressed(_:))))
@@ -251,7 +255,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         guard let p = prepared[handle], let candidate = p.candidates.first(where: { $0.option.id == option }),
               let engine = GuidanceEngine(route: candidate.route, session: p.request.session,
                                           generation: p.request.generation) else { return false }
-        active = Active(engine: engine, candidate: candidate, follow: p.request.follow, joinAlong: p.joinAlong)
+        active = Active(engine: engine, candidate: candidate, follow: p.request.follow, joinAlong: p.joinAlong,
+                        line: RouteLine(points: candidate.route.steps.flatMap(\.points)))
         if let follow = p.request.follow, p.request.reason == .initial || lineProgress?.ref != follow.ref {
             lineProgress = LineProgress(ref: follow.ref)
         }
@@ -304,7 +309,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         waiters = []
         pending.forEach { $0.timeout.cancel() }
         guiding = false
-        owners = owners.filter { $0 == .map }
+        owners = owners.filter { $0 == .map || $0 == .group }
         updateLocationRunning()
         if let active {
             onSnapshot?(NavigationSnapshot(session: active.engine.session, generation: active.engine.generation,
@@ -346,6 +351,47 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         followAnimations = enabled
     }
 
+    // MARK: Group
+
+    func sharePositions(with handler: ((LocationSample) -> Void)?) {
+        shareHandler = handler
+        if handler != nil { acquire(.group) } else { release(.group) }
+        if let handler, let lastFix, clock.now < lastFix.expiresAt { handler(lastFix.sample) }
+    }
+
+    func showGroup(_ markers: [GroupMarker], meeting: Coordinate?) {
+        groupLayer.show(markers, meeting: meeting, animated: followAnimations)
+    }
+
+    func focusOnRider(_ id: UUID) {
+        guard let place = groupLayer.coordinate(of: id) else { return }
+        frame([place], minimumMetres: 600)
+    }
+
+    func showWholeGroup() {
+        let me = lastFix.map { CLLocationCoordinate2D(latitude: $0.sample.coordinate.latitude,
+                                                      longitude: $0.sample.coordinate.longitude) }
+        frame(groupLayer.coordinates + [me].compactMap { $0 }, minimumMetres: 600)
+    }
+
+    /// Stops following the rider until the re-centre button is tapped.
+    private func frame(_ places: [CLLocationCoordinate2D], minimumMetres: Double) {
+        guard let first = places.first else { return }
+        var rect = MKMapRect(origin: MKMapPoint(first), size: MKMapSize(width: 0, height: 0))
+        for place in places { rect = rect.union(MKMapRect(origin: MKMapPoint(place), size: MKMapSize(width: 0, height: 0))) }
+        let least = minimumMetres * MKMapPointsPerMeterAtLatitude(first.latitude)
+        rect = rect.insetBy(dx: min(0, (rect.width - least) / 2), dy: min(0, (rect.height - least) / 2))
+        riderMovedMap = true
+        mapView.setUserTrackingMode(.none, animated: false)
+        mapView.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 56, left: 40, bottom: GroupMapLayer.bottomControls, right: 40),
+                                  animated: true)
+    }
+
+    var riddenLine: (line: RouteLine, along: Double)? {
+        guard guiding, let active, let line = active.line else { return nil }
+        return (line, active.engine.progressMetres)
+    }
+
     // MARK: Location
 
     private func received(_ samples: [LocationSample]) {
@@ -357,6 +403,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
             lastFix = fix
             serveWaiters(with: sample)
             handle(fix)
+            shareHandler?(sample)
         }
     }
 
@@ -429,7 +476,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         if owners.isEmpty && waiters.isEmpty {
             location.stop()
         } else {
-            location.start(background: guiding)
+            location.start(background: guiding || shareHandler != nil)
         }
     }
 
@@ -539,6 +586,12 @@ extension AppleNavigationProvider: MKMapViewDelegate {
     }
 
     nonisolated func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+        if let friend = annotation as? FriendAnnotation {
+            return MainActor.assumeIsolated { groupLayer.view(for: friend) }
+        }
+        if let meeting = annotation as? MeetingPointAnnotation {
+            return MainActor.assumeIsolated { groupLayer.view(for: meeting) }
+        }
         guard let route = annotation as? RoutePreviewAnnotation else { return nil }
         return MainActor.assumeIsolated {
             let view = RoutePreviewAnnotationView(annotation: route)
@@ -556,6 +609,10 @@ extension AppleNavigationProvider: MKMapViewDelegate {
         }
     }
 
+    nonisolated func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
+        MainActor.assumeIsolated { groupLayer.cameraMoved() }
+    }
+
     nonisolated func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
         MainActor.assumeIsolated { layoutRouteAnnotations() }
     }
@@ -570,7 +627,7 @@ extension AppleNavigationProvider: UIGestureRecognizerDelegate {
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         var view = touch.view
         while let current = view {
-            if current is RoutePreviewAnnotationView { return false }
+            if current is RoutePreviewAnnotationView || current is GroupMapLayer { return false }
             view = current.superview
         }
         return true

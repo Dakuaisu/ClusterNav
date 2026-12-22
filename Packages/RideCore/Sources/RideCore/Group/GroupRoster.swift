@@ -1,0 +1,155 @@
+import Foundation
+
+public struct GroupRider: Sendable, Equatable, Identifiable {
+    public let id: UUID
+    public var name: String
+    public var position: GroupMessage.Position?
+    /// When the position was measured, on this phone's clock.
+    public var measuredAt: MonotonicInstant
+    /// Since when they haven't moved; nil while moving.
+    public var stoppedSince: MonotonicInstant?
+    /// Smallest free number when they joined; picks their colour.
+    public var slot: Int
+    var sent: Int64
+    var anchor: Coordinate?
+    var lastNote: UUID?
+
+    public func age(at now: MonotonicInstant) -> Duration { max(now.duration(since: measuredAt), .zero) }
+    /// Older than this and they are shown where they were last seen, not where they are.
+    public func isStale(at now: MonotonicInstant) -> Bool { age(at: now) > GroupRoster.staleAfter }
+    public func hasStopped(at now: MonotonicInstant) -> Bool {
+        !isStale(at: now) && (stoppedSince.map { now.duration(since: $0) >= GroupRoster.stoppedAfter } ?? false)
+    }
+}
+
+/// The other riders, as far as their messages say.
+public struct GroupRoster: Sendable {
+    public enum Event: Sendable, Equatable {
+        case joined(String)
+        case left(String)
+        case note(String, GroupMessage.Note)
+        case meet(String)
+        case meetCleared(String)
+    }
+
+    public static let staleAfter: Duration = .seconds(25)
+    public static let stoppedAfter: Duration = .seconds(60)
+    public static let forgetAfter: Duration = .seconds(3_600)
+    /// Notes older than this were for someone else's moment.
+    static let noteLifetime: Duration = .seconds(60)
+    static let maxRiders = 32
+    static let movedMetres = 30.0
+
+    public private(set) var riders: [GroupRider] = []
+    public private(set) var meet: GroupMessage.Meet?
+    private var departed: [UUID: Int64] = [:]
+
+    public init() {}
+
+    public mutating func receive(_ message: GroupMessage, heldFor: Duration, now: MonotonicInstant) -> [Event] {
+        if let left = departed[message.rider], message.sent <= left { return [] }
+        let index = riders.firstIndex { $0.id == message.rider }
+        if let index, message.sent <= riders[index].sent { return [] }
+        if message.leaving == true {
+            departed[message.rider] = message.sent
+            guard let index else { return [] }
+            return [.left(riders.remove(at: index).name)]
+        }
+        var events: [Event] = []
+        let measured = now - (heldFor + .seconds(message.position?.age ?? 0))
+        var rider: GroupRider
+        if let index {
+            rider = riders[index]
+        } else {
+            guard riders.count < Self.maxRiders else { return [] }
+            let slot = (0...).first { slot in !riders.contains { $0.slot == slot } } ?? 0
+            rider = GroupRider(id: message.rider, name: message.name, measuredAt: measured, slot: slot, sent: 0)
+            events.append(.joined(message.name))
+        }
+        rider.sent = message.sent
+        rider.name = message.name
+        if let position = message.position {
+            rider.position = position
+            rider.measuredAt = measured
+            let moved = rider.anchor.map { $0.distance(to: position.at) > max(Self.movedMetres, position.accuracy) } ?? true
+            if moved || (position.speed ?? 0) > 3 {
+                rider.anchor = position.at
+                rider.stoppedSince = nil
+            } else if rider.stoppedSince == nil {
+                rider.stoppedSince = measured
+            }
+        }
+        if let note = message.note, note.id != rider.lastNote {
+            rider.lastNote = note.id
+            if heldFor < Self.noteLifetime, let kind = GroupMessage.Note(rawValue: note.kind) {
+                events.append(.note(message.name, kind))
+            }
+        }
+        if let index { riders[index] = rider } else { riders.append(rider) }
+        if let new = message.meet, new.set > meet?.set ?? 0 {
+            let had = meet?.at != nil
+            meet = new
+            if new.at != nil { events.append(.meet(new.by)) } else if had { events.append(.meetCleared(new.by)) }
+        }
+        return events
+    }
+
+    /// This phone's rider set or called off the meeting point.
+    public mutating func setMeet(_ new: GroupMessage.Meet) {
+        // Must beat the one it replaces even when that phone's clock runs ahead.
+        meet = GroupMessage.Meet(at: new.at, by: new.by, set: max(new.set, (meet?.set ?? 0) + 1))
+    }
+
+    public mutating func prune(now: MonotonicInstant) {
+        riders.removeAll { $0.age(at: now) > Self.forgetAfter }
+    }
+}
+
+private func - (instant: MonotonicInstant, duration: Duration) -> MonotonicInstant {
+    MonotonicInstant(offset: instant.offset - duration)
+}
+
+/// Where a friend is relative to this rider.
+public struct GroupGap: Sendable, Equatable {
+    public enum Side: Sendable, Equatable { case ahead, behind }
+
+    public var side: Side?
+    public var metres: Double
+    /// Measured along this rider's own route, rather than as the crow flies.
+    public var alongRoute: Bool
+
+    static let onRouteMetres = 60.0
+    static let movingMetresPerSecond = 3.0
+
+    /// `route` is the line being ridden and how far along it this rider is.
+    public init(from me: LocationSample, to friend: Coordinate, route: (line: RouteLine, along: Double)?) {
+        let direct = me.coordinate.distance(to: friend)
+        if let route, let theirs = route.line.along(friend, near: route.along, within: Self.onRouteMetres) {
+            let gap = theirs - route.along
+            self.init(side: abs(gap) < 30 ? nil : gap > 0 ? .ahead : .behind, metres: abs(gap), alongRoute: true)
+            return
+        }
+        var side: Side?
+        if let speed = me.speed, speed >= Self.movingMetresPerSecond, let course = me.course, direct >= 30 {
+            let off = abs(RoutePolyline.turn(from: course, to: me.coordinate.bearing(to: friend)))
+            side = off <= 60 ? .ahead : off >= 120 ? .behind : nil
+        }
+        self.init(side: side, metres: direct, alongRoute: false)
+    }
+
+    init(side: Side?, metres: Double, alongRoute: Bool) {
+        self.side = side
+        self.metres = metres
+        self.alongRoute = alongRoute
+    }
+}
+
+public extension Coordinate {
+    /// Initial great-circle bearing in degrees clockwise from north.
+    func bearing(to other: Coordinate) -> Double {
+        let p1 = latitude * .pi / 180, p2 = other.latitude * .pi / 180
+        let dl = (other.longitude - longitude) * .pi / 180
+        let degrees = atan2(sin(dl) * cos(p2), cos(p1) * sin(p2) - sin(p1) * cos(p2) * cos(dl)) * 180 / .pi
+        return degrees < 0 ? degrees + 360 : degrees
+    }
+}

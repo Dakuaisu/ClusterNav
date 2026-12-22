@@ -2,6 +2,9 @@
 // N250_DEVELOPMENT_TEAM = ABCDE12345
 // N250_BUNDLE_ID = com.yourname.n250ride
 
+// Group rides: the host printed by `npm run deploy` in relay/, without https://.
+// N250_GROUP_RELAY_HOST = clusternav-relay.yourname.workers.dev
+
 // Only after GATE-1/GATE-2 pass and the owner authorises activation (task 10).
 // The key must be restricted to this bundle ID and the Navigation SDK.
 // N250_GOOGLE_API_KEY = your-restricted-key

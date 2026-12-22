@@ -110,10 +110,11 @@ extension AppDependencies {
     static func virtual(_ timers: ManualRideTimers, storage: URL = TestStorage.directory(), calls: FakeCalls = FakeCalls(),
                         speech: FakeSpeech = FakeSpeech(), audio: FakeAudio = FakeAudio(),
                         activities: FakeActivitySink? = nil,
-                        parking: FakeParkingLocator = FakeParkingLocator()) -> AppDependencies {
+                        parking: FakeParkingLocator = FakeParkingLocator(),
+                        groupTransport: GroupTransport = FakeGroupTransport()) -> AppDependencies {
         AppDependencies(clock: timers.clock, timers: timers, storage: storage, calls: calls, speech: speech, audio: audio,
                          liveActivities: activities != nil, activitySink: activities ?? FakeActivitySink(),
-                         startBluetooth: false, parking: parking)
+                         startBluetooth: false, parking: parking, groupTransport: { groupTransport })
     }
 }
 
@@ -128,4 +129,55 @@ final class FakeParkingLocator: ParkingLocator {
     }
 
     func cancel() { pending = nil }
+}
+
+/// The relay's behaviour in memory: every rider in a room hears the others.
+@MainActor
+final class FakeRelay {
+    var members: [FakeGroupTransport] = []
+
+    func forward(_ text: String, from sender: FakeGroupTransport) {
+        for member in members where member !== sender && member.room == sender.room { member.onText?("0 " + text) }
+    }
+}
+
+@MainActor
+final class FakeGroupTransport: GroupTransport {
+    var onOpen: (() -> Void)?
+    var onText: ((String) -> Void)?
+    var onAlive: (() -> Void)?
+    var onClose: ((Int?) -> Void)?
+    let relay: FakeRelay
+    private(set) var room: URL?
+    private(set) var connects = 0
+    private(set) var sent: [String] = []
+    var reachable = true
+    var answersPings = true
+
+    init(relay: FakeRelay = FakeRelay()) { self.relay = relay }
+
+    func connect(to url: URL) {
+        connects += 1
+        room = url
+        guard reachable else { return }
+        relay.members.append(self)
+        onOpen?()
+    }
+
+    func send(_ text: String) {
+        sent.append(text)
+        relay.forward(text, from: self)
+    }
+
+    func ping() { if answersPings { onAlive?() } }
+
+    func close(after last: String?) {
+        if let last { send(last) }
+        drop()
+    }
+
+    func drop() {
+        relay.members.removeAll { $0 === self }
+        room = nil
+    }
 }

@@ -38,6 +38,16 @@ final class SpyProvider: LiveNavigationProvider {
     func routeLine(_ handle: PreparedRouteHandle, option: RouteOption.ID) -> [Coordinate] {
         handle == preparedHandle ? line : []
     }
+    var shareHandler: ((LocationSample) -> Void)?
+    var markers: [GroupMarker] = []
+    var meeting: Coordinate?
+    var riddenLine: (line: RouteLine, along: Double)?
+
+    func sharePositions(with handler: ((LocationSample) -> Void)?) { shareHandler = handler }
+    func showGroup(_ markers: [GroupMarker], meeting: Coordinate?) {
+        self.markers = markers
+        self.meeting = meeting
+    }
     var started = 0
     var stops = 0
     var startCheck = StartCheck.ready

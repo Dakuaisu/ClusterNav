@@ -1,0 +1,268 @@
+import CoreImage.CIFilterBuiltins
+import RideCore
+import SwiftUI
+
+/// News from the group and how far each friend is. Sits above the map buttons and in the cockpit.
+struct GroupStrip: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let group = model.group
+        if group.isActive {
+            VStack(alignment: .leading, spacing: 8) {
+                if let banner = group.banner {
+                    HStack(spacing: 10) {
+                        Image(systemName: banner.urgent ? "exclamationmark.triangle.fill" : "person.2.wave.2.fill")
+                        Text(banner.text).font(.headline).lineLimit(2)
+                        Spacer(minLength: 0)
+                        if banner.urgent {
+                            Button("Dismiss", systemImage: "xmark") { group.dismissBanner() }
+                                .labelStyle(.iconOnly)
+                                .frame(width: 44, height: 44)
+                        }
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 48)
+                    .background(banner.urgent ? Color.red : RideTheme.cobalt, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .accessibilityIdentifier("groupBanner")
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        if group.connection != .online {
+                            chip(name: group.connection == .connecting ? "Connecting…" : "No connection", detail: "Friends may have moved",
+                                 color: .orange)
+                        } else if group.riders.isEmpty {
+                            chip(name: "Just you so far", detail: "Share the invite", color: .gray)
+                        }
+                        ForEach(group.riders) { rider in
+                            Button { model.provider?.focusOnRider(rider.id) } label: {
+                                chip(name: GroupRide.called(rider.name), detail: group.detail(rider),
+                                     color: rider.isStale(at: group.now) ? .gray : GroupPalette.color(rider.slot))
+                            }
+                            .buttonStyle(PressStyle())
+                            .accessibilityHint("Shows them on the map")
+                            .accessibilityIdentifier("groupRider-\(rider.name)")
+                        }
+                    }
+                }
+                .scrollClipDisabled()
+            }
+            .animation(.snappy, value: group.banner)
+        }
+    }
+
+    private func chip(name: String, detail: String, color: Color) -> some View {
+        HStack(spacing: 8) {
+            Circle().fill(color).frame(width: 12, height: 12)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(name).font(.subheadline.weight(.bold))
+                Text(detail).font(.caption.weight(.medium)).monospacedDigit().opacity(0.8)
+            }
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 12)
+        .frame(minHeight: 48)
+        .glassSurface(Capsule())
+        .contentShape(Capsule())
+    }
+}
+
+/// Start, join or run a group ride.
+struct GroupSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var pasted = ""
+    @State private var pasteFailed = false
+    @State private var confirmingHelp = false
+
+    var body: some View {
+        @Bindable var group = model.group
+        NavigationStack {
+            List {
+                Group {
+                    if group.isActive { active(group) } else { joining(group) }
+                }
+                .listRowBackground(RideTheme.card)
+            }
+            .rideListStyle()
+            .navigationTitle("Group ride")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+        .tint(RideTheme.cobalt)
+        .onDisappear { group.offered = nil }
+    }
+
+    // MARK: Not in a group
+
+    @ViewBuilder
+    private func joining(_ group: GroupRide) -> some View {
+        @Bindable var group = group
+        if let reason = model.groupBlocker {
+            Section { Label(reason, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+        }
+        if let problem = group.problem {
+            Section { Text(problem).foregroundStyle(.orange) }
+        }
+        Section {
+            TextField("Your name", text: $group.name)
+                .textContentType(.givenName)
+                .autocorrectionDisabled()
+                .accessibilityIdentifier("groupNameField")
+        } footer: {
+            Text("What friends see next to your arrow.")
+        }
+        Section {
+            if let offered = group.offered {
+                Button("Join this group", systemImage: "person.2.fill") { model.joinGroup(offered) }
+                    .bold()
+                    .accessibilityIdentifier("joinGroupButton")
+            } else {
+                if group.rejoinable != nil {
+                    Button("Rejoin your last group", systemImage: "arrow.uturn.forward") { model.rejoinGroup() }
+                        .accessibilityIdentifier("rejoinGroupButton")
+                }
+                Button("Start a group", systemImage: "plus.circle.fill") { model.startGroup() }
+                    .accessibilityIdentifier("startGroupButton")
+            }
+        } footer: {
+            Text("Everyone with the link sees your live position, speed and direction until you leave, end your ride, or 12 hours pass. Messages are encrypted; the relay can't read them.")
+        }
+        .disabled(!group.hasName || model.groupBlocker != nil)
+        if group.offered == nil {
+            Section("Have an invite?") {
+                HStack {
+                    TextField("Paste the link", text: $pasted)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .accessibilityIdentifier("groupLinkField")
+                    Button("Open") {
+                        group.offered = GroupInvite(link: pasted)
+                        pasteFailed = group.offered == nil
+                    }
+                    .disabled(pasted.isEmpty)
+                }
+                if pasteFailed { Text("That isn't a group ride link.").font(.footnote).foregroundStyle(.red) }
+            }
+        }
+    }
+
+    // MARK: In a group
+
+    @ViewBuilder
+    private func active(_ group: GroupRide) -> some View {
+        @Bindable var group = group
+        Section {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
+                note("Fuel stop", "fuelpump.fill", .fuel)
+                note("Wait for me", "hand.raised.fill", .wait)
+                note("Go on without me", "arrow.forward.circle.fill", .goOn)
+                note("Need help", "exclamationmark.triangle.fill", .help)
+            }
+            .buttonStyle(.plain)
+            .listRowInsets(EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10))
+        } header: {
+            Text("Tell the group")
+        } footer: {
+            Text("Use these only while stopped, or ask a pillion to. Need help reaches only this group, not emergency services.")
+        }
+        .confirmationDialog("Tell everyone you need help?", isPresented: $confirmingHelp, titleVisibility: .visible) {
+            Button("Send", role: .destructive) { send(.help) }
+        }
+
+        Section("Riders") {
+            if group.riders.isEmpty { Text("Nobody else yet.").foregroundStyle(.secondary) }
+            ForEach(group.riders) { rider in
+                HStack(spacing: 12) {
+                    Circle().fill(rider.isStale(at: group.now) ? .gray : GroupPalette.color(rider.slot)).frame(width: 14, height: 14)
+                    Text(GroupRide.called(rider.name))
+                    Spacer()
+                    Text(group.detail(rider)).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                }
+            }
+        }
+
+        Section("Meeting point") {
+            if let meet = group.meetingPoint, let place = meet.at {
+                Label("Set by \(GroupRide.called(meet.by))", systemImage: "flag.fill")
+                Button("Ride there", systemImage: "location.north.fill") {
+                    model.rideToMeetingPoint(place)
+                    dismiss()
+                }
+                .accessibilityIdentifier("rideToMeetingButton")
+                Button("Call it off", systemImage: "flag.slash", role: .destructive) { group.meet(at: nil) }
+            }
+            Button("Meet where I am", systemImage: "mappin.and.ellipse") { group.meet(at: group.here) }
+                .disabled(group.here == nil)
+                .accessibilityIdentifier("meetHereButton")
+            if let target = model.ride?.activeTarget {
+                Button("Meet at \(target.label.isEmpty ? "my destination" : target.label)", systemImage: "flag.checkered") {
+                    group.meet(at: target.coordinate)
+                }
+            }
+        }
+
+        if let link = group.link {
+            Section {
+                if let code = Self.qrCode(link.absoluteString) {
+                    Image(uiImage: code)
+                        .interpolation(.none)
+                        .resizable()
+                        .scaledToFit()
+                        .padding(12)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 16))
+                        .frame(maxWidth: 210)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityLabel("QR code to join this group")
+                }
+                ShareLink(item: link) { Label("Send the invite", systemImage: "square.and.arrow.up") }
+                    .accessibilityIdentifier("shareGroupButton")
+            } header: {
+                Text("Invite")
+            } footer: {
+                Text("Friends can scan this with the Camera app. Send it only to people who may see where you are.")
+            }
+        }
+
+        Section {
+            Toggle("Warn when a friend is over 2 km behind", isOn: $group.warnsWhenFarBehind)
+        }
+        Section {
+            Button("Leave the group", role: .destructive) { group.leave() }
+                .frame(maxWidth: .infinity)
+                .accessibilityIdentifier("leaveGroupButton")
+        }
+    }
+
+    private func note(_ title: String, _ symbol: String, _ kind: GroupMessage.Note) -> some View {
+        Button {
+            if kind == .help { confirmingHelp = true } else { send(kind) }
+        } label: {
+            VStack(spacing: 6) {
+                Image(systemName: symbol).font(.title2)
+                Text(title).font(.subheadline.weight(.semibold)).multilineTextAlignment(.center)
+            }
+            .foregroundStyle(kind == .help ? Color.white : Color.primary)
+            .frame(maxWidth: .infinity, minHeight: 76)
+            .background(kind == .help ? Color.red : Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("groupNote-\(kind.rawValue)")
+    }
+
+    private func send(_ kind: GroupMessage.Note) {
+        model.group.say(kind)
+        dismiss()
+    }
+
+    static func qrCode(_ text: String) -> UIImage? {
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(text.utf8)
+        guard let image = filter.outputImage, let drawn = CIContext().createCGImage(image, from: image.extent) else { return nil }
+        return UIImage(cgImage: drawn)
+    }
+}

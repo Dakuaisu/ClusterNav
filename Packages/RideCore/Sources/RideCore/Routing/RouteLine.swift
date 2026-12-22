@@ -63,6 +63,16 @@ public struct RouteLine: Sendable, Equatable {
         return .reach(point(at: along), along: along)
     }
 
+    /// How far along the line a position is, or nil when it isn't on it. Where the line passes
+    /// the place twice, the pass within 5 km of `near` is preferred.
+    public func along(_ position: Coordinate, near: Double, within metres: Double) -> Double? {
+        let windows = [(max(near - Self.rejoinWindowMetres, 0), min(near + Self.rejoinWindowMetres, length)), (0, length)]
+        for (from, to) in windows {
+            if let found = polyline.project(position, within: from, to), found.offset <= metres { return found.along }
+        }
+        return nil
+    }
+
     /// Guidance along the rest of the line, after an optional calculated way to it.
     public func route(from along: Double, leadIn: PlannedRoute? = nil) -> PlannedRoute {
         var steps = leadIn?.steps ?? []

@@ -1,0 +1,220 @@
+import Foundation
+import MapKit
+import RideCore
+import Testing
+@testable import ClusterNav
+
+/// Two complete app models in one group, each on its own virtual clock.
+@MainActor
+struct GroupRideFlowTests {
+    let relay = FakeRelay()
+    let me: RideHarness
+    let friend: RideHarness
+    let start = Coordinate(latitude: 12.97, longitude: 77.59)!
+
+    init() throws {
+        me = RideHarness(relay: relay)
+        friend = RideHarness(relay: relay)
+        me.model.group.name = "Asha"
+        friend.model.group.name = "Ravi"
+    }
+
+    private func north(_ metres: Double) -> Coordinate {
+        Coordinate(latitude: start.latitude + metres / 110_574, longitude: start.longitude)!
+    }
+
+    private func move(_ h: RideHarness, to place: Coordinate, speed: Double = 12) {
+        h.spy.shareHandler?(LocationSample(coordinate: place, horizontalAccuracy: 5, timestamp: h.clock.wallNow,
+                                           speed: speed, course: 0))
+    }
+
+    private func wait(_ seconds: Int) {
+        for _ in 0..<seconds {
+            me.timers.advance(by: .seconds(1))
+            friend.timers.advance(by: .seconds(1))
+        }
+    }
+
+    private func joinBoth() throws {
+        me.model.startGroup()
+        let secret = try #require(me.model.group.link?.fragment)
+        friend.model.handleOpenURL(try #require(URL(string: "n250ride://group#\(secret)")))
+        friend.model.joinGroup(try #require(friend.model.group.offered))
+        move(me, to: start)
+        move(friend, to: north(-500))
+        wait(3)
+    }
+
+    @Test func friendsAppearOnEachOthersMapsWithHeadingAndDistance() throws {
+        try joinBoth()
+        #expect(me.model.group.riders.map(\.name) == ["Ravi"] && friend.model.group.riders.map(\.name) == ["Asha"])
+        #expect(me.spy.markers.first?.coordinate == north(-500) && me.spy.markers.first?.course == 0)
+        #expect(me.spy.markers.first?.detail == "500 m behind" && friend.spy.markers.first?.detail == "500 m ahead")
+        move(friend, to: north(-300))
+        wait(2)
+        #expect(me.spy.markers.first?.coordinate == north(-300))
+        #expect(me.groupTransport.sent.allSatisfy { !$0.contains("Asha") })
+    }
+
+    @Test func openingALinkSharesNothingUntilJoining() throws {
+        me.model.startGroup()
+        let link = try #require(me.model.group.link)
+        friend.model.handleIncoming("Ride with us \(link.absoluteString)")
+        #expect(friend.model.showingGroup && friend.model.group.offered != nil)
+        #expect(friend.spy.shareHandler == nil && friend.groupTransport.connects == 0 && friend.model.inbox.items.isEmpty)
+    }
+
+    @Test func aNameAndARelayAreNeeded() {
+        me.model.group.name = "  "
+        me.model.startGroup()
+        #expect(!me.model.group.isActive && me.spy.shareHandler == nil)
+        let bare = AppModel(configuration: AppConfiguration(navigationProvider: .apple, googleAPIKey: nil,
+                                                            liveNavigationAuthorized: false, provenStatusProfile: nil),
+                            defaults: UserDefaults(suiteName: "bare-\(UUID())")!, provider: SpyProvider(),
+                            dependencies: .virtual(ManualRideTimers(clock: ManualClock())))
+        #expect(bare.groupBlocker != nil)
+    }
+
+    @Test func endingTheRideStopsSharingAndSaysGoodbye() throws {
+        me.startRide()
+        try joinBoth()
+        me.model.stopNavigation()
+        #expect(!me.model.group.isActive && me.spy.shareHandler == nil && me.spy.markers.isEmpty)
+        #expect(friend.model.group.riders.isEmpty && friend.model.group.banner?.text == "Asha left the group")
+        let sent = me.groupTransport.sent.count
+        wait(30)
+        #expect(me.groupTransport.sent.count == sent && me.groupTransport.connects == 1, "no more is sent after leaving")
+        me.model.rejoinGroup()
+        wait(3)
+        #expect(friend.model.group.riders.count == 1)
+    }
+
+    @Test func cancellingAPreviewKeepsTheGroup() throws {
+        try joinBoth()
+        me.model.propose(me.office, label: "Office")
+        me.model.confirmDestination(label: "Office", saveAsFavourite: nil)
+        me.spy.pendingRoute?(.success(me.spy.options))
+        me.model.cancelPreview()
+        #expect(me.model.group.isActive)
+    }
+
+    @Test func aFriendWithoutSignalFadesInsteadOfLookingLive() throws {
+        try joinBoth()
+        friend.groupTransport.drop()
+        wait(30)
+        let marker = try #require(me.spy.markers.first)
+        #expect(marker.stale && marker.course == nil && marker.detail.hasPrefix("Seen "))
+    }
+
+    @Test func aLostConnectionIsRetriedWithBackoffAndRecovers() throws {
+        try joinBoth()
+        me.groupTransport.reachable = false
+        me.groupTransport.drop()
+        me.groupTransport.onClose?(nil)
+        #expect(me.model.group.connection == .offline)
+        wait(2)
+        #expect(me.model.group.connection == .connecting)
+        me.groupTransport.reachable = true
+        wait(20)
+        move(me, to: north(100))
+        wait(3)
+        #expect(me.model.group.connection == .online && !(friend.spy.markers.first?.stale ?? true))
+        #expect(me.groupTransport.connects <= 4)
+    }
+
+    @Test func aSilentConnectionIsReplaced() throws {
+        me.model.startGroup()
+        me.groupTransport.answersPings = false
+        wait(50)
+        #expect(me.groupTransport.connects == 2)
+    }
+
+    @Test func notesAreShownAndSpokenOnceButNeverOverADirection() throws {
+        try joinBoth()
+        friend.model.group.say(.fuel)
+        #expect(me.model.group.banner?.text == "Ravi: stopping for fuel" && me.speech.texts == ["Ravi: stopping for fuel"])
+        wait(20)
+        #expect(me.speech.texts.count == 1 && me.model.group.banner == nil)
+        friend.model.group.say(.help)
+        wait(20)
+        #expect(me.model.group.banner?.urgent == true, "a call for help stays")
+    }
+
+    @Test func directionsCutGroupNewsAndNewsWaitsForDirections() {
+        let speech = FakeSpeech()
+        let voice = VoiceGuide(speech: speech, audio: FakeAudio())
+        let session = SessionID()
+        func turn(_ sequence: Int) -> NavigationSnapshot {
+            NavigationSnapshot(session: session, generation: RouteGeneration(0), observedAt: MonotonicInstant(offset: .zero),
+                               state: .active, step: GuidanceStep(maneuver: .turnLeft, distanceMetres: 250, sequence: sequence),
+                               remainingMetres: 5_000, remainingSeconds: 600)
+        }
+        voice.announce("Ravi: wait for me")
+        voice.handle(turn(1), eligible: true)
+        #expect(speech.texts.count == 2 && speech.texts[1].contains("turn left") && speech.stops == 1)
+        voice.announce("Ravi: stopping for fuel")
+        #expect(speech.texts.count == 2)
+        speech.finish()
+        #expect(speech.texts.last == "Ravi: stopping for fuel")
+    }
+
+    @Test func aFriendFarBehindIsMentionedOnceUntilTheyCatchUp() throws {
+        try joinBoth()
+        func ride(_ metres: Double) { move(me, to: start); move(friend, to: north(-metres)); wait(5) }
+        ride(2_600)
+        ride(2_700)
+        #expect(me.speech.texts == ["Ravi is 3 kilometres behind"])
+        me.speech.finish()
+        ride(400)
+        ride(2_600)
+        #expect(me.speech.texts.count == 2)
+    }
+
+    @Test func aMeetingPointIsSharedAndBecomesTheNextStop() throws {
+        me.startRide()
+        try joinBoth()
+        friend.model.group.meet(at: friend.model.group.here)
+        wait(1)
+        #expect(me.spy.meeting == north(-500))
+        me.model.rideToMeetingPoint(try #require(me.model.group.meetingPoint?.at))
+        #expect(me.spy.requests.last?.target == north(-500) && me.spy.requests.last?.reason == .replacement)
+        me.model.group.meet(at: nil)
+        #expect(friend.model.group.meetingPoint == nil && friend.spy.meeting == nil)
+    }
+
+    @Test func theGroupEndsAfterTwelveHoursAndIsNotRejoinedOnLaunch() throws {
+        me.model.startGroup()
+        let again = RideHarness(storage: me.storage, defaults: me.defaults)
+        #expect(!again.model.group.isActive && again.model.group.rejoinable != nil, "offered, not automatic")
+        me.timers.advance(by: .seconds(12 * 3_600 + 5))
+        #expect(!me.model.group.isActive && me.model.group.rejoinable == nil && me.spy.shareHandler == nil)
+    }
+
+    @Test func sharingKeepsLocationOnAndStoppingReleasesIt() {
+        let timers = ManualRideTimers(clock: ManualClock())
+        let location = FakeLocation()
+        let provider = AppleNavigationProvider(clock: timers.clock, timers: timers,
+                                               defaults: UserDefaults(suiteName: "group-\(UUID())")!,
+                                               location: location, directions: FakeDirections())
+        var got = 0
+        provider.sharePositions { _ in got += 1 }
+        #expect(location.isRunning)
+        location.deliver(start, clock: timers.clock)
+        provider.stop()
+        #expect(got == 1 && location.isRunning, "ending guidance alone doesn't stop sharing")
+        provider.sharePositions(with: nil)
+        #expect(!location.isRunning)
+    }
+
+    @Test func friendsOutsideTheMapGetSeparateEdgeArrows() {
+        let rect = CGRect(x: 0, y: 100, width: 390, height: 400)
+        var taken: [CGPoint] = []
+        for angle in [0.0, 0.02, 0.04, Double.pi / 2, .pi] {
+            let point = GroupMapLayer.edgePoint(angle, in: rect, avoiding: taken)
+            #expect(rect.contains(point))
+            #expect(taken.allSatisfy { hypot($0.x - point.x, $0.y - point.y) >= GroupMapLayer.edgeSize })
+            taken.append(point)
+        }
+        #expect(abs(taken[0].x - 195) < 1 && taken[0].y < 140 && taken[3].x > 340 && taken[4].y > 450)
+    }
+}

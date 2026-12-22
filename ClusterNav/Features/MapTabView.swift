@@ -38,18 +38,29 @@ struct MapControls: View {
 
     var body: some View {
         if let provider = model.provider {
-            HStack(spacing: 12) {
-                if let hint = RideMap.hint(for: model) {
-                    Text(hint)
-                        .font(.footnote.weight(.medium))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 9)
-                        .glassSurface(Capsule())
+            VStack(spacing: 10) {
+                GroupStrip()
+                HStack(spacing: 12) {
+                    if !model.group.isActive, let hint = RideMap.hint(for: model) {
+                        Text(hint)
+                            .font(.footnote.weight(.medium))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 9)
+                            .glassSurface(Capsule())
+                    }
+                    Spacer(minLength: 0)
+                    if !model.group.riders.isEmpty {
+                        GlassCircleButton(systemImage: "arrow.up.left.and.arrow.down.right") { provider.showWholeGroup() }
+                            .accessibilityLabel("Show everyone")
+                            .accessibilityIdentifier("showGroupButton")
+                    }
+                    GlassCircleButton(systemImage: model.group.isActive ? "person.2.fill" : "person.2") { model.showingGroup = true }
+                        .accessibilityLabel("Group ride")
+                        .accessibilityIdentifier("groupButton")
+                    GlassCircleButton(systemImage: "location.fill") { provider.recenter() }
+                        .accessibilityLabel("Re-centre map")
+                        .accessibilityIdentifier("recenterMapButton")
                 }
-                Spacer(minLength: 0)
-                GlassCircleButton(systemImage: "location.fill") { provider.recenter() }
-                    .accessibilityLabel("Re-centre map")
-                    .accessibilityIdentifier("recenterMapButton")
             }
         }
     }

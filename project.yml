@@ -67,6 +67,7 @@ targets:
         N250GoogleAPIKey: $(N250_GOOGLE_API_KEY)
         N250LiveNavigationAuthorized: $(N250_LIVE_NAVIGATION_AUTHORIZED)
         N250StatusProfile: $(N250_STATUS_PROFILE)
+        N250GroupRelayHost: $(N250_GROUP_RELAY_HOST)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(N250_BUNDLE_ID)

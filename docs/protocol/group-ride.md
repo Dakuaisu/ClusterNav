@@ -1,0 +1,33 @@
+# Group ride protocol, version 1
+
+Enough to write a client for another platform.
+
+**Invite.** 16 random bytes, the secret, as unpadded base64url (22 characters) after the `#`: `https://<relay>/join#<secret>`. That page opens `n250ride://group#<secret>`.
+
+**Keys.** HKDF-SHA256 over the secret with an empty salt:
+
+| Output | `info` | Length |
+| --- | --- | --- |
+| Room name, as lowercase hex | `clusternav group room v1` | 16 bytes |
+| Message key | `clusternav group key v1` | 32 bytes |
+
+For the secret `000102…0f` (`AAECAwQFBgcICQoLDA0ODw`), the room is `df27bf26618d21c341257263449820a9`.
+
+**Connection.** WebSocket to `wss://<relay>/v1/room/<room>`. Send text frames holding base64 of `nonce (12) || ciphertext || tag (16)`, AES-256-GCM with a random nonce and no associated data. Received frames are `<milliseconds the relay held it> <base64>`; only the messages replayed to someone who has just joined have a value above 0. Close code 4001 means the group is full, 4002 that a message was malformed.
+
+**Message.** JSON. Each one is the rider's complete state, so a lost message needs no recovery.
+
+| Field | Meaning |
+| --- | --- |
+| `v` | `1` |
+| `rider` | UUID, new for each group |
+| `sent` | Sender's clock, ms since 1970, always increasing. Ignore a message that isn't newer than the last from that rider |
+| `name` | Up to 24 characters |
+| `position` | Optional: `at` {`latitude`, `longitude`}, `accuracy` in m, `age` in s when sent, optional `speed` in m/s and `course` in degrees |
+| `note` | Optional: `id` (UUID), `kind`: `fuel`, `wait`, `goOn` or `help`. Repeated for 45 s; show each `id` once |
+| `meet` | Optional: `at`, or absent when called off, `by`, `set` in ms. The highest `set` wins; everyone repeats it |
+| `leaving` | `true` in the last message |
+
+**Age.** Work out how old a position is from the relay's hold time plus `position.age`, not from `sent`: phone clocks differ. The app stops showing a rider as live after 25 s.
+
+**Rate.** Every 2 s while moving, every 10 s otherwise.

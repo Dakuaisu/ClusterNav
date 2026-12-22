@@ -46,6 +46,7 @@ struct RootView: View {
             DestinationConfirmation(pending: pending.value)
                 .interactiveDismissDisabled()
         }
+        .sheet(isPresented: Bindable(model).showingGroup) { GroupSheet() }
         .alert("Route preview", isPresented: shortcutMessageBinding) {
             Button("OK") { shortcutMessage = nil }
         } message: {

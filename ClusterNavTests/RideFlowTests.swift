@@ -15,18 +15,22 @@ final class RideHarness {
     let speech = FakeSpeech()
     let audio = FakeAudio()
     let parking = FakeParkingLocator()
+    let groupTransport: FakeGroupTransport
     let model: AppModel
     let office = Coordinate(latitude: 12.9716, longitude: 77.5946)!
     let fuel = Favourite(label: "Fuel", coordinate: Coordinate(latitude: 12.95, longitude: 77.60)!)
 
-    init(storage: URL = TestStorage.directory(), defaults: UserDefaults? = nil, activities: FakeActivitySink? = nil) {
+    init(storage: URL = TestStorage.directory(), defaults: UserDefaults? = nil, activities: FakeActivitySink? = nil,
+         relay: FakeRelay = FakeRelay()) {
+        groupTransport = FakeGroupTransport(relay: relay)
         self.storage = storage
         self.defaults = defaults ?? UserDefaults(suiteName: "RideHarness-\(UUID())")!
         model = AppModel(configuration: AppConfiguration(navigationProvider: .apple, googleAPIKey: nil,
-                                                         liveNavigationAuthorized: false, provenStatusProfile: nil),
+                                                         liveNavigationAuthorized: false, provenStatusProfile: nil,
+                                                         groupRelayHost: "relay.test"),
                          defaults: self.defaults, provider: spy,
                          dependencies: .virtual(timers, storage: storage, calls: calls, speech: speech, audio: audio,
-                                                activities: activities, parking: parking))
+                                                activities: activities, parking: parking, groupTransport: groupTransport))
         model.locationAuthorization = { .authorizedWhenInUse }
     }
 

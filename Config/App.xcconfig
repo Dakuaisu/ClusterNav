@@ -6,6 +6,8 @@ N250_DEVELOPMENT_TEAM =
 N250_GOOGLE_API_KEY =
 N250_LIVE_NAVIGATION_AUTHORIZED = NO
 N250_STATUS_PROFILE =
+// Host of your own relay for group rides (relay/README.md); empty turns the feature off.
+N250_GROUP_RELAY_HOST =
 
 // Machine-local overrides (ignored by version control). Copy Local.example.xcconfig.
 #include? "Local.xcconfig"
