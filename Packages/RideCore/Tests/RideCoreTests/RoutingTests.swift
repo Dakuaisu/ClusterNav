@@ -91,6 +91,18 @@ struct RouteRequestGateTests {
     }
 }
 
+@Suite("Coordinate distance")
+struct CoordinateDistanceTests {
+    @Test func antipodalDistanceIsFinite() throws {
+        // This antipodal pair can round the Haversine intermediate above 1.
+        let start = try #require(Coordinate(latitude: 2.5, longitude: 0))
+        let antipode = try #require(Coordinate(latitude: -2.5, longitude: 180))
+        let distance = start.distance(to: antipode)
+        #expect(distance.isFinite)
+        #expect(abs(distance - 6_371_000 * .pi) < 1)
+    }
+}
+
 @Suite("Destination input")
 struct DestinationInputTests {
     @Test func parsesLatLng() throws {

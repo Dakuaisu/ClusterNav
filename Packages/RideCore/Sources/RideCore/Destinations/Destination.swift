@@ -30,7 +30,8 @@ public struct Coordinate: Sendable, Hashable, Codable {
         let p1 = latitude * .pi / 180, p2 = other.latitude * .pi / 180
         let dp = p2 - p1, dl = (other.longitude - longitude) * .pi / 180
         let a = sin(dp / 2) * sin(dp / 2) + cos(p1) * cos(p2) * sin(dl / 2) * sin(dl / 2)
-        return 2 * r * atan2(a.squareRoot(), (1 - a).squareRoot())
+        let clamped = min(max(a, 0), 1)
+        return 2 * r * atan2(clamped.squareRoot(), (1 - clamped).squareRoot())
     }
 }
 
