@@ -293,6 +293,21 @@ struct RideTrackTests {
         #expect(counter.counts["horizontalAccuracy"] == 3)
     }
 
+    @Test func exportedGPXNormalizesNegativeZero() throws {
+        let points = try [-0.0, 0.0, -12.5].map { value in
+            let coordinate = try #require(Coordinate(latitude: value, longitude: value))
+            return RideTrackPoint(coordinate: coordinate, timestamp: start, horizontalAccuracy: value, altitude: value)
+        }
+        let track = RideTrack(id: RideID(), startedAt: start, consentEpoch: "e", endedAt: start,
+                              complete: true, segments: [points])
+        let exported = try parsedTrack(track.gpx)
+        let exportedPoints = exported.elements(at: "trkseg/trkpt")
+        #expect(exportedPoints.map { $0.attributes["lat"] } == ["0.0", "0.0", "-12.5"])
+        #expect(exportedPoints.map { $0.attributes["lon"] } == ["0.0", "0.0", "-12.5"])
+        #expect(exported.values(at: "trkseg/trkpt/ele") == ["0.0", "0.0", "-12.5"])
+        #expect(exported.values(at: "trkseg/trkpt/extensions/horizontalAccuracy") == ["0.0", "0.0"])
+    }
+
     @Test func speedSummaryIsMissingWhenNoSpeedWasRecorded() {
         let empty = speedTrack([]).speedSummary
         #expect(empty.averageKmh == nil && empty.maximumKmh == nil)

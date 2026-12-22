@@ -140,9 +140,7 @@ enum RideGPX {
                 }
             }
             if let previous {
-                let distance = previous.coordinate.distance(to: point.coordinate)
-                // Haversine rounding can make the existing distance API return NaN at antipodes.
-                distanceMetres += distance.isFinite ? distance : 6_371_000 * .pi
+                distanceMetres += previous.coordinate.distance(to: point.coordinate)
             }
             speeds.add(point.speed)
             if let altitude = point.altitude, altitude.isFinite {
@@ -188,6 +186,7 @@ enum RideGPX {
     }
 
     private static func decimal(_ value: Double) -> String {
+        if value == 0 { return "0.0" }
         let raw = String(value)
         guard let e = raw.firstIndex(of: "e"), let exponent = Int(raw[raw.index(after: e)...]) else { return raw }
         let mantissa = raw[..<e]
