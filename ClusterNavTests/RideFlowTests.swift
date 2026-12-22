@@ -610,8 +610,11 @@ struct BikeSetupTests {
         setup.showArrow()
         answerWrites()
         setup.observeArrow(.pass)
-        h.wait(6)
-        answerWrites()
+        // The bike keeps answering while the arrow expires; silence would stall the link.
+        for _ in 0..<12 {
+            h.timers.advance(by: .milliseconds(500))
+            answerWrites()
+        }
         let cleared = transport.writes.count
         #expect(transport.writes.last == TbtFrame.stop())
         setup.turnNavigationOff()
