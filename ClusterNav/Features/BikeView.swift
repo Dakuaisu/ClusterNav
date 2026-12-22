@@ -75,6 +75,8 @@ struct BikeView: View {
                     }
                 }
 
+                ParkedBikeSection()
+
                 Section {
                     NavigationLink {
                         BikeSetupView()

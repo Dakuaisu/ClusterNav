@@ -54,10 +54,11 @@ ClusterNav is not affiliated with or endorsed by Bajaj Auto or Apple.
 | **Destinations from anywhere** | Search, Home and Work shortcuts, favourites and recents, a map long-press, coordinates or plus codes, pasted map links, the share extension, and Siri previews for Home and Work. |
 | **Several stops per trip** | Up to eight stops, reordered or removed before the ride. Each leg ends at its stop; continuing calculates a fresh route from where the rider is. Fuel and rest stops along the route can be suggested, ranked by the minutes they add. |
 | **GPX routes** | Import a GPX track and ride along its line in either direction. Turns are worked out from its shape; Apple Maps gives directions to the line when the rider is away from it. |
+| **Parked bike** | Saves where the bike was when it disconnects, with walking directions back to it. |
 | **Parked route rehearsal** | Step through every turn of the planned route before leaving and hear each cue through the selected headset. |
 | **Ride plans** | Save a destination, its stops and the toll and highway choices together; the route is calculated fresh each time. |
 | **Live Activity** | The current turn on the Lock Screen and Dynamic Island on supported devices. |
-| **Private by default** | Ride history, GPS recaps with GPX export, and ride recovery are each opt-in, stored on the phone only, and excluded from backups. A GPX export can leave out everything within 500 m of the start and end, with a preview of what will be shared. |
+| **Private by default** | Ride history, GPS recaps with GPX export, and ride recovery are each opt-in, stored on the phone only, and excluded from backups. The latest parked spot is saved by default on the phone only; turn it off or forget it on the Bike tab. A GPX export can leave out everything within 500 m of the start and end, with a preview of what will be shared. |
 | **Parked bench tools** | A simulation mode, a step-by-step bike compatibility check, a manual checklist and a Bluetooth console for inspecting what the cluster actually does. |
 
 ## How it works
@@ -119,6 +120,7 @@ The [setup guide](docs/setup.md) covers Xcode first-launch setup, Developer Mode
 - **Rehearse the route.** In the route preview, open **Rehearse this route** to step through each turn and tap **Hear it**. The cue plays on the audio output in use, so it also checks the headset.
 - **Stops on the way.** Add stops when confirming a destination or with **Add stops** in a live preview. A stop added during a ride comes next. **Fuel or a rest stop on the way** suggests places from Apple Maps, least added time first. Not yet tried against live Apple Maps results.
 - **GPX routes.** Tap **Import a GPX file** on the Ride tab, or open a `.gpx` file from Files. Tap the saved route to preview it; its menu has **Ride it in reverse**, **Rename** and **Remove**. Files with only a few points far apart are refused because they don't show which roads to take. There are no road names. Not yet tried on the road.
+- **Parked bike.** The Bike tab shows the last saved spot. It is saved when the bike disconnects during a ride or with the app open; use **Save where it's parked** otherwise.
 - **Favourites.** Use the menu beside a favourite to rename or remove it, or to set it as Home or Work.
 - **Ride plans.** In the route preview, tap **Save as a ride plan**. Plans appear on the Ride tab; using one sets Avoid tolls and Avoid highways to the plan's choices and asks for a fresh route.
 - **History.** On the **History** tab, tap the gear to open **History settings** and turn on **Keep ride history** or **Record GPS tracks** before a new ride. Both are off by default and work independently. One list groups rides by day, newest first, whether a ride has a summary, a track or both.

@@ -102,16 +102,30 @@ extension AppDependencies {
                      speech: FakeSpeech = FakeSpeech(), audio: FakeAudio = FakeAudio()) -> AppDependencies {
         AppDependencies(clock: SystemRideClock(), timers: SystemRideTimers(), storage: storage, calls: calls,
                          speech: speech, audio: audio, liveActivities: false, activitySink: FakeActivitySink(),
-                         startBluetooth: false)
+                         startBluetooth: false, parking: FakeParkingLocator())
     }
 
     /// Virtual time: nothing happens until the test advances the timers.
     @MainActor
     static func virtual(_ timers: ManualRideTimers, storage: URL = TestStorage.directory(), calls: FakeCalls = FakeCalls(),
                         speech: FakeSpeech = FakeSpeech(), audio: FakeAudio = FakeAudio(),
-                        activities: FakeActivitySink? = nil) -> AppDependencies {
+                        activities: FakeActivitySink? = nil,
+                        parking: FakeParkingLocator = FakeParkingLocator()) -> AppDependencies {
         AppDependencies(clock: timers.clock, timers: timers, storage: storage, calls: calls, speech: speech, audio: audio,
                          liveActivities: activities != nil, activitySink: activities ?? FakeActivitySink(),
-                         startBluetooth: false)
+                         startBluetooth: false, parking: parking)
     }
+}
+
+@MainActor
+final class FakeParkingLocator: ParkingLocator {
+    var pending: (@MainActor (LocationSample?) -> Void)?
+    var requests = 0
+
+    func locate(_ completion: @escaping @MainActor (LocationSample?) -> Void) {
+        requests += 1
+        pending = completion
+    }
+
+    func cancel() { pending = nil }
 }

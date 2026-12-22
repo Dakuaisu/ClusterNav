@@ -1,0 +1,121 @@
+import CoreLocation
+import Foundation
+import Observation
+import RideCore
+
+struct ParkedSpot: Codable, Equatable, Sendable {
+    let coordinate: Coordinate
+    let accuracy: Double
+    let savedAt: Date
+    /// The bike has connected again since, so it may have been moved.
+    var connectedSince = false
+}
+
+/// Where the bike was last left. Only the latest spot is kept, on this phone.
+@MainActor
+@Observable
+final class ParkedBikeStore {
+    private(set) var spot: ParkedSpot?
+    private(set) var problem: String?
+    var automatic: Bool {
+        didSet { defaults.set(automatic, forKey: Self.automaticKey) }
+    }
+    @ObservationIgnored private let file: RecordFile<ParkedSpot>
+    @ObservationIgnored private let defaults: UserDefaults
+    private static let automaticKey = "saveParkedBike"
+
+    init(directory: URL, defaults: UserDefaults) {
+        self.defaults = defaults
+        automatic = defaults.object(forKey: Self.automaticKey) as? Bool ?? true
+        file = RecordFile(directory: directory, name: "parked-bike.json", schemaVersion: 1, maxBytes: 10_000)
+        spot = (try? file.load()) ?? nil
+    }
+
+    func save(_ sample: LocationSample) {
+        store(ParkedSpot(coordinate: sample.coordinate, accuracy: sample.horizontalAccuracy, savedAt: sample.timestamp))
+    }
+
+    func bikeConnected() {
+        guard var spot, !spot.connectedSince else { return }
+        spot.connectedSince = true
+        store(spot)
+    }
+
+    func missed() {
+        problem = "Couldn't get your position when the bike disconnected."
+    }
+
+    func forget() {
+        do {
+            try file.delete()
+            spot = nil
+            problem = nil
+        } catch {
+            problem = "Couldn't remove the parked spot."
+        }
+    }
+
+    private func store(_ new: ParkedSpot) {
+        do {
+            try file.save(new)
+            spot = new
+            problem = nil
+        } catch {
+            problem = "Couldn't save the parked spot on this phone."
+        }
+    }
+}
+
+/// One short position request for the parked spot.
+@MainActor
+protocol ParkingLocator: AnyObject {
+    func locate(_ completion: @escaping @MainActor (LocationSample?) -> Void)
+    func cancel()
+}
+
+@MainActor
+final class CoreLocationParkingLocator: ParkingLocator {
+    private lazy var client = CoreLocationClient()
+    private var best: LocationSample?
+    private var completion: (@MainActor (LocationSample?) -> Void)?
+    private var timeout: Task<Void, Never>?
+
+    static let goodAccuracy = 30.0
+    static let usableAccuracy = 100.0
+
+    func locate(_ completion: @escaping @MainActor (LocationSample?) -> Void) {
+        cancel()
+        self.completion = completion
+        client.onSamples = { [weak self] in self?.received($0) }
+        client.onAuthorizationDenied = { [weak self] in self?.finish() }
+        client.start(background: false)
+        timeout = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            if !Task.isCancelled { self?.finish() }
+        }
+    }
+
+    func cancel() {
+        completion = nil
+        finish()
+    }
+
+    private func received(_ samples: [LocationSample]) {
+        for sample in samples where (0...Self.usableAccuracy).contains(sample.horizontalAccuracy)
+            && abs(sample.timestamp.timeIntervalSinceNow) < 15 {
+            if best.map({ sample.horizontalAccuracy < $0.horizontalAccuracy }) ?? true { best = sample }
+        }
+        if let best, best.horizontalAccuracy <= Self.goodAccuracy { finish() }
+    }
+
+    private func finish() {
+        guard timeout != nil else { return }
+        timeout?.cancel()
+        timeout = nil
+        client.stop()
+        let answer = (completion, best)
+        completion = nil
+        best = nil
+        answer.0?(answer.1)
+    }
+}

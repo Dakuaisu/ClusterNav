@@ -159,8 +159,10 @@ final class AppModel {
     let tracks: RideTrackStore
     let setup: BikeSetupModel
     let routes: RouteLibrary
+    let parked: ParkedBikeStore
     /// What happened to the last GPX file opened.
     private(set) var routeMessage: String?
+    private(set) var locatingParkedBike = false
 
     @ObservationIgnored private let clock: RideClock
     @ObservationIgnored private let timers: RideTimers
@@ -177,6 +179,8 @@ final class AppModel {
     @ObservationIgnored private var lastLinkSummary: DiagnosticsLog.LinkSummary?
     @ObservationIgnored let liveActivity: RideLiveActivity
     @ObservationIgnored private let calls: CallStateSource
+    @ObservationIgnored private let parking: ParkingLocator
+    @ObservationIgnored private var bikeWasReady = false
     @ObservationIgnored private var callInProgress = false
     @ObservationIgnored private var consoleHoldsStatus = false
     /// The call stays on the dashboard at least this long after it starts ringing.
@@ -283,6 +287,8 @@ final class AppModel {
         history = RideHistoryStore(directory: deps.storage, now: now, defaults: defaults)
         tracks = RideTrackStore(directory: deps.storage, defaults: defaults)
         routes = RouteLibrary(directory: deps.storage)
+        parked = ParkedBikeStore(directory: deps.storage, defaults: defaults)
+        parking = deps.parking
         let info = Bundle.main.infoDictionary ?? [:]
         setup = BikeSetupModel(directory: deps.storage,
                                appVersion: "\(info["CFBundleShortVersionString"] as? String ?? "?") (\(info["CFBundleVersion"] as? String ?? "?"))")
@@ -655,6 +661,41 @@ final class AppModel {
         }
         routeMessage = nil
         requestRoute(.initial, context: context, pending: Self.pending(for: context))
+    }
+
+    // MARK: Parked bike
+
+    func saveParkedBike() {
+        locateParkedBike(orUse: nil)
+    }
+
+    private func bikeLeft() {
+        guard parked.automatic else { return }
+        let now = clock.wallNow
+        let recent = provider?.lastFix?.sample
+        if let recent, FixRequirement(maxAge: 15, maxAccuracy: 30).accepts(recent, now: now) {
+            parked.save(recent)
+            return
+        }
+        locateParkedBike(orUse: recent.flatMap {
+            FixRequirement(maxAge: 60, maxAccuracy: 100).accepts($0, now: now) ? $0 : nil
+        })
+    }
+
+    /// Never asks for permission itself: a disconnection is no moment for a prompt.
+    private func locateParkedBike(orUse fallback: LocationSample?) {
+        switch locationAuthorization() {
+        case .authorizedAlways, .authorizedWhenInUse: break
+        default:
+            parked.missed()
+            return
+        }
+        locatingParkedBike = true
+        parking.locate { [weak self] sample in
+            guard let self else { return }
+            locatingParkedBike = false
+            if let sample = sample ?? fallback { parked.save(sample) } else { parked.missed() }
+        }
     }
 
     @MainActor
@@ -1630,6 +1671,16 @@ final class AppModel {
         if link != lastLinkSummary {
             lastLinkSummary = link
             record(.link(link))
+        }
+        if bike.state.isReady != bikeWasReady {
+            bikeWasReady = bike.state.isReady
+            if bikeWasReady {
+                parking.cancel()
+                locatingParkedBike = false
+                parked.bikeConnected()
+            } else {
+                bikeLeft()
+            }
         }
         updateHealth()
         scheduleWake()

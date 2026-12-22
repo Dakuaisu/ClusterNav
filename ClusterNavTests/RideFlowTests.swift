@@ -14,6 +14,7 @@ final class RideHarness {
     let calls = FakeCalls()
     let speech = FakeSpeech()
     let audio = FakeAudio()
+    let parking = FakeParkingLocator()
     let model: AppModel
     let office = Coordinate(latitude: 12.9716, longitude: 77.5946)!
     let fuel = Favourite(label: "Fuel", coordinate: Coordinate(latitude: 12.95, longitude: 77.60)!)
@@ -25,7 +26,7 @@ final class RideHarness {
                                                          liveNavigationAuthorized: false, provenStatusProfile: nil),
                          defaults: self.defaults, provider: spy,
                          dependencies: .virtual(timers, storage: storage, calls: calls, speech: speech, audio: audio,
-                                                activities: activities))
+                                                activities: activities, parking: parking))
         model.locationAuthorization = { .authorizedWhenInUse }
     }
 

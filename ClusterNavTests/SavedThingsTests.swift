@@ -15,6 +15,23 @@ struct SavedThingsTests {
         return url
     }
 
+    private func sample(age: TimeInterval = 0, accuracy: Double = 5) -> LocationSample {
+        LocationSample(coordinate: h.office, horizontalAccuracy: accuracy, timestamp: h.clock.wallNow.addingTimeInterval(-age))
+    }
+
+    private func connect() {
+        let pump = h.attachBike(RecordingTransport())
+        while pump.hasWriteInFlight { pump.didCompleteWrite(on: .navigation, success: true) }
+    }
+
+    /// The link is only gone once its final clear has been answered.
+    private func disconnect() {
+        let pump = h.attachBike(RecordingTransport())
+        h.model.bike.disconnect()
+        while pump.hasWriteInFlight { pump.didCompleteWrite(on: .navigation, success: true) }
+        #expect(!h.model.bike.state.isReady)
+    }
+
     @Test func turningTheFavouriteSwitchOffRemovesIt() {
         for save in [true, true, false] {
             h.model.propose(h.office, label: "Office")
@@ -59,5 +76,42 @@ struct SavedThingsTests {
     @Test func aBadFileIsExplainedAndSavesNothing() async throws {
         await h.model.importRoute(from: try gpx(points: 1))
         #expect(h.model.routeMessage == "That file has no track or route to follow." && h.model.routes.routes.isEmpty)
+    }
+
+    @Test func losingTheBikeSavesWhereItIs() {
+        connect()
+        h.spy.lastFix = AdmittedFix(sample: sample(), measuredAt: h.clock.now, expiresAt: h.clock.now + .seconds(5))
+        disconnect()
+        #expect(h.model.parked.spot?.coordinate == h.office && h.parking.requests == 0)
+        let later = RideHarness(storage: h.storage, defaults: h.defaults)
+        #expect(later.model.parked.spot?.connectedSince == false)
+        _ = later.attachBike(RecordingTransport())
+        #expect(later.model.parked.spot?.connectedSince == true)
+    }
+
+    @Test func aBetterPositionIsAskedForAndReconnectingCancelsIt() {
+        connect()
+        h.spy.lastFix = AdmittedFix(sample: sample(accuracy: 80), measuredAt: h.clock.now, expiresAt: h.clock.now + .seconds(5))
+        disconnect()
+        #expect(h.parking.requests == 1 && h.model.parked.spot == nil)
+        h.parking.pending?(nil)
+        #expect(h.model.parked.spot?.accuracy == 80, "the coarse position is better than none")
+        connect()
+        h.spy.lastFix = nil
+        disconnect()
+        connect()
+        #expect(h.parking.pending == nil && !h.model.locatingParkedBike)
+    }
+
+    @Test func automaticSavingCanBeTurnedOff() {
+        h.model.parked.automatic = false
+        connect()
+        disconnect()
+        #expect(h.parking.requests == 0 && h.model.parked.spot == nil)
+        h.model.saveParkedBike()
+        h.parking.pending?(sample())
+        #expect(h.model.parked.spot != nil)
+        h.model.parked.forget()
+        #expect(h.model.parked.spot == nil)
     }
 }

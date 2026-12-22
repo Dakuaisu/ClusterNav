@@ -23,10 +23,12 @@ struct AppDependencies {
     var liveActivities: Bool
     var activitySink: ActivitySink
     var startBluetooth = true
+    var parking: ParkingLocator
 
     static func live() -> AppDependencies {
         AppDependencies(clock: SystemRideClock(), timers: SystemRideTimers(), storage: StorageLocation.standard,
                         calls: CallMonitor(), speech: SystemSpeechClient(), audio: SystemAudioSessionClient(),
-                        liveActivities: true, activitySink: ActivityKitSink())
+                        liveActivities: true, activitySink: ActivityKitSink(),
+                        parking: CoreLocationParkingLocator())
     }
 }
