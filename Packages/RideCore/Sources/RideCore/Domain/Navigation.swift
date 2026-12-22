@@ -100,6 +100,9 @@ public struct NavigationSnapshot: Sendable, Equatable {
     public var measurementAt: MonotonicInstant?
     public var state: NavigationState
     public var step: GuidanceStep?
+    /// The maneuver right after `step`, when there is hardly time between them.
+    /// Its distance is measured from `step`, not from the rider.
+    public var followingStep: GuidanceStep?
     public var remainingMetres: Int?
     public var remainingSeconds: Int?
     public var destinationETA: Date?
@@ -113,7 +116,8 @@ public struct NavigationSnapshot: Sendable, Equatable {
         remainingMetres: Int? = nil,
         remainingSeconds: Int? = nil,
         destinationETA: Date? = nil,
-        measurementAt: MonotonicInstant? = nil
+        measurementAt: MonotonicInstant? = nil,
+        followingStep: GuidanceStep? = nil
     ) {
         self.session = session
         self.generation = generation
@@ -124,6 +128,7 @@ public struct NavigationSnapshot: Sendable, Equatable {
         self.remainingMetres = remainingMetres
         self.remainingSeconds = remainingSeconds
         self.destinationETA = destinationETA
+        self.followingStep = followingStep
     }
 }
 

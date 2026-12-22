@@ -165,6 +165,21 @@ struct ActiveRideView: View {
         if let road = (model.estimate?.step ?? currentStep)?.roadText, !road.isEmpty {
             Text(road).font(secondary).foregroundStyle(.white.opacity(0.75))
         }
+        if let following = currentStep == nil ? nil : currentSnapshot?.followingStep {
+            HStack(spacing: 8) {
+                Text("Then")
+                Image(systemName: TurnCard.symbol(for: following.maneuver)).foregroundStyle(.cyan)
+                if following.distanceMetres >= 20 { Text("in \(Format.distance(Double(following.distanceMetres)))") }
+            }
+            .font(secondary.weight(.semibold))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background(.white.opacity(0.14), in: Capsule())
+            .padding(.top, 4)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Then \(VoicePromptPlanner.phrase(following, roads: false))")
+            .accessibilityIdentifier("followingTurn")
+        }
     }
 
     @ViewBuilder

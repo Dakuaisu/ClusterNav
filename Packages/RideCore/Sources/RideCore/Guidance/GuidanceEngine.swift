@@ -305,9 +305,24 @@ public final class GuidanceEngine {
         step.roundaboutAngleDegrees = next.roundaboutAngleDegrees
         step.roundaboutPhase = phase
         s.step = step
+        s.followingStep = following(index)
         s.remainingMetres = Int(remaining.rounded())
         s.remainingSeconds = totalMetres > 0 ? Int((expectedTravelSeconds * remaining / totalMetres).rounded()) : 0
         return s
+    }
+
+    static let chainedMetres = 150.0
+
+    private func following(_ index: Int) -> GuidanceStep? {
+        let current = maneuvers[index]
+        guard current.maneuver != .arrival,
+              let after = maneuvers[(index + 1)...].firstIndex(where: { $0.maneuver != .straight }) else { return nil }
+        let next = maneuvers[after]
+        let gap = next.countdownAlong - current.along
+        guard next.maneuver != .unsupported, gap <= Self.chainedMetres else { return nil }
+        return GuidanceStep(maneuver: next.maneuver, roundaboutExit: next.exitNumber,
+                            roundaboutDirection: next.roundaboutDirection, distanceMetres: Int(max(gap, 0).rounded()),
+                            roadText: next.road, sequence: after)
     }
 
     private func snapshot(_ state: NavigationState, at instant: MonotonicInstant) -> NavigationSnapshot {

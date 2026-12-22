@@ -80,14 +80,14 @@ public struct VoicePromptPlanner: Sendable {
     public func repeatPrompt(for snapshot: NavigationSnapshot) -> String? {
         guard snapshot.state == .active, let next = snapshot.step, next.maneuver != .unsupported else { return nil }
         if next.maneuver == .straight { return "Continue straight for \(Self.spoken(next.distanceMetres))." }
-        return "In \(Self.spoken(next.distanceMetres)), \(phrase(next))."
+        return "In \(Self.spoken(next.distanceMetres)), \(phrase(next))\(Self.chained(snapshot))."
     }
 
     /// The current instruction for a cue that was due but not heard: worded as the
     /// final cue when the maneuver is that close, otherwise with the current distance.
     public func resumePrompt(for snapshot: NavigationSnapshot) -> String? {
         guard let text = repeatPrompt(for: snapshot), let next = snapshot.step else { return nil }
-        if next.maneuver != .straight, next.distanceMetres <= Self.nowMetres { return "Now, \(phrase(next))." }
+        if next.maneuver != .straight, next.distanceMetres <= Self.nowMetres { return "Now, \(phrase(next))\(Self.chained(snapshot))." }
         return text
     }
 
@@ -126,12 +126,12 @@ public struct VoicePromptPlanner: Sendable {
         if d <= Self.nowMetres {
             guard spoken < .now else { return nil }
             spoken = .now
-            return "Now, \(phrase)."
+            return "Now, \(phrase)\(Self.chained(snapshot))."
         }
         if d <= Self.midMetres {
             guard spoken < .mid else { return nil }
             spoken = .mid
-            return "In \(Self.spoken(d)), \(phrase)."
+            return "In \(Self.spoken(d)), \(phrase)\(Self.chained(snapshot))."
         }
         if style == .detailed, d <= Self.farMetres, d >= Self.farFloorMetres {
             guard spoken < .far else { return nil }
@@ -139,6 +139,11 @@ public struct VoicePromptPlanner: Sendable {
             return "In \(Self.spoken(d)), \(phrase)."
         }
         return nil
+    }
+
+    /// ", then turn right" for a turn that follows at once.
+    static func chained(_ snapshot: NavigationSnapshot) -> String {
+        snapshot.followingStep.map { ", then \(phrase($0, roads: false))" } ?? ""
     }
 
     func phrase(_ step: GuidanceStep) -> String {

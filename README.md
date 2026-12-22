@@ -49,6 +49,7 @@ ClusterNav is not affiliated with or endorsed by Bajaj Auto or Apple.
 | **Dashboard guidance** | Turn arrows, distance to the turn, remaining distance and arrival time on the N250's existing cluster, sent as 48-byte frames over BLE. |
 | **On-phone guidance engine** | Snaps GPS to the route, tracks progress, detects off-route riding, reroutes, and handles roundabout exits and arrival. |
 | **Stale data is never shown as a direction** | One ride-health evaluator decides whether any surface may show a turn. A position older than 5 s or worse than 50 m pauses the arrows on the phone, the dashboard and the Lock Screen. In a short GPS gap the phone alone may show an estimate, marked as one. |
+| **The turn after next** | When two turns come within 150 m of each other, the phone shows **Then** with the second one and says both together. |
 | **Route choice** | Up to three Apple Maps alternatives from one request, selectable in a list or by tapping the line on the map, with avoid-tolls and avoid-highways options. |
 | **Spoken directions** | Detailed or concise prompts through the helmet, earphones or speaker, with repeat, and a hold when a headset disconnects. |
 | **Destinations from anywhere** | Search, Home and Work shortcuts, favourites and recents, a map long-press, coordinates or plus codes, pasted map links, the share extension, and Siri previews for Home, Work and favourites. |
