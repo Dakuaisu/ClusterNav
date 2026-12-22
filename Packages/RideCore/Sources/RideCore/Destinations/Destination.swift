@@ -204,8 +204,18 @@ public struct FavouritesList: Sendable, Equatable, Codable {
 
     public static let maxLabelLength = 60
 
+    /// Closer than this is the same place saved twice, not the shop next door.
+    public static let samePlaceMetres = 25.0
+
+    public func matching(_ coordinate: Coordinate) -> Favourite? {
+        items.filter { $0.coordinate.distance(to: coordinate) < Self.samePlaceMetres }
+            .min { $0.coordinate.distance(to: coordinate) < $1.coordinate.distance(to: coordinate) }
+    }
+
+    /// A place that is already saved keeps its entry and the rider's name for it.
     @discardableResult
     public mutating func add(label: String, coordinate: Coordinate) -> Favourite {
+        if let existing = matching(coordinate) { return existing }
         let favourite = Favourite(label: Self.normalised(label, fallback: coordinate), coordinate: coordinate)
         items.append(favourite)
         return favourite
@@ -218,6 +228,11 @@ public struct FavouritesList: Sendable, Equatable, Codable {
 
     public mutating func delete(_ id: UUID) {
         items.removeAll { $0.id == id }
+    }
+
+    /// Removes the place along with any duplicate entries for it.
+    public mutating func delete(at coordinate: Coordinate) {
+        items.removeAll { $0.coordinate.distance(to: coordinate) < Self.samePlaceMetres }
     }
 
     public static func normalised(_ label: String, fallback: Coordinate) -> String {

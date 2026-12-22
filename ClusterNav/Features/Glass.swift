@@ -120,3 +120,22 @@ struct PrimaryButtonStyle: ButtonStyle {
             .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
+
+/// The visible way to change or remove a saved row; swiping alone is easy to miss.
+struct RowMenu<Items: View>: View {
+    let name: String
+    @ViewBuilder let items: Items
+
+    var body: some View {
+        Menu {
+            items
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .font(.title3)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Options for \(name)")
+        .accessibilityIdentifier("options-\(name)")
+    }
+}

@@ -433,12 +433,17 @@ final class AppModel {
         case home, work
     }
 
-    func confirmDestination(label: String, saveAsFavourite: Bool, shortcut: Shortcut? = nil, stop: Favourite? = nil) {
+    /// `saveAsFavourite`: true saves the place, false removes it if it was saved, nil leaves it.
+    func confirmDestination(label: String, saveAsFavourite: Bool?, shortcut: Shortcut? = nil, stop: Favourite? = nil) {
         guard case .confirming(var pending) = stage else { return }
         pending.label = label.trimmingCharacters(in: .whitespacesAndNewlines)
         pending.stop = stop.map { RideDestination(coordinate: $0.coordinate, label: $0.label, provenance: .saved) }
-        if saveAsFavourite {
-            favourites.add(label: pending.label, coordinate: pending.coordinate)
+        if let saveAsFavourite {
+            if saveAsFavourite {
+                favourites.add(label: pending.label, coordinate: pending.coordinate)
+            } else {
+                favourites.delete(at: pending.coordinate)
+            }
             persistFavourites()
         }
         if let shortcut { setShortcut(shortcut, label: pending.label, coordinate: pending.coordinate) }
@@ -468,7 +473,7 @@ final class AppModel {
     func navigate(to place: Favourite) {
         guard stage == .choosing || isFailed else { return }
         stage = .confirming(PendingDestination(coordinate: place.coordinate, label: place.label, provenance: .saved))
-        confirmDestination(label: place.label, saveAsFavourite: false)
+        confirmDestination(label: place.label, saveAsFavourite: nil)
     }
 
     func setShortcut(_ shortcut: Shortcut, label: String, coordinate: Coordinate) {

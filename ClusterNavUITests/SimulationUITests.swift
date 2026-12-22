@@ -193,8 +193,8 @@ final class SimulationUITests: XCTestCase {
         app.buttons["cancelDestinationButton"].tap()
 
         XCTAssertTrue(reveal(favourite, in: app.collectionViews.firstMatch))
-        favourite.swipeLeft()
-        app.buttons["Delete"].tap()
+        app.buttons["options-\(name)"].tap()
+        app.buttons["Remove from favourites"].tap()
         XCTAssertFalse(favourite.waitForExistence(timeout: 2))
     }
 

@@ -15,6 +15,14 @@ struct SavedPlacesTests {
         #expect(places.recents.map(\.label) == ["Office gate", "Orion Mall"])
     }
 
+    @Test func removingAFavouriteTakesItsOldDuplicatesToo() {
+        var list = FavouritesList(items: [Favourite(label: "Office", coordinate: office), Favourite(label: "Mall", coordinate: mall),
+                                          Favourite(label: "Office", coordinate: office)])
+        #expect(list.matching(office)?.label == "Office")
+        list.delete(at: office)
+        #expect(list.items.map(\.label) == ["Mall"] && list.matching(office) == nil)
+    }
+
     @Test func recentsAreCapped() {
         var places = SavedPlaces()
         for i in 0..<12 {

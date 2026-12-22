@@ -233,25 +233,33 @@ struct DestinationPicker: View {
                         .foregroundStyle(.secondary)
                 }
                 ForEach(model.favourites.items) { favourite in
-                    Button {
-                        model.propose(favourite.coordinate, label: favourite.label)
-                    } label: {
-                        Label(favourite.label, systemImage: "star.fill")
+                    HStack {
+                        Button {
+                            model.propose(favourite.coordinate, label: favourite.label)
+                        } label: {
+                            Label(favourite.label, systemImage: "star.fill")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityIdentifier("favourite-\(favourite.label)")
+                        RowMenu(name: favourite.label) {
+                            Button("Rename", systemImage: "pencil") {
+                                newLabel = favourite.label
+                                renaming = favourite
+                            }
+                            Button("Set as Home", systemImage: "house") { setShortcut(.home, to: favourite) }
+                            Button("Set as Work", systemImage: "briefcase") { setShortcut(.work, to: favourite) }
+                            Button("Remove from favourites", systemImage: "trash", role: .destructive) {
+                                model.deleteFavourite(favourite.id)
+                            }
+                        }
                     }
-                    .accessibilityIdentifier("favourite-\(favourite.label)")
+                    .buttonStyle(.borderless)
                     .swipeActions {
                         Button("Delete", role: .destructive) { model.deleteFavourite(favourite.id) }
                         Button("Rename") {
                             newLabel = favourite.label
                             renaming = favourite
-                        }
-                    }
-                    .contextMenu {
-                        Button("Set as Home", systemImage: "house") {
-                            setShortcut(.home, to: favourite)
-                        }
-                        Button("Set as Work", systemImage: "briefcase") {
-                            setShortcut(.work, to: favourite)
                         }
                     }
                 }
@@ -333,6 +341,14 @@ private struct ShortcutButton: View {
             }
         }
         .buttonStyle(PillStyle())
+        .contextMenu {
+            if place != nil {
+                Button("Change \(title)", systemImage: "pencil") { onUnset() }
+                Button("Remove \(title)", systemImage: "trash", role: .destructive) {
+                    model.clearShortcut(title == "Home" ? .home : .work)
+                }
+            }
+        }
         .accessibilityHint(place == nil ? "Set your \(title) shortcut" : "Get routes to \(title)")
         .accessibilityIdentifier("shortcut-\(title)")
     }
@@ -470,6 +486,7 @@ struct DestinationConfirmation: View {
     @State private var saveAsFavourite = false
     @State private var shortcut: AppModel.Shortcut?
     @State private var stopID: UUID?
+    @State private var wasFavourite = false
     @State private var showShortcutReplacement = false
 
     init(pending: AppModel.PendingDestination) {
@@ -498,7 +515,7 @@ struct DestinationConfirmation: View {
                         TextField("Name (optional)", text: $label)
                             .font(.headline)
                             .accessibilityIdentifier("labelField")
-                        Toggle("Save as favourite", isOn: $saveAsFavourite)
+                        Toggle(wasFavourite ? "Saved as favourite" : "Save as favourite", isOn: $saveAsFavourite)
                             .accessibilityIdentifier("saveFavouriteToggle")
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Set as a one-tap shortcut")
@@ -547,6 +564,11 @@ struct DestinationConfirmation: View {
                 .listRowBackground(RideTheme.card)
             }
             .rideListStyle()
+            .onAppear {
+                guard !wasFavourite, model.favourites.matching(pending.coordinate) != nil else { return }
+                wasFavourite = true
+                saveAsFavourite = true
+            }
             .navigationTitle("Destination")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
