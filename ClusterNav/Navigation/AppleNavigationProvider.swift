@@ -109,6 +109,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     private var routeAnnotations: [RoutePreviewAnnotation] = []
     private var routeIdentities: [ObjectIdentifier: (PreparedRouteHandle, RouteOption.ID)] = [:]
     private var guiding = false
+    private var roaming = false
     private var followAnimations = true
     /// The rider moved the map since it last framed the route; don't move it back.
     private var riderMovedMap = false
@@ -407,12 +408,21 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         if let lastFix, clock.now < lastFix.expiresAt { handle(lastFix) }
     }
 
+    func startRoaming() {
+        roaming = true
+        showsGroup = false
+        acquire(.guidance)
+        mapView.setUserTrackingMode(.followWithHeading, animated: followAnimations)
+        if let lastFix, clock.now < lastFix.expiresAt { handle(lastFix) }
+    }
+
     func stop() {
         if let pendingOperation { cancelPreparation(pendingOperation) }
         let pending = waiters
         waiters = []
         pending.forEach { $0.timeout.cancel() }
         guiding = false
+        roaming = false
         owners = owners.filter { $0 == .map || $0 == .group }
         updateLocationRunning()
         if let active {
@@ -432,7 +442,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     func recenter() {
         showsGroup = false
         if guiding || overlays.isEmpty {
-            mapView.setUserTrackingMode(guiding ? .followWithHeading : .follow, animated: followAnimations)
+            mapView.setUserTrackingMode(guiding || roaming ? .followWithHeading : .follow, animated: followAnimations)
         } else {
             showWholeRoute()
         }
@@ -442,12 +452,12 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         // Hiding the position ends following, so the mode is put back with the map.
         if !visible, mapView.showsUserLocation { hiddenTrackingMode = mapView.userTrackingMode }
         mapView.showsUserLocation = visible
-        if visible, guiding, let hiddenTrackingMode, hiddenTrackingMode != .none {
+        if visible, guiding || roaming, let hiddenTrackingMode, hiddenTrackingMode != .none {
             mapView.setUserTrackingMode(hiddenTrackingMode, animated: false)
         }
         if visible { hiddenTrackingMode = nil }
         if visible { acquire(.map) } else { release(.map) }
-        if visible, !centredOnce, !guiding, overlays.isEmpty {
+        if visible, !centredOnce, !guiding, !roaming, overlays.isEmpty {
             centredOnce = true
             mapView.setUserTrackingMode(.follow, animated: false)
         }
@@ -530,6 +540,10 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     }
 
     private func handle(_ fix: AdmittedFix) {
+        if roaming {
+            onFix?(fix)
+            return
+        }
         guard guiding, active != nil else { return }
         onFix?(fix)
         if active?.approaching == true, !reachedLine(fix) { return }
@@ -649,7 +663,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         if owners.isEmpty && waiters.isEmpty {
             location.stop()
         } else {
-            location.start(background: guiding || shareHandler != nil)
+            location.start(background: guiding || roaming || shareHandler != nil)
         }
     }
 

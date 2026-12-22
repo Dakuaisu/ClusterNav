@@ -136,6 +136,9 @@ protocol LiveNavigationProvider: AnyObject {
     func setMapInsets(_ insets: UIEdgeInsets)
     func setFollowAnimations(_ enabled: Bool)
     func startGuidance()
+    /// Follows the rider without a route: every accepted position reaches `onFix`, with the
+    /// phone locked too, until `stop()`.
+    func startRoaming()
     func stop()
     /// Every accepted position goes to `handler`, riding or not and with the phone locked,
     /// until this is called with nil.
@@ -171,6 +174,7 @@ extension LiveNavigationProvider {
 }
 
 extension LiveNavigationProvider {
+    func startRoaming() {}
     func sharePositions(with handler: ((LocationSample) -> Void)?) {}
     func showGroup(_ markers: [GroupMarker], meeting: Coordinate?) {}
     func focusOnRider(_ id: UUID) {}

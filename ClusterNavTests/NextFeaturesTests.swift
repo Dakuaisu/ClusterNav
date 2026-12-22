@@ -159,4 +159,71 @@ struct NextFeaturesTests {
         h.spy.onLongPress?(h.fuel.coordinate)
         #expect(h.model.droppedPin == nil && h.model.isRiding)
     }
+
+    // MARK: Just ride
+
+    private func ride(_ metres: Double, speed: Double = 10) {
+        h.spy.onFix?(AdmittedFix(sample: LocationSample(coordinate: FakeDirections.point(h.office, x: 0, y: metres),
+                                                        horizontalAccuracy: 5, timestamp: h.clock.wallNow, speed: speed),
+                                 measuredAt: h.clock.now, expiresAt: h.clock.now + .seconds(5)))
+    }
+
+    @Test func justRidingRecordsWithoutARoute() throws {
+        h.model.tracks.setEnabled(true)
+        h.model.history.setEnabled(true)
+        let transport = RecordingTransport()
+        _ = h.attachBike(transport)
+        let writes = transport.writes.count
+        h.model.startFreeRide()
+        #expect(h.model.stage == .freeRide && h.model.tracks.isRecording && h.spy.requests.isEmpty)
+        #expect(h.model.diagnosticsLockReason != nil)
+        for i in 0...20 {
+            ride(Double(i) * 40)
+            h.timers.advance(by: .seconds(4))
+        }
+        #expect(abs((h.model.freeRide?.metres ?? 0) - 800) < 45)
+        #expect(h.model.spokenRideStatus().hasPrefix("You've ridden"))
+        #expect(transport.writes.count == writes, "nothing is sent to the dashboard")
+        let id = try #require(h.model.freeRide?.id)
+        h.model.stopNavigation()
+        #expect(h.model.stage == .choosing && h.model.freeRide == nil && h.spy.stops == 1 && h.model.selectedTab == .history)
+        #expect(h.model.tracks.route(id)?.pointCount == 21 && h.model.tracks.route(id)?.endedAt != nil)
+        #expect(h.model.history.rides.first?.outcome == .completed)
+    }
+
+    @Test func justRidingWithoutRecordingKeepsNothing() {
+        h.model.startFreeRide()
+        ride(0)
+        h.wait()
+        ride(100)
+        #expect(!h.model.tracks.isRecording)
+        h.model.stopNavigation()
+        #expect(h.model.tracks.tracks.isEmpty && h.model.history.rides.isEmpty && h.model.selectedTab == .ride)
+    }
+
+    @Test func justRidingNeedsLocationAndNothingElseGoingOn() {
+        h.model.locationAuthorization = { .denied }
+        h.model.startFreeRide()
+        #expect(h.model.stage == .choosing && h.model.freeRideMessage?.contains("Location access is off") == true)
+        h.model.locationAuthorization = { .authorizedWhenInUse }
+        h.startRide()
+        h.model.startFreeRide()
+        #expect(h.model.isRiding && h.model.freeRide == nil)
+    }
+
+    @Test func positionsKeepComingWhileJustRiding() {
+        let timers = ManualRideTimers(clock: ManualClock())
+        let location = FakeLocation()
+        let provider = AppleNavigationProvider(clock: timers.clock, timers: timers, defaults: UserDefaults(suiteName: UUID().uuidString)!,
+                                               location: location, directions: FakeDirections())
+        var fixes = 0
+        provider.onFix = { _ in fixes += 1 }
+        location.onSamples?([])
+        provider.startRoaming()
+        #expect(location.isRunning)
+        location.deliver(h.office, clock: timers.clock)
+        #expect(fixes == 1)
+        provider.stop()
+        #expect(!location.isRunning)
+    }
 }

@@ -261,6 +261,8 @@ final class RideTrackStore {
         flush()
     }
 
+    var isRecording: Bool { enabled && active != nil }
+
     @discardableResult
     func add(_ sample: LocationSample, now: Date, awaitingNavigation: Bool = false) -> Bool {
         if pendingNavigationFlush != nil { checkpoint() }

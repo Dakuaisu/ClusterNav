@@ -112,6 +112,10 @@ extension AppModel {
 
     func spokenRideStatus() -> String {
         if case .atStop = stage { return "You're at your stop. Continue in the app when you're ready." }
+        if let freeRide {
+            let time = Format.duration(Date().timeIntervalSince(freeRide.startedAt))
+            return "You've ridden \(Format.distance(freeRide.metres)) in \(time)."
+        }
         guard isRiding else { return Self.notRiding }
         if let routeApproach {
             return "Your route is \(VoicePromptPlanner.spoken(Int(routeApproach.metres))) to the \(routeApproach.compass)."

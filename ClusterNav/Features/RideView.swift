@@ -28,12 +28,16 @@ struct RideView: View {
                         ActiveRideView(pending: ridingTo, showingCockpit: $showingCockpit,
                                        coveredTop: $coveredTop, coveredBottom: $coveredBottom)
                             .transition(.asymmetric(insertion: reduceMotion ? .opacity : .identity, removal: .opacity))
+                    } else if model.stage == .freeRide {
+                        FreeRideView(coveredTop: $coveredTop, coveredBottom: $coveredBottom)
+                            .transition(.opacity)
                     } else {
                         planning(height: geometry.size.height)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
                 .animation(reduceMotion ? nil : RideTheme.motion, value: ridingTo == nil)
+                .animation(reduceMotion ? nil : RideTheme.motion, value: model.stage == .freeRide)
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: showingCockpit)
             }
             .toolbar(.hidden, for: .navigationBar)
@@ -54,7 +58,7 @@ struct RideView: View {
                     case .choosing, .requesting, .preview, .atStop, .failed:
                         panelSize = .medium
                         showingCockpit = false
-                    case .confirming, .navigating: break
+                    case .confirming, .navigating, .freeRide: break
                     }
                 }
             }
@@ -164,7 +168,7 @@ struct RideView: View {
                     Text("These are on this phone and work without a connection.")
                 }
             }
-        case .navigating:
+        case .navigating, .freeRide:
             EmptyView()
         }
 

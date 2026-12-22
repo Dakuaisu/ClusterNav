@@ -27,7 +27,7 @@ struct RideMap: View {
         case .choosing, .confirming: "Long-press to set a destination"
         case .preview: model.mode == .simulation ? "Simulation: route not drawn on the map" : "Tap a route, or hold to add a stop"
         case .navigating: model.mode == .simulation ? "Simulated ride - not drawn on the map" : nil
-        case .failed, .requesting, .atStop: nil
+        case .failed, .requesting, .atStop, .freeRide: nil
         }
     }
 }

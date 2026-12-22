@@ -61,6 +61,14 @@ final class AppModel {
         /// Leg one ended at the stop; nothing is guided until the rider continues.
         case atStop(PendingDestination)
         case failed(PendingDestination, String)
+        /// Out for a ride with no destination.
+        case freeRide
+    }
+
+    struct FreeRide: Equatable {
+        let id: RideID
+        let startedAt: Date
+        var metres = 0.0
     }
 
     /// A rider-visible route calculation during a ride (reroute or replacement).
@@ -102,6 +110,10 @@ final class AppModel {
     private(set) var guidance: NavigationSnapshot?
     /// The journey being ridden: itinerary, leg and preferences.
     private(set) var ride: RideContext?
+    private(set) var freeRide: FreeRide?
+    /// Why Just ride couldn't start.
+    private(set) var freeRideMessage: String?
+    @ObservationIgnored private var freeRideTotals = RideAccumulator()
     private(set) var routeOperation: RouteOperationStatus = .idle
     private(set) var startStatus: StartStatus = .idle
     private(set) var previewExpired = false
@@ -399,6 +411,11 @@ final class AppModel {
             parkIfStopped(fix.sample)
             history.add(fix.fix, now: clock.wallNow)
             let now = clock.wallNow
+            if freeRide != nil {
+                freeRideTotals.add(fix.fix)
+                freeRide?.metres = freeRideTotals.estimatedMetres
+                tracks.add(fix.sample, now: now)
+            }
             if mode == .live, journeyStarted, isRiding, !arrivalFinalized,
                let session = coordinator.session,
                tracks.add(fix.sample, now: now, awaitingNavigation: true) {
@@ -481,6 +498,7 @@ final class AppModel {
         case .preview: return "A route is open on the Ride tab (Choose a route)."
         case .navigating: return "A ride is in progress on the Ride tab."
         case .atStop: return "A ride is paused at its stop on the Ride tab."
+        case .freeRide: return "A ride is in progress on the Ride tab."
         case .choosing, .confirming, .failed:
             return navigationState == .active || navigationState == .rerouting ? "Navigation is still active." : nil
         }
@@ -905,7 +923,7 @@ final class AppModel {
         switch stage {
         case .choosing, .failed, .navigating: !arrivalFinalized || !isRiding
         case .preview: proposal?.reason == .initial
-        case .confirming, .requesting, .atStop: false
+        case .confirming, .requesting, .atStop, .freeRide: false
         }
     }
 
@@ -978,7 +996,7 @@ final class AppModel {
         let recent = provider?.lastFix?.sample
         if let recent, FixRequirement(maxAge: 15, maxAccuracy: 30).accepts(recent, now: now) {
             // A link lost at speed is only a bad link; the ride goes on to where it really ends.
-            parksWhenStopped = isRiding && (recent.speed ?? 0) > Self.ridingMetresPerSecond
+            parksWhenStopped = (isRiding || freeRide != nil) && (recent.speed ?? 0) > Self.ridingMetresPerSecond
             if !parksWhenStopped { parked.save(recent, manual: false) }
             return
         }
@@ -1761,7 +1779,64 @@ final class AppModel {
         rideRoute(routeBack)
     }
 
+    // MARK: Just ride
+
+    /// Out without a destination: recording, the map and the group, but no directions.
+    func startFreeRide() {
+        guard stage == .choosing || isFailed else { return }
+        freeRideMessage = freeRideBlocker
+        guard freeRideMessage == nil, let provider else { return }
+        let now = clock.wallNow
+        let ride = FreeRide(id: RideID(), startedAt: now)
+        freeRide = ride
+        freeRideTotals = RideAccumulator()
+        stage = .freeRide
+        selectedTab = .ride
+        history.begin(ride.id, startedAt: now, now: now)
+        tracks.begin(ride.id, startedAt: now)
+        bike.resumeIfGivenUp()
+        provider.startRoaming()
+        updateHealth()
+    }
+
+    private var freeRideBlocker: String? {
+        if mode == .simulation { return "Turn off Simulation mode first." }
+        // Starting would close its recording for good.
+        if recoveryOffer != nil { return "Resume or discard your unfinished ride first." }
+        switch locationAuthorization() {
+        case .denied, .restricted: return "Location access is off. Enable it in Settings > ClusterNav > Location."
+        case .notDetermined:
+            locationManager.requestWhenInUseAuthorization()
+            return "Allow location access when asked, then try again."
+        default: return nil
+        }
+    }
+
+    var recordsRides: Bool { tracks.enabled || history.enabled }
+
+    private func endFreeRide() {
+        guard let ride = freeRide else { return }
+        let now = clock.wallNow
+        let last = provider?.lastFix?.sample
+        provider?.stop()
+        history.finish(.completed, now: now)
+        tracks.finish(ride.id, now: now)
+        freeRide = nil
+        stage = .choosing
+        group.leave()
+        if parksWhenStopped {
+            parksWhenStopped = false
+            locateParkedBike(manual: false, orUse: last)
+        }
+        // Straight to what was recorded, if anything was.
+        if history.rides.contains(where: { $0.id == ride.id }) || tracks.tracks.contains(where: { $0.id == ride.id }) {
+            selectedTab = .history
+        }
+        updateHealth()
+    }
+
     func stopNavigation(keepingGroup: Bool = false) {
+        if freeRide != nil { return endFreeRide() }
         if let op = operation {
             finishOperation(op)
             restoreReplacementInbox(op)
@@ -2037,7 +2112,7 @@ final class AppModel {
     private func updateHealth() {
         let phase: RideHealthInput.Phase = switch stage {
         case .choosing: recoveryOffer == nil ? .idle : .recoveryOffered
-        case .confirming, .failed: .idle
+        case .confirming, .failed, .freeRide: .idle
         case .requesting: .preparing
         case .preview: .preview
         case .navigating: .navigating

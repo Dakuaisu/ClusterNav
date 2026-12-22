@@ -186,6 +186,7 @@ struct DestinationPicker: View {
 
         if model.search.suggestions.isEmpty {
             WaitingDestinations()
+            FreeRideSection()
 
             if !model.plans.items.isEmpty {
                 Section {

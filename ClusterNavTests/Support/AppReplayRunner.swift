@@ -79,6 +79,7 @@ final class AppReplayRunner {
         case .requesting: "requesting"
         case .preview: "preview"
         case .navigating: "navigating"
+        case .freeRide: "freeRide"
         case .atStop: "atStop"
         case .failed: "failed"
         }

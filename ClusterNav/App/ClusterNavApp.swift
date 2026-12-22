@@ -122,6 +122,8 @@ struct RootView: View {
         let navigating: Bool
         if case .navigating = model.stage {
             navigating = model.navigationState != .arrived && model.guidance?.state != .arrived
+        } else if model.stage == .freeRide {
+            navigating = true
         } else {
             navigating = false
         }
