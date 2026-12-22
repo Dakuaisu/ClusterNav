@@ -27,6 +27,10 @@ targets:
   ClusterNav:
     type: application
     platform: iOS
+    entitlements:
+      path: ClusterNav/ClusterNav.entitlements
+      properties:
+        com.apple.security.application-groups: [group.$(N250_BUNDLE_ID)]
     sources: [ClusterNav, Shared]
     dependencies:
       - package: RideCore
@@ -68,6 +72,7 @@ targets:
         N250LiveNavigationAuthorized: $(N250_LIVE_NAVIGATION_AUTHORIZED)
         N250StatusProfile: $(N250_STATUS_PROFILE)
         N250GroupRelayHost: $(N250_GROUP_RELAY_HOST)
+        N250AppGroup: group.$(N250_BUNDLE_ID)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(N250_BUNDLE_ID)
@@ -76,11 +81,16 @@ targets:
   ClusterNavWidgets:
     type: app-extension
     platform: iOS
-    sources: [ClusterNavWidgets, Shared/RideActivityAttributes.swift]
+    entitlements:
+      path: ClusterNavWidgets/ClusterNavWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: [group.$(N250_BUNDLE_ID)]
+    sources: [ClusterNavWidgets, Shared/RideActivityAttributes.swift, Shared/WidgetSnapshot.swift]
     info:
       path: ClusterNavWidgets/Info.plist
       properties:
         CFBundleDisplayName: ClusterNav
+        N250AppGroup: group.$(N250_BUNDLE_ID)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:

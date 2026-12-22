@@ -295,4 +295,40 @@ struct NextFeaturesTests {
             #expect(!text.contains(secret), "\(secret)")
         }
     }
+
+    // MARK: Widgets
+
+    @Test func widgetsHearOnlyAboutChangesTheyShow() {
+        #expect(h.widgets.published == [WidgetSnapshot()])
+        h.model.setShortcut(.home, label: "Home", coordinate: h.office)
+        h.model.clearRecents()
+        #expect(h.widgets.published.count == 2 && h.widgets.published.last?.hasHome == true)
+        h.model.saveParkedBike()
+        h.parking.pending?(LocationSample(coordinate: h.office, horizontalAccuracy: 5, timestamp: h.clock.wallNow))
+        #expect(h.widgets.published.last?.parkedAt == h.clock.wallNow && h.widgets.published.last?.mayHaveMoved == false)
+        _ = h.attachBike(RecordingTransport())
+        #expect(h.widgets.published.last?.mayHaveMoved == true)
+        h.model.parked.forget()
+        #expect(h.widgets.published.last?.parkedAt == nil)
+    }
+
+    @Test func widgetLinksOpenThingsButStartNothing() throws {
+        func open(_ host: String) { h.model.handleOpenURL(URL(string: "n250ride://\(host)")!) }
+        open("home")
+        #expect(h.model.linkMessage?.contains("Set Home") == true && h.spy.routeRequests == 0)
+        open("bike")
+        #expect(h.model.selectedTab == .bike)
+        open("group")
+        #expect(h.model.showingGroup && h.model.selectedTab == .ride && !h.model.group.isActive)
+        open("ride")
+        #expect(h.model.asksAboutFreeRide && h.model.freeRide == nil)
+        h.model.asksAboutFreeRide = false
+        h.model.setShortcut(.home, label: "Home", coordinate: h.office)
+        open("home")
+        h.spy.pendingRoute?(.success(h.spy.options))
+        guard case .preview = h.model.stage else { Issue.record("expected a preview"); return }
+        #expect(h.spy.started == 0)
+        open("ride")
+        #expect(!h.model.asksAboutFreeRide)
+    }
 }

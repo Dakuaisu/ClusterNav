@@ -16,6 +16,8 @@ final class RideHarness {
     let audio = FakeAudio()
     let parking = FakeParkingLocator()
     let connectivity = FakeConnectivity()
+    final class Widgets { var published: [WidgetSnapshot] = [] }
+    let widgets = Widgets()
     let groupTransport: FakeGroupTransport
     let model: AppModel
     let office = Coordinate(latitude: 12.9716, longitude: 77.5946)!
@@ -32,7 +34,8 @@ final class RideHarness {
                          defaults: self.defaults, provider: spy,
                          dependencies: .virtual(timers, storage: storage, calls: calls, speech: speech, audio: audio,
                                                 activities: activities, parking: parking, groupTransport: groupTransport,
-                                                connectivity: connectivity))
+                                                connectivity: connectivity,
+                                                publishWidgets: { [widgets] in widgets.published.append($0) }))
         model.locationAuthorization = { .authorizedWhenInUse }
     }
 

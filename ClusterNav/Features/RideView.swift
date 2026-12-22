@@ -44,6 +44,7 @@ struct RideView: View {
             .toolbar(ridingTo != nil && showingCockpit ? .hidden : .automatic, for: .tabBar)
             .navigationTitle("Ride")
             .sheet(isPresented: $showSettings) { RideSettingsView() }
+            .modifier(FreeRideQuestion())
             .confirmationDialog(model.droppedPin.map { $0.label.isEmpty ? "Place on the map" : $0.label } ?? "",
                                 isPresented: Binding(get: { model.droppedPin != nil }, set: { if !$0 { model.droppedPin = nil } }),
                                 titleVisibility: .visible) {

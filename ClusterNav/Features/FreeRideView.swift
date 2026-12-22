@@ -119,12 +119,11 @@ struct FreeRideView: View {
 /// Starts a ride without a destination, asking about recording when it is off.
 struct FreeRideSection: View {
     @Environment(AppModel.self) private var model
-    @State private var askingToRecord = false
 
     var body: some View {
         Section {
             Button {
-                if model.recordsRides { model.startFreeRide() } else { askingToRecord = true }
+                if model.recordsRides { model.startFreeRide() } else { model.asksAboutFreeRide = true }
             } label: {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
@@ -136,17 +135,33 @@ struct FreeRideSection: View {
                 }
             }
             .accessibilityIdentifier("justRideButton")
-            .confirmationDialog("Record this ride?", isPresented: $askingToRecord, titleVisibility: .visible) {
+            if let message = model.freeRideMessage {
+                Text(message).font(.footnote).foregroundStyle(.orange)
+            }
+        }
+    }
+}
+
+/// Asked when nothing would be recorded, and before a widget's link starts anything.
+struct FreeRideQuestion: ViewModifier {
+    @Environment(AppModel.self) private var model
+
+    func body(content: Content) -> some View {
+        @Bindable var model = model
+        content.confirmationDialog(model.recordsRides ? "Ride without a destination?" : "Record this ride?",
+                                   isPresented: $model.asksAboutFreeRide, titleVisibility: .visible) {
+            if model.recordsRides {
+                Button("Start riding") { model.startFreeRide() }
+            } else {
                 Button("Record GPS track") {
                     model.tracks.setEnabled(true)
                     model.startFreeRide()
                 }
                 Button("Ride without recording") { model.startFreeRide() }
-            } message: {
-                Text("Recording saves precise positions, times, speed and altitude on this phone, for this and later rides. Turn it off in History settings.")
             }
-            if let message = model.freeRideMessage {
-                Text(message).font(.footnote).foregroundStyle(.orange)
+        } message: {
+            if !model.recordsRides {
+                Text("Recording saves precise positions, times, speed and altitude on this phone, for this and later rides. Turn it off in History settings.")
             }
         }
     }

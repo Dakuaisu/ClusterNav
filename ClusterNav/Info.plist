@@ -48,6 +48,8 @@
 	<string>1</string>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<key>N250AppGroup</key>
+	<string>group.$(N250_BUNDLE_ID)</string>
 	<key>N250GoogleAPIKey</key>
 	<string>$(N250_GOOGLE_API_KEY)</string>
 	<key>N250GroupRelayHost</key>

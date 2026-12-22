@@ -1,5 +1,6 @@
 import Foundation
 import RideCore
+import WidgetKit
 
 /// Whether a phone call is ringing, dialling or connected.
 @MainActor
@@ -25,12 +26,16 @@ struct AppDependencies {
     var startBluetooth = true
     var parking: ParkingLocator
     var connectivity: Connectivity
+    var publishWidgets: @MainActor (WidgetSnapshot) -> Void = { _ in }
     var groupTransport: @MainActor () -> GroupTransport = { WebSocketGroupTransport() }
 
     static func live() -> AppDependencies {
         AppDependencies(clock: SystemRideClock(), timers: SystemRideTimers(), storage: StorageLocation.standard,
                         calls: CallMonitor(), speech: SystemSpeechClient(), audio: SystemAudioSessionClient(),
                         liveActivities: true, activitySink: ActivityKitSink(),
-                        parking: CoreLocationParkingLocator(), connectivity: PathConnectivity())
+                        parking: CoreLocationParkingLocator(), connectivity: PathConnectivity(), publishWidgets: { snapshot in
+                            snapshot.save()
+                            WidgetCenter.shared.reloadAllTimelines()
+                        })
     }
 }

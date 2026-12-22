@@ -199,6 +199,10 @@ final class AppModel {
     let parked: ParkedBikeStore
     let group: GroupRide
     @ObservationIgnored private let connectivity: Connectivity
+    @ObservationIgnored private let publishWidgets: @MainActor (WidgetSnapshot) -> Void
+    @ObservationIgnored private var published: WidgetSnapshot?
+    /// A widget asked for a ride without a destination; the rider still has to say yes.
+    var asksAboutFreeRide = false
     @ObservationIgnored private let heldRoutes: HeldRoutes
     @ObservationIgnored private var legRequest: UUID?
     @ObservationIgnored private var legTimer: TimerToken?
@@ -356,6 +360,7 @@ final class AppModel {
         parked = ParkedBikeStore(directory: deps.storage, defaults: defaults)
         parking = deps.parking
         connectivity = deps.connectivity
+        publishWidgets = deps.publishWidgets
         heldRoutes = HeldRoutes(directory: deps.storage, now: now)
         group = GroupRide(relayHost: configuration.groupRelayHost, transport: deps.groupTransport(), clock: clock,
                           timers: deps.timers, storage: deps.storage, defaults: defaults)
@@ -450,6 +455,8 @@ final class AppModel {
             }
             isHot = [.serious, .critical].contains(ProcessInfo.processInfo.thermalState)
         }
+        parked.onChange = { [weak self] in self?.updateWidgets() }
+        updateWidgets()
         console.host = self
         setup.host = self
         bike.onWriteEvent = { [weak self] in self?.record(.write(.init($0))) }
@@ -1127,6 +1134,32 @@ final class AppModel {
 
     private func persistPlaces() {
         defaults.set(try? JSONEncoder().encode(places), forKey: Self.placesKey)
+        updateWidgets()
+    }
+
+    private func updateWidgets() {
+        let now = WidgetSnapshot(parkedAt: parked.spot?.savedAt, mayHaveMoved: parked.spot?.connectedSince ?? false,
+                                 hasHome: places.home != nil, hasWork: places.work != nil)
+        guard now != published else { return }
+        published = now
+        publishWidgets(now)
+    }
+
+    /// From a widget. Any web page can open these too, so none of them starts or sends anything.
+    private func openWidgetLink(_ host: String?) -> Bool {
+        switch host {
+        case "home": linkMessage = previewSavedPlace(.home)
+        case "work": linkMessage = previewSavedPlace(.work)
+        case "bike": selectedTab = .bike
+        case "group":
+            selectedTab = .ride
+            showingGroup = true
+        case "ride":
+            selectedTab = .ride
+            if stage == .choosing || isFailed { asksAboutFreeRide = true }
+        default: return false
+        }
+        return true
     }
 
     // MARK: Shared and pasted links
@@ -1220,7 +1253,7 @@ final class AppModel {
             return
         }
         guard url.scheme == "n250ride" else { return }
-        if openGroupLink(url.absoluteString) { return }
+        if openGroupLink(url.absoluteString) || openWidgetLink(url.host()) { return }
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let value = { (name: String) in items.first { $0.name == name }?.value }
         if let link = value("link") {

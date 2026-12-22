@@ -6,6 +6,8 @@ import WidgetKit
 struct ClusterNavWidgets: WidgetBundle {
     var body: some Widget {
         RideLiveActivityWidget()
+        ParkedBikeWidget()
+        QuickRideWidget()
     }
 }
 

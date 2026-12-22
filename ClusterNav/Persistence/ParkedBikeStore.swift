@@ -17,7 +17,10 @@ struct ParkedSpot: Codable, Equatable, Sendable {
 @MainActor
 @Observable
 final class ParkedBikeStore {
-    private(set) var spot: ParkedSpot?
+    private(set) var spot: ParkedSpot? {
+        didSet { if spot != oldValue { onChange?() } }
+    }
+    @ObservationIgnored var onChange: (() -> Void)?
     private(set) var problem: String?
     var automatic: Bool {
         didSet { defaults.set(automatic, forKey: Self.automaticKey) }
