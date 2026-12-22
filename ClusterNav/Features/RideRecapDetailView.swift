@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct RideRecapDetailView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     let id: RideID
 
     @State private var sharingTrack: RideTrack?
@@ -25,10 +26,16 @@ struct RideRecapDetailView: View {
                     let geometry = RideRecapGeometry(track: track)
                     let speeds = track.speedSummary
 
+                    VStack(alignment: .leading, spacing: RideRecapStyle.compactSpacing) {
+                        Text(track.startedAt.formatted(date: .abbreviated, time: .shortened))
+                            .font(.title.weight(.bold))
+                        Label(Self.status(track), systemImage: track.endedAt == nil || !track.complete
+                              ? "exclamationmark.circle" : "checkmark.circle")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(track.endedAt == nil || !track.complete ? Color.orange : Color.secondary)
+                    }
+
                     VStack(alignment: .leading, spacing: RideRecapStyle.elementSpacing) {
-                        Text("Recorded route")
-                            .font(.headline)
-                            .accessibilityAddTraits(.isHeader)
                         if geometry.segments.isEmpty {
                             Text("No recorded GPS points are available to show on the map.")
                                 .foregroundStyle(.secondary)
@@ -43,31 +50,20 @@ struct RideRecapDetailView: View {
                         }
                     }
 
-                    VStack(alignment: .leading, spacing: RideRecapStyle.compactSpacing) {
-                        Text("Recorded ride")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                        Text(track.startedAt.formatted(date: .abbreviated, time: .shortened))
-                            .font(.title2.weight(.semibold))
-                        Label(Self.status(track), systemImage: track.endedAt == nil || !track.complete
-                              ? "exclamationmark.circle" : "checkmark.circle")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(track.endedAt == nil || !track.complete ? Color.orange : Color.secondary)
-                    }
-
                     VStack(alignment: .leading, spacing: RideRecapStyle.elementSpacing) {
-                        Text("Ride summary")
-                            .font(.headline)
-                            .accessibilityAddTraits(.isHeader)
                         RideRecapStats(
-                            distance: geometry.distance.map { "About \(Format.distance($0))" } ?? "Not enough points",
+                            distance: geometry.distance.map { Format.distance($0) } ?? "Not enough points",
                             elapsed: Self.elapsed(track),
                             average: speeds.averageKmh.map { String(format: "%.1f km/h", $0) } ?? "Not recorded",
                             maximum: speeds.maximumKmh.map { String(format: "%.1f km/h", $0) } ?? "Not recorded")
+                            .recapCard()
                         Text("Distance is estimated from GPS within each segment, not the bike's odometer. Elapsed time includes any stops. Average speed includes recorded stops. An unfinished or incomplete track may be missing part of the ride.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
+
+                    RideRecapCharts(track: track)
+                        .recapCard()
 
                     if let summary {
                         DisclosureGroup("Ride history details") {
@@ -89,9 +85,12 @@ struct RideRecapDetailView: View {
                         } label: {
                             Label("Export GPX", systemImage: "square.and.arrow.up")
                                 .font(.headline)
-                                .frame(maxWidth: .infinity, minHeight: RideRecapStyle.controlHeight)
+                                .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
+                                .frame(maxWidth: .infinity, minHeight: 56)
+                                .background(RideTheme.cobalt.gradient, in: Capsule())
+                                .contentShape(Capsule())
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(PressStyle())
                         .disabled(track.pointCount == 0)
                         .accessibilityIdentifier("exportTrackButton")
                         Text("Exported copies can be shared and remain wherever you save them, even after this recap is deleted.")
@@ -157,7 +156,7 @@ struct RideRecapDetailView: View {
             .padding(.horizontal, RideRecapStyle.horizontalPadding)
             .padding(.vertical, RideRecapStyle.sectionSpacing)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(RideBackdrop())
         .navigationTitle("Ride recap")
         .navigationBarTitleDisplayMode(.inline)
         // The file picker opens only once this sheet has gone: two can't be presented at once.
@@ -266,18 +265,25 @@ private enum RideRecapStyle {
     static let compactSpacing: CGFloat = 8
     static let elementSpacing: CGFloat = 12
     static let horizontalPadding: CGFloat = 20
-    static let sectionSpacing: CGFloat = 24
+    static let sectionSpacing: CGFloat = 20
     static let mapInset: CGFloat = 8
-    static let mapCornerRadius: CGFloat = 16
+    static let mapCornerRadius: CGFloat = 26
     static let controlHeight: CGFloat = 44
     static let contentWidth: CGFloat = 680
 }
 
 private extension View {
+    func recapCard() -> some View {
+        padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RideTheme.card,
+                        in: RoundedRectangle(cornerRadius: RideRecapStyle.mapCornerRadius, style: .continuous))
+    }
+
     func recapMapInset() -> some View {
         padding(RideRecapStyle.mapInset)
-            .background(Color(.secondarySystemGroupedBackground),
-                        in: RoundedRectangle(cornerRadius: RideRecapStyle.mapCornerRadius))
+            .background(RideTheme.card,
+                        in: RoundedRectangle(cornerRadius: RideRecapStyle.mapCornerRadius, style: .continuous))
     }
 }
 
@@ -359,10 +365,10 @@ private struct RideRecapStat: View {
     var body: some View {
         VStack(alignment: .leading, spacing: RideRecapStyle.compactSpacing) {
             Text(title)
-                .font(.subheadline)
+                .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
             Text(value)
-                .font(.title3.weight(.semibold))
+                .font(.system(.title2, design: .rounded).weight(.bold))
                 .monospacedDigit()
                 .fixedSize(horizontal: false, vertical: true)
         }

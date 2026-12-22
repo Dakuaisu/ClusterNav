@@ -6,8 +6,11 @@ struct RideHistoryView: View {
     @State private var showingSettings = false
 
     var body: some View {
-        let groupedDays = days
+        let entries = RideHistoryEntry.merged(summaries: model.history.rides, tracks: model.tracks.tracks)
+        let groupedDays = days(entries)
+        let metrics = HistoryMetrics(entries: entries)
         List {
+            Group {
             if let problem = model.history.problem {
                 Section {
                     Label(problem, systemImage: "exclamationmark.triangle")
@@ -19,6 +22,10 @@ struct RideHistoryView: View {
                     Label(problem, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)
                 }
+            }
+
+            Section {
+                RideHistorySummary(metrics: metrics, hasStorageProblem: hasStorageProblem)
             }
 
             if groupedDays.isEmpty {
@@ -46,7 +53,10 @@ struct RideHistoryView: View {
                     }
                 }
             }
+            }
+            .listRowBackground(RideTheme.card)
         }
+        .rideListStyle()
         .navigationDestination(for: RideID.self) { id in
             RideRecapDetailView(id: id)
         }
@@ -65,8 +75,7 @@ struct RideHistoryView: View {
         .sheet(isPresented: $showingSettings) { RideHistorySettingsView() }
     }
 
-    private var days: [RideHistoryDay] {
-        let entries = RideHistoryEntry.merged(summaries: model.history.rides, tracks: model.tracks.tracks)
+    private func days(_ entries: [RideHistoryEntry]) -> [RideHistoryDay] {
         let grouped = Dictionary(grouping: entries) { Calendar.current.startOfDay(for: $0.startedAt) }
         return grouped.keys.sorted(by: >).map { RideHistoryDay(date: $0, entries: grouped[$0] ?? []) }
     }
@@ -99,6 +108,93 @@ struct RideHistoryView: View {
     }
 }
 
+struct RideHistorySummary: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let metrics: HistoryMetrics
+    let hasStorageProblem: Bool
+
+    init(metrics: HistoryMetrics, hasStorageProblem: Bool) {
+        self.metrics = metrics
+        self.hasStorageProblem = hasStorageProblem
+    }
+
+    @MainActor private static let durationFormatter: DateComponentsFormatter = {
+        let formatter = DateComponentsFormatter()
+        formatter.allowedUnits = [.day, .hour, .minute, .second]
+        formatter.unitsStyle = .abbreviated
+        formatter.maximumUnitCount = 2
+        return formatter
+    }()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Last 30 days")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            if dynamicTypeSize >= .xxxLarge {
+                stackedStats
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 12) { stats }
+                    stackedStats
+                }
+            }
+            Text(qualification)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, 4)
+        .accessibilityIdentifier("historyThirtyDaySummary")
+    }
+
+    private var stackedStats: some View {
+        VStack(alignment: .leading, spacing: 12) { stats }
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var stats: some View {
+        RideHistorySummaryStat(title: "Rides", value: "\(metrics.rideCount)")
+        RideHistorySummaryStat(title: "Distance", value: metrics.distanceMetres.map { Format.distance($0) } ?? "Not recorded")
+        RideHistorySummaryStat(title: "Ride time", value: metrics.durationSeconds.flatMap { Self.durationFormatter.string(from: $0) } ?? "Not recorded")
+    }
+
+    private var qualification: String {
+        var notes = ["Only saved rides are included."]
+        if metrics.distanceMetres != nil { notes.append("Distance is estimated from GPS, not the odometer.") }
+        if metrics.elapsedTimeCount > 0 {
+            notes.append("Time includes elapsed time, including stops, for \(rides(metrics.elapsedTimeCount)).")
+        }
+        if metrics.missingDistanceCount > 0 { notes.append("Distance missing for \(rides(metrics.missingDistanceCount)).") }
+        if metrics.missingTimeCount > 0 { notes.append("Time missing for \(rides(metrics.missingTimeCount)).") }
+        if metrics.incompleteTrackCount > 0 { notes.append("GPS may be incomplete for \(rides(metrics.incompleteTrackCount)).") }
+        if hasStorageProblem { notes.append("Some saved rides may be unavailable.") }
+        return notes.joined(separator: " ")
+    }
+
+    private func rides(_ count: Int) -> String { "\(count) \(count == 1 ? "ride" : "rides")" }
+}
+
+private struct RideHistorySummaryStat: View {
+    let title: String
+    let value: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(value)
+                .font(.system(.title2, design: .rounded).weight(.bold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+            Text(title).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(Text(value))
+    }
+}
+
 private struct RideHistoryDay: Identifiable {
     let date: Date
     let entries: [RideHistoryEntry]
@@ -117,26 +213,30 @@ private struct RideHistoryRow: View {
     }()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(entry.startedAt.formatted(date: .omitted, time: .shortened))
-                .font(.headline)
-                .monospacedDigit()
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(entry.startedAt.formatted(date: .omitted, time: .shortened))
+                    .font(.headline)
+                    .monospacedDigit()
+                Spacer(minLength: 8)
+                Text(status)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(isIncomplete ? Color.orange : Color.secondary)
+                    .multilineTextAlignment(.trailing)
+            }
             Text("\(distance) · \(duration)")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(.subheadline.weight(.medium))
                 .accessibilityLabel(Text("\(distance), \(duration)"))
             if !speeds.isEmpty {
                 Text(speeds.joined(separator: " · "))
-                    .font(.subheadline)
+                    .font(.footnote)
                     .foregroundStyle(.secondary)
                     .accessibilityLabel(Text(speeds.joined(separator: ", ")))
             }
-            Text(status)
-                .font(.caption)
-                .foregroundStyle(isIncomplete ? Color.orange : Color.secondary)
         }
+        .monospacedDigit()
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.vertical, 4)
+        .padding(.vertical, 6)
         .accessibilityElement(children: .combine)
     }
 

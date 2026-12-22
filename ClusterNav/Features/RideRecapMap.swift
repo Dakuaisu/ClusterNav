@@ -59,7 +59,7 @@ struct RideRecapMap: View {
                 ForEach(Array(geometry.segments.enumerated()), id: \.offset) { _, segment in
                     if segment.count > 1 {
                         MapPolyline(coordinates: segment)
-                            .stroke(.blue, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+                            .stroke(RideTheme.cobalt, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
                     }
                 }
                 ForEach(Array(geometry.segments.enumerated()), id: \.offset) { index, segment in
@@ -67,7 +67,7 @@ struct RideRecapMap: View {
                        let point = segment.first {
                         Annotation("Visible recorded point", coordinate: point) {
                             Circle()
-                                .fill(.blue)
+                                .fill(RideTheme.cobalt)
                                 .frame(width: 10, height: 10)
                                 .overlay(Circle().strokeBorder(.white, lineWidth: 2))
                         }
@@ -103,7 +103,9 @@ struct RideRecapMap: View {
                     }
                 }
             }
-            .frame(height: 240)
+            .mapControls { MapScaleView() }
+            .frame(height: 280)
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .accessibilityLabel("Map of visible recorded GPS segments")
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
@@ -157,7 +159,9 @@ struct RideRecapMap: View {
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.borderless)
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(.tint)
+        .buttonStyle(PressStyle())
         .disabled(pointCount == 0)
         .accessibilityHint("Show all visible recorded points on the map.")
         .accessibilityIdentifier("fitRecapRouteButton")
@@ -168,7 +172,7 @@ struct RideRecapMap: View {
             .font(.system(size: 11, weight: .bold))
             .foregroundStyle(.white)
             .frame(width: 28, height: 28)
-            .background(.blue, in: Circle())
+            .background(RideTheme.cobalt, in: Circle())
             .overlay(Circle().strokeBorder(.white, lineWidth: 2))
             .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
     }
@@ -183,7 +187,7 @@ struct RideRecapMap: View {
     }
 
     private var pointAnchor: some View {
-        Circle().fill(.blue).frame(width: 4, height: 4)
+        Circle().fill(RideTheme.cobalt).frame(width: 4, height: 4)
     }
 
     private func fitRoute() {
