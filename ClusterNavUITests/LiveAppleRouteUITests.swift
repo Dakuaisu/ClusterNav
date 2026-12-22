@@ -46,7 +46,7 @@ final class LiveAppleRouteUITests: XCTestCase {
         }
 
         setPanelSize("Compact", in: app)
-        XCTAssertTrue(app.staticTexts["Tap a route to select it"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Tap a route, or hold to add a stop"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["recenterMapButton"].exists)
         sleep(3)
         snapshot("5-map-routes", app)

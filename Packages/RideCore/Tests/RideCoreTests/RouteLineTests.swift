@@ -184,4 +184,11 @@ struct RouteLineTests {
         }
         #expect(try JSONDecoder().decode(PlannedRoute.self, from: JSONEncoder().encode(route)) == route)
     }
+
+    @Test func aNewStopGoesWhereItFits() {
+        let stops = [at(0, 1_000), at(0, 2_000)]
+        func position(_ y: Double) -> Int { StopPlanner.bestPosition(for: at(50, y), among: stops, from: at(0, 0), to: at(0, 3_000)) }
+        #expect([500, 1_500, 2_500].map(position) == [0, 1, 2])
+        #expect(StopPlanner.bestPosition(for: at(0, 10), among: [], from: at(0, 0), to: at(0, 3_000)) == 0)
+    }
 }

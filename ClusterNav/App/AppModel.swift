@@ -35,6 +35,11 @@ final class AppModel {
         var stop: RideDestination? { stops.first }
     }
 
+    struct DroppedPin: Equatable {
+        let coordinate: Coordinate
+        var label = ""
+    }
+
     /// Looking for fuel or a rest stop along the previewed route.
     enum StopSearch: Equatable {
         case idle
@@ -186,6 +191,8 @@ final class AppModel {
     @ObservationIgnored private var legTimer: TimerToken?
     /// The last route failure was only a missing connection, so it may be tried again.
     @ObservationIgnored private var failedForSignal = false
+    /// A place held on the map while a route is open; the rider says what to do with it.
+    var droppedPin: DroppedPin?
     var showingGroup = false
     /// The map is keeping everyone in the group in view.
     private(set) var mapShowsGroup = false
@@ -212,6 +219,8 @@ final class AppModel {
     @ObservationIgnored var locationAuthorization: () -> CLAuthorizationStatus = { CLLocationManager().authorizationStatus }
     /// Injectable for tests; follows a short link's redirects.
     @ObservationIgnored var expandLink: (URL) async -> URL? = { await LinkExpander.expand($0) }
+    /// Injectable for tests; asks Apple what is at a point.
+    @ObservationIgnored var namePlace: (Coordinate) async -> String? = { await PlaceNamer.name($0) }
     @ObservationIgnored private var expandingLinks: Set<UUID> = []
     @ObservationIgnored private var openingLink: UUID?
     @ObservationIgnored private var fixture: FixtureNavigationSource?
@@ -380,8 +389,7 @@ final class AppModel {
         }
         (provider as? AppleNavigationProvider)?.onGroupViewChange = { [weak self] in self?.mapShowsGroup = $0 }
         provider?.onLongPress = { [weak self] coordinate in
-            guard let self, stage == .choosing else { return }
-            propose(coordinate, provenance: .mapSelection)
+            self?.pickOnMap(coordinate)
         }
         provider?.onRerouteNeeded = { [weak self] in self?.requestReroute(.offRoute) }
         provider?.onFix = { [weak self] fix in
@@ -496,6 +504,46 @@ final class AppModel {
         guard stage == .choosing || isFailed else { return }
         stage = .confirming(PendingDestination(coordinate: coordinate, label: label, provenance: provenance,
                                                inboxItem: inboxItem))
+    }
+
+    /// A long press: a destination while choosing one, a possible stop while a route is open.
+    /// Ignored on a ride, where a glove resting on the screen would do it.
+    private func pickOnMap(_ place: Coordinate) {
+        switch stage {
+        case .choosing:
+            propose(place, provenance: .mapSelection)
+        case .preview where mode == .simulation || proposal?.reason == .initial:
+            droppedPin = DroppedPin(coordinate: place)
+        default:
+            return
+        }
+        Task { [weak self] in
+            guard let self, let name = await namePlace(place), !name.isEmpty else { return }
+            if case .confirming(var pending) = stage, pending.coordinate == place, pending.label.isEmpty {
+                pending.label = name
+                stage = .confirming(pending)
+            } else if droppedPin?.coordinate == place {
+                droppedPin?.label = name
+            }
+        }
+    }
+
+    func rideToDroppedPin() {
+        guard let pin = droppedPin, case .preview = stage else { return }
+        droppedPin = nil
+        cancelPreview()
+        propose(pin.coordinate, label: pin.label, provenance: .mapSelection)
+    }
+
+    func addDroppedPinAsStop() {
+        guard let pin = droppedPin, canSuggestStops, let proposal, let selectedRouteID else { return }
+        droppedPin = nil
+        var stops = proposal.context.itinerary.stops
+        let end = proposal.context.itinerary.final.coordinate
+        let start = provider?.routeLine(proposal.handle, option: selectedRouteID).first ?? stops.first?.coordinate ?? end
+        let position = StopPlanner.bestPosition(for: pin.coordinate, among: stops.map(\.coordinate), from: start, to: end)
+        stops.insert(RideDestination(coordinate: pin.coordinate, label: pin.label, provenance: .mapSelection), at: position)
+        changeStops(stops)
     }
 
     func proposePasted(_ text: String) -> DestinationParseError? {

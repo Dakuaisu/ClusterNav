@@ -575,6 +575,10 @@ struct DestinationConfirmation: View {
                 wasFavourite = true
                 saveAsFavourite = true
             }
+            .onChange(of: pending.label) { _, found in
+                // The name of a place held on the map arrives a moment later.
+                if label.isEmpty { label = found }
+            }
             .navigationTitle("Destination")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

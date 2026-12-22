@@ -100,6 +100,14 @@ public enum StopPlanner {
         .sorted { ($0.addedSeconds, $0.offRouteMetres) < ($1.addedSeconds, $1.offRouteMetres) }
     }
 
+    /// Where a new stop fits with the least extra riding, as the crow flies.
+    public static func bestPosition(for stop: Coordinate, among stops: [Coordinate], from start: Coordinate,
+                                    to end: Coordinate) -> Int {
+        let path = [start] + stops + [end]
+        let extra = zip(path, path.dropFirst()).map { $0.distance(to: stop) + stop.distance(to: $1) - $0.distance(to: $1) }
+        return extra.indices.min { extra[$0] < extra[$1] } ?? stops.count
+    }
+
     /// Extra time for leaving the route and coming back, when it can't be asked for: riding
     /// a saved line, whose own way to the end no route service knows.
     public static func estimatedDetourSeconds(offRouteMetres: Double) -> Double {

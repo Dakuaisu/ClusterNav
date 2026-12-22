@@ -117,4 +117,46 @@ struct NextFeaturesTests {
         h.spy.pendingRoute?(.success(h.spy.options))
         #expect(h.spy.started == 1, "Start stays a separate tap")
     }
+
+    // MARK: Places held on the map
+
+    @Test func aHeldPlaceIsNamedWithoutOverwritingTheRider() async throws {
+        h.model.namePlace = { _ in "Skandagiri" }
+        h.spy.onLongPress?(h.office)
+        for _ in 0..<50 { await Task.yield() }
+        guard case .confirming(let pending) = h.model.stage else { Issue.record("expected the confirmation"); return }
+        #expect(pending.label == "Skandagiri" && h.spy.routeRequests == 0)
+    }
+
+    @Test func aPlaceHeldInThePreviewBecomesAStopWhereItFits() async throws {
+        h.model.namePlace = { _ in "Chai" }
+        let start = FakeDirections.point(h.office, x: 0, y: -10_000)
+        h.spy.line = [start, h.office]
+        h.model.propose(h.office, label: "Office")
+        h.model.confirmDestination(label: "Office", saveAsFavourite: nil, stops: [
+            RideDestination(coordinate: FakeDirections.point(h.office, x: 0, y: -2_000), label: "Fuel", provenance: .saved)])
+        h.spy.pendingRoute?(.success(h.spy.options))
+        h.wait()
+        h.spy.onLongPress?(FakeDirections.point(h.office, x: 0, y: -7_000))
+        for _ in 0..<50 { await Task.yield() }
+        #expect(h.model.droppedPin?.label == "Chai" && h.spy.routeRequests == 1)
+        h.model.addDroppedPinAsStop()
+        guard case .requesting(let pending) = h.model.stage else { Issue.record("expected a new plan"); return }
+        #expect(pending.stops.map(\.label) == ["Chai", "Fuel"] && h.model.droppedPin == nil)
+    }
+
+    @Test func aHeldPlaceCanReplaceTheDestinationButNotOnARide() {
+        h.model.propose(h.office, label: "Office")
+        h.model.confirmDestination(label: "Office", saveAsFavourite: nil)
+        h.spy.pendingRoute?(.success(h.spy.options))
+        h.spy.onLongPress?(h.fuel.coordinate)
+        h.model.rideToDroppedPin()
+        guard case .confirming(let pending) = h.model.stage else { Issue.record("expected the confirmation"); return }
+        #expect(pending.coordinate == h.fuel.coordinate)
+        h.model.cancelDestination()
+        h.wait()
+        h.startRide()
+        h.spy.onLongPress?(h.fuel.coordinate)
+        #expect(h.model.droppedPin == nil && h.model.isRiding)
+    }
 }
