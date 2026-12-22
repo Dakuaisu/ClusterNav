@@ -75,6 +75,9 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     private var routeIdentities: [ObjectIdentifier: (PreparedRouteHandle, RouteOption.ID)] = [:]
     private var guiding = false
     private var followAnimations = true
+    /// The rider moved the map since it last framed the route; don't move it back.
+    private var riderMovedMap = false
+    private var centredOnce = false
     private(set) var locationCallbacks = 0
 
     static let fixTimeout: Duration = .seconds(15)
@@ -277,6 +280,18 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     func setMapVisible(_ visible: Bool) {
         mapView.showsUserLocation = visible
         if visible { acquire(.map) } else { release(.map) }
+        if visible, !centredOnce, !guiding, overlays.isEmpty {
+            centredOnce = true
+            mapView.setUserTrackingMode(.follow, animated: false)
+        }
+    }
+
+    func setMapInsets(_ insets: UIEdgeInsets) {
+        guard mapView.layoutMargins != insets else { return }
+        mapView.insetsLayoutMarginsFromSafeArea = false
+        mapView.layoutMargins = insets
+        if !guiding, previewing != nil, !riderMovedMap { showWholeRoute() }
+        layoutRouteAnnotations()
     }
 
     func setFollowAnimations(_ enabled: Bool) {
@@ -437,8 +452,11 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
 
     private func showWholeRoute() {
         guard let first = overlays.first else { return }
+        riderMovedMap = false
         let rect = overlays.dropFirst().reduce(first.boundingMapRect) { $0.union($1.boundingMapRect) }
-        mapView.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 60, left: 40, bottom: 120, right: 40), animated: true)
+        // MapKit adds this to the layout margins, which already cover the panels. The
+        // extra room at the top is for the time label standing on the route.
+        mapView.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 56, left: 28, bottom: 20, right: 28), animated: true)
     }
 
     nonisolated static let selectedTitle = "selected"
@@ -474,6 +492,15 @@ extension AppleNavigationProvider: MKMapViewDelegate {
             let view = RoutePreviewAnnotationView(annotation: route)
             view.onSelect = { [weak self] in self?.selectPreviewRoute(handle: route.handle, option: route.option.id) }
             return view
+        }
+    }
+
+    nonisolated func mapView(_ mapView: MKMapView, regionWillChangeAnimated animated: Bool) {
+        MainActor.assumeIsolated {
+            let gestures = mapView.subviews.first?.gestureRecognizers ?? []
+            if gestures.contains(where: { $0.state == .began || $0.state == .changed || $0.state == .ended }) {
+                riderMovedMap = true
+            }
         }
     }
 

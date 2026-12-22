@@ -212,6 +212,25 @@ struct AppleProviderAdapterTests {
         #expect(selections.count == 2)
     }
 
+    @Test func wholeRouteAndItsLabelStayClearOfFloatingPanels() throws {
+        let end = FakeDirections.point(origin, x: 900, y: 1_400)
+        _ = try prepare([candidate(id: 1, line: [origin, end])])
+        let map = try configuredMap()
+        map.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+        let covered = UIEdgeInsets(top: 120, left: 8, bottom: 520, right: 8)
+        UIView.performWithoutAnimation { provider.setMapInsets(covered) }
+        let clear = map.bounds.inset(by: covered)
+        // `visibleMapRect` is the target camera, inside the layout margins.
+        let rect = map.visibleMapRect
+        var ys: [CGFloat] = []
+        for point in [origin, end] {
+            let p = MKMapPoint(CLLocationCoordinate2D(latitude: point.latitude, longitude: point.longitude))
+            #expect(rect.contains(p), "part of the route is behind a panel")
+            ys.append(clear.minY + (p.y - rect.minY) / rect.height * clear.height)
+        }
+        #expect(abs(ys[0] - ys[1]) > clear.height * 0.5, "the route should use the space it has: \(ys)")
+    }
+
     @Test func sharedSectionsHaveSeparateAccessiblePointedCallouts() throws {
         let end = FakeDirections.point(origin, x: 0, y: 700)
         let line = [origin, end]

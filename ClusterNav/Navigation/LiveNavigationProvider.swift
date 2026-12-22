@@ -107,6 +107,8 @@ protocol LiveNavigationProvider: AnyObject {
     /// Follow the rider, or show the whole route before guidance starts.
     func recenter()
     func setMapVisible(_ visible: Bool)
+    /// Space covered by panels floating over the map; framing stays clear of it.
+    func setMapInsets(_ insets: UIEdgeInsets)
     func setFollowAnimations(_ enabled: Bool)
     func startGuidance()
     func stop()
@@ -117,6 +119,13 @@ struct ProviderMapHost: UIViewRepresentable {
 
     func makeUIView(context: Context) -> UIView { view }
     func updateUIView(_ uiView: UIView, context: Context) {}
+}
+
+extension LiveNavigationProvider {
+    func setMapInsets(_ insets: UIEdgeInsets) {
+        mapHostView.insetsLayoutMarginsFromSafeArea = false
+        mapHostView.layoutMargins = insets
+    }
 }
 
 extension LiveNavigationProvider {
