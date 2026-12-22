@@ -120,4 +120,70 @@ struct RideHistoryEntryTests {
         let empty = RideTrackMetadata(track(id, at: start))
         #expect(empty.distanceMetres == nil && empty.averageKmh == nil && empty.maximumKmh == nil)
     }
+
+    @Test func legacyIndexBackfillsMetricsOnceIncludingUnavailableValues() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let measured = RideID(), sparse = RideID()
+        let first = try #require(Coordinate(latitude: 12.97, longitude: 77.59))
+        let last = try #require(Coordinate(latitude: 12.971, longitude: 77.59))
+        let points = [RideTrackPoint(coordinate: first, timestamp: start, horizontalAccuracy: 5, speed: 2),
+                      RideTrackPoint(coordinate: last, timestamp: start.addingTimeInterval(1), horizontalAccuracy: 5, speed: 4)]
+        var measuredTrack = track(measured, at: start)
+        measuredTrack.segments = [points]
+        var sparseTrack = track(sparse, at: start)
+        sparseTrack.segments = points.map { [RideTrackPoint(coordinate: $0.coordinate, timestamp: $0.timestamp,
+                                                           horizontalAccuracy: $0.horizontalAccuracy)] }
+        try writeLegacyIndex([(measured, 1), (sparse, 2)])
+        for payload in [measuredTrack, sparseTrack] {
+            try RecordFile<RideTrack>(directory: trackDirectory, name: "\(payload.id).json", schemaVersion: 1,
+                                      maxBytes: 4096).save(payload)
+        }
+
+        let store = RideTrackStore(directory: directory, defaults: defaults)
+        let matched = try #require(store.tracks.first { $0.id == measured })
+        #expect(abs(try #require(matched.distanceMetres) - first.distance(to: last)) < 0.001)
+        #expect(matched.averageKmh == 10.8 && matched.maximumKmh == 14.4)
+        let unmatched = try #require(store.tracks.first { $0.id == sparse })
+        #expect(unmatched.distanceMetres == nil && unmatched.averageKmh == nil && unmatched.maximumKmh == nil)
+
+        // A reread would now derive metrics for the sparse row. Its cached nils must survive relaunch.
+        sparseTrack.segments = [points]
+        try RecordFile<RideTrack>(directory: trackDirectory, name: "\(sparse).json", schemaVersion: 1,
+                                  maxBytes: 4096).save(sparseTrack)
+        let reloaded = RideTrackStore(directory: directory, defaults: defaults)
+        #expect(reloaded.tracks.first { $0.id == measured } == matched)
+        #expect(reloaded.tracks.first { $0.id == sparse } == unmatched)
+    }
+
+    @Test func legacyIndexKeepsMetadataAndPayloadWhenTrackCannotBeDecoded() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let id = RideID()
+        try writeLegacyIndex([(id, 2)])
+        let url = trackDirectory.appendingPathComponent("\(id).json")
+        let unsupported = Data(#"{"schemaVersion":99,"payload":{}}"#.utf8)
+        try unsupported.write(to: url)
+
+        for _ in 0..<2 {
+            let store = RideTrackStore(directory: directory, defaults: defaults)
+            let metadata = try #require(store.tracks.first)
+            #expect(metadata.id == id && metadata.startedAt == start && metadata.complete)
+            #expect(metadata.pointCount == 2 && metadata.segmentCount == 2)
+            #expect(metadata.distanceMetres == nil && metadata.averageKmh == nil && metadata.maximumKmh == nil)
+            #expect(try Data(contentsOf: url) == unsupported)
+        }
+    }
+
+    private var trackDirectory: URL { directory.appendingPathComponent("PrivateRideTracks", isDirectory: true) }
+
+    private func writeLegacyIndex(_ entries: [(RideID, Int)]) throws {
+        try FileManager.default.createDirectory(at: trackDirectory, withIntermediateDirectories: true)
+        let rows = entries.map { id, segments in
+            """
+            {"id":{"raw":"\(id)"},"startedAt":\(start.timeIntervalSinceReferenceDate),"complete":true,
+            "pointCount":2,"segmentCount":\(segments)}
+            """
+        }.joined(separator: ",")
+        try Data("{\"schemaVersion\":1,\"payload\":[\(rows)]}".utf8)
+            .write(to: trackDirectory.appendingPathComponent("index.json"))
+    }
 }

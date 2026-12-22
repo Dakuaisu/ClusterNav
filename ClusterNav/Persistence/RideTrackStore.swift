@@ -71,6 +71,8 @@ struct RideTrack: Codable, Identifiable, Equatable, Sendable {
 }
 
 struct RideTrackMetadata: Codable, Identifiable, Equatable {
+    fileprivate static let currentMetricsVersion = 1
+
     let id: RideID
     let startedAt: Date
     var endedAt: Date?
@@ -80,6 +82,9 @@ struct RideTrackMetadata: Codable, Identifiable, Equatable {
     var distanceMetres: Double?
     var averageKmh: Double?
     var maximumKmh: Double?
+    fileprivate var metricsVersion: Int?
+
+    fileprivate var needsMetricsBackfill: Bool { (metricsVersion ?? 0) < Self.currentMetricsVersion }
 
     init(_ track: RideTrack, calculatingMetrics: Bool = true) {
         id = track.id
@@ -88,20 +93,24 @@ struct RideTrackMetadata: Codable, Identifiable, Equatable {
         complete = track.complete
         pointCount = track.pointCount
         segmentCount = track.segments.filter { !$0.isEmpty }.count
-        if calculatingMetrics {
-            var distance = 0.0
-            var hasPair = false
-            for segment in track.segments {
-                for (first, second) in zip(segment, segment.dropFirst()) {
-                    distance += first.coordinate.distance(to: second.coordinate)
-                    hasPair = true
-                }
+        metricsVersion = Self.currentMetricsVersion
+        if calculatingMetrics { updateMetrics(from: track) }
+    }
+
+    fileprivate mutating func updateMetrics(from track: RideTrack) {
+        var distance = 0.0
+        var hasPair = false
+        for segment in track.segments {
+            for (first, second) in zip(segment, segment.dropFirst()) {
+                distance += first.coordinate.distance(to: second.coordinate)
+                hasPair = true
             }
-            distanceMetres = hasPair ? distance : nil
-            let speeds = track.speedSummary
-            averageKmh = speeds.averageKmh
-            maximumKmh = speeds.maximumKmh
         }
+        distanceMetres = hasPair && distance.isFinite ? distance : nil
+        let speeds = track.speedSummary
+        averageKmh = speeds.averageKmh.flatMap { $0.isFinite ? $0 : nil }
+        maximumKmh = speeds.maximumKmh.flatMap { $0.isFinite ? $0 : nil }
+        metricsVersion = Self.currentMetricsVersion
     }
 }
 
@@ -155,11 +164,26 @@ final class RideTrackStore {
             // The index is derived data: a damaged one is rebuilt from the track files.
             if case .unavailable = error {} else { try? indexFile.delete() }
         }
-        let stored = Set(((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [])
+        let files = try? FileManager.default.contentsOfDirectory(atPath: directory.path)
+        let stored = Set((files ?? [])
             .compactMap { UUID(uuidString: ($0 as NSString).deletingPathExtension) }.map { RideID($0) })
         let known = index.count
-        index.removeAll { !stored.contains($0.id) }
+        if files != nil { index.removeAll { !stored.contains($0.id) } }
+        else if !index.isEmpty { unreadable = true }
         var changed = index.count != known
+        for position in index.indices where stored.contains(index[position].id) && index[position].needsMetricsBackfill {
+            do {
+                guard let track = try trackFile(index[position].id).load() else { continue }
+                index[position].updateMetrics(from: track)
+                changed = true
+            } catch {
+                unreadable = true
+                // Retry access failures, but do not repeatedly read payloads we cannot decode.
+                if case .unavailable = error { continue }
+                index[position].metricsVersion = RideTrackMetadata.currentMetricsVersion
+                changed = true
+            }
+        }
         for id in stored where !index.contains(where: { $0.id == id }) {
             if let track = (try? trackFile(id).load()) ?? nil {
                 index.append(RideTrackMetadata(track))
