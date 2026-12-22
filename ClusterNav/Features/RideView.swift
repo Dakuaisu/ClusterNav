@@ -23,7 +23,7 @@ struct RideView: View {
                     if let ridingTo {
                         ActiveRideView(pending: ridingTo, showingCockpit: $showingCockpit,
                                        coveredTop: $coveredTop, coveredBottom: $coveredBottom)
-                            .transition(.opacity)
+                            .transition(.asymmetric(insertion: reduceMotion ? .opacity : .identity, removal: .opacity))
                     } else {
                         planning(height: geometry.size.height)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -92,6 +92,9 @@ struct RideView: View {
         .contentMargins(.top, 4, for: .scrollContent)
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)
+        .animation(reduceMotion ? nil : .snappy, value: model.stage)
+        .animation(reduceMotion ? nil : .snappy, value: model.search.suggestions.count)
+        .animation(reduceMotion ? nil : .snappy, value: model.selectedRouteID)
     }
 
     @ViewBuilder private var planningSections: some View {
@@ -308,7 +311,6 @@ private struct RouteChoice: View {
 
 private struct PreviewActions: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -330,13 +332,8 @@ private struct PreviewActions: View {
                     model.startNavigation()
                 } label: {
                     Label("Start", systemImage: "location.north.fill")
-                        .font(.title3.weight(.bold))
-                        .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
-                        .frame(maxWidth: .infinity, minHeight: 56)
-                        .background(RideTheme.cobalt.gradient, in: Capsule())
-                        .contentShape(Capsule())
                 }
-                .buttonStyle(PressStyle())
+                .buttonStyle(PrimaryButtonStyle())
                 .disabled(model.startStatus == .checking || model.previewExpired || model.selectedRouteID == nil)
                 .accessibilityIdentifier("startNavigationButton")
             }
@@ -584,12 +581,14 @@ struct TurnCard: View {
                   ? Self.symbol(for: snapshot?.state == .arrived ? .arrival : snapshot?.step?.maneuver)
                   : "exclamationmark.triangle")
                 .font(.system(size: 56, weight: .bold))
+                .contentTransition(.symbolEffect(.replace))
                 .frame(width: 72)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(.tint)
             VStack(alignment: .leading, spacing: 4) {
                 Text(headline)
-                    .font(.largeTitle.weight(.bold))
+                    .font(.system(.largeTitle, design: .rounded).weight(.bold))
                     .monospacedDigit()
+                    .contentTransition(.numericText())
                     .minimumScaleFactor(0.6)
                     .lineLimit(1)
                 if eligible, snapshot?.state == .active, let road = snapshot?.step?.roadText {

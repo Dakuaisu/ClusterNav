@@ -5,7 +5,6 @@ import UniformTypeIdentifiers
 struct RideRecapDetailView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var colorScheme
     let id: RideID
 
     @State private var sharingTrack: RideTrack?
@@ -14,17 +13,31 @@ struct RideRecapDetailView: View {
     @State private var showingExporter = false
     @State private var exportDocument: RideRecapGPXDocument?
     @State private var actionError: String?
+    @State private var recap: Recap?
+    @State private var loading = true
+
+    /// Everything drawn from the track, worked out once per load rather than per render.
+    private struct Recap: Sendable {
+        let track: RideTrack
+        let geometry: RideRecapGeometry
+        let speeds: RideTrack.SpeedSummary
+    }
+
+    /// A ride still being recorded refreshes now and then, not on every fix.
+    private struct LoadKey: Equatable {
+        let endedAt: Date?
+        let batch: Int?
+    }
 
     var body: some View {
         let summary = model.history.rides.first { $0.id == id }
         let metadata = model.tracks.tracks.first { $0.id == id }
-        let track = metadata.flatMap { _ in model.tracks.route(id) }
+        let recap = metadata == nil ? nil : recap
 
         ScrollView {
             VStack(alignment: .leading, spacing: RideRecapStyle.sectionSpacing) {
-                if let track {
-                    let geometry = RideRecapGeometry(track: track)
-                    let speeds = track.speedSummary
+                if let recap {
+                    let track = recap.track, geometry = recap.geometry, speeds = recap.speeds
 
                     VStack(alignment: .leading, spacing: RideRecapStyle.compactSpacing) {
                         Text(track.startedAt.formatted(date: .abbreviated, time: .shortened))
@@ -84,13 +97,8 @@ struct RideRecapDetailView: View {
                             sharingTrack = track
                         } label: {
                             Label("Export GPX", systemImage: "square.and.arrow.up")
-                                .font(.headline)
-                                .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
-                                .frame(maxWidth: .infinity, minHeight: 56)
-                                .background(RideTheme.cobalt.gradient, in: Capsule())
-                                .contentShape(Capsule())
                         }
-                        .buttonStyle(PressStyle())
+                        .buttonStyle(PrimaryButtonStyle())
                         .disabled(track.pointCount == 0)
                         .accessibilityIdentifier("exportTrackButton")
                         Text("Exported copies can be shared and remain wherever you save them, even after this recap is deleted.")
@@ -108,6 +116,16 @@ struct RideRecapDetailView: View {
                             LabeledContent("Status", value: Self.status(track))
                         }
                         .padding(.top, RideRecapStyle.elementSpacing)
+                    }
+                } else if let metadata, loading {
+                    VStack(alignment: .leading, spacing: RideRecapStyle.sectionSpacing) {
+                        Text(metadata.startedAt.formatted(date: .abbreviated, time: .shortened))
+                            .font(.title.weight(.bold))
+                        ProgressView()
+                            .frame(maxWidth: .infinity, minHeight: 340)
+                            .background(RideTheme.card, in: RoundedRectangle(cornerRadius: RideRecapStyle.mapCornerRadius,
+                                                                             style: .continuous))
+                            .accessibilityLabel("Loading the recorded ride")
                     }
                 } else if let summary {
                     summaryOnly(summary, unreadableTrack: metadata != nil)
@@ -157,6 +175,17 @@ struct RideRecapDetailView: View {
             .padding(.vertical, RideRecapStyle.sectionSpacing)
         }
         .background(RideBackdrop())
+        .task(id: LoadKey(endedAt: metadata?.endedAt, batch: metadata.map { $0.pointCount / 60 })) {
+            let track = await model.tracks.loadRoute(id)
+            let loaded = await Task.detached(priority: .userInitiated) {
+                track.map { Recap(track: $0, geometry: RideRecapGeometry(track: $0), speeds: $0.speedSummary) }
+            }.value
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                self.recap = loaded
+                loading = false
+            }
+        }
         .navigationTitle("Ride recap")
         .navigationBarTitleDisplayMode(.inline)
         // The file picker opens only once this sheet has gone: two can't be presented at once.
@@ -384,10 +413,22 @@ private struct RideRecapExportSheet: View {
     let track: RideTrack
     let export: (RideTrack) -> Void
     @State private var hideEnds = true
+    @State private var preview: Preview?
+
+    /// Exactly what will be saved; never one choice on screen and another in the file.
+    private struct Preview: Sendable {
+        let hidesEnds: Bool
+        let track: RideTrack
+        let geometry: RideRecapGeometry
+
+        init(_ track: RideTrack, hidingEnds: Bool) {
+            hidesEnds = hidingEnds
+            self.track = hidingEnds ? track.hidingEnds() : track
+            geometry = RideRecapGeometry(track: self.track)
+        }
+    }
 
     var body: some View {
-        let shared = hideEnds ? track.hidingEnds() : track
-        let geometry = RideRecapGeometry(track: shared)
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: RideRecapStyle.sectionSpacing) {
@@ -400,19 +441,23 @@ private struct RideRecapExportSheet: View {
                             .foregroundStyle(.secondary)
                     }
 
-                    if geometry.segments.isEmpty {
-                        Text(hideEnds ? "Nothing is left to share with the start and end hidden."
-                             : "No recorded GPS points are available to share.")
-                            .foregroundStyle(.secondary)
+                    if let preview {
+                        if preview.geometry.segments.isEmpty {
+                            Text(preview.hidesEnds ? "Nothing is left to share with the start and end hidden."
+                                 : "No recorded GPS points are available to share.")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            RideRecapMap(track: preview.track, geometry: preview.geometry)
+                                .recapMapInset()
+                        }
+                        LabeledContent("Points in the file", value: "\(preview.track.pointCount) of \(track.pointCount)")
+                            .font(.headline)
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                            .accessibilityIdentifier("exportPointCount")
                     } else {
-                        RideRecapMap(track: shared, geometry: geometry)
-                            .id(hideEnds)
-                            .recapMapInset()
+                        ProgressView().frame(maxWidth: .infinity, minHeight: 340)
                     }
-
-                    LabeledContent("Points in the file", value: "\(shared.pointCount) of \(track.pointCount)")
-                        .font(.headline)
-                        .accessibilityIdentifier("exportPointCount")
 
                     VStack(alignment: .leading, spacing: RideRecapStyle.compactSpacing) {
                         Toggle("Hide the start and end", isOn: $hideEnds)
@@ -427,14 +472,12 @@ private struct RideRecapExportSheet: View {
                         .foregroundStyle(.secondary)
 
                     Button {
-                        export(shared)
+                        if let preview, preview.hidesEnds == hideEnds { export(preview.track) }
                     } label: {
                         Label("Choose where to save", systemImage: "square.and.arrow.down")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity, minHeight: RideRecapStyle.controlHeight)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(shared.pointCount == 0)
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(preview?.hidesEnds != hideEnds || preview?.track.pointCount == 0)
                     .accessibilityIdentifier("confirmExportButton")
                 }
                 .frame(maxWidth: RideRecapStyle.contentWidth, alignment: .leading)
@@ -442,7 +485,13 @@ private struct RideRecapExportSheet: View {
                 .padding(.horizontal, RideRecapStyle.horizontalPadding)
                 .padding(.vertical, RideRecapStyle.sectionSpacing)
             }
-            .background(Color(.systemGroupedBackground))
+            .background(RideBackdrop())
+            .task(id: hideEnds) {
+                let hidingEnds = hideEnds
+                let next = await Task.detached(priority: .userInitiated) { [track] in Preview(track, hidingEnds: hidingEnds) }.value
+                guard !Task.isCancelled else { return }
+                withAnimation(.snappy) { preview = next }
+            }
             .navigationTitle("Export GPX")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

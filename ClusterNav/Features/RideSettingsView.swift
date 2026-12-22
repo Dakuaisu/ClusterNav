@@ -11,85 +11,89 @@ struct RideSettingsView: View {
         @Bindable var model = model
         NavigationStack {
             Form {
-                Section {
-                    Toggle("Spoken directions", isOn: $model.voiceEnabled)
-                        .accessibilityIdentifier("voiceToggle")
-                    Picker("Style", selection: $model.voiceStyle) {
-                        Text("Detailed").tag(VoiceStyle.detailed)
-                        Text("Concise").tag(VoiceStyle.concise)
-                    }
-                    .pickerStyle(.segmented)
-                    .disabled(!model.voiceEnabled)
-                    .accessibilityIdentifier("voiceStylePicker")
-                    LabeledContent("Plays through", value: model.voice.outputName)
-                    if let reason = model.voice.holdReason {
-                        Label(reason, systemImage: "speaker.slash").foregroundStyle(.orange)
-                        if model.voice.holds.contains(.speakerFallback) {
-                            Button("Use the phone speaker") { model.allowPhoneSpeaker() }
+                Group {
+                    Section {
+                        Toggle("Spoken directions", isOn: $model.voiceEnabled)
+                            .accessibilityIdentifier("voiceToggle")
+                        Picker("Style", selection: $model.voiceStyle) {
+                            Text("Detailed").tag(VoiceStyle.detailed)
+                            Text("Concise").tag(VoiceStyle.concise)
                         }
+                        .pickerStyle(.segmented)
+                        .disabled(!model.voiceEnabled)
+                        .accessibilityIdentifier("voiceStylePicker")
+                        LabeledContent("Plays through", value: model.voice.outputName)
+                        if let reason = model.voice.holdReason {
+                            Label(reason, systemImage: "speaker.slash").foregroundStyle(.orange)
+                            if model.voice.holds.contains(.speakerFallback) {
+                                Button("Use the phone speaker") { model.allowPhoneSpeaker() }
+                            }
+                        }
+                    } header: {
+                        Text("Voice")
+                    } footer: {
+                        Text("Uses whatever audio output the phone has chosen (helmet, earphones or speaker). Concise skips the early 1 km warning and road names. If your headset disconnects, voice pauses until it's back or you allow the speaker.")
                     }
-                } header: {
-                    Text("Voice")
-                } footer: {
-                    Text("Uses whatever audio output the phone has chosen (helmet, earphones or speaker). Concise skips the early 1 km warning and road names. If your headset disconnects, voice pauses until it's back or you allow the speaker.")
-                }
 
-                Section {
-                    Toggle("Avoid tolls", isOn: $model.routePreferences.avoidTolls)
-                        .accessibilityIdentifier("avoidTollsToggle")
-                    Toggle("Avoid highways", isOn: $model.routePreferences.avoidHighways)
-                        .accessibilityIdentifier("avoidHighwaysToggle")
-                } header: {
-                    Text("Routes")
-                } footer: {
-                    Text("Applies to new routes and reroutes. Apple Maps may still use a toll road or highway when there is no other way.")
-                }
-
-                Section {
-                    Toggle("Energy saving", isOn: $model.energySaving)
-                        .accessibilityIdentifier("energyToggle")
-                } footer: {
-                    Text("Fewer Lock Screen updates and no map animations. GPS accuracy, rerouting and dashboard timing are unchanged. Savings haven't been measured yet.")
-                }
-
-                Section {
-                    Toggle("Simulation mode", isOn: Binding(get: { model.simulationMode },
-                                                            set: { model.setSimulationMode($0) }))
-                        .disabled(model.stage != .choosing || model.provider == nil)
-                        .accessibilityIdentifier("settingsSimulationToggle")
-                    Toggle("Show Diagnostics tab", isOn: $model.diagnosticsTabEnabled)
-                        .accessibilityIdentifier("diagnosticsTabToggle")
-                } header: {
-                    Text("Advanced")
-                } footer: {
-                    Text("Simulation replays a synthetic route without Apple or Google route requests. Change it only between rides. Diagnostics is for parked-bike testing.")
-                }
-
-                Section {
-                    Toggle("Offer to resume interrupted rides", isOn: Binding(
-                        get: { model.recovery.enabled },
-                        set: { on in on ? (showRecoveryDisclosure = true) : model.recovery.setEnabled(false) }))
-                        .accessibilityIdentifier("recoveryToggle")
-                    if let problem = model.recovery.problem {
-                        Text(problem).font(.footnote).foregroundStyle(.orange)
+                    Section {
+                        Toggle("Avoid tolls", isOn: $model.routePreferences.avoidTolls)
+                            .accessibilityIdentifier("avoidTollsToggle")
+                        Toggle("Avoid highways", isOn: $model.routePreferences.avoidHighways)
+                            .accessibilityIdentifier("avoidHighwaysToggle")
+                    } header: {
+                        Text("Routes")
+                    } footer: {
+                        Text("Applies to new routes and reroutes. Apple Maps may still use a toll road or highway when there is no other way.")
                     }
-                    if model.recovery.isBlocked {
-                        Button("Discard saved ride", role: .destructive) { confirmingRecoveryDiscard = true }
-                            .accessibilityIdentifier("discardRecoveryFileButton")
-                    }
-                } header: {
-                    Text("Ride recovery")
-                } footer: {
-                    Text("You can resume for 24 hours after the last checkpoint. ClusterNav keeps the destination, any stop and your route options on this phone until the next recovery check after expiry. No route, directions or position is kept. Turning this off deletes the record.")
-                }
 
-                Section("Places") {
-                    shortcutRow("Home", place: model.places.home, shortcut: .home)
-                    shortcutRow("Work", place: model.places.work, shortcut: .work)
-                    Button("Clear recent destinations", role: .destructive) { model.clearRecents() }
-                        .disabled(model.places.recents.isEmpty)
+                    Section {
+                        Toggle("Energy saving", isOn: $model.energySaving)
+                            .accessibilityIdentifier("energyToggle")
+                    } footer: {
+                        Text("Fewer Lock Screen updates and no map animations. GPS accuracy, rerouting and dashboard timing are unchanged. Savings haven't been measured yet.")
+                    }
+
+                    Section {
+                        Toggle("Simulation mode", isOn: Binding(get: { model.simulationMode },
+                                                                set: { model.setSimulationMode($0) }))
+                            .disabled(model.stage != .choosing || model.provider == nil)
+                            .accessibilityIdentifier("settingsSimulationToggle")
+                        Toggle("Show Diagnostics tab", isOn: $model.diagnosticsTabEnabled)
+                            .accessibilityIdentifier("diagnosticsTabToggle")
+                    } header: {
+                        Text("Advanced")
+                    } footer: {
+                        Text("Simulation replays a synthetic route without Apple or Google route requests. Change it only between rides. Diagnostics is for parked-bike testing.")
+                    }
+
+                    Section {
+                        Toggle("Offer to resume interrupted rides", isOn: Binding(
+                            get: { model.recovery.enabled },
+                            set: { on in on ? (showRecoveryDisclosure = true) : model.recovery.setEnabled(false) }))
+                            .accessibilityIdentifier("recoveryToggle")
+                        if let problem = model.recovery.problem {
+                            Text(problem).font(.footnote).foregroundStyle(.orange)
+                        }
+                        if model.recovery.isBlocked {
+                            Button("Discard saved ride", role: .destructive) { confirmingRecoveryDiscard = true }
+                                .accessibilityIdentifier("discardRecoveryFileButton")
+                        }
+                    } header: {
+                        Text("Ride recovery")
+                    } footer: {
+                        Text("You can resume for 24 hours after the last checkpoint. ClusterNav keeps the destination, any stop and your route options on this phone until the next recovery check after expiry. No route, directions or position is kept. Turning this off deletes the record.")
+                    }
+
+                    Section("Places") {
+                        shortcutRow("Home", place: model.places.home, shortcut: .home)
+                        shortcutRow("Work", place: model.places.work, shortcut: .work)
+                        Button("Clear recent destinations", role: .destructive) { model.clearRecents() }
+                            .disabled(model.places.recents.isEmpty)
+                    }
                 }
+                .listRowBackground(RideTheme.card)
             }
+            .rideListStyle()
             .navigationTitle("Ride settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

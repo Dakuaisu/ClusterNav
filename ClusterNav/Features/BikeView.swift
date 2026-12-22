@@ -113,6 +113,7 @@ struct BikeView: View {
                 .listRowBackground(RideTheme.card)
             }
             .rideListStyle()
+            .animation(.snappy, value: model.bike.state)
             .navigationTitle("Bike")
         }
         .sensoryFeedback(.success, trigger: model.bike.state.isReady) { wasReady, isReady in
@@ -185,9 +186,9 @@ struct BikeView: View {
             Button {
                 if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
             } label: {
-                Text("Open Settings").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                Text("Open Settings")
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(PrimaryButtonStyle())
         case .unavailable(.poweredOff):
             Text("Turn Bluetooth on in Control Centre or Settings, then scan for the bike.")
                 .font(.subheadline)
@@ -198,18 +199,18 @@ struct BikeView: View {
                 Button {
                     model.bike.connectRemembered()
                 } label: {
-                    Text("Connect").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                    Text("Connect")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(PrimaryButtonStyle())
                 Button("Scan for another bike") { model.bike.scan() }
                     .accessibilityIdentifier("scanButton")
             } else {
                 Button {
                     model.bike.scan()
                 } label: {
-                    Text("Scan for bike").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                    Text("Scan for bike")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(PrimaryButtonStyle())
                 .accessibilityIdentifier("scanButton")
             }
         }
@@ -241,7 +242,7 @@ private struct BikeSignalView: View {
                     HStack(alignment: .bottom, spacing: barWidth / 2) {
                         ForEach(1...4, id: \.self) { bar in
                             Capsule()
-                                .fill(bar <= count ? Color.accentColor : Color.secondary.opacity(0.25))
+                                .fill(bar <= count ? RideTheme.cobalt : Color.secondary.opacity(0.25))
                                 .frame(width: barWidth, height: barWidth * CGFloat(bar + 1))
                         }
                     }

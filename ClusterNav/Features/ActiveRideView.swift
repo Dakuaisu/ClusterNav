@@ -10,6 +10,8 @@ struct ActiveRideView: View {
     @State private var showingDetails = false
     @State private var showingSettings = false
     @State private var confirmingEnd = false
+    /// The controls slide in as the planning panel leaves, so the map is never left bare.
+    @State private var arrived = false
 
     let pending: AppModel.PendingDestination
     @Binding var showingCockpit: Bool
@@ -28,6 +30,7 @@ struct ActiveRideView: View {
             }
         }
         .environment(\.colorScheme, .dark)
+        .onAppear { withAnimation(reduceMotion ? nil : RideTheme.motion) { arrived = true } }
         #if os(iOS)
         .statusBarHidden(showingCockpit)
         #endif
@@ -44,6 +47,7 @@ struct ActiveRideView: View {
         VStack(spacing: 10) {
             turnBanner
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { coveredTop = $0 }
+                .offset(y: arrived || reduceMotion ? 0 : -(coveredTop + 90))
             Spacer(minLength: 0)
             MapControls()
             ScrollView {
@@ -54,6 +58,7 @@ struct ActiveRideView: View {
             .padding(14)
             .glassSurface(Self.cardShape, tint: Self.glassTint)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { coveredBottom = $0 + 58 }
+            .offset(y: arrived || reduceMotion ? 0 : coveredBottom + 90)
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 10)
@@ -266,46 +271,52 @@ struct ActiveRideView: View {
     private var details: some View {
         NavigationStack {
             List {
-                Section("Ride status") {
-                    Text("To \(destinationTitle)")
-                    RideHealthView(health: model.health)
-                    dashboardStatus
-                }
-
-                if !model.inbox.waiting.isEmpty {
-                    Section {
-                        NavigationLink {
-                            QueuedDestinationsView()
-                        } label: {
-                            Label("\(model.inbox.waiting.count) destination\(model.inbox.waiting.count == 1 ? "" : "s") waiting",
-                                  systemImage: "tray.full")
-                                .frame(minHeight: 56)
-                        }
-                        .accessibilityIdentifier("queuedDestinations")
+                Group {
+                    Section("Ride status") {
+                        Text("To \(destinationTitle)")
+                        RideHealthView(health: model.health)
+                        dashboardStatus
                     }
-                }
 
-                Section {
-                    RouteOperationRow()
-                        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-                    if model.ride?.phase == .toStop {
-                        Button { model.skipStop() } label: {
-                            Label("Skip the stop", systemImage: "forward.end")
+                    if !model.inbox.waiting.isEmpty {
+                        Section {
+                            NavigationLink {
+                                QueuedDestinationsView()
+                            } label: {
+                                Label("\(model.inbox.waiting.count) destination\(model.inbox.waiting.count == 1 ? "" : "s") waiting",
+                                      systemImage: "tray.full")
+                                    .frame(minHeight: 56)
+                            }
+                            .accessibilityIdentifier("queuedDestinations")
+                        }
+                    }
+
+                    if model.mode == .live || model.ride?.phase == .toStop {
+                        Section {
+                            RouteOperationRow()
                                 .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-                                .contentShape(Rectangle())
+                            if model.ride?.phase == .toStop {
+                                Button { model.skipStop() } label: {
+                                    Label("Skip the stop", systemImage: "forward.end")
+                                        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                                        .contentShape(Rectangle())
+                                }
+                                .accessibilityIdentifier("skipStopButton")
+                            }
+                        } header: {
+                            Text("Controls")
+                        } footer: {
+                            Text("Use these only while parked, or ask a pillion to.")
                         }
-                        .accessibilityIdentifier("skipStopButton")
                     }
-                } header: {
-                    Text("Controls")
-                } footer: {
-                    Text("Use these only while parked, or ask a pillion to.")
-                }
 
-                Section {
-                    Button("Ride settings", systemImage: "gearshape") { showingSettings = true }
+                    Section {
+                        Button("Ride settings", systemImage: "gearshape") { showingSettings = true }
+                    }
                 }
+                .listRowBackground(RideTheme.card)
             }
+            .rideListStyle()
             .environment(\.defaultMinListRowHeight, 56)
             .navigationTitle("Ride details")
             .sheet(isPresented: $showingSettings) { RideSettingsView() }

@@ -223,7 +223,9 @@ struct RideMetricChart: View {
                     }
                 }
                 .chartXScale(domain: domain)
+                .chartYScale(domain: .automatic(includesZero: metric == .speed))
                 .chartXSelection(value: $selection)
+                .sensoryFeedback(.selection, trigger: selected?.id)
                 .chartLegend(.hidden)
                 .frame(height: 160)
                 .accessibilityElement(children: .ignore)

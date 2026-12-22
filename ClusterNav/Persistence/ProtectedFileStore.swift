@@ -76,7 +76,11 @@ final class RecordFile<Payload: Codable> {
     }
 
     private func read() throws(StoreError) -> Payload? {
-        guard fileManager.fileExists(atPath: url.path) else { return nil }
+        try Self.read(url, schemaVersion: schemaVersion, maxBytes: maxBytes)
+    }
+
+    nonisolated static func read(_ url: URL, schemaVersion: Int, maxBytes: Int) throws(StoreError) -> Payload? {
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         let data: Data
         do {
             data = try Data(contentsOf: url)
@@ -93,6 +97,22 @@ final class RecordFile<Payload: Codable> {
     func save(_ payload: Payload) throws(StoreError) {
         if !checked { _ = try? load() }
         if let blocked { throw blocked }
+        backupExclusionFailed = try Self.write(payload, to: url, schemaVersion: schemaVersion, maxBytes: maxBytes, io: io)
+    }
+
+    /// The save as a job for another queue, once the existing file is known to be ours
+    /// to replace. The caller keeps its jobs in order.
+    func backgroundSave() throws(StoreError) -> @Sendable (Payload) throws(StoreError) -> Void where Payload: Sendable {
+        if !checked { _ = try? load() }
+        if let blocked { throw blocked }
+        return { [url, schemaVersion, maxBytes, io] payload throws(StoreError) in
+            _ = try Self.write(payload, to: url, schemaVersion: schemaVersion, maxBytes: maxBytes, io: io)
+        }
+    }
+
+    /// True when the bytes are in place but could not be excluded from backups.
+    nonisolated private static func write(_ payload: Payload, to url: URL, schemaVersion: Int, maxBytes: Int,
+                                          io: RecordIO) throws(StoreError) -> Bool {
         let data: Data
         do {
             data = try JSONEncoder().encode(Envelope(schemaVersion: schemaVersion, payload: payload))
@@ -101,7 +121,7 @@ final class RecordFile<Payload: Codable> {
         }
         guard data.count <= maxBytes else { throw .tooLarge(bytes: data.count, limit: maxBytes) }
         do {
-            try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try io.write(data, url)
         } catch {
             throw .unavailable((error as NSError).domain)
@@ -109,9 +129,9 @@ final class RecordFile<Payload: Codable> {
         // The new bytes are in place: a metadata failure is a warning, not a failed save.
         do {
             try io.excludeFromBackup(url)
-            backupExclusionFailed = false
+            return false
         } catch {
-            backupExclusionFailed = true
+            return true
         }
     }
 

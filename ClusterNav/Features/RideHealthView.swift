@@ -121,12 +121,9 @@ struct AtStop: View {
             Button {
                 model.continueToFinal()
             } label: {
-                Label("Continue to \(RideView.title(pending))", systemImage: "location.fill")
-                    .font(.headline)
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                Label("Continue to \(RideView.title(pending))", systemImage: "location.north.fill")
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(PrimaryButtonStyle())
             .accessibilityIdentifier("continueToFinalButton")
         } footer: {
             Text("A new route from where you are now is calculated when you continue.")
@@ -244,33 +241,37 @@ struct QueuedDestinationsView: View {
 
     var body: some View {
         List {
-            Section {
-                ForEach(model.inbox.waiting) { item in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(item.label.isEmpty ? "Shared place" : item.label).font(.headline)
-                        if item.isResolved {
-                            HStack {
-                                if model.ride?.itinerary.stop == nil {
-                                    Button("Add as stop") {
-                                        if let coordinate = item.coordinate {
-                                            model.addStop(RideDestination(coordinate: coordinate, label: item.label,
-                                                                          provenance: .shared), inboxItem: item.id)
+            Group {
+                Section {
+                    ForEach(model.inbox.waiting) { item in
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(item.label.isEmpty ? "Shared place" : item.label).font(.headline)
+                            if item.isResolved {
+                                HStack {
+                                    if model.ride?.itinerary.stop == nil {
+                                        Button("Add as stop") {
+                                            if let coordinate = item.coordinate {
+                                                model.addStop(RideDestination(coordinate: coordinate, label: item.label,
+                                                                              provenance: .shared), inboxItem: item.id)
+                                            }
                                         }
+                                        .buttonStyle(.bordered)
                                     }
-                                    .buttonStyle(.bordered)
+                                    Button("Replace destination") { confirming = item }
+                                        .buttonStyle(.bordered)
                                 }
-                                Button("Replace destination") { confirming = item }
-                                    .buttonStyle(.bordered)
+                            } else {
+                                Text("Open it after the ride to read the link.").font(.caption).foregroundStyle(.secondary)
                             }
-                        } else {
-                            Text("Open it after the ride to read the link.").font(.caption).foregroundStyle(.secondary)
                         }
                     }
+                } footer: {
+                    Text("Only while parked. The current route stays until the new one is ready; if it fails, nothing changes.")
                 }
-            } footer: {
-                Text("Only while parked. The current route stays until the new one is ready; if it fails, nothing changes.")
             }
+            .listRowBackground(RideTheme.card)
         }
+        .rideListStyle()
         .navigationTitle("Waiting destinations")
         .confirmationDialog("Replace the current destination?", isPresented: Binding(
             get: { confirming != nil }, set: { if !$0 { confirming = nil } }), titleVisibility: .visible) {

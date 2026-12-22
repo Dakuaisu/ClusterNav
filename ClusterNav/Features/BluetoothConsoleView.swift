@@ -8,115 +8,119 @@ struct BluetoothConsoleView: View {
     var body: some View {
         @Bindable var console = model.console
         List {
-            Section {
-                Label("Parked bike only. Ignition on, engine off.", systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
-                LinkStatusRow(state: model.bike.state)
-                LockBanner()
-            }
+            Group {
+                Section {
+                    Label("Parked bike only. Ignition on, engine off.", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    LinkStatusRow(state: model.bike.state)
+                    LockBanner()
+                }
 
-            Section {
-                Picker("Channel", selection: $console.target) {
-                    ForEach(console.targets) { target in
-                        Text(target.name).tag(target.id)
-                    }
-                }
-                .accessibilityIdentifier("consoleTarget")
-                TextField("Hex bytes, e.g. 11 47 00 …", text: $console.hexText, axis: .vertical)
-                    .font(.body.monospaced())
-                    .textInputAutocapitalization(.characters)
-                    .autocorrectionDisabled()
-                    .lineLimit(2...6)
-                    .accessibilityIdentifier("consoleHex")
-                if let bytes = console.parsed {
-                    Text("\(bytes.count) bytes").font(.caption).foregroundStyle(.secondary)
-                } else if !console.hexText.isEmpty {
-                    Text("Not valid hex").font(.caption).foregroundStyle(.red)
-                }
-                if console.isNavigationTarget {
-                    Toggle("Fix checksum (byte 47)", isOn: $console.fixChecksum)
-                    if let preview = console.framePreview {
-                        Text("\(ClusterIcon.name(preview.icon)) · \(preview.stepText) / \(preview.totalText) · ETA \(preview.etaHour):\(String(format: "%02d", preview.etaMinute))\(preview.isPM ? " PM" : " AM") · exit \(preview.roundaboutExit) · type \(preview.frameType) · GPS \((console.parsed?[12] ?? 0) >> 2 & 0x03)")
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
-                    Toggle("Wait for acknowledgement", isOn: $console.withResponse)
-                }
-                Button {
-                    console.send()
-                } label: {
-                    Label("Send", systemImage: "paperplane.fill").foregroundStyle(.white).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(console.parsed == nil || model.diagnosticsLocked || !model.bike.state.isReady)
-                .accessibilityIdentifier("consoleSend")
-                Button("Clear dashboard", role: .destructive) { console.clearDashboard() }
-            } header: {
-                Text("Send")
-            } footer: {
-                Text("Navigation frames are requested for 5 s, then a clear is requested; only you can confirm what the dashboard showed. Other channels get one write. The firmware-update service is always blocked.")
-            }
-
-            Section {
-                Picker("Status packet type", selection: $presetProfile) {
-                    Text("Legacy").tag(GeneralStatusProfile.legacy55)
-                    Text("V2").tag(GeneralStatusProfile.v2_89)
-                }
-                .pickerStyle(.segmented)
-                ForEach(BluetoothConsole.presets(statusProfile: presetProfile)) { preset in
-                    Button(preset.name) { console.run(preset) }
-                }
-            } header: {
-                Text("Experiments")
-            } footer: {
-                Text("Tapping an experiment sends it straight away. Call experiments pause the app's own status packets until you send Call ended or leave the console.")
-            }
-
-            Section {
-                Toggle("Watch buttons (control channel)", isOn: Binding(get: { console.polling },
-                                                                       set: { console.setPolling($0) }))
-                    .accessibilityIdentifier("consolePoll")
-                if !console.controlBytes.isEmpty {
-                    ControlBytesGrid(bytes: console.controlBytes, changed: console.changedControlBytes)
-                }
-            } footer: {
-                Text("Reads the dashboard's button channel every 0.7 s and highlights bytes that change. Press Mode briefly, then hold it, and watch.")
-            }
-
-            Section {
-                Button("Explore services") { console.explore() }
-                ForEach(model.bike.gattServices) { service in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(service.id).font(.caption.monospaced().weight(.semibold))
-                        ForEach(service.characteristics) { characteristic in
-                            Text("  \(characteristic.id) \(Self.describe(characteristic.properties))\(BikeConnection.isBlocked(characteristic.id) ? " · BLOCKED" : "")")
-                                .font(.caption2.monospaced())
-                                .foregroundStyle(BikeConnection.isBlocked(characteristic.id) ? .red : .secondary)
+                Section {
+                    Picker("Channel", selection: $console.target) {
+                        ForEach(console.targets) { target in
+                            Text(target.name).tag(target.id)
                         }
                     }
-                }
-            } header: {
-                Text("Services")
-            }
-
-            Section {
-                ShareLink(item: console.exportText) { Label("Share log", systemImage: "square.and.arrow.up") }
-                Button("Clear log", role: .destructive) { console.clearLog() }
-                ForEach(console.entries) { entry in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(entry.time.formatted(date: .omitted, time: .standard)) · \(BluetoothConsole.short(entry.channel))")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        Text(entry.text)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(Self.color(entry.kind))
+                    .accessibilityIdentifier("consoleTarget")
+                    TextField("Hex bytes, e.g. 11 47 00 …", text: $console.hexText, axis: .vertical)
+                        .font(.body.monospaced())
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                        .lineLimit(2...6)
+                        .accessibilityIdentifier("consoleHex")
+                    if let bytes = console.parsed {
+                        Text("\(bytes.count) bytes").font(.caption).foregroundStyle(.secondary)
+                    } else if !console.hexText.isEmpty {
+                        Text("Not valid hex").font(.caption).foregroundStyle(.red)
                     }
+                    if console.isNavigationTarget {
+                        Toggle("Fix checksum (byte 47)", isOn: $console.fixChecksum)
+                        if let preview = console.framePreview {
+                            Text("\(ClusterIcon.name(preview.icon)) · \(preview.stepText) / \(preview.totalText) · ETA \(preview.etaHour):\(String(format: "%02d", preview.etaMinute))\(preview.isPM ? " PM" : " AM") · exit \(preview.roundaboutExit) · type \(preview.frameType) · GPS \((console.parsed?[12] ?? 0) >> 2 & 0x03)")
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.secondary)
+                        }
+                    } else {
+                        Toggle("Wait for acknowledgement", isOn: $console.withResponse)
+                    }
+                    Button {
+                        console.send()
+                    } label: {
+                        Label("Send", systemImage: "paperplane.fill").foregroundStyle(.white).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(console.parsed == nil || model.diagnosticsLocked || !model.bike.state.isReady)
+                    .accessibilityIdentifier("consoleSend")
+                    Button("Clear dashboard", role: .destructive) { console.clearDashboard() }
+                } header: {
+                    Text("Send")
+                } footer: {
+                    Text("Navigation frames are requested for 5 s, then a clear is requested; only you can confirm what the dashboard showed. Other channels get one write. The firmware-update service is always blocked.")
                 }
-            } header: {
-                Text("Log")
+
+                Section {
+                    Picker("Status packet type", selection: $presetProfile) {
+                        Text("Legacy").tag(GeneralStatusProfile.legacy55)
+                        Text("V2").tag(GeneralStatusProfile.v2_89)
+                    }
+                    .pickerStyle(.segmented)
+                    ForEach(BluetoothConsole.presets(statusProfile: presetProfile)) { preset in
+                        Button(preset.name) { console.run(preset) }
+                    }
+                } header: {
+                    Text("Experiments")
+                } footer: {
+                    Text("Tapping an experiment sends it straight away. Call experiments pause the app's own status packets until you send Call ended or leave the console.")
+                }
+
+                Section {
+                    Toggle("Watch buttons (control channel)", isOn: Binding(get: { console.polling },
+                                                                           set: { console.setPolling($0) }))
+                        .accessibilityIdentifier("consolePoll")
+                    if !console.controlBytes.isEmpty {
+                        ControlBytesGrid(bytes: console.controlBytes, changed: console.changedControlBytes)
+                    }
+                } footer: {
+                    Text("Reads the dashboard's button channel every 0.7 s and highlights bytes that change. Press Mode briefly, then hold it, and watch.")
+                }
+
+                Section {
+                    Button("Explore services") { console.explore() }
+                    ForEach(model.bike.gattServices) { service in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(service.id).font(.caption.monospaced().weight(.semibold))
+                            ForEach(service.characteristics) { characteristic in
+                                Text("  \(characteristic.id) \(Self.describe(characteristic.properties))\(BikeConnection.isBlocked(characteristic.id) ? " · BLOCKED" : "")")
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(BikeConnection.isBlocked(characteristic.id) ? .red : .secondary)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Services")
+                }
+
+                Section {
+                    ShareLink(item: console.exportText) { Label("Share log", systemImage: "square.and.arrow.up") }
+                    Button("Clear log", role: .destructive) { console.clearLog() }
+                    ForEach(console.entries) { entry in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(entry.time.formatted(date: .omitted, time: .standard)) · \(BluetoothConsole.short(entry.channel))")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Text(entry.text)
+                                .font(.caption.monospaced())
+                                .foregroundStyle(Self.color(entry.kind))
+                        }
+                    }
+                } header: {
+                    Text("Log")
+                }
             }
+            .listRowBackground(RideTheme.card)
         }
+        .rideListStyle()
         .navigationTitle("Bluetooth console")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { model.console.appeared() }

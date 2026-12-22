@@ -195,7 +195,7 @@ struct DestinationPicker: View {
                         } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: "point.topleft.down.to.point.bottomright.curvepath.fill")
-                                    .foregroundStyle(Color.accentColor)
+                                    .foregroundStyle(.tint)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(plan.name).foregroundStyle(Color.primary)
                                     Text(plan.summary).font(.caption).foregroundStyle(Color.secondary)
@@ -380,41 +380,45 @@ private struct ShortcutSetup: View {
     private var searchContent: some View {
         @Bindable var search = search
         List {
-            Section {
-                HStack {
-                    TextField("Search for \(target.title)", text: $search.query)
-                        .autocorrectionDisabled()
-                        .submitLabel(.search)
-                        .focused($searchFocused)
-                        .accessibilityIdentifier("shortcutSearchField")
-                    if search.isResolving { ProgressView() }
-                }
-                ForEach(search.suggestions) { suggestion in
-                    Button {
-                        search.resolve(suggestion) { coordinate, name in
-                            searchFocused = false
-                            search.clear()
-                            candidate = Favourite(label: name, coordinate: coordinate)
-                        }
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(suggestion.title).foregroundStyle(.primary)
-                            if !suggestion.subtitle.isEmpty {
-                                Text(suggestion.subtitle)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+            Group {
+                Section {
+                    HStack {
+                        TextField("Search for \(target.title)", text: $search.query)
+                            .autocorrectionDisabled()
+                            .submitLabel(.search)
+                            .focused($searchFocused)
+                            .accessibilityIdentifier("shortcutSearchField")
+                        if search.isResolving { ProgressView() }
+                    }
+                    ForEach(search.suggestions) { suggestion in
+                        Button {
+                            search.resolve(suggestion) { coordinate, name in
+                                searchFocused = false
+                                search.clear()
+                                candidate = Favourite(label: name, coordinate: coordinate)
+                            }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(suggestion.title).foregroundStyle(.primary)
+                                if !suggestion.subtitle.isEmpty {
+                                    Text(suggestion.subtitle)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                         }
+                        .accessibilityIdentifier("shortcutSuggestion-\(suggestion.id)")
                     }
-                    .accessibilityIdentifier("shortcutSuggestion-\(suggestion.id)")
+                    if let error = search.errorMessage {
+                        Text(error).font(.footnote).foregroundStyle(.orange)
+                    }
+                } footer: {
+                    Text("Search uses Apple Maps. Choose a result to review it before saving.")
                 }
-                if let error = search.errorMessage {
-                    Text(error).font(.footnote).foregroundStyle(.orange)
-                }
-            } footer: {
-                Text("Search uses Apple Maps. Choose a result to review it before saving.")
             }
+            .listRowBackground(RideTheme.card)
         }
+        .rideListStyle()
     }
 
     private func confirmation(for place: Favourite) -> some View {
@@ -480,67 +484,69 @@ struct DestinationConfirmation: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    Map(initialPosition: .region(MKCoordinateRegion(center: location, latitudinalMeters: 900,
-                                                                    longitudinalMeters: 900))) {
-                        Marker(pending.label.isEmpty ? "Destination" : pending.label, coordinate: location)
-                    }
-                    .frame(height: 200)
-                    .listRowInsets(EdgeInsets())
-                    .allowsHitTesting(false)
-                    .accessibilityLabel("Map showing the destination")
+                Group {
+                    Section {
+                        Map(initialPosition: .region(MKCoordinateRegion(center: location, latitudinalMeters: 900,
+                                                                        longitudinalMeters: 900))) {
+                            Marker(pending.label.isEmpty ? "Destination" : pending.label, coordinate: location)
+                        }
+                        .frame(height: 200)
+                        .listRowInsets(EdgeInsets())
+                        .allowsHitTesting(false)
+                        .accessibilityLabel("Map showing the destination")
 
-                    TextField("Name (optional)", text: $label)
-                        .font(.headline)
-                        .accessibilityIdentifier("labelField")
-                    Toggle("Save as favourite", isOn: $saveAsFavourite)
-                        .accessibilityIdentifier("saveFavouriteToggle")
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Set as a one-tap shortcut")
-                        Picker("Shortcut", selection: $shortcut) {
-                            Text("None").tag(AppModel.Shortcut?.none)
-                            Text("Home").tag(AppModel.Shortcut?.some(.home))
-                            Text("Work").tag(AppModel.Shortcut?.some(.work))
-                        }
-                        .pickerStyle(.segmented)
-                        .accessibilityIdentifier("shortcutPicker")
-                    }
-                    let stops = model.stopCandidates.filter { $0.coordinate != pending.coordinate }
-                    if !stops.isEmpty {
-                        Picker("Stop on the way", selection: $stopID) {
-                            Text("None").tag(UUID?.none)
-                            ForEach(stops) { place in
-                                Text(place.label).tag(UUID?.some(place.id))
-                            }
-                        }
-                        .accessibilityIdentifier("stopPicker")
-                    }
-                } footer: {
-                    Text(String(format: "%.6f, %.6f", pending.coordinate.latitude, pending.coordinate.longitude))
-                        .font(.caption.monospaced())
-                        .accessibilityIdentifier("destinationCoordinate")
-                }
-
-                Section {
-                    Button {
-                        if shortcutAlreadySet {
-                            showShortcutReplacement = true
-                        } else {
-                            confirm()
-                        }
-                    } label: {
-                        Text(model.mode == .simulation ? "Use this destination" : "Get routes")
+                        TextField("Name (optional)", text: $label)
                             .font(.headline)
-                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .accessibilityIdentifier("labelField")
+                        Toggle("Save as favourite", isOn: $saveAsFavourite)
+                            .accessibilityIdentifier("saveFavouriteToggle")
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Set as a one-tap shortcut")
+                            Picker("Shortcut", selection: $shortcut) {
+                                Text("None").tag(AppModel.Shortcut?.none)
+                                Text("Home").tag(AppModel.Shortcut?.some(.home))
+                                Text("Work").tag(AppModel.Shortcut?.some(.work))
+                            }
+                            .pickerStyle(.segmented)
+                            .accessibilityIdentifier("shortcutPicker")
+                        }
+                        let stops = model.stopCandidates.filter { $0.coordinate != pending.coordinate }
+                        if !stops.isEmpty {
+                            Picker("Stop on the way", selection: $stopID) {
+                                Text("None").tag(UUID?.none)
+                                ForEach(stops) { place in
+                                    Text(place.label).tag(UUID?.some(place.id))
+                                }
+                            }
+                            .accessibilityIdentifier("stopPicker")
+                        }
+                    } footer: {
+                        Text(String(format: "%.6f, %.6f", pending.coordinate.latitude, pending.coordinate.longitude))
+                            .font(.caption.monospaced())
+                            .accessibilityIdentifier("destinationCoordinate")
                     }
-                    .buttonStyle(.borderedProminent)
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                    .accessibilityIdentifier("confirmDestinationButton")
-                } footer: {
-                    Text(footer)
+
+                    Section {
+                        Button {
+                            if shortcutAlreadySet {
+                                showShortcutReplacement = true
+                            } else {
+                                confirm()
+                            }
+                        } label: {
+                            Text(model.mode == .simulation ? "Use this destination" : "Get routes")
+                        }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                        .accessibilityIdentifier("confirmDestinationButton")
+                    } footer: {
+                        Text(footer)
+                    }
                 }
+                .listRowBackground(RideTheme.card)
             }
+            .rideListStyle()
             .navigationTitle("Destination")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

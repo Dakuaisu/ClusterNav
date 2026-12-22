@@ -11,30 +11,39 @@ struct BikeSetupView: View {
 
     var body: some View {
         List {
-            Section {
-                Text("Step \(setup.step.rawValue + 1) of \(BikeSetupModel.Step.allCases.count): \(setup.step.title)")
-                    .font(.headline)
-                    .accessibilityIdentifier("setupStep")
-                ProgressView(value: Double(setup.step.rawValue + 1), total: Double(BikeSetupModel.Step.allCases.count))
-                    .accessibilityLabel("Check progress")
-                    .accessibilityValue("Step \(setup.step.rawValue + 1) of \(BikeSetupModel.Step.allCases.count)")
-                    .accessibilityIdentifier("setupProgress")
-                content
-                if let message = setup.message {
-                    Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-                        .accessibilityIdentifier("setupMessage")
-                }
-            }
-            if setup.step != .report {
+            Group {
                 Section {
-                    Button("Next") { setup.next() }
-                        .buttonStyle(.borderedProminent)
-                        .accessibilityIdentifier("setupNext")
+                    Text("Step \(setup.step.rawValue + 1) of \(BikeSetupModel.Step.allCases.count): \(setup.step.title)")
+                        .font(.headline)
+                        .contentTransition(.opacity)
+                        .listRowSeparator(.hidden)
+                        .accessibilityIdentifier("setupStep")
+                    ProgressView(value: Double(setup.step.rawValue + 1), total: Double(BikeSetupModel.Step.allCases.count))
+                        .accessibilityLabel("Check progress")
+                        .accessibilityValue("Step \(setup.step.rawValue + 1) of \(BikeSetupModel.Step.allCases.count)")
+                        .accessibilityIdentifier("setupProgress")
+                    content
+                    if let message = setup.message {
+                        Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                            .accessibilityIdentifier("setupMessage")
+                    }
                 }
+                if setup.step != .report {
+                    Section {
+                        Button("Next") { setup.next() }
+                            .buttonStyle(PrimaryButtonStyle())
+                                .listRowInsets(EdgeInsets())
+                                .listRowBackground(Color.clear)
+                            .accessibilityIdentifier("setupNext")
+                    }
+                }
+                Button("Start over", role: .destructive) { confirmingRestart = true }
+                    .accessibilityIdentifier("setupRestart")
             }
-            Button("Start over", role: .destructive) { confirmingRestart = true }
-                .accessibilityIdentifier("setupRestart")
+            .listRowBackground(RideTheme.card)
         }
+        .rideListStyle()
+        .animation(.snappy, value: setup.step)
         .navigationTitle("Check this bike")
         .navigationBarTitleDisplayMode(.inline)
         .alert("Start over?", isPresented: $confirmingRestart) {

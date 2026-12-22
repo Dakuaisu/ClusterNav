@@ -12,41 +12,45 @@ struct ManualChecklistView: View {
     var body: some View {
         let sections = sections
         List {
-            Section {
-                Label("Parked bike only. Ignition on, engine off.", systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
-                LinkStatusRow(state: model.bike.state)
-                LockBanner()
-                if let last = model.console.entries.first {
-                    Text("Last: \(last.text)")
-                        .font(.caption.monospaced())
-                        .foregroundStyle(last.kind == .error ? .red : .secondary)
-                        .accessibilityIdentifier("checklistLast")
-                }
-            } footer: {
-                Text("\(model.checklist.tested(in: sections)) of \(sections.flatMap(\.checks).count) tried. Tap a button to send it, watch the dashboard, then mark what you saw.")
-            }
-
-            ForEach(sections) { section in
+            Group {
                 Section {
-                    ForEach(section.checks) { check in
-                        CheckRow(check: check)
+                    Label("Parked bike only. Ignition on, engine off.", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    LinkStatusRow(state: model.bike.state)
+                    LockBanner()
+                    if let last = model.console.entries.first {
+                        Text("Last: \(last.text)")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(last.kind == .error ? .red : .secondary)
+                            .accessibilityIdentifier("checklistLast")
                     }
-                } header: {
-                    Text(section.title)
                 } footer: {
-                    Text(section.footer)
+                    Text("\(model.checklist.tested(in: sections)) of \(sections.flatMap(\.checks).count) tried. Tap a button to send it, watch the dashboard, then mark what you saw.")
                 }
-            }
 
-            Section {
-                ShareLink(item: report(sections)) {
-                    Label("Share results", systemImage: "square.and.arrow.up")
+                ForEach(sections) { section in
+                    Section {
+                        ForEach(section.checks) { check in
+                            CheckRow(check: check)
+                        }
+                    } header: {
+                        Text(section.title)
+                    } footer: {
+                        Text(section.footer)
+                    }
                 }
-                .accessibilityIdentifier("checklistShare")
-                Button("Reset all results", role: .destructive) { confirmingReset = true }
+
+                Section {
+                    ShareLink(item: report(sections)) {
+                        Label("Share results", systemImage: "square.and.arrow.up")
+                    }
+                    .accessibilityIdentifier("checklistShare")
+                    Button("Reset all results", role: .destructive) { confirmingReset = true }
+                }
             }
+            .listRowBackground(RideTheme.card)
         }
+        .rideListStyle()
         .navigationTitle("Manual checklist")
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear { model.console.stop() }

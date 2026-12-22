@@ -15,7 +15,7 @@ struct TrackCheckpointTests {
     let start = Date(timeIntervalSince1970: 1_700_000_000)
     let point = Coordinate(latitude: 12.97, longitude: 77.59)!
 
-    @Test func checkpointWritesOnceWithMatchingNavigation() throws {
+    @Test func checkpointWritesOnceWithMatchingNavigation() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let defaults = UserDefaults(suiteName: UUID().uuidString)!
@@ -35,13 +35,14 @@ struct TrackCheckpointTests {
         store.attachNavigation(navigation, timestamp: start)
         #expect(writes.count("\(id).json") == before)
         store.attachNavigation(navigation, timestamp: time)
+        await store.settle()
         #expect(writes.count("\(id).json") == before + 1)
         #expect(writes.count("index.json") == indexBefore + 1)
         let loaded = RideTrackStore(directory: directory, defaults: defaults)
         #expect(loaded.route(id)?.segments.last?.last?.navigation == navigation)
     }
 
-    @Test func standaloneCheckpointAndLifecycleFlushPendingOnce() throws {
+    @Test func standaloneCheckpointAndLifecycleFlushPendingOnce() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let defaults = UserDefaults(suiteName: UUID().uuidString)!
@@ -58,6 +59,7 @@ struct TrackCheckpointTests {
         }
         let before = writes.count("\(id).json")
         add(20, awaiting: false)
+        await store.settle()
         #expect(writes.count("\(id).json") == before + 1)
         add(40, awaiting: true)
         #expect(writes.count("\(id).json") == before + 1)
@@ -89,6 +91,7 @@ struct TrackCheckpointTests {
         let before = writes.count("\(id).json")
         add(20)
         await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
+        await store.settle()
         #expect(writes.count("\(id).json") == before + 1)
         add(40)
         store.begin(replacement, startedAt: start.addingTimeInterval(41))
@@ -99,7 +102,7 @@ struct TrackCheckpointTests {
         #expect(RideTrackStore(directory: directory, defaults: defaults).route(id)?.pointCount == 2)
     }
 
-    @Test func unrelatedSnapshotDoesNotConsumeMatchingFix() throws {
+    @Test func unrelatedSnapshotDoesNotConsumeMatchingFix() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let defaults = UserDefaults(suiteName: UUID().uuidString)!
@@ -130,6 +133,7 @@ struct TrackCheckpointTests {
         spy.onSnapshot?(snapshot(session, measured + .milliseconds(-1)))
         spy.onSnapshot?(snapshot(session, measured))
         #expect(model.tracks.route(id)?.segments.last?.last?.navigation?.sequence == 7)
+        await model.tracks.settle()
         #expect(RideTrackStore(directory: directory, defaults: defaults).route(id)?.segments.last?.last?.navigation?.sequence == 7)
         timers.advance(by: .seconds(1))
         let later = timers.clock.now
@@ -139,5 +143,36 @@ struct TrackCheckpointTests {
         spy.onSnapshot?(NavigationSnapshot(session: session, generation: RouteGeneration(0), observedAt: later,
                                            state: .active, measurementAt: later))
         #expect(model.tracks.route(id)?.segments.last?.last?.navigation == nil)
+    }
+
+    /// A checkpoint still being written must not outlive what the rider did next.
+    @Test func slowCheckpointNeverOverwritesTheEndingOrRevivesADeletedTrack() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let slow = RecordIO(write: { data, url in
+            if url.lastPathComponent != "index.json" { Thread.sleep(forTimeInterval: 0.08) }
+            try RecordIO.real.write(data, url)
+        }, excludeFromBackup: RecordIO.real.excludeFromBackup)
+        let store = RideTrackStore(directory: directory, defaults: defaults, io: slow)
+        store.setEnabled(true)
+        func ride(_ id: RideID) {
+            store.begin(id, startedAt: start)
+            for second in [20.0, 21, 22] {
+                store.add(LocationSample(coordinate: point, horizontalAccuracy: 5, timestamp: start.addingTimeInterval(second)),
+                          now: start.addingTimeInterval(second))
+            }
+        }
+        let finished = RideID(), deleted = RideID()
+        ride(finished)
+        store.finish(finished, now: start.addingTimeInterval(23))
+        ride(deleted)
+        #expect(store.delete(deleted))
+        await store.settle()
+
+        let reloaded = RideTrackStore(directory: directory, defaults: defaults)
+        #expect(reloaded.route(finished)?.pointCount == 3 && reloaded.route(finished)?.endedAt != nil)
+        #expect(await reloaded.loadRoute(finished) == reloaded.route(finished))
+        #expect(reloaded.route(deleted) == nil && !reloaded.tracks.contains { $0.id == deleted })
     }
 }

@@ -24,8 +24,10 @@ struct RideHistoryView: View {
                 }
             }
 
-            Section {
-                RideHistorySummary(metrics: metrics, hasStorageProblem: hasStorageProblem)
+            if metrics.rideCount > 0 {
+                Section {
+                    RideHistorySummary(metrics: metrics, hasStorageProblem: hasStorageProblem)
+                }
             }
 
             if groupedDays.isEmpty {
@@ -312,60 +314,64 @@ private struct RideHistorySettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    Toggle("Keep ride history", isOn: Binding(get: { model.history.enabled },
-                                                              set: { model.history.setEnabled($0) }))
-                        .accessibilityIdentifier("historyTabToggle")
-                    if let problem = model.history.problem {
-                        Text(problem).font(.footnote).foregroundStyle(.orange)
-                    }
-                    if model.history.isBlocked {
-                        Button("Discard stored history", role: .destructive) { confirmingDiscard = true }
-                            .accessibilityIdentifier("discardHistoryButton")
-                    }
-                    if !model.history.rides.isEmpty {
-                        ShareLink(item: model.history.exportJSON()) {
-                            Label("Export summaries (JSON)", systemImage: "square.and.arrow.up")
+                Group {
+                    Section {
+                        Toggle("Keep ride history", isOn: Binding(get: { model.history.enabled },
+                                                                  set: { model.history.setEnabled($0) }))
+                            .accessibilityIdentifier("historyTabToggle")
+                        if let problem = model.history.problem {
+                            Text(problem).font(.footnote).foregroundStyle(.orange)
                         }
+                        if model.history.isBlocked {
+                            Button("Discard stored history", role: .destructive) { confirmingDiscard = true }
+                                .accessibilityIdentifier("discardHistoryButton")
+                        }
+                        if !model.history.rides.isEmpty {
+                            ShareLink(item: model.history.exportJSON()) {
+                                Label("Export summaries (JSON)", systemImage: "square.and.arrow.up")
+                            }
+                        }
+                        Button("Delete all summaries", role: .destructive) { confirmingDeleteSummaries = true }
+                            .disabled(model.history.isBlocked || (model.history.rides.isEmpty && !model.history.isRecording))
+                    } header: {
+                        Text("Ride summaries")
+                    } footer: {
+                        Text("Off by default. Saves only the date, ride time and an estimated distance, on this phone, for 30 days (up to 100 rides). Never positions or a track. Starts with your next ride. Deleting summaries does not delete GPS tracks or exported copies.")
                     }
-                    Button("Delete all summaries", role: .destructive) { confirmingDeleteSummaries = true }
-                        .disabled(model.history.isBlocked || (model.history.rides.isEmpty && !model.history.isRecording))
-                } header: {
-                    Text("Ride summaries")
-                } footer: {
-                    Text("Off by default. Saves only the date, ride time and an estimated distance, on this phone, for 30 days (up to 100 rides). Never positions or a track. Starts with your next ride. Deleting summaries does not delete GPS tracks or exported copies.")
-                }
 
-                Section {
-                    Toggle(isOn: Binding(
-                        get: { model.tracks.enabled },
-                        set: { on in
-                            if on {
-                                showingConsent = true
-                            } else {
-                                model.tracks.setEnabled(false)
+                    Section {
+                        Toggle(isOn: Binding(
+                            get: { model.tracks.enabled },
+                            set: { on in
+                                if on {
+                                    showingConsent = true
+                                } else {
+                                    model.tracks.setEnabled(false)
+                                }
+                            })) {
+                                Label {
+                                    Text("Record GPS tracks")
+                                } icon: {
+                                    Image(systemName: "location.circle.fill")
+                                        .foregroundStyle(RideTheme.cobalt)
+                                }
                             }
-                        })) {
-                            Label {
-                                Text("Record GPS tracks")
-                            } icon: {
-                                Image(systemName: "location.circle.fill")
-                                    .foregroundStyle(Color.accentColor)
-                            }
+                        .accessibilityIdentifier("trackRecordingToggle")
+                        if let problem = model.tracks.problem {
+                            Text(problem).font(.footnote).foregroundStyle(.orange)
                         }
-                    .accessibilityIdentifier("trackRecordingToggle")
-                    if let problem = model.tracks.problem {
-                        Text(problem).font(.footnote).foregroundStyle(.orange)
+                        Button("Delete all GPS tracks", role: .destructive) { confirmingDeleteTracks = true }
+                            .disabled(model.tracks.tracks.isEmpty && model.tracks.problem == nil)
+                            .accessibilityIdentifier("deleteAllTracksButton")
+                    } header: {
+                        Text("GPS tracks")
+                    } footer: {
+                        Text("Off by default and separate from ride history. Recording starts with your next new ride. Turning it off stops the current recording but keeps saved tracks until you delete them. The latest \(RideTrackStore.maxTracks) tracks are kept. GPS distances are estimates, not the bike's odometer. Deleting tracks does not delete summaries or exported copies.")
                     }
-                    Button("Delete all GPS tracks", role: .destructive) { confirmingDeleteTracks = true }
-                        .disabled(model.tracks.tracks.isEmpty && model.tracks.problem == nil)
-                        .accessibilityIdentifier("deleteAllTracksButton")
-                } header: {
-                    Text("GPS tracks")
-                } footer: {
-                    Text("Off by default and separate from ride history. Recording starts with your next new ride. Turning it off stops the current recording but keeps saved tracks until you delete them. The latest \(RideTrackStore.maxTracks) tracks are kept. GPS distances are estimates, not the bike's odometer. Deleting tracks does not delete summaries or exported copies.")
                 }
+                .listRowBackground(RideTheme.card)
             }
+            .rideListStyle()
             .navigationTitle("History settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -23,114 +23,118 @@ struct DiagnosticsView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    NavigationLink {
-                        BluetoothConsoleView()
-                    } label: {
-                        Label("Bluetooth console", systemImage: "terminal")
-                    }
-                    .accessibilityIdentifier("bluetoothConsoleLink")
-                    NavigationLink {
-                        ManualChecklistView()
-                    } label: {
-                        Label("Manual checklist", systemImage: "checklist")
-                    }
-                    .accessibilityIdentifier("manualChecklistLink")
-                } footer: {
-                    Text("Send raw bytes to the dashboard and watch its buttons, or test every feature the owner's manual lists. Parked bike only.")
-                }
-
-                if model.diagnosticsLocked {
-                    Section { LockBanner() }
-                }
-
-                Section {
-                    ForEach(samples, id: \.0) { sample in
-                        Button(sample.0) { model.sendTestFrame(sample.1, stepMetres: sample.2, roundaboutDirection: sample.3) }
-                            .accessibilityIdentifier("test-\(sample.0)")
-                    }
-                    Button("Clear dashboard", role: .destructive) { model.clearTestFrame() }
-                        .accessibilityIdentifier("clearDashboardButton")
-                } header: {
-                    Text("Test frames")
-                } footer: {
-                    Text("Use only with the bike parked. Each frame shows for 5 seconds; tap another to replace it.")
-                }
-                .disabled(model.diagnosticsLocked)
-
-                Section {
-                    Picker("Glyph", selection: $rightGlyph) {
-                        Text("Left arrow (85), clockwise").tag(false)
-                        Text("Right arrow (78), anticlockwise").tag(true)
-                    }
-                    Stepper("Exit value: \(nibble)", value: $nibble, in: 0...15)
-                    Button("Send roundabout probe") { model.sendRoundaboutProbe(rightGlyph: rightGlyph, nibble: nibble) }
-                        .accessibilityIdentifier("sendRoundaboutProbe")
-                } header: {
-                    Text("Roundabout probe")
-                } footer: {
-                    Text("Raw value, one-eighth turn per step. Left arrow: 1 sharp left to 7 sharp right (clockwise). Right arrow: 1 right to 6 sharp left (anticlockwise). Navigation sends the value matching the route's exit direction. Shown for 5 seconds.")
-                }
-                .disabled(model.diagnosticsLocked)
-
-                Section {
-                    Picker("Status packet", selection: Binding(get: { model.statusProfile }, set: { model.setStatusProfile($0) })) {
-                        Text("Off").tag(GeneralStatusProfile?.none)
-                        Text("Legacy (55 bytes)").tag(GeneralStatusProfile?.some(.legacy55))
-                        Text("V2 (89 bytes)").tag(GeneralStatusProfile?.some(.v2_89))
-                    }
-                    .accessibilityIdentifier("statusProfilePicker")
-                } header: {
-                    Text("Phone status on dashboard")
-                } footer: {
-                    Text("Sends this phone's battery level every 5 s. Try each option and keep the one that shows the battery correctly without errors. No call or message information is sent.")
-                }
-
-                CustomStatusSection()
-
-                Section {
-                    LabeledContent("Wakes", value: "\(model.counters.wakes)")
-                    LabeledContent("Snapshots", value: "\(model.counters.snapshots)")
-                    LabeledContent("Lock Screen updates", value: "\(model.activityUpdates)")
-                    LabeledContent("Since", value: model.counters.startedAt.formatted(date: .omitted, time: .shortened))
-                    Button("Reset counters") { model.resetCounters() }
-                } header: {
-                    Text("Energy counters")
-                } footer: {
-                    Text("Compare rides with Energy saving on and off. Counts, not a battery measurement.")
-                }
-
-                Section("Recent frames") {
-                    ForEach(model.recentFrames) { frame in
-                        VStack(alignment: .leading) {
-                            Text(ClusterIcon.name(frame.summary.icon)
-                                 + (frame.summary.roundaboutExit > 0 ? " · value \(frame.summary.roundaboutExit)" : ""))
-                            Text("\(frame.summary.stepText) / \(frame.summary.totalText) · ETA \(frame.summary.etaHour):\(String(format: "%02d", frame.summary.etaMinute))\(frame.summary.isPM ? " PM" : " AM")")
-                                .font(.caption.monospaced())
-                                .foregroundStyle(.secondary)
+                Group {
+                    Section {
+                        NavigationLink {
+                            BluetoothConsoleView()
+                        } label: {
+                            Label("Bluetooth console", systemImage: "terminal")
                         }
-                        .accessibilityElement(children: .combine)
-                        .accessibilityIdentifier("recentFrame")
+                        .accessibilityIdentifier("bluetoothConsoleLink")
+                        NavigationLink {
+                            ManualChecklistView()
+                        } label: {
+                            Label("Manual checklist", systemImage: "checklist")
+                        }
+                        .accessibilityIdentifier("manualChecklistLink")
+                    } footer: {
+                        Text("Send raw bytes to the dashboard and watch its buttons, or test every feature the owner's manual lists. Parked bike only.")
+                    }
+
+                    if model.diagnosticsLocked {
+                        Section { LockBanner() }
+                    }
+
+                    Section {
+                        ForEach(samples, id: \.0) { sample in
+                            Button(sample.0) { model.sendTestFrame(sample.1, stepMetres: sample.2, roundaboutDirection: sample.3) }
+                                .accessibilityIdentifier("test-\(sample.0)")
+                        }
+                        Button("Clear dashboard", role: .destructive) { model.clearTestFrame() }
+                            .accessibilityIdentifier("clearDashboardButton")
+                    } header: {
+                        Text("Test frames")
+                    } footer: {
+                        Text("Use only with the bike parked. Each frame shows for 5 seconds; tap another to replace it.")
+                    }
+                    .disabled(model.diagnosticsLocked)
+
+                    Section {
+                        Picker("Glyph", selection: $rightGlyph) {
+                            Text("Left arrow (85), clockwise").tag(false)
+                            Text("Right arrow (78), anticlockwise").tag(true)
+                        }
+                        Stepper("Exit value: \(nibble)", value: $nibble, in: 0...15)
+                        Button("Send roundabout probe") { model.sendRoundaboutProbe(rightGlyph: rightGlyph, nibble: nibble) }
+                            .accessibilityIdentifier("sendRoundaboutProbe")
+                    } header: {
+                        Text("Roundabout probe")
+                    } footer: {
+                        Text("Raw value, one-eighth turn per step. Left arrow: 1 sharp left to 7 sharp right (clockwise). Right arrow: 1 right to 6 sharp left (anticlockwise). Navigation sends the value matching the route's exit direction. Shown for 5 seconds.")
+                    }
+                    .disabled(model.diagnosticsLocked)
+
+                    Section {
+                        Picker("Status packet", selection: Binding(get: { model.statusProfile }, set: { model.setStatusProfile($0) })) {
+                            Text("Off").tag(GeneralStatusProfile?.none)
+                            Text("Legacy (55 bytes)").tag(GeneralStatusProfile?.some(.legacy55))
+                            Text("V2 (89 bytes)").tag(GeneralStatusProfile?.some(.v2_89))
+                        }
+                        .accessibilityIdentifier("statusProfilePicker")
+                    } header: {
+                        Text("Phone status on dashboard")
+                    } footer: {
+                        Text("Sends this phone's battery level every 5 s. Try each option and keep the one that shows the battery correctly without errors. No call or message information is sent.")
+                    }
+
+                    CustomStatusSection()
+
+                    Section {
+                        LabeledContent("Wakes", value: "\(model.counters.wakes)")
+                        LabeledContent("Snapshots", value: "\(model.counters.snapshots)")
+                        LabeledContent("Lock Screen updates", value: "\(model.activityUpdates)")
+                        LabeledContent("Since", value: model.counters.startedAt.formatted(date: .omitted, time: .shortened))
+                        Button("Reset counters") { model.resetCounters() }
+                    } header: {
+                        Text("Energy counters")
+                    } footer: {
+                        Text("Compare rides with Energy saving on and off. Counts, not a battery measurement.")
+                    }
+
+                    Section("Recent frames") {
+                        ForEach(model.recentFrames) { frame in
+                            VStack(alignment: .leading) {
+                                Text(ClusterIcon.name(frame.summary.icon)
+                                     + (frame.summary.roundaboutExit > 0 ? " · value \(frame.summary.roundaboutExit)" : ""))
+                                Text("\(frame.summary.stepText) / \(frame.summary.totalText) · ETA \(frame.summary.etaHour):\(String(format: "%02d", frame.summary.etaMinute))\(frame.summary.isPM ? " PM" : " AM")")
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                            }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("recentFrame")
+                        }
+                    }
+
+                    Section {
+                        ShareLink(item: model.diagnosticsExport()) {
+                            Label("Share diagnostics", systemImage: "square.and.arrow.up")
+                        }
+                        Button("Delete diagnostics log", role: .destructive) { model.clearDiagnostics() }
+                    } header: {
+                        Text("Diagnostics (\(model.diagnostics.entries.count) events)")
+                    } footer: {
+                        Text("Contains only app/SDK versions, states, counts and error categories - no locations, road names, keys or bike identifiers. Route limits are counted on this phone and reset if the app is reinstalled.")
+                    }
+
+                    Section {
+                        Button("Forget paired bike", role: .destructive) { model.bike.forgetBike() }
+                    } footer: {
+                        Text("To remove the iOS pairing too: Settings > Bluetooth > (bike) > Forget This Device. To return to the official app, stop navigation here first.")
                     }
                 }
-
-                Section {
-                    ShareLink(item: model.diagnosticsExport()) {
-                        Label("Share diagnostics", systemImage: "square.and.arrow.up")
-                    }
-                    Button("Delete diagnostics log", role: .destructive) { model.clearDiagnostics() }
-                } header: {
-                    Text("Diagnostics (\(model.diagnostics.entries.count) events)")
-                } footer: {
-                    Text("Contains only app/SDK versions, states, counts and error categories - no locations, road names, keys or bike identifiers. Route limits are counted on this phone and reset if the app is reinstalled.")
-                }
-
-                Section {
-                    Button("Forget paired bike", role: .destructive) { model.bike.forgetBike() }
-                } footer: {
-                    Text("To remove the iOS pairing too: Settings > Bluetooth > (bike) > Forget This Device. To return to the official app, stop navigation here first.")
-                }
+                .listRowBackground(RideTheme.card)
             }
+            .rideListStyle()
             .navigationTitle("Diagnostics")
         }
     }

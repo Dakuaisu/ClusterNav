@@ -10,72 +10,86 @@ struct RouteRehearsalView: View {
     var body: some View {
         let steps = model.rehearsalSteps
         List {
-            if steps.isEmpty {
-                Text("This route is no longer open. Go back and choose a route again.")
-                    .foregroundStyle(.secondary)
-            } else {
-                let step = steps[min(current, steps.count - 1)]
-                Section {
-                    TurnCard(snapshot: nil, rehearsal: step)
-                    Text(RouteRehearsal.cue(for: step, style: model.voiceStyle) ?? "The app does not announce this turn.")
-                        .font(.callout)
+            Group {
+                if steps.isEmpty {
+                    Text("This route is no longer open. Go back and choose a route again.")
                         .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("rehearsalCue")
-                    HStack {
-                        Button("Previous", systemImage: "chevron.left") { move(-1, in: steps) }
-                            .disabled(current == 0)
-                            .accessibilityIdentifier("rehearsalPrevious")
-                        Spacer()
-                        Button {
-                            model.hearRehearsalCue(step)
-                        } label: {
-                            Label("Hear it", systemImage: "speaker.wave.2.fill").foregroundStyle(.white)
-                        }
-                        .buttonStyle(.borderedProminent)
+                } else {
+                    let step = steps[min(current, steps.count - 1)]
+                    Section {
+                        TurnCard(snapshot: nil, rehearsal: step)
+                        Text(RouteRehearsal.cue(for: step, style: model.voiceStyle) ?? "The app does not announce this turn.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("rehearsalCue")
+                        HStack(spacing: 10) {
+                            stepButton("chevron.left", label: "Previous") { move(-1, in: steps) }
+                                .disabled(current == 0)
+                                .accessibilityIdentifier("rehearsalPrevious")
+                            Button {
+                                model.hearRehearsalCue(step)
+                            } label: {
+                                Label("Hear it", systemImage: "speaker.wave.2.fill")
+                            }
+                            .buttonStyle(PrimaryButtonStyle())
                             .accessibilityIdentifier("rehearsalHear")
-                        Spacer()
-                        Button("Next", systemImage: "chevron.right") { move(1, in: steps) }
-                            .labelStyle(.titleAndIcon)
-                            .disabled(current >= steps.count - 1)
-                            .accessibilityIdentifier("rehearsalNext")
+                            stepButton("chevron.right", label: "Next") { move(1, in: steps) }
+                                .disabled(current >= steps.count - 1)
+                                .accessibilityIdentifier("rehearsalNext")
+                        }
+                        .padding(.vertical, 6)
+                        .listRowSeparator(.hidden)
+                    } header: {
+                        Text("Step \(min(current, steps.count - 1) + 1) of \(steps.count)")
+                    } footer: {
+                        Text(audioNote)
                     }
-                    .buttonStyle(.borderless)
-                } header: {
-                    Text("Step \(min(current, steps.count - 1) + 1) of \(steps.count)")
-                } footer: {
-                    Text(audioNote)
-                }
 
-                Section("Whole route") {
-                    ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
-                        Button {
-                            current = index
-                            model.hearRehearsalCue(step)
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: TurnCard.symbol(for: step.maneuver))
-                                    .font(.title3)
-                                    .frame(width: 32)
-                                    .foregroundStyle(index == current ? Color.accentColor : Color.secondary)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(Self.title(step)).foregroundStyle(Color.primary)
-                                    Text("After \(Format.distance(Double(step.distanceMetres)))")
-                                        .font(.caption)
-                                        .foregroundStyle(Color.secondary)
+                    Section("Whole route") {
+                        ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                            Button {
+                                withAnimation(.snappy) { current = index }
+                                model.hearRehearsalCue(step)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: TurnCard.symbol(for: step.maneuver))
+                                        .font(.title3)
+                                        .frame(width: 32)
+                                        .foregroundStyle(index == current ? RideTheme.cobalt : Color.secondary)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(Self.title(step)).foregroundStyle(Color.primary)
+                                        Text("After \(Format.distance(Double(step.distanceMetres)))")
+                                            .font(.caption)
+                                            .foregroundStyle(Color.secondary)
+                                    }
                                 }
                             }
+                            .accessibilityIdentifier("rehearsalStep-\(index)")
                         }
-                        .accessibilityIdentifier("rehearsalStep-\(index)")
                     }
                 }
             }
+            .listRowBackground(RideTheme.card)
         }
+        .rideListStyle()
         .navigationTitle("Rehearse the route")
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    private func stepButton(_ symbol: String, label: String, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            Image(systemName: symbol)
+                .font(.headline)
+                .frame(width: 56, height: 56)
+                .background(Color.primary.opacity(0.1), in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel(label)
+    }
+
     private func move(_ by: Int, in steps: [GuidanceStep]) {
-        current = min(max(current + by, 0), steps.count - 1)
+        withAnimation(.snappy) { current = min(max(current + by, 0), steps.count - 1) }
         model.hearRehearsalCue(steps[current])
     }
 

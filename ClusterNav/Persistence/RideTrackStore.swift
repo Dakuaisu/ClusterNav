@@ -139,12 +139,16 @@ final class RideTrackStore {
     @ObservationIgnored private var hasGap = false
     @ObservationIgnored private var lastFlush: Date?
     @ObservationIgnored private var pendingNavigationFlush: UUID?
+    /// Checkpoints are encoded and written here: a long ride takes long enough to drop
+    /// frames. Everything else that touches a track file waits for it first, so an old
+    /// checkpoint can neither replace a newer save nor bring back a deleted track.
+    @ObservationIgnored private let writeQueue = DispatchQueue(label: "com.n250ride.track-writes", qos: .utility)
     private static let enabledKey = "rideTracksEnabled"
     private static let epochKey = "rideTracksConsentEpoch"
     static let maxPoints = 20_000
     static let maxTracks = 100
     /// Allow space for sensor readings and navigation metadata on every point.
-    private static let maxTrackBytes = 32 * 1_024 * 1_024
+    nonisolated private static let maxTrackBytes = 32 * 1_024 * 1_024
     private static let unreadable = "Some saved tracks couldn't be read. Delete all GPS tracks to discard them."
     private static let saveFailed = "Tracks couldn't be saved; the recording may be incomplete."
     private static let incomplete = "This track is incomplete."
@@ -259,7 +263,7 @@ final class RideTrackStore {
 
     @discardableResult
     func add(_ sample: LocationSample, now: Date, awaitingNavigation: Bool = false) -> Bool {
-        if pendingNavigationFlush != nil { flush() }
+        if pendingNavigationFlush != nil { checkpoint() }
         guard enabled, let recorded = active?.pointCount, let legStartedAt, sample.timestamp >= legStartedAt,
               sample.timestamp.timeIntervalSinceReferenceDate.isFinite,
               sample.horizontalAccuracy.isFinite, sample.horizontalAccuracy >= 0 else { return false }
@@ -299,10 +303,10 @@ final class RideTrackStore {
                 pendingNavigationFlush = token
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.pendingNavigationFlush == token else { return }
-                    self.flush()
+                    self.checkpoint()
                 }
             } else {
-                flush()
+                checkpoint()
             }
         }
         return true
@@ -314,9 +318,7 @@ final class RideTrackStore {
               active?.segments[segment][point].timestamp == timestamp,
               active?.segments[segment][point].navigation == nil else { return }
         active?.segments[segment][point].navigation = navigation
-        if pendingNavigationFlush != nil {
-            flush()
-        }
+        if pendingNavigationFlush != nil { checkpoint() }
     }
 
     /// Pause at a stop; no fixes are accepted until a new leg starts.
@@ -343,18 +345,50 @@ final class RideTrackStore {
         publish()
     }
 
+    /// Saves now, before returning. For moments with nothing after them, like a pause.
     func flush() {
         pendingNavigationFlush = nil
         guard let active, let activeFile else { return }
-        if write(active, to: activeFile) {
+        let saved = write(active, to: activeFile)
+        checkpointed(RideTrackMetadata(active), saved: saved)
+    }
+
+    /// Saves without holding up the ride screen.
+    private func checkpoint() {
+        pendingNavigationFlush = nil
+        guard let active, let activeFile else { return }
+        guard prepareDirectory(), let save = try? activeFile.backgroundSave() else {
+            return checkpointed(RideTrackMetadata(active), saved: false)
+        }
+        writeQueue.async { [weak self] in
+            let saved = (try? save(active)) != nil
+            let metadata = RideTrackMetadata(active)
+            DispatchQueue.main.async {
+                // Finished, deleted or replaced meanwhile: that already recorded its own result.
+                guard let self, self.active?.id == metadata.id else { return }
+                self.checkpointed(metadata, saved: saved)
+            }
+        }
+    }
+
+    private func checkpointed(_ metadata: RideTrackMetadata, saved: Bool) {
+        if saved {
             problem = hasGap ? Self.incomplete : nil
         } else {
             hasGap = true
             problem = Self.saveFailed
         }
-        record(active)
+        if let position = index.firstIndex(where: { $0.id == metadata.id }) { index[position] = metadata }
+        else { index.append(metadata) }
         saveIndex()
         publish()
+    }
+
+    /// Returns once every checkpoint so far is on disk and recorded.
+    func settle() async {
+        await withCheckedContinuation { done in
+            writeQueue.async { DispatchQueue.main.async { done.resume() } }
+        }
     }
 
     /// Ends drafts that can no longer be continued (a discarded recovery, changed consent,
@@ -382,8 +416,23 @@ final class RideTrackStore {
         return cached
     }
 
+    /// `route` without blocking the screen that asked: a long ride is megabytes of JSON.
+    func loadRoute(_ id: RideID) async -> RideTrack? {
+        if let active, active.id == id { return active }
+        if let cached, cached.id == id { return cached }
+        let url = trackFile(id).url
+        let track = await Task.detached(priority: .userInitiated) {
+            (try? RecordFile<RideTrack>.read(url, schemaVersion: 1, maxBytes: Self.maxTrackBytes)) ?? nil
+        }.value
+        // It may have been deleted while it was being read.
+        guard let track, index.contains(where: { $0.id == id }) else { return nil }
+        if active?.id != id { cached = track }
+        return track
+    }
+
     @discardableResult
     func delete(_ id: RideID) -> Bool {
+        writeQueue.sync {}
         do {
             try trackFile(id).delete()
         } catch {
@@ -406,6 +455,7 @@ final class RideTrackStore {
     /// Also discards anything unreadable, including recordings in an earlier layout.
     @discardableResult
     func deleteAll() -> Bool {
+        writeQueue.sync {}
         do {
             for url in singleFileURLs + [directory] where FileManager.default.fileExists(atPath: url.path) {
                 try FileManager.default.removeItem(at: url)
@@ -447,6 +497,7 @@ final class RideTrackStore {
     }
 
     private func write(_ track: RideTrack, to file: RecordFile<RideTrack>) -> Bool {
+        writeQueue.sync {}
         guard prepareDirectory() else { return false }
         do {
             try file.save(track)
