@@ -186,7 +186,7 @@ struct ReviewRegressionTests {
         h.emit(.arrived)
         #expect(h.model.routeOperation == .idle && h.spy.cancelled.count == 1)
         h.wait()
-        h.model.continueToFinal()
+        h.model.continueJourney()
         #expect(h.spy.requests.last?.reason == .nextLeg, "Continue isn't blocked by the abandoned reroute")
         h.timers.advance(by: .seconds(26))
         guard case .requesting = h.model.stage else {
@@ -505,7 +505,7 @@ struct SecondReviewRegressionTests {
         }
         #expect(second.model.history.isRecording, "recording carries on after the restart")
         second.wait()
-        second.model.continueToFinal()
+        second.model.continueJourney()
         second.spy.pendingRoute?(.success(second.spy.options))
         second.model.startNavigation()
         feed(second, from: 5_000, to: 5_500)
@@ -740,7 +740,7 @@ struct FourthReviewRegressionTests {
         h.startRide(stop: h.fuel)
         h.emit(.arrived)
         h.wait()
-        h.model.continueToFinal()
+        h.model.continueJourney()
     }
 
     @Test func closingTheSecondLegWhileCalculatingEndsTheJourney() {

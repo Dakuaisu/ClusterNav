@@ -1,11 +1,11 @@
 import Foundation
 
-/// Pure transitions of a two-leg journey. Each returns the proposed next context;
+/// Pure transitions of a journey with stops. Each returns the proposed next context;
 /// the owner applies it only when the matching route change has been committed.
 /// A stop is never skipped silently and its arrival never counts as the end.
 public enum ItineraryPolicy {
     public enum Arrival: Sendable, Equatable {
-        /// Leg one ended at the stop; the journey waits for an explicit Continue.
+        /// A leg ended at a stop; the journey waits for an explicit Continue.
         case reachedStop(RideContext)
         /// The final destination: the journey is complete.
         case completed
@@ -14,8 +14,7 @@ public enum ItineraryPolicy {
     }
 
     public enum Refusal: Error, Sendable, Equatable {
-        case alreadyHasStop
-        case noStop
+        case tooManyStops
         case wrongPhase
     }
 
@@ -23,7 +22,7 @@ public enum ItineraryPolicy {
         switch context.phase {
         case .toStop:
             var next = context
-            next.setPhase(.atStop)
+            next.arriveAtStop()
             return .reachedStop(next)
         case .toFinal:
             return .completed
@@ -32,29 +31,28 @@ public enum ItineraryPolicy {
         }
     }
 
-    /// From the stop on to the final destination.
-    public static func continueToFinal(_ context: RideContext) -> Result<RideContext, Refusal> {
+    /// From the stop on to the next one, or to the final destination after the last.
+    public static func continueJourney(_ context: RideContext) -> Result<RideContext, Refusal> {
         guard context.phase == .atStop else { return .failure(.wrongPhase) }
         var next = context
-        next.setPhase(.toFinal)
+        next.leaveStopBehind()
         return .success(next)
     }
 
-    /// Before reaching the stop: go straight to the final destination instead.
+    /// Before reaching the stop: go straight to whatever comes after it instead.
     public static func skipStop(_ context: RideContext) -> Result<RideContext, Refusal> {
         guard context.phase == .toStop else { return .failure(.wrongPhase) }
         var next = context
-        next.setPhase(.toFinal)
+        next.leaveStopBehind()
         return .success(next)
     }
 
-    /// Adds the one allowed stop to a journey heading for its final destination.
+    /// Adds a stop while riding. It becomes the next one, ahead of any others.
     public static func addStop(_ stop: RideDestination, to context: RideContext) -> Result<RideContext, Refusal> {
-        guard context.itinerary.stop == nil else { return .failure(.alreadyHasStop) }
-        guard context.phase == .toFinal else { return .failure(.wrongPhase) }
+        guard context.phase != .atStop else { return .failure(.wrongPhase) }
+        guard !context.itinerary.isFull else { return .failure(.tooManyStops) }
         var next = context
-        next.setStop(stop)
-        next.setPhase(.toStop)
+        next.goFirst(to: stop)
         return .success(next)
     }
 }

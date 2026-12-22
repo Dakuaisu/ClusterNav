@@ -5,9 +5,9 @@ import Testing
 private let home = Coordinate(latitude: 12.97, longitude: 77.59)!
 private let fuel = Coordinate(latitude: 12.95, longitude: 77.60)!
 
-@Suite("Itinerary with one stop")
+@Suite("Itinerary with stops")
 struct ItineraryTests {
-    let twoLeg = RideContext(itinerary: Itinerary(final: destination("Office", home), stop: destination("Fuel", fuel)))!
+    let twoLeg = RideContext(itinerary: Itinerary(final: destination("Office", home), stops: [destination("Fuel", fuel)]))!
 
     @Test func stopArrivalWaitsForContinue() throws {
         guard case .reachedStop(let atStop) = ItineraryPolicy.arrival(twoLeg) else {
@@ -16,19 +16,53 @@ struct ItineraryTests {
         }
         #expect(atStop.phase == .atStop && atStop.id == twoLeg.id)
         #expect(ItineraryPolicy.arrival(atStop) == .ignored, "a repeated arrival does not advance")
-        let onward = try ItineraryPolicy.continueToFinal(atStop).get()
+        let onward = try ItineraryPolicy.continueJourney(atStop).get()
         #expect(onward.phase == .toFinal && onward.activeTarget.label == "Office")
         #expect(ItineraryPolicy.arrival(onward) == .completed)
     }
 
     @Test func skipAndAddFollowTheRules() throws {
         let skipped = try ItineraryPolicy.skipStop(twoLeg).get()
-        #expect(skipped.activeTarget.label == "Office" && skipped.itinerary.stop != nil)
-        #expect(ItineraryPolicy.continueToFinal(twoLeg) == .failure(.wrongPhase))
+        #expect(skipped.activeTarget.label == "Office" && skipped.itinerary.stops.isEmpty)
+        #expect(ItineraryPolicy.continueJourney(twoLeg) == .failure(.wrongPhase))
         let direct = RideContext(itinerary: Itinerary(final: destination("Office", home)))!
         let withStop = try ItineraryPolicy.addStop(destination("ATM", fuel), to: direct).get()
         #expect(withStop.phase == .toStop && withStop.activeTarget.label == "ATM")
-        #expect(ItineraryPolicy.addStop(destination("Second"), to: withStop) == .failure(.alreadyHasStop))
+        let second = try ItineraryPolicy.addStop(destination("Second"), to: withStop).get()
+        #expect(second.itinerary.stops.map(\.label) == ["Second", "ATM"], "a stop added mid-ride comes first")
+        let atStop = RideContext(itinerary: twoLeg.itinerary, phase: .atStop)!
+        #expect(ItineraryPolicy.addStop(destination("Late"), to: atStop) == .failure(.wrongPhase))
+        let full = RideContext(itinerary: Itinerary(final: destination("Office", home),
+                                                    stops: (0..<Itinerary.maxStops).map { destination("\($0)") }))!
+        #expect(ItineraryPolicy.addStop(destination("Extra"), to: full) == .failure(.tooManyStops))
+    }
+
+    @Test func severalStopsAreRiddenInOrder() throws {
+        var context = RideContext(itinerary: Itinerary(final: destination("Office", home),
+                                                       stops: [destination("Fuel", fuel), destination("ATM")]))!
+        for (here, next) in [("Fuel", "ATM"), ("ATM", "Office")] {
+            #expect(context.phase == .toStop && context.activeTarget.label == here)
+            guard case .reachedStop(let atStop) = ItineraryPolicy.arrival(context) else {
+                Issue.record("expected a stop at \(here)")
+                return
+            }
+            #expect(atStop.itinerary.stop?.label == here && atStop.activeTarget.label == next)
+            context = try ItineraryPolicy.continueJourney(atStop).get()
+        }
+        #expect(ItineraryPolicy.arrival(context) == .completed)
+    }
+
+    @Test(arguments: [LegPhase.toStop, .atStop, .toFinal])
+    func ridesSavedWithASingleStopStillLoad(_ phase: LegPhase) throws {
+        func json<T: Encodable>(_ value: T) throws -> String { String(decoding: try JSONEncoder().encode(value), as: UTF8.self) }
+        let old = try """
+        {"id":\(json(RideID())),"phase":"\(phase.rawValue)","preferences":\(json(RoutePreferences())),
+         "itinerary":{"final":\(json(destination("Office", home))),"stop":\(json(destination("Fuel", fuel)))}}
+        """
+        let context = try JSONDecoder().decode(RideContext.self, from: Data(old.utf8))
+        #expect(context.phase == phase && context.itinerary.stops.map(\.label) == (phase == .toFinal ? [] : ["Fuel"]))
+        #expect(context.activeTarget.label == (phase == .toStop ? "Fuel" : "Office"))
+        #expect(try JSONDecoder().decode(RideContext.self, from: JSONEncoder().encode(context)) == context)
     }
 }
 

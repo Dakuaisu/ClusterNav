@@ -25,10 +25,12 @@ final class AppModel {
         var coordinate: Coordinate
         var label: String
         var provenance: DestinationProvenance = .manual
-        /// The one optional stop on the way, chosen at confirmation.
-        var stop: RideDestination?
+        /// Stops on the way, in riding order.
+        var stops: [RideDestination] = []
         /// The inbox item this destination came from, consumed once its ride starts.
         var inboxItem: UUID?
+
+        var stop: RideDestination? { stops.first }
     }
 
     /// Looking for fuel or a rest stop along the previewed route.
@@ -434,10 +436,11 @@ final class AppModel {
     }
 
     /// `saveAsFavourite`: true saves the place, false removes it if it was saved, nil leaves it.
-    func confirmDestination(label: String, saveAsFavourite: Bool?, shortcut: Shortcut? = nil, stop: Favourite? = nil) {
+    func confirmDestination(label: String, saveAsFavourite: Bool?, shortcut: Shortcut? = nil,
+                            stops: [RideDestination] = []) {
         guard case .confirming(var pending) = stage else { return }
         pending.label = label.trimmingCharacters(in: .whitespacesAndNewlines)
-        pending.stop = stop.map { RideDestination(coordinate: $0.coordinate, label: $0.label, provenance: .saved) }
+        pending.stops = Array(stops.prefix(Itinerary.maxStops))
         if let saveAsFavourite {
             if saveAsFavourite {
                 favourites.add(label: pending.label, coordinate: pending.coordinate)
@@ -455,7 +458,7 @@ final class AppModel {
             return
         }
         let final = RideDestination(coordinate: pending.coordinate, label: pending.label, provenance: pending.provenance)
-        guard let context = RideContext(itinerary: Itinerary(final: final, stop: pending.stop),
+        guard let context = RideContext(itinerary: Itinerary(final: final, stops: pending.stops),
                                         preferences: routePreferences) else { return }
         switch mode {
         case .simulation: beginSimulatedRoute(pending, context: context)
@@ -517,27 +520,32 @@ final class AppModel {
 
     // MARK: Stops along the route
 
-    /// Whether the previewed ride can take a suggested stop: a live first preview with no stop yet.
+    /// Whether the previewed ride's stops can be changed: a live first preview.
+    var canEditStops: Bool {
+        guard mode == .live, case .preview = stage, let proposal else { return false }
+        return proposal.reason == .initial
+    }
+
     var canSuggestStops: Bool {
-        guard mode == .live, case .preview(let pending) = stage, pending.stop == nil else { return false }
-        return proposal?.reason == .initial
+        canEditStops && proposal?.context.itinerary.isFull == false
     }
 
     /// Searches Apple Maps around the previewed route and ranks what it finds by the
     /// minutes each stop adds. Explicit rider action only; one search at a time.
     func findStops(_ kind: StopKind) {
         stopFinder.cancel()
-        guard canSuggestStops, case .preview(let pending) = stage, let proposal, let selectedRouteID,
+        guard canSuggestStops, let proposal, let selectedRouteID,
               let base = routeOptions.first(where: { $0.id == selectedRouteID })?.expectedSeconds,
               let line = provider?.routeLine(proposal.handle, option: selectedRouteID), let origin = line.first,
               line.count >= 2 else {
-            stopSearch = .failed("Stops can be suggested only for a route that is open and has no stop yet.")
+            stopSearch = .failed("Stops can be suggested only for an open route with room for another stop.")
             return
         }
         let token = UUID()
         stopSearchToken = token
         stopSearch = .searching(kind)
         let preferences = proposal.context.preferences
+        let legEnd = proposal.context.activeTarget.coordinate
         stopFinder.places(kind, near: StopPlanner.searchPoints(along: line),
                           radius: StopPlanner.searchRadius(along: line)) { [weak self] found in
             guard let self, stopSearchToken == token, self.proposal?.handle == proposal.handle else { return }
@@ -552,7 +560,7 @@ final class AppModel {
             }
             let timing = StopTiming(outstanding: shortlist.count)
             for item in shortlist {
-                stopFinder.travelSeconds(from: origin, via: item.candidate.coordinate, to: pending.coordinate,
+                stopFinder.travelSeconds(from: origin, via: item.candidate.coordinate, to: legEnd,
                                          preferences: preferences) { [weak self] seconds in
                     guard let self, stopSearchToken == token, self.proposal?.handle == proposal.handle else { return }
                     if let seconds { timing.timed.append((item.candidate, item.offRouteMetres, seconds)) }
@@ -572,20 +580,28 @@ final class AppModel {
         stopSearch = .idle
     }
 
-    /// Adds the suggested stop to the previewed ride and plans it again, to the stop
-    /// first. The usual preview follows; nothing starts by itself.
+    /// Adds the suggested stop to the previewed ride. It lies on the leg being shown, so
+    /// it comes first.
     func chooseStop(_ suggestion: StopSuggestion) {
-        guard canSuggestStops, case .preview(var pending) = stage, let old = proposal else { return }
+        guard canSuggestStops, let proposal else { return }
         let stop = RideDestination(coordinate: suggestion.coordinate, label: suggestion.name, provenance: .searchResult)
-        guard let context = RideContext(id: old.context.id,
-                                        itinerary: Itinerary(final: old.context.itinerary.final, stop: stop),
+        changeStops([stop] + proposal.context.itinerary.stops)
+    }
+
+    /// Plans the previewed ride again with these stops. The usual preview follows;
+    /// nothing starts by itself.
+    func changeStops(_ stops: [RideDestination]) {
+        guard canEditStops, case .preview(var pending) = stage, let old = proposal,
+              stops != old.context.itinerary.stops,
+              let context = RideContext(id: old.context.id,
+                                        itinerary: Itinerary(final: old.context.itinerary.final, stops: stops),
                                         preferences: old.context.preferences) else { return }
         cancelStopSearch()
         provider?.discardPrepared(old.handle)
         old.expiry.cancel()
         proposal = nil
         startStatus = .idle
-        pending.stop = stop
+        pending.stops = context.itinerary.stops
         requestRoute(.initial, context: context, pending: pending)
     }
 
@@ -625,7 +641,7 @@ final class AppModel {
         guard case .preview(let pending) = stage else { return "Open a route preview first." }
         let label = FavouritesList.normalised(pending.label, fallback: pending.coordinate)
         let plan = RidePlan(name: name, destination: Favourite(label: label, coordinate: pending.coordinate),
-                            stop: pending.stop.map {
+                            stops: pending.stops.map {
                                 Favourite(label: FavouritesList.normalised($0.label, fallback: $0.coordinate),
                                           coordinate: $0.coordinate)
                             },
@@ -646,12 +662,12 @@ final class AppModel {
         guard stage == .choosing || isFailed else { return }
         let final = RideDestination(coordinate: plan.destination.coordinate, label: plan.destination.label,
                                     provenance: .saved)
-        let stop = plan.stop.map { RideDestination(coordinate: $0.coordinate, label: $0.label, provenance: .saved) }
-        guard let context = RideContext(itinerary: Itinerary(final: final, stop: stop),
+        let stops = plan.stops.map { RideDestination(coordinate: $0.coordinate, label: $0.label, provenance: .saved) }
+        guard let context = RideContext(itinerary: Itinerary(final: final, stops: stops),
                                         preferences: plan.preferences) else { return }
         var pending = PendingDestination(coordinate: plan.destination.coordinate, label: plan.destination.label,
                                          provenance: .saved)
-        pending.stop = stop
+        pending.stops = stops
         // Every calculation, reroutes included, follows the current route settings, so
         // the plan's choices become the current ones.
         routePreferences = plan.preferences
@@ -1252,16 +1268,16 @@ final class AppModel {
 
     // MARK: Stops
 
-    /// Before the stop: go straight to the final destination (new route, explicit).
+    /// Before the stop: go straight to whatever comes after it (new route, explicit).
     func skipStop() {
         guard case .navigating = stage, let ride, case .success(let next) = ItineraryPolicy.skipStop(ride) else { return }
         if mode == .simulation { return restartSimulation(next) }
         requestRoute(.replacement, context: next, pending: Self.pending(for: next))
     }
 
-    /// At the stop: calculate the leg to the final destination; Start begins it.
-    func continueToFinal() {
-        guard case .atStop = stage, let ride, case .success(let next) = ItineraryPolicy.continueToFinal(ride) else { return }
+    /// At the stop: calculate the next leg; Start begins it.
+    func continueJourney() {
+        guard case .atStop = stage, let ride, case .success(let next) = ItineraryPolicy.continueJourney(ride) else { return }
         routeOperation = .idle
         if mode == .simulation {
             fixture = nil
@@ -1281,7 +1297,7 @@ final class AppModel {
         startNavigation()
     }
 
-    /// Adds one stop on the way while riding (from the inbox or saved places).
+    /// Adds the next stop while riding (from the inbox or saved places).
     func addStop(_ stop: RideDestination, inboxItem: UUID? = nil) {
         guard case .navigating = stage, let ride else { return }
         guard !arrivalFinalized else {
@@ -1294,8 +1310,8 @@ final class AppModel {
             var pending = Self.pending(for: next)
             pending.inboxItem = inboxItem
             requestRoute(.replacement, context: next, pending: pending)
-        case .failure(.alreadyHasStop):
-            routeOperation = .failed(.replacement, "This ride already has a stop. Skip it first.")
+        case .failure(.tooManyStops):
+            routeOperation = .failed(.replacement, "This ride already has \(Itinerary.maxStops) stops. Skip one first.")
         case .failure:
             routeOperation = .failed(.replacement, "A stop can't be added right now.")
         }
@@ -1324,7 +1340,7 @@ final class AppModel {
     static func pending(for context: RideContext) -> PendingDestination {
         let target = context.activeTarget
         return PendingDestination(coordinate: target.coordinate, label: target.label, provenance: target.provenance,
-                                  stop: context.itinerary.stop)
+                                  stops: context.itinerary.stops)
     }
 
     private func handleArrival() {

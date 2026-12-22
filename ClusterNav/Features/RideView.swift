@@ -212,6 +212,7 @@ private struct RouteChoice: View {
     @Environment(AppModel.self) private var model
     let pending: AppModel.PendingDestination
     @State private var namingPlan = false
+    @State private var editingStops = false
     @State private var planName = ""
     @State private var planMessage: String?
 
@@ -260,11 +261,26 @@ private struct RouteChoice: View {
 
         PreRideReady()
 
-        if let stop = pending.stop {
+        if !pending.stops.isEmpty || model.canEditStops {
             Section {
-                Label("Stop on the way: \(stop.label.isEmpty ? "unnamed place" : stop.label)", systemImage: "mappin.and.ellipse")
+                ForEach(Array(pending.stops.enumerated()), id: \.element.id) { index, stop in
+                    Label(stop.label.isEmpty ? "Unnamed place" : stop.label, systemImage: "\(index + 1).circle.fill")
+                }
+                if model.canEditStops {
+                    Button(pending.stops.isEmpty ? "Add stops" : "Edit stops", systemImage: "mappin.and.ellipse") {
+                        editingStops = true
+                    }
+                    .accessibilityIdentifier("editStopsButton")
+                }
+            } header: {
+                if !pending.stops.isEmpty { Text("Stops on the way") }
             } footer: {
-                Text("Times and distances are for the leg to the stop. The rest is calculated when you continue from it.")
+                if !pending.stops.isEmpty {
+                    Text("Times and distances are for the leg to the first stop. Each later leg is calculated when you continue.")
+                }
+            }
+            .sheet(isPresented: $editingStops) {
+                PreviewStopsSheet(stops: pending.stops, destination: pending.coordinate)
             }
         }
 

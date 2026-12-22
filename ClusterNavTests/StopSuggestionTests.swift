@@ -46,7 +46,9 @@ struct StopSuggestionTests {
 
     private func preview(stop: Favourite? = nil) {
         h.model.propose(h.office, label: "Office")
-        h.model.confirmDestination(label: "Office", saveAsFavourite: false, stop: stop)
+        h.model.confirmDestination(label: "Office", saveAsFavourite: false, stops: [stop].compactMap { $0 }.map {
+            RideDestination(coordinate: $0.coordinate, label: $0.label, provenance: .saved)
+        })
         h.spy.pendingRoute?(.success(h.spy.options))
     }
 
@@ -79,7 +81,7 @@ struct StopSuggestionTests {
             return
         }
         #expect(pending.label == "Office" && pending.stop?.label == "Far pump")
-        #expect(!h.model.canSuggestStops, "one stop per ride")
+        #expect(h.model.canSuggestStops, "there is room for more")
         #expect(h.spy.started == 0 && h.spy.committed.isEmpty)
     }
 
@@ -115,8 +117,12 @@ struct StopSuggestionTests {
         if case .results = h.model.stopSearch { Issue.record("results appeared for a preview that is gone") }
     }
 
-    @Test func aRideThatAlreadyHasAStopIsNotOfferedAnother() {
-        preview(stop: h.fuel)
+    @Test func aFullTripIsNotOfferedAnotherStop() {
+        h.model.propose(h.office, label: "Office")
+        h.model.confirmDestination(label: "Office", saveAsFavourite: nil, stops: (0..<Itinerary.maxStops).map {
+            RideDestination(coordinate: h.fuel.coordinate, label: "\($0)", provenance: .saved)
+        })
+        h.spy.pendingRoute?(.success(h.spy.options))
         #expect(!h.model.canSuggestStops)
         h.model.findStops(.fuel)
         guard case .failed = h.model.stopSearch else {

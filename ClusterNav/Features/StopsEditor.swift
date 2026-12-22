@@ -1,0 +1,135 @@
+import RideCore
+import SwiftUI
+
+/// The stops of one trip in riding order: search or pick a saved place, reorder, remove.
+struct StopsEditor: View {
+    @Environment(AppModel.self) private var model
+    @Binding var stops: [RideDestination]
+    let destination: Coordinate
+    @State private var search = PlaceSearch()
+
+    private var savedPlaces: [Favourite] {
+        model.stopCandidates.filter { place in
+            place.coordinate != destination && !stops.contains { $0.coordinate == place.coordinate }
+        }
+    }
+
+    var body: some View {
+        @Bindable var search = search
+        List {
+            Group {
+                Section {
+                    if stops.isEmpty {
+                        Text("No stops yet.").foregroundStyle(.secondary)
+                    }
+                    ForEach(Array(stops.enumerated()), id: \.element.id) { index, stop in
+                        row(stop, at: index)
+                    }
+                    .onMove { stops.move(fromOffsets: $0, toOffset: $1) }
+                    .onDelete { stops.remove(atOffsets: $0) }
+                } header: {
+                    Text("In riding order")
+                } footer: {
+                    Text("Up to \(Itinerary.maxStops) stops. Each leg gets a fresh route when you set off on it.")
+                }
+
+                if stops.count < Itinerary.maxStops {
+                    Section("Add a stop") {
+                        HStack {
+                            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                            TextField("Search for a place", text: $search.query)
+                                .autocorrectionDisabled()
+                                .submitLabel(.search)
+                                .accessibilityIdentifier("stopSearchField")
+                            if search.isResolving { ProgressView() }
+                        }
+                        ForEach(search.suggestions) { suggestion in
+                            Button {
+                                search.resolve(suggestion) { coordinate, name in
+                                    add(RideDestination(coordinate: coordinate, label: name, provenance: .searchResult))
+                                    search.clear()
+                                }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(suggestion.title).foregroundStyle(Color.primary)
+                                    if !suggestion.subtitle.isEmpty {
+                                        Text(suggestion.subtitle).font(.caption).foregroundStyle(Color.secondary)
+                                    }
+                                }
+                            }
+                        }
+                        if let error = search.errorMessage {
+                            Text(error).font(.footnote).foregroundStyle(.orange)
+                        }
+                    }
+                    if search.suggestions.isEmpty, !savedPlaces.isEmpty {
+                        Section("Saved and recent places") {
+                            ForEach(savedPlaces) { place in
+                                Button {
+                                    add(RideDestination(coordinate: place.coordinate, label: place.label, provenance: .saved))
+                                } label: {
+                                    Label(place.label, systemImage: "plus.circle.fill")
+                                }
+                                .accessibilityIdentifier("addStop-\(place.label)")
+                            }
+                        }
+                    }
+                }
+            }
+            .listRowBackground(RideTheme.card)
+        }
+        .rideListStyle()
+        .animation(.snappy, value: stops)
+        .navigationTitle("Stops")
+        .navigationBarTitleDisplayMode(.inline)
+        .onDisappear { search.clear() }
+    }
+
+    private func row(_ stop: RideDestination, at index: Int) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "\(index + 1).circle.fill").font(.title3).foregroundStyle(RideTheme.cobalt)
+            Text(stop.label.isEmpty ? "Unnamed place" : stop.label).lineLimit(2)
+            Spacer(minLength: 0)
+            if index > 0 {
+                Button("Move \(stop.label) up", systemImage: "arrow.up") { stops.swapAt(index, index - 1) }
+                    .accessibilityIdentifier("moveStopUp-\(index)")
+            }
+            Button("Remove \(stop.label)", systemImage: "minus.circle.fill", role: .destructive) { stops.remove(at: index) }
+                .tint(.red)
+                .accessibilityIdentifier("removeStop-\(index)")
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .frame(minHeight: 44)
+    }
+
+    private func add(_ stop: RideDestination) {
+        guard stops.count < Itinerary.maxStops else { return }
+        stops.append(stop)
+    }
+}
+
+/// Edits the previewed ride's stops; routes are asked for again only on Done.
+struct PreviewStopsSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State var stops: [RideDestination]
+    let destination: Coordinate
+
+    var body: some View {
+        NavigationStack {
+            StopsEditor(stops: $stops, destination: destination)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") {
+                            model.changeStops(stops)
+                            dismiss()
+                        }
+                        .accessibilityIdentifier("stopsDoneButton")
+                    }
+                }
+        }
+        .tint(RideTheme.cobalt)
+    }
+}

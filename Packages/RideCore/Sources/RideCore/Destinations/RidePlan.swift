@@ -1,30 +1,51 @@
 import Foundation
 
-/// A ride worth repeating: where to, the optional stop, and the route choices that go
+/// A ride worth repeating: where to, any stops, and the route choices that go
 /// with it. No route is stored; one is calculated from the rider's position each time.
 public struct RidePlan: Sendable, Hashable, Codable, Identifiable {
     public let id: UUID
     public var name: String
     public var destination: Favourite
-    public var stop: Favourite?
+    public var stops: [Favourite]
     public var preferences: RoutePreferences
 
-    public init(id: UUID = UUID(), name: String, destination: Favourite, stop: Favourite? = nil,
+    public init(id: UUID = UUID(), name: String, destination: Favourite, stops: [Favourite] = [],
                 preferences: RoutePreferences = RoutePreferences()) {
         self.id = id
         self.name = name
         self.destination = destination
-        self.stop = stop
+        self.stops = Array(stops.prefix(Itinerary.maxStops))
         self.preferences = preferences
     }
 
     /// "To Office · via Fuel · no tolls", for a list row.
     public var summary: String {
         var parts = ["To \(destination.label)"]
-        if let stop { parts.append("via \(stop.label)") }
+        if !stops.isEmpty { parts.append("via \(stops.map(\.label).joined(separator: ", "))") }
         if preferences.avoidTolls { parts.append("no tolls") }
         if preferences.avoidHighways { parts.append("no highways") }
         return parts.joined(separator: " · ")
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, name, destination, stops, stop, preferences }
+
+    /// Plans saved before a trip could have several stops hold a single `stop`.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let stops = try c.decodeIfPresent([Favourite].self, forKey: .stops)
+            ?? c.decodeIfPresent(Favourite.self, forKey: .stop).map { [$0] } ?? []
+        self.init(id: try c.decode(UUID.self, forKey: .id), name: try c.decode(String.self, forKey: .name),
+                  destination: try c.decode(Favourite.self, forKey: .destination), stops: stops,
+                  preferences: try c.decode(RoutePreferences.self, forKey: .preferences))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encode(destination, forKey: .destination)
+        try c.encode(stops, forKey: .stops)
+        try c.encode(preferences, forKey: .preferences)
     }
 }
 

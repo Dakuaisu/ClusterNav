@@ -46,14 +46,51 @@ public struct RideDestination: Sendable, Hashable, Codable {
     }
 }
 
-/// A final destination and at most one stop on the way.
+/// A final destination and the stops still ahead, in riding order. The first stop is the
+/// one being ridden to or stood at; a stop is dropped once the rider moves on from it.
 public struct Itinerary: Sendable, Hashable, Codable {
-    public var stop: RideDestination?
+    public static let maxStops = 8
+
+    public private(set) var stops: [RideDestination]
     public var final: RideDestination
 
-    public init(final: RideDestination, stop: RideDestination? = nil) {
+    public var stop: RideDestination? { stops.first }
+    public var isFull: Bool { stops.count >= Self.maxStops }
+
+    public init(final: RideDestination, stops: [RideDestination] = []) {
         self.final = final
-        self.stop = stop
+        self.stops = Array(stops.prefix(Self.maxStops))
+    }
+
+    mutating func insertNext(_ stop: RideDestination) {
+        stops.insert(stop, at: 0)
+    }
+
+    mutating func dropFirstStop() {
+        if !stops.isEmpty { stops.removeFirst() }
+    }
+
+    mutating func dropAllStops() {
+        stops = []
+    }
+
+    private enum CodingKeys: String, CodingKey { case stops, stop, final }
+
+    /// Records written before a trip could have several stops hold a single `stop`.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let stops = try c.decodeIfPresent([RideDestination].self, forKey: .stops)
+            ?? c.decodeIfPresent(RideDestination.self, forKey: .stop).map { [$0] } ?? []
+        guard stops.count <= Self.maxStops else {
+            throw DecodingError.dataCorruptedError(forKey: .stops, in: c, debugDescription: "too many stops")
+        }
+        self.init(final: try c.decode(RideDestination.self, forKey: .final), stops: stops)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(stops, forKey: .stops)
+        try c.encode(final, forKey: .final)
     }
 }
 
@@ -74,6 +111,7 @@ public struct RideContext: Sendable, Hashable, Codable {
         guard Self.isValid(phase, itinerary) else { return nil }
         self.id = id
         self.itinerary = itinerary
+        if phase == .toFinal { self.itinerary.dropAllStops() }
         self.phase = phase
         self.preferences = preferences
     }
@@ -86,18 +124,25 @@ public struct RideContext: Sendable, Hashable, Codable {
     public var activeTarget: RideDestination {
         switch phase {
         case .toStop: itinerary.stop ?? itinerary.final
-        case .atStop, .toFinal: itinerary.final
+        case .atStop: itinerary.stops.dropFirst().first ?? itinerary.final
+        case .toFinal: itinerary.final
         }
     }
 
     public var isFinalLeg: Bool { phase == .toFinal }
 
-    mutating func setPhase(_ phase: LegPhase) {
-        self.phase = phase
+    mutating func arriveAtStop() {
+        phase = .atStop
     }
 
-    mutating func setStop(_ stop: RideDestination?) {
-        itinerary.stop = stop
+    mutating func leaveStopBehind() {
+        itinerary.dropFirstStop()
+        phase = itinerary.stop == nil ? .toFinal : .toStop
+    }
+
+    mutating func goFirst(to stop: RideDestination) {
+        itinerary.insertNext(stop)
+        phase = .toStop
     }
 
     private enum CodingKeys: String, CodingKey { case id, itinerary, phase, preferences }

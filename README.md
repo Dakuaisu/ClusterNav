@@ -52,9 +52,9 @@ ClusterNav is not affiliated with or endorsed by Bajaj Auto or Apple.
 | **Route choice** | Up to three Apple Maps alternatives from one request, selectable in a list or by tapping the line on the map, with avoid-tolls and avoid-highways options. |
 | **Spoken directions** | Detailed or concise prompts through the helmet, earphones or speaker, with repeat, and a hold when a headset disconnects. |
 | **Destinations from anywhere** | Search, Home and Work shortcuts, favourites and recents, a map long-press, coordinates or plus codes, pasted map links, the share extension, and Siri previews for Home and Work. |
-| **One stop on the way** | Leg one ends at the stop; continuing calculates a fresh route from where the rider is. Fuel and rest stops along the route can be suggested, ranked by the minutes they add. |
+| **Several stops per trip** | Up to eight stops, reordered or removed before the ride. Each leg ends at its stop; continuing calculates a fresh route from where the rider is. Fuel and rest stops along the route can be suggested, ranked by the minutes they add. |
 | **Parked route rehearsal** | Step through every turn of the planned route before leaving and hear each cue through the selected headset. |
-| **Ride plans** | Save a destination, its stop and the toll and highway choices together; the route is calculated fresh each time. |
+| **Ride plans** | Save a destination, its stops and the toll and highway choices together; the route is calculated fresh each time. |
 | **Live Activity** | The current turn on the Lock Screen and Dynamic Island on supported devices. |
 | **Private by default** | Ride history, GPS recaps with GPX export, and ride recovery are each opt-in, stored on the phone only, and excluded from backups. A GPX export can leave out everything within 500 m of the start and end, with a preview of what will be shared. |
 | **Parked bench tools** | A simulation mode, a step-by-step bike compatibility check, a manual checklist and a Bluetooth console for inspecting what the cluster actually does. |
@@ -116,7 +116,7 @@ The [setup guide](docs/setup.md) covers Xcode first-launch setup, Developer Mode
 - **Cockpit.** While riding, tap the gauge button for a black, high-contrast view of the next turn; tap the map button to go back. The screen stays awake while riding unless Energy saving is on.
 - **Siri Home or Work preview.** Save **Home** or **Work** under **Ride settings → Places**, then try "Preview my route home in ClusterNav". Siri opens the app for a preview; tap **Start** separately. Siri invocation has not been validated on a physical iPhone.
 - **Rehearse the route.** In the route preview, open **Rehearse this route** to step through each turn and tap **Hear it**. The cue plays on the audio output in use, so it also checks the headset.
-- **Stops on the way.** In a live preview with no stop yet, open **Fuel or a rest stop on the way**. Places come from Apple Maps, listed with the least added time first; picking one plans the ride again, to the stop first. Not yet tried against live Apple Maps results.
+- **Stops on the way.** Add stops when confirming a destination or with **Add stops** in a live preview. A stop added during a ride comes next. **Fuel or a rest stop on the way** suggests places from Apple Maps, least added time first. Not yet tried against live Apple Maps results.
 - **Favourites.** Use the menu beside a favourite to rename or remove it, or to set it as Home or Work.
 - **Ride plans.** In the route preview, tap **Save as a ride plan**. Plans appear on the Ride tab; using one sets Avoid tolls and Avoid highways to the plan's choices and asks for a fresh route.
 - **History.** On the **History** tab, tap the gear to open **History settings** and turn on **Keep ride history** or **Record GPS tracks** before a new ride. Both are off by default and work independently. One list groups rides by day, newest first, whether a ride has a summary, a track or both.

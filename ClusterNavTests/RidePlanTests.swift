@@ -10,7 +10,7 @@ struct RidePlanTests {
         #expect(h.model.savePlan(named: "Commute") != nil, "only a previewed ride can be saved")
         h.model.routePreferences.avoidTolls = true
         h.model.propose(h.office, label: "Office")
-        h.model.confirmDestination(label: "Office", saveAsFavourite: false, stop: h.fuel)
+        h.model.confirmDestination(label: "Office", saveAsFavourite: false, stops: [RideDestination(coordinate: h.fuel.coordinate, label: h.fuel.label, provenance: .saved)])
         h.spy.pendingRoute?(.success(h.spy.options))
         #expect(h.model.savePlan(named: "  Commute ") == nil)
         #expect(h.model.plans.items.map(\.name) == ["Commute"])

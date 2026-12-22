@@ -276,6 +276,9 @@ struct ActiveRideView: View {
                         Text("To \(destinationTitle)")
                         RideHealthView(health: model.health)
                         dashboardStatus
+                        if let ride = model.ride, ride.itinerary.stops.count > 1 {
+                            Text("Then \((ride.itinerary.stops.dropFirst() + [ride.itinerary.final]).map { $0.label.isEmpty ? "unnamed place" : $0.label }.joined(separator: ", "))")
+                        }
                     }
 
                     if !model.inbox.waiting.isEmpty {
@@ -297,7 +300,7 @@ struct ActiveRideView: View {
                                 .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                             if model.ride?.phase == .toStop {
                                 Button { model.skipStop() } label: {
-                                    Label("Skip the stop", systemImage: "forward.end")
+                                    Label("Skip the next stop", systemImage: "forward.end")
                                         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                                         .contentShape(Rectangle())
                                 }

@@ -41,7 +41,9 @@ final class RideHarness {
 
     func startRide(stop: Favourite? = nil) {
         model.propose(office, label: "Office")
-        model.confirmDestination(label: "Office", saveAsFavourite: false, stop: stop)
+        model.confirmDestination(label: "Office", saveAsFavourite: false, stops: [stop].compactMap { $0 }.map {
+            RideDestination(coordinate: $0.coordinate, label: $0.label, provenance: .saved)
+        })
         spy.pendingRoute?(.success(spy.options))
         model.startNavigation()
     }
@@ -235,7 +237,7 @@ struct StopFlowTests {
         h.emit(session: legOne)
         #expect(h.model.guidance == nil, "nothing from the old leg is admitted")
         h.wait()
-        h.model.continueToFinal()
+        h.model.continueJourney()
         let legTwo = h.spy.requests.last!
         #expect(legTwo.reason == .nextLeg && legTwo.target == h.office && legTwo.session != legOne)
         h.spy.pendingRoute?(.success(h.spy.options))
@@ -245,7 +247,7 @@ struct StopFlowTests {
             return
         }
         h.wait()
-        h.model.continueToFinal()
+        h.model.continueJourney()
         h.spy.pendingRoute?(.success(h.spy.options))
         h.model.startNavigation()
         #expect(h.model.isRiding && h.model.ride?.phase == .toFinal)
@@ -267,22 +269,58 @@ struct StopFlowTests {
         #expect(h.model.guidance == nil, "the old session is gone")
     }
 
-    @Test func aSecondStopIsRefused() {
+    @Test func aStopAddedWhileRidingComesNextAndTheRestFollow() {
         h.startRide(stop: h.fuel)
+        let atm = Coordinate(latitude: 12.96, longitude: 77.61)!
+        h.wait()
+        h.model.addStop(RideDestination(coordinate: atm, label: "ATM", provenance: .manual))
+        #expect(h.spy.requests.last?.target == atm)
+        h.spy.pendingRoute?(.success(h.spy.options))
+        for next in [h.fuel.coordinate, h.office] {
+            h.emit(.arrived)
+            guard case .atStop = h.model.stage else { Issue.record("expected a stop, got \(h.model.stage)"); return }
+            h.wait()
+            h.model.continueJourney()
+            #expect(h.spy.requests.last?.target == next)
+            h.spy.pendingRoute?(.success(h.spy.options))
+            h.model.startNavigation()
+        }
+        #expect(h.model.isRiding && h.model.ride?.phase == .toFinal)
+    }
+
+    @Test func tooManyStopsAreRefused() {
+        let stops = (0..<Itinerary.maxStops).map {
+            RideDestination(coordinate: h.fuel.coordinate, label: "\($0)", provenance: .manual)
+        }
+        h.model.propose(h.office, label: "Office")
+        h.model.confirmDestination(label: "Office", saveAsFavourite: nil, stops: stops)
+        h.spy.pendingRoute?(.success(h.spy.options))
+        h.model.startNavigation()
         h.model.addStop(RideDestination(coordinate: h.office, label: "ATM", provenance: .manual))
-        #expect(h.model.routeOperation == .failed(.replacement, "This ride already has a stop. Skip it first."))
+        #expect(h.model.routeOperation == .failed(.replacement, "This ride already has 8 stops. Skip one first."))
+    }
+
+    @Test func editingStopsInThePreviewPlansAgain() {
+        h.model.propose(h.office, label: "Office")
+        h.model.confirmDestination(label: "Office", saveAsFavourite: nil)
+        h.spy.pendingRoute?(.success(h.spy.options))
+        h.wait()
+        h.model.changeStops([])
+        #expect(h.spy.routeRequests == 1, "no change, no request")
+        h.model.changeStops([RideDestination(coordinate: h.fuel.coordinate, label: "Fuel", provenance: .saved)])
+        #expect(h.spy.routeRequests == 2 && h.spy.requests.last?.target == h.fuel.coordinate && h.spy.started == 0)
     }
 
     @Test func debouncedContinueStaysAtTheStopAndKeepsTheSameRide() {
         h.startRide(stop: h.fuel)
         let ride = h.model.ride?.id
         h.emit(.arrived)
-        h.model.continueToFinal()
+        h.model.continueJourney()
         guard case .atStop = h.model.stage else { Issue.record("expected the stop"); return }
         #expect(h.model.routeOperation == .failed(.nextLeg, AppModel.message(for: .tooSoon)))
         #expect(h.spy.requests.count == 1 && h.model.ride?.id == ride)
         h.wait()
-        h.model.continueToFinal()
+        h.model.continueJourney()
         h.spy.pendingRoute?(.success(h.spy.options))
         h.model.startNavigation()
         #expect(h.model.isRiding && h.model.ride?.id == ride && h.model.ride?.phase == .toFinal)

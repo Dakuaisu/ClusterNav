@@ -210,7 +210,7 @@ struct DestinationPicker: View {
                 } header: {
                     Text("Ride plans")
                 } footer: {
-                    Text("A plan keeps the destination, stop and route choices. The route itself is calculated fresh from where you are, and Avoid tolls and Avoid highways are set to the plan's choices.")
+                    Text("A plan keeps the destination, stops and route choices. The route itself is calculated fresh from where you are, and Avoid tolls and Avoid highways are set to the plan's choices.")
                 }
             }
 
@@ -485,13 +485,14 @@ struct DestinationConfirmation: View {
     @State private var label: String
     @State private var saveAsFavourite = false
     @State private var shortcut: AppModel.Shortcut?
-    @State private var stopID: UUID?
+    @State private var stops: [RideDestination]
     @State private var wasFavourite = false
     @State private var showShortcutReplacement = false
 
     init(pending: AppModel.PendingDestination) {
         self.pending = pending
         _label = State(initialValue: pending.label)
+        _stops = State(initialValue: pending.stops)
     }
 
     private var location: CLLocationCoordinate2D {
@@ -527,16 +528,12 @@ struct DestinationConfirmation: View {
                             .pickerStyle(.segmented)
                             .accessibilityIdentifier("shortcutPicker")
                         }
-                        let stops = model.stopCandidates.filter { $0.coordinate != pending.coordinate }
-                        if !stops.isEmpty {
-                            Picker("Stop on the way", selection: $stopID) {
-                                Text("None").tag(UUID?.none)
-                                ForEach(stops) { place in
-                                    Text(place.label).tag(UUID?.some(place.id))
-                                }
-                            }
-                            .accessibilityIdentifier("stopPicker")
+                        NavigationLink {
+                            StopsEditor(stops: $stops, destination: pending.coordinate)
+                        } label: {
+                            LabeledContent("Stops on the way", value: stops.isEmpty ? "None" : "\(stops.count)")
                         }
+                        .accessibilityIdentifier("stopsLink")
                     } footer: {
                         Text(String(format: "%.6f, %.6f", pending.coordinate.latitude, pending.coordinate.longitude))
                             .font(.caption.monospaced())
@@ -604,7 +601,7 @@ struct DestinationConfirmation: View {
 
     private func confirm() {
         model.confirmDestination(label: label, saveAsFavourite: saveAsFavourite, shortcut: shortcut,
-                                 stop: model.stopCandidates.first { $0.id == stopID })
+                                 stops: stops)
     }
 
     private var footer: String {

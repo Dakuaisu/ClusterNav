@@ -14,7 +14,7 @@ func destination(_ label: String, _ coordinate: Coordinate = place,
 struct RideContextTests {
     @Test func contextsRoundTripAndKeepProvenance() throws {
         let context = try #require(RideContext(itinerary: Itinerary(final: destination("Office", place, .searchResult),
-                                                                    stop: destination("Fuel", other, .saved)),
+                                                                    stops: [destination("Fuel", other, .saved)]),
                                                preferences: RoutePreferences(avoidTolls: true)))
         #expect(context.phase == .toStop && context.activeTarget.label == "Fuel")
         let decoded = try JSONDecoder().decode(RideContext.self, from: JSONEncoder().encode(context))

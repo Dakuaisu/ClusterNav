@@ -119,7 +119,7 @@ struct AtStop: View {
                 Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
             }
             Button {
-                model.continueToFinal()
+                model.continueJourney()
             } label: {
                 Label("Continue to \(RideView.title(pending))", systemImage: "location.north.fill")
             }
@@ -248,8 +248,8 @@ struct QueuedDestinationsView: View {
                             Text(item.label.isEmpty ? "Shared place" : item.label).font(.headline)
                             if item.isResolved {
                                 HStack {
-                                    if model.ride?.itinerary.stop == nil {
-                                        Button("Add as stop") {
+                                    if model.ride?.itinerary.isFull == false {
+                                        Button("Add as next stop") {
                                             if let coordinate = item.coordinate {
                                                 model.addStop(RideDestination(coordinate: coordinate, label: item.label,
                                                                               provenance: .shared), inboxItem: item.id)
