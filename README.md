@@ -136,6 +136,7 @@ The [setup guide](docs/setup.md) covers Xcode first-launch setup, Developer Mode
 - **Ride plans.** In the route preview, tap **Save as a ride plan**. Plans appear on the Ride tab; using one sets Avoid tolls and Avoid highways to the plan's choices and asks for a fresh route.
 - **History.** On the **History** tab, tap the gear to open **History settings** and turn on **Keep ride history** or **Record GPS tracks** before a new ride. Both are off by default and work independently. One list groups rides by day, newest first, whether a ride has a summary, a track or both.
 - **Ride details.** Open a ride with a track and tap **Export GPX** to preview and share it. The default preview hides at least 500 m around each endpoint, with a wider trim for uncertain GPS fixes. Deleting a track doesn't delete exported copies.
+- **Ride picture.** In a ride with a track, **Share as a picture** makes an image with the date, totals and the shape of the route. It leaves out the start and end unless you say otherwise, and has no map or place names.
 - **Deletion and retention.** Delete summaries and tracks separately. Summaries contain no positions and are kept for up to 30 days, with a maximum of 100 rides. Tracks have a separate cap of 100 recordings and 20,000 points per recording.
 
 ## Project layout

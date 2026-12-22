@@ -16,6 +16,7 @@ struct RideRecapDetailView: View {
     @State private var routeMessage: String?
     @State private var savingRoute = false
     @State private var choosingEnds = false
+    @State private var pictureTrack: RideTrack?
     @State private var recap: Recap?
     @State private var loading = true
 
@@ -96,6 +97,14 @@ struct RideRecapDetailView: View {
                     }
 
                     VStack(alignment: .leading, spacing: RideRecapStyle.elementSpacing) {
+                        Button {
+                            pictureTrack = track
+                        } label: {
+                            Label("Share as a picture", systemImage: "photo")
+                                .frame(minHeight: RideRecapStyle.controlHeight)
+                        }
+                        .disabled(track.pointCount < 2)
+                        .accessibilityIdentifier("shareAsPictureButton")
                         Button {
                             sharingTrack = track
                         } label: {
@@ -206,6 +215,7 @@ struct RideRecapDetailView: View {
                 loading = false
             }
         }
+        .sheet(item: $pictureTrack) { RideRecapCardSheet(track: $0) }
         .navigationTitle("Ride recap")
         .navigationBarTitleDisplayMode(.inline)
         // The file picker opens only once this sheet has gone: two can't be presented at once.

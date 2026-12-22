@@ -226,4 +226,27 @@ struct NextFeaturesTests {
         provider.stop()
         #expect(!location.isRunning)
     }
+
+    // MARK: Ride picture
+
+    @Test func theRidePictureHidesTheEndsButKeepsTheTotals() throws {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        func track(_ metres: Int) -> RideTrack {
+            RideTrack(id: RideID(), startedAt: start, consentEpoch: "x", endedAt: start.addingTimeInterval(1_800), complete: true,
+                      segments: [(0...metres / 20).map { i in
+                          let along = Double(i) * 20
+                          return RideTrackPoint(coordinate: FakeDirections.point(h.office, x: min(along, 4_000), y: max(along - 4_000, 0)),
+                                                timestamp: start.addingTimeInterval(Double(i)), horizontalAccuracy: 5,
+                                                altitude: 900 + along / 20 + Double(i % 2) * 4, verticalAccuracy: 4, speed: 20)
+                      }])
+        }
+        let whole = RideCard(track(8_000), hidingEnds: false), hidden = RideCard(track(8_000), hidingEnds: true)
+        #expect(whole.distance == "8.0 km" && hidden.distance == whole.distance && whole.time == "30 min" && whole.average == "72 km/h")
+        let climbed = try #require(whole.climb.flatMap { Int($0.dropLast(2)) })
+        #expect((385...410).contains(climbed))
+        #expect(whole.shape.flatMap { $0 }.allSatisfy { (0...1).contains($0.x) && (0...1).contains($0.y) })
+        #expect(hidden.shape[0].count < whole.shape[0].count && RideCard(track(800), hidingEnds: true).shape.isEmpty)
+        let picture = try #require(RideRecapCardView.picture(hidden).flatMap { UIImage(data: $0) })
+        #expect(picture.size.width * picture.scale == 1_080 && picture.size.height * picture.scale == 1_350)
+    }
 }

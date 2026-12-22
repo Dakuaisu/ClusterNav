@@ -3,8 +3,6 @@ import Foundation
 /// Heights along a line, in metres.
 public struct ElevationProfile: Sendable, Equatable, Codable {
     static let sampleCount = 80
-    /// GPS and map heights wander by a few metres; less than this is not a climb.
-    static let noiseMetres = 5.0
 
     public let ascent: Double
     public let descent: Double
@@ -18,8 +16,9 @@ public struct ElevationProfile: Sendable, Equatable, Codable {
         self.samples = samples
     }
 
+    /// Heights wander by a few metres; a change smaller than `noiseMetres` is not a climb.
     /// Nil when too few points have a height to say anything about the whole line.
-    init?(_ points: [(coordinate: Coordinate, elevation: Double?)]) {
+    public init?(_ points: [(coordinate: Coordinate, elevation: Double?)], noiseMetres: Double = 5) {
         var known: [(along: Double, height: Double)] = []
         var along = 0.0
         for (i, point) in points.enumerated() {
@@ -28,7 +27,7 @@ public struct ElevationProfile: Sendable, Equatable, Codable {
         }
         guard along > 0, known.count >= 2, Double(known.count) >= 0.8 * Double(points.count) else { return nil }
         var ascent = 0.0, descent = 0.0, reference = known[0].height
-        for (_, height) in known where abs(height - reference) >= Self.noiseMetres {
+        for (_, height) in known where abs(height - reference) >= noiseMetres {
             if height > reference { ascent += height - reference } else { descent += reference - height }
             reference = height
         }
