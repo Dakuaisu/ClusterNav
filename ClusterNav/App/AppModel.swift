@@ -329,7 +329,7 @@ final class AppModel {
             let now = clock.wallNow
             if mode == .live, journeyStarted, isRiding, !arrivalFinalized,
                let session = coordinator.session,
-               tracks.add(fix.sample, now: now) {
+               tracks.add(fix.sample, now: now, awaitingNavigation: true) {
                 pendingTrackFix = PendingTrackFix(measuredAt: fix.measuredAt, expiresAt: fix.expiresAt,
                                                   timestamp: fix.sample.timestamp,
                                                   session: session, generation: coordinator.generation)
@@ -1408,18 +1408,17 @@ final class AppModel {
 
     private func receive(_ snapshot: NavigationSnapshot) {
         counters.snapshots += 1
-        let pending = pendingTrackFix
-        pendingTrackFix = nil
         if case .success = coordinator.receive(snapshot) {
             guidance = snapshot
             updateNavigationState()
-            if let pending, mode == .live, journeyStarted, isRiding, !arrivalFinalized,
+            if let pending = pendingTrackFix, mode == .live, journeyStarted, isRiding, !arrivalFinalized,
                pending.session == snapshot.session, pending.generation == snapshot.generation,
                coordinator.session == pending.session, coordinator.generation == pending.generation,
                snapshot.measurementAt == pending.measuredAt, snapshot.observedAt == pending.measuredAt,
                clock.now >= pending.measuredAt, clock.now < pending.expiresAt,
                let navigation = TrackNavigation.capture(snapshot, intent: coordinator.intent,
                                                         delivery: coordinator.delivery, linkReady: bike.state.isReady) {
+                pendingTrackFix = nil
                 tracks.attachNavigation(navigation, timestamp: pending.timestamp)
             }
             if snapshot.state == .arrived, isRiding { handleArrival() }

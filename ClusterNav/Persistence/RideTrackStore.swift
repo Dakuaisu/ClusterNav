@@ -138,7 +138,7 @@ final class RideTrackStore {
     @ObservationIgnored private var legStartedAt: Date?
     @ObservationIgnored private var hasGap = false
     @ObservationIgnored private var lastFlush: Date?
-    @ObservationIgnored private var awaitingNavigationFlush = false
+    @ObservationIgnored private var pendingNavigationFlush: UUID?
     private static let enabledKey = "rideTracksEnabled"
     private static let epochKey = "rideTracksConsentEpoch"
     static let maxPoints = 20_000
@@ -258,8 +258,8 @@ final class RideTrackStore {
     }
 
     @discardableResult
-    func add(_ sample: LocationSample, now: Date) -> Bool {
-        awaitingNavigationFlush = false
+    func add(_ sample: LocationSample, now: Date, awaitingNavigation: Bool = false) -> Bool {
+        if pendingNavigationFlush != nil { flush() }
         guard enabled, let recorded = active?.pointCount, let legStartedAt, sample.timestamp >= legStartedAt,
               sample.timestamp.timeIntervalSinceReferenceDate.isFinite,
               sample.horizontalAccuracy.isFinite, sample.horizontalAccuracy >= 0 else { return false }
@@ -294,8 +294,16 @@ final class RideTrackStore {
         publish()
         if now.timeIntervalSince(lastFlush ?? now) >= 20 {
             lastFlush = now
-            flush()
-            awaitingNavigationFlush = true
+            if awaitingNavigation {
+                let token = UUID()
+                pendingNavigationFlush = token
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.pendingNavigationFlush == token else { return }
+                    self.flush()
+                }
+            } else {
+                flush()
+            }
         }
         return true
     }
@@ -306,8 +314,7 @@ final class RideTrackStore {
               active?.segments[segment][point].timestamp == timestamp,
               active?.segments[segment][point].navigation == nil else { return }
         active?.segments[segment][point].navigation = navigation
-        if awaitingNavigationFlush {
-            awaitingNavigationFlush = false
+        if pendingNavigationFlush != nil {
             flush()
         }
     }
@@ -320,6 +327,7 @@ final class RideTrackStore {
 
     func finish(_ id: RideID, now: Date) {
         guard var track = active, track.id == id, let file = activeFile else { return }
+        pendingNavigationFlush = nil
         track.endedAt = now
         track.complete = !hasGap
         let saved = write(track, to: file)
@@ -336,6 +344,7 @@ final class RideTrackStore {
     }
 
     func flush() {
+        pendingNavigationFlush = nil
         guard let active, let activeFile else { return }
         if write(active, to: activeFile) {
             problem = hasGap ? Self.incomplete : nil
@@ -382,6 +391,7 @@ final class RideTrackStore {
             return false
         }
         if active?.id == id {
+            pendingNavigationFlush = nil
             active = nil
             activeFile = nil
             legStartedAt = nil
@@ -406,6 +416,7 @@ final class RideTrackStore {
         }
         try? indexFile.delete()
         index = []
+        pendingNavigationFlush = nil
         active = nil
         activeFile = nil
         cached = nil
