@@ -137,6 +137,7 @@ final class AppReplayRunner {
     private var intentName: String {
         switch model.intent {
         case .guidance(let fields, _): "icon\(fields.icon)/\(fields.stepMetres)m"
+        case .display(let display): display.name
         case .clear(let reason): "clear(\(reason))"
         }
     }

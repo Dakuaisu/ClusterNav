@@ -2665,7 +2665,7 @@ final class AppModel {
         }
         let link: RideHealthInput.Link = switch bike.state {
         case .ready: .ready
-        case .connecting, .discovering, .reconnecting, .scanning: .connecting
+        case .connecting, .discovering, .needsCode, .checkingCode, .reconnecting, .scanning: .connecting
         default: bike.rememberedBikeID == nil ? .notPaired : .down
         }
         let voiceState: RideHealthInput.Voice = !voiceEnabled ? .off : (voice.holdReason.map { .held($0) } ?? .ok)
@@ -2795,6 +2795,15 @@ final class AppModel {
     /// Shows one synthetic frame for a few seconds without starting a navigation
     /// session, so the panel never locks itself. Refused while navigating.
     func sendTestFrame(_ maneuver: Maneuver, stepMetres: Int, roundaboutDirection: RoundaboutDirection? = nil) {
+        if coordinator.driver != nil, bike.state.isReady {
+            guard !diagnosticsLocked, stage == .choosing, coordinator.session == nil else { return }
+            let at = ClusterClock(Date().addingTimeInterval(15 * 60), .current)
+            coordinator.showTest(ClusterGuidance(phase: maneuver == .arrival ? .arrived : .turn, maneuver: maneuver,
+                                                 roundaboutExit: roundaboutDirection == nil ? nil : 2, roundaboutDirection: roundaboutDirection,
+                                                 stepMetres: stepMetres, remainingMetres: 4_200, remainingMinutes: 15,
+                                                 arrivalHour24: at.hour24, arrivalMinute: at.minute, roadText: "TEST"))
+            return
+        }
         guard let icon = ManeuverMapper.icon(for: maneuver, stepMetres: stepMetres),
               let exit = ManeuverMapper.roundaboutExit(for: maneuver, direction: roundaboutDirection) else { return }
         let eta = Calendar.current.dateComponents([.hour, .minute], from: Date().addingTimeInterval(15 * 60))
@@ -2811,6 +2820,7 @@ final class AppModel {
         if let reason = diagnosticsLockReason { return reason }
         guard stage == .choosing else { return "Close the destination screen first." }
         guard bike.state.isReady else { return "Bike not connected." }
+        guard coordinator.driver == nil else { return "These frames are for Bajaj dashboards only." }
         guard TbtFrame.hasValidChecksum(frame) else { return "Checksum is wrong. Turn on Fix checksum." }
         guard coordinator.showDiagnosticFrame(frame) else { return "Refused: a ride session is active." }
         if let summary = TbtFrameSummary(frame: frame) {
@@ -2853,7 +2863,7 @@ final class AppModel {
     }
 
     private func showDiagnostic(_ fields: TbtFields, roundaboutNibble: Int? = nil) {
-        guard !diagnosticsLocked, stage == .choosing, coordinator.session == nil,
+        guard !diagnosticsLocked, stage == .choosing, coordinator.session == nil, coordinator.driver == nil,
               var frame = try? TbtFrame.encode(fields) else { return }
         if let roundaboutNibble {
             guard let probed = TbtFrame.withRoundaboutNibble(frame, roundaboutNibble) else { return }

@@ -40,7 +40,13 @@ public enum ClearReason: Sendable, Equatable {
 /// What the dashboard should show right now.
 public enum DashboardIntent: Sendable, Equatable {
     case guidance(TbtFields, frame: [UInt8])
+    /// The same for a dashboard that isn't a Bajaj one.
+    case display(ClusterDisplay)
     case clear(ClearReason)
+}
+
+extension DashboardIntent {
+    public var isGuidance: Bool { if case .clear = self { false } else { true } }
 }
 
 /// What the write path can honestly say about the latest output. A transport
@@ -126,7 +132,13 @@ public final class SessionCoordinator {
     private var lastNavigationSentAt: MonotonicInstant?
     private var lastStatusSentAt: MonotonicInstant?
     private var heartbeat = HeartbeatCounter()
-    private var diagnosticFrame: (frame: [UInt8], startedAt: MonotonicInstant)?
+    private var diagnosticFrame: (packets: [[UInt8]], startedAt: MonotonicInstant)?
+    /// Nil for the Bajaj dashboard. Stays after the link is lost, so that the phone can still
+    /// say what this bike can't draw.
+    public private(set) var driver: (any ClusterDriver)?
+    private var lastKeepaliveAt: MonotonicInstant?
+    /// The words last sent, since when, and how often.
+    private var words: (packets: [[UInt8]], sentAt: MonotonicInstant, times: Int)?
     private var reroute: (id: UUID, session: SessionID, generation: RouteGeneration)?
     private var awaitMeasurementAfterReroute: MonotonicInstant?
     private var linkRelease: (deadline: MonotonicInstant, complete: (() -> Void)?)?
@@ -213,7 +225,17 @@ public final class SessionCoordinator {
     @discardableResult
     public func showDiagnosticFrame(_ frame: [UInt8]) -> Bool {
         guard machine.session == nil, linkRelease == nil, TbtFrame.hasValidChecksum(frame) else { return false }
-        diagnosticFrame = (frame, clock.now)
+        diagnosticFrame = ([frame], clock.now)
+        lastNavigationSentAt = nil
+        sync()
+        return true
+    }
+
+    /// The same for guidance on any other dashboard. False when it has no picture for it.
+    @discardableResult
+    public func showTest(_ guidance: ClusterGuidance) -> Bool {
+        guard machine.session == nil, linkRelease == nil, let display = driver?.display(guidance) else { return false }
+        diagnosticFrame = (display.words + display.packets, clock.now)
         lastNavigationSentAt = nil
         sync()
         return true
@@ -277,9 +299,13 @@ public final class SessionCoordinator {
         complete?()
     }
 
-    public func linkReady(_ pump: ClusterWritePump) {
+    /// `greeting` goes out before anything else.
+    public func linkReady(_ pump: ClusterWritePump, driver: (any ClusterDriver)? = nil, greeting: [[UInt8]] = []) {
         self.pump?.reset()
         self.pump = pump
+        self.driver = driver
+        lastKeepaliveAt = nil
+        words = nil
         linkRelease = nil
         clearAcknowledged = false
         pump.onEvent = { [weak self] event in
@@ -288,8 +314,9 @@ public final class SessionCoordinator {
         }
         pump.onProgress = { [weak self] in self?.onActivity?() }
         output = .sending
+        if !greeting.isEmpty { pump.submitSetup(greeting) }
         // Whatever the cluster shows is from an older link: clear before anything fresh.
-        submitClear(on: pump)
+        if driver?.clearsOnConnect ?? true { submitClear(on: pump) } else { delivery = .clearHandedOffWithoutResponse }
         sentIntent = .clear(.noSession)
         heartbeat = HeartbeatCounter()
         lastStatusSentAt = nil
@@ -351,17 +378,18 @@ public final class SessionCoordinator {
             return [release.complete != nil ? release.deadline : nil, pump?.nextDeadline].compactMap { $0 }.min()
         }
         var deadlines: [MonotonicInstant] = []
-        if let snapshot = machine.latest, case .guidance = intent {
+        if let snapshot = machine.latest, intent.isGuidance {
             deadlines.append((snapshot.measurementAt ?? snapshot.observedAt) + configuration.freshness)
         }
         if let held = diagnosticFrame {
             deadlines.append(held.startedAt + configuration.freshness)
         }
         if pump != nil {
-            if diagnosticFrame != nil || (sentIntent.map { if case .guidance = $0 { true } else { false } } ?? false) {
-                deadlines.append((lastNavigationSentAt ?? clock.now) + configuration.navigationResendInterval)
+            if diagnosticFrame != nil || (sentIntent?.isGuidance ?? false) {
+                deadlines.append((lastNavigationSentAt ?? clock.now) + resendInterval)
             }
-            if statusProfile != nil, !statusPaused {
+            if let driver { deadlines.append((lastKeepaliveAt ?? clock.now) + driver.keepaliveInterval) }
+            if driver == nil, statusProfile != nil, !statusPaused {
                 deadlines.append((lastStatusSentAt ?? clock.now) + configuration.statusInterval)
             }
             if let write = pump?.nextDeadline { deadlines.append(write) }
@@ -390,6 +418,7 @@ public final class SessionCoordinator {
            snapshot.state == .rerouting {
             guard let measured = snapshot.measurementAt, measured <= clock.now,
                   clock.now < measured + configuration.freshness else { return .clear(.stale) }
+            if driver != nil { return display(.rerouting, .straight) }
             let fields = TbtFields(frameType: .navigation, icon: ClusterIcon.wrongWay, isAM: true,
                                    stepMetres: 0, totalMetres: 0, etaHour: 0, etaMinute: 0)
             do { return .guidance(fields, frame: try TbtFrame.encode(fields)) }
@@ -403,6 +432,12 @@ public final class SessionCoordinator {
             return .clear(.stale)
         }
 
+        if driver != nil {
+            if snapshot.state == .arrived { return display(.arrived, .arrival) }
+            guard let step = snapshot.step else { return .clear(.noStep) }
+            guard let total = snapshot.remainingMetres, let arrival = etaDate(snapshot) else { return .clear(.missingProgress) }
+            return display(.turn, step.maneuver, step: step, remaining: total, arrival: arrival)
+        }
         let fields: TbtFields
         if snapshot.state == .arrived {
             let eta = etaClock(clock.wallNow)
@@ -437,6 +472,32 @@ public final class SessionCoordinator {
         }
     }
 
+    private var resendInterval: Duration { driver?.repeatInterval ?? configuration.navigationResendInterval }
+
+    private func display(_ phase: ClusterGuidance.Phase, _ maneuver: Maneuver, step: GuidanceStep? = nil, remaining: Int = 0,
+                         arrival: Date? = nil) -> DashboardIntent {
+        let date = arrival ?? clock.wallNow, at = ClusterClock(date, calendar)
+        let guidance = ClusterGuidance(
+            phase: phase, maneuver: maneuver, roundaboutExit: step?.roundaboutExit, roundaboutDirection: step?.roundaboutDirection,
+            stepMetres: step?.distanceMetres ?? 0, remainingMetres: remaining,
+            remainingMinutes: Int((max(date.timeIntervalSince(clock.wallNow), 0) / 60).rounded(.up)),
+            arrivalHour24: at.hour24, arrivalMinute: at.minute, roadText: step?.roadText)
+        return driver?.display(guidance).map { .display($0) } ?? .clear(.unsupportedManeuver)
+    }
+
+    /// Words go along when they are new, once more after that, and every quarter of a minute.
+    private func packets(_ display: ClusterDisplay, _ now: MonotonicInstant) -> [[UInt8]] {
+        guard !display.words.isEmpty else { return display.packets }
+        if let words, words.packets == display.words {
+            let age = now.duration(since: words.sentAt)
+            guard words.times < 2 && age >= .seconds(1) || age >= .seconds(15) else { return display.packets }
+            self.words = (display.words, now, words.times + 1)
+        } else {
+            words = (display.words, now, 1)
+        }
+        return display.words + display.packets
+    }
+
     private func etaDate(_ snapshot: NavigationSnapshot) -> Date? {
         if let eta = snapshot.destinationETA { return eta }
         return snapshot.remainingSeconds.map { clock.wallNow + TimeInterval($0) }
@@ -464,8 +525,8 @@ public final class SessionCoordinator {
         guard linkRelease == nil, let pump else { return }
 
         if let held = diagnosticFrame {
-            if lastNavigationSentAt.map({ now.duration(since: $0) >= configuration.navigationResendInterval }) ?? true {
-                pump.submitNavigation(held.frame)
+            if lastNavigationSentAt.map({ now.duration(since: $0) >= resendInterval }) ?? true {
+                pump.submitNavigation(held.packets)
                 lastNavigationSentAt = now
                 sentIntent = nil
             }
@@ -473,7 +534,14 @@ public final class SessionCoordinator {
             sendIntent(on: pump, now: now)
         }
 
-        if let profile = statusProfile, !statusPaused,
+        if let driver, lastKeepaliveAt.map({ now.duration(since: $0) >= driver.keepaliveInterval }) ?? true {
+            let quiet = lastNavigationSentAt.map { now.duration(since: $0) >= driver.keepaliveInterval } ?? true
+            if !driver.keepaliveOnlyWhenQuiet || quiet {
+                pump.submitKeepalive(driver.keepalive(clock: ClusterClock(clock.wallNow, calendar), batteryBars: phoneStatus.batteryBars))
+            }
+            lastKeepaliveAt = now
+        }
+        if driver == nil, let profile = statusProfile, !statusPaused,
            lastStatusSentAt.map({ now.duration(since: $0) >= configuration.statusInterval }) ?? true {
             let fields = GeneralStatusFields(volume: phoneStatus.volume, batteryBars: phoneStatus.batteryBars,
                                              signal: phoneStatus.signal, heartbeat: heartbeat.next())
@@ -486,10 +554,14 @@ public final class SessionCoordinator {
 
     private func sendIntent(on pump: ClusterWritePump, now: MonotonicInstant) {
         switch intent {
-        case .guidance(_, let frame):
-            let due = lastNavigationSentAt.map { now.duration(since: $0) >= configuration.navigationResendInterval } ?? true
+        case .guidance, .display:
+            let due = lastNavigationSentAt.map { now.duration(since: $0) >= resendInterval } ?? true
             if sentIntent != intent || due {
-                pump.submitNavigation(frame)
+                switch intent {
+                case .guidance(_, let frame): pump.submitNavigation(frame)
+                case .display(let display): pump.submitNavigation(packets(display, now))
+                case .clear: break
+                }
                 lastNavigationSentAt = now
                 sentIntent = intent
                 delivery = .guidanceSubmitted
@@ -499,6 +571,7 @@ public final class SessionCoordinator {
             let alreadyCleared = if case .clear = sentIntent { true } else { false }
             if !alreadyCleared {
                 submitClear(on: pump)
+                words = nil
                 sentIntent = intent
                 lastNavigationSentAt = nil
             }

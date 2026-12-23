@@ -6,6 +6,9 @@ public enum BikeLinkState: Sendable, Equatable {
     case scanning
     case connecting
     case discovering
+    /// The dashboard shows a code that the rider has to type in.
+    case needsCode(wasWrong: Bool)
+    case checkingCode
     case ready(ClusterLinkInfo)
     case reconnecting(attempt: Int)
     case failed(BikeLinkFailure)
@@ -30,6 +33,8 @@ public enum BikeLinkFailure: Error, Sendable, Equatable {
     /// The cluster's maximum write is smaller than a whole frame; frames are never fragmented.
     case writeLengthTooSmall(required: Int, available: Int)
     case connectTimeout
+    /// The dashboard won't work with this app, in words for the rider.
+    case refused(String)
     case gaveUp(attempts: Int)
 }
 
@@ -100,6 +105,21 @@ public enum ClusterGATT {
             statusWriteMode: status?.preferredWriteMode,
             maximumWriteLength: available
         ))
+    }
+}
+
+extension ClusterProfile {
+    /// For every dashboard but the Bajaj one, which has a second channel.
+    public func validate(write: CharacteristicProperties?, notify: CharacteristicProperties?,
+                         maximumWriteLength: (WriteMode) -> Int) -> Result<ClusterLinkInfo, BikeLinkFailure> {
+        guard let write else { return .failure(.characteristicNotFound(self.write)) }
+        guard let mode = write.preferredWriteMode else { return .failure(.characteristicNotWritable(self.write)) }
+        if let wanted = self.notify, notify?.contains(.notify) != true { return .failure(.characteristicNotFound(wanted)) }
+        let available = maximumWriteLength(mode)
+        guard available >= minimumWriteLength else {
+            return .failure(.writeLengthTooSmall(required: minimumWriteLength, available: available))
+        }
+        return .success(ClusterLinkInfo(navigationWriteMode: mode, statusWriteMode: nil, maximumWriteLength: available))
     }
 }
 

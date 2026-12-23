@@ -28,6 +28,9 @@ public enum ClusterWriteEvent: Sendable, Equatable {
 /// - Without-response writes honour the transport's readiness flag.
 /// - Navigation keeps only the newest pending frame; a clear supersedes it and is
 ///   always sent before any newer frame. Status keeps only the newest packet.
+/// - Packets handed over together are one unit: the first that is sent brings the rest along,
+///   nothing goes between them, and a newer unit replaces only one that hasn't begun.
+/// - A clear of several packets is acknowledged only when the last one is.
 /// - Nothing is fragmented: a payload above the write limit is rejected.
 /// - `reset()` on link loss purges everything; a clear is never reported delivered
 ///   unless the cluster acknowledged it on the current link.
@@ -55,9 +58,15 @@ public final class ClusterWritePump {
     private let unhealthyThreshold: Int
 
     private var pendingClear = false
-    private var pendingNavigation: [UInt8]?
+    private var pendingNavigation: [[UInt8]]?
+    /// The rest of a unit that has begun.
+    private var continuation: (packets: ArraySlice<[UInt8]>, isClear: Bool)?
+    /// Greetings and pairing: each goes out once, in order, ahead of everything else.
+    private var pendingSetup: [[UInt8]] = []
+    private var pendingKeepalive: [UInt8]?
+    private let clearPackets: [[UInt8]]
     private var pendingStatus: [UInt8]?
-    private var inFlight: (channel: ClusterChannel, isClear: Bool, startedAt: MonotonicInstant)?
+    private var inFlight: (channel: ClusterChannel, isClear: Bool, endsClear: Bool, startedAt: MonotonicInstant)?
     private var lastServed: ClusterChannel?
     private var consecutiveFailures = 0
     /// Set by a write timeout; the link must be replaced.
@@ -68,8 +77,10 @@ public final class ClusterWritePump {
         clock: RideClock,
         link: ClusterLinkInfo,
         writeTimeout: Duration = .seconds(3),
-        unhealthyThreshold: Int = 3
+        unhealthyThreshold: Int = 3,
+        clear: [[UInt8]] = [TbtFrame.stop()]
     ) {
+        clearPackets = clear
         self.transport = transport
         self.clock = clock
         self.navigationMode = link.navigationWriteMode
@@ -79,7 +90,8 @@ public final class ClusterWritePump {
     }
 
     public var isIdle: Bool {
-        inFlight == nil && !pendingClear && pendingNavigation == nil && pendingStatus == nil
+        inFlight == nil && !pendingClear && pendingNavigation == nil && pendingStatus == nil && continuation == nil
+            && pendingSetup.isEmpty && pendingKeepalive == nil
     }
 
     /// When the outstanding acknowledged write times out, if one is outstanding.
@@ -92,8 +104,23 @@ public final class ClusterWritePump {
     /// The channel whose acknowledged write is outstanding, if any.
     public var inFlightChannel: ClusterChannel? { inFlight?.channel }
 
-    public func submitNavigation(_ frame: [UInt8]) {
-        pendingNavigation = frame
+    public func submitNavigation(_ frame: [UInt8]) { submitNavigation([frame]) }
+
+    /// `packets` belong together, see above.
+    public func submitNavigation(_ packets: [[UInt8]]) {
+        guard !packets.isEmpty else { return }
+        pendingNavigation = packets
+        pump()
+    }
+
+    public func submitSetup(_ packets: [[UInt8]]) {
+        pendingSetup += packets
+        pump()
+    }
+
+    /// Only the newest waits.
+    public func submitKeepalive(_ packet: [UInt8]) {
+        pendingKeepalive = packet
         pump()
     }
 
@@ -116,8 +143,9 @@ public final class ClusterWritePump {
         inFlight = nil
         if success {
             if channel == .navigation { consecutiveFailures = 0 }
-            if current.isClear, !pendingClear { onEvent?(.clearAcknowledged) }
+            if current.endsClear, !pendingClear { onEvent?(.clearAcknowledged) }
         } else {
+            continuation = nil
             retryIfClear(current.isClear)
             recordFailure(.failed(channel), on: channel)
         }
@@ -147,6 +175,7 @@ public final class ClusterWritePump {
         guard !stalled, let current = inFlight,
               clock.now.duration(since: current.startedAt) >= writeTimeout else { return }
         inFlight = nil
+        continuation = nil
         stalled = true
         retryIfClear(current.isClear)
         recordFailure(.timedOut(current.channel), on: current.channel)
@@ -157,6 +186,9 @@ public final class ClusterWritePump {
         pendingClear = false
         pendingNavigation = nil
         pendingStatus = nil
+        continuation = nil
+        pendingSetup = []
+        pendingKeepalive = nil
         inFlight = nil
         lastServed = nil
         consecutiveFailures = 0
@@ -183,14 +215,15 @@ public final class ClusterWritePump {
             take(next)
             let maximum = transport.maximumWriteLength(for: mode)
             guard next.bytes.count <= maximum else {
+                continuation = nil
                 onEvent?(.rejectedTooLarge(next.channel, size: next.bytes.count, maximum: maximum))
                 continue
             }
             lastServed = next.channel
             transport.write(next.bytes, to: next.channel, mode: mode)
             if mode == .withResponse {
-                inFlight = (next.channel, next.isClear, clock.now)
-            } else if next.isClear {
+                inFlight = (next.channel, next.isClear, next.isClear && continuation == nil, clock.now)
+            } else if next.isClear, continuation == nil {
                 onEvent?(.clearHandedOff)
             }
         }
@@ -200,27 +233,53 @@ public final class ClusterWritePump {
         var channel: ClusterChannel
         var bytes: [UInt8]
         var isClear: Bool
+        var kind = Kind.main
+        enum Kind { case main, rest, setup, keepalive }
     }
 
     private func nextWrite() -> Write? {
         let navigationHeld = isChannelHeld?(.navigation) ?? false
         let statusHeld = isChannelHeld?(.status) ?? false
+        if !navigationHeld {
+            if let continuation, let bytes = continuation.packets.first {
+                return Write(channel: .navigation, bytes: bytes, isClear: continuation.isClear, kind: .rest)
+            }
+            if let bytes = pendingSetup.first { return Write(channel: .navigation, bytes: bytes, isClear: false, kind: .setup) }
+        }
         if pendingClear {
-            if !navigationHeld { return Write(channel: .navigation, bytes: TbtFrame.stop(), isClear: true) }
+            if !navigationHeld, let bytes = clearPackets.first { return Write(channel: .navigation, bytes: bytes, isClear: true) }
             // Nothing newer may overtake a waiting clear on navigation; status can still go.
             return statusHeld ? nil : pendingStatus.map { Write(channel: .status, bytes: $0, isClear: false) }
         }
         let status = statusHeld ? nil : pendingStatus.map { Write(channel: .status, bytes: $0, isClear: false) }
-        let navigation = navigationHeld ? nil : pendingNavigation.map { Write(channel: .navigation, bytes: $0, isClear: false) }
+        if !navigationHeld, let pendingKeepalive {
+            return Write(channel: .navigation, bytes: pendingKeepalive, isClear: false, kind: .keepalive)
+        }
+        let navigation = navigationHeld ? nil : pendingNavigation?.first.map { Write(channel: .navigation, bytes: $0, isClear: false) }
         // Alternate when both are waiting so a steady navigation stream cannot starve status.
         if let status, navigation == nil || lastServed == .navigation { return status }
         return navigation
     }
 
     private func take(_ write: Write) {
+        switch write.kind {
+        case .setup:
+            pendingSetup.removeFirst()
+            return
+        case .keepalive:
+            pendingKeepalive = nil
+            return
+        case .rest:
+            continuation = continuation.flatMap { $0.packets.count > 1 ? ($0.packets.dropFirst(), $0.isClear) : nil }
+            return
+        case .main:
+            break
+        }
         switch write.channel {
-        case .navigation where write.isClear: pendingClear = false
-        case .navigation: pendingNavigation = nil
+        case .navigation:
+            let unit = write.isClear ? clearPackets : pendingNavigation ?? []
+            continuation = unit.count > 1 ? (unit.dropFirst(), write.isClear) : nil
+            if write.isClear { pendingClear = false } else { pendingNavigation = nil }
         case .status: pendingStatus = nil
         }
     }

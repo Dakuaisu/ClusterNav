@@ -22,8 +22,12 @@ public struct WriteCompletionRouter: Sendable, Equatable {
 
     private var raw: [String: [Int]] = [:]
     private var nextID = 0
+    /// Which channel a characteristic is on this bike, by its upper-case identifier.
+    private let channels: [String: ClusterChannel]
 
-    public init() {}
+    public init(channels: [String: ClusterChannel] = [ClusterGATT.navigation: .navigation, ClusterGATT.generalStatus: .status]) {
+        self.channels = channels
+    }
 
     /// The pump's channel for a characteristic, nil if the app never writes to it.
     public static func channel(_ characteristic: String) -> ClusterChannel? {
@@ -37,7 +41,7 @@ public struct WriteCompletionRouter: Sendable, Equatable {
     /// Registers an acknowledged raw write and returns its id.
     public mutating func beginRaw(_ characteristic: String, pumpBusyOn busy: ClusterChannel?) -> Result<Int, Refusal> {
         let key = characteristic.uppercased()
-        if let channel = Self.channel(key), channel == busy { return .failure(.channelBusy) }
+        if let channel = channels[key], channel == busy { return .failure(.channelBusy) }
         nextID += 1
         raw[key, default: []].append(nextID)
         return .success(nextID)
@@ -49,7 +53,7 @@ public struct WriteCompletionRouter: Sendable, Equatable {
 
     /// Whether a raw write is waiting on the characteristic the pump uses for `channel`.
     public func holds(_ channel: ClusterChannel) -> Bool {
-        hasRawPending(on: channel == .navigation ? ClusterGATT.navigation : ClusterGATT.generalStatus)
+        channels.contains { $0.value == channel && hasRawPending(on: $0.key) }
     }
 
     public func isPending(_ id: Int) -> Bool {
@@ -63,7 +67,7 @@ public struct WriteCompletionRouter: Sendable, Equatable {
             raw[key] = queue.isEmpty ? nil : queue
             return .raw(id: id)
         }
-        return Self.channel(key).map { .pump($0) } ?? .none
+        return channels[key].map { .pump($0) } ?? .none
     }
 
     /// The link went away: nothing outstanding belongs to anyone any more.

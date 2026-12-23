@@ -621,6 +621,7 @@ private struct PreRideReady: View {
         case .ready: "Connected"
         case .reconnecting: "Reconnecting"
         case .failed: "Failed"
+        case .needsCode, .checkingCode: "Needs a code"
         }
     }
 
@@ -817,7 +818,7 @@ struct DashboardIntentView: View {
 
     var body: some View {
         Label(Self.text(intent, delivery), systemImage: {
-            if case .guidance = intent { return "gauge.with.dots.needle.67percent" }
+            if intent.isGuidance { return "gauge.with.dots.needle.67percent" }
             return "gauge.with.dots.needle.0percent"
         }())
     }
@@ -834,6 +835,8 @@ struct DashboardIntentView: View {
         switch intent {
         case .guidance(let fields, _):
             return "Dashboard: \(ClusterIcon.name(fields.icon)) (\(status))"
+        case .display(let display):
+            return "Dashboard: \(display.name) (\(status))"
         case .clear(let reason):
             return "Dashboard clear requested - \(describe(reason)) (\(status))"
         }
@@ -872,8 +875,12 @@ struct LinkStatusRow: View {
         case .scanning: "Scanning…"
         case .connecting: "Connecting…"
         case .discovering: "Checking cluster…"
+        case .needsCode: "Type in the code on the dashboard"
+        case .checkingCode: "Waiting for the dashboard…"
         case .ready: "Bike connected"
         case .reconnecting: "Bike out of reach - reconnects by itself"
+        case .failed(.refused(let reason)): reason
+        case .failed(.serviceNotFound): "This isn't a dashboard the app knows"
         case .failed(let failure): "Connection failed: \(failure)"
         }
     }

@@ -38,7 +38,7 @@ public struct DiagnosticsLog: Sendable, Equatable {
 
         public init(_ intent: DashboardIntent) {
             switch intent {
-            case .guidance: self = .guidance
+            case .guidance, .display: self = .guidance
             case .clear(.noSession): self = .clearedNoSession
             case .clear(.notGuiding): self = .clearedNotGuiding
             case .clear(.noStep): self = .clearedNoStep
@@ -60,13 +60,14 @@ public struct DiagnosticsLog: Sendable, Equatable {
             case .idle: self = .idle
             case .scanning: self = .scanning
             case .connecting: self = .connecting
-            case .discovering: self = .discovering
+            case .discovering, .needsCode, .checkingCode: self = .discovering
             case .ready: self = .ready
             case .reconnecting: self = .reconnecting
             case .failed(.serviceNotFound): self = .failedServiceNotFound
             case .failed(.characteristicNotFound), .failed(.characteristicNotWritable): self = .failedCharacteristic
             case .failed(.writeLengthTooSmall): self = .failedWriteLength
             case .failed(.connectTimeout): self = .failedTimeout
+            case .failed(.refused): self = .failedCharacteristic
             case .failed(.gaveUp): self = .gaveUp
             }
         }

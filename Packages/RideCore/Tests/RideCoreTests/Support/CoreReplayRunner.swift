@@ -127,6 +127,7 @@ final class CoreReplayRunner {
     private func describe(_ intent: DashboardIntent) -> String {
         switch intent {
         case .guidance(let fields, _): "guidance icon=\(fields.icon) step=\(fields.stepMetres)"
+        case .display(let display): "display \(display.name)"
         case .clear(let reason): "clear \(reason)"
         }
     }

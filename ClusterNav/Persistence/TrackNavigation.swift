@@ -35,6 +35,12 @@ struct TrackNavigation: Codable, Equatable, Sendable {
             clearReason = nil
             icon = Int(fields.icon)
             exit = fields.roundaboutExit
+        case .display:
+            // Icon numbers mean something only on a Bajaj dashboard.
+            dashboardIntent = "guidance"
+            clearReason = nil
+            icon = nil
+            exit = nil
         case .clear(let reason):
             dashboardIntent = "clear"
             clearReason = reasonName(reason)
