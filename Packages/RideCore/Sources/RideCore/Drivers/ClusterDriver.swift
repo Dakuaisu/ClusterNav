@@ -1,0 +1,176 @@
+import Foundation
+
+public enum ClusterDriverID: String, Codable, CaseIterable, Sendable {
+    case bajajOTC = "bajaj_otc"
+    case suzukiConnect = "suzuki_connect"
+    case tvsNtorq = "tvs_ntorq"
+    case tripperPod = "re_tripper_pod"
+}
+
+/// One moment of navigation in no dashboard's own terms.
+public struct ClusterGuidance: Sendable, Equatable {
+    public enum Phase: Sendable, Equatable { case turn, rerouting, arrived }
+
+    public var phase: Phase
+    public var maneuver: Maneuver
+    /// Which exit, counted from the entry.
+    public var roundaboutExit: Int?
+    /// Where that exit leaves, seen from the entry.
+    public var roundaboutDirection: RoundaboutDirection?
+    public var stepMetres: Int
+    public var remainingMetres: Int
+    public var remainingMinutes: Int
+    public var arrivalHour24: Int
+    public var arrivalMinute: Int
+    public var roadText: String?
+
+    public init(phase: Phase = .turn, maneuver: Maneuver, roundaboutExit: Int? = nil, roundaboutDirection: RoundaboutDirection? = nil,
+                stepMetres: Int, remainingMetres: Int, remainingMinutes: Int, arrivalHour24: Int, arrivalMinute: Int,
+                roadText: String? = nil) {
+        self.phase = phase
+        self.maneuver = maneuver
+        self.roundaboutExit = roundaboutExit
+        self.roundaboutDirection = roundaboutDirection
+        self.stepMetres = stepMetres
+        self.remainingMetres = remainingMetres
+        self.remainingMinutes = remainingMinutes
+        self.arrivalHour24 = arrivalHour24
+        self.arrivalMinute = arrivalMinute
+        self.roadText = roadText
+    }
+}
+
+/// What a dashboard is asked to show: packets that belong together, sent in order.
+public struct ClusterDisplay: Sendable, Equatable {
+    public let name: String
+    /// Words that go first, but only when they change and now and then: repeating them
+    /// every time makes a Ntorq's arrow flicker.
+    public let words: [[UInt8]]
+    public let packets: [[UInt8]]
+
+    init(name: String, words: [[UInt8]] = [], packets: [[UInt8]]) {
+        self.name = name
+        self.words = words
+        self.packets = packets
+    }
+}
+
+public struct ClusterClock: Sendable, Equatable {
+    public var hour24: Int
+    public var minute: Int
+    public var second: Int
+    public var day: Int
+    public var month: Int
+    public var year: Int
+
+    public init(hour24: Int, minute: Int, second: Int, day: Int = 1, month: Int = 1, year: Int = 2026) {
+        self.hour24 = hour24
+        self.minute = minute
+        self.second = second
+        self.day = day
+        self.month = month
+        self.year = year
+    }
+
+    public init(_ date: Date, _ calendar: Calendar) {
+        let c = calendar.dateComponents([.hour, .minute, .second, .day, .month, .year], from: date)
+        self.init(hour24: c.hour ?? 0, minute: c.minute ?? 0, second: c.second ?? 0, day: c.day ?? 1, month: c.month ?? 1,
+                  year: c.year ?? 2026)
+    }
+
+    var hour12: Int { hour24 % 12 == 0 ? 12 : hour24 % 12 }
+    var isPM: Bool { hour24 >= 12 }
+}
+
+/// Where a kind of dashboard is found and what it needs from the link.
+public struct ClusterProfile: Sendable, Equatable {
+    public let id: ClusterDriverID
+    /// For the rider, such as "Suzuki Ride Connect".
+    public let name: String
+    /// Not confirmed with this app on a real bike.
+    public let isExperimental: Bool
+    /// Bluetooth identifiers, the short form where there is one.
+    public let service: String
+    public let write: String
+    public let notify: String?
+    public let minimumWriteLength: Int
+    /// The bike answers by writing to a service on the phone.
+    public let answersOnPhone: Bool
+
+    public static let all: [ClusterProfile] = [.bajaj, .suzuki, .tvs, .tripper]
+
+    public static let bajaj = ClusterProfile(
+        id: .bajajOTC, name: "Bajaj Ride Connect", isExperimental: false, service: ClusterGATT.service,
+        write: ClusterGATT.navigation, notify: nil, minimumWriteLength: TbtFrame.length, answersOnPhone: false)
+    public static let suzuki = ClusterProfile(
+        id: .suzukiConnect, name: "Suzuki Ride Connect", isExperimental: true, service: "FFF0", write: "FFF1", notify: "FFF2",
+        minimumWriteLength: SuzukiFrame.length, answersOnPhone: false)
+    public static let tvs = ClusterProfile(
+        id: .tvsNtorq, name: "TVS SmartXonnect", isExperimental: true, service: "5456534D-5647-5341-5342-454E544F5251",
+        write: "5352", notify: "5354", minimumWriteLength: 20, answersOnPhone: false)
+    public static let tripper = ClusterProfile(
+        id: .tripperPod, name: "Royal Enfield Tripper Pod", isExperimental: true,
+        service: "01FF0100-BA5E-F4EE-5CA1-EB1E5E4B1CE0", write: "01FF0101-BA5E-F4EE-5CA1-EB1E5E4B1CE0", notify: nil,
+        minimumWriteLength: TripperFrame.length, answersOnPhone: true)
+
+    public static func profile(_ id: ClusterDriverID) -> ClusterProfile { all.first { $0.id == id } ?? .bajaj }
+
+    /// Whether a device of this name may be written to once it also has the service. The
+    /// Suzuki and Royal Enfield service numbers are used by unrelated gadgets, so for those the
+    /// name has to fit as well.
+    public func accepts(name: String?) -> Bool {
+        switch id {
+        case .bajajOTC, .tvsNtorq: true
+        case .suzukiConnect: SuzukiModel(name: name) != nil
+        case .tripperPod: name?.trimmingCharacters(in: .whitespaces).uppercased() == "RE_DISP"
+        }
+    }
+
+    /// A guess from the advertised name alone, to label a scan. Never enough to write anything.
+    public static func likely(name: String?) -> ClusterProfile? {
+        if tripper.accepts(name: name) { return .tripper }
+        if SuzukiModel(name: name) != nil { return .suzuki }
+        let upper = name?.uppercased() ?? ""
+        return upper.hasPrefix("TVS") || upper.contains("NTORQ") ? .tvs : nil
+    }
+
+    /// The driver for a connected dashboard, or nil when this app must not write to it.
+    public func driver(name: String?) -> (any ClusterDriver)? {
+        guard accepts(name: name) else { return nil }
+        switch id {
+        case .bajajOTC: return nil
+        case .suzukiConnect: return SuzukiModel(name: name).map(SuzukiDriver.init)
+        case .tvsNtorq: return NtorqDriver()
+        case .tripperPod: return TripperDriver()
+        }
+    }
+}
+
+/// Turns guidance into one kind of dashboard's packets. The Bajaj dashboard has its own path
+/// through `TbtFrame`; these are the others.
+public protocol ClusterDriver: Sendable {
+    var profile: ClusterProfile { get }
+    /// Nil when the dashboard has no faithful picture for it; it is then cleared, never shown wrong.
+    func display(_ guidance: ClusterGuidance) -> ClusterDisplay?
+    /// Takes the last arrow away.
+    var clear: [[UInt8]] { get }
+    /// False when a fresh connection already starts without an arrow.
+    var clearsOnConnect: Bool { get }
+    /// Sent once, before anything else on a new link.
+    func greeting(firstTime: Bool, clock: ClusterClock) -> [[UInt8]]
+    func keepalive(clock: ClusterClock, batteryBars: Int) -> [UInt8]
+    var keepaliveInterval: Duration { get }
+    /// Only while nothing else is being sent.
+    var keepaliveOnlyWhenQuiet: Bool { get }
+    /// How often an unchanged arrow is repeated.
+    var repeatInterval: Duration { get }
+    /// What the bike says that makes going on pointless; nil for everything else.
+    func refusal(_ bytes: [UInt8]) -> String?
+}
+
+extension ClusterDriver {
+    public var clearsOnConnect: Bool { true }
+    public var keepaliveOnlyWhenQuiet: Bool { false }
+    public func greeting(firstTime: Bool, clock: ClusterClock) -> [[UInt8]] { [] }
+    public func refusal(_ bytes: [UInt8]) -> String? { nil }
+}
