@@ -1,0 +1,50 @@
+import RideCore
+import Testing
+@testable import ClusterNav
+
+@MainActor
+struct SharpBendWarningTests {
+    let h = RideHarness()
+
+    private func meet(_ along: Double, _ metres: Int = 100, heavy: Bool = true, turnIn: Int = 2_000) {
+        h.spy.sharpBend = SharpBend(isLeft: true, isHairpin: true, distanceMetres: metres, isHeavy: heavy, along: along)
+        h.emit(metres: turnIn)
+        h.speech.finish()
+    }
+
+    private var spoken: Int { h.speech.texts.filter { $0 == "Hairpin left." }.count }
+
+    @Test func theSharpestAreSpokenOnceAndNotTooOften() {
+        h.startRide()
+        meet(500)
+        #expect(h.model.bend?.along == 500 && spoken == 1)
+        h.wait(1)
+        meet(500, 80)
+        #expect(spoken == 1 && h.model.bend?.distanceMetres == 80)
+        h.wait(5)
+        meet(700)
+        #expect(spoken == 1 && h.model.bend?.along == 700, "still shown")
+        h.wait(20)
+        meet(900, heavy: false)
+        #expect(spoken == 1 && h.model.bend != nil)
+        meet(1_100)
+        #expect(spoken == 2)
+        h.spy.sharpBend = nil
+        h.emit(metres: 2_000)
+        #expect(h.model.bend == nil)
+    }
+
+    @Test func aTurnBeforeTheBendComesFirstAndTheSettingIsRespected() {
+        h.startRide()
+        meet(500, 100, turnIn: 60)
+        #expect(h.model.bend == nil)
+        h.model.warnsOfBends = false
+        meet(600)
+        #expect(h.model.bend == nil && spoken == 0)
+        h.model.warnsOfBends = true
+        meet(700)
+        #expect(h.model.bend != nil)
+        h.model.stopNavigation()
+        #expect(h.model.bend == nil)
+    }
+}

@@ -166,6 +166,12 @@ final class AppModel {
             scheduleRouteCheck()
         }
     }
+    var warnsOfBends: Bool {
+        didSet {
+            defaults.set(warnsOfBends, forKey: Self.bendsKey)
+            if !warnsOfBends { bend = nil }
+        }
+    }
     /// Says when the way ahead has become slower, whether or not there is a way around it.
     var warnsOfTraffic: Bool {
         didSet {
@@ -235,6 +241,9 @@ final class AppModel {
     @ObservationIgnored private var signalRetry: TimerToken?
     /// A quicker way found during the ride, waiting for the rider's answer.
     private(set) var fasterRoute: FasterRouteOffer?
+    /// A bend close ahead that calls for slowing down. Only on the phone: the dashboard has no sign for it.
+    private(set) var bend: SharpBend?
+    @ObservationIgnored private var bendSpoken: (along: Double, at: MonotonicInstant)?
     /// Minutes the way ahead has just become slower, for the rider to see.
     private(set) var trafficDelay: Int?
     @ObservationIgnored private var traffic = TrafficWatch()
@@ -360,6 +369,8 @@ final class AppModel {
     static let routeCheckInterval: Duration = .seconds(300)
     /// After an offer that wasn't taken.
     static let fasterPause: Duration = .seconds(900)
+    /// A ghat road has a bend every few seconds; the screen shows them all.
+    static let bendVoicePause: Duration = .seconds(20)
     static let trafficDelayLifetime: Duration = .seconds(60)
     static let fasterOfferLifetime: Duration = .seconds(60)
     /// Time to cancel before an unanswered offer is taken.
@@ -381,6 +392,7 @@ final class AppModel {
     private static let routePreferencesKey = "routePreferences"
     private static let energyKey = "energySaving"
     private static let fasterKey = "looksForFasterRoutes"
+    private static let bendsKey = "warnsOfBends"
     private static let trafficKey = "warnsOfTraffic"
     private static let fasterSwitchKey = "switchesToFasterRoutes"
     private static let diagnosticsTabKey = "diagnosticsTabEnabled"
@@ -441,6 +453,7 @@ final class AppModel {
             .flatMap { try? JSONDecoder().decode(RoutePreferences.self, from: $0) } ?? RoutePreferences()
         energySaving = defaults.bool(forKey: Self.energyKey)
         looksForFasterRoutes = defaults.object(forKey: Self.fasterKey) as? Bool ?? true
+        warnsOfBends = defaults.object(forKey: Self.bendsKey) as? Bool ?? true
         warnsOfTraffic = defaults.object(forKey: Self.trafficKey) as? Bool ?? true
         switchesToFasterRoutes = defaults.object(forKey: Self.fasterSwitchKey) as? Bool ?? true
         diagnosticsTabEnabled = defaults.bool(forKey: Self.diagnosticsTabKey)
@@ -1576,6 +1589,8 @@ final class AppModel {
         traffic = TrafficWatch()
         dismissTrafficDelay()
         withdrawFasterRoute()
+        bend = nil
+        bendSpoken = nil
     }
 
     private func withdrawFasterRoute() {
@@ -2393,6 +2408,7 @@ final class AppModel {
             }
             if snapshot.state == .arrived, isRiding { handleArrival() }
             updateHealth()
+            updateBend(snapshot)
             if isRiding {
                 if let routeApproach {
                     announceApproach(routeApproach)
@@ -2403,6 +2419,18 @@ final class AppModel {
             }
         }
         updateNavigationState()
+    }
+
+    private func updateBend(_ snapshot: NavigationSnapshot) {
+        var next = warnsOfBends && isRiding && !arrivalFinalized && health.directionEligible && snapshot.state == .active
+            ? provider?.sharpBend : nil
+        // The rider slows down for a turn that comes first.
+        if let found = next, let turn = snapshot.step, turn.maneuver != .straight, turn.distanceMetres < found.distanceMetres { next = nil }
+        if next != bend { bend = next }
+        guard let next, next.isHeavy, next.along != bendSpoken?.along,
+              bendSpoken.map({ clock.now.duration(since: $0.at) >= Self.bendVoicePause }) ?? true else { return }
+        bendSpoken = (next.along, clock.now)
+        voice.announce("\(next.isHairpin ? "Hairpin" : "Sharp bend") \(next.isLeft ? "left" : "right").")
     }
 
     private func announceApproach(_ approach: RouteApproach) {

@@ -43,6 +43,7 @@ final class SpyProvider: LiveNavigationProvider {
     var meeting: Coordinate?
     var riddenLine: (line: RouteLine, along: Double)?
     var approach: RouteApproach?
+    var sharpBend: SharpBend?
     var heldRoute: PlannedCandidate?
     var guess: GuidanceEstimate?
     func estimate(at instant: MonotonicInstant) -> GuidanceEstimate? { guess }

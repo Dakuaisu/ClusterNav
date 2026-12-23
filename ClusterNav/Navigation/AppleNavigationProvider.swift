@@ -332,6 +332,11 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         return active.engine.estimate(at: instant, speed: lastSpeedOnRoute.metresPerSecond)
     }
 
+    var sharpBend: SharpBend? {
+        guard guiding, let active, !active.approaching, let speed = lastFix?.sample.speed else { return nil }
+        return active.engine.sharpBend(speed: speed)
+    }
+
     var heldRoute: PlannedCandidate? { active.flatMap { $0.follow == nil ? $0.candidate : nil } }
 
     func calculateLeg(from: Coordinate, to: Coordinate, preferences: RoutePreferences,

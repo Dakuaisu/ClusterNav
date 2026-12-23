@@ -57,6 +57,13 @@ struct RideSettingsView: View {
                     }
 
                     Section {
+                        Toggle("Warn about sharp bends", isOn: $model.warnsOfBends)
+                            .accessibilityIdentifier("bendsToggle")
+                    } footer: {
+                        Text("Shows a bend ahead when your speed would need a strong lean, and says the sharpest aloud. It only knows the shape of the road on the map, so some bends are missed. No warning doesn't mean the road is clear.")
+                    }
+
+                    Section {
                         Toggle("Energy saving", isOn: $model.energySaving)
                             .accessibilityIdentifier("energyToggle")
                     } footer: {

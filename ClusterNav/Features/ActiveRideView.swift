@@ -243,6 +243,17 @@ struct ActiveRideView: View {
         if let road = (model.estimate?.step ?? currentStep)?.roadText, !road.isEmpty {
             Text(road).font(secondary).foregroundStyle(.white.opacity(0.75))
         }
+        if let bend = model.bend, currentStep != nil {
+            Label("\(bend.isHairpin ? "Hairpin" : "Sharp bend") \(bend.isLeft ? "left" : "right"), \(bend.distanceMetres / 10 * 10) m",
+                  systemImage: bend.isLeft ? "arrow.turn.up.left" : "arrow.turn.up.right")
+                .font(secondary.weight(.semibold))
+                .foregroundStyle(.black)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .background(.yellow, in: Capsule())
+                .padding(.top, 4)
+                .accessibilityIdentifier("sharpBend")
+        }
         if let following = currentStep == nil ? nil : currentSnapshot?.followingStep {
             HStack(spacing: 8) {
                 Text("Then")
