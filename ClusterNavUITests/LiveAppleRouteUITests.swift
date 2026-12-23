@@ -8,7 +8,7 @@ final class LiveAppleRouteUITests: XCTestCase {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["N250_LIVE"] == "1", "live Apple test not requested")
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments += ["-simulationMode", "NO", "-appleRouteGuidanceNoticeAccepted", "YES"]
+        app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "NO", "-appleRouteGuidanceNoticeAccepted", "YES"]
         app.launch()
 
         let search = app.textFields["searchField"]

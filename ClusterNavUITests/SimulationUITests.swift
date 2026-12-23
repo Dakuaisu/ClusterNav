@@ -14,7 +14,7 @@ final class SimulationUITests: XCTestCase {
     override func setUp() async throws {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments += ["-simulationMode", "YES", "-disableLiveActivity", "YES",
+        app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "YES", "-disableLiveActivity", "YES",
                                 "-diagnosticsTabEnabled", "YES", "-savedPlaces", "{}", "-recoveryEnabled", "NO"]
         app.launch()
     }
@@ -355,7 +355,7 @@ final class RideTabUITests: XCTestCase {
     func testDiagnosticsIsHiddenUntilEnabledInSettings() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        let arguments = ["-simulationMode", "YES", "-disableLiveActivity", "YES"]
+        let arguments = ["-hasCompletedOnboarding", "YES", "-simulationMode", "YES", "-disableLiveActivity", "YES"]
         app.launchArguments += arguments + ["-diagnosticsTabEnabled", "NO"]
         app.launch()
 
@@ -392,7 +392,7 @@ final class RideTabUITests: XCTestCase {
     func testUnifiedHistorySettingsKeepRecordingConsent() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments += ["-simulationMode", "YES", "-disableLiveActivity", "YES",
+        app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "YES", "-disableLiveActivity", "YES",
                                 "-rideTracksEnabled", "NO"]
         app.launch()
 

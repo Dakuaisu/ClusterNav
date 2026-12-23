@@ -1,3 +1,4 @@
+import CoreBluetooth
 import Foundation
 import RideCore
 import WidgetKit
@@ -24,6 +25,8 @@ struct AppDependencies {
     var liveActivities: Bool
     var activitySink: ActivitySink
     var startBluetooth = true
+    /// The rider hasn't been asked about Bluetooth yet.
+    var bluetoothWaits = false
     var parking: ParkingLocator
     var connectivity: Connectivity
     var publishWidgets: @MainActor (WidgetSnapshot) -> Void = { _ in }
@@ -33,6 +36,7 @@ struct AppDependencies {
         AppDependencies(clock: SystemRideClock(), timers: SystemRideTimers(), storage: StorageLocation.standard,
                         calls: CallMonitor(), speech: SystemSpeechClient(), audio: SystemAudioSessionClient(),
                         liveActivities: true, activitySink: ActivityKitSink(),
+                        bluetoothWaits: CBManager.authorization == .notDetermined,
                         parking: CoreLocationParkingLocator(), connectivity: PathConnectivity(), publishWidgets: { snapshot in
                             snapshot.save()
                             WidgetCenter.shared.reloadAllTimelines()

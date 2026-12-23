@@ -63,9 +63,9 @@ targets:
               public.filename-extension: [gpx]
               public.mime-type: [application/gpx+xml]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        NSBluetoothAlwaysUsageDescription: ClusterNav connects to your motorcycle's instrument cluster to show turn arrows, distance and arrival time.
-        NSLocationWhenInUseUsageDescription: ClusterNav uses your location to calculate the route and give turn-by-turn guidance.
-        NSLocationAlwaysAndWhenInUseUsageDescription: ClusterNav keeps guiding and updating your bike's dashboard while the phone is locked during navigation.
+        NSBluetoothAlwaysUsageDescription: ClusterNav connects to your motorcycle's dashboard to show turn arrows, distance and arrival time there. Directions on the phone work without it.
+        NSLocationWhenInUseUsageDescription: ClusterNav uses your location to find routes and give directions while you ride, with the phone locked too. If you use them, it also records rides, shares your position in a group ride, and remembers where you parked.
+        NSLocationAlwaysAndWhenInUseUsageDescription: ClusterNav keeps giving directions and updating your bike's dashboard while the phone is locked during a ride.
         UIBackgroundModes: [bluetooth-central, location, audio]
         N250NavigationProvider: $(N250_NAV_PROVIDER)
         N250GoogleAPIKey: $(N250_GOOGLE_API_KEY)

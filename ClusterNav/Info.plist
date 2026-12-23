@@ -61,11 +61,11 @@
 	<key>N250StatusProfile</key>
 	<string>$(N250_STATUS_PROFILE)</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>ClusterNav connects to your motorcycle's instrument cluster to show turn arrows, distance and arrival time.</string>
+	<string>ClusterNav connects to your motorcycle's dashboard to show turn arrows, distance and arrival time there. Directions on the phone work without it.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>ClusterNav keeps guiding and updating your bike's dashboard while the phone is locked during navigation.</string>
+	<string>ClusterNav keeps giving directions and updating your bike's dashboard while the phone is locked during a ride.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>ClusterNav uses your location to calculate the route and give turn-by-turn guidance.</string>
+	<string>ClusterNav uses your location to find routes and give directions while you ride, with the phone locked too. If you use them, it also records rides, shares your position in a group ride, and remembers where you parked.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIBackgroundModes</key>

@@ -60,6 +60,8 @@ final class BikeConnection: NSObject {
     @ObservationIgnored private let policy = ReconnectPolicy()
     @ObservationIgnored private var central: CBCentralManager!
     @ObservationIgnored private var peripheral: CBPeripheral?
+    @ObservationIgnored private(set) var radioIsWaiting = false
+    @ObservationIgnored private var scansWhenOn = false
     @ObservationIgnored private var transport: CoreBluetoothClusterTransport?
     @ObservationIgnored private var pump: ClusterWritePump?
     @ObservationIgnored private var wantConnection = false
@@ -84,17 +86,17 @@ final class BikeConnection: NSObject {
     /// Button channel (read-only on Pulsar clusters); discovered up front for the console.
     private let controlUUID = CBUUID(string: "0A10676E-6972-6565-6E69-676E4543544F")
 
-    init(coordinator: SessionCoordinator, clock: RideClock, defaults: UserDefaults = .standard, startRadio: Bool = true) {
+    /// `waitsForRider`: the first use of the radio makes iOS ask for permission, so it is put
+    /// off until the rider looks for a bike.
+    init(coordinator: SessionCoordinator, clock: RideClock, defaults: UserDefaults = .standard, startRadio: Bool = true,
+         waitsForRider: Bool = false) {
         self.coordinator = coordinator
         self.clock = clock
         self.defaults = defaults
         rememberedBikeID = defaults.string(forKey: Self.rememberedKey).flatMap(UUID.init(uuidString:))
         super.init()
-        var options: [String: Any] = [CBCentralManagerOptionShowPowerAlertKey: true]
-        #if os(iOS)
-        options[CBCentralManagerOptionRestoreIdentifierKey] = Self.restoreIdentifier
-        #endif
-        if startRadio { central = CBCentralManager(delegate: self, queue: .main, options: options) }
+        radioIsWaiting = startRadio && waitsForRider
+        if startRadio, !waitsForRider { turnOnRadio() }
         coordinator.onWriteEvent = { [weak self] event in
             self?.onWriteEvent?(event)
             switch event {
@@ -108,11 +110,24 @@ final class BikeConnection: NSObject {
         }
     }
 
+    private func turnOnRadio() {
+        radioIsWaiting = false
+        var options: [String: Any] = [CBCentralManagerOptionShowPowerAlertKey: true]
+        #if os(iOS)
+        options[CBCentralManagerOptionRestoreIdentifierKey] = Self.restoreIdentifier
+        #endif
+        central = CBCentralManager(delegate: self, queue: .main, options: options)
+    }
+
     // MARK: User actions
 
     /// Foreground-only bounded scan. The custom service may not be advertised, so
     /// the scan is unfiltered; nothing connects until the rider picks a bike.
     func scan() {
+        if radioIsWaiting {
+            scansWhenOn = true
+            return turnOnRadio()
+        }
         guard let central, central.state == .poweredOn else { return }
         discovered = central.retrieveConnectedPeripherals(withServices: [serviceUUID])
             .map { DiscoveredBike(id: $0.identifier, name: $0.name ?? "Connected device", rssi: 0) }
@@ -140,6 +155,7 @@ final class BikeConnection: NSObject {
     }
 
     func connectRemembered() {
+        if radioIsWaiting, rememberedBikeID != nil { return turnOnRadio() }
         guard let id = rememberedBikeID, releasingLink || !lifecycle.isCurrent(id), let central, central.state == .poweredOn,
               let target = central.retrievePeripherals(withIdentifiers: [id]).first else { return }
         lifecycle.resetRetryBudget()
@@ -405,6 +421,10 @@ final class BikeConnection: NSObject {
         case .poweredOn:
             if case .unavailable = state { state = .idle }
             if wantConnection || peripheral == nil { connectRemembered() }
+            if scansWhenOn {
+                scansWhenOn = false
+                scan()
+            }
         case .poweredOff:
             if releasingLink { finishLinkRelease(cancelPeripheral: false) } else { tearDownLink() }
             state = .unavailable(.poweredOff)

@@ -5,7 +5,7 @@ final class PreRideReadyUITests: XCTestCase {
     func testReadyPanelAndFullWidthStartKeepSimulatedRideAvailable() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments += ["-simulationMode", "YES", "-disableLiveActivity", "YES"]
+        app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "YES", "-disableLiveActivity", "YES"]
         app.launch()
 
         openCoordinates(in: app)

@@ -339,6 +339,7 @@ final class AppModel {
     @ObservationIgnored private let locationManager = CLLocationManager()
     /// Injectable for tests; reads the app's Core Location authorisation.
     @ObservationIgnored var locationAuthorization: () -> CLAuthorizationStatus = { CLLocationManager().authorizationStatus }
+    @ObservationIgnored lazy var askForLocation: () -> Void = { [locationManager] in locationManager.requestWhenInUseAuthorization() }
     /// Injectable for tests; follows a short link's redirects.
     @ObservationIgnored var expandLink: (URL) async -> URL? = { await LinkExpander.expand($0) }
     /// Injectable for tests; the first place Apple Maps finds by this name.
@@ -449,6 +450,7 @@ final class AppModel {
     private static let voiceIdentifierKey = "voiceIdentifier"
     private static let routePreferencesKey = "routePreferences"
     private static let energyKey = "energySaving"
+    private static let onboardingKey = "hasCompletedOnboarding"
     private static let destinationsKey = "keepsDestinations"
     private static let zoomKey = "zoomsWithSpeed"
     private static let fasterKey = "looksForFasterRoutes"
@@ -470,7 +472,8 @@ final class AppModel {
         calls = deps.calls
         liveActivity = RideLiveActivity(enabled: deps.liveActivities, sink: deps.activitySink, timers: deps.timers,
                                         now: { clock.wallNow })
-        bike = BikeConnection(coordinator: coordinator, clock: clock, defaults: defaults, startRadio: deps.startBluetooth)
+        bike = BikeConnection(coordinator: coordinator, clock: clock, defaults: defaults, startRadio: deps.startBluetooth,
+                              waitsForRider: deps.bluetoothWaits)
         console = BluetoothConsole(bike: bike)
         checklist = ManualChecklist(defaults: defaults)
         routeGate = RouteRequestGate(
@@ -677,6 +680,20 @@ final class AppModel {
     /// Closes an open route or ends the ride so the bench tools can be used.
     func endRideForDiagnostics() {
         stopNavigation()
+    }
+
+    // MARK: First launch
+
+    /// Not for someone who used the app before these screens existed.
+    var needsOnboarding: Bool {
+        !defaults.bool(forKey: Self.onboardingKey) && locationAuthorization() == .notDetermined && favourites.items.isEmpty
+            && bike.rememberedBikeID == nil
+    }
+
+    /// iOS asks about location right after the reasons were read. Bluetooth waits for the first scan.
+    func finishOnboarding() {
+        defaults.set(true, forKey: Self.onboardingKey)
+        askForLocation()
     }
 
     // MARK: Destination flow

@@ -6,7 +6,7 @@ final class RideRecapUITests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         // The argument domain overrides the initial state without changing stored consent.
-        app.launchArguments += ["-simulationMode", "YES", "-disableLiveActivity", "YES",
+        app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "YES", "-disableLiveActivity", "YES",
                                 "-rideTracksEnabled", "NO"]
         app.launch()
 

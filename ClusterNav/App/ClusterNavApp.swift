@@ -39,6 +39,7 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var shortcutHandoff = SavedPlaceShortcutHandoff.shared
     @State private var shortcutMessage: String?
+    @State private var onboarding = false
 
     var body: some View {
         tabsWithFeedback
@@ -52,7 +53,14 @@ struct RootView: View {
         } message: {
             Text(shortcutMessage ?? "")
         }
+        .fullScreenCover(isPresented: $onboarding) {
+            OnboardingView {
+                onboarding = false
+                model.finishOnboarding()
+            }
+        }
         .task {
+            onboarding = model.needsOnboarding
             consumeShortcutsIfActive()
             updateIdleTimer()
         }

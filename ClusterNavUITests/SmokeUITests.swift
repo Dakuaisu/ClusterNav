@@ -8,7 +8,7 @@ final class SmokeUITests: XCTestCase {
     func testEnterDestinationCheckPinRideAndEnd() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments += ["-simulationMode", "YES", "-disableLiveActivity", "YES"]
+        app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "YES", "-disableLiveActivity", "YES"]
         app.launch()
 
         openCoordinates(in: app)
