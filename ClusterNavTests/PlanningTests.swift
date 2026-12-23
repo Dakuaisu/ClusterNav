@@ -41,4 +41,74 @@ struct PlanningTests {
         h.model.legTravel = { _, _, _ in nil }
         guard case .unknown = await h.model.shorterOrder(of: stops, to: at(0, 9_000)) else { Issue.record("offline"); return }
     }
+
+    // MARK: Twisty routes
+
+    private func option(_ id: Int, _ seconds: Double, _ twistiness: Double) -> RouteOption {
+        RouteOption(id: id, name: "", distanceMetres: 9_000, expectedSeconds: seconds, hasTolls: false, hasHighways: false, twistiness: twistiness)
+    }
+
+    private func preview(_ options: [RouteOption]) {
+        h.model.propose(h.office, label: "Office")
+        h.model.confirmDestination(label: "Office", saveAsFavourite: nil)
+        h.spy.pendingRoute?(.success(options))
+    }
+
+    @Test func aTwistierRouteIsLookedForOnlyOnRequest() {
+        preview([option(0, 1_000, 20), option(1, 1_100, 30)])
+        #expect(h.model.twistiestRouteID == nil && h.spy.twistySearches.isEmpty)
+        h.model.lookForTwistierRoute()
+        #expect(h.model.twistySearch == .searching)
+        h.spy.twistySearches[0](option(2, 1_500, 300))
+        #expect(h.model.twistiestRouteID == 2 && h.model.selectedRouteID == 2 && h.model.routeOptions.count == 3)
+        #expect(!h.model.canLookForTwistierRoute && h.spy.routeRequests == 1)
+    }
+
+    @Test func aBadgeNeedsNoSearchAndAnEmptySearchSaysSo() {
+        preview([option(0, 1_000, 20), option(1, 1_100, 300)])
+        #expect(h.model.twistiestRouteID == 1 && !h.model.canLookForTwistierRoute)
+        h.model.cancelPreview()
+        h.wait()
+        preview([option(0, 1_000, 20)])
+        h.model.lookForTwistierRoute()
+        h.spy.twistySearches[0](nil)
+        #expect(h.model.twistySearch == .nothing)
+    }
+
+    /// Someone who chose the slow road on purpose isn't sent back to the main road.
+    @Test(arguments: [(500.0, false), (700, true)]) func aSlowerRouteChosenOnPurposeIsKept(_ saves: Double, _ offered: Bool) {
+        preview([option(0, 1_000, 20), option(1, 1_500, 300)])
+        h.model.selectRoute(1)
+        h.model.startNavigation()
+        h.wait(299)
+        h.emit()
+        h.wait(1)
+        h.spy.checks.last?.answer(RouteCheck(offer: FasterRouteOffer(handle: PreparedRouteHandle(id: UUID()), option: option(0, 900, 20),
+                                                                     savedSeconds: saves, forkAlong: 5_000)))
+        #expect((h.model.fasterRoute != nil) == offered)
+    }
+
+    @Test func theProviderAddsItToThePreview() throws {
+        let timers = ManualRideTimers(clock: ManualClock()), location = FakeLocation(), directions = FakeDirections(), more = FakeDirections()
+        let provider = AppleNavigationProvider(clock: timers.clock, timers: timers, defaults: UserDefaults(suiteName: UUID().uuidString)!,
+                                               location: location, directions: directions, legDirections: FakeDirections(), checkDirections: more)
+        location.deliver(h.office, clock: timers.clock)
+        var handle: PreparedRouteHandle?
+        provider.prepareRoute(NavigationRouteRequest(operationID: UUID(), session: SessionID(), generation: RouteGeneration(0), target: at(-400, 500),
+                                                     title: "", preferences: RoutePreferences(), reason: .initial, alternatives: true, fix: .initial)) {
+            handle = try? $0.get().handle
+        }
+        func route(_ twistiness: Double, _ seconds: Double) -> PlannedCandidate {
+            var route = FakeDirections.route(from: h.office)
+            route.option = option(0, seconds, twistiness)
+            return route
+        }
+        directions.answer(.success([route(20, 100)]))
+        var added: RouteOption?
+        provider.findTwistierRoute(try #require(handle)) { added = $0 }
+        #expect(more.queries.last?.avoidHighways == true)
+        more.answer(.success([route(25, 110), route(250, 140)]))
+        #expect(added?.id == 1 && added?.twistiness == 250)
+        #expect(provider.commitPreparedRoute(try #require(handle), option: 1))
+    }
 }

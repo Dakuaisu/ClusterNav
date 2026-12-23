@@ -11,6 +11,8 @@ struct RouteOption: Identifiable, Equatable, Sendable, Codable {
     var expectedSeconds: Double
     var hasTolls: Bool
     var hasHighways: Bool
+    /// See `Twistiness`; nil when unknown.
+    var twistiness: Double? = nil
 }
 
 /// Why a route is being calculated. Every reason goes through the same gate and
@@ -177,6 +179,8 @@ protocol LiveNavigationProvider: AnyObject {
     /// Calculates a later leg while there is a connection. Leaves everything else alone.
     func calculateLeg(from: Coordinate, to: Coordinate, preferences: RoutePreferences,
                       completion: @escaping @MainActor (PlannedCandidate?) -> Void)
+    /// Looks once more for a clearly twistier way than those of a prepared route, and adds it to them.
+    func findTwistierRoute(_ handle: PreparedRouteHandle, completion: @escaping @MainActor (RouteOption?) -> Void)
     /// Asks how the road being ridden is doing, and corrects its arrival time. It stays the active route.
     func checkRoute(_ request: NavigationRouteRequest, secondsLeft: Double,
                     completion: @escaping @MainActor (RouteCheck) -> Void)
@@ -217,6 +221,7 @@ extension LiveNavigationProvider {
     func estimate(at instant: MonotonicInstant) -> GuidanceEstimate? { nil }
     func calculateLeg(from: Coordinate, to: Coordinate, preferences: RoutePreferences,
                       completion: @escaping @MainActor (PlannedCandidate?) -> Void) {}
+    func findTwistierRoute(_ handle: PreparedRouteHandle, completion: @escaping @MainActor (RouteOption?) -> Void) { completion(nil) }
     func checkRoute(_ request: NavigationRouteRequest, secondsLeft: Double,
                     completion: @escaping @MainActor (RouteCheck) -> Void) {}
     func commitFasterRoute(_ offer: FasterRouteOffer) -> Bool { false }

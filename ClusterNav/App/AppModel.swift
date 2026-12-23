@@ -48,6 +48,10 @@ final class AppModel {
         case failed(String)
     }
 
+    enum TwistySearch: Equatable {
+        case idle, searching, nothing
+    }
+
     enum StopOrder: Equatable {
         case better([RideDestination], saved: LegTravel)
         case alreadyBest
@@ -136,6 +140,7 @@ final class AppModel {
     private(set) var places: SavedPlaces
     private(set) var plans: RidePlanList
     private(set) var stopSearch: StopSearch = .idle
+    private(set) var twistySearch: TwistySearch = .idle
     @ObservationIgnored var stopFinder: StopFinderClient = MapKitStopFinder()
     @ObservationIgnored private var stopSearchToken: UUID?
     /// Shown when a shared or pasted link has no usable location.
@@ -256,6 +261,8 @@ final class AppModel {
     @ObservationIgnored private var trafficTimer: TimerToken?
     @ObservationIgnored private var checkRequest: UUID?
     @ObservationIgnored private var checkTimer: TimerToken?
+    /// How much slower than the quickest the rider chose to go, by picking another route.
+    @ObservationIgnored private var acceptedSeconds = 0.0
     @ObservationIgnored private var fasterPausedUntil: MonotonicInstant?
     @ObservationIgnored private var fasterTimer: TimerToken?
     /// The last route failure was only a missing connection, so it may be tried again.
@@ -1431,10 +1438,32 @@ final class AppModel {
 
     private func showOptions(_ options: [RouteOption], for pending: PendingDestination) {
         cancelStopSearch()
+        twistySearch = .idle
         routeOptions = options
         selectedRouteID = options.first?.id
         stage = .preview(pending)
         selectedTab = .ride
+    }
+
+    var twistiestRouteID: RouteOption.ID? {
+        Twistiness.standout(routeOptions.map { $0.twistiness ?? 0 }).map { routeOptions[$0].id }
+    }
+
+    var canLookForTwistierRoute: Bool {
+        guard canEditStops, !previewExpired, startStatus != .checking, case .unmetered = routeGate.policy else { return false }
+        return twistySearch != .searching && twistiestRouteID == nil && proposal?.context.preferences.avoidHighways == false
+    }
+
+    func lookForTwistierRoute() {
+        guard canLookForTwistierRoute, let proposal else { return }
+        twistySearch = .searching
+        provider?.findTwistierRoute(proposal.handle) { [weak self] option in
+            guard let self, self.proposal?.handle == proposal.handle, case .preview = stage else { return }
+            twistySearch = option == nil ? .nothing : .idle
+            guard let option else { return }
+            routeOptions.append(option)
+            selectRoute(option.id)
+        }
     }
 
     /// Chooses between the candidates of the one request already made. No request.
@@ -1655,7 +1684,7 @@ final class AppModel {
             checkRequest = nil
             let delay = check.left.flatMap { traffic.update(secondsLeft: $0.seconds, metresLeft: $0.metres, at: self.clock.now) }
             if let offer = check.offer {
-                if looksForFasterRoutes, fasterPausedUntil.map({ self.clock.now >= $0 }) ?? true { return offerFasterRoute(offer) }
+                if looksForFasterRoutes, offer.savedSeconds >= acceptedSeconds + 120, fasterPausedUntil.map({ self.clock.now >= $0 }) ?? true { return offerFasterRoute(offer) }
                 provider?.discardPrepared(offer.handle)
             }
             if warnsOfTraffic, let delay { showTrafficDelay(minutes: Int((delay / 60).rounded())) }
@@ -1706,6 +1735,7 @@ final class AppModel {
         }
         fasterTimer?.cancel()
         fasterRoute = nil
+        acceptedSeconds = 0
         coordinator.replaceRoute()
         voice.reset()
         context.preferences = routePreferences
@@ -1981,6 +2011,8 @@ final class AppModel {
             startStatus = .blocked("This route can't be started. Recalculate.")
             return
         }
+        let chosen = routeOptions.first { $0.id == selected }?.expectedSeconds ?? 0
+        acceptedSeconds = max(0, chosen - (routeOptions.map(\.expectedSeconds).min() ?? chosen))
         // No snapshot can have arrived yet: the provider emits only on later fixes.
         coordinator.beginSession(proposal.session)
         proposal.expiry.cancel()
@@ -2036,6 +2068,7 @@ final class AppModel {
         } else {
             history.breakSegment()
         }
+        acceptedSeconds = 0
         ride = op.context
         stage = .navigating(op.pending)
         arrivalFinalized = false

@@ -277,7 +277,8 @@ private struct RouteChoice: View {
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                             HStack(spacing: 6) {
-                                if model.routeOptions.count > 1, option.id == model.routeOptions.first?.id { Tag(text: "Fastest", tint: .green) }
+                                if model.routeOptions.count > 1, option.id == model.routeOptions.min(by: { $0.expectedSeconds < $1.expectedSeconds })?.id { Tag(text: "Fastest", tint: .green) }
+                                if option.id == model.twistiestRouteID { Tag(text: "Twistiest", tint: .purple) }
                                 if option.hasHighways { Tag(text: "Highway", tint: .blue) }
                                 if option.hasTolls { Tag(text: "Tolls", tint: .orange) }
                             }
@@ -291,6 +292,17 @@ private struct RouteChoice: View {
                 .disabled(model.startStatus == .checking || model.previewExpired)
                 .accessibilityAddTraits(option.id == model.selectedRouteID ? .isSelected : [])
                 .accessibilityIdentifier("routeOption-\(option.id)")
+            }
+            if model.twistySearch == .searching {
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text("Looking for a twistier route…")
+                }
+            } else if model.twistySearch == .nothing {
+                Text("No clearly twistier route was found.").font(.footnote).foregroundStyle(.secondary)
+            } else if model.canLookForTwistierRoute {
+                Button("Look for a twistier route", systemImage: "road.lanes.curved.right") { model.lookForTwistierRoute() }
+                    .accessibilityIdentifier("twistierButton")
             }
         } header: {
             Text("To \(RideView.title(pending))")

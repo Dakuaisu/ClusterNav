@@ -54,6 +54,8 @@ final class SpyProvider: LiveNavigationProvider {
     }
 
     var checks: [(request: NavigationRouteRequest, answer: @MainActor (RouteCheck) -> Void)] = []
+    var twistySearches: [@MainActor (RouteOption?) -> Void] = []
+    func findTwistierRoute(_ handle: PreparedRouteHandle, completion: @escaping @MainActor (RouteOption?) -> Void) { twistySearches.append(completion) }
     var fasterCommitted: [PreparedRouteHandle] = []
     func checkRoute(_ request: NavigationRouteRequest, secondsLeft: Double,
                     completion: @escaping @MainActor (RouteCheck) -> Void) {

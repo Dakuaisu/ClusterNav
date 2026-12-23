@@ -347,6 +347,28 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         }
     }
 
+    func findTwistierRoute(_ handle: PreparedRouteHandle, completion: @escaping @MainActor (RouteOption?) -> Void) {
+        guard !guiding, let known = prepared[handle] else { return completion(nil) }
+        // Main roads are the straight ones.
+        checkDirections.calculate(DirectionsQuery(origin: known.origin, destination: known.request.target,
+                                                  avoidTolls: known.request.preferences.avoidTolls, avoidHighways: true,
+                                                  alternatives: true)) { [weak self] result in
+            guard let self, let known = prepared[handle], let found = try? result.get(),
+                  let best = Twistiness.better(found.map { ($0.option.twistiness ?? 0, $0.option.expectedSeconds) },
+                                               than: known.candidates.map { ($0.option.twistiness ?? 0, $0.option.expectedSeconds) }),
+                  GuidanceEngine(route: found[best].route, session: known.request.session, generation: known.request.generation) != nil
+            else { return completion(nil) }
+            var candidate = found[best]
+            var option = RouteOption(id: (known.candidates.map(\.option.id).max() ?? 0) + 1, name: candidate.option.name,
+                                     distanceMetres: candidate.option.distanceMetres, expectedSeconds: candidate.option.expectedSeconds,
+                                     hasTolls: candidate.option.hasTolls, hasHighways: candidate.option.hasHighways)
+            option.twistiness = candidate.option.twistiness
+            candidate.option = option
+            prepared[handle]?.candidates.append(candidate)
+            completion(option)
+        }
+    }
+
     func checkRoute(_ request: NavigationRouteRequest, secondsLeft: Double,
                     completion: @escaping @MainActor (RouteCheck) -> Void) {
         guard let (line, along) = riddenLine, let sample = lastFix?.sample else { return completion(RouteCheck()) }

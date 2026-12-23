@@ -135,10 +135,12 @@ final class MapKitDirectionsClient: DirectionsClient {
 
     nonisolated private static func planned(_ route: MKRoute, id: Int) -> PlannedCandidate {
         let steps = route.steps.map { PlannedStep(points: coordinates($0.polyline), instructions: $0.instructions) }
+        let planned = PlannedRoute(steps: steps, expectedTravelSeconds: route.expectedTravelTime)
         let option = RouteOption(id: id, name: route.name, distanceMetres: route.distance,
                                  expectedSeconds: route.expectedTravelTime,
-                                 hasTolls: route.hasTolls, hasHighways: route.hasHighways)
-        return PlannedCandidate(route: PlannedRoute(steps: steps, expectedTravelSeconds: route.expectedTravelTime),
+                                 hasTolls: route.hasTolls, hasHighways: route.hasHighways,
+                                 twistiness: Twistiness.score(planned))
+        return PlannedCandidate(route: planned,
                                 line: coordinates(route.polyline), option: option)
     }
 
