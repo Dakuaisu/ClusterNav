@@ -309,6 +309,7 @@ final class AppModel {
     /// Roads the rider said can't be ridden, until the ride ends.
     private(set) var blocked: [BlockedRoad] = []
     @ObservationIgnored private var blockedRetry: TimerToken?
+    @ObservationIgnored private var blockedFromLockScreenAt: MonotonicInstant?
     /// A place held on the map while a route is open; the rider says what to do with it.
     var droppedPin: DroppedPin?
     /// Asked for by voice: ride as soon as the route is there.
@@ -1743,6 +1744,26 @@ final class AppModel {
         blockedRetry = timers.schedule(after: routeGate.cooldown) { [weak self] in self?.requestReroute(.manual) }
     }
 
+    /// What the Lock Screen may offer right now.
+    private var lockScreenActions: RideActivityAttributes.Actions? {
+        if case .preparing = routeOperation { return nil }
+        let stop = ride?.phase == .toStop && isRiding && !arrivalFinalized ? ride?.itinerary.stop?.id : nil
+        return canReportBlockedRoad || stop != nil ? .init(blocksRoad: canReportBlockedRoad, skipsStop: stop) : nil
+    }
+
+    /// Gloves tap twice: a second one shortly after is the same tap.
+    func blockRoadFromLockScreen() {
+        guard blockedFromLockScreenAt.map({ clock.now.duration(since: $0) >= .seconds(5) }) ?? true else { return }
+        blockedFromLockScreenAt = clock.now
+        voice.announce(blockRoadByVoice())
+    }
+
+    /// Only the stop that was on the button, so that a second or late tap can't skip the one after it.
+    func skipFromLockScreen(stop: String) {
+        guard lockScreenActions?.skipsStop?.uuidString == stop else { return }
+        voice.announce(skipStopByVoice())
+    }
+
     func reopenRoads() {
         blocked = []
         if let ride { heldRoutes.setBlocked([], ride: ride.id) }
@@ -2614,7 +2635,7 @@ final class AppModel {
                 } else {
                     voice.handle(snapshot, eligible: health.directionEligible)
                 }
-                liveActivity.update(snapshot, health: health, linkReady: bike.state.isReady, staleDate: staleDate)
+                liveActivity.update(snapshot, health: health, linkReady: bike.state.isReady, staleDate: staleDate, actions: lockScreenActions)
             }
         }
         updateNavigationState()
@@ -2767,7 +2788,7 @@ final class AppModel {
         updateNavigationState()
         updateHealth()
         if isRiding, let guidance {
-            liveActivity.update(guidance, health: health, linkReady: bike.state.isReady, staleDate: staleDate)
+            liveActivity.update(guidance, health: health, linkReady: bike.state.isReady, staleDate: staleDate, actions: lockScreenActions)
         }
         scheduleWake()
     }

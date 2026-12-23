@@ -4,6 +4,13 @@ import Foundation
 /// Lock Screen / Dynamic Island content for an active ride. Shared by the app and
 /// the widget extension; carries display text only, never coordinates.
 struct RideActivityAttributes: ActivityAttributes {
+    /// Which buttons to show.
+    struct Actions: Codable, Hashable {
+        var blocksRoad: Bool
+        /// A random number standing for the stop, not a place.
+        var skipsStop: UUID?
+    }
+
     struct ContentState: Codable, Hashable {
         /// SF Symbol name for the next maneuver.
         var symbol: String
@@ -16,6 +23,9 @@ struct RideActivityAttributes: ActivityAttributes {
         var warning: Bool
         /// Set for a ride without a destination: when it began, so the time ticks by itself.
         var since: Date? = nil
+        var actions: Actions? = nil
+        /// Set once the ride leads somewhere else than where the activity began.
+        var destination: String? = nil
 
         /// Shown once the position behind the content has expired: never a direction.
         static let stale = ContentState(symbol: "exclamationmark.triangle", headline: "Guidance paused",

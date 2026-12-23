@@ -1,4 +1,5 @@
 import ActivityKit
+import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -16,7 +17,7 @@ struct RideLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: RideActivityAttributes.self) { context in
             LockScreenRideView(state: context.isStale ? context.state.expired : context.state,
-                               destination: context.attributes.destination, isStale: context.isStale)
+                               destination: context.state.destination ?? context.attributes.destination, isStale: context.isStale)
                 .activityBackgroundTint(.black.opacity(0.8))
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
@@ -43,8 +44,14 @@ struct RideLiveActivityWidget: Widget {
                     Text(state.headline).font(.title2.weight(.bold)).monospacedDigit().lineLimit(1)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Text(state.detail).font(.subheadline).lineLimit(1).foregroundStyle(.secondary)
-                        .privacySensitive()
+                    HStack(spacing: 12) {
+                        Text(state.detail).font(.subheadline).lineLimit(1).foregroundStyle(.secondary)
+                            .privacySensitive()
+                        if let actions = state.actions {
+                            Spacer(minLength: 0)
+                            RideActionButtons(actions: actions)
+                        }
+                    }
                 }
             } compactLeading: {
                 RideManeuverSymbol(state: state)
@@ -98,6 +105,9 @@ struct LockScreenRideView: View {
         }
     }
 
+    /// Beside the buttons there is no room for the destination, which the rider knows.
+    private var isNarrow: Bool { state.actions != nil }
+
     private var route: some View {
         let presentation = RideActivityPresentation(state: state)
         return HStack(alignment: .top, spacing: 16) {
@@ -112,13 +122,16 @@ struct LockScreenRideView: View {
                     Text(state.detail).font(.subheadline).lineLimit(1).privacySensitive()
                 }
                 if state.arrival != nil || !state.remaining.isEmpty {
-                    HStack(spacing: 4) {
+                    let lines = isNarrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 4))
+                    lines {
                         if let arrival = state.arrival {
-                            Text("Arrive")
-                            Text(arrival, style: .time)
+                            HStack(spacing: 4) {
+                                Text("Arrive")
+                                Text(arrival, style: .time)
+                            }
                         }
                         if !state.remaining.isEmpty {
-                            Text(state.arrival == nil ? state.remaining : "· \(state.remaining)")
+                            Text(state.arrival == nil || isNarrow ? state.remaining : "· \(state.remaining)")
                         }
                     }
                     .font(.subheadline)
@@ -126,11 +139,13 @@ struct LockScreenRideView: View {
                     .lineLimit(1)
                 }
                 HStack(spacing: 4) {
-                    Text("To")
-                    Text(destination.isEmpty ? "Destination unavailable" : destination)
-                        .privacySensitive()
-                        .truncationMode(.middle)
-                    Spacer(minLength: 8)
+                    if !isNarrow {
+                        Text("To")
+                        Text(destination.isEmpty ? "Destination unavailable" : destination)
+                            .privacySensitive()
+                            .truncationMode(.middle)
+                        Spacer(minLength: 8)
+                    }
                     let bike = presentation.bikeStatus(isStale: isStale)
                     Label(bike.short, systemImage: "motorcycle.fill")
                         .labelStyle(.titleAndIcon)
@@ -142,7 +157,37 @@ struct LockScreenRideView: View {
                 .lineLimit(1)
             }
             Spacer(minLength: 0)
+            // Beside the text: below it they would not fit in the height iOS allows.
+            if let actions = state.actions {
+                VStack(spacing: 8) { RideActionButtons(actions: actions) }
+            }
         }
+    }
+}
+
+/// The app's own symbols for these. Its size is for gloves.
+private struct RideActionButtons: View {
+    let actions: RideActivityAttributes.Actions
+
+    var body: some View {
+        if actions.blocksRoad {
+            Button(intent: BlockRoadButtonIntent()) { face("nosign") }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Road blocked ahead")
+        }
+        if let stop = actions.skipsStop {
+            Button(intent: SkipStopButtonIntent(stop: stop.uuidString)) { face("forward.end") }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Skip the next stop")
+        }
+    }
+
+    private func face(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.title2.weight(.semibold))
+            .frame(width: 60, height: 48)
+            .background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 14))
+            .contentShape(Rectangle())
     }
 }
 

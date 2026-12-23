@@ -74,6 +74,7 @@ final class RideLiveActivity {
     }
 
     private var activityID: String?
+    private var changedDestination: String?
     private var shownState: State?
     private var stepIdentity: StepIdentity?
     private var shownStaleDate: Date?
@@ -98,15 +99,25 @@ final class RideLiveActivity {
         self.now = now
     }
 
+    /// Also when the ride now leads somewhere else. iOS starts an activity only while the app is open, and a
+    /// stop can be skipped from the Lock Screen, so one that is showing is kept.
     func start(destination: String) {
-        end()
         guard enabled else { return }
-        let initial = State(symbol: "location.north.line", headline: "Starting…", detail: destination, arrival: nil,
+        var initial = State(symbol: "location.north.line", headline: "Starting…", detail: destination, arrival: nil,
                             remaining: "", warning: false)
+        flush?.cancel()
+        flush = nil
+        pendingText = nil
+        stepIdentity = nil
+        latestStaleDate = nil
+        if activityID != nil {
+            changedDestination = destination
+            initial.destination = destination
+            return submit(initial, at: now())
+        }
         activityID = sink.start(destination: destination, state: initial)
         shownState = initial
         shownStaleDate = nil
-        latestStaleDate = nil
         lastSubmit = now()
         lastTextChange = lastSubmit
     }
@@ -145,10 +156,13 @@ final class RideLiveActivity {
     }
 
     /// `staleDate` is when the current position stops being evidence.
-    func update(_ snapshot: NavigationSnapshot, health: RideHealth, linkReady: Bool, staleDate: Date?) {
+    func update(_ snapshot: NavigationSnapshot, health: RideHealth, linkReady: Bool, staleDate: Date?,
+                actions: RideActivityAttributes.Actions? = nil) {
         guard activityID != nil, let shown = shownState else { return }
         let time = now()
-        let state = Self.state(for: snapshot, health: health, linkReady: linkReady, now: time)
+        var state = Self.state(for: snapshot, health: health, linkReady: linkReady, now: time)
+        state.actions = actions
+        state.destination = changedDestination
         let step = snapshot.state == .active ? snapshot.step.map {
             StepIdentity(session: snapshot.session, generation: snapshot.generation, sequence: $0.sequence)
         } : nil
@@ -175,6 +189,7 @@ final class RideLiveActivity {
         pendingText = nil
         guard let id = activityID else { return }
         activityID = nil
+        changedDestination = nil
         shownState = nil
         stepIdentity = nil
         shownStaleDate = nil

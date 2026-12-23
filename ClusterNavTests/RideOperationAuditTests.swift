@@ -116,19 +116,24 @@ struct RideOperationAuditTests {
         #expect(h.spy.committed.count == 1)
     }
 
-    @Test func changedStopRestartsActivityWithActiveTarget() async {
+    /// iOS starts an activity only while the app is open, and a stop can be skipped from the Lock Screen.
+    @Test func aChangedStopKeepsTheActivityAndShowsTheNewTarget() async {
         let sink = FakeActivitySink()
         let h = RideHarness(activities: sink)
         h.startRide()
+        h.emit(metres: 300)
         h.wait()
         h.model.addStop(RideDestination(coordinate: h.fuel.coordinate, label: "Fuel", provenance: .manual))
         h.spy.pendingRoute?(.success(h.spy.options))
-        #expect(sink.calls.contains(.start("Fuel")))
+        await h.model.liveActivity.settle()
+        #expect(sink.updatedStates.last?.destination == "Fuel" && sink.updatedStates.last?.headline == "Starting…", "no turn of the old route")
         h.wait()
         h.model.skipStop()
         h.spy.pendingRoute?(.success(h.spy.options))
-        #expect(sink.calls.filter { $0 == .start("Office") }.count == 2)
+        h.emit(metres: 200)
         await h.model.liveActivity.settle()
+        #expect(sink.updatedStates.last?.destination == "Office" && sink.updatedStates.last?.headline == "200 m")
+        #expect(sink.calls.filter { if case .start = $0 { true } else { false } } == [.start("Office")] && !sink.calls.contains(.end))
     }
 
     @Test func simulationRecoveryDoesNotClearPendingStart() throws {

@@ -69,7 +69,7 @@ ClusterNav is not affiliated with or endorsed by Bajaj Auto, Suzuki, TVS, Royal 
 | **Group rides** | See friends as arrows on the map with how far ahead or behind they are, send one-tap messages, share a route, mark a lead and a sweep, and set a meeting point. End-to-end encrypted, through [your own small relay](relay/README.md). |
 | **Hot phone** | When iOS reports that the phone is overheating, map animation and Lock Screen updates are reduced until it cools down. |
 | **Widgets** | When you left your bike, and one tap to Home, Work, your group or **Just ride**, on the Home Screen and Lock Screen. |
-| **Live Activity** | The current turn on the Lock Screen and Dynamic Island on supported devices. |
+| **Live Activity** | The current turn on the Lock Screen and Dynamic Island on supported devices, with buttons for a blocked road and for skipping the next stop. |
 | **Private by default** | Ride history, GPS recaps with GPX export, and ride recovery are each opt-in, stored on the phone only, and excluded from backups. The latest parked spot is saved by default on the phone only; turn it off or forget it on the Bike tab. A GPX export can leave out everything within 500 m of the start and end, with a preview of what will be shared. See the [privacy policy](docs/privacy.html). |
 | **Parked bench tools** | A simulation mode, a step-by-step bike compatibility check, a manual checklist and a Bluetooth console for inspecting what the cluster actually does. |
 
@@ -138,6 +138,7 @@ The [setup guide](docs/setup.md) covers Xcode first-launch setup, Developer Mode
 - **Map zoom.** On a ride the map is closer in slow streets and before a turn, and further away with more road ahead when fast. Moving the map stops it until you tap the arrow button. Turn it off with **Zoom the map with speed**.
 - **Cockpit.** While riding, tap the gauge button for a black, high-contrast view of the next turn; tap the map button to go back. The screen stays awake while riding unless Energy saving is on.
 - **Siri.** "Ride home in ClusterNav" or "Ride to" Home, Work or a favourite finds the fastest route and starts. "Ride somewhere in ClusterNav" asks where to and only shows the route, because a name can be misheard or match another place. "Just ride", "Road blocked", "Find fuel", "End ride", "Ride status", "Skip the next stop" and "Message my group" work too, each followed by "in ClusterNav". The ones for use during a ride answer without opening the app. iOS allows ten such phrases for one app; previewing a route and finding the parked bike are still there as actions in the Shortcuts app. Not yet tried with a headset on the road.
+- **Lock Screen buttons.** During a ride the Live Activity has a no-entry button for a blocked road (the next 500 m) and, with a stop ahead, one to skip it. The answer is spoken. iOS ignores these buttons on a locked phone until Face ID or the passcode has unlocked it; Siri's "Road blocked" and "Skip the next stop" don't need that. Not yet tried on a phone.
 - **Rehearse the route.** In the route preview, open **Rehearse this route** to step through each turn and tap **Hear it**. The cue plays on the audio output in use, so it also checks the headset.
 - **Just ride.** Tap **Just ride** on the Ride tab. The dashboard shows no arrows. If recording is off you are asked about it first; afterwards the ride opens in History. If the app is closed during one, what was recorded is kept as an incomplete track, but the ride can't be resumed.
 - **Places without a name.** Hold a finger on the map to pick any point; its name is looked up when there is a connection. With a route open, holding offers **Add as a stop** or **Ride here instead**. It does nothing during a ride.
@@ -187,8 +188,8 @@ scripts/test.sh all
 
 | Suite | Covers |
 | --- | --- |
-| RideCore (310 tests) | Frame encoding against golden vectors from the upstream protocol, write scheduling, route matching, rerouting, roundabouts, ride health, and deterministic replays of route fixtures. |
-| App unit tests (373 tests) | The app model on virtual time: route transactions, stops, recovery, history, GPS recaps, voice, and the Apple provider adapter with scripted locations and directions. |
+| RideCore (317 tests) | Frame encoding against golden vectors from the upstream protocol, write scheduling, route matching, rerouting, roundabouts, ride health, and deterministic replays of route fixtures. |
+| App unit tests (381 tests) | The app model on virtual time: route transactions, stops, recovery, history, GPS recaps, voice, and the Apple provider adapter with scripted locations and directions. |
 | Smoke test | One independent flow: enter a destination, check the pin, start a simulated ride, see a turn, end the ride. |
 | UI tests | Destination entry, confirmation, start and stop in simulation mode, settings, the bench tools and the Pre-Ride Ready panel. |
 

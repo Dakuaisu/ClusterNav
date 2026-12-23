@@ -85,7 +85,7 @@ targets:
       path: ClusterNavWidgets/ClusterNavWidgets.entitlements
       properties:
         com.apple.security.application-groups: [group.$(N250_BUNDLE_ID)]
-    sources: [ClusterNavWidgets, Shared/RideActivityAttributes.swift, Shared/WidgetSnapshot.swift]
+    sources: [ClusterNavWidgets, Shared/RideActivityAttributes.swift, Shared/RideActionIntents.swift, Shared/WidgetSnapshot.swift]
     info:
       path: ClusterNavWidgets/Info.plist
       properties:

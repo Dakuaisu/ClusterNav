@@ -19,6 +19,11 @@ struct ClusterNavApp: App {
     @State private var model = AppModel.shared
     @Environment(\.scenePhase) private var scenePhase
 
+    init() {
+        RideActions.blockRoad = { AppModel.shared.blockRoadFromLockScreen() }
+        RideActions.skipStop = { AppModel.shared.skipFromLockScreen(stop: $0) }
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
