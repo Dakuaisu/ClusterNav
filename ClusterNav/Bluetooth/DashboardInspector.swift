@@ -155,8 +155,10 @@ extension DashboardInspector: CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+        let failed = error != nil
         MainActor.assumeIsolated {
             guard let target else { return }
+            guard !failed else { return finish(.failed("Couldn't read its Bluetooth services.")) }
             waiting = target.services?.count ?? 0
             target.services?.forEach { target.discoverCharacteristics(nil, for: $0) }
             finishIfComplete()
@@ -164,7 +166,9 @@ extension DashboardInspector: CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        let failed = error != nil
         MainActor.assumeIsolated {
+            guard !failed else { return finish(.failed("Couldn't read all of its Bluetooth services.")) }
             waiting -= 1
             finishIfComplete()
         }
