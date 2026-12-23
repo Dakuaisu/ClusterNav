@@ -112,3 +112,22 @@ final class MapKitStopFinder: StopFinderClient {
         return StopCandidate(name: name, coordinate: coordinate)
     }
 }
+
+struct LegTravel: Equatable, Sendable {
+    var seconds: Double
+    var metres: Double
+
+    static func ask(from: Coordinate, to: Coordinate, _ preferences: RoutePreferences) async -> LegTravel? {
+        let request = MKDirections.Request()
+        request.source = MKMapItem(placemark: MKPlacemark(coordinate: .init(latitude: from.latitude, longitude: from.longitude)))
+        request.destination = MKMapItem(placemark: MKPlacemark(coordinate: .init(latitude: to.latitude, longitude: to.longitude)))
+        request.transportType = .automobile
+        request.tollPreference = preferences.avoidTolls ? .avoid : .any
+        request.highwayPreference = preferences.avoidHighways ? .avoid : .any
+        return await withCheckedContinuation { done in
+            MKDirections(request: request).calculateETA { response, _ in
+                done.resume(returning: response.map { LegTravel(seconds: $0.expectedTravelTime, metres: $0.distance) })
+            }
+        }
+    }
+}

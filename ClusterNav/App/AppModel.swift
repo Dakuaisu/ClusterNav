@@ -48,6 +48,12 @@ final class AppModel {
         case failed(String)
     }
 
+    enum StopOrder: Equatable {
+        case better([RideDestination], saved: LegTravel)
+        case alreadyBest
+        case unknown(String)
+    }
+
     enum Tab: Hashable {
         case ride, bike, history, diagnostics
     }
@@ -289,6 +295,8 @@ final class AppModel {
     @ObservationIgnored var locationAuthorization: () -> CLAuthorizationStatus = { CLLocationManager().authorizationStatus }
     /// Injectable for tests; follows a short link's redirects.
     @ObservationIgnored var expandLink: (URL) async -> URL? = { await LinkExpander.expand($0) }
+    /// Injectable for tests; asks Apple how far one place is from another by road.
+    @ObservationIgnored var legTravel: (Coordinate, Coordinate, RoutePreferences) async -> LegTravel? = { await LegTravel.ask(from: $0, to: $1, $2) }
     /// Injectable for tests; asks Apple what is at a point.
     @ObservationIgnored var namePlace: (Coordinate) async -> String? = { await PlaceNamer.name($0) }
     @ObservationIgnored private var expandingLinks: Set<UUID> = []
@@ -930,6 +938,32 @@ final class AppModel {
         recalculation = timers.schedule(after: max(.seconds(1), routeGate.cooldown)) { [weak self] in
             self?.recalculatePreview()
         }
+    }
+
+    /// A shorter order for these stops, with the saving measured on real roads. The rider applies it.
+    func shorterOrder(of stops: [RideDestination], to destination: Coordinate) async -> StopOrder {
+        guard let start = provider?.lastFix?.sample.coordinate else { return .unknown("Your position isn't known yet. Try again in a moment.") }
+        let places = stops.map(\.coordinate)
+        let best = StopPlanner.bestOrder(of: places, from: start, to: destination).map { stops[$0] }
+        guard best != stops else { return .alreadyBest }
+        var known: [[Coordinate]: LegTravel] = [:]
+        func travel(_ order: [RideDestination]) async -> LegTravel? {
+            let way = [start] + order.map(\.coordinate) + [destination]
+            var total = LegTravel(seconds: 0, metres: 0)
+            for leg in zip(way, way.dropFirst()).map({ [$0, $1] }) {
+                // One at a time: Apple limits how fast these may be asked for.
+                if known[leg] == nil { known[leg] = await legTravel(leg[0], leg[1], routePreferences) }
+                guard let part = known[leg], !Task.isCancelled else { return nil }
+                total.seconds += part.seconds
+                total.metres += part.metres
+            }
+            return total
+        }
+        guard let now = await travel(stops), let then = await travel(best) else {
+            return .unknown("Couldn't compare the two orders. Check the connection and try again.")
+        }
+        guard now.seconds - then.seconds >= 60 else { return .alreadyBest }
+        return .better(best, saved: LegTravel(seconds: now.seconds - then.seconds, metres: now.metres - then.metres))
     }
 
     // MARK: Saved routes

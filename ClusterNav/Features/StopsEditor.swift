@@ -7,6 +7,8 @@ struct StopsEditor: View {
     @Binding var stops: [RideDestination]
     let destination: Coordinate
     @State private var search = PlaceSearch()
+    @State private var comparing: [RideDestination]?
+    @State private var order: AppModel.StopOrder?
 
     private var savedPlaces: [Favourite] {
         model.stopCandidates.filter { place in
@@ -27,6 +29,7 @@ struct StopsEditor: View {
                     }
                     .onMove { stops.move(fromOffsets: $0, toOffset: $1) }
                     .onDelete { stops.remove(atOffsets: $0) }
+                    if stops.count > 1 { orderRow }
                 } header: {
                     Text("In riding order")
                 } footer: {
@@ -83,6 +86,42 @@ struct StopsEditor: View {
         .navigationTitle("Stops")
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear { search.clear() }
+        .onChange(of: stops) { _, _ in
+            order = nil
+            comparing = nil
+        }
+        .task(id: comparing) {
+            guard let comparing else { return }
+            let found = await model.shorterOrder(of: comparing, to: destination)
+            guard !Task.isCancelled else { return }
+            order = found
+            self.comparing = nil
+        }
+    }
+
+    @ViewBuilder private var orderRow: some View {
+        if comparing != nil {
+            HStack(spacing: 12) {
+                ProgressView()
+                Text("Comparing orders…")
+            }
+        } else if case .better(let best, let saved) = order {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Saves \(Format.duration(saved.seconds))\(saved.metres >= 100 ? " and \(Format.distance(saved.metres))" : "")")
+                    .font(.headline)
+                    .accessibilityIdentifier("orderSaving")
+                Text(best.map { $0.label.isEmpty ? "Unnamed place" : $0.label }.joined(separator: ", "))
+                    .font(.subheadline).foregroundStyle(.secondary)
+                Button("Use this order") { stops = best }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("useOrderButton")
+            }
+        } else {
+            Button("Find a shorter order", systemImage: "arrow.triangle.swap") { comparing = stops }
+                .accessibilityIdentifier("shorterOrderButton")
+            if order == .alreadyBest { Text("No other order is clearly quicker.").font(.footnote).foregroundStyle(.secondary) }
+            if case .unknown(let message) = order { Text(message).font(.footnote).foregroundStyle(.orange) }
+        }
     }
 
     private func row(_ stop: RideDestination, at index: Int) -> some View {

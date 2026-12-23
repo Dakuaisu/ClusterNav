@@ -39,6 +39,36 @@ public struct StopSuggestion: Sendable, Equatable, Identifiable {
 /// the time a stop adds to the ride, not by straight-line distance.
 public enum StopPlanner {
     public static let maxSearchPoints = 4
+
+    /// The order with the shortest way through all stops in straight lines. Every order is considered.
+    public static func bestOrder(of stops: [Coordinate], from start: Coordinate, to end: Coordinate) -> [Int] {
+        guard stops.count > 1, stops.count <= 12 else { return Array(stops.indices) }
+        let all = 1 << stops.count
+        // best[visited][last]: the shortest way through `visited` that ends at `last`.
+        var best = [[Double]](repeating: [Double](repeating: .infinity, count: stops.count), count: all)
+        var before = [[Int]](repeating: [Int](repeating: -1, count: stops.count), count: all)
+        for i in stops.indices { best[1 << i][i] = start.distance(to: stops[i]) }
+        for visited in 1..<all {
+            for last in stops.indices where best[visited][last] < .infinity {
+                for next in stops.indices where visited & (1 << next) == 0 {
+                    let metres = best[visited][last] + stops[last].distance(to: stops[next]), grown = visited | (1 << next)
+                    if metres < best[grown][next] - 0.001 {
+                        best[grown][next] = metres
+                        before[grown][next] = last
+                    }
+                }
+            }
+        }
+        var visited = all - 1
+        var last = stops.indices.min { best[visited][$0] + stops[$0].distance(to: end) < best[visited][$1] + stops[$1].distance(to: end) }!
+        var order: [Int] = []
+        while last >= 0 {
+            order.append(last)
+            (visited, last) = (visited & ~(1 << last), before[visited][last])
+        }
+        return order.reversed()
+    }
+
     public static let maxOffRouteMetres = 1_500.0
     public static let shortlistSize = 5
     /// Two results this close with the same name are one place.
