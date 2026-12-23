@@ -191,4 +191,26 @@ struct RouteLineTests {
         #expect([500, 1_500, 2_500].map(position) == [0, 1, 2])
         #expect(StopPlanner.bestPosition(for: at(0, 10), among: [], from: at(0, 0), to: at(0, 3_000)) == 0)
     }
+
+    @Test func pinsNearTheLineAreKeptInRidingOrder() throws {
+        func wpt(_ x: Double, _ y: Double, _ body: String) -> String {
+            let c = at(x, y)
+            return "<wpt lat=\"\(c.latitude)\" lon=\"\(c.longitude)\">\(body)</wpt>"
+        }
+        let line = leg((0, 0), (0, 10_000))
+        let file = try GPXFile.parse(gpx(
+            wpt(100, 8_000, "<name>Top &amp; view</name><sym>Summit</sym>")
+            + wpt(50, 2_000, "<name>HP pump</name><type>user</type><sym>Gas Station</sym><extensions><x><name>inner</name></x></extensions>")
+            + wpt(9_000, 5_000, "<name>Other trip</name>") + wpt(-300, 4_000, "<name>Gasthof\nPost</name>")
+            + "<wpt lat=\"x\" lon=\"1\"><name>Broken</name></wpt>"
+            + "<trk><name>Ghats</name><trkseg>" + points("trkpt", line) + "</trkseg></trk>"))
+        #expect(file.name == "Ghats", "a pin's name is not the route's")
+        #expect(file.waypoints.map(\.name) == ["HP pump", "Gasthof Post", "Top & view"])
+        #expect(file.waypoints.map(\.kind) == [.fuel, .other, .pass])
+        #expect(abs(file.waypoints[0].alongMetres - file.distanceMetres / 5) < 1)
+        let many = try GPXFile.parse(gpx((0..<500).map { wpt(0, Double($0) * 20, "") }.joined()
+            + "<trk><trkseg>" + points("trkpt", line) + "</trkseg></trk>"))
+        #expect(many.waypoints.count == RouteWaypoint.maxCount && many.waypoints[0].name.isEmpty)
+        #expect(RouteWaypoint.kind(symbol: "", name: "Chai at the bend") == .food)
+    }
 }

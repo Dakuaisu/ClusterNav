@@ -75,6 +75,7 @@ public struct GPXFile: Sendable, Equatable {
     /// From the recorded times, when every point has a believable one.
     public let recordedSeconds: Double?
     public let elevation: ElevationProfile?
+    public let waypoints: [RouteWaypoint]
 
     public static func parse(_ data: Data) throws(Problem) -> GPXFile {
         guard data.count <= maxBytes else { throw .tooLarge }
@@ -105,7 +106,8 @@ public struct GPXFile: Sendable, Equatable {
         return GPXFile(name: name.flatMap { $0.isEmpty ? nil : String($0.prefix(FavouritesList.maxLabelLength)) },
                        points: line, distanceMetres: distance,
                        gaps: starts.filter { steps[$0 - 1] > minimumGapMetres }, longestGapMetres: steps.max() ?? 0, recordedSeconds: seconds,
-                       elevation: ElevationProfile(raw.map { ($0.coordinate, $0.elevation) }))
+                       elevation: ElevationProfile(raw.map { ($0.coordinate, $0.elevation) }),
+                       waypoints: RouteWaypoint.along(line, metres: distance, reader.waypoints))
     }
 
     /// Drops the jitter of a recording standing still, and enough detail to stay under the cap.
@@ -131,6 +133,9 @@ public struct GPXFile: Sendable, Equatable {
         typealias Point = (coordinate: Coordinate, time: Date?, elevation: Double?)
         var track: [[Point]] = []
         var route: [Point] = []
+        var waypoints: [(at: Coordinate, name: String, symbol: String)] = []
+        private var pin: (at: Coordinate, name: String, symbol: String)?
+        private static let maxWaypoints = 2_000
         private var path: [String] = []
         private var text = ""
         private var pending: Point?
@@ -153,9 +158,15 @@ public struct GPXFile: Sendable, Equatable {
             if element == "trkseg" { track.append([]) }
             if path.count == 1 { sawGPX = element == "gpx" }
             if element == "trkpt" || element == "rtept" {
-                pending = attributes["lat"].flatMap(Double.init).flatMap { lat in
-                    attributes["lon"].flatMap(Double.init).flatMap { Coordinate(latitude: lat, longitude: $0) }
-                }.map { ($0, nil, nil) }
+                pending = place(attributes).map { ($0, nil, nil) }
+            } else if element == "wpt", waypoints.count < Self.maxWaypoints {
+                pin = place(attributes).map { ($0, "", "") }
+            }
+        }
+
+        private func place(_ attributes: [String: String]) -> Coordinate? {
+            attributes["lat"].flatMap(Double.init).flatMap { lat in
+                attributes["lon"].flatMap(Double.init).flatMap { Coordinate(latitude: lat, longitude: $0) }
             }
         }
 
@@ -178,6 +189,13 @@ public struct GPXFile: Sendable, Equatable {
             case "ele" where parent == "trkpt" || parent == "rtept":
                 pending?.elevation = Double(text.trimmingCharacters(in: .whitespacesAndNewlines))
                     .flatMap { (-500...9_000).contains($0) ? $0 : nil }
+            case "name" where parent == "wpt":
+                pin?.name = text
+            case "sym" where parent == "wpt", "type" where parent == "wpt":
+                pin?.symbol += " " + text
+            case "wpt":
+                if let pin { waypoints.append(pin) }
+                pin = nil
             case "trkpt":
                 if let pending, !track.isEmpty { track[track.count - 1].append(pending) }
                 pending = nil

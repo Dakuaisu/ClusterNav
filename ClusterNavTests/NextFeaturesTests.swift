@@ -331,4 +331,41 @@ struct NextFeaturesTests {
         open("ride")
         #expect(!h.model.asksAboutFreeRide)
     }
+
+    // MARK: Pins from GPX files
+
+    @Test func pinsComeWithTheRouteAndShowOnTheMap() async throws {
+        func place(_ y: Double) -> Coordinate { FakeDirections.point(h.office, x: 0, y: y) }
+        let track = (0...200).map { "<trkpt lat=\"\(place(Double($0) * 20).latitude)\" lon=\"\(h.office.longitude)\"/>" }.joined()
+        let pins = [("Pump", "Gas Station", 1_000.0), ("Top", "Summit", 3_000)].map {
+            "<wpt lat=\"\(place($0.2).latitude)\" lon=\"\(h.office.longitude)\"><name>\($0.0)</name><sym>\($0.1)</sym></wpt>"
+        }.joined()
+        let url = TestStorage.directory().appendingPathComponent("tour.gpx")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("<gpx>\(pins)<trk><trkseg>\(track)</trkseg></trk></gpx>".utf8).write(to: url)
+        await h.model.importRoute(from: url)
+        let library = RideHarness(storage: h.storage, defaults: h.defaults).model.routes
+        let id = try #require(library.routes.first?.id)
+        let back = library.waypoints(SavedRouteRef(id: id, reversed: true))
+        #expect(back.map(\.name) == ["Top", "Pump"] && abs(back[0].alongMetres - 1_000) < 10)
+
+        let timers = ManualRideTimers(clock: ManualClock())
+        let location = FakeLocation()
+        let provider = AppleNavigationProvider(clock: timers.clock, timers: timers, defaults: UserDefaults(suiteName: UUID().uuidString)!,
+                                               location: location, directions: FakeDirections(), legDirections: FakeDirections())
+        let map = try #require(provider.mapHostView as? MKMapView)
+        func shown() -> [String] { map.annotations.compactMap { ($0 as? WaypointAnnotation)?.title }.sorted() }
+        let follow = try #require(library.followed(SavedRouteRef(id: id)))
+        var result: Result<PreparedRoute, RouteRequestFailure>?
+        provider.prepareRoute(NavigationRouteRequest(operationID: UUID(), session: SessionID(), generation: RouteGeneration(0),
+                                                     target: place(4_000), title: "", preferences: RoutePreferences(), reason: .initial,
+                                                     alternatives: false, fix: .initial, follow: follow)) { result = $0 }
+        location.deliver(h.office, clock: timers.clock)
+        #expect(shown() == ["Pump", "Top"])
+        #expect(provider.commitPreparedRoute(try #require(result).get().handle, option: 0))
+        provider.startGuidance()
+        #expect(shown() == ["Pump", "Top"])
+        provider.stop()
+        #expect(shown().isEmpty)
+    }
 }

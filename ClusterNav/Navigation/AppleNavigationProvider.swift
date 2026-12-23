@@ -107,6 +107,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     private var owners: Set<LocationOwner> = []
     private var overlays: [MKPolyline] = []
     private var routeAnnotations: [RoutePreviewAnnotation] = []
+    private var pins: [WaypointAnnotation] = []
     private var routeIdentities: [ObjectIdentifier: (PreparedRouteHandle, RouteOption.ID)] = [:]
     private var guiding = false
     private var roaming = false
@@ -705,6 +706,17 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         mapView.addOverlays(overlays, level: .aboveRoads)
         mapView.addAnnotations(routeAnnotations)
         layoutRouteAnnotations()
+        drawPins()
+    }
+
+    /// Pins of the saved route being previewed or ridden.
+    private func drawPins() {
+        let follow = guiding ? active?.follow : previewing.flatMap { prepared[$0.handle]?.request.follow }
+        let wanted = follow?.waypoints ?? []
+        guard wanted != pins.map(\.waypoint) else { return }
+        mapView.removeAnnotations(pins)
+        pins = wanted.map(WaypointAnnotation.init)
+        mapView.addAnnotations(pins)
     }
 
     private func layoutRouteAnnotations() {
@@ -778,6 +790,9 @@ extension AppleNavigationProvider: MKMapViewDelegate {
         }
         if let meeting = annotation as? MeetingPointAnnotation {
             return MainActor.assumeIsolated { groupLayer.view(for: meeting) }
+        }
+        if let pin = annotation as? WaypointAnnotation {
+            return MainActor.assumeIsolated { WaypointAnnotationView(pin) }
         }
         guard let route = annotation as? RoutePreviewAnnotation else { return nil }
         return MainActor.assumeIsolated {

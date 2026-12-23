@@ -313,6 +313,21 @@ private struct RouteChoice: View {
             Section("Climb") { ElevationSummary(profile: profile) }
         }
 
+        if let ref = pending.savedRoute, case let pins = model.routes.waypoints(ref), !pins.isEmpty {
+            Section {
+                DisclosureGroup("\(pins.count) \(pins.count == 1 ? "place" : "places") along the way") {
+                    ForEach(Array(pins.enumerated()), id: \.offset) { _, pin in
+                        LabeledContent {
+                            Text(Format.distance(pin.alongMetres)).monospacedDigit()
+                        } label: {
+                            Label(pin.title, systemImage: pin.symbol)
+                        }
+                    }
+                }
+                .accessibilityIdentifier("routeWaypoints")
+            }
+        }
+
         PreRideReady()
 
         if model.mode == .live, pending.savedRoute == nil {

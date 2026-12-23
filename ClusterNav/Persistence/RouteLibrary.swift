@@ -15,6 +15,8 @@ struct SavedRoute: Codable, Identifiable, Equatable, Sendable {
     var elevation: ElevationProfile?
     /// First and last point; nil in older records.
     var ends: [Coordinate]?
+    /// Pins from the file; nil in older records.
+    var waypoints: [RouteWaypoint]?
 }
 
 /// Routes imported from GPX files: a small index, and one file per line so listing them
@@ -33,7 +35,7 @@ final class RouteLibrary {
 
     init(directory: URL) {
         self.directory = directory.appendingPathComponent("routes", isDirectory: true)
-        index = RecordFile(directory: self.directory, name: "index.json", schemaVersion: 1, maxBytes: 100_000)
+        index = RecordFile(directory: self.directory, name: "index.json", schemaVersion: 1, maxBytes: 2_000_000)
         do {
             routes = try index.load() ?? []
         } catch {
@@ -50,7 +52,8 @@ final class RouteLibrary {
         let route = SavedRoute(id: UUID(), name: file.name ?? fallback, distanceMetres: file.distanceMetres,
                                longestGapMetres: file.longestGapMetres, recordedSeconds: file.recordedSeconds, importedAt: now,
                                gaps: file.gaps, elevation: file.elevation,
-                               ends: [file.points[0], file.points[file.points.count - 1]])
+                               ends: [file.points[0], file.points[file.points.count - 1]],
+                               waypoints: file.waypoints.isEmpty ? nil : file.waypoints)
         let line = lineFile(route.id)
         do {
             try line.save(file.points.flatMap { [$0.latitude, $0.longitude] })
@@ -98,6 +101,15 @@ final class RouteLibrary {
         routes.first { $0.id == ref.id }?.elevation.map { ref.reversed ? $0.reversed : $0 }
     }
 
+    /// In riding order, with distances from where this ride along it begins.
+    func waypoints(_ ref: SavedRouteRef) -> [RouteWaypoint] {
+        guard let route = routes.first(where: { $0.id == ref.id }), let pins = route.waypoints else { return [] }
+        guard ref.reversed else { return pins }
+        return pins.reversed().map {
+            RouteWaypoint(at: $0.at, name: $0.name, kind: $0.kind, alongMetres: max(route.distanceMetres - $0.alongMetres, 0))
+        }
+    }
+
     func followed(_ ref: SavedRouteRef) -> FollowedRoute? {
         guard let route = routes.first(where: { $0.id == ref.id }) else { return nil }
         if cached?.id != ref.id {
@@ -108,7 +120,8 @@ final class RouteLibrary {
             guard let line = RouteLine(points: points, seconds: route.recordedSeconds, gaps: route.gaps ?? []) else { return nil }
             cached = (ref.id, line)
         }
-        return cached.map { FollowedRoute(ref: ref, name: route.name, line: ref.reversed ? $0.line.reversed() : $0.line) }
+        return cached.map { FollowedRoute(ref: ref, name: route.name, line: ref.reversed ? $0.line.reversed() : $0.line,
+                                           waypoints: waypoints(ref)) }
     }
 
     @discardableResult

@@ -26,6 +26,7 @@ struct FollowedRoute: Sendable, Equatable {
     let ref: SavedRouteRef
     let name: String
     let line: RouteLine
+    var waypoints: [RouteWaypoint] = []
 }
 
 /// How to get to a saved route when directions to it aren't available.
