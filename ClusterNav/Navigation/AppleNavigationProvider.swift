@@ -313,11 +313,16 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     }
 
     func commitFasterRoute(_ offer: FasterRouteOffer) -> Bool {
-        guard guiding, let sample = lastFix?.sample, let candidate = prepared[offer.handle]?.candidates.first,
+        guard guiding, let fix = lastFix, let candidate = prepared[offer.handle]?.candidates.first,
               let line = RouteLine(candidate.route),
-              case .onLine(let along) = line.join(from: sample.coordinate, progress: 0) else { return false }
+              case .onLine(let along) = line.join(from: fix.sample.coordinate, progress: 0) else { return false }
         prepared[offer.handle]?.candidates = [Self.remainder(of: candidate, line, from: along)]
-        return commitPreparedRoute(offer.handle, option: offer.option.id)
+        let speed = lastSpeedOnRoute
+        guard commitPreparedRoute(offer.handle, option: offer.option.id) else { return false }
+        // A tunnel may come before the next position, and an estimate needs a place and a speed.
+        lastSpeedOnRoute = speed
+        _ = active?.engine.update(fix.fix)
+        return true
     }
 
     private func keep(_ candidates: [PlannedCandidate], for request: NavigationRouteRequest, origin: Coordinate,

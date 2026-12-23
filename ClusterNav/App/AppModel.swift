@@ -1572,6 +1572,7 @@ final class AppModel {
         }
         fasterRoute = nil
         coordinator.replaceRoute()
+        voice.reset()
         context.preferences = routePreferences
         ride = context
         recovery.commit(context, startedAt: rideStartedAt ?? clock.wallNow, now: clock.wallNow)
@@ -2286,6 +2287,8 @@ final class AppModel {
                 if routeApproach == nil { approachAnnounced = false }
             }
             checkFasterRoute(snapshot)
+            // It may have changed the route, and this turn belongs to the old one.
+            guard coordinator.generation == snapshot.generation else { return updateNavigationState() }
             updateNavigationState()
             if let pending = pendingTrackFix, mode == .live, journeyStarted, isRiding, !arrivalFinalized,
                pending.session == snapshot.session, pending.generation == snapshot.generation,

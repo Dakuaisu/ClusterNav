@@ -108,6 +108,42 @@ struct FasterRouteTests {
         #expect(h.spy.fasterCommitted.isEmpty && h.model.fasterRoute == nil)
     }
 
+    @Test func aTurnOnTheOldRouteIsNotSpokenOverTheSwitch() throws {
+        _ = try offered()
+        h.speech.finish()
+        h.spy.riddenLine = (try #require(RouteLine(points: [h.office, FakeDirections.point(h.office, x: 0, y: 9_000)])), 4_850)
+        h.emit(metres: 40)
+        #expect(h.spy.fasterCommitted.count == 1)
+        #expect(h.speech.texts.last == "Switched to the faster route.", "\(h.speech.texts)")
+        let stops = h.speech.stops
+        h.wait(1)
+        h.emit(metres: 5_000, generation: 1)
+        #expect(h.speech.stops == stops, "the first position on the new route doesn't cut it off")
+    }
+
+    /// The real provider: into a tunnel right after the switch.
+    @Test func theTunnelEstimateCarriesOverToTheNewRoute() async throws {
+        let r = AppReplayRunner()
+        func at(_ x: Double, _ y: Double) -> Coordinate { FakeDirections.point(r.origin, x: x, y: y) }
+        func planned(_ points: [Coordinate], _ seconds: Double) -> PlannedCandidate {
+            PlannedCandidate(route: PlannedRoute(steps: zip(points, points.dropFirst()).map { PlannedStep(points: [$0, $1], instructions: "Turn right") },
+                                                 expectedTravelSeconds: seconds), line: points,
+                             option: RouteOption(id: 0, name: "Bypass", distanceMetres: 9_000, expectedSeconds: seconds, hasTolls: false, hasHighways: false))
+        }
+        _ = r.run([.fix(x: 0, y: 0, speed: 10), .confirm])
+        r.directions.answer(.success([planned([at(0, 0), at(0, 9_000)], 900)]))
+        _ = r.run([.start, .advance(milliseconds: 298_000), .fix(x: 0, y: 600, speed: 10), .advance(milliseconds: 2_000)])
+        #expect(r.faster.queries.count == 1)
+        r.faster.answer(.success([planned([at(0, 600), at(0, 3_000), at(800, 3_000), at(800, 9_000), at(0, 9_000)], 500),
+                                  planned([at(0, 600), at(0, 9_000)], 1_300)]))
+        for _ in 0..<500 where r.model.fasterRoute == nil { try await Task.sleep(for: .milliseconds(5)) }
+        _ = r.run([.advance(milliseconds: 28_000), .fix(x: 0, y: 900, speed: 10), .advance(milliseconds: 2_500)])
+        #expect(r.model.fasterRoute == nil && r.model.isRiding && r.provider.riddenLine?.line.length ?? 0 > 8_500)
+        _ = r.run([.advance(milliseconds: 6_000)])
+        let guess = try #require(r.model.estimate)
+        #expect(abs(guess.step.distanceMetres - 2_000) <= 100 && guess.step.maneuver == .turnRight)
+    }
+
     @Test func aRerouteOrTheEndOfTheRideDropsIt() throws {
         _ = try offered()
         h.model.requestReroute(.manual)

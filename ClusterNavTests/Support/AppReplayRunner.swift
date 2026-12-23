@@ -31,6 +31,7 @@ final class AppReplayRunner {
     let timers = ManualRideTimers(clock: ManualClock(wallNow: Date(timeIntervalSince1970: 1_800_000_000)))
     let location = FakeLocation()
     let directions = FakeDirections()
+    let faster = FakeDirections()
     let connectivity = FakeConnectivity()
     let speech = FakeSpeech()
     let mine: FakeGroupTransport
@@ -49,7 +50,8 @@ final class AppReplayRunner {
         mine = FakeGroupTransport(relay: relay)
         friend = FakeGroupTransport(relay: relay)
         provider = AppleNavigationProvider(clock: timers.clock, timers: timers, defaults: defaults,
-                                           location: location, directions: directions, legDirections: FakeDirections())
+                                           location: location, directions: directions, legDirections: FakeDirections(),
+                                           fasterDirections: faster)
         model = AppModel(configuration: AppConfiguration(navigationProvider: .apple, googleAPIKey: nil,
                                                          liveNavigationAuthorized: false, provenStatusProfile: nil,
                                                          groupRelayHost: "relay.test"),
