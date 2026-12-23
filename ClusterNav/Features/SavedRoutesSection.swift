@@ -9,8 +9,6 @@ struct SavedRoutesSection: View {
     @State private var renaming: SavedRoute?
     @State private var newName = ""
 
-    private static let gpx = UTType(importedAs: "com.topografix.gpx", conformingTo: .xml)
-
     var body: some View {
         Section {
             ForEach(model.routes.routes) { route in
@@ -25,14 +23,22 @@ struct SavedRoutesSection: View {
                                 Text(route.name).foregroundStyle(Color.primary)
                                 Text(Self.detail(route)).font(.caption).foregroundStyle(Color.secondary)
                             }
+                            .multilineTextAlignment(.leading)
                             Spacer(minLength: 0)
                         }
                         .contentShape(Rectangle())
                     }
                     .accessibilityIdentifier("route-\(route.name)")
+                    RowShareButton(file: SharedGPX(name: route.name) { [model] in model.routeFile(route.id, withoutEnds: false) })
                     RowMenu(name: route.name) {
                         Button("Ride it in reverse", systemImage: "arrow.uturn.backward") {
                             model.rideRoute(SavedRouteRef(id: route.id, reversed: true))
+                        }
+                        if route.distanceMetres >= 2_500 {
+                            let file = SharedGPX(name: route.name) { [model] in model.routeFile(route.id, withoutEnds: true) }
+                            ShareLink(item: file, preview: file.preview) {
+                                Label("Share without the first and last 500 m", systemImage: "square.and.arrow.up")
+                            }
                         }
                         Button("Rename", systemImage: "pencil") {
                             newName = route.name
@@ -46,7 +52,7 @@ struct SavedRoutesSection: View {
             }
             Button("Import a GPX file", systemImage: "square.and.arrow.down") { importing = true }
                 .accessibilityIdentifier("importGPXButton")
-                .fileImporter(isPresented: $importing, allowedContentTypes: [Self.gpx, .xml]) { result in
+                .fileImporter(isPresented: $importing, allowedContentTypes: [SharedGPX.type, .xml]) { result in
                     if case .success(let url) = result { Task { await model.importRoute(from: url) } }
                 }
             if let message = model.routeMessage ?? model.routes.problem {
@@ -56,7 +62,7 @@ struct SavedRoutesSection: View {
         } header: {
             Text("GPX routes")
         } footer: {
-            Text("Follows the line in the file. Turns are worked out from its shape, so there are no road names.")
+            Text("Follows the line in the file. Turns are worked out from its shape, so there are no road names. Sharing sends the whole line, which may begin at your home; the menu can leave out both ends.")
         }
         .alert("Rename route", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $newName)

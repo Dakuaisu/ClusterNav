@@ -70,6 +70,21 @@ public struct RidePlanList: Sendable, Equatable, Codable {
         return true
     }
 
+    /// A plan from somebody else never replaces one of the rider's own. Its name here, or nil when full.
+    public mutating func add(_ plan: RidePlan) -> String? {
+        guard items.count < Self.maxPlans else { return nil }
+        let taken = Set(items.map { $0.name.lowercased() })
+        let base = String((plan.name.isEmpty ? plan.destination.label : plan.name).prefix(FavouritesList.maxLabelLength - 3))
+        var plan = plan
+        plan.name = base
+        var number = 2
+        while taken.contains(plan.name.lowercased()) {
+            plan.name = "\(base) \(number)"
+            number += 1
+        }
+        return save(plan) ? plan.name : nil
+    }
+
     public mutating func remove(_ id: UUID) {
         items.removeAll { $0.id == id }
     }

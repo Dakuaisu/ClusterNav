@@ -191,19 +191,26 @@ struct DestinationPicker: View {
             if !model.plans.items.isEmpty {
                 Section {
                     ForEach(model.plans.items) { plan in
-                        Button {
-                            model.usePlan(plan)
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "point.topleft.down.to.point.bottomright.curvepath.fill")
-                                    .foregroundStyle(.tint)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(plan.name).foregroundStyle(Color.primary)
-                                    Text(plan.summary).font(.caption).foregroundStyle(Color.secondary)
+                        HStack {
+                            Button {
+                                model.usePlan(plan)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "point.topleft.down.to.point.bottomright.curvepath.fill")
+                                        .foregroundStyle(.tint)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(plan.name).foregroundStyle(Color.primary)
+                                        Text(plan.summary).font(.caption).foregroundStyle(Color.secondary)
+                                    }
+                                    .multilineTextAlignment(.leading)
+                                    Spacer(minLength: 0)
                                 }
+                                .contentShape(Rectangle())
                             }
+                            .accessibilityIdentifier("plan-\(plan.name)")
+                            RowShareButton(file: SharedGPX(name: plan.name) { GPXExport.plan(plan) })
                         }
-                        .accessibilityIdentifier("plan-\(plan.name)")
+                        .buttonStyle(.borderless)
                         .swipeActions {
                             Button("Delete", role: .destructive) { model.deletePlan(plan.id) }
                         }
@@ -211,7 +218,7 @@ struct DestinationPicker: View {
                 } header: {
                     Text("Ride plans")
                 } footer: {
-                    Text("A plan keeps the destination, stops and route choices. The route itself is calculated fresh from where you are, and Avoid tolls and Avoid highways are set to the plan's choices.")
+                    Text("A plan keeps the destination, stops and route choices. The route itself is calculated fresh from where you are, and Avoid tolls and Avoid highways are set to the plan's choices. Sharing sends the places and their names; a friend opens the file in ClusterNav.")
                 }
             }
 

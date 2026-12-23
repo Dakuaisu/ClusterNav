@@ -113,15 +113,31 @@ final class RouteLibrary {
     func followed(_ ref: SavedRouteRef) -> FollowedRoute? {
         guard let route = routes.first(where: { $0.id == ref.id }) else { return nil }
         if cached?.id != ref.id {
-            guard let values = try? lineFile(ref.id).load() else { return nil }
-            let points = stride(from: 0, to: values.count - 1, by: 2).compactMap {
-                Coordinate(latitude: values[$0], longitude: values[$0 + 1])
-            }
-            guard let line = RouteLine(points: points, seconds: route.recordedSeconds, gaps: route.gaps ?? []) else { return nil }
+            guard let points = points(ref.id), let line = RouteLine(points: points, seconds: route.recordedSeconds, gaps: route.gaps ?? []) else { return nil }
             cached = (ref.id, line)
         }
         return cached.map { FollowedRoute(ref: ref, name: route.name, line: ref.reversed ? $0.line.reversed() : $0.line,
                                            waypoints: waypoints(ref)) }
+    }
+
+    private func points(_ id: UUID) -> [Coordinate]? {
+        guard let values = try? lineFile(id).load() else { return nil }
+        return stride(from: 0, to: values.count - 1, by: 2).compactMap { Coordinate(latitude: values[$0], longitude: values[$0 + 1]) }
+    }
+
+    /// To hand to somebody else. Nil when it can't be read, or is too short to leave its ends out.
+    func gpx(_ id: UUID, withoutEnds: Bool) -> String? {
+        guard let route = routes.first(where: { $0.id == id }), let points = points(id), points.count >= 2 else { return nil }
+        let gaps = route.gaps ?? [], pins = route.waypoints ?? []
+        guard withoutEnds else { return GPXExport.route(name: route.name, points: points, gaps: gaps, waypoints: pins) }
+        return GPXExport.withoutEnds(points, gaps: gaps, waypoints: pins).map {
+            GPXExport.route(name: route.name, points: $0.points, gaps: $0.gaps, waypoints: $0.waypoints)
+        }
+    }
+
+    enum Contents: Sendable, Equatable {
+        case route(GPXFile)
+        case plan(RidePlan)
     }
 
     @discardableResult
@@ -141,7 +157,7 @@ final class RouteLibrary {
         RecordFile(directory: directory, name: "\(id.uuidString).json", schemaVersion: 1, maxBytes: 2_000_000)
     }
 
-    nonisolated static func read(_ url: URL) async -> Result<GPXFile, GPXFile.Problem> {
+    nonisolated static func read(_ url: URL) async -> Result<Contents, GPXFile.Problem> {
         await Task.detached(priority: .userInitiated) {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -149,8 +165,9 @@ final class RouteLibrary {
                 return .failure(.tooLarge)
             }
             guard let data = try? Data(contentsOf: url) else { return .failure(.unreadable) }
+            if let plan = GPXExport.readPlan(data) { return .success(.plan(plan)) }
             do throws(GPXFile.Problem) {
-                return .success(try GPXFile.parse(data))
+                return .success(.route(try GPXFile.parse(data)))
             } catch {
                 return .failure(error)
             }

@@ -1051,7 +1051,14 @@ final class AppModel {
     func importRoute(from url: URL) async {
         routeMessage = "Reading \(url.lastPathComponent)…"
         switch await RouteLibrary.read(url) {
-        case .success(let file):
+        case .success(.plan(let plan)):
+            guard let name = plans.add(plan) else {
+                routeMessage = "You already have \(RidePlanList.maxPlans) ride plans. Delete one first."
+                return
+            }
+            persistPlans()
+            routeMessage = "Saved \(name) in your ride plans."
+        case .success(.route(let file)):
             let name = url.deletingPathExtension().lastPathComponent
             routeMessage = routes.add(file, fallbackName: name, now: clock.wallNow)
                 ?? "Saved \(file.name ?? name). Tap it to see it on the map."
@@ -1063,6 +1070,15 @@ final class AppModel {
             case .tooSparse: "That file only has points far apart, so it doesn't show which roads to take. Export it as a track instead."
             }
         }
+    }
+
+    /// To hand to somebody else. Nil, with a message below the routes, when it can't be made.
+    func routeFile(_ id: UUID, withoutEnds: Bool) -> String? {
+        let text = routes.gpx(id, withoutEnds: withoutEnds)
+        if text == nil {
+            routeMessage = withoutEnds ? "Too little is left of this route without its ends." : "This route can't be read right now."
+        }
+        return text
     }
 
     func deleteRoute(_ id: UUID) {

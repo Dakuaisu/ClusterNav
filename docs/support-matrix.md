@@ -96,6 +96,7 @@ Latest test run (2026-11-21): 179 core tests and 154 app unit tests passed, and 
 | Just ride | Records and shows speed, time, distance and altitude without a route; nothing is sent to the dashboard. Unit-tested and seen on a Mac without GPS; **not ridden** | NextFeaturesTests |
 | Turn after the next | Shown and spoken when it follows within 150 m; phone only | FollowingTurnTests |
 | Hot phone | Reacts to iOS's own heat report (serious or critical); **not seen on a hot phone** | NextFeaturesTests |
+| Sharing routes and plans | Written as GPX files and read back in tests; **not sent to another phone** | GPXExportTests, SharingTests |
 | App Store | The app has a privacy manifest. **It has no icon yet and hasn't been submitted** | AppReviewTests |
 | Widgets | Parked bike and quick ride. Shared storage is signed into the build; links are tested. **Not placed on a Home Screen or Lock Screen** | NextFeaturesTests |
 | Ride picture, diagnostic log | Rendered and exported in tests; **sharing to another app not tried** | NextFeaturesTests, DiagnosticsTests |

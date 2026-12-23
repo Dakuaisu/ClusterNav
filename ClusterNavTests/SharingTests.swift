@@ -1,0 +1,35 @@
+import Foundation
+import RideCore
+import Testing
+@testable import ClusterNav
+
+@MainActor
+struct SharingTests {
+    private func file(_ text: String) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).gpx")
+        try Data(text.utf8).write(to: url)
+        return url
+    }
+
+    @Test func aFriendsPlanIsSavedAndNothingStarts() async throws {
+        let h = RideHarness()
+        let plan = RidePlan(name: "Coast", destination: Favourite(label: "Office", coordinate: h.office), stops: [h.fuel],
+                            preferences: RoutePreferences(avoidTolls: true, avoidHighways: false))
+        await h.model.importRoute(from: try file(GPXExport.plan(plan)))
+        #expect(h.model.plans.items.map(\.summary) == [plan.summary] && h.model.routes.routes.isEmpty)
+        #expect(h.model.routeMessage == "Saved Coast in your ride plans." && h.model.stage == .choosing && h.spy.routeRequests == 0)
+        #expect(RideHarness(storage: h.storage, defaults: h.defaults).model.plans.items.count == 1)
+    }
+
+    @Test func aSavedRouteCanBeHandedOnWithOrWithoutItsEnds() async throws {
+        let h = RideHarness()
+        let points = (0...100).map { Coordinate(latitude: 12.97 + Double($0) * 0.00045, longitude: 77.59)! }
+        await h.model.importRoute(from: try file(GPXExport.route(name: "Hills", points: points, gaps: [], waypoints: [])))
+        let route = try #require(h.model.routes.routes.first)
+        let whole = try GPXFile.parse(Data(try #require(h.model.routes.gpx(route.id, withoutEnds: false)).utf8))
+        let cut = try GPXFile.parse(Data(try #require(h.model.routes.gpx(route.id, withoutEnds: true)).utf8))
+        #expect(whole.name == "Hills" && whole.points.count == 101 && cut.points[0].distance(to: points[0]) >= 499)
+        #expect(h.model.routes.gpx(UUID(), withoutEnds: false) == nil)
+        #expect(SharedGPX(name: "A/B: \"x\"\n", make: { nil }).fileName == "A B   x.gpx" && SharedGPX(name: "..", make: { nil }).fileName == "Route.gpx")
+    }
+}
