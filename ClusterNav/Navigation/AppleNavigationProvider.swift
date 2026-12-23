@@ -83,7 +83,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     private let directions: DirectionsClient
     /// Later legs, so that they never cancel a route the rider is waiting for.
     private let legDirections: DirectionsClient
-    private let fasterDirections: DirectionsClient
+    private let checkDirections: DirectionsClient
     private let clock: RideClock
     private let timers: RideTimers
     private let defaults: UserDefaults
@@ -129,14 +129,14 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
 
     init(clock: RideClock, timers: RideTimers, defaults: UserDefaults = .standard,
          location: LocationClient? = nil, directions: DirectionsClient? = nil,
-         legDirections: DirectionsClient? = nil, fasterDirections: DirectionsClient? = nil) {
+         legDirections: DirectionsClient? = nil, checkDirections: DirectionsClient? = nil) {
         self.clock = clock
         self.timers = timers
         self.defaults = defaults
         self.location = location ?? CoreLocationClient()
         self.directions = directions ?? MapKitDirectionsClient()
         self.legDirections = legDirections ?? MapKitDirectionsClient()
-        self.fasterDirections = fasterDirections ?? MapKitDirectionsClient()
+        self.checkDirections = checkDirections ?? MapKitDirectionsClient()
         termsAccepted = defaults.bool(forKey: Self.termsKey)
         super.init()
         mapView.delegate = self
@@ -287,27 +287,33 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         }
     }
 
-    func findFasterRoute(_ request: NavigationRouteRequest, secondsLeft: Double,
-                         completion: @escaping @MainActor (FasterRouteOffer?) -> Void) {
-        guard let (line, along) = riddenLine, let sample = lastFix?.sample else { return completion(nil) }
+    func checkRoute(_ request: NavigationRouteRequest, secondsLeft: Double,
+                    completion: @escaping @MainActor (RouteCheck) -> Void) {
+        guard let (line, along) = riddenLine, let sample = lastFix?.sample else { return completion(RouteCheck()) }
         let query = DirectionsQuery(origin: sample.coordinate, destination: request.target,
                                     avoidTolls: request.preferences.avoidTolls,
                                     avoidHighways: request.preferences.avoidHighways, alternatives: true)
         let speed = sample.speed ?? 0
-        fasterDirections.calculate(query) { [weak self] result in
-            guard let candidates = try? result.get() else { return completion(nil) }
+        checkDirections.calculate(query) { [weak self] result in
+            guard let candidates = try? result.get() else { return completion(RouteCheck()) }
             // Comparing long lines point by point is too slow for the main thread.
             Task { [weak self] in
-                let find = await Task.detached(priority: .utility) {
-                    FasterRoute.find(among: candidates.map(\.route), riding: line, along: along,
-                                     secondsLeft: secondsLeft, speed: speed)
+                let found = await Task.detached(priority: .utility) {
+                    FasterRoute.check(candidates.map(\.route), riding: line, along: along, secondsLeft: secondsLeft, speed: speed)
                 }.value
-                guard let self, let find, guiding, riddenLine?.line == line,
-                      case .success(let route) = keep([candidates[find.index]], for: request,
-                                                      origin: sample.coordinate, joinAlong: 0),
-                      let option = route.options.first else { return completion(nil) }
-                completion(FasterRouteOffer(handle: route.handle, option: option, savedSeconds: find.savedSeconds,
-                                            forkAlong: along + find.forkMetres))
+                guard let self, guiding, riddenLine?.line == line else { return completion(RouteCheck()) }
+                var check = RouteCheck()
+                if let seconds = found.secondsLeft {
+                    active?.engine.setSecondsLeft(seconds, from: along)
+                    check.left = .init(seconds: seconds, metres: line.length - along)
+                }
+                if let faster = found.faster,
+                   case .success(let route) = keep([candidates[faster.index]], for: request, origin: sample.coordinate, joinAlong: 0),
+                   let option = route.options.first {
+                    check.offer = FasterRouteOffer(handle: route.handle, option: option, savedSeconds: faster.savedSeconds,
+                                                   forkAlong: along + faster.forkMetres)
+                }
+                completion(check)
             }
         }
     }
@@ -474,7 +480,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         approach = nil
         stranded = false
         legDirections.cancel()
-        fasterDirections.cancel()
+        checkDirections.cancel()
         prepared = [:]
         previewing = nil
         drawRoutes()

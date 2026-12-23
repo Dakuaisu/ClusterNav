@@ -21,10 +21,10 @@ struct FasterRouteTests {
     private func offered() throws -> FasterRouteOffer {
         h.startRide()
         rideToCheck()
-        let search = try #require(h.spy.fasterSearches.last)
+        let search = try #require(h.spy.checks.last)
         #expect(search.request.target == h.office && search.request.generation == RouteGeneration(1))
         let offer = offer()
-        search.answer(offer)
+        search.answer(RouteCheck(offer: offer))
         #expect(h.model.fasterRoute == offer && offer.minutes == 6)
         return offer
     }
@@ -41,7 +41,7 @@ struct FasterRouteTests {
         h.emit(metres: 250, generation: 1)
         #expect(h.model.guidance?.generation == RouteGeneration(1) && h.model.isRiding)
         rideToCheck()
-        #expect(h.spy.fasterSearches.count == 2, "and it keeps looking")
+        #expect(h.spy.checks.count == 2, "and it keeps looking")
     }
 
     @Test(arguments: [true, false]) func anOfferNotTakenGoesAwayForAWhile(_ tapped: Bool) throws {
@@ -49,10 +49,11 @@ struct FasterRouteTests {
         let offer = try offered()
         if tapped { h.model.declineFasterRoute() } else { h.wait(60) }
         #expect(h.model.fasterRoute == nil && h.spy.discarded == [offer.handle] && h.spy.fasterCommitted.isEmpty)
-        rideToCheck(600)
-        #expect(h.spy.fasterSearches.count == 1)
-        rideToCheck(300)
-        #expect(h.spy.fasterSearches.count == 2)
+        for minute in [10, 15, 20] {
+            rideToCheck(tapped || minute > 10 ? 300 : 240)
+            h.spy.checks.last?.answer(RouteCheck(offer: self.offer()))
+            #expect((h.model.fasterRoute != nil) == (minute == (tapped ? 20 : 25)), "\(minute)")
+        }
     }
 
     @Test func theOfferEndsBeforeTheWaysPart() throws {
@@ -152,24 +153,25 @@ struct FasterRouteTests {
         h.wait(299)
         h.emit(generation: 1)
         h.wait(1)
-        let late = try #require(h.spy.fasterSearches.last)
-        #expect(h.spy.fasterSearches.count == 2)
+        let late = try #require(h.spy.checks.last)
+        #expect(h.spy.checks.count == 2)
         h.model.stopNavigation()
-        late.answer(offer())
+        late.answer(RouteCheck(offer: offer()))
         #expect(h.model.fasterRoute == nil)
         h.wait(2_000)
-        #expect(h.spy.fasterSearches.count == 2)
+        #expect(h.spy.checks.count == 2)
     }
 
     @Test func nothingIsAskedOfflineOrWhenTurnedOff() {
         h.startRide()
         h.connectivity.set(false)
         rideToCheck()
-        #expect(h.spy.fasterSearches.isEmpty)
+        #expect(h.spy.checks.isEmpty)
         h.connectivity.set(true)
         h.model.looksForFasterRoutes = false
+        h.model.warnsOfTraffic = false
         rideToCheck()
-        #expect(h.spy.fasterSearches.isEmpty)
+        #expect(h.spy.checks.isEmpty)
     }
 
     /// The real provider, from the search to guiding along the other road.
@@ -177,7 +179,7 @@ struct FasterRouteTests {
         let timers = ManualRideTimers(clock: ManualClock()), location = FakeLocation(), directions = FakeDirections(), faster = FakeDirections()
         let provider = AppleNavigationProvider(clock: timers.clock, timers: timers, defaults: UserDefaults(suiteName: UUID().uuidString)!,
                                                location: location, directions: directions, legDirections: FakeDirections(),
-                                               fasterDirections: faster)
+                                               checkDirections: faster)
         func at(_ x: Double, _ y: Double) -> Coordinate { FakeDirections.point(h.office, x: x, y: y) }
         func planned(_ points: [Coordinate], _ seconds: Double) -> PlannedCandidate {
             PlannedCandidate(route: PlannedRoute(steps: zip(points, points.dropFirst()).map { PlannedStep(points: [$0, $1], instructions: "Turn right") },
@@ -194,12 +196,12 @@ struct FasterRouteTests {
         directions.answer(.success([planned([at(0, 0), at(0, 9_000)], 900)]))
         #expect(provider.commitPreparedRoute(try #require(handle), option: 0))
         provider.startGuidance()
-        var offer: FasterRouteOffer??
-        provider.findFasterRoute(request(1), secondsLeft: 900) { offer = .some($0) }
+        var offer: RouteCheck?
+        provider.checkRoute(request(1), secondsLeft: 900) { offer = $0 }
         #expect(faster.queries.last?.alternatives == true)
         faster.answer(.success([planned([at(0, 0), at(0, 2_000), at(800, 2_000), at(800, 9_000), at(0, 9_000)], 700), planned([at(0, 0), at(0, 9_000)], 1_300)]))
         for _ in 0..<500 where offer == nil { try await Task.sleep(for: .milliseconds(5)) }
-        let found = try #require(offer ?? nil)
+        let found = try #require(offer?.offer)
         #expect(found.savedSeconds == 600 && abs(found.forkAlong - 2_000) <= 100)
         #expect(provider.riddenLine?.line.length ?? 0 < 9_100, "still on the old route")
         timers.advance(by: .seconds(30))
@@ -212,5 +214,75 @@ struct FasterRouteTests {
         #expect(last?.generation == RouteGeneration(1) && last?.state == .active)
         #expect(abs((last?.step?.distanceMetres ?? 0) - 1_380) <= 30, "\(String(describing: last?.step))")
         #expect(abs((last?.remainingMetres ?? 0) - 9_980) <= 60)
+    }
+
+    // MARK: Traffic
+
+    private func check(_ seconds: Double, _ metres: Double, offer: FasterRouteOffer? = nil) {
+        rideToCheck()
+        h.spy.checks.last?.answer(RouteCheck(offer: offer, left: .init(seconds: seconds, metres: metres)))
+    }
+
+    @Test func delaysThatAddUpAreMentionedOnceEvenAfterADeclinedOffer() {
+        h.startRide()
+        check(3_600, 60_000, offer: offer())
+        h.model.declineFasterRoute()
+        check(3_420, 55_000)
+        #expect(h.model.trafficDelay == nil, "two minutes")
+        check(3_240, 50_000)
+        check(3_060, 45_000)
+        #expect((5...7).contains(h.model.trafficDelay ?? 0))
+        h.speech.finish()
+        #expect(h.speech.texts.last?.hasPrefix("Traffic ahead") == true)
+        h.wait(60)
+        #expect(h.model.trafficDelay == nil)
+        h.wait(239)
+        h.emit()
+        h.wait(1)
+        h.spy.checks.last?.answer(RouteCheck(left: .init(seconds: 2_760, metres: 40_000)))
+        #expect(h.model.trafficDelay == nil, "not the same delay again")
+    }
+
+    @Test func aFasterRouteIsOfferedInsteadOfTheDelay() {
+        h.startRide()
+        check(3_600, 60_000)
+        check(3_900, 55_000, offer: offer())
+        #expect(h.model.trafficDelay == nil && h.model.fasterRoute != nil)
+    }
+
+    @Test func eachSettingWorksWithoutTheOther() {
+        h.model.warnsOfTraffic = false
+        h.startRide()
+        check(3_600, 60_000)
+        check(4_200, 55_000)
+        #expect(h.model.trafficDelay == nil)
+        h.model.warnsOfTraffic = true
+        h.model.looksForFasterRoutes = false
+        check(4_800, 50_000, offer: offer())
+        #expect(h.model.fasterRoute == nil && h.model.trafficDelay != nil && h.spy.discarded.count == 1)
+        h.model.warnsOfTraffic = false
+        let asked = h.spy.checks.count
+        rideToCheck()
+        #expect(h.spy.checks.count == asked)
+    }
+
+    /// The real provider: the arrival time follows the road being ridden.
+    @Test func theArrivalTimeFollowsTraffic() async throws {
+        let r = AppReplayRunner()
+        func at(_ y: Double) -> Coordinate { FakeDirections.point(r.origin, x: 0, y: y) }
+        func planned(_ from: Double, _ seconds: Double) -> PlannedCandidate {
+            PlannedCandidate(route: PlannedRoute(steps: [PlannedStep(points: [at(from), at(9_000)], instructions: "")], expectedTravelSeconds: seconds),
+                             line: [at(from), at(9_000)],
+                             option: RouteOption(id: 0, name: "", distanceMetres: 9_000 - from, expectedSeconds: seconds, hasTolls: false, hasHighways: false))
+        }
+        _ = r.run([.fix(x: 0, y: 0, speed: 5), .confirm])
+        r.directions.answer(.success([planned(0, 1_800)]))
+        _ = r.run([.start, .advance(milliseconds: 298_000), .fix(x: 0, y: 1_500, speed: 5), .advance(milliseconds: 2_000)])
+        #expect(r.model.guidance?.remainingSeconds == 1_500)
+        r.faster.answer(.success([planned(1_500, 2_100)]))
+        for _ in 0..<500 where r.model.trafficDelay == nil { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(r.model.trafficDelay == 10)
+        _ = r.run([.fix(x: 0, y: 1_510, speed: 5)])
+        #expect(abs((r.model.guidance?.remainingSeconds ?? 0) - 2_097) <= 2)
     }
 }

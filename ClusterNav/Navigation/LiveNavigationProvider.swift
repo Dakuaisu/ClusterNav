@@ -83,6 +83,17 @@ struct FasterRouteOffer: Equatable, Sendable {
     var minutes: Int { Int(savedSeconds / 60) }
 }
 
+struct RouteCheck: Equatable, Sendable {
+    var offer: FasterRouteOffer?
+    /// Time and distance left on the road being ridden, when that is known.
+    var left: Left?
+
+    struct Left: Equatable, Sendable {
+        let seconds: Double
+        let metres: Double
+    }
+}
+
 /// Whether the rider is still where a prepared route starts.
 enum StartCheck: Equatable, Sendable {
     case ready
@@ -165,9 +176,9 @@ protocol LiveNavigationProvider: AnyObject {
     /// Calculates a later leg while there is a connection. Leaves everything else alone.
     func calculateLeg(from: Coordinate, to: Coordinate, preferences: RoutePreferences,
                       completion: @escaping @MainActor (PlannedCandidate?) -> Void)
-    /// Looks for a route that beats the one being ridden, which stays as it is. Nil when there is none.
-    func findFasterRoute(_ request: NavigationRouteRequest, secondsLeft: Double,
-                         completion: @escaping @MainActor (FasterRouteOffer?) -> Void)
+    /// Asks how the road being ridden is doing, and corrects its arrival time. It stays the active route.
+    func checkRoute(_ request: NavigationRouteRequest, secondsLeft: Double,
+                    completion: @escaping @MainActor (RouteCheck) -> Void)
     /// Makes it the active route from where the rider is now. Synchronous and silent.
     func commitFasterRoute(_ offer: FasterRouteOffer) -> Bool
     /// A guess at the next turn from the last speed on the route, for a gap in GPS.
@@ -202,8 +213,8 @@ extension LiveNavigationProvider {
     func estimate(at instant: MonotonicInstant) -> GuidanceEstimate? { nil }
     func calculateLeg(from: Coordinate, to: Coordinate, preferences: RoutePreferences,
                       completion: @escaping @MainActor (PlannedCandidate?) -> Void) {}
-    func findFasterRoute(_ request: NavigationRouteRequest, secondsLeft: Double,
-                         completion: @escaping @MainActor (FasterRouteOffer?) -> Void) {}
+    func checkRoute(_ request: NavigationRouteRequest, secondsLeft: Double,
+                    completion: @escaping @MainActor (RouteCheck) -> Void) {}
     func commitFasterRoute(_ offer: FasterRouteOffer) -> Bool { false }
     func rehearsalSteps(_ handle: PreparedRouteHandle, option: RouteOption.ID) -> [GuidanceStep] { [] }
     func routeLine(_ handle: PreparedRouteHandle, option: RouteOption.ID) -> [Coordinate] { [] }

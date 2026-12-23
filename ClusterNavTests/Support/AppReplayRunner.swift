@@ -51,7 +51,7 @@ final class AppReplayRunner {
         friend = FakeGroupTransport(relay: relay)
         provider = AppleNavigationProvider(clock: timers.clock, timers: timers, defaults: defaults,
                                            location: location, directions: directions, legDirections: FakeDirections(),
-                                           fasterDirections: faster)
+                                           checkDirections: faster)
         model = AppModel(configuration: AppConfiguration(navigationProvider: .apple, googleAPIKey: nil,
                                                          liveNavigationAuthorized: false, provenStatusProfile: nil,
                                                          groupRelayHost: "relay.test"),

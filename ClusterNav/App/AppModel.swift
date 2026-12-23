@@ -162,7 +162,16 @@ final class AppModel {
     var looksForFasterRoutes: Bool {
         didSet {
             defaults.set(looksForFasterRoutes, forKey: Self.fasterKey)
-            scheduleFasterCheck()
+            if !looksForFasterRoutes { withdrawFasterRoute() }
+            scheduleRouteCheck()
+        }
+    }
+    /// Says when the way ahead has become slower, whether or not there is a way around it.
+    var warnsOfTraffic: Bool {
+        didSet {
+            defaults.set(warnsOfTraffic, forKey: Self.trafficKey)
+            if !warnsOfTraffic { dismissTrafficDelay() }
+            scheduleRouteCheck()
         }
     }
     /// An offer that isn't answered is taken. Off, it goes away instead.
@@ -226,7 +235,13 @@ final class AppModel {
     @ObservationIgnored private var signalRetry: TimerToken?
     /// A quicker way found during the ride, waiting for the rider's answer.
     private(set) var fasterRoute: FasterRouteOffer?
-    @ObservationIgnored private var fasterRequest: UUID?
+    /// Minutes the way ahead has just become slower, for the rider to see.
+    private(set) var trafficDelay: Int?
+    @ObservationIgnored private var traffic = TrafficWatch()
+    @ObservationIgnored private var trafficTimer: TimerToken?
+    @ObservationIgnored private var checkRequest: UUID?
+    @ObservationIgnored private var checkTimer: TimerToken?
+    @ObservationIgnored private var fasterPausedUntil: MonotonicInstant?
     @ObservationIgnored private var fasterTimer: TimerToken?
     /// The last route failure was only a missing connection, so it may be tried again.
     @ObservationIgnored private var failedForSignal = false
@@ -337,9 +352,10 @@ final class AppModel {
 
     static let operationDeadline: Duration = .seconds(30)
     static let previewLifetime: Duration = .seconds(120)
-    static let fasterCheckInterval: Duration = .seconds(300)
+    static let routeCheckInterval: Duration = .seconds(300)
     /// After an offer that wasn't taken.
-    static let fasterCheckPause: Duration = .seconds(900)
+    static let fasterPause: Duration = .seconds(900)
+    static let trafficDelayLifetime: Duration = .seconds(60)
     static let fasterOfferLifetime: Duration = .seconds(60)
     /// Time to cancel before an unanswered offer is taken.
     static let fasterSwitchDelay: Duration = .seconds(30)
@@ -360,6 +376,7 @@ final class AppModel {
     private static let routePreferencesKey = "routePreferences"
     private static let energyKey = "energySaving"
     private static let fasterKey = "looksForFasterRoutes"
+    private static let trafficKey = "warnsOfTraffic"
     private static let fasterSwitchKey = "switchesToFasterRoutes"
     private static let diagnosticsTabKey = "diagnosticsTabEnabled"
 
@@ -419,6 +436,7 @@ final class AppModel {
             .flatMap { try? JSONDecoder().decode(RoutePreferences.self, from: $0) } ?? RoutePreferences()
         energySaving = defaults.bool(forKey: Self.energyKey)
         looksForFasterRoutes = defaults.object(forKey: Self.fasterKey) as? Bool ?? true
+        warnsOfTraffic = defaults.object(forKey: Self.trafficKey) as? Bool ?? true
         switchesToFasterRoutes = defaults.object(forKey: Self.fasterSwitchKey) as? Bool ?? true
         diagnosticsTabEnabled = defaults.bool(forKey: Self.diagnosticsTabKey)
         UIDevice.current.isBatteryMonitoringEnabled = true
@@ -1453,8 +1471,8 @@ final class AppModel {
         operation = Operation(id: id, ticket: ticket, reason: reason, context: context, session: session,
                               sourceSession: coordinator.session,
                               generation: generation, pending: pending, deadline: deadline)
-        if fasterRoute != nil { scheduleFasterCheck() }
-        fasterRequest = nil
+        withdrawFasterRoute()
+        checkRequest = nil
         if reason == .manual || reason == .offRoute, isRiding, coordinator.session == session {
             coordinator.beginReroute(id: id, session: session)
         }
@@ -1498,78 +1516,112 @@ final class AppModel {
         heldRoutes.setActive(provider?.heldRoute, to: ride.activeTarget.coordinate, ride: ride.id)
         saveHeldRoutes()
         fetchNextLeg()
-        scheduleFasterCheck()
+        traffic = TrafficWatch()
+        if let option = provider?.heldRoute?.option {
+            _ = traffic.update(secondsLeft: option.expectedSeconds, metresLeft: option.distanceMetres, at: clock.now)
+        }
+        dismissTrafficDelay()
+        withdrawFasterRoute()
+        scheduleRouteCheck()
     }
 
-    // MARK: A faster route
+    // MARK: Traffic and faster routes
 
     /// Only for a provider that neither charges for requests nor counts them.
-    private func scheduleFasterCheck(after delay: Duration = AppModel.fasterCheckInterval) {
-        endFasterCheck()
-        guard looksForFasterRoutes, mode == .live, case .unmetered = routeGate.policy, isRiding, !arrivalFinalized,
-              let ride, ride.savedRoute == nil else { return }
-        fasterTimer = timers.schedule(after: delay) { [weak self] in self?.lookForFasterRoute() }
+    private func scheduleRouteCheck() {
+        checkTimer?.cancel()
+        checkRequest = nil
+        guard looksForFasterRoutes || warnsOfTraffic, mode == .live, case .unmetered = routeGate.policy, isRiding,
+              !arrivalFinalized, let ride, ride.savedRoute == nil else { return }
+        checkTimer = timers.schedule(after: Self.routeCheckInterval) { [weak self] in self?.checkRoute() }
     }
 
-    private func endFasterCheck() {
-        fasterTimer?.cancel()
-        fasterTimer = nil
-        fasterRequest = nil
+    private func endRouteChecks() {
+        checkTimer?.cancel()
+        checkRequest = nil
+        fasterPausedUntil = nil
+        traffic = TrafficWatch()
+        dismissTrafficDelay()
         withdrawFasterRoute()
     }
 
     private func withdrawFasterRoute() {
+        fasterTimer?.cancel()
         guard let offer = fasterRoute else { return }
         fasterRoute = nil
         provider?.discardPrepared(offer.handle)
     }
 
-    private func lookForFasterRoute() {
-        scheduleFasterCheck()
-        guard fasterTimer != nil, connectivity.isOnline, operation == nil, health.directionEligible,
+    private func checkRoute() {
+        scheduleRouteCheck()
+        guard connectivity.isOnline, operation == nil, health.directionEligible,
               let guidance, guidance.state == .active, let secondsLeft = guidance.remainingSeconds, secondsLeft >= 600,
               let ride, let session = coordinator.session else { return }
         let id = UUID(), generation = coordinator.generation.next
-        fasterRequest = id
+        checkRequest = id
         let target = ride.activeTarget
         let request = NavigationRouteRequest(operationID: id, session: session, generation: generation,
                                              target: target.coordinate, title: target.label, preferences: routePreferences,
                                              reason: .manual, alternatives: true, fix: .current)
-        provider?.findFasterRoute(request, secondsLeft: Double(secondsLeft)) { [weak self] offer in
-            guard let self, let offer else { return }
-            guard fasterRequest == id, operation == nil, isRiding else {
-                provider?.discardPrepared(offer.handle)
+        provider?.checkRoute(request, secondsLeft: Double(secondsLeft)) { [weak self] check in
+            guard let self else { return }
+            guard checkRequest == id, operation == nil, isRiding else {
+                if let offer = check.offer { provider?.discardPrepared(offer.handle) }
                 return
             }
-            fasterRequest = nil
-            fasterRoute = offer
-            fasterTimer?.cancel()
-            let wait = switchesToFasterRoutes ? Self.fasterSwitchDelay : Self.fasterOfferLifetime
-            fasterTimer = timers.schedule(after: wait) { [weak self] in self?.fasterOfferUnanswered() }
-            voice.announce("There's a faster route. It saves about \(offer.minutes) minutes."
-                           + (offer.option.hasTolls ? " It has tolls." : "")
-                           + (switchesToFasterRoutes ? " Switching soon, unless you cancel." : ""))
+            checkRequest = nil
+            let delay = check.left.flatMap { traffic.update(secondsLeft: $0.seconds, metresLeft: $0.metres, at: self.clock.now) }
+            if let offer = check.offer {
+                if looksForFasterRoutes, fasterPausedUntil.map({ self.clock.now >= $0 }) ?? true { return offerFasterRoute(offer) }
+                provider?.discardPrepared(offer.handle)
+            }
+            if warnsOfTraffic, let delay { showTrafficDelay(minutes: Int((delay / 60).rounded())) }
         }
+    }
+
+    private func showTrafficDelay(minutes: Int) {
+        trafficTimer?.cancel()
+        trafficDelay = minutes
+        trafficTimer = timers.schedule(after: Self.trafficDelayLifetime) { [weak self] in self?.trafficDelay = nil }
+        voice.announce("Traffic ahead. About \(minutes) minutes more.")
+    }
+
+    func dismissTrafficDelay() {
+        trafficTimer?.cancel()
+        trafficDelay = nil
+    }
+
+    private func offerFasterRoute(_ offer: FasterRouteOffer) {
+        dismissTrafficDelay()
+        fasterRoute = offer
+        let wait = switchesToFasterRoutes ? Self.fasterSwitchDelay : Self.fasterOfferLifetime
+        fasterTimer?.cancel()
+        fasterTimer = timers.schedule(after: wait) { [weak self] in self?.fasterOfferUnanswered() }
+        voice.announce("There's a faster route. It saves about \(offer.minutes) minutes."
+                       + (offer.option.hasTolls ? " It has tolls." : "")
+                       + (switchesToFasterRoutes ? " Switching soon, unless you cancel." : ""))
     }
 
     private func fasterOfferUnanswered() {
         guard switchesToFasterRoutes else { return declineFasterRoute() }
         // Without a current position the turn-off may already be behind the rider.
-        guard health.directionEligible else { return scheduleFasterCheck() }
+        guard health.directionEligible else { return withdrawFasterRoute() }
         if takeFasterRoute() { voice.announce("Switched to the faster route.") }
     }
 
     func declineFasterRoute() {
-        scheduleFasterCheck(after: Self.fasterCheckPause)
+        fasterPausedUntil = clock.now + Self.fasterPause
+        withdrawFasterRoute()
     }
 
     @discardableResult
     func takeFasterRoute() -> Bool {
         guard let offer = fasterRoute, operation == nil, isRiding, !arrivalFinalized, var context = ride,
               provider?.commitFasterRoute(offer) == true else {
-            scheduleFasterCheck()
+            withdrawFasterRoute()
             return false
         }
+        fasterTimer?.cancel()
         fasterRoute = nil
         coordinator.replaceRoute()
         voice.reset()
@@ -1586,7 +1638,7 @@ final class AppModel {
     private func checkFasterRoute(_ snapshot: NavigationSnapshot) {
         guard let offer = fasterRoute else { return }
         let left = provider?.riddenLine.map { offer.forkAlong - $0.along } ?? .infinity
-        if left < 100 || snapshot.state == .rerouting { return scheduleFasterCheck() }
+        if left < 100 || snapshot.state == .rerouting { return withdrawFasterRoute() }
         // The new turn has to show early enough to be ridden calmly.
         let notice = max(200, (provider?.lastFix?.sample.speed ?? 0) * 15)
         if switchesToFasterRoutes, left < notice { fasterOfferUnanswered() }
@@ -2061,7 +2113,7 @@ final class AppModel {
 
     func stopNavigation(keepingGroup: Bool = false) {
         if freeRide != nil { return endFreeRide() }
-        endFasterCheck()
+        endRouteChecks()
         signalRetry?.cancel()
         if let op = operation {
             finishOperation(op)
@@ -2190,7 +2242,7 @@ final class AppModel {
 
     private func handleArrival() {
         guard !arrivalFinalized, let ride else { return }
-        endFasterCheck()
+        endRouteChecks()
         switch ItineraryPolicy.arrival(ride) {
         case .reachedStop(let next):
             // End leg one completely: no calculation, no session, cleared dashboard,

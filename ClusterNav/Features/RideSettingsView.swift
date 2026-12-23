@@ -48,10 +48,12 @@ struct RideSettingsView: View {
                         Toggle("Switch unless I cancel", isOn: $model.switchesToFasterRoutes)
                             .disabled(!model.looksForFasterRoutes)
                             .accessibilityIdentifier("fasterSwitchToggle")
+                        Toggle("Warn about traffic delays", isOn: $model.warnsOfTraffic)
+                            .accessibilityIdentifier("trafficToggle")
                     } header: {
                         Text("Routes")
                     } footer: {
-                        Text("Applies to new routes and reroutes. Apple Maps may still use a toll road or highway when there is no other way. On a ride, Apple Maps is asked about every five minutes whether another way is quicker. With Switch unless I cancel on, a faster route is taken after about 30 seconds, or sooner if its turn-off is near. With it off, your route only changes if you tap Switch.")
+                        Text("Applies to new routes and reroutes. Apple Maps may still use a toll road or highway when there is no other way. On a ride, Apple Maps is asked about every five minutes whether another way is quicker. With Switch unless I cancel on, a faster route is taken after about 30 seconds, or sooner if its turn-off is near. With it off, your route only changes if you tap Switch. Traffic delays are mentioned once they add up to five minutes.")
                     }
 
                     Section {

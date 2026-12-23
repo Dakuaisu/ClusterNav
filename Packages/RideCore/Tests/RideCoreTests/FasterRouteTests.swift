@@ -18,7 +18,7 @@ struct FasterRouteTests {
     }
 
     private func find(_ candidates: [PlannedRoute], left: Double = 1_200, speed: Double = 10) -> FasterRoute.Find? {
-        FasterRoute.find(among: candidates, riding: riding, along: 1_000, secondsLeft: left, speed: speed)
+        FasterRoute.check(candidates, riding: riding, along: 1_000, secondsLeft: left, speed: speed).faster
     }
 
     @Test func aQuickerWayIsMeasuredAgainstTodaysTimeForTheSameRoad() throws {
@@ -43,5 +43,46 @@ struct FasterRouteTests {
     @Test func longRidesNeedAtMostFiveMinutes() {
         #expect(find([other(fork: 3_000, 10_500), same(10_800)]) != nil)
         #expect(find([other(fork: 3_000, 10_510), same(10_800)]) == nil)
+    }
+
+    @Test func todaysTimeForTheRoadBeingRiddenIsReported() {
+        func left(_ candidates: [PlannedRoute]) -> Double? {
+            FasterRoute.check(candidates, riding: riding, along: 1_000, secondsLeft: 1_200, speed: 10).secondsLeft
+        }
+        #expect(left([other(fork: 3_000, 1_490), same(1_500)]) == 1_500)
+        #expect(left([other(fork: 3_000, 1_100)]) == nil, "another road says nothing about this one")
+    }
+
+    // MARK: Delays
+
+    private func alerts(_ checks: [(minute: Double, left: Double, metres: Double)]) -> [Double?] {
+        var watch = TrafficWatch()
+        return checks.map { check in
+            watch.update(secondsLeft: check.left * 60, metresLeft: check.metres,
+                         at: MonotonicInstant(offset: .seconds(check.minute * 60))).map { ($0 / 60).rounded() }
+        }
+    }
+
+    @Test func aSlowlyGrowingJamIsMentionedOnce() {
+        // Two minutes worse at every check of a 60 km, 60 minute ride.
+        let checks: [(minute: Double, left: Double, metres: Double)] = (0..<7).map { index in
+            let i = Double(index)
+            return (i * 5, 60 - i * 3, 60_000 - i * 5_000)
+        }
+        let said = alerts(checks).compactMap { $0 }
+        #expect(said.count == 2 && said.allSatisfy { (5...8).contains($0) }, "\(said)")
+    }
+
+    @Test func aSuddenJamIsMentionedAndNotRepeated() {
+        #expect(alerts([(0, 60, 60_000), (5, 64, 55_000), (10, 59, 50_000), (15, 54, 45_000)]) == [nil, 9, nil, nil])
+    }
+
+    @Test func aBreakOrAnUnevenRoadIsNoTraffic() {
+        #expect(alerts([(0, 60, 60_000), (25, 60, 60_000), (30, 55, 55_000)]) == [nil, nil, nil], "25 minutes of tea")
+        #expect(alerts([(0, 60, 60_000), (10, 50, 40_000), (20, 40, 20_000)]) == [nil, nil, nil], "a fast road first, then a town")
+    }
+
+    @Test func delayThatEasesIsForgotten() {
+        #expect(alerts([(0, 60, 60_000), (5, 59, 55_000), (10, 50, 50_000), (15, 48, 45_000), (20, 40, 40_000)]).allSatisfy { $0 == nil })
     }
 }

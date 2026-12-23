@@ -126,7 +126,7 @@ public final class GuidanceEngine {
     let maneuvers: [PlannedManeuver]
 
     private let polyline: RoutePolyline
-    private let expectedTravelSeconds: Double
+    private var expectedTravelSeconds: Double
     private let configuration: GuidanceEngineConfiguration
     public private(set) var progressMetres = 0.0
     private var offRouteCount = 0
@@ -209,6 +209,12 @@ public final class GuidanceEngine {
 
     /// The last fix on the route, unless the rider has since been seen off it or has arrived.
     var onRouteSince: MonotonicInstant? { arrived || rerouting || offRouteCount > 0 ? nil : lastOnRoute }
+
+    /// The rest of the route, from `along`, is now known to take this long.
+    public func setSecondsLeft(_ seconds: Double, from along: Double) {
+        guard seconds.isFinite, seconds >= 0, totalMetres - along > 1 else { return }
+        expectedTravelSeconds = seconds * totalMetres / (totalMetres - along)
+    }
 
     public func update(_ fix: LocationFix) -> GuidanceUpdate {
         var update = evaluate(fix)

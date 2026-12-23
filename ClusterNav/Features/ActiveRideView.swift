@@ -72,6 +72,7 @@ struct ActiveRideView: View {
         VStack(spacing: 12) {
             rideBackButton
             fasterRouteCard
+            trafficCard
             metrics(font: .title2)
             statusRow
             actions
@@ -138,6 +139,7 @@ struct ActiveRideView: View {
                     }
                     rideBackButton
                     fasterRouteCard
+                    trafficCard
                     GroupStrip()
                     metrics(font: .title2)
                     statusRow
@@ -189,6 +191,19 @@ struct ActiveRideView: View {
                 .buttonStyle(PressStyle())
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder private var trafficCard: some View {
+        if let minutes = model.trafficDelay {
+            HStack(spacing: 8) {
+                Label("Traffic ahead, +\(minutes) min", systemImage: "car.2.fill").font(.headline).foregroundStyle(.orange)
+                    .accessibilityIdentifier("trafficDelay")
+                Spacer(minLength: 0)
+                Button("Dismiss", systemImage: "xmark") { model.dismissTrafficDelay() }
+                    .labelStyle(.iconOnly)
+                    .frame(width: 56, height: 44)
+            }
         }
     }
 
