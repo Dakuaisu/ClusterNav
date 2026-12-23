@@ -206,6 +206,7 @@ final class AppModel {
     @ObservationIgnored private let heldRoutes: HeldRoutes
     @ObservationIgnored private var legRequest: UUID?
     @ObservationIgnored private var legTimer: TimerToken?
+    @ObservationIgnored private var signalRetry: TimerToken?
     /// The last route failure was only a missing connection, so it may be tried again.
     @ObservationIgnored private var failedForSignal = false
     /// A place held on the map while a route is open; the rider says what to do with it.
@@ -1504,7 +1505,19 @@ final class AppModel {
         guard online else { return }
         fetchNextLeg()
         // Off the route, or on the way to one: don't wait for the next try to come round.
-        if isRiding, routeApproach != nil || guidance?.state == .rerouting { requestReroute(.offRoute) }
+        rerouteOnceAllowed()
+    }
+
+    /// Off the route, or on the way to one, with signal again. An attempt that failed a moment
+    /// ago may still hold the next one back; without this it would wait for the engine's turn.
+    private func rerouteOnceAllowed() {
+        signalRetry?.cancel()
+        guard isRiding, routeApproach != nil || guidance?.state == .rerouting else { return }
+        guard routeGate.cooldown == .zero else {
+            signalRetry = timers.schedule(after: routeGate.cooldown) { [weak self] in self?.rerouteOnceAllowed() }
+            return
+        }
+        requestReroute(.offRoute)
     }
 
     /// The rider's own saved routes that end, or begin, at the place no route could be found to.
@@ -2191,7 +2204,10 @@ final class AppModel {
             if mode == .simulation {
                 position = guidance?.measurementAt.map { .measured(age: clock.now.duration(since: $0), accuracy: 5) } ?? .none
             } else if let fix = provider?.lastFix {
-                position = .measured(age: clock.now.duration(since: fix.measuredAt), accuracy: fix.sample.horizontalAccuracy)
+                // Directions are only as fresh as the position they were worked out from.
+                let used = isRiding && guidance?.state == .active ? guidance?.measurementAt : nil
+                position = .measured(age: clock.now.duration(since: min(used ?? fix.measuredAt, fix.measuredAt)),
+                                     accuracy: fix.sample.horizontalAccuracy)
             } else {
                 position = .none
             }
@@ -2227,7 +2243,8 @@ final class AppModel {
         if had != (new != nil) { record(.estimate(on: new != nil)) }
         if new != estimate { estimate = new }
         guard let new else {
-            if had, isRiding, !arrivalFinalized, health.estimating, guidance.map({ !isCurrent($0) }) ?? true {
+            let hasFix = provider?.lastFix.map { clock.now < $0.expiresAt } ?? false
+            if had, isRiding, !arrivalFinalized, health.estimating, !hasFix, guidance.map({ !isCurrent($0) }) ?? true {
                 voice.announce("Directions are paused until GPS is back.")
             }
             estimateWarned = nil

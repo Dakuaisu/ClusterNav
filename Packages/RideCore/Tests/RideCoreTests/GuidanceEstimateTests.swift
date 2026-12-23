@@ -54,4 +54,11 @@ struct GuidanceEstimateTests {
         _ = engine.update(fix(300, 950, 306))
         #expect(guess(engine, after: 15) == nil)
     }
+
+    @Test func aStrayFixKeepsTheAgeOfTheLastOneThatFitted() throws {
+        let engine = try engine(at: 900)
+        let soon = engine.update(fix(300, 950, 301)).snapshot
+        #expect(soon.state == .active && soon.measurementAt == MonotonicInstant(offset: .seconds(300)))
+        #expect(engine.update(fix(0, 960, 302)).snapshot.measurementAt == MonotonicInstant(offset: .seconds(302)))
+    }
 }

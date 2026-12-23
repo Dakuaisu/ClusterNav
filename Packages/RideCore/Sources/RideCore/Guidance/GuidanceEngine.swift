@@ -212,7 +212,7 @@ public final class GuidanceEngine {
 
     public func update(_ fix: LocationFix) -> GuidanceUpdate {
         var update = evaluate(fix)
-        update.snapshot.measurementAt = fix.observedAt
+        if update.snapshot.measurementAt == nil { update.snapshot.measurementAt = fix.observedAt }
         lastSnapshot = update.snapshot
         return update
     }
@@ -240,7 +240,11 @@ public final class GuidanceEngine {
         guard let projected, projected.offset <= tolerance else {
             offRouteCount += 1
             guard offRouteCount >= configuration.offRouteFixes else {
-                return GuidanceUpdate(snapshot: guidance(at: fix.observedAt), requestReroute: false)
+                // One stray fix is no reason to stop, but the turn still rests on the last fix that
+                // fitted. After a tunnel that one is old, and so is this distance.
+                var held = guidance(at: fix.observedAt)
+                held.measurementAt = lastOnRoute
+                return GuidanceUpdate(snapshot: held, requestReroute: false)
             }
             rerouting = true
             let due = lastRerouteRequest.map { fix.observedAt.duration(since: $0) >= configuration.rerouteInterval } ?? true
