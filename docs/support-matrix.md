@@ -76,6 +76,9 @@ Latest test run (2026-11-21): 179 core tests and 154 app unit tests passed, and 
 | Voice: styles, repeat, holds | Detailed/Concise, Repeat; directions keep speaking through phone calls. Other audio interruptions and a lost headset pause speech; a still-current turn cue can be spoken again when audio returns. **Real helmet/earphone behaviour not yet heard** | VoiceAdapterTests, VoicePolicyTests, VoiceCutoffTests |
 | Bike check wizard | Parked, ordered checks with the rider's visual answers stored per bike and tied to calibration/status profile. **Not yet run on the N250** | BikeSetupTests, testBikeCheckWaitsForTheBikeAndTheRider |
 | Gaps in GPS | Phone-only estimate of the next turn from the last speed on the route. Unit-tested; **not tried in a real tunnel** | GuidanceEstimateTests, EstimateTests |
+| Tunnel, wrong exit and lost signal together | One scripted ride through the app and the real Apple provider, with fake positions, directions and network: estimate in the tunnel, no old turn after it, a new route and the group back when signal returns. **Not ridden** | AppReplayTests |
+| Pins in GPX files | Up to 100 within 2 km of the route, on the map and in the preview. Tested with made-up files; **not tried with exports from other apps** | RouteLineTests, NextFeaturesTests |
+| Just ride on the Lock Screen | Distance, a clock that runs by itself and whether it is recording; marked as out of date 3 minutes after the last update. **Not seen on a phone** | NextFeaturesTests |
 | Just ride | Records and shows speed, time, distance and altitude without a route; nothing is sent to the dashboard. Unit-tested and seen on a Mac without GPS; **not ridden** | NextFeaturesTests |
 | Turn after the next | Shown and spoken when it follows within 150 m; phone only | FollowingTurnTests |
 | Hot phone | Reacts to iOS's own heat report (serious or critical); **not seen on a hot phone** | NextFeaturesTests |

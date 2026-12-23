@@ -10,19 +10,34 @@ final class AppReplayRunner {
     enum Event: Equatable {
         case confirm
         /// Sensor fix at metres east/north of the origin, measured `age` seconds ago.
-        case fix(x: Double, y: Double, age: Double = 0)
+        case fix(x: Double, y: Double, age: Double = 0, speed: Double? = nil)
         case routeOK
+        /// A route from somewhere else than the origin: 500 m north, then left.
+        case routeFrom(x: Double, y: Double)
         case routeFails
         case start
         case reroute
         case automaticReroute
         case stop
         case advance(milliseconds: Int)
+        /// Mobile data comes or goes, and with it the connection to the group.
+        case signal(Bool)
+        case joinGroup
+        case say(GroupMessage.Note)
+        /// Another rider's phone sends something.
+        case friendSays(GroupMessage.Note)
     }
 
     let timers = ManualRideTimers(clock: ManualClock(wallNow: Date(timeIntervalSince1970: 1_800_000_000)))
     let location = FakeLocation()
     let directions = FakeDirections()
+    let connectivity = FakeConnectivity()
+    let speech = FakeSpeech()
+    let mine: FakeGroupTransport
+    let friend: FakeGroupTransport
+    /// What the other rider's phone received, opened with the group's key.
+    private(set) var friendHeard: [GroupMessage] = []
+    private let friendID = UUID()
     let provider: AppleNavigationProvider
     let model: AppModel
     let origin = Coordinate(latitude: 12.97, longitude: 77.59)!
@@ -30,11 +45,16 @@ final class AppReplayRunner {
 
     init() {
         let defaults = UserDefaults(suiteName: "AppReplay-\(UUID())")!
+        let relay = FakeRelay()
+        mine = FakeGroupTransport(relay: relay)
+        friend = FakeGroupTransport(relay: relay)
         provider = AppleNavigationProvider(clock: timers.clock, timers: timers, defaults: defaults,
-                                           location: location, directions: directions)
+                                           location: location, directions: directions, legDirections: FakeDirections())
         model = AppModel(configuration: AppConfiguration(navigationProvider: .apple, googleAPIKey: nil,
-                                                         liveNavigationAuthorized: false, provenStatusProfile: nil),
-                         defaults: defaults, provider: provider, dependencies: .virtual(timers))
+                                                         liveNavigationAuthorized: false, provenStatusProfile: nil,
+                                                         groupRelayHost: "relay.test"),
+                         defaults: defaults, provider: provider,
+                         dependencies: .virtual(timers, speech: speech, groupTransport: mine, connectivity: connectivity))
         model.locationAuthorization = { .authorizedWhenInUse }
         model.acceptTerms()
     }
@@ -42,8 +62,11 @@ final class AppReplayRunner {
     func run(_ events: [Event]) -> [String] {
         for event in events {
             apply(event)
+            let extra = (model.estimate.map { " estimate=\($0.isNear ? "near" : "\($0.step.distanceMetres)m")" } ?? "")
+                + (model.routeApproach.map { " back=\($0.compass)" } ?? "")
+                + (model.group.isActive ? " group=\(model.group.connection)" : "")
             log.append("\(event): \(stageName) health=\(model.health.directionEligible ? "go" : "paused") "
-                       + "intent=\(intentName) queries=\(directions.queries.count) gen=\(model.guidance?.generation.value ?? -1)")
+                       + "intent=\(intentName) queries=\(directions.queries.count) gen=\(model.guidance?.generation.value ?? -1)\(extra)")
         }
         return log
     }
@@ -53,10 +76,12 @@ final class AppReplayRunner {
         case .confirm:
             model.propose(FakeDirections.point(origin, x: -400, y: 500), label: "Office")
             model.confirmDestination(label: "Office", saveAsFavourite: false)
-        case .fix(let x, let y, let age):
-            location.deliver(FakeDirections.point(origin, x: x, y: y), age: age, clock: timers.clock)
+        case .fix(let x, let y, let age, let speed):
+            location.deliver(FakeDirections.point(origin, x: x, y: y), age: age, speed: speed, clock: timers.clock)
         case .routeOK:
             directions.answer(.success([FakeDirections.route(from: origin)]))
+        case .routeFrom(let x, let y):
+            directions.answer(.success([FakeDirections.route(from: FakeDirections.point(origin, x: x, y: y))]))
         case .routeFails:
             directions.answer(.failure(.network))
         case .start:
@@ -69,6 +94,28 @@ final class AppReplayRunner {
             model.stopNavigation()
         case .advance(let ms):
             timers.advance(by: .milliseconds(ms))
+        case .signal(let on):
+            mine.reachable = on
+            if !on {
+                mine.drop()
+                mine.onClose?(nil)
+            }
+            connectivity.set(on)
+        case .joinGroup:
+            model.group.name = "Asha"
+            model.startGroup()
+            guard let invite = model.group.membership?.invite, let room = mine.room else { return }
+            friend.onText = { [weak self] frame in
+                if let message = GroupMessage.open(frame: frame, invite: invite)?.message { self?.friendHeard.append(message) }
+            }
+            friend.connect(to: room)
+        case .say(let note):
+            model.group.say(note)
+        case .friendSays(let note):
+            guard let invite = model.group.membership?.invite else { return }
+            let sent = Int64(timers.clock.wallNow.timeIntervalSince1970 * 1_000)
+            let message = GroupMessage(rider: friendID, sent: sent, name: "Ravi", note: .init(kind: note))
+            if let sealed = try? message.sealed(for: invite) { friend.send(sealed) }
         }
     }
 

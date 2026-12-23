@@ -57,4 +57,63 @@ struct AppReplayTests {
         let first = AppReplayRunner().run(Self.ride)
         for _ in 0..<100 { #expect(AppReplayRunner().run(Self.ride) == first) }
     }
+
+    // MARK: Tunnel, no signal, wrong exit
+
+    /// Towards a left turn 500 m ahead: into a tunnel that also cuts mobile data and the
+    /// group, out of the wrong exit still without signal, then signal again.
+    static let tunnel: [E] = [
+        .fix(x: 0, y: 0, speed: 10), .confirm, .routeOK, .start, .joinGroup,
+        .advance(milliseconds: 3_000), .fix(x: 0, y: 30, speed: 10),
+        .advance(milliseconds: 3_000), .fix(x: 0, y: 60, speed: 10),
+        .signal(false), .say(.wait),
+        .advance(milliseconds: 4_000), .advance(milliseconds: 3_000), .advance(milliseconds: 13_000), .advance(milliseconds: 20_000),
+        .fix(x: 150, y: 420, speed: 10), .advance(milliseconds: 1_000), .fix(x: 160, y: 425, speed: 10),
+        .advance(milliseconds: 1_000), .fix(x: 170, y: 430, speed: 10),
+        .advance(milliseconds: 16_000), .fix(x: 200, y: 440, speed: 10),
+        .friendSays(.fuel),
+        .signal(true), .advance(milliseconds: 2_000),
+        .routeFrom(x: 200, y: 440),
+        .advance(milliseconds: 1_000), .fix(x: 200, y: 460, speed: 10), .friendSays(.allGood),
+    ]
+
+    @Test func aTunnelThenAWrongExitWithoutSignalRecoversByItself() throws {
+        let runner = AppReplayRunner()
+        let log = runner.run(Self.tunnel)
+        func line(_ start: String, after: Int = 0) throws -> (index: Int, text: String) {
+            let index = try #require(log.indices.first { $0 >= after && log[$0].hasPrefix(start) }, "\(start)")
+            return (index, log[index])
+        }
+        let lost = try line("signal(false)").index
+        let out = try line("fix(x: 150.0").index
+        let back = try line("signal(true)").index
+        let routed = try line("routeFrom").index
+
+        // In the tunnel: an estimate on the phone, nothing on the dashboard, no route asked for.
+        let inside = log[(lost + 3)..<out]
+        #expect(inside.allSatisfy { $0.contains("health=paused intent=clear(stale)") && $0.contains("queries=1") }, "\(inside)")
+        #expect(inside.map { $0.components(separatedBy: "estimate=").last?.prefix(4) } == ["400m", "200m", "near"])
+
+        // Out of the wrong exit: the turn from before the tunnel never comes back.
+        #expect(log[out..<routed].allSatisfy {
+            // The wrong-way sign, while a new route is on its way, is the one thing it may show.
+            !$0.contains("health=go") && (!$0.contains("intent=icon") || $0.contains("intent=icon\(ClusterIcon.wrongWay)/"))
+        }, "\(log[out..<routed])")
+        #expect(log[back - 1].contains("back=west") && log[back - 1].contains("queries=1"), "the way back is known without signal")
+
+        // Signal: the group at once, the route as soon as another request is allowed.
+        #expect(log[back].contains("group=online") && log[back + 1].contains("queries=2"))
+        #expect(log.last?.contains("health=go") == true && log.last?.contains("gen=1") == true && log.last?.contains("back=") == false)
+        #expect(runner.friendHeard.contains { $0.note?.kind == "wait" }, "written in the tunnel, delivered after it")
+        #expect(runner.model.group.riders.map(\.name) == ["Ravi"] && runner.mine.connects <= 6)
+
+        let spoken = runner.speech.texts
+        #expect(spoken.first == "No GPS. In about 400 metres, turn left. Watch for it.")
+        #expect(!spoken.contains { $0.hasPrefix("Now") || $0.contains("paused until GPS") }, "\(spoken)")
+    }
+
+    @Test func theTunnelReplayIsDeterministic() {
+        let first = AppReplayRunner().run(Self.tunnel)
+        for _ in 0..<20 { #expect(AppReplayRunner().run(Self.tunnel) == first) }
+    }
 }
