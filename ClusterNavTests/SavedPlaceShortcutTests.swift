@@ -1,4 +1,5 @@
 import Foundation
+import RideCore
 import Testing
 @testable import ClusterNav
 
@@ -108,5 +109,73 @@ struct SavedPlaceShortcutTests {
         #expect(restarted.model.previewSavedPlace(.home)?.contains("unfinished ride") == true)
         #expect(restarted.model.recoveryOffer != nil && restarted.model.stage == .choosing)
         #expect(restarted.spy.routeRequests == 0 && restarted.spy.started == 0)
+    }
+
+    // MARK: Riding by voice
+
+    private func ask(_ ride: SavedPlaceShortcutHandoff.Ride, _ h: RideHarness) -> [String] {
+        let handoff = SavedPlaceShortcutHandoff()
+        handoff.enqueue(ride: ride)
+        #expect(handoff.consumeIfActive(false, model: h.model).isEmpty && handoff.ride == ride, "waits for the app to be in front")
+        return handoff.consumeIfActive(true, model: h.model)
+    }
+
+    @Test func ridingHomeStartsByItself() {
+        let h = RideHarness()
+        #expect(ask(.home, h).count == 1 && !h.model.startsWhenReady, "no Home yet")
+        h.model.setShortcut(.home, label: "Home", coordinate: h.office)
+        #expect(ask(.home, h).isEmpty && h.spy.requests.last?.target == h.office)
+        h.spy.pendingRoute?(.success(h.spy.options))
+        #expect(h.model.isRiding && h.spy.started == 1)
+        #expect(ask(.home, h).count == 1, "already riding")
+    }
+
+    @Test func aRouteThatFailsOrIsCancelledDoesNotStartLater() {
+        let h = RideHarness()
+        h.model.setShortcut(.work, label: "Work", coordinate: h.office)
+        #expect(h.model.spokenPlaces.map(\.label) == ["Work"])
+        #expect(ask(.favourite(h.model.places.work!.id), h).isEmpty)
+        h.spy.pendingRoute?(.failure(.network))
+        h.model.cancelDestination()
+        h.wait()
+        h.model.propose(h.office, label: "Office")
+        h.model.confirmDestination(label: "Office", saveAsFavourite: nil)
+        h.spy.pendingRoute?(.success(h.spy.options))
+        guard case .preview = h.model.stage else { Issue.record("Start is a tap again"); return }
+    }
+
+    @Test func aPlaceSiriLookedUpIsOnlyShown() async throws {
+        let h = RideHarness()
+        h.model.lookUpPlace = { Favourite(label: $0, coordinate: h.fuel.coordinate) }
+        let place = try #require(await h.model.placeByName("Nandi Hills"))
+        #expect(ask(.place(place), h).isEmpty)
+        h.spy.pendingRoute?(.success(h.spy.options))
+        guard case .preview = h.model.stage else { Issue.record("expected the preview"); return }
+        #expect(h.spy.started == 0)
+    }
+
+    @Test func justRidingAndEndingByVoice() {
+        let h = RideHarness()
+        #expect(h.model.endRideByVoice() == AppModel.notRiding && h.model.blockRoadByVoice() == AppModel.notRiding)
+        #expect(ask(.free, h).isEmpty && h.model.freeRide != nil)
+        #expect(h.model.blockRoadByVoice() == AppModel.notRiding)
+        #expect(h.model.endRideByVoice() == "Ride ended." && h.model.freeRide == nil)
+    }
+
+    @Test func aBlockedRoadAndFuelByVoice() async {
+        let h = RideHarness()
+        h.startRide()
+        #expect(h.model.blockRoadByVoice().hasPrefix("I can't"))
+        h.spy.riddenLine = (RouteLine(points: [h.office, FakeDirections.point(h.office, x: 0, y: 9_000)])!, 0)
+        let finder = FakeStopFinder()
+        h.model.stopFinder = finder
+        h.emit()
+        finder.found = [StopCandidate(name: "Indian Oil", coordinate: FakeDirections.point(h.office, x: 0, y: 3_000))]
+        finder.seconds = finder.found!.reduce(into: [:]) { $0["\($1.coordinate.latitude),\($1.coordinate.longitude)"] = 700 }
+        let answer = await h.model.findFuelByVoice()
+        #expect(answer.contains("Indian Oil"), "\(answer)")
+        h.wait()
+        #expect(h.model.blockRoadByVoice().hasPrefix("Looking") && h.model.blocked.count == 1)
+        #expect(h.spy.rerouteRequests.count == 1)
     }
 }

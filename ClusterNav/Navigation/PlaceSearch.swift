@@ -70,6 +70,17 @@ final class PlaceSearch: NSObject {
         }
     }
 
+    static func first(_ name: String) async -> Favourite? {
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = name
+        if let here = CLLocationManager().location?.coordinate {
+            request.region = MKCoordinateRegion(center: here, latitudinalMeters: 50_000, longitudinalMeters: 50_000)
+        }
+        guard let item = try? await MKLocalSearch(request: request).start().mapItems.first else { return nil }
+        let point = coordinate(item)
+        return Coordinate(latitude: point.latitude, longitude: point.longitude).map { Favourite(label: item.name ?? name, coordinate: $0) }
+    }
+
     private func cancelResolution() {
         guard let resolution else { return }
         self.resolution = nil

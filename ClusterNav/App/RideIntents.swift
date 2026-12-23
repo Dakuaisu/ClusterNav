@@ -87,7 +87,93 @@ struct FavouriteQuery: EntityQuery {
 
     @MainActor
     private var all: [FavouriteEntity] {
-        AppModel.shared.favourites.items.map { FavouriteEntity(id: $0.id, name: $0.label) }
+        AppModel.shared.spokenPlaces.map { FavouriteEntity(id: $0.id, name: $0.label) }
+    }
+}
+
+struct RideHomeIntent: AppIntent {
+    static let title: LocalizedStringResource = "Ride home"
+    static let description = IntentDescription("Finds the fastest route to your saved Home and starts the ride.")
+    static let openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        SavedPlaceShortcutHandoff.shared.enqueue(ride: .home)
+        return .result()
+    }
+}
+
+struct RideToFavouriteIntent: AppIntent {
+    static let title: LocalizedStringResource = "Ride to a favourite"
+    static let description = IntentDescription("Finds the fastest route to Home, Work or a favourite and starts the ride.")
+    static let openAppWhenRun = true
+
+    @Parameter(title: "Favourite", requestValueDialog: "Which favourite?") var favourite: FavouriteEntity
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        SavedPlaceShortcutHandoff.shared.enqueue(ride: .favourite(favourite.id))
+        return .result()
+    }
+}
+
+/// Siri may mishear a name, so this one only shows the route.
+struct RideToPlaceIntent: AppIntent {
+    static let title: LocalizedStringResource = "Ride to a place"
+    static let description = IntentDescription("Looks a place up in Apple Maps and shows the route to it. You start the ride yourself.")
+    static let openAppWhenRun = true
+
+    @Parameter(title: "Destination", requestValueDialog: "Where to?") var query: String
+
+    static var parameterSummary: some ParameterSummary { Summary("Ride to \(\.$query)") }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard let place = await AppModel.shared.placeByName(query) else { return .result(dialog: "I couldn't find \(query).") }
+        SavedPlaceShortcutHandoff.shared.enqueue(ride: .place(place))
+        return .result(dialog: "Here's the route to \(place.label).")
+    }
+}
+
+struct StartFreeRideIntent: AppIntent {
+    static let title: LocalizedStringResource = "Just ride"
+    static let description = IntentDescription("Starts a ride without a destination.")
+    static let openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        SavedPlaceShortcutHandoff.shared.enqueue(ride: .free)
+        return .result()
+    }
+}
+
+struct ReportBlockedRoadIntent: AppIntent {
+    static let title: LocalizedStringResource = "Road blocked"
+    static let description = IntentDescription("Looks for a way round the next 500 metres of your route.")
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        .result(dialog: "\(AppModel.shared.blockRoadByVoice())")
+    }
+}
+
+struct FindFuelIntent: AppIntent {
+    static let title: LocalizedStringResource = "Find fuel"
+    static let description = IntentDescription("Says which fuel stop along your route adds the least time.")
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        .result(dialog: "\(await AppModel.shared.findFuelByVoice())")
+    }
+}
+
+struct EndRideIntent: AppIntent {
+    static let title: LocalizedStringResource = "End ride"
+    static let description = IntentDescription("Ends the ride, and leaves your group ride too.")
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        .result(dialog: "\(AppModel.shared.endRideByVoice())")
     }
 }
 
@@ -140,6 +226,40 @@ extension AppModel {
         if case .failed(_, let message) = routeOperation { return message }
         let after = next.activeTarget.label
         return "Skipping \(stop.label.isEmpty ? "the stop" : stop.label). Finding a route to \(after.isEmpty ? "what comes next" : after)."
+    }
+
+    func blockRoadByVoice() -> String {
+        guard isRiding else { return Self.notRiding }
+        let before = blocked.count
+        reportBlockedRoad(metres: 500)
+        return blocked.count > before ? "Looking for a way round the next 500 metres." : "I can't look for a way round right now."
+    }
+
+    func findFuelByVoice() async -> String {
+        guard isRiding else { return Self.notRiding }
+        findStops(.fuel)
+        // Siri gives up on an answer that takes much longer than this.
+        for _ in 0..<40 {
+            guard case .searching = stopSearch else { break }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        switch stopSearch {
+        case .results(_, let stops):
+            guard let stop = stops.first else { return "I found no fuel in the next 30 kilometres." }
+            let ahead = stop.aheadMetres.map { ", \(VoicePromptPlanner.spoken(Int($0))) ahead" } ?? ""
+            let minutes = max(1, Int((stop.addedSeconds / 60).rounded()))
+            return "\(stop.name)\(ahead), adds about \(minutes) \(minutes == 1 ? "minute" : "minutes"). You can add it as a stop in the ride details."
+        case .failed(let message): return message
+        case .idle, .searching: return "That is taking too long. The result will be in the ride details."
+        }
+    }
+
+    func endRideByVoice() -> String {
+        let atStop = if case .atStop = stage { true } else { false }
+        guard isRiding || atStop || freeRide != nil else { return Self.notRiding }
+        let grouped = group.isActive
+        stopNavigation()
+        return grouped ? "Ride ended. You've left the group." : "Ride ended."
     }
 
     func tellGroupByVoice(_ note: GroupMessage.Note) -> String {

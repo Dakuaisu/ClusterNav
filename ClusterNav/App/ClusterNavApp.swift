@@ -66,7 +66,8 @@ struct RootView: View {
         .onChange(of: model.energySaving) { _, _ in updateIdleTimer() }
         .onChange(of: shortcutHandoff.pending) { _, _ in consumeShortcutsIfActive() }
         .onChange(of: shortcutHandoff.favourite) { _, _ in consumeShortcutsIfActive() }
-        .onChange(of: model.favourites, initial: true) { _, _ in SavedPlaceAppShortcuts.updateAppShortcutParameters() }
+        .onChange(of: shortcutHandoff.ride) { _, _ in consumeShortcutsIfActive() }
+        .onChange(of: model.spokenPlaces, initial: true) { _, _ in SavedPlaceAppShortcuts.updateAppShortcutParameters() }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
         .tint(RideTheme.cobalt)
     }

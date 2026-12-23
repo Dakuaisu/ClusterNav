@@ -4,7 +4,7 @@ import RideCore
 extension AppModel {
     func previewFavourite(_ id: UUID) -> String? {
         if let reason = previewBlocker { return reason }
-        guard let place = favourites.items.first(where: { $0.id == id }) else { return "That favourite is no longer saved." }
+        guard let place = spokenPlaces.first(where: { $0.id == id }) else { return "That favourite is no longer saved." }
         selectedTab = .ride
         linkMessage = nil
         navigate(to: place)
@@ -37,5 +37,44 @@ extension AppModel {
         linkMessage = nil
         navigate(to: place)
         return nil
+    }
+
+    /// Everything Siri knows by name.
+    var spokenPlaces: [Favourite] {
+        let own = [places.home, places.work].compactMap { $0 }
+        return own + favourites.items.filter { item in
+            !own.contains { $0.id == item.id || $0.label.caseInsensitiveCompare(item.label) == .orderedSame }
+        }
+    }
+
+    /// A saved place is ridden to at once; anything Siri had to look up is only shown.
+    func rideByVoice(_ ride: SavedPlaceShortcutHandoff.Ride) -> String? {
+        if let reason = previewBlocker { return reason }
+        switch ride {
+        case .home:
+            startsWhenReady = true
+            return previewSavedPlace(.home).map(notStarting)
+        case .favourite(let id):
+            startsWhenReady = true
+            return previewFavourite(id).map(notStarting)
+        case .place(let place):
+            selectedTab = .ride
+            linkMessage = nil
+            navigate(to: place)
+            return nil
+        case .free:
+            startFreeRide()
+            return freeRideMessage
+        }
+    }
+
+    private func notStarting(_ reason: String) -> String {
+        startsWhenReady = false
+        return reason
+    }
+
+    func placeByName(_ name: String) async -> Favourite? {
+        if let own = spokenPlaces.first(where: { $0.label.caseInsensitiveCompare(name) == .orderedSame }) { return own }
+        return await lookUpPlace(name)
     }
 }

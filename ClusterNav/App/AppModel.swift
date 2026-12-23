@@ -98,6 +98,10 @@ final class AppModel {
     private(set) var simulationMode: Bool
     private(set) var stage: RideStage = .choosing {
         didSet {
+            switch stage {
+            case .confirming, .requesting, .preview: break
+            default: startsWhenReady = false
+            }
             if case .preview = stage { return }
             // Its question was about a route that is no longer open.
             heldPlace = nil
@@ -291,6 +295,8 @@ final class AppModel {
     @ObservationIgnored private var blockedRetry: TimerToken?
     /// A place held on the map while a route is open; the rider says what to do with it.
     var droppedPin: DroppedPin?
+    /// Asked for by voice: ride as soon as the route is there.
+    @ObservationIgnored var startsWhenReady = false
     @ObservationIgnored private var heldPlace: Coordinate?
     var showingGroup = false
     /// The map is keeping everyone in the group in view.
@@ -319,6 +325,8 @@ final class AppModel {
     @ObservationIgnored var locationAuthorization: () -> CLAuthorizationStatus = { CLLocationManager().authorizationStatus }
     /// Injectable for tests; follows a short link's redirects.
     @ObservationIgnored var expandLink: (URL) async -> URL? = { await LinkExpander.expand($0) }
+    /// Injectable for tests; the first place Apple Maps finds by this name.
+    @ObservationIgnored var lookUpPlace: (String) async -> Favourite? = { await PlaceSearch.first($0) }
     /// Injectable for tests; asks Apple how far one place is from another by road.
     @ObservationIgnored var legTravel: (Coordinate, Coordinate, RoutePreferences) async -> LegTravel? = { await LegTravel.ask(from: $0, to: $1, $2) }
     /// Injectable for tests; asks Apple what is at a point.
@@ -1484,6 +1492,10 @@ final class AppModel {
         selectedRouteID = options.first?.id
         stage = .preview(pending)
         selectedTab = .ride
+        if startsWhenReady {
+            startsWhenReady = false
+            startNavigation()
+        }
     }
 
     var twistiestRouteID: RouteOption.ID? {
