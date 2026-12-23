@@ -2649,19 +2649,21 @@ final class AppModel {
         case .atStop: .atStop
         }
         let position: RideHealthInput.Position
-        switch locationAuthorization() {
-        case .denied, .restricted:
-            position = .permissionDenied
-        default:
-            if mode == .simulation {
-                position = guidance?.measurementAt.map { .measured(age: clock.now.duration(since: $0), accuracy: 5) } ?? .none
-            } else if let fix = provider?.lastFix {
-                // Directions are only as fresh as the position they were worked out from.
-                let used = isRiding && guidance?.state == .active ? guidance?.measurementAt : nil
-                position = .measured(age: clock.now.duration(since: min(used ?? fix.measuredAt, fix.measuredAt)),
-                                     accuracy: fix.sample.horizontalAccuracy)
-            } else {
-                position = .none
+        if mode == .simulation {
+            position = guidance?.measurementAt.map { .measured(age: clock.now.duration(since: $0), accuracy: 5) } ?? .none
+        } else {
+            switch locationAuthorization() {
+            case .denied, .restricted:
+                position = .permissionDenied
+            default:
+                if let fix = provider?.lastFix {
+                    // Directions are only as fresh as the position they were worked out from.
+                    let used = isRiding && guidance?.state == .active ? guidance?.measurementAt : nil
+                    position = .measured(age: clock.now.duration(since: min(used ?? fix.measuredAt, fix.measuredAt)),
+                                         accuracy: fix.sample.horizontalAccuracy)
+                } else {
+                    position = .none
+                }
             }
         }
         let route: RideHealthInput.RouteStatus = switch routeOperation {

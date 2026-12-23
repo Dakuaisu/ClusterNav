@@ -26,11 +26,31 @@ struct ClusterNavApp: App {
                 .onOpenURL { model.handleOpenURL($0) }
         }
         .onChange(of: scenePhase) { _, phase in
+            if phase == .background, model.mode == .simulation, model.isRiding { SimulatedRideTime.begin() }
             guard phase == .active else { return }
+            SimulatedRideTime.end()
             // Safety first: overdue freshness/clear deadlines are processed before anything new is shown.
             model.foregroundSafetyCheck()
             model.checkShareInbox()
         }
+    }
+}
+
+/// A simulated ride has no GPS to keep the app running behind the Lock Screen. iOS allows about half
+/// a minute there, enough to see the Live Activity count down.
+@MainActor
+private enum SimulatedRideTime {
+    private static var task = UIBackgroundTaskIdentifier.invalid
+
+    static func begin() {
+        guard task == .invalid else { return }
+        task = UIApplication.shared.beginBackgroundTask(withName: "Simulated ride") { end() }
+    }
+
+    static func end() {
+        guard task != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(task)
+        task = .invalid
     }
 }
 
