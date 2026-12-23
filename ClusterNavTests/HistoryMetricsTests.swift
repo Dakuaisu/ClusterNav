@@ -147,4 +147,98 @@ struct HistoryMetricsTests {
         let series = await task.value
         #expect(series.samples.isEmpty && series.plotPoints.isEmpty)
     }
+
+    // MARK: Finding rides and all-time totals
+
+    private func entry(_ title: String?, free: Bool = false, group: Bool = false, at date: Date) -> RideHistoryEntry {
+        var ride = summary(RideID(), at: date, distance: 100, seconds: 60)
+        ride.about = RideAbout(title: title, isFree: free, inGroup: group)
+        return RideHistoryEntry(id: ride.id, startedAt: date, summary: ride, track: nil)
+    }
+
+    @Test func ridesAreFoundByDestinationDateAndKind() {
+        let december = Date(timeIntervalSince1970: 1_798_000_000)
+        let nandi = entry("Nandi Hills", group: true, at: december), free = entry(nil, free: true, at: december)
+        let old = RideHistoryEntry(id: RideID(), startedAt: december, summary: summary(RideID(), at: december, distance: 1, seconds: 1), track: nil)
+        #expect(nandi.matches("nandi") && nandi.matches("hills december") && nandi.matches(" ") && !nandi.matches("ooty"))
+        #expect(nandi.matches(.group) && nandi.matches(.routes) && !nandi.matches(.free))
+        #expect(free.matches(.free) && !free.matches(.routes) && free.matches("just ride"))
+        #expect(old.matches(.all) && !old.matches(.routes) && !old.matches(.free) && old.matches("december"))
+    }
+
+    @Test func ridesTooOldToKeepStayInTheTotals() throws {
+        let directory = TestStorage.directory(), defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let start = Date(timeIntervalSince1970: 1_790_000_000)
+        let store = RideHistoryStore(directory: directory, now: start, defaults: defaults)
+        store.setEnabled(true)
+        let id = RideID()
+        store.begin(id, startedAt: start, now: start)
+        store.describe(id, RideAbout(title: "Ooty"))
+        for i in 0..<20 {
+            store.add(LocationFix(coordinate: FakeDirections.point(Coordinate(latitude: 12.97, longitude: 77.59)!, x: 0, y: Double(i) * 100),
+                                  horizontalAccuracy: 5, observedAt: MonotonicInstant(offset: .seconds(i * 10))), now: start.addingTimeInterval(Double(i) * 10))
+        }
+        store.finish(.completed, now: start.addingTimeInterval(200))
+        let metres = try #require(store.rides.first?.estimatedMetres)
+        #expect(metres > 1_500 && store.rides.first?.about?.title == "Ooty")
+        let later = start.addingTimeInterval(40 * 86_400)
+        for _ in 0..<2 {
+            let reopened = RideHistoryStore(directory: directory, now: later, defaults: defaults)
+            #expect(reopened.rides.isEmpty && reopened.archive.rides == 1)
+            let track = metadata(id, at: start, end: start, distance: metres)
+            let all = HistoryMetrics(entries: RideHistoryEntry.merged(summaries: [], tracks: [track]), period: .allTime, archive: reopened.archive, now: later)
+            #expect(all.rideCount == 1 && abs((all.distanceMetres ?? 0) - metres) < 1 && all.longestMetres == metres, "its track is not a second ride")
+        }
+        let last = RideHistoryStore(directory: directory, now: later, defaults: defaults)
+        #expect(last.deleteAll() && last.archive.rides == 0)
+    }
+
+    @Test func historyFromOlderVersionsStillOpens() throws {
+        let old = #"{"id":{"raw":"\(UUID())"},"title":"Ride","startedAt":0,"lastObservedAt":0,"activeSeconds":1,"estimatedMetres":2,"outcome":"completed","revision":1,"consentEpoch":"\(UUID())"}"#
+            .replacingOccurrences(of: "\\(UUID())", with: UUID().uuidString)
+        #expect(try JSONDecoder().decode(RideSummary.self, from: Data(old.utf8)).about == nil)
+    }
+
+    @Test func aRideRemembersWhereItWentUnlessToldNotTo() {
+        let h = RideHarness()
+        h.model.history.setEnabled(true)
+        h.model.tracks.setEnabled(true)
+        h.model.group.name = "Asha"
+        h.startRide()
+        h.model.startGroup()
+        h.wait(61)
+        h.model.stopNavigation()
+        #expect(h.model.history.rides.first?.about == RideAbout(title: "Office", inGroup: true))
+        #expect(h.model.tracks.tracks.first?.about == RideAbout(title: "Office", inGroup: true))
+        let reopened = RideHarness(storage: h.storage, defaults: h.defaults)
+        #expect(reopened.model.tracks.tracks.first?.about?.title == "Office")
+        reopened.model.keepsDestinations = false
+        #expect(reopened.model.history.rides.first?.about == RideAbout(inGroup: true))
+        #expect(reopened.model.tracks.tracks.first?.about == RideAbout(inGroup: true))
+    }
+
+    @Test func theHighestPointOfOlderTracksIsFoundLater() async throws {
+        let directory = TestStorage.directory(), defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let start = Date(timeIntervalSince1970: 1_790_000_000), id = RideID()
+        let store = RideTrackStore(directory: directory, defaults: defaults)
+        store.setEnabled(true)
+        store.begin(id, startedAt: start)
+        for (i, height) in [900.0, 1_478, 2_500].enumerated() {
+            store.add(LocationSample(coordinate: Coordinate(latitude: 13.37, longitude: 77.68)!, horizontalAccuracy: 5,
+                                     timestamp: start.addingTimeInterval(Double(i + 1)), altitude: height, verticalAccuracy: i == 2 ? 80 : 5),
+                      now: start.addingTimeInterval(Double(i + 1)))
+        }
+        store.finish(id, now: start.addingTimeInterval(4))
+        #expect(store.tracks.first?.highestMetres == 1_478, "the vague reading doesn't count")
+        // As an older version would have left it.
+        let file = directory.appendingPathComponent("PrivateRideTracks/index.json")
+        let text = try String(contentsOf: file, encoding: .utf8)
+        let stripped = text.replacingOccurrences(of: #""(highestMetres|knowsHighest)"\s*:\s*[^,}]+,?"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #",\s*\}"#, with: "}", options: .regularExpression)
+        try stripped.write(to: file, atomically: true, encoding: .utf8)
+        let older = RideTrackStore(directory: directory, defaults: defaults)
+        #expect(older.tracks.count == 1 && older.tracks.first?.highestMetres == nil)
+        await older.findHighestPoints()
+        #expect(older.tracks.first?.highestMetres == 1_478)
+    }
 }

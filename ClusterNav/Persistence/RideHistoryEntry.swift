@@ -7,6 +7,40 @@ struct RideHistoryEntry: Identifiable, Equatable {
     let summary: RideSummary?
     let track: RideTrackMetadata?
 
+    enum Filter: CaseIterable {
+        case all, routes, group, free
+
+        var title: String {
+            switch self {
+            case .all: "All"
+            case .routes: "Routes"
+            case .group: "Group"
+            case .free: "Free rides"
+            }
+        }
+    }
+
+    var about: RideAbout? { summary?.about ?? track?.about }
+
+    func matches(_ filter: Filter) -> Bool {
+        switch filter {
+        case .all: true
+        case .routes: about?.isFree == false
+        case .group: about?.inGroup == true
+        case .free: about?.isFree == true
+        }
+    }
+
+    /// Every word has to be in the destination or the date ("home december", "23 dec").
+    func matches(_ search: String) -> Bool {
+        let words = search.split(whereSeparator: \.isWhitespace)
+        guard !words.isEmpty else { return true }
+        let text = [about?.title ?? "", about?.isFree == true ? "Just ride" : "",
+                    startedAt.formatted(.dateTime.weekday(.wide).day().month(.wide).year()),
+                    startedAt.formatted(date: .numeric, time: .omitted)].joined(separator: " ")
+        return words.allSatisfy { text.localizedStandardContains($0) }
+    }
+
     /// Summary dates take precedence when both independently recorded sources exist.
     static func merged(summaries: [RideSummary], tracks: [RideTrackMetadata]) -> [RideHistoryEntry] {
         var entries: [RideID: RideHistoryEntry] = [:]

@@ -222,6 +222,16 @@ final class AppModel {
             provider?.setZoomsWithSpeed(zoomsWithSpeed)
         }
     }
+    /// History shows where each ride went to. Turning it off also forgets the names already kept.
+    var keepsDestinations: Bool {
+        didSet {
+            defaults.set(keepsDestinations, forKey: Self.destinationsKey)
+            if !keepsDestinations {
+                history.forgetNames()
+                tracks.forgetNames()
+            }
+        }
+    }
     /// Fewer Live Activity updates and no map animations. Never changes GPS quality,
     /// freshness, rerouting or dashboard deadlines.
     var energySaving: Bool {
@@ -439,6 +449,7 @@ final class AppModel {
     private static let voiceIdentifierKey = "voiceIdentifier"
     private static let routePreferencesKey = "routePreferences"
     private static let energyKey = "energySaving"
+    private static let destinationsKey = "keepsDestinations"
     private static let zoomKey = "zoomsWithSpeed"
     private static let fasterKey = "looksForFasterRoutes"
     private static let bendsKey = "warnsOfBends"
@@ -507,6 +518,7 @@ final class AppModel {
         routePreferences = defaults.data(forKey: Self.routePreferencesKey)
             .flatMap { try? JSONDecoder().decode(RoutePreferences.self, from: $0) } ?? RoutePreferences()
         energySaving = defaults.bool(forKey: Self.energyKey)
+        keepsDestinations = defaults.object(forKey: Self.destinationsKey) as? Bool ?? true
         zoomsWithSpeed = defaults.object(forKey: Self.zoomKey) as? Bool ?? true
         looksForFasterRoutes = defaults.object(forKey: Self.fasterKey) as? Bool ?? true
         warnsOfBends = defaults.object(forKey: Self.bendsKey) as? Bool ?? true
@@ -565,6 +577,7 @@ final class AppModel {
         }
         group.onSharingChange = { [weak self] on in
             guard let self else { return }
+            if on { describeRide(inGroup: true) }
             provider?.sharePositions(with: on ? { [weak self] in self?.group.moved(to: $0) } : nil)
         }
         group.onMapChange = { [weak self] in
@@ -2105,6 +2118,7 @@ final class AppModel {
         default:
             history.begin(proposal.context.id, startedAt: rideStartedAt ?? now, now: now)
             tracks.begin(proposal.context.id, startedAt: now)
+            describeRide(inGroup: group.isActive)
         }
         if let item = pending.inboxItem { inbox.consume(item) }
         holdRoutes()
@@ -2134,6 +2148,7 @@ final class AppModel {
         }
         acceptedSeconds = 0
         ride = op.context
+        if newJourney { describeRide(inGroup: group.isActive) }
         stage = .navigating(op.pending)
         arrivalFinalized = false
         voice.reset()
@@ -2241,6 +2256,7 @@ final class AppModel {
         selectedTab = .ride
         history.begin(ride.id, startedAt: now, now: now)
         tracks.begin(ride.id, startedAt: now)
+        describeRide(inGroup: group.isActive)
         bike.resumeIfGivenUp()
         liveActivity.startFree(since: now, recording: isRecording)
         lastRideFix = nil
@@ -2282,6 +2298,19 @@ final class AppModel {
             selectedTab = .history
         }
         updateHealth()
+    }
+
+    /// Tells the recordings what kind of ride this is.
+    private func describeRide(inGroup: Bool) {
+        if let freeRide {
+            let about = RideAbout(isFree: true, inGroup: inGroup)
+            history.describe(freeRide.id, about)
+            tracks.describe(freeRide.id, about)
+        } else if let ride, journeyStarted, mode == .live {
+            let about = RideAbout(title: keepsDestinations ? ride.itinerary.final.label : nil, inGroup: inGroup)
+            history.describe(ride.id, about)
+            tracks.describe(ride.id, about)
+        }
     }
 
     private func finishRecording(_ id: RideID, _ outcome: RideSummary.Outcome, startedAt: Date?) {

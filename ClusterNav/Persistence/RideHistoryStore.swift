@@ -4,7 +4,7 @@ import RideCore
 
 /// Opt-in ride summaries, kept on this phone only: at most 100 rides or 30 days,
 /// excluded from backups. Each summary holds times and an estimated distance;
-/// never positions, a track, or place names from Apple Maps.
+/// never positions or a track. Where a ride went to is kept by name unless the rider turns that off.
 @MainActor
 @Observable
 final class RideHistoryStore {
@@ -15,6 +15,26 @@ final class RideHistoryStore {
         var draft: RideSummary?
         /// Rides the rider deleted while still resumable; never recreated.
         var deleted: [RideID] = []
+        var archive: Archive?
+    }
+
+    /// Totals of rides too old to be kept one by one.
+    struct Archive: Codable, Equatable {
+        var rides = 0
+        var metres = 0.0
+        var seconds = 0.0
+        var longestMetres = 0.0
+        /// So that a ride whose GPS track is still here isn't counted twice.
+        var ids: [RideID] = []
+
+        mutating func add(_ ride: RideSummary) {
+            guard !ids.contains(ride.id) else { return }
+            rides += 1
+            if ride.estimatedMetres.isFinite { metres += max(ride.estimatedMetres, 0) }
+            if ride.activeSeconds.isFinite { seconds += max(ride.activeSeconds, 0) }
+            if ride.estimatedMetres.isFinite { longestMetres = max(longestMetres, ride.estimatedMetres) }
+            ids = Array((ids + [ride.id]).suffix(200))
+        }
     }
 
     private struct Recording {
@@ -24,11 +44,13 @@ final class RideHistoryStore {
         var accumulator: RideAccumulator
         var revision: Int
         var lastFlush: Date
+        var about: RideAbout?
     }
 
     static let draftInterval: TimeInterval = 60
 
     private(set) var rides: [RideSummary] = []
+    private(set) var archive = Archive()
     private(set) var problem: String?
     /// Stored history couldn't be read; it is kept untouched until discarded.
     private(set) var isBlocked = false
@@ -68,9 +90,9 @@ final class RideHistoryStore {
             contents.draft = nil
             changed = true
         }
-        let kept = RideHistoryPolicy.pruned(contents.rides, now: now)
-        changed = changed || kept != contents.rides
-        contents.rides = kept
+        let before = contents.rides
+        prune(now: now)
+        changed = changed || before != contents.rides
         if defaults.bool(forKey: Self.optOutPendingKey) {
             // A previous opt-out couldn't be stored: it still applies.
             if contents.consentEpoch != nil || contents.draft != nil { changed = true }
@@ -78,6 +100,7 @@ final class RideHistoryStore {
             contents.draft = nil
         }
         rides = contents.rides
+        archive = contents.archive ?? Archive()
         if changed { save() }
         if defaults.bool(forKey: Self.optOutPendingKey), !isBlocked, problem == nil {
             defaults.removeObject(forKey: Self.optOutPendingKey)
@@ -117,6 +140,7 @@ final class RideHistoryStore {
             recording = nil
             isBlocked = false
             rides = []
+            archive = Archive()
             problem = nil
         } catch {
             problem = "Couldn't remove the stored ride history."
@@ -164,7 +188,7 @@ final class RideHistoryStore {
             recording = Recording(id: id, startedAt: previous.startedAt, epoch: epoch,
                                   accumulator: RideAccumulator(baselineSeconds: previous.activeSeconds,
                                                                baselineMetres: previous.estimatedMetres),
-                                  revision: previous.revision, lastFlush: now)
+                                  revision: previous.revision, lastFlush: now, about: previous.about)
         } else {
             // Never saved under this consent: it wasn't being recorded, so it isn't now.
             recording = nil
@@ -172,6 +196,28 @@ final class RideHistoryStore {
     }
 
     var isRecording: Bool { recording != nil }
+
+    func describe(_ id: RideID, _ about: RideAbout) {
+        guard recording?.id == id, recording?.about != about else { return }
+        recording?.about = about
+    }
+
+    /// The rider no longer wants destinations kept.
+    func forgetNames() {
+        recording?.about?.title = nil
+        contents.draft?.about?.title = nil
+        for index in contents.rides.indices { contents.rides[index].about?.title = nil }
+        save()
+    }
+
+    private func prune(now: Date) {
+        let kept = RideHistoryPolicy.pruned(contents.rides, now: now), ids = Set(kept.map(\.id))
+        var archive = contents.archive ?? Archive()
+        // The newest version of each ride that is leaving.
+        for ride in contents.rides.sorted(by: { $0.revision > $1.revision }) where !ids.contains(ride.id) { archive.add(ride) }
+        if archive != (contents.archive ?? Archive()) { contents.archive = archive }
+        contents.rides = kept
+    }
 
     func add(_ fix: LocationFix, now: Date) {
         guard recording != nil else { return }
@@ -226,6 +272,7 @@ final class RideHistoryStore {
         contents.deleted = Array(contents.deleted.suffix(50))
         contents.rides = []
         contents.draft = nil
+        contents.archive = nil
         guard save() else {
             contents = before
             rides = contents.rides
@@ -244,11 +291,13 @@ final class RideHistoryStore {
             let activeMinutes: Int
             let estimatedKilometres: Double
             let outcome: String
+            let destination: String?
         }
         let rows = contents.rides.map {
             Row(title: $0.title, startedAt: $0.startedAt, endedAt: $0.lastObservedAt,
                 activeMinutes: Int(($0.activeSeconds / 60).rounded()),
-                estimatedKilometres: ($0.estimatedMetres / 100).rounded() / 10, outcome: $0.outcome.rawValue)
+                estimatedKilometres: ($0.estimatedMetres / 100).rounded() / 10, outcome: $0.outcome.rawValue,
+                destination: $0.about?.title)
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -268,19 +317,20 @@ final class RideHistoryStore {
     private func summary(_ r: Recording, outcome: RideSummary.Outcome, now: Date) -> RideSummary {
         RideSummary(id: r.id, startedAt: r.startedAt, lastObservedAt: now, activeSeconds: r.accumulator.activeSeconds,
                     estimatedMetres: r.accumulator.estimatedMetres, outcome: outcome, revision: r.revision + 1,
-                    consentEpoch: r.epoch)
+                    consentEpoch: r.epoch, about: r.about)
     }
 
     private func upsert(_ summary: RideSummary) {
         guard !contents.deleted.contains(summary.id) else { return }
         contents.rides.removeAll { $0.id == summary.id }
         contents.rides.append(summary)
-        contents.rides = RideHistoryPolicy.pruned(contents.rides, now: summary.lastObservedAt)
+        prune(now: summary.lastObservedAt)
     }
 
     @discardableResult
     private func save() -> Bool {
         rides = contents.rides
+        archive = contents.archive ?? Archive()
         guard !isBlocked else { return false }
         do {
             try file.save(contents)

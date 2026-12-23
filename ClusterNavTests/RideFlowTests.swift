@@ -554,6 +554,7 @@ struct HistoryFlowTests {
                 "nothing written while history is off")
 
         h.model.history.setEnabled(true)
+        h.model.keepsDestinations = false
         h.wait()
         h.startRide()
         h.wait(60)

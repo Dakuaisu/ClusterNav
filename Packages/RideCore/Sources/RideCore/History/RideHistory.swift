@@ -2,6 +2,20 @@ import Foundation
 
 /// One ride, summarised. Deliberately small: no positions, no track, no route or
 /// place text from map providers. The title is generic unless the rider writes one.
+/// What kind of ride it was, to find it again.
+public struct RideAbout: Sendable, Equatable, Codable {
+    /// Where to, in the rider's words; nil when unknown or not to be kept.
+    public var title: String?
+    public var isFree: Bool
+    public var inGroup: Bool
+
+    public init(title: String? = nil, isFree: Bool = false, inGroup: Bool = false) {
+        self.title = title.flatMap { $0.isEmpty ? nil : String($0.prefix(RideDestination.maxLabelLength)) }
+        self.isFree = isFree
+        self.inGroup = inGroup
+    }
+}
+
 public struct RideSummary: Sendable, Equatable, Codable, Identifiable {
     public enum Outcome: String, Sendable, Codable {
         case completed, endedByRider, interrupted
@@ -20,9 +34,12 @@ public struct RideSummary: Sendable, Equatable, Codable, Identifiable {
     public var revision: Int
     /// Consent epoch the ride was recorded under.
     public var consentEpoch: UUID
+    /// Nil for rides from before this was kept.
+    public var about: RideAbout?
 
     public init(id: RideID, title: String = "Ride", startedAt: Date, lastObservedAt: Date, activeSeconds: Double,
-                estimatedMetres: Double, outcome: Outcome, revision: Int, consentEpoch: UUID) {
+                estimatedMetres: Double, outcome: Outcome, revision: Int, consentEpoch: UUID, about: RideAbout? = nil) {
+        self.about = about
         self.id = id
         self.title = String(title.prefix(RideDestination.maxLabelLength))
         self.startedAt = startedAt

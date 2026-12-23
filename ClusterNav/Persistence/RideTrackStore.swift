@@ -82,6 +82,11 @@ struct RideTrackMetadata: Codable, Identifiable, Equatable {
     var distanceMetres: Double?
     var averageKmh: Double?
     var maximumKmh: Double?
+    /// Metres above the sea; nil when no reading was good enough.
+    var highestMetres: Double?
+    fileprivate var knowsHighest: Bool?
+    /// Kept only here, not in the track itself.
+    var about: RideAbout?
     fileprivate var metricsVersion: Int?
 
     fileprivate var needsMetricsBackfill: Bool { (metricsVersion ?? 0) < Self.currentMetricsVersion }
@@ -97,6 +102,12 @@ struct RideTrackMetadata: Codable, Identifiable, Equatable {
         if calculatingMetrics { updateMetrics(from: track) }
     }
 
+    fileprivate mutating func updateHighest(from track: RideTrack) {
+        highestMetres = track.segments.joined().lazy.filter { ($0.verticalAccuracy ?? -1) > 0 && $0.verticalAccuracy! <= 30 }
+            .compactMap(\.altitude).filter(\.isFinite).max()
+        knowsHighest = true
+    }
+
     fileprivate mutating func updateMetrics(from track: RideTrack) {
         var distance = 0.0
         var hasPair = false
@@ -107,6 +118,7 @@ struct RideTrackMetadata: Codable, Identifiable, Equatable {
             }
         }
         distanceMetres = hasPair && distance.isFinite ? distance : nil
+        updateHighest(from: track)
         let speeds = track.speedSummary
         averageKmh = speeds.averageKmh.flatMap { $0.isFinite ? $0 : nil }
         maximumKmh = speeds.maximumKmh.flatMap { $0.isFinite ? $0 : nil }
@@ -263,6 +275,34 @@ final class RideTrackStore {
 
     var isRecording: Bool { enabled && active != nil }
 
+    func describe(_ id: RideID, _ about: RideAbout) {
+        guard let position = index.firstIndex(where: { $0.id == id }), index[position].about != about else { return }
+        index[position].about = about
+        saveIndex()
+        publish()
+    }
+
+    func forgetNames() {
+        for position in index.indices { index[position].about?.title = nil }
+        saveIndex()
+        publish()
+    }
+
+    /// Tracks from before the highest point was kept, read one at a time off the main thread.
+    func findHighestPoints() async {
+        for id in index.filter({ $0.knowsHighest != true && $0.endedAt != nil }).map(\.id) {
+            let url = trackFile(id).url
+            let track = await Task.detached(priority: .utility) {
+                (try? RecordFile<RideTrack>.read(url, schemaVersion: 1, maxBytes: Self.maxTrackBytes)) ?? nil
+            }.value
+            guard !Task.isCancelled else { return }
+            guard let track, let position = index.firstIndex(where: { $0.id == id }) else { continue }
+            index[position].updateHighest(from: track)
+            saveIndex()
+            publish()
+        }
+    }
+
     @discardableResult
     func add(_ sample: LocationSample, now: Date, awaitingNavigation: Bool = false) -> Bool {
         if pendingNavigationFlush != nil { checkpoint() }
@@ -384,7 +424,11 @@ final class RideTrackStore {
             hasGap = true
             problem = Self.saveFailed
         }
-        if let position = index.firstIndex(where: { $0.id == metadata.id }) { index[position] = metadata }
+        if let position = index.firstIndex(where: { $0.id == metadata.id }) {
+            var metadata = metadata
+            metadata.about = index[position].about
+            index[position] = metadata
+        }
         else { index.append(metadata) }
         saveIndex()
         publish()
@@ -526,7 +570,10 @@ final class RideTrackStore {
                 entry.distanceMetres = index[position].distanceMetres
                 entry.averageKmh = index[position].averageKmh
                 entry.maximumKmh = index[position].maximumKmh
+                entry.highestMetres = index[position].highestMetres
+                entry.knowsHighest = index[position].knowsHighest
             }
+            entry.about = index[position].about
             index[position] = entry
         } else {
             index.append(entry)

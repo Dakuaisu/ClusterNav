@@ -4,11 +4,17 @@ import SwiftUI
 struct RideHistoryView: View {
     @Environment(AppModel.self) private var model
     @State private var showingSettings = false
+    @State private var search = ""
+    @State private var filter = RideHistoryEntry.Filter.all
+    @State private var period = HistoryMetrics.Period.recent
 
     var body: some View {
         let entries = RideHistoryEntry.merged(summaries: model.history.rides, tracks: model.tracks.tracks)
-        let groupedDays = days(entries)
-        let metrics = HistoryMetrics(entries: entries)
+        let shown = entries.filter { $0.matches(filter) && $0.matches(search) }
+        let groupedDays = days(shown)
+        let looking = filter != .all || !search.isEmpty
+        let metrics = HistoryMetrics(entries: entries, period: period, archive: model.history.archive)
+        let everything = HistoryMetrics(entries: entries, period: .allTime, archive: model.history.archive)
         List {
             Group {
             if let problem = model.history.problem {
@@ -24,13 +30,29 @@ struct RideHistoryView: View {
                 }
             }
 
-            if metrics.rideCount > 0 {
+            if everything.rideCount > 0, !looking {
                 Section {
-                    RideHistorySummary(metrics: metrics, hasStorageProblem: hasStorageProblem)
+                    Picker("Period", selection: $period) {
+                        ForEach(HistoryMetrics.Period.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("historyPeriod")
+                    RideHistorySummary(metrics: metrics, period: period, hasStorageProblem: hasStorageProblem)
                 }
             }
 
-            if groupedDays.isEmpty {
+            if !entries.isEmpty {
+                Section { filters }
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            }
+
+            if groupedDays.isEmpty, looking {
+                Section {
+                    Text(emptySearchMessage).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("noMatchingRides")
+                }
+            } else if groupedDays.isEmpty {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
                         Label(hasStorageProblem ? "Rides unavailable" : "No rides yet",
@@ -63,6 +85,8 @@ struct RideHistoryView: View {
             RideRecapDetailView(id: id)
         }
         .navigationTitle("History")
+        .searchable(text: $search, prompt: "Destination or date")
+        .task { await model.tracks.findHighestPoints() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -75,6 +99,31 @@ struct RideHistoryView: View {
             }
         }
         .sheet(isPresented: $showingSettings) { RideHistorySettingsView() }
+    }
+
+    private var filters: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(RideHistoryEntry.Filter.allCases, id: \.self) { choice in
+                    Button { filter = choice } label: {
+                        Text(choice.title)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(filter == choice ? Color.white : Color.primary)
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 44)
+                            .background(filter == choice ? AnyShapeStyle(RideTheme.cobalt) : AnyShapeStyle(RideTheme.card), in: Capsule())
+                    }
+                    .buttonStyle(PressStyle())
+                    .accessibilityAddTraits(filter == choice ? .isSelected : [])
+                    .accessibilityIdentifier("historyFilter-\(choice.title)")
+                }
+            }
+        }
+        .scrollClipDisabled()
+    }
+
+    private var emptySearchMessage: String {
+        filter == .all ? "No saved ride matches." : "No saved ride matches. Rides from before this version have no type or destination."
     }
 
     private func days(_ entries: [RideHistoryEntry]) -> [RideHistoryDay] {
@@ -113,10 +162,12 @@ struct RideHistoryView: View {
 struct RideHistorySummary: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let metrics: HistoryMetrics
+    let period: HistoryMetrics.Period
     let hasStorageProblem: Bool
 
-    init(metrics: HistoryMetrics, hasStorageProblem: Bool) {
+    init(metrics: HistoryMetrics, period: HistoryMetrics.Period, hasStorageProblem: Bool) {
         self.metrics = metrics
+        self.period = period
         self.hasStorageProblem = hasStorageProblem
     }
 
@@ -130,14 +181,17 @@ struct RideHistorySummary: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Last 30 days")
+            Text(period.title)
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
             if dynamicTypeSize >= .xxxLarge {
                 stackedStats
             } else {
                 ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .top, spacing: 12) { stats }
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(alignment: .top, spacing: 12) { stats }
+                        if hasRecords { HStack(alignment: .top, spacing: 12) { records } }
+                    }
                     stackedStats
                 }
             }
@@ -151,7 +205,10 @@ struct RideHistorySummary: View {
     }
 
     private var stackedStats: some View {
-        VStack(alignment: .leading, spacing: 12) { stats }
+        VStack(alignment: .leading, spacing: 12) {
+            stats
+            records
+        }
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -161,8 +218,16 @@ struct RideHistorySummary: View {
         RideHistorySummaryStat(title: "Ride time", value: metrics.durationSeconds.flatMap { Self.durationFormatter.string(from: $0) } ?? "Not recorded")
     }
 
+    private var hasRecords: Bool { metrics.longestMetres != nil || metrics.highestMetres != nil }
+
+    @ViewBuilder private var records: some View {
+        if let longest = metrics.longestMetres { RideHistorySummaryStat(title: "Longest ride", value: Format.distance(longest)) }
+        if let highest = metrics.highestMetres { RideHistorySummaryStat(title: "Highest point", value: "\(Int(highest.rounded())) m") }
+    }
+
     private var qualification: String {
-        var notes = ["Only saved rides are included."]
+        var notes = [period == .recent ? "Only saved rides are included."
+            : "Includes rides whose summaries were removed because of their age, from this version on."]
         if metrics.distanceMetres != nil { notes.append("Distance is estimated from GPS, not the odometer.") }
         if metrics.elapsedTimeCount > 0 {
             notes.append("Time includes elapsed time, including stops, for \(rides(metrics.elapsedTimeCount)).")
@@ -216,6 +281,11 @@ private struct RideHistoryRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if let title {
+                Label(title, systemImage: entry.about?.inGroup == true ? "person.2.fill" : entry.about?.isFree == true ? "road.lanes" : "mappin")
+                    .font(.headline)
+                    .lineLimit(2)
+            }
             HStack(alignment: .firstTextBaseline) {
                 Text(entry.startedAt.formatted(date: .omitted, time: .shortened))
                     .font(.headline)
@@ -240,6 +310,10 @@ private struct RideHistoryRow: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(.vertical, 6)
         .accessibilityElement(children: .combine)
+    }
+
+    private var title: String? {
+        entry.about.flatMap { $0.isFree ? "Just ride" : $0.title ?? ($0.inGroup ? "Group ride" : nil) }
     }
 
     private var distance: String {
@@ -326,17 +400,20 @@ private struct RideHistorySettingsView: View {
                             Button("Discard stored history", role: .destructive) { confirmingDiscard = true }
                                 .accessibilityIdentifier("discardHistoryButton")
                         }
+                        Toggle("Remember destinations", isOn: Binding(get: { model.keepsDestinations },
+                                                                      set: { model.keepsDestinations = $0 }))
+                            .accessibilityIdentifier("destinationsToggle")
                         if !model.history.rides.isEmpty {
                             ShareLink(item: model.history.exportJSON()) {
                                 Label("Export summaries (JSON)", systemImage: "square.and.arrow.up")
                             }
                         }
                         Button("Delete all summaries", role: .destructive) { confirmingDeleteSummaries = true }
-                            .disabled(model.history.isBlocked || (model.history.rides.isEmpty && !model.history.isRecording))
+                            .disabled(model.history.isBlocked || (model.history.rides.isEmpty && model.history.archive.rides == 0 && !model.history.isRecording))
                     } header: {
                         Text("Ride summaries")
                     } footer: {
-                        Text("Off by default. Saves only the date, ride time and an estimated distance, on this phone, for 30 days (up to 100 rides). Never positions or a track. Starts with your next ride. Rides under a minute are not kept. Deleting summaries does not delete GPS tracks or exported copies.")
+                        Text("Off by default. Saves the date, ride time, an estimated distance, whether you rode in a group, and the name of your destination, on this phone, for 30 days (up to 100 rides). After that only the totals are kept. Never positions or a track. Turn off Remember destinations to leave the names out, here and with GPS tracks; it also removes those already saved. Starts with your next ride. Rides under a minute are not kept. Deleting summaries does not delete GPS tracks or exported copies.")
                     }
 
                     Section {
