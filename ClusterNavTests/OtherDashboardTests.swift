@@ -134,4 +134,17 @@ struct OtherDashboardTests {
         replies.serviceAdded(true)
         #expect(adds == 3 && replies.isReady && results.count == 2)
     }
+
+    @Test func forgettingABikeRemovesWhatWasLearnedAboutIt() throws {
+        let h = RideHarness(), id = UUID()
+        let report = BikeCapabilityReport(appVersion: "1", calibration: BikeCapabilityReport.calibration, date: Date())
+        try RecordFile<[String: BikeCapabilityReport]>(directory: h.storage, name: "bike-reports.json", schemaVersion: 1, maxBytes: 64 * 1_024)
+            .save([id.uuidString: report])
+        let again = RideHarness(storage: h.storage, defaults: h.defaults)
+        again.model.bike.select(DiscoveredBike(id: id, name: "Pulsar", rssi: -50))
+        #expect(again.model.setup.savedReport(for: id) != nil)
+        again.model.forgetBike()
+        #expect(again.model.setup.savedReport(for: id) == nil && again.model.bike.rememberedBikeID == nil)
+        #expect(RideHarness(storage: h.storage, defaults: h.defaults).model.setup.savedReport(for: id) == nil)
+    }
 }

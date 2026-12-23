@@ -1291,6 +1291,12 @@ final class AppModel {
         if isRiding { voice.announce(text) } else { voice.speakSample(text) }
     }
 
+    /// With the results of checking it, and the key it gave.
+    func forgetBike() {
+        if let id = bike.rememberedBikeID { setup.forget(id) }
+        bike.forgetBike()
+    }
+
     // MARK: Ride plans
 
     /// Saves the previewed ride (destination, stop and the route choices it was planned

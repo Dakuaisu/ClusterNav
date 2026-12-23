@@ -144,7 +144,7 @@ struct BikeView: View {
                 if model.bike.rememberedBikeID != nil {
                     Section {
                         Button("Disconnect") { model.bike.disconnect() }
-                        Button("Forget this bike", role: .destructive) { model.bike.forgetBike() }
+                        Button("Forget this bike", role: .destructive) { model.forgetBike() }
                     }
                 }
                 }
