@@ -25,6 +25,17 @@ struct BikeView: View {
                         connectedCard
                     } else if isPairing {
                         PodCodeEntry()
+                    } else if model.bike.state == .needsModel {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Which TVS is this?").font(.headline)
+                            Text("They use different messages. Nothing is sent until you choose. If yours isn't here, it isn't supported.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 8)
+                        ForEach(TVSModel.allCases, id: \.self) { tvs in
+                            Button(tvs.name) { model.bike.chooseTVSModel(tvs) }
+                                .accessibilityIdentifier("tvsModel-\(tvs.rawValue)")
+                        }
                     } else {
                         VStack(spacing: 12) {
                             Image(systemName: searching ? "antenna.radiowaves.left.and.right" : "motorcycle.fill")
@@ -81,6 +92,16 @@ struct BikeView: View {
                     Section {
                         Label("\(model.bike.profile.name) support is experimental", systemImage: "flask")
                             .accessibilityIdentifier("experimentalDashboard")
+                        if model.bike.profile.id == .tvsNtorq, let tvs = model.bike.tvsModel {
+                            Picker("Model", selection: Binding(get: { tvs }, set: { model.bike.chooseTVSModel($0) })) {
+                                ForEach(TVSModel.allCases, id: \.self) { Text($0.name).tag($0) }
+                            }
+                            .accessibilityIdentifier("tvsModelPicker")
+                        }
+                        if model.bike.profile.id == .heroXpulse {
+                            Text("This dashboard keeps its last arrow if the phone or Bluetooth stops. Don't follow an arrow that isn't counting down.")
+                                .foregroundStyle(.orange)
+                        }
                         if model.bike.profile.answersOnPhone {
                             Button("Enter the dashboard's code again") { model.bike.pairAgain() }
                                 .accessibilityIdentifier("pairAgainButton")

@@ -2665,7 +2665,7 @@ final class AppModel {
         }
         let link: RideHealthInput.Link = switch bike.state {
         case .ready: .ready
-        case .connecting, .discovering, .needsCode, .checkingCode, .reconnecting, .scanning: .connecting
+        case .connecting, .discovering, .needsCode, .checkingCode, .needsModel, .reconnecting, .scanning: .connecting
         default: bike.rememberedBikeID == nil ? .notPaired : .down
         }
         let voiceState: RideHealthInput.Voice = !voiceEnabled ? .off : (voice.holdReason.map { .held($0) } ?? .ok)

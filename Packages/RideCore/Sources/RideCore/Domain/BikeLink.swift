@@ -9,6 +9,8 @@ public enum BikeLinkState: Sendable, Equatable {
     /// The dashboard shows a code that the rider has to type in.
     case needsCode(wasWrong: Bool)
     case checkingCode
+    /// The rider has to say which model it is before anything is sent.
+    case needsModel
     case ready(ClusterLinkInfo)
     case reconnecting(attempt: Int)
     case failed(BikeLinkFailure)

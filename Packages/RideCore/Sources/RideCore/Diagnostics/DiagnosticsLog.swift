@@ -60,7 +60,7 @@ public struct DiagnosticsLog: Sendable, Equatable {
             case .idle: self = .idle
             case .scanning: self = .scanning
             case .connecting: self = .connecting
-            case .discovering, .needsCode, .checkingCode: self = .discovering
+            case .discovering, .needsCode, .checkingCode, .needsModel: self = .discovering
             case .ready: self = .ready
             case .reconnecting: self = .reconnecting
             case .failed(.serviceNotFound): self = .failedServiceNotFound

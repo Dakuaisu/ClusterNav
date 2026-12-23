@@ -622,6 +622,7 @@ private struct PreRideReady: View {
         case .reconnecting: "Reconnecting"
         case .failed: "Failed"
         case .needsCode, .checkingCode: "Needs a code"
+        case .needsModel: "Which model?"
         }
     }
 
@@ -877,6 +878,7 @@ struct LinkStatusRow: View {
         case .discovering: "Checking cluster…"
         case .needsCode: "Type in the code on the dashboard"
         case .checkingCode: "Waiting for the dashboard…"
+        case .needsModel: "Which TVS is this?"
         case .ready: "Bike connected"
         case .reconnecting: "Bike out of reach - reconnects by itself"
         case .failed(.refused(let reason)): reason

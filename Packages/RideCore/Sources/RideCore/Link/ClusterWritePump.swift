@@ -65,6 +65,8 @@ public final class ClusterWritePump {
     private var pendingSetup: [[UInt8]] = []
     private var pendingKeepalive: [UInt8]?
     private let clearPackets: [[UInt8]]
+    private let numbered: (([UInt8], Int) -> [UInt8])?
+    private var sentPackets = 0
     private var pendingStatus: [UInt8]?
     private var inFlight: (channel: ClusterChannel, isClear: Bool, endsClear: Bool, startedAt: MonotonicInstant)?
     private var lastServed: ClusterChannel?
@@ -78,8 +80,10 @@ public final class ClusterWritePump {
         link: ClusterLinkInfo,
         writeTimeout: Duration = .seconds(3),
         unhealthyThreshold: Int = 3,
-        clear: [[UInt8]] = [TbtFrame.stop()]
+        clear: [[UInt8]] = [TbtFrame.stop()],
+        numbered: (([UInt8], Int) -> [UInt8])? = nil
     ) {
+        self.numbered = numbered
         clearPackets = clear
         self.transport = transport
         self.clock = clock
@@ -220,7 +224,8 @@ public final class ClusterWritePump {
                 continue
             }
             lastServed = next.channel
-            transport.write(next.bytes, to: next.channel, mode: mode)
+            transport.write(numbered?(next.bytes, sentPackets) ?? next.bytes, to: next.channel, mode: mode)
+            sentPackets += 1
             if mode == .withResponse {
                 inFlight = (next.channel, next.isClear, next.isClear && continuation == nil, clock.now)
             } else if next.isClear, continuation == nil {

@@ -136,6 +136,9 @@ public final class SessionCoordinator {
     /// Nil for the Bajaj dashboard. Stays after the link is lost, so that the phone can still
     /// say what this bike can't draw.
     public private(set) var driver: (any ClusterDriver)?
+    /// Bajaj's one-colour dashboards have a second, blinking set of arrows for close turns. The colour ones don't.
+    public var blinksCloseTurns = true
+    private var hasOpened = false
     private var lastKeepaliveAt: MonotonicInstant?
     /// The words last sent, since when, and how often.
     private var words: (packets: [[UInt8]], sentAt: MonotonicInstant, times: Int)?
@@ -235,7 +238,7 @@ public final class SessionCoordinator {
     @discardableResult
     public func showTest(_ guidance: ClusterGuidance) -> Bool {
         guard machine.session == nil, linkRelease == nil, let display = driver?.display(guidance) else { return false }
-        diagnosticFrame = (display.words + display.packets, clock.now)
+        diagnosticFrame = (display.opening + display.words + display.packets, clock.now)
         lastNavigationSentAt = nil
         sync()
         return true
@@ -367,6 +370,7 @@ public final class SessionCoordinator {
 
     private func submitClear(on pump: ClusterWritePump) {
         clearAcknowledged = false
+        hasOpened = false
         delivery = .clearPending
         pump.submitClear()
     }
@@ -445,7 +449,7 @@ public final class SessionCoordinator {
                                stepMetres: 0, totalMetres: 0, etaHour: eta.hour, etaMinute: eta.minute)
         } else {
             guard let step = snapshot.step else { return .clear(.noStep) }
-            guard let icon = ManeuverMapper.icon(for: step.maneuver, stepMetres: step.distanceMetres) else {
+            guard let icon = ManeuverMapper.icon(for: step.maneuver, stepMetres: blinksCloseTurns ? step.distanceMetres : max(step.distanceMetres, 1_000)) else {
                 return .clear(.unsupportedManeuver)
             }
             guard let exit = ManeuverMapper.roundaboutExit(
@@ -487,6 +491,12 @@ public final class SessionCoordinator {
 
     /// Words go along when they are new, once more after that, and every quarter of a minute.
     private func packets(_ display: ClusterDisplay, _ now: MonotonicInstant) -> [[UInt8]] {
+        let opening = hasOpened ? [] : display.opening
+        hasOpened = true
+        return opening + wordsAndPackets(display, now)
+    }
+
+    private func wordsAndPackets(_ display: ClusterDisplay, _ now: MonotonicInstant) -> [[UInt8]] {
         guard !display.words.isEmpty else { return display.packets }
         if let words, words.packets == display.words {
             let age = now.duration(since: words.sentAt)

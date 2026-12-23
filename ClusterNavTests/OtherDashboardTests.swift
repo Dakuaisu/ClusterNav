@@ -87,4 +87,31 @@ struct OtherDashboardTests {
                                    longestWrite: 512, longestUnansweredWrite: 62).text
         #expect(text.contains("FFF1") && !text.contains("9876543"))
     }
+
+    @Test func colourBajajsAreToldApart() {
+        let favourites = CBUUID(string: "0910676E-6972-6565-6E69-676E4543544F"), music = CBUUID(string: "0610676E-6972-6565-6E69-676E4543544F")
+        #expect(BikeConnection.hasColourScreen(name: "Pulsar", characteristics: [favourites]) && BikeConnection.hasColourScreen(name: "NS400Z", characteristics: []))
+        #expect(!BikeConnection.hasColourScreen(name: "DOMINAR0000", characteristics: [music]) && !BikeConnection.hasColourScreen(name: nil, characteristics: []))
+    }
+
+    @Test func anMVAgustaIsToldOfTheRideOnceAndNotWhereItGoes() throws {
+        let h = RideHarness(), transport = RecordingTransport()
+        let driver = try #require(ClusterProfile.mvAgusta.driver(name: "BRUTALE"))
+        let info = ClusterLinkInfo(navigationWriteMode: .withResponse, statusWriteMode: nil, maximumWriteLength: 180)
+        let pump = h.model.bike.installValidatedLink(transport, info: info, driver: driver)
+        answerAll(pump)
+        h.startRide()
+        for metres in [300, 280, 260] { h.emit(metres: metres); answerAll(pump) }
+        let sent = transport.writes.map { String(decoding: $0, as: UTF8.self) }
+        #expect(sent.filter { $0.hasPrefix("\rDEST") } == ["\rDEST\u{1E}\u{1E}0.000000\u{1E}0.000000\r"])
+        #expect(sent.filter { $0.hasPrefix("\rNAVI\u{1E}turn-left") }.count >= 3)
+    }
+
+    @Test func aBikesKeyIsForgottenWithIt() {
+        let bike = UUID()
+        BikeKeys.save([1, 2, 3], for: bike)
+        let stored = BikeKeys.load(bike)
+        BikeKeys.delete(bike)
+        #expect(BikeKeys.load(bike) == nil && (stored == nil || stored == [1, 2, 3]))
+    }
 }
