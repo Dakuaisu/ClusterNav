@@ -30,6 +30,9 @@ struct RideSettingsView: View {
                         }
                         .disabled(!model.voiceEnabled)
                         .accessibilityIdentifier("voicePickerLink")
+                        Toggle("Chime before directions", isOn: $model.chimesBeforeDirections)
+                            .disabled(!model.voiceEnabled)
+                            .accessibilityIdentifier("chimeToggle")
                         Toggle("Speak group ride news", isOn: $model.speaksGroupNews)
                             .disabled(!model.voiceEnabled)
                             .accessibilityIdentifier("groupVoiceToggle")
@@ -43,7 +46,7 @@ struct RideSettingsView: View {
                     } header: {
                         Text("Voice")
                     } footer: {
-                        Text("Uses whatever audio output the phone has chosen (helmet, earphones or speaker). Concise skips the early 1 km warning and road names. With group ride news off, messages from friends, calls for help included, only show on the screen. If your headset disconnects, voice pauses until it's back or you allow the speaker.")
+                        Text("Uses whatever audio output the phone has chosen (helmet, earphones or speaker). Concise skips the early 1 km warning and road names. The chime plays only through a headset that has been quiet for a few seconds, to wake it before the first word. With group ride news off, messages from friends, calls for help included, only show on the screen. If your headset disconnects, voice pauses until it's back or you allow the speaker.")
                     }
 
                     Section {

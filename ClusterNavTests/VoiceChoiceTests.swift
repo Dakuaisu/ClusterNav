@@ -33,4 +33,32 @@ struct VoiceChoiceTests {
         #expect(h.speech.voiceIdentifier == "Tara")
         #expect(RideHarness(defaults: defaults).speech.voiceIdentifier == "Tara")
     }
+
+    // MARK: Waking the headset
+
+    @Test func onlyAHeadsetThatHasBeenQuietGetsAChime() {
+        let speech = FakeSpeech(), audio = FakeAudio()
+        var now = ContinuousClock.now
+        let guide = VoiceGuide(speech: speech, audio: audio, now: { now })
+        func say(after seconds: Double) -> Int {
+            now += .seconds(seconds)
+            guide.speakSample("In 300 metres, turn left.")
+            now += .seconds(2)
+            speech.finish()
+            return speech.chimes
+        }
+        #expect(say(after: 0) == 1)
+        #expect(say(after: 1) == 1, "still awake")
+        #expect(say(after: 4) == 2)
+        audio.isExternalOutput = false
+        #expect(say(after: 60) == 2, "the phone's own speaker is never asleep")
+        audio.isExternalOutput = true
+        guide.chimes = false
+        #expect(say(after: 60) == 2)
+    }
+
+    @Test func theChimeIsARealSound() throws {
+        let player = try AVAudioPlayer(data: HeadsetChime.wave)
+        #expect(abs(player.duration - HeadsetChime.seconds) < 0.01)
+    }
 }

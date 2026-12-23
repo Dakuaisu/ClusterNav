@@ -166,6 +166,12 @@ final class AppModel {
             voice.style = voiceStyle
         }
     }
+    var chimesBeforeDirections: Bool {
+        didSet {
+            defaults.set(chimesBeforeDirections, forKey: Self.chimeKey)
+            voice.chimes = chimesBeforeDirections
+        }
+    }
     /// The voice for spoken directions; nil for the best one installed.
     var voiceIdentifier: String? {
         didSet {
@@ -415,6 +421,7 @@ final class AppModel {
     private static let voiceKey = "voiceGuidance"
     private static let groupVoiceKey = "speaksGroupNews"
     private static let voiceStyleKey = "voiceStyle"
+    private static let chimeKey = "chimesBeforeDirections"
     private static let voiceIdentifierKey = "voiceIdentifier"
     private static let routePreferencesKey = "routePreferences"
     private static let energyKey = "energySaving"
@@ -479,6 +486,9 @@ final class AppModel {
         let chosenVoice = defaults.string(forKey: Self.voiceIdentifierKey)
         voiceIdentifier = chosenVoice
         voice.voiceIdentifier = chosenVoice
+        let chimes = defaults.object(forKey: Self.chimeKey) as? Bool ?? true
+        chimesBeforeDirections = chimes
+        voice.chimes = chimes
         routePreferences = defaults.data(forKey: Self.routePreferencesKey)
             .flatMap { try? JSONDecoder().decode(RoutePreferences.self, from: $0) } ?? RoutePreferences()
         energySaving = defaults.bool(forKey: Self.energyKey)

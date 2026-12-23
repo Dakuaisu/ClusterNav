@@ -9,8 +9,13 @@ protocol SpeechClient: AnyObject {
     var onFinish: ((Int) -> Void)? { get set }
     /// Nil for the best one installed.
     var voiceIdentifier: String? { get set }
-    func speak(_ text: String, tag: Int)
+    /// With `chime`, a soft tone first and a moment for a headset to wake up.
+    func speak(_ text: String, tag: Int, chime: Bool)
     func stop()
+}
+
+extension SpeechClient {
+    func speak(_ text: String, tag: Int) { speak(text, tag: tag, chime: false) }
 }
 
 enum AudioRouteChange: Equatable {
@@ -63,6 +68,11 @@ final class VoiceGuide {
         didSet { planner.style = style }
     }
 
+    /// Helmet headsets sleep between directions and swallow the first words.
+    @ObservationIgnored var chimes = true
+    static let headsetSleepsAfter: Duration = .seconds(3)
+    @ObservationIgnored private var lastSound: ContinuousClock.Instant?
+    @ObservationIgnored private let now: () -> ContinuousClock.Instant
     @ObservationIgnored private let speech: SpeechClient
     @ObservationIgnored private let audio: AudioSessionClient
     @ObservationIgnored private var outputWasExternal: Bool
@@ -82,7 +92,9 @@ final class VoiceGuide {
     @ObservationIgnored private var eligible = false
     @ObservationIgnored private var callActive = false
 
-    init(speech: SpeechClient, audio: AudioSessionClient, style: VoiceStyle = .detailed) {
+    init(speech: SpeechClient, audio: AudioSessionClient, style: VoiceStyle = .detailed,
+         now: @escaping () -> ContinuousClock.Instant = { .now }) {
+        self.now = now
         self.speech = speech
         self.audio = audio
         self.style = style
@@ -229,12 +241,15 @@ final class VoiceGuide {
         announcing = false
         nextTag += 1
         current = (nextTag, prompt)
-        speech.speak(prompt.text, tag: nextTag)
+        let asleep = lastSound.map { now() - $0 > Self.headsetSleepsAfter } ?? true
+        speech.speak(prompt.text, tag: nextTag, chime: chimes && asleep && audio.isExternalOutput)
+        lastSound = now()
     }
 
     private func finished(_ tag: Int) {
         guard current?.tag == tag else { return }
         current = nil
+        lastSound = now()
         let next = pending
         pending = nil
         if let next, holds.isEmpty, isCurrent(next, speaking: false) {
@@ -271,6 +286,7 @@ final class VoiceGuide {
         pending = nil
         announcement = nil
         if current != nil {
+            lastSound = now()
             current = nil
             speech.stop()
         }
@@ -311,6 +327,28 @@ final class VoiceGuide {
 
 // MARK: Real clients
 
+enum HeadsetChime {
+    static let seconds = 0.15
+    /// From the start of the tone to the first word.
+    static let leadSeconds = 0.6
+
+    /// One soft note that fades in and out, as a small WAV file.
+    static let wave: Data = {
+        let rate = 22_050.0, count = Int(seconds * rate)
+        let samples = (0..<count).map { i -> Int16 in
+            let time = Double(i) / rate
+            return Int16(sin(2 * .pi * 880 * time) * pow(sin(.pi * time / seconds), 2) * 0.25 * Double(Int16.max))
+        }
+        var data = Data()
+        func add<T: FixedWidthInteger>(_ value: T) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
+        data.append(contentsOf: Array("RIFF".utf8)); add(UInt32(36 + count * 2)); data.append(contentsOf: Array("WAVEfmt ".utf8))
+        add(UInt32(16)); add(UInt16(1)); add(UInt16(1)); add(UInt32(rate)); add(UInt32(rate * 2)); add(UInt16(2)); add(UInt16(16))
+        data.append(contentsOf: Array("data".utf8)); add(UInt32(count * 2))
+        samples.forEach { add($0) }
+        return data
+    }()
+}
+
 @MainActor
 final class SystemSpeechClient: NSObject, SpeechClient, AVSpeechSynthesizerDelegate {
     private final class AssociationKey: Sendable {}
@@ -328,6 +366,7 @@ final class SystemSpeechClient: NSObject, SpeechClient, AVSpeechSynthesizerDeleg
     /// Looking through the installed voices takes a moment, so the answer is kept until they change.
     private var voice: AVSpeechSynthesisVoice?
     private var observer: NSObjectProtocol?
+    private lazy var tone = try? AVAudioPlayer(data: HeadsetChime.wave)
 
     init(synthesizer: AVSpeechSynthesizer = AVSpeechSynthesizer()) {
         self.synthesizer = synthesizer
@@ -355,7 +394,7 @@ final class SystemSpeechClient: NSObject, SpeechClient, AVSpeechSynthesizerDeleg
         return voice
     }
 
-    func speak(_ text: String, tag: Int) {
+    func speak(_ text: String, tag: Int, chime: Bool) {
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = currentVoice()
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
@@ -363,12 +402,18 @@ final class SystemSpeechClient: NSObject, SpeechClient, AVSpeechSynthesizerDeleg
         let id = UUID()
         objc_setAssociatedObject(utterance, Self.utteranceIDPointer, id, .OBJC_ASSOCIATION_RETAIN)
         tags[id] = tag
+        if chime, let tone {
+            tone.currentTime = 0
+            tone.play()
+            utterance.preUtteranceDelay = HeadsetChime.leadSeconds
+        }
         synthesizer.speak(utterance)
     }
 
     func stop() {
         // Cancelled utterances may not all report back; their tags are retired here.
         tags.removeAll()
+        tone?.stop()
         synthesizer.stopSpeaking(at: .immediate)
     }
 

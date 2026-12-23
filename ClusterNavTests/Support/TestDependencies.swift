@@ -9,7 +9,11 @@ final class FakeSpeech: SpeechClient {
     private(set) var spoken: [(text: String, tag: Int)] = []
     private(set) var stops = 0
 
-    func speak(_ text: String, tag: Int) { spoken.append((text, tag)) }
+    private(set) var chimes = 0
+    func speak(_ text: String, tag: Int, chime: Bool) {
+        spoken.append((text, tag))
+        if chime { chimes += 1 }
+    }
     func stop() { stops += 1 }
 
     /// The synthesizer finished the utterance with this tag.
