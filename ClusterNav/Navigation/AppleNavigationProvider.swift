@@ -197,10 +197,11 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                     joinAlong = along
                 }
             }
+            let course = request.reason.keepsSession ? Self.course(of: sample) : nil
             let query = DirectionsQuery(origin: sample.coordinate, destination: target,
                                         avoidTolls: request.preferences.avoidTolls,
                                         avoidHighways: request.preferences.avoidHighways,
-                                        alternatives: request.alternatives && request.follow == nil)
+                                        alternatives: request.alternatives && request.follow == nil || course != nil)
             let offline = self.offlineAnswer(request, from: sample.coordinate, followTarget: target, joinAlong: joinAlong)
             let canWait = offline == nil && !request.reason.keepsSession
             var patience: TimerToken?
@@ -210,6 +211,9 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                 self.finishOperation(operation)
                 switch result {
                 case .success(var candidates):
+                    if let course, let best = ForwardRoute.best(candidates.map(\.route), course: course) {
+                        candidates = [candidates[best]]
+                    }
                     if let follow = request.follow {
                         candidates = candidates.prefix(1).map {
                             Self.candidate(following: follow, from: joinAlong, leadIn: $0)
@@ -235,6 +239,13 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
             }
             self.directions.calculate(query, completion: answer)
         }
+    }
+
+    /// Which way the rider is going, when moving fast enough for turning round to be a nuisance.
+    private static func course(of sample: LocationSample) -> Double? {
+        guard let speed = sample.speed, speed >= ForwardRoute.leastSpeed, let course = sample.course, course >= 0,
+              sample.courseAccuracy.map({ (0...45).contains($0) }) ?? true else { return nil }
+        return course
     }
 
     /// What can be ridden without directions from here: a saved line, or a route calculated

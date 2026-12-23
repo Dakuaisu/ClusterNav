@@ -17,9 +17,9 @@ final class FakeLocation: LocationClient {
     func stop() { isRunning = false }
 
     /// A sample measured `age` seconds before the clock's current wall time.
-    func deliver(_ coordinate: Coordinate, accuracy: Double = 5, age: TimeInterval = 0, speed: Double? = nil, clock: RideClock) {
+    func deliver(_ coordinate: Coordinate, accuracy: Double = 5, age: TimeInterval = 0, speed: Double? = nil, course: Double? = nil, clock: RideClock) {
         onSamples?([LocationSample(coordinate: coordinate, horizontalAccuracy: accuracy,
-                                   timestamp: clock.wallNow.addingTimeInterval(-age), speed: speed)])
+                                   timestamp: clock.wallNow.addingTimeInterval(-age), speed: speed, course: course)])
     }
 }
 
