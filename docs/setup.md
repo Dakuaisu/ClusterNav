@@ -61,7 +61,7 @@ Local limits (20 destinations/day, 600/month) are counted on the phone before ea
 reinstall and cannot see other usage on your billing account; they are not a zero-charge guarantee.
 
 ## 5. Bike pairing
-Close the official Bajaj app and disconnect other phones. Bike tab > Scan > pick your bike. Status packets are off by
+Close the bike maker's own app and disconnect other phones. Bike tab > Scan > pick your bike. Status packets are off by
 default. The **Status packet** picker in Diagnostics enables a profile for parked testing and remembers that choice;
 `N250_STATUS_PROFILE` can also set a build default. Turn the packets off when the chosen profile has not been validated.
 

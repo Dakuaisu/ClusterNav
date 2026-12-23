@@ -41,3 +41,58 @@ writes `Packages/RideCore/Tests/RideCoreTests/Resources/golden-vectors.json` (sy
   bottom, 1/8 turn per step), not an exit count. Glyph 85 sweeps clockwise (1 sharp left … 7 sharp right),
   glyph 78 anticlockwise (1 right … 6 sharp left). Upstream's cw→78 naming is reversed for drawing; RideCore maps
   clockwise → 85, anticlockwise → 78.
+
+## Other dashboards (experimental)
+
+Written from public projects at these commits. **None has been tried with this app on a bike.**
+
+| Dashboard | Source | Compared with it |
+| --- | --- | --- |
+| Suzuki Ride Connect | [Zuki Nav](https://github.com/th4rv4/Zuki_Nav) `0ae80ee` (MIT); [RogerDash](https://github.com/rooo1/RogerDash) `6687784` (Apache-2.0) also read | 10,000 greeting packets identical, and 10,000 status packets with byte 2 set to Zuki Nav's fixed `1`; this app sends the phone's battery level there, as RogerDash does. Of 40,000 navigation packets, 11,678 identical and the rest different only in the distances and checksum: this app cuts where Zuki Nav rounds, so it never shows more, and at most 100 m less below 100 km |
+| TVS Ntorq | [Ntorq Companion](https://github.com/lagzenthakuri/ntorq-companion) `65b7194` (MIT) | 30,000 control, clock and text packets identical |
+| Royal Enfield Tripper Pod | [WazeTripper](https://github.com/jnsdias/wazetripper) `7c4235d` (Apache-2.0); [interceptor650-mfd](https://github.com/SumedhSankhe/interceptor650-mfd) `30848a1` (Apache-2.0) also read | 30,000 navigation packets identical |
+| TVS Raider and Jupiter 125 | Facts from [Disha](https://github.com/sameeramperera/Disha) and [JupiterXonnect](https://github.com/kavangcb29/JupiterXonnect) (no licence; nothing copied) | Same packets and arrow numbers as the Ntorq |
+| TVS Apache RTR 160 2V (2025) | [apache-nav-bridge](https://github.com/FayasMohammedM/apache-nav-bridge) `b1b21b0` (MIT); arrow numbers also in [apache-rtr-200-companion](https://github.com/hashir-one/apache-rtr-200-companion) `d4f7053` (MIT) | Three packets recorded from the maker's app identical. Only the right turn was in the recording |
+| Kawasaki Rideology (BLE5) | [Wazeology](https://github.com/agstrc/wazeology) `ff0fe8a` (Apache-2.0); facts from [KawaNav](https://github.com/Darthbob/kawa-nav) (GPL, nothing copied) | 30,000 navigation packets and all ten setup questions identical |
+| Hero Xpulse 210 | [EasyTurnbyTurn](https://github.com/panzcakes/EasyTurnbyTurn) `c7e6556` (MIT); facts from [xpulse](https://github.com/iammohan01/xpulse) and [heroxp](https://github.com/jowinjohnchemban/heroxp) | 30,000 navigation packets identical |
+| Honda RoadSync | [ScooterLink](https://github.com/gdorgian/ScooterLink) `0a5a53c` and [OpenRideSync](https://github.com/eddie772tw/OpenRideSync) `6775ab1` (MIT); facts from [RoadSyncProbe](https://github.com/vladansw/RoadSyncProbe) | Screen and registration bytes as recorded; pairing played through against a scripted bike |
+| MV Agusta | Facts from [VegaBridge](https://github.com/Seji64/VegaBridge) `3ba1c45` | Shapes as recorded |
+
+The comparison was made once, on 2026-12-23, by running the projects' own encoders on random inputs. It is not part of
+the test suite, which has a small set of published and recorded packets. It shows that the packets are the same as
+theirs, not that a dashboard draws them.
+
+- Suzuki and Tripper service numbers are also used by unrelated gadgets, so nothing is written unless the name fits too.
+- Suzuki's colour (TFT) scooters, "SC...", are refused: owners report that they accept these packets and draw nothing.
+- TVS models that ask for a reply made with TVS's own key are refused. The key is not in this app.
+- Tripper Pod: the phone connects to the Pod and also offers a service that the Pod writes its answers to. The Tripper
+  Dash (Himalayan and Guerrilla 450) is a different device and is not supported.
+- TVS models share one Bluetooth service but not one set of packets, so nothing is sent until the rider has picked the
+  model. The iQube numbers its arrows differently and is refused by name.
+- Hero's dashboard never drops an old picture by itself. Clearing sends "cancelled" and then the phone's status, which
+  replaces it. If the phone or Bluetooth stops, the last arrow stays.
+- Honda: on first pairing the phone makes a key and the bike answers with one of its own, kept in the Keychain. No key of
+  Honda's is involved. The bike keeps one phone, so RoadSync has to be paired again afterwards. One owner's PCX stopped
+  showing its phone screen after extra colours were registered, until paired again; only RoadSync's own are used here.
+- MV Agusta is asked for no settings and is not told where the ride goes.
+- Bajaj's colour dashboards have no blinking arrows for close turns; they are recognised by their extra channels.
+
+### Looked at and left out (2026-12-23)
+
+| Dashboard | Why |
+| --- | --- |
+| Vespa and Piaggio | The link opens only after answering a check with a formula and a fixed code from the maker's app |
+| Yamaha (Garmin screens) | Shows pictures drawn by the phone, not arrows, over a link meant for the maker's app |
+| BMW | Classic Bluetooth, which iPhone apps can't use |
+| KYMCO Noodoe | Classic Bluetooth and uploaded pictures |
+| CFMoto, Benelli, QJMotor, Royal Enfield Tripper Dash, Ducati | Live video over Wi-Fi |
+| Ather | Needs a code taken from the maker's app |
+| Zero | Its Bluetooth service is shared by unrelated devices and no name to tell it by is published |
+| Harley-Davidson X440 | Its only published protocol has never been tried on one, and disagrees with others |
+| TVS iQube, Apache RTR 200 (2021), RTR 310 | No known way to take an arrow away |
+| TVS Ronin | Its navigation packets are published as unconfirmed |
+| Voge, Zontes | No navigation packets published |
+| Triumph, Aprilia, Indian, Jawa, Yezdi, SYM, Peugeot, Energica, Ola, Revolt, Ultraviolette, Husqvarna | No checkable packets found |
+
+- KTM is left out. Older dashboards use Bluetooth Classic; the newer ones need an encrypted session for which no
+  published recording was found to check against.

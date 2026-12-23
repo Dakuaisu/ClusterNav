@@ -29,6 +29,20 @@ Kept as recorded at the time. Where the parked bench above differs, the bench is
 | Live Apple guidance on the road | **Not yet ridden** - on-device route request, locked-screen location and real GPS untested | task 15/17 |
 | Console bench results | Owner 2026-11-13: GPS flag 0 shows **NO GPS**; GPS flag 2 shows the arrow only; frame types 2 and 3 and the text field show nothing. Missed-call (0310), SMS and WhatsApp (0410) packets are acknowledged but **not displayed** | owner report 2026-11-13 |
 
+## Other dashboards
+
+| Dashboard | Status |
+| --- | --- |
+| Suzuki Ride Connect (Gixxer, V-Strom SX, Avenis, Access, Burgman; not the colour TFT ones) | **Experimental, never tried on a bike.** Packets compared with a published project |
+| TVS Ntorq 125, Jupiter 125, Raider 125, Apache RTR 160 2V 2025 (not models that ask for TVS's own key) | **Experimental, never tried on a bike.** Packets compared with a published project |
+| Royal Enfield Tripper Pod (not the Tripper Dash) | **Experimental, never tried on a bike.** Packets compared with a published project; pairing tested with a scripted Pod only |
+| Kawasaki with Rideology turn-by-turn (Z900 2025+, Z1100, ZX-10R 2026) | **Experimental, never tried on a bike with this app.** Others report it on a Z900, one from an iPhone |
+| Hero Xpulse 210 | **Experimental, never tried on a bike with this app.** Two riders report it working, a third bike shows no navigation even from Hero's app. Keeps its last arrow if the link stops. No roundabouts |
+| Honda RoadSync (reported by others on ADV350 and PCX) | **Experimental, never tried on a bike with this app.** Replaces the RoadSync pairing. No roundabouts |
+| MV Agusta | **Experimental, never tried on a bike with this app.** One other app reports it on a Brutale 800 |
+| Bajaj colour dashboards (NS400Z and others) | Same packets as the N250 without blinking arrows; **not tried** |
+| KTM and others | Not supported; see [provenance](protocol/provenance.md) |
+
 ## Software checks and open device questions
 
 Unit tests, simulator runs, and route replays do not establish real-device background reliability or road safety.

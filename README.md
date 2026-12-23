@@ -27,7 +27,7 @@ An unofficial iPhone app that plans a route with Apple Maps, tracks the ride wit
 > [!WARNING]
 > **Development status.** This is a development build, not a road-validated release. Parked bench checks and the owner's ride feedback have shaped roundabout exits, spoken directions and dashboard updates, but they do not establish end-to-end navigation reliability. Don't rely on this build as your sole navigation aid. The [support matrix](docs/support-matrix.md) lists the evidence and limits feature by feature.
 
-ClusterNav is not affiliated with or endorsed by Bajaj Auto or Apple.
+ClusterNav is not affiliated with or endorsed by Bajaj Auto, Suzuki, TVS, Royal Enfield, Kawasaki, Honda, Hero, MV Agusta or Apple.
 
 ## Contents
 
@@ -47,6 +47,7 @@ ClusterNav is not affiliated with or endorsed by Bajaj Auto or Apple.
 | | |
 | --- | --- |
 | **Dashboard guidance** | Turn arrows, distance to the turn, remaining distance and arrival time on the N250's existing cluster, sent as 48-byte frames over BLE. |
+| **Other dashboards (experimental)** | Some Suzuki, TVS, Royal Enfield Tripper Pod, Kawasaki, Honda, Hero Xpulse 210 and MV Agusta dashboards. The packets follow published projects but have never been tried on a bike with this app. [Which models, and why others are missing](docs/protocol/provenance.md#other-dashboards-experimental). |
 | **On-phone guidance engine** | Snaps GPS to the route, tracks progress, detects off-route riding, reroutes, and handles roundabout exits and arrival. |
 | **Stale data is never shown as a direction** | One ride-health evaluator decides whether any surface may show a turn. A position older than 5 s or worse than 50 m pauses the arrows on the phone, the dashboard and the Lock Screen. In a short GPS gap the phone alone may show an estimate, marked as one. |
 | **The turn after next** | When two turns come within 150 m of each other, the phone shows **Then** with the second one and says both together. |
@@ -120,7 +121,7 @@ cp Config/Local.example.xcconfig Config/Local.xcconfig
 
 Set `N250_DEVELOPMENT_TEAM` to your Xcode team ID and `N250_BUNDLE_ID` to a unique bundle identifier in that file, then run `xcodegen generate`, open the project, choose your iPhone and run. `Config/Local.xcconfig` is ignored by version control; never commit signing values or API keys.
 
-The [setup guide](docs/setup.md) covers Xcode first-launch setup, Developer Mode, trusting the certificate, and the 7-day expiry of free Personal Team installs. For the first pairing, close the official Bajaj app, disconnect other phones, and use **Bike → Scan for bike** while parked.
+The [setup guide](docs/setup.md) covers Xcode first-launch setup, Developer Mode, trusting the certificate, and the 7-day expiry of free Personal Team installs. For the first pairing, close the bike maker's own app, disconnect other phones, and use **Bike → Scan for bike** while parked.
 
 ## Using the app
 
@@ -147,6 +148,7 @@ The [setup guide](docs/setup.md) covers Xcode first-launch setup, Developer Mode
 - **Group ride.** [Set up the relay](relay/README.md) once. Then tap the people button on the map, enter your name, and start a group; friends scan the QR code or open the link, and everyone needs ClusterNav built with the same relay. Coloured arrows at the edge of the map point to friends outside it. Everyone with the link sees your live position until you leave, end your ride, or 12 hours pass. Needs mobile data, and is not a way to call emergency services.
 - **Group routes and roles.** **Share my route with the group** offers your destination and stops (not GPX lines); friends tap **Follow** to use them. Pick Lead or Sweep under **My place**, and how far apart is worth a warning.
 - **Parked bike.** The Bike tab shows the last saved spot. It is saved when the bike disconnects during a ride or with the app open. A link lost on the move saves where you next stop, and a spot you saved yourself at the same stop is kept; use **Save where it's parked** otherwise.
+- **Other dashboards.** Scan on the Bike tab as usual; the kind of dashboard is shown and marked experimental. A Tripper Pod shows a six-digit code the first time, which you type in. A TVS needs its model picked first. For a Honda, delete the phone pairing on its dashboard first; RoadSync has to be paired again to go back. A Hero keeps its last arrow if the phone stops. Run **Check this bike** while parked. If your bike isn't known, **My dashboard isn't supported** reads its list of Bluetooth services, without sending anything, into a report you can share.
 - **Favourites.** Use the menu beside a favourite to rename or remove it, or to set it as Home or Work.
 - **Ride plans.** In the route preview, tap **Save as a ride plan**. Plans appear on the Ride tab; using one sets Avoid tolls and Avoid highways to the plan's choices and asks for a fresh route.
 - **History.** On the **History** tab, tap the gear to open **History settings** and turn on **Keep ride history** or **Record GPS tracks** before a new ride. Both are off by default and work independently. A ride ended within a minute is not kept. One list groups rides by day, newest first, whether a ride has a summary, a track or both.
@@ -185,8 +187,8 @@ scripts/test.sh all
 
 | Suite | Covers |
 | --- | --- |
-| RideCore (276 tests) | Frame encoding against golden vectors from the upstream protocol, write scheduling, route matching, rerouting, roundabouts, ride health, and deterministic replays of route fixtures. |
-| App unit tests (364 tests) | The app model on virtual time: route transactions, stops, recovery, history, GPS recaps, voice, and the Apple provider adapter with scripted locations and directions. |
+| RideCore (310 tests) | Frame encoding against golden vectors from the upstream protocol, write scheduling, route matching, rerouting, roundabouts, ride health, and deterministic replays of route fixtures. |
+| App unit tests (373 tests) | The app model on virtual time: route transactions, stops, recovery, history, GPS recaps, voice, and the Apple provider adapter with scripted locations and directions. |
 | Smoke test | One independent flow: enter a destination, check the pin, start a simulated ride, see a turn, end the ride. |
 | UI tests | Destination entry, confirmation, start and stop in simulation mode, settings, the bench tools and the Pre-Ride Ready panel. |
 
@@ -215,7 +217,7 @@ Neither suite validates road safety or physical-cluster compatibility. In the [r
 
 ## Acknowledgements and licence
 
-The cluster frame and status encoders in RideCore are a Swift port of [Ride Relay](https://github.com/manov-ik/ride-relay) by Mano K, used under the MIT licence; see [third-party notices](THIRD_PARTY_NOTICES.md).
+The cluster frame and status encoders in RideCore are a Swift port of [Ride Relay](https://github.com/manov-ik/ride-relay) by Mano K, used under the MIT licence. The packets for other dashboards follow several open projects; see [third-party notices](THIRD_PARTY_NOTICES.md).
 
 This repository does not yet include a licence file for ClusterNav's own code.
 
