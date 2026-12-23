@@ -129,7 +129,7 @@ The [setup guide](docs/setup.md) covers Xcode first-launch setup, Developer Mode
 - **Faster routes.** Offered when at least ten minutes are left and it saves two minutes or more (up to five on long rides), early enough to take the turn. Without a tap the ride switches to it after about 30 seconds, or sooner when the turn-off is near, but not while GPS is lost. After **Cancel**, nothing is offered for a quarter of an hour. Turn off **Ride settings → Switch unless I cancel** to change only when you tap **Switch**; an unanswered offer then goes away after a minute. It needs a connection, doesn't apply to GPX routes, and can be turned off altogether with **Look for faster routes**. Not yet tried on the road.
 - **Traffic.** The 5-minute check compares only the road still ahead, so a break doesn't count as a delay, and a jam that grows slowly does. Nothing is said when Apple's answers don't include the road you are on. Turn it off with **Warn about traffic delays**. It doesn't apply to GPX routes.
 - **Missed turns.** Above 20 km/h a new route that carries on is preferred to one that turns you round, if it takes less than two minutes longer.
-- **Road blocked.** Tap the no-entry button while riding and choose how much to avoid. Crossing the road at a junction is still allowed. If every route uses it, a place on either side is tried; if that fails too, you are told and the route stays. The same button has **The road is open again**. On a GPX route you rejoin the line past the blocked part. Not yet tried on the road.
+- **Road blocked.** Tap the no-entry button while riding and choose how much to avoid. Crossing the road at a junction is still allowed. If every route uses it, places on either side are tried, up to 2.5 km away; if that fails too, you are told and the route stays. On a divided road there is often no way round until you turn back. The same button has **The road is open again**. On a GPX route you rejoin the line past the blocked part. Not yet tried on the road.
 - **Sharp bends.** Based on your speed and the bend's radius, early enough to brake gently; spoken at most every 20 seconds. Bends the map doesn't show are missed, so no warning doesn't mean the road is clear. Turn it off in **Ride settings**.
 - **Twisty routes.** **Look for a twistier route** in the preview asks once more without highways, up to 60% longer than the quickest. If you start a slower route on purpose, a faster one is only offered when it saves at least two minutes more than you gave up. A missed turn still leads to the quickest route.
 - **Shorter order of stops.** With two or more stops, **Find a shorter order** compares your order with the shortest one by road and shows the saving; nothing changes until you tap **Use this order**.
@@ -182,8 +182,8 @@ scripts/test.sh all
 
 | Suite | Covers |
 | --- | --- |
-| RideCore (252 tests) | Frame encoding against golden vectors from the upstream protocol, write scheduling, route matching, rerouting, roundabouts, ride health, and deterministic replays of route fixtures. |
-| App unit tests (325 tests) | The app model on virtual time: route transactions, stops, recovery, history, GPS recaps, voice, and the Apple provider adapter with scripted locations and directions. |
+| RideCore (274 tests) | Frame encoding against golden vectors from the upstream protocol, write scheduling, route matching, rerouting, roundabouts, ride health, and deterministic replays of route fixtures. |
+| App unit tests (342 tests) | The app model on virtual time: route transactions, stops, recovery, history, GPS recaps, voice, and the Apple provider adapter with scripted locations and directions. |
 | Smoke test | One independent flow: enter a destination, check the pin, start a simulated ride, see a turn, end the ride. |
 | UI tests | Destination entry, confirmation, start and stop in simulation mode, settings, the bench tools and the Pre-Ride Ready panel. |
 
@@ -196,7 +196,7 @@ Neither suite validates road safety or physical-cluster compatibility. In the [r
 - Cluster timeout after disconnection remains unverified on the N250. Status packet profiles require separate parked validation.
 - A bike that goes out of reach is reconnected by iOS when it is back in range, until you tap **Bike → Disconnect**. After about 100 failed connections in a row the app gives up until you open it again, start a ride or tap **Connect**.
 - Real helmet or earphone voice output and sharing from another app's Share sheet still need device testing.
-- ETA is Apple's route time scaled by remaining distance. Traffic is not refreshed until a reroute or a switch to a faster route.
+- ETA is Apple's route time scaled by remaining distance. It is refreshed about every five minutes when Apple's answers include the road you are on, but not on GPX routes or without a connection.
 - Guidance supports **left-hand traffic only**. Maneuver classification uses English instructions, with a more conservative geometry fallback for other languages.
 - iOS does not let this app answer phone calls or read caller names.
 
