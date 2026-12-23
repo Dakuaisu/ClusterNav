@@ -245,6 +245,11 @@ final class AppModel {
     @ObservationIgnored private var fasterTimer: TimerToken?
     /// The last route failure was only a missing connection, so it may be tried again.
     @ObservationIgnored private var failedForSignal = false
+    /// Nothing got round a blocked road; from somewhere else something may.
+    @ObservationIgnored private var failedForBlock = false
+    /// Roads the rider said can't be ridden, until the ride ends.
+    private(set) var blocked: [BlockedRoad] = []
+    @ObservationIgnored private var blockedRetry: TimerToken?
     /// A place held on the map while a route is open; the rider says what to do with it.
     var droppedPin: DroppedPin?
     @ObservationIgnored private var heldPlace: Coordinate?
@@ -1488,7 +1493,7 @@ final class AppModel {
             title: target.label.isEmpty ? "Destination" : target.label, preferences: context.preferences,
             reason: reason, alternatives: opensPreview,
             fix: fix ?? (reason == .initial ? .initial : .current), follow: follow,
-            fallback: follow == nil ? earlierRoute(for: context, reason: reason) : nil)
+            fallback: follow == nil ? earlierRoute(for: context, reason: reason) : nil, avoiding: blocked)
         provider.prepareRoute(request) { [weak self] result in self?.prepared(id, result) }
     }
 
@@ -1501,13 +1506,17 @@ final class AppModel {
         switch reason {
         case .nextLeg:
             guard case .atStop = ride?.phase, let from = ride?.itinerary.stop else { return nil }
-            return heldRoutes.leg(from: from.coordinate, to: context.activeTarget.coordinate,
-                                  preferences: context.preferences, ride: context.id)
+            return usable(heldRoutes.leg(from: from.coordinate, to: context.activeTarget.coordinate,
+                                         preferences: context.preferences, ride: context.id))
         case .recovery:
-            return heldRoutes.active(to: context.activeTarget.coordinate, ride: context.id)
+            return usable(heldRoutes.active(to: context.activeTarget.coordinate, ride: context.id))
         case .initial, .manual, .offRoute, .replacement:
             return nil
         }
+    }
+
+    private func usable(_ route: PlannedCandidate?) -> PlannedCandidate? {
+        route.flatMap { route in blocked.contains { $0.isUsed(by: route.line) } ? nil : route }
     }
 
     /// The route just committed, and the ones after it, for when the signal goes.
@@ -1517,12 +1526,36 @@ final class AppModel {
         saveHeldRoutes()
         fetchNextLeg()
         traffic = TrafficWatch()
+        heldRoutes.setBlocked(blocked, ride: ride.id)
         if let option = provider?.heldRoute?.option {
             _ = traffic.update(secondsLeft: option.expectedSeconds, metresLeft: option.distanceMetres, at: clock.now)
         }
         dismissTrafficDelay()
         withdrawFasterRoute()
         scheduleRouteCheck()
+    }
+
+    // MARK: A blocked road
+
+    var canReportBlockedRoad: Bool {
+        mode == .live && isRiding && !arrivalFinalized && routeApproach == nil
+    }
+
+    /// Finds a way round the next stretch of the route. It stays blocked for every route of this ride.
+    func reportBlockedRoad(metres: Double) {
+        guard canReportBlockedRoad, let (line, along) = provider?.riddenLine,
+              let road = BlockedRoad(on: line, from: along, metres: metres, speed: provider?.lastFix?.sample.speed ?? 0) else { return }
+        blocked.append(road)
+        retireOperation()
+        blockedRetry?.cancel()
+        guard routeGate.cooldown > .zero else { return requestReroute(.manual) }
+        blockedRetry = timers.schedule(after: routeGate.cooldown) { [weak self] in self?.requestReroute(.manual) }
+    }
+
+    func reopenRoads() {
+        blocked = []
+        if let ride { heldRoutes.setBlocked([], ride: ride.id) }
+        saveHeldRoutes()
     }
 
     // MARK: Traffic and faster routes
@@ -1562,7 +1595,8 @@ final class AppModel {
         let target = ride.activeTarget
         let request = NavigationRouteRequest(operationID: id, session: session, generation: generation,
                                              target: target.coordinate, title: target.label, preferences: routePreferences,
-                                             reason: .manual, alternatives: true, fix: .current)
+                                             reason: .manual, alternatives: true, fix: .current,
+                                             avoiding: blocked)
         provider?.checkRoute(request, secondsLeft: Double(secondsLeft)) { [weak self] check in
             guard let self else { return }
             guard checkRequest == id, operation == nil, isRiding else {
@@ -1679,6 +1713,8 @@ final class AppModel {
         legTimer?.cancel()
         legRequest = nil
         heldRoutes.clear()
+        blockedRetry?.cancel()
+        blocked = []
     }
 
     /// Positions normally come every second or so while riding.
@@ -1791,6 +1827,7 @@ final class AppModel {
             restoreReplacementInbox(op)
             record(.routeRequest(Self.summary(for: failure)))
             failedForSignal = failure == .network || failure == .timedOut
+            failedForBlock = failure == .blocked
             switch op.reason {
             case .initial, .recovery:
                 stage = .failed(op.pending, failure.message)
@@ -1802,6 +1839,7 @@ final class AppModel {
                 if !keepReplacementMessage { routeOperation = .idle }
             case .manual, .offRoute, .replacement:
                 if !keepReplacementMessage { routeOperation = .failed(op.reason, failure.message) }
+                if failure == .blocked, op.reason == .manual { voice.announce("No way round the blocked road was found.") }
             }
         case .success(let route):
             record(.routeRequest(.succeeded))
@@ -1999,7 +2037,7 @@ final class AppModel {
     func requestReroute(_ reason: RouteReason = .manual) {
         guard case .navigating(let pending) = stage, let ride, coordinator.session != nil, !arrivalFinalized else { return }
         if operation != nil { return }
-        if reason == .offRoute, case .failed(let failed, _) = routeOperation, failed == .replacement || !failedForSignal {
+        if reason == .offRoute, case .failed(let failed, _) = routeOperation, failed == .replacement || !(failedForSignal || failedForBlock) {
             // Apple found no route from here; asking again by itself won't change that.
             return
         }
@@ -2303,6 +2341,7 @@ final class AppModel {
         }
         guard context.phase == .atStop || mode == .live else { return }
         rideStartedAt = startedAt
+        blocked = heldRoutes.blocked(ride: context.id)
         recovery.clearPendingStart()
         if context.phase == .atStop {
             ride = context
@@ -2757,6 +2796,7 @@ final class AppModel {
         case .quotaExceeded: .failedQuota
         case .keyNotAuthorized: .failedKey
         case .cancelled: .cancelled
+        case .blocked: .failedNoRoute
         case .throttled, .locationUnavailable, .timedOut, .other: .failedOther
         }
     }

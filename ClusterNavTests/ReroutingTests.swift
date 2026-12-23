@@ -34,4 +34,55 @@ struct ReroutingTests {
         let length = r.provider.riddenLine?.line.length ?? 0
         #expect((length > 3_000) == goesOn, "\(length)")
     }
+
+    // MARK: Blocked roads
+
+    private func onto(_ points: [Coordinate]) -> Bool {
+        r.provider.riddenLine?.line.points.contains { point in points.contains { $0.distance(to: point) < 1 } } ?? false
+    }
+
+    @Test func aBlockedRoadIsLeftOutOfEveryLaterRoute() async throws {
+        ride([at(0, 0), at(0, 9_000)])
+        _ = r.run([.fix(x: 0, y: 100, speed: 5)])
+        r.model.reportBlockedRoad(metres: 500)
+        let straight = planned([at(0, 100), at(0, 9_000)], 500), bypass = [at(0, 100), at(900, 100), at(900, 9_000), at(0, 9_000)]
+        r.directions.answer(.success([straight, planned(bypass, 900, id: 1)]))
+        #expect(onto([at(900, 100)]) && r.model.routeOperation == .idle && r.model.blocked.count == 1)
+        // The five-minute check never leads back.
+        _ = r.run([.advance(milliseconds: 298_000), .fix(x: 200, y: 100, speed: 5), .advance(milliseconds: 2_000)])
+        #expect(r.faster.queries.count == 1)
+        r.faster.answer(.success([planned([at(200, 100), at(0, 100), at(0, 9_000)], 100)]))
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(r.model.fasterRoute == nil)
+        // Nor does a missed turn.
+        r.model.requestReroute(.offRoute)
+        r.directions.answer(.success([planned([at(200, 100), at(0, 100), at(0, 9_000)], 100), planned([at(200, 100), at(1_500, 100), at(1_500, 9_000)], 950, id: 1)]))
+        #expect(onto([at(1_500, 100)]))
+        r.model.stopNavigation()
+        #expect(r.model.blocked.isEmpty)
+    }
+
+    @Test func aPlaceBesideItIsTriedWhenEveryRouteUsesIt() {
+        ride([at(0, 0), at(0, 9_000)])
+        _ = r.run([.fix(x: 0, y: 100, speed: 5)])
+        r.model.reportBlockedRoad(metres: 500)
+        r.directions.answer(.success([planned([at(0, 100), at(0, 9_000)], 500)]))
+        let east = r.directions.queries.last!.destination
+        #expect(east.distance(to: at(400, 150)) < 10)
+        r.directions.answer(.success([planned([at(0, 100), at(400, 100), east], 60)]))
+        r.directions.answer(.success([planned([east, at(400, 9_000), at(0, 9_000)], 700)]))
+        r.directions.answer(.success([planned([at(0, 100), at(0, 9_000)], 60)]))
+        #expect(onto([at(400, 9_000)]) && r.model.routeOperation == .idle, "the other side was no use")
+    }
+
+    @Test func withNoWayRoundTheRiderIsToldAndTheRouteKept() {
+        ride([at(0, 0), at(0, 9_000)])
+        _ = r.run([.fix(x: 0, y: 100, speed: 5)])
+        r.model.reportBlockedRoad(metres: 2_000)
+        r.directions.answer(.success([planned([at(0, 100), at(0, 9_000)], 500)]))
+        for _ in 0..<6 { r.directions.answer(.failure(.noRoute)) }
+        #expect(r.model.routeOperation == .failed(.manual, RouteRequestFailure.blocked.message) && r.model.isRiding)
+        r.model.reopenRoads()
+        #expect(r.model.blocked.isEmpty)
+    }
 }

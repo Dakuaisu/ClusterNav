@@ -185,7 +185,9 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
             var joinAlong = 0.0
             if let follow = request.follow {
                 let known = request.reason == .initial || self.lineProgress?.ref != follow.ref ? nil : self.lineProgress
-                switch follow.line.join(from: sample.coordinate, progress: known?.along,
+                // Past anything blocked that is still ahead on the line.
+                let clear = request.avoiding.compactMap { $0.end(on: follow.line, after: known?.along ?? 0) }.max()
+                switch follow.line.join(from: sample.coordinate, progress: clear ?? known?.along,
                                         resuming: known == nil && request.reason != .initial) {
                 case .onLine(let along):
                     self.finishOperation(operation)
@@ -201,7 +203,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
             let query = DirectionsQuery(origin: sample.coordinate, destination: target,
                                         avoidTolls: request.preferences.avoidTolls,
                                         avoidHighways: request.preferences.avoidHighways,
-                                        alternatives: request.alternatives && request.follow == nil || course != nil)
+                                        alternatives: request.alternatives && request.follow == nil || course != nil || !request.avoiding.isEmpty)
             let offline = self.offlineAnswer(request, from: sample.coordinate, followTarget: target, joinAlong: joinAlong)
             let canWait = offline == nil && !request.reason.keepsSession
             var patience: TimerToken?
@@ -237,7 +239,49 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                     answer(.failure(.network))
                 }
             }
-            self.directions.calculate(query, completion: answer)
+            self.calculate(query, avoiding: request.avoiding, completion: answer)
+        }
+    }
+
+    private func calculate(_ query: DirectionsQuery, avoiding blocked: [BlockedRoad],
+                           completion: @escaping @MainActor (Result<[PlannedCandidate], RouteRequestFailure>) -> Void) {
+        directions.calculate(query) { [weak self] result in
+            guard let self, !blocked.isEmpty, case .success(let candidates) = result else { return completion(result) }
+            let clear = Self.clear(candidates, of: blocked)
+            if !clear.isEmpty { return completion(.success(clear)) }
+            findWayRound(blocked.last?.waysRound.flatMap { $0 }[...] ?? [], query, avoiding: blocked, found: [], completion: completion)
+        }
+    }
+
+    private static func clear(_ candidates: [PlannedCandidate], of blocked: [BlockedRoad]) -> [PlannedCandidate] {
+        candidates.filter { candidate in !blocked.contains { $0.isUsed(by: candidate.line) } }
+    }
+
+    /// Goes through a place beside the newest blocked road, one side after the other.
+    private func findWayRound(_ places: ArraySlice<Coordinate>, _ query: DirectionsQuery, avoiding blocked: [BlockedRoad],
+                              found: [PlannedCandidate],
+                              completion: @escaping @MainActor (Result<[PlannedCandidate], RouteRequestFailure>) -> Void) {
+        // Further away is tried only when neither side nearer by was any use.
+        guard let place = places.first, found.isEmpty || !places.count.isMultiple(of: 2) else {
+            let best = found.min { $0.option.expectedSeconds < $1.option.expectedSeconds }
+            return completion(best.map { .success([$0]) } ?? .failure(.blocked))
+        }
+        let next: @MainActor (PlannedCandidate?) -> Void = { [weak self] way in
+            self?.findWayRound(places.dropFirst(), query, avoiding: blocked, found: found + [way].compactMap { $0 }, completion: completion)
+        }
+        var there = query, onward = query
+        there.destination = place
+        onward.origin = place
+        directions.calculate(there) { [weak self] result in
+            guard let first = (try? result.get()).flatMap({ Self.clear($0, of: blocked).first }) else { return next(nil) }
+            self?.directions.calculate(onward) { result in
+                guard let second = (try? result.get()).flatMap({ Self.clear($0, of: blocked).first }) else { return next(nil) }
+                let route = first.route.joined(to: second.route)
+                next(PlannedCandidate(route: route, line: first.line + second.line, option: RouteOption(
+                    id: 0, name: second.option.name, distanceMetres: first.option.distanceMetres + second.option.distanceMetres,
+                    expectedSeconds: route.expectedTravelSeconds, hasTolls: first.option.hasTolls || second.option.hasTolls,
+                    hasHighways: first.option.hasHighways || second.option.hasHighways)))
+            }
         }
     }
 
@@ -306,7 +350,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                                     avoidHighways: request.preferences.avoidHighways, alternatives: true)
         let speed = sample.speed ?? 0
         checkDirections.calculate(query) { [weak self] result in
-            guard let candidates = try? result.get() else { return completion(RouteCheck()) }
+            guard let candidates = (try? result.get()).map({ Self.clear($0, of: request.avoiding) }) else { return completion(RouteCheck()) }
             // Comparing long lines point by point is too slow for the main thread.
             Task { [weak self] in
                 let found = await Task.detached(priority: .utility) {

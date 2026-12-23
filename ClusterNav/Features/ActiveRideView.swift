@@ -10,6 +10,7 @@ struct ActiveRideView: View {
     @State private var showingDetails = false
     @State private var showingSettings = false
     @State private var confirmingEnd = false
+    @State private var reportingBlock = false
     /// The controls slide in as the planning panel leaves, so the map is never left bare.
     @State private var arrived = false
     @State private var hudHeight: CGFloat = 0
@@ -37,6 +38,14 @@ struct ActiveRideView: View {
         .statusBarHidden(showingCockpit)
         #endif
         .sheet(isPresented: $showingDetails) { details }
+        .confirmationDialog("Road blocked ahead?", isPresented: $reportingBlock, titleVisibility: .visible) {
+            Button("Avoid the next 500 m") { model.reportBlockedRoad(metres: 500) }
+            Button("Avoid the next 2 km") { model.reportBlockedRoad(metres: 2_000) }
+            if !model.blocked.isEmpty { Button("The road is open again") { model.reopenRoads() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Finds a way round, and stays off that road until this ride ends.")
+        }
         .confirmationDialog("End this ride?", isPresented: $confirmingEnd, titleVisibility: .visible) {
             Button("End ride", role: .destructive) { model.stopNavigation() }
             Button("Cancel", role: .cancel) {}
@@ -340,6 +349,11 @@ struct ActiveRideView: View {
             .disabled(!canRepeat)
             .accessibilityHint(repeatHint)
             .accessibilityIdentifier("repeatInstructionButton")
+            action("nosign", label: "Road blocked ahead", fill: model.blocked.isEmpty ? .white.opacity(0.16) : .orange.opacity(0.5)) {
+                reportingBlock = true
+            }
+            .disabled(!model.canReportBlockedRoad)
+            .accessibilityIdentifier("roadBlockedButton")
             action("stop.fill", label: "End ride", fill: Color(red: 0.78, green: 0.13, blue: 0.16)) { confirmingEnd = true }
                 .accessibilityIdentifier("stopButton")
         }

@@ -19,6 +19,7 @@ final class HeldRoutes {
         var target: Coordinate?
         var active: PlannedCandidate?
         var legs: [Leg] = []
+        var blocked: [BlockedRoad]?
     }
 
     static let lifetime: TimeInterval = 24 * 3_600
@@ -39,6 +40,15 @@ final class HeldRoutes {
         if record?.ride != ride { record = Record(ride: ride, savedAt: Date()) }
         record?.active = route
         record?.target = target
+    }
+
+    func setBlocked(_ roads: [BlockedRoad], ride: RideID) {
+        guard record?.ride == ride else { return }
+        record?.blocked = roads
+    }
+
+    func blocked(ride: RideID) -> [BlockedRoad] {
+        record.flatMap { $0.ride == ride ? $0.blocked : nil } ?? []
     }
 
     func add(_ leg: Leg, ride: RideID) {

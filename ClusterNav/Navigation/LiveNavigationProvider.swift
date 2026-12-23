@@ -56,6 +56,7 @@ struct NavigationRouteRequest: Sendable {
     var follow: FollowedRoute? = nil
     /// Calculated earlier on this ride; used when directions can't be had now.
     var fallback: PlannedCandidate? = nil
+    var avoiding: [BlockedRoad] = []
 }
 
 /// Process-local token for a calculated but inactive route. Deliberately not Codable.
