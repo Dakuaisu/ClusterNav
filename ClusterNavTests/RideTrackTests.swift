@@ -410,6 +410,7 @@ struct RideTrackTests {
             sendSnapshot(snapshot)
             #expect(model.intent == .clear(.unsupportedManeuver))
         }
+        timers.advance(by: .seconds(60))
         model.stopNavigation()
 
         let reloaded = RideTrackStore(directory: directory, defaults: defaults)
@@ -653,6 +654,7 @@ struct RideTrackTests {
         model.startNavigation()
         spy.onFix?(fix)
         #expect(model.tracks.tracks.first?.pointCount == 1)
+        timers.advance(by: .seconds(60))
         model.stopNavigation()
         spy.onFix?(fix)
         #expect(model.tracks.tracks.first?.pointCount == 1)

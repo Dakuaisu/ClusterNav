@@ -529,6 +529,22 @@ struct RecoveryFlowTests {
 
 @MainActor
 struct HistoryFlowTests {
+    @Test(arguments: [(59, false), (61, true)]) func aRideUnderAMinuteIsNotKept(_ seconds: Int, _ kept: Bool) {
+        for free in [true, false] {
+            let h = RideHarness()
+            h.model.history.setEnabled(true)
+            h.model.tracks.setEnabled(true)
+            if free { h.model.startFreeRide() } else { h.startRide() }
+            #expect(h.model.isRecording)
+            h.wait(seconds)
+            h.model.stopNavigation()
+            #expect(h.model.history.rides.isEmpty != kept && h.model.tracks.tracks.isEmpty != kept)
+            #expect(!h.model.isRecording)
+            let reopened = RideHarness(storage: h.storage, defaults: h.defaults)
+            #expect(reopened.model.history.rides.isEmpty != kept && reopened.model.tracks.tracks.isEmpty != kept)
+        }
+    }
+
     @Test func historyIsOptInAndOneRowPerRide() {
         let h = RideHarness()
         h.startRide()
@@ -540,6 +556,7 @@ struct HistoryFlowTests {
         h.model.history.setEnabled(true)
         h.wait()
         h.startRide()
+        h.wait(60)
         h.emit()
         h.emit(.arrived)
         h.model.stopNavigation()

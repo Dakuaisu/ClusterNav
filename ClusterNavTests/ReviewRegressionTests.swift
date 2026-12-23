@@ -703,8 +703,7 @@ struct ThirdReviewRegressionTests {
         h.model.history.setEnabled(true)
         h.spy.onStartGuidance = { h.emit(.arrived) }
         h.startRide()
-        #expect(!h.model.history.isRecording, "a finished ride is not recorded again")
-        #expect(h.model.history.rides.map(\.outcome) == [.completed])
+        #expect(!h.model.history.isRecording && h.model.history.rides.isEmpty, "over at once, so not kept")
         #expect(RideHarness(storage: storage, defaults: defaults).model.recoveryOffer == nil,
                 "a finished ride is not offered for recovery")
     }
@@ -722,6 +721,7 @@ struct FourthReviewRegressionTests {
         h.model.recovery.setEnabled(true)
         h.model.history.setEnabled(true)
         h.startRide()
+        h.wait(60)
         h.emit(.arrived)
         h.wait()
         let requests = h.spy.requests.count
@@ -738,6 +738,7 @@ struct FourthReviewRegressionTests {
         h.model.recovery.setEnabled(true)
         h.model.history.setEnabled(true)
         h.startRide(stop: h.fuel)
+        h.wait(60)
         h.emit(.arrived)
         h.wait()
         h.model.continueJourney()

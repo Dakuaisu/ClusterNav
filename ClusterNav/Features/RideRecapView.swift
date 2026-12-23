@@ -336,7 +336,7 @@ private struct RideHistorySettingsView: View {
                     } header: {
                         Text("Ride summaries")
                     } footer: {
-                        Text("Off by default. Saves only the date, ride time and an estimated distance, on this phone, for 30 days (up to 100 rides). Never positions or a track. Starts with your next ride. Deleting summaries does not delete GPS tracks or exported copies.")
+                        Text("Off by default. Saves only the date, ride time and an estimated distance, on this phone, for 30 days (up to 100 rides). Never positions or a track. Starts with your next ride. Rides under a minute are not kept. Deleting summaries does not delete GPS tracks or exported copies.")
                     }
 
                     Section {

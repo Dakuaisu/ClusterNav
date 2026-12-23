@@ -323,6 +323,8 @@ final class AppModel {
 
     static let operationDeadline: Duration = .seconds(30)
     static let previewLifetime: Duration = .seconds(120)
+    /// Anything shorter was started by mistake and isn't kept.
+    static let shortestKeptRide: TimeInterval = 60
     /// Smallest gap between wakes, so an overdue deadline can never spin.
     static let minimumWake: Duration = .milliseconds(20)
     static let fixtureTick: Duration = .milliseconds(200)
@@ -1767,10 +1769,9 @@ final class AppModel {
         coordinator.beginSession(op.session)
         let now = clock.wallNow
         if newJourney {
-            history.finish(.endedByRider, now: now)
             if let old = ride {
+                finishRecording(old.id, .endedByRider, startedAt: rideStartedAt)
                 recovery.finish(old.id, now: now)
-                tracks.finish(old.id, now: now)
             }
             rideStartedAt = now
             history.begin(op.context.id, startedAt: now, now: now)
@@ -1911,11 +1912,9 @@ final class AppModel {
 
     private func endFreeRide() {
         guard let ride = freeRide else { return }
-        let now = clock.wallNow
         let last = provider?.lastFix?.sample
         provider?.stop()
-        history.finish(.completed, now: now)
-        tracks.finish(ride.id, now: now)
+        finishRecording(ride.id, .completed, startedAt: ride.startedAt)
         freeRide = nil
         liveActivity.end()
         stage = .choosing
@@ -1929,6 +1928,17 @@ final class AppModel {
             selectedTab = .history
         }
         updateHealth()
+    }
+
+    private func finishRecording(_ id: RideID, _ outcome: RideSummary.Outcome, startedAt: Date?) {
+        let now = clock.wallNow
+        if let startedAt, now.timeIntervalSince(startedAt) < Self.shortestKeptRide {
+            if history.isRecording { history.delete(id) }
+            if tracks.isRecording { tracks.delete(id) }
+        }
+        // Nothing is left to finish after a deletion.
+        history.finish(outcome, now: now)
+        tracks.finish(id, now: now)
     }
 
     func stopNavigation(keepingGroup: Bool = false) {
@@ -1958,9 +1968,8 @@ final class AppModel {
         liveActivity.end()
         if wasRiding || journeyStarted, !keepingGroup { group.leave() }
         if wasRiding || journeyStarted, let ride, mode == .live {
-            if !arrivalFinalized { history.finish(.endedByRider, now: clock.wallNow) }
+            finishRecording(ride.id, .endedByRider, startedAt: rideStartedAt)
             recovery.finish(ride.id, now: clock.wallNow)
-            tracks.finish(ride.id, now: clock.wallNow)
         }
         ride = nil
         dropHeldRoutes()
@@ -2090,9 +2099,8 @@ final class AppModel {
             // Arrived: any recalculation still running is obsolete and must not commit afterwards.
             retireOperation()
             if mode == .live {
-                history.finish(.completed, now: clock.wallNow)
+                finishRecording(ride.id, .completed, startedAt: rideStartedAt)
                 recovery.finish(ride.id, now: clock.wallNow)
-                tracks.finish(ride.id, now: clock.wallNow)
             }
             dropHeldRoutes()
         case .ignored:
