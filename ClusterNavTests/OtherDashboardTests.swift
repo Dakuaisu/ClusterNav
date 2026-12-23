@@ -114,4 +114,24 @@ struct OtherDashboardTests {
         BikeKeys.delete(bike)
         #expect(BikeKeys.load(bike) == nil && (stored == nil || stored == [1, 2, 3]))
     }
+
+    @Test func aPodsReplyServiceCanBeOfferedAgainAfterAFailure() {
+        var adds = 0, results: [Bool] = []
+        let replies = PodReplies(addService: { adds += 1 }, received: { _ in })
+        replies.start { results.append($0) }
+        #expect(adds == 0, "waits for the radio")
+        replies.radioChanged(isOn: true)
+        replies.serviceAdded(false)
+        #expect(adds == 1 && results == [false] && !replies.isReady)
+        replies.start { results.append($0) }
+        replies.start { results.append($0) }
+        #expect(adds == 2, "one request at a time")
+        replies.serviceAdded(true)
+        #expect(results == [false, true] && replies.isReady)
+        replies.radioChanged(isOn: false)
+        #expect(!replies.isReady && adds == 2)
+        replies.radioChanged(isOn: true)
+        replies.serviceAdded(true)
+        #expect(adds == 3 && replies.isReady && results.count == 2)
+    }
 }

@@ -7,40 +7,58 @@ import RideCore
 final class PodReplies: NSObject, CBPeripheralManagerDelegate {
     private(set) var isReady = false
     private var manager: CBPeripheralManager?
-    private var whenReady: (() -> Void)?
+    private var isOn = false
+    private var isAdding = false
+    private var whenDone: ((Bool) -> Void)?
     private let received: ([UInt8]) -> Void
+    private let addService: (() -> Void)?
 
-    init(received: @escaping ([UInt8]) -> Void) {
+    /// Tests supply `addService` to run without the radio.
+    init(addService: (() -> Void)? = nil, received: @escaping ([UInt8]) -> Void) {
+        self.addService = addService
         self.received = received
     }
 
-    func start(_ whenReady: @escaping () -> Void) {
-        self.whenReady = whenReady
-        if manager == nil { manager = CBPeripheralManager(delegate: self, queue: .main) }
+    /// Reports whether the service could be offered. Can be called again after a failure.
+    func start(_ whenDone: @escaping (Bool) -> Void) {
+        self.whenDone = whenDone
+        if manager == nil, addService == nil { manager = CBPeripheralManager(delegate: self, queue: .main) }
+        add()
+    }
+
+    private func add() {
+        guard isOn, !isReady, !isAdding else { return }
+        isAdding = true
+        if let addService { return addService() }
+        let service = CBMutableService(type: CBUUID(string: ClusterProfile.tripper.service), primary: true)
+        service.characteristics = [CBMutableCharacteristic(type: CBUUID(string: ClusterProfile.tripper.write),
+                                                           properties: [.write, .writeWithoutResponse], value: nil, permissions: .writeable)]
+        manager?.removeAllServices()
+        manager?.add(service)
+    }
+
+    func radioChanged(isOn: Bool) {
+        self.isOn = isOn
+        isReady = false
+        isAdding = false
+        add()
+    }
+
+    func serviceAdded(_ added: Bool) {
+        isAdding = false
+        isReady = added
+        let done = whenDone
+        whenDone = nil
+        done?(added)
     }
 
     nonisolated func peripheralManagerDidUpdateState(_ peripheral: CBPeripheralManager) {
-        MainActor.assumeIsolated {
-            guard let manager, manager.state == .poweredOn else {
-                isReady = false
-                return
-            }
-            let service = CBMutableService(type: CBUUID(string: ClusterProfile.tripper.service), primary: true)
-            service.characteristics = [CBMutableCharacteristic(type: CBUUID(string: ClusterProfile.tripper.write),
-                                                               properties: [.write, .writeWithoutResponse], value: nil, permissions: .writeable)]
-            manager.removeAllServices()
-            manager.add(service)
-        }
+        MainActor.assumeIsolated { radioChanged(isOn: manager?.state == .poweredOn) }
     }
 
     nonisolated func peripheralManager(_ peripheral: CBPeripheralManager, didAdd service: CBService, error: Error?) {
         let added = error == nil
-        MainActor.assumeIsolated {
-            isReady = added
-            guard added else { return }
-            whenReady?()
-            whenReady = nil
-        }
+        MainActor.assumeIsolated { serviceAdded(added) }
     }
 
     nonisolated func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveWrite requests: [CBATTRequest]) {

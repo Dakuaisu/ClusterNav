@@ -378,22 +378,36 @@ final class BikeConnection: NSObject {
 
     private func connect(_ target: CBPeripheral) {
         guard !lifecycle.isCurrent(target.identifier) else { return }
-        // The Pod looks for this as soon as it is connected.
-        if profile.answersOnPhone {
-            let replies = replies ?? PodReplies { [weak self] in self?.podWrote($0) }
-            self.replies = replies
-            guard replies.isReady else {
-                state = .connecting
-                return replies.start { [weak self] in
-                    guard let self, wantConnection, central?.state == .poweredOn else { return }
-                    connect(target)
-                }
-            }
-        }
         let (epoch, _) = lifecycle.begin(target.identifier)
         peripheral = target
         target.delegate = self
         retryTask?.cancel()
+        // The Pod looks for this as soon as it is connected.
+        if profile.answersOnPhone {
+            let replies = replies ?? PodReplies { [weak self] in self?.podWrote($0) }
+            self.replies = replies
+            if !replies.isReady { return prepare(replies, for: target, epoch: epoch) }
+        }
+        openConnection(to: target, epoch: epoch)
+    }
+
+    /// Fails like any other attempt when the phone can't offer the service, so it is tried again.
+    private func prepare(_ replies: PodReplies, for target: CBPeripheral, epoch: Int) {
+        state = lifecycle.retryAttempt == 0 ? .connecting : .reconnecting(attempt: lifecycle.retryAttempt)
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.connectTimeout)
+            guard !Task.isCancelled, let self, lifecycle.owns(target.identifier, epoch: epoch) else { return }
+            endFailedLink(.interrupted, cancelPeripheral: true)
+        }
+        replies.start { [weak self] isReady in
+            guard let self, lifecycle.owns(target.identifier, epoch: epoch) else { return }
+            guard isReady else { return endFailedLink(.interrupted, cancelPeripheral: true) }
+            retryTask?.cancel()
+            openConnection(to: target, epoch: epoch)
+        }
+    }
+
+    private func openConnection(to target: CBPeripheral, epoch: Int) {
         if target.state == .connected { return discoverLink(target) }
         state = lifecycle.retryAttempt == 0 ? .connecting : .reconnecting(attempt: lifecycle.retryAttempt)
         central.connect(target, options: nil)
