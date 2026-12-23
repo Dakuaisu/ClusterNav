@@ -10,6 +10,16 @@ private final class Recorder: ClusterWriteTransport {
     func write(_ bytes: [UInt8], to channel: ClusterChannel, mode: WriteMode) { writes.append(bytes) }
 }
 
+private struct OpeningDriver: ClusterDriver {
+    var profile: ClusterProfile { .mvAgusta }
+    var keepaliveInterval: Duration { .seconds(60) }
+    var repeatInterval: Duration { .seconds(60) }
+    var clear: [[UInt8]] { [[9]] }
+    var clearsOnConnect: Bool { false }
+    func display(_ guidance: ClusterGuidance) -> ClusterDisplay? { ClusterDisplay(name: "test", opening: [[1]], packets: [[2]]) }
+    func keepalive(clock: ClusterClock, batteryBars: Int) -> [UInt8] { [3] }
+}
+
 @Suite("Other dashboards on a ride")
 struct ClusterDriverSessionTests {
     let clock = ManualClock(wallNow: Date(timeIntervalSince1970: 1_798_000_000))
@@ -148,5 +158,20 @@ struct ClusterDriverSessionTests {
         pump.didCompleteWrite(on: .navigation, success: true)
         pump.didCompleteWrite(on: .navigation, success: true)
         #expect(acknowledged == 1)
+    }
+
+    @Test func aNewLinkGetsTheOpeningAgainEvenWithoutAClear() {
+        let (coordinator, pump) = link(OpeningDriver(), acknowledged: true)
+        answerAll(pump)
+        coordinator.beginSession(session)
+        _ = coordinator.receive(snapshot(.turnLeft, 300))
+        answerAll(pump)
+        #expect(transport.writes.filter { $0 == [1] }.count == 1)
+        coordinator.linkLost()
+        let next = ClusterWritePump(transport: transport, clock: clock, link: ClusterLinkInfo(
+            navigationWriteMode: .withResponse, statusWriteMode: nil, maximumWriteLength: 244), clear: [[9]])
+        coordinator.linkReady(next, driver: OpeningDriver())
+        answerAll(next)
+        #expect(transport.writes.filter { $0 == [1] }.count == 2)
     }
 }

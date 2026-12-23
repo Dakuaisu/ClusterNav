@@ -309,6 +309,7 @@ public final class SessionCoordinator {
         self.driver = driver
         lastKeepaliveAt = nil
         words = nil
+        hasOpened = false
         linkRelease = nil
         clearAcknowledged = false
         pump.onEvent = { [weak self] event in
