@@ -75,6 +75,13 @@ struct RideSettingsView: View {
                     }
 
                     Section {
+                        Toggle("Zoom the map with speed", isOn: $model.zoomsWithSpeed)
+                            .accessibilityIdentifier("zoomToggle")
+                    } footer: {
+                        Text("Closer in slow streets and before a turn, further away with more road ahead when fast. Turn it off to keep your own zoom.")
+                    }
+
+                    Section {
                         Toggle("Energy saving", isOn: $model.energySaving)
                             .accessibilityIdentifier("energyToggle")
                     } footer: {

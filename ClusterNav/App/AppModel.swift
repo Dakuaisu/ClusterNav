@@ -216,6 +216,12 @@ final class AppModel {
     var switchesToFasterRoutes: Bool {
         didSet { defaults.set(switchesToFasterRoutes, forKey: Self.fasterSwitchKey) }
     }
+    var zoomsWithSpeed: Bool {
+        didSet {
+            defaults.set(zoomsWithSpeed, forKey: Self.zoomKey)
+            provider?.setZoomsWithSpeed(zoomsWithSpeed)
+        }
+    }
     /// Fewer Live Activity updates and no map animations. Never changes GPS quality,
     /// freshness, rerouting or dashboard deadlines.
     var energySaving: Bool {
@@ -433,6 +439,7 @@ final class AppModel {
     private static let voiceIdentifierKey = "voiceIdentifier"
     private static let routePreferencesKey = "routePreferences"
     private static let energyKey = "energySaving"
+    private static let zoomKey = "zoomsWithSpeed"
     private static let fasterKey = "looksForFasterRoutes"
     private static let bendsKey = "warnsOfBends"
     private static let trafficKey = "warnsOfTraffic"
@@ -500,6 +507,7 @@ final class AppModel {
         routePreferences = defaults.data(forKey: Self.routePreferencesKey)
             .flatMap { try? JSONDecoder().decode(RoutePreferences.self, from: $0) } ?? RoutePreferences()
         energySaving = defaults.bool(forKey: Self.energyKey)
+        zoomsWithSpeed = defaults.object(forKey: Self.zoomKey) as? Bool ?? true
         looksForFasterRoutes = defaults.object(forKey: Self.fasterKey) as? Bool ?? true
         warnsOfBends = defaults.object(forKey: Self.bendsKey) as? Bool ?? true
         warnsOfTraffic = defaults.object(forKey: Self.trafficKey) as? Bool ?? true
@@ -521,6 +529,7 @@ final class AppModel {
             }
         }
         coordinator.onActivity = { [weak self] in self?.scheduleWake() }
+        provider?.setZoomsWithSpeed(zoomsWithSpeed)
         provider?.onSnapshot = { [weak self] in self?.receive($0) }
         (provider as? AppleNavigationProvider)?.onPreviewRouteSelection = { [weak self] handle, option in
             self?.selectPreviewRoute(handle, option: option)

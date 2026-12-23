@@ -165,6 +165,8 @@ protocol LiveNavigationProvider: AnyObject {
     /// Space covered by panels floating over the map; framing stays clear of it.
     func setMapInsets(_ insets: UIEdgeInsets)
     func setFollowAnimations(_ enabled: Bool)
+    /// Off, the map follows the rider at whatever zoom they leave it.
+    func setZoomsWithSpeed(_ on: Bool)
     func startGuidance()
     /// Follows the rider without a route: every accepted position reaches `onFix`, with the
     /// phone locked too, until `stop()`.
@@ -214,6 +216,7 @@ extension LiveNavigationProvider {
 
 extension LiveNavigationProvider {
     func startRoaming() {}
+    func setZoomsWithSpeed(_ on: Bool) {}
     func sharePositions(with handler: ((LocationSample) -> Void)?) {}
     func showGroup(_ markers: [GroupMarker], meeting: Coordinate?) {}
     func focusOnRider(_ id: UUID) {}

@@ -113,6 +113,14 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     private var guiding = false
     private var roaming = false
     private var followAnimations = true
+    /// The map stays on the rider until they move it.
+    private var follows = false
+    private var zoomsWithSpeed = true
+    /// Set once the app holds the camera itself; until the rider moves off, MapKit does.
+    private var camera: FollowCamera?
+    private var cameraCourse: Double?
+    private var cameraMovedAt: MonotonicInstant?
+    private var metresToTurn: Double?
     /// The rider moved the map since it last framed the route; don't move it back.
     private var riderMovedMap = false
     private var centredOnce = false
@@ -554,7 +562,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         showsGroup = false
         drawRoutes()
         acquire(.guidance)
-        mapView.setUserTrackingMode(.followWithHeading, animated: followAnimations)
+        beginFollowing()
         // Last, because handling this fix may end guidance at once (already at the destination).
         if let lastFix, clock.now < lastFix.expiresAt { handle(lastFix) }
     }
@@ -563,7 +571,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         roaming = true
         showsGroup = false
         acquire(.guidance)
-        mapView.setUserTrackingMode(.followWithHeading, animated: followAnimations)
+        beginFollowing()
         if let lastFix, clock.now < lastFix.expiresAt { handle(lastFix) }
     }
 
@@ -589,12 +597,70 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         previewing = nil
         drawRoutes()
         mapView.setUserTrackingMode(.none, animated: false)
+        follows = false
+        cameraCourse = nil
+        metresToTurn = nil
+        if camera != nil {
+            camera = nil
+            let flat = MKMapCamera(lookingAtCenter: mapView.centerCoordinate, fromDistance: mapView.camera.centerCoordinateDistance,
+                                   pitch: 0, heading: 0)
+            mapView.setCamera(flat, animated: false)
+        }
+    }
+
+    // MARK: Following the rider
+
+    private func beginFollowing() {
+        follows = true
+        metresToTurn = nil
+        guard camera != nil, let lastFix else {
+            return mapView.setUserTrackingMode(.followWithHeading, animated: followAnimations)
+        }
+        moveCamera(to: lastFix.sample, animated: followAnimations)
+    }
+
+    func setZoomsWithSpeed(_ on: Bool) {
+        guard on != zoomsWithSpeed else { return }
+        zoomsWithSpeed = on
+        guard !on, camera != nil else { return }
+        camera = nil
+        if follows, guiding || roaming { mapView.setUserTrackingMode(.followWithHeading, animated: followAnimations) }
+    }
+
+    private func follow(_ sample: LocationSample) {
+        guard zoomsWithSpeed, follows, guiding || roaming, sample.horizontalAccuracy <= FixRequirement.current.maxAccuracy else { return }
+        let speed = max(sample.speed ?? 0, 0)
+        // Standing still, the course means nothing: the last one is kept.
+        if speed >= 2.5, let course = sample.course, course >= 0 { cameraCourse = course }
+        guard cameraCourse != nil else { return }
+        // Saving energy: fewer moves, and none of them drawn out.
+        if !followAnimations, let cameraMovedAt, clock.now.duration(since: cameraMovedAt) < .seconds(2) { return }
+        cameraMovedAt = clock.now
+        if camera == nil { camera = FollowCamera() }
+        camera?.update(speed: speed, metresToTurn: metresToTurn)
+        guard mapView.showsUserLocation, UIApplication.shared.applicationState != .background else { return }
+        moveCamera(to: sample, animated: followAnimations)
+    }
+
+    private func moveCamera(to sample: LocationSample, animated: Bool) {
+        guard let camera, let cameraCourse else { return }
+        if mapView.userTrackingMode != .none { mapView.setUserTrackingMode(.none, animated: false) }
+        let ahead = sample.coordinate.moved(camera.aheadMetres, towards: cameraCourse) ?? sample.coordinate
+        let view = MKMapCamera(lookingAtCenter: CLLocationCoordinate2D(latitude: ahead.latitude, longitude: ahead.longitude),
+                               fromDistance: camera.distance, pitch: camera.pitch, heading: cameraCourse)
+        guard animated else { return mapView.setCamera(view, animated: false) }
+        // As long as the time between two positions, so the map glides.
+        UIView.animate(withDuration: 1, delay: 0, options: [.curveLinear, .allowUserInteraction, .beginFromCurrentState]) { [mapView] in
+            mapView.camera = view
+        }
     }
 
     func recenter() {
         showsGroup = false
-        if guiding || overlays.isEmpty {
-            mapView.setUserTrackingMode(guiding || roaming ? .followWithHeading : .follow, animated: followAnimations)
+        if guiding || roaming {
+            beginFollowing()
+        } else if overlays.isEmpty {
+            mapView.setUserTrackingMode(.follow, animated: followAnimations)
         } else {
             showWholeRoute()
         }
@@ -608,6 +674,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
             mapView.setUserTrackingMode(hiddenTrackingMode, animated: false)
         }
         if visible { hiddenTrackingMode = nil }
+        if visible, follows, camera != nil, let lastFix { moveCamera(to: lastFix.sample, animated: false) }
         if visible { acquire(.map) } else { release(.map) }
         if visible, !centredOnce, !guiding, !roaming, overlays.isEmpty {
             centredOnce = true
@@ -666,6 +733,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         let least = minimumMetres * MKMapPointsPerMeterAtLatitude(first.latitude)
         rect = rect.insetBy(dx: min(0, (rect.width - least) / 2), dy: min(0, (rect.height - least) / 2))
         riderMovedMap = true
+        follows = false
         mapView.setUserTrackingMode(.none, animated: false)
         mapView.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 56, left: 40, bottom: GroupMapLayer.bottomControls, right: 40),
                                   animated: true)
@@ -692,6 +760,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     }
 
     private func handle(_ fix: AdmittedFix) {
+        follow(fix.sample)
         if roaming {
             onFix?(fix)
             return
@@ -717,6 +786,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
             }
         default: approach = nil
         }
+        metresToTurn = update.snapshot.state == .active ? update.snapshot.step.map { Double($0.distanceMetres) } : nil
         onSnapshot?(update.snapshot)
         if update.requestReroute { onRerouteNeeded?() }
     }
@@ -958,6 +1028,7 @@ extension AppleNavigationProvider: MKMapViewDelegate {
             let gestures = mapView.subviews.flatMap { $0.gestureRecognizers ?? [] }
             if gestures.contains(where: { $0.state == .began || $0.state == .changed || $0.state == .ended }) {
                 riderMovedMap = true
+                follows = false
                 showsGroup = false
             }
         }

@@ -48,7 +48,7 @@ public struct BlockedRoad: Sendable, Equatable, Codable {
 }
 
 extension Coordinate {
-    func moved(_ metres: Double, towards bearing: Double) -> Coordinate? {
+    public func moved(_ metres: Double, towards bearing: Double) -> Coordinate? {
         let angle = bearing * .pi / 180
         return Coordinate(latitude: latitude + metres * cos(angle) / 110_574,
                           longitude: longitude + metres * sin(angle) / (111_320 * cos(latitude * .pi / 180)))
