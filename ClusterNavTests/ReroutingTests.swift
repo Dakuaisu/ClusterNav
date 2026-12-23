@@ -85,4 +85,21 @@ struct ReroutingTests {
         r.model.reopenRoads()
         #expect(r.model.blocked.isEmpty)
     }
+
+    @Test func aDetourThroughADeadEndIsDrawnAndMeasuredWithoutIt() throws {
+        ride([at(0, 0), at(0, 9_000)])
+        _ = r.run([.fix(x: 0, y: 100, speed: 5)])
+        r.model.reportBlockedRoad(metres: 500)
+        r.directions.answer(.success([planned([at(0, 100), at(0, 9_000)], 500)]))
+        let place = r.directions.queries.last!.destination
+        // Off to the east and on, with 400 m into a dead end and out again.
+        r.directions.answer(.success([planned([at(0, 100), at(900, 100), at(900, 500)], 60)]))
+        r.directions.answer(.success([planned([at(900, 500), at(900, 100), at(2_000, 100), at(2_000, 9_000)], 700)]))
+        r.directions.answer(.failure(.noRoute))
+        #expect(place.latitude != 0 && r.model.routeOperation == .idle)
+        let held = try #require(r.provider.heldRoute)
+        let ridden = try #require(r.provider.riddenLine?.line.length)
+        #expect(abs(held.option.distanceMetres - ridden) < 5, "\(held.option.distanceMetres) \(ridden)")
+        #expect(held.line.allSatisfy { $0.distance(to: at(900, 500)) > 300 }, "the dead end is not on the map")
+    }
 }

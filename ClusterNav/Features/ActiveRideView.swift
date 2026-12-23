@@ -244,7 +244,7 @@ struct ActiveRideView: View {
             Text(road).font(secondary).foregroundStyle(.white.opacity(0.75))
         }
         if let bend = model.bend, currentStep != nil {
-            Label("\(bend.isHairpin ? "Hairpin" : "Sharp bend") \(bend.isLeft ? "left" : "right"), \(bend.distanceMetres / 10 * 10) m",
+            Label("\(bend.isHairpin ? "Hairpin" : "Sharp bend") \(bend.isLeft ? "left" : "right"), \(max(10, bend.distanceMetres / 10 * 10)) m",
                   systemImage: bend.isLeft ? "arrow.turn.up.left" : "arrow.turn.up.right")
                 .font(secondary.weight(.semibold))
                 .foregroundStyle(.black)

@@ -289,8 +289,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
             self?.directions.calculate(onward) { result in
                 guard let second = (try? result.get()).flatMap({ Self.clear($0, of: blocked).first }) else { return next(nil) }
                 let route = first.route.joined(to: second.route)
-                next(PlannedCandidate(route: route, line: first.line + second.line, option: RouteOption(
-                    id: 0, name: second.option.name, distanceMetres: first.option.distanceMetres + second.option.distanceMetres,
+                next(PlannedCandidate(route: route, line: route.steps.flatMap(\.points), option: RouteOption(
+                    id: 0, name: second.option.name, distanceMetres: RouteLine(route)?.length ?? first.option.distanceMetres + second.option.distanceMetres,
                     expectedSeconds: route.expectedTravelSeconds, hasTolls: first.option.hasTolls || second.option.hasTolls,
                     hasHighways: first.option.hasHighways || second.option.hasHighways)))
             }
