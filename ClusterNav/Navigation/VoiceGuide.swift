@@ -7,6 +7,8 @@ import RideCore
 @MainActor
 protocol SpeechClient: AnyObject {
     var onFinish: ((Int) -> Void)? { get set }
+    /// Nil for the best one installed.
+    var voiceIdentifier: String? { get set }
     func speak(_ text: String, tag: Int)
     func stop()
 }
@@ -53,6 +55,10 @@ final class VoiceGuide {
     private(set) var holds: Set<Hold> = []
     private(set) var outputName: String
     private(set) var activationFailed = false
+    /// Nil for the best one installed.
+    var voiceIdentifier: String? {
+        didSet { speech.voiceIdentifier = voiceIdentifier }
+    }
     var style: VoiceStyle {
         didSet { planner.style = style }
     }
@@ -316,16 +322,42 @@ final class SystemSpeechClient: NSObject, SpeechClient, AVSpeechSynthesizerDeleg
     var onFinish: ((Int) -> Void)?
     private let synthesizer: AVSpeechSynthesizer
     private var tags: [UUID: Int] = [:]
+    var voiceIdentifier: String? {
+        didSet { if voiceIdentifier != oldValue { voice = nil } }
+    }
+    /// Looking through the installed voices takes a moment, so the answer is kept until they change.
+    private var voice: AVSpeechSynthesisVoice?
+    private var observer: NSObjectProtocol?
 
     init(synthesizer: AVSpeechSynthesizer = AVSpeechSynthesizer()) {
         self.synthesizer = synthesizer
         super.init()
         synthesizer.delegate = self
+        observer = NotificationCenter.default.addObserver(forName: AVSpeechSynthesizer.availableVoicesDidChangeNotification,
+                                                          object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.voice = nil }
+        }
+        Task.detached(priority: .utility) { [weak self] in
+            let best = SpokenVoice.best(of: SpokenVoice.installed())?.id
+            await self?.prepare(best)
+        }
+    }
+
+    private func prepare(_ best: String?) {
+        if voice == nil, voiceIdentifier == nil, let best { voice = AVSpeechSynthesisVoice(identifier: best) }
+    }
+
+    private func currentVoice() -> AVSpeechSynthesisVoice? {
+        if let voice { return voice }
+        voice = voiceIdentifier.flatMap(AVSpeechSynthesisVoice.init(identifier:))
+            ?? SpokenVoice.best(of: SpokenVoice.installed()).flatMap { AVSpeechSynthesisVoice(identifier: $0.id) }
+            ?? AVSpeechSynthesisVoice(language: "en-IN") ?? AVSpeechSynthesisVoice(language: "en-GB")
+        return voice
     }
 
     func speak(_ text: String, tag: Int) {
         let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = AVSpeechSynthesisVoice(language: "en-IN") ?? AVSpeechSynthesisVoice(language: "en-GB")
+        utterance.voice = currentVoice()
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
         // The delegate can read this immutable token on any queue, and it outlives address reuse.
         let id = UUID()

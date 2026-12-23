@@ -166,6 +166,13 @@ final class AppModel {
             voice.style = voiceStyle
         }
     }
+    /// The voice for spoken directions; nil for the best one installed.
+    var voiceIdentifier: String? {
+        didSet {
+            defaults.set(voiceIdentifier, forKey: Self.voiceIdentifierKey)
+            voice.voiceIdentifier = voiceIdentifier
+        }
+    }
     /// Applies to the next calculation of any kind, including reroutes of the current ride.
     var routePreferences: RoutePreferences {
         didSet {
@@ -408,6 +415,7 @@ final class AppModel {
     private static let voiceKey = "voiceGuidance"
     private static let groupVoiceKey = "speaksGroupNews"
     private static let voiceStyleKey = "voiceStyle"
+    private static let voiceIdentifierKey = "voiceIdentifier"
     private static let routePreferencesKey = "routePreferences"
     private static let energyKey = "energySaving"
     private static let fasterKey = "looksForFasterRoutes"
@@ -468,6 +476,9 @@ final class AppModel {
         let style = defaults.string(forKey: Self.voiceStyleKey).flatMap(VoiceStyle.init(rawValue:)) ?? .detailed
         voiceStyle = style
         voice = VoiceGuide(speech: deps.speech, audio: deps.audio, style: style)
+        let chosenVoice = defaults.string(forKey: Self.voiceIdentifierKey)
+        voiceIdentifier = chosenVoice
+        voice.voiceIdentifier = chosenVoice
         routePreferences = defaults.data(forKey: Self.routePreferencesKey)
             .flatMap { try? JSONDecoder().decode(RoutePreferences.self, from: $0) } ?? RoutePreferences()
         energySaving = defaults.bool(forKey: Self.energyKey)
@@ -1216,6 +1227,11 @@ final class AppModel {
     func hearRehearsalCue(_ step: GuidanceStep) {
         guard case .preview = stage, let text = RouteRehearsal.cue(for: step, style: voiceStyle) else { return }
         voice.speakSample(text)
+    }
+
+    /// On a ride it waits its turn behind the directions.
+    func testVoice(_ text: String) {
+        if isRiding { voice.announce(text) } else { voice.speakSample(text) }
     }
 
     // MARK: Ride plans

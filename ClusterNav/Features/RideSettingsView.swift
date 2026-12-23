@@ -6,6 +6,7 @@ struct RideSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showRecoveryDisclosure = false
     @State private var confirmingRecoveryDiscard = false
+    @State private var voices: [SpokenVoice] = []
 
     var body: some View {
         @Bindable var model = model
@@ -22,6 +23,13 @@ struct RideSettingsView: View {
                         .pickerStyle(.segmented)
                         .disabled(!model.voiceEnabled)
                         .accessibilityIdentifier("voiceStylePicker")
+                        NavigationLink {
+                            VoicePickerView()
+                        } label: {
+                            LabeledContent("Voice", value: voices.first { $0.id == model.voiceIdentifier }?.name ?? "Automatic")
+                        }
+                        .disabled(!model.voiceEnabled)
+                        .accessibilityIdentifier("voicePickerLink")
                         Toggle("Speak group ride news", isOn: $model.speaksGroupNews)
                             .disabled(!model.voiceEnabled)
                             .accessibilityIdentifier("groupVoiceToggle")
@@ -122,6 +130,7 @@ struct RideSettingsView: View {
                 .listRowBackground(RideTheme.card)
             }
             .rideListStyle()
+            .task { voices = await SpokenVoice.load() }
             .navigationTitle("Ride settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
