@@ -18,3 +18,7 @@
 | Arrow missing for a ramp/unknown maneuver | Deliberate: unclassifiable maneuvers clear the dashboard instead of guessing. |
 | Return to the official Bajaj app | Stop navigation, Diagnostics > Forget paired bike, then optionally iOS Settings > Bluetooth > Forget This Device. Nothing on the bike was changed. |
 | Free-signed app stops opening | Personal Team builds expire after 7 days. Reconnect and Run from Xcode. |
+
+## FPS and frame interval numbers over the map
+
+ClusterNav doesn't draw these. They are Apple's Graphics HUD, which iOS shows in apps installed from Xcode. Turn it off on the iPhone under **Settings → Developer → Graphics HUD**.
