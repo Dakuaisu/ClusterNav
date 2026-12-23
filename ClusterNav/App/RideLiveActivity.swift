@@ -111,6 +111,39 @@ final class RideLiveActivity {
         lastTextChange = lastSubmit
     }
 
+    // MARK: Without a destination
+
+    /// Distance changes slowly and the time ticks by itself, so few updates are needed.
+    static let freeInterval: TimeInterval = 10
+    static let freeRenewal: TimeInterval = 60
+    static let freeLifetime: TimeInterval = 180
+
+    func startFree(since: Date, recording: Bool) {
+        end()
+        guard enabled else { return }
+        let state = Self.freeState(since: since, metres: 0, recording: recording)
+        activityID = sink.start(destination: "Just ride", state: state)
+        shownState = state
+        latestStaleDate = now().addingTimeInterval(Self.freeLifetime)
+        submit(state, at: now())
+    }
+
+    func updateFree(metres: Double, recording: Bool) {
+        guard activityID != nil, let shown = shownState, let since = shown.since else { return }
+        let time = now()
+        let state = Self.freeState(since: since, metres: metres, recording: recording)
+        let waited = time.timeIntervalSince(lastSubmit)
+        let interval = minimumInterval > 2 ? 3 * Self.freeInterval : Self.freeInterval
+        guard state.detail != shown.detail || waited >= (state == shown ? Self.freeRenewal : interval) else { return }
+        latestStaleDate = time.addingTimeInterval(Self.freeLifetime)
+        submit(state, at: time)
+    }
+
+    private static func freeState(since: Date, metres: Double, recording: Bool) -> State {
+        State(symbol: "motorcycle.fill", headline: Format.distance(metres), detail: recording ? "Recording" : "Not recording",
+              arrival: nil, remaining: "", warning: false, since: since)
+    }
+
     /// `staleDate` is when the current position stops being evidence.
     func update(_ snapshot: NavigationSnapshot, health: RideHealth, linkReady: Bool, staleDate: Date?) {
         guard activityID != nil, let shown = shownState else { return }

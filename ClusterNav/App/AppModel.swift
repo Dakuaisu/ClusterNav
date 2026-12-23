@@ -423,6 +423,7 @@ final class AppModel {
                 freeRideTotals.add(fix.fix)
                 freeRide?.metres = freeRideTotals.estimatedMetres
                 tracks.add(fix.sample, now: now)
+                liveActivity.updateFree(metres: freeRideTotals.estimatedMetres, recording: isRecording)
             }
             if mode == .live, journeyStarted, isRiding, !arrivalFinalized,
                let session = coordinator.session,
@@ -1855,6 +1856,7 @@ final class AppModel {
         history.begin(ride.id, startedAt: now, now: now)
         tracks.begin(ride.id, startedAt: now)
         bike.resumeIfGivenUp()
+        liveActivity.startFree(since: now, recording: isRecording)
         lastRideFix = nil
         provider.startRoaming()
         updateHealth()
@@ -1873,6 +1875,7 @@ final class AppModel {
         }
     }
 
+    var isRecording: Bool { tracks.isRecording || history.isRecording }
     var recordsRides: Bool { tracks.enabled || history.enabled }
 
     private func endFreeRide() {
@@ -1883,6 +1886,7 @@ final class AppModel {
         history.finish(.completed, now: now)
         tracks.finish(ride.id, now: now)
         freeRide = nil
+        liveActivity.end()
         stage = .choosing
         group.leave()
         if parksWhenStopped {

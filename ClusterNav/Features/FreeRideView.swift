@@ -57,9 +57,9 @@ struct FreeRideView: View {
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 6) {
                 if sample == nil { Label("No GPS", systemImage: "location.slash").foregroundStyle(.orange) }
-                Label(model.tracks.isRecording || model.history.isRecording ? "Recording" : "Not recording",
-                      systemImage: model.tracks.isRecording || model.history.isRecording ? "record.circle" : "circle.slash")
-                    .foregroundStyle(model.tracks.isRecording || model.history.isRecording ? .red : .white.opacity(0.7))
+                Label(model.isRecording ? "Recording" : "Not recording",
+                      systemImage: model.isRecording ? "record.circle" : "circle.slash")
+                    .foregroundStyle(model.isRecording ? .red : .white.opacity(0.7))
                     .accessibilityIdentifier("freeRideRecording")
                 if model.isHot { Label("Phone is hot", systemImage: "thermometer.sun.fill").foregroundStyle(.orange) }
             }

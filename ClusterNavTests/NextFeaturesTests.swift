@@ -368,4 +368,57 @@ struct NextFeaturesTests {
         provider.stop()
         #expect(shown().isEmpty)
     }
+
+    // MARK: Live Activity for Just ride
+
+    @Test func justRideShowsDistanceTimeAndRecordingOnTheLockScreen() async throws {
+        let sink = FakeActivitySink()
+        let h = RideHarness(activities: sink)
+        h.model.tracks.setEnabled(true)
+        h.model.startFreeRide()
+        let began = h.clock.wallNow
+        func ride(_ from: Int, _ to: Int) {
+            for second in from...to {
+                h.spy.onFix?(AdmittedFix(sample: LocationSample(coordinate: FakeDirections.point(h.office, x: 0, y: Double(second) * 12),
+                                                                horizontalAccuracy: 4, timestamp: h.clock.wallNow, speed: 12),
+                                         measuredAt: h.clock.now, expiresAt: h.clock.now + .seconds(5)))
+                h.timers.advance(by: .seconds(1))
+            }
+        }
+        ride(0, 60)
+        await h.model.liveActivity.settle()
+        #expect(sink.calls.contains(.start("Just ride")))
+        #expect((6...8).contains(sink.updatedStates.count), "one every 10 s, not every position: \(sink.updatedStates.count)")
+        let last = try #require(sink.updatedStates.last)
+        #expect(last.since == began && last.detail == "Recording" && last.headline.hasSuffix(" m") && last.arrival == nil)
+        #expect(sink.staleDates.allSatisfy { $0 != nil }, "it can't go on counting after the app is gone")
+        #expect(last.expired.warning && last.expired.headline == "No updates")
+
+        h.model.thermalStateChanged(.serious)
+        let before = sink.updatedStates.count
+        ride(61, 120)
+        await h.model.liveActivity.settle()
+        #expect((1...3).contains(sink.updatedStates.count - before))
+        h.model.tracks.setEnabled(false)
+        ride(121, 122)
+        await h.model.liveActivity.settle()
+        #expect(sink.updatedStates.last?.detail == "Not recording")
+        h.model.stopNavigation()
+        await h.model.liveActivity.settle()
+        #expect(sink.calls.last == .end)
+        #expect(!sink.updatedStates.contains { "\($0)".contains("12.97") })
+    }
+
+    @Test func aStandingRiderKeepsTheActivityAlive() async {
+        let sink = FakeActivitySink()
+        let h = RideHarness(activities: sink)
+        h.model.startFreeRide()
+        for _ in 0..<150 {
+            h.spy.onFix?(AdmittedFix(sample: LocationSample(coordinate: h.office, horizontalAccuracy: 4, timestamp: h.clock.wallNow, speed: 0),
+                                     measuredAt: h.clock.now, expiresAt: h.clock.now + .seconds(5)))
+            h.timers.advance(by: .seconds(1))
+        }
+        await h.model.liveActivity.settle()
+        #expect(sink.updatedStates.count == 3 && sink.staleDates.last! ?? .distantPast > h.clock.wallNow)
+    }
 }

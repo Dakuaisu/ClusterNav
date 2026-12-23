@@ -14,10 +14,20 @@ struct RideActivityAttributes: ActivityAttributes {
         var arrival: Date?
         var remaining: String
         var warning: Bool
+        /// Set for a ride without a destination: when it began, so the time ticks by itself.
+        var since: Date? = nil
 
         /// Shown once the position behind the content has expired: never a direction.
         static let stale = ContentState(symbol: "exclamationmark.triangle", headline: "Guidance paused",
                                         detail: "Open ClusterNav", arrival: nil, remaining: "", warning: true)
+
+        /// What to show when the app has stopped updating: a turn must never outlive its
+        /// position, and a ride without one must not look as if it were still counted.
+        var expired: ContentState {
+            guard let since else { return .stale }
+            return ContentState(symbol: "exclamationmark.triangle", headline: "No updates", detail: "Open ClusterNav",
+                                arrival: nil, remaining: "", warning: true, since: since)
+        }
     }
 
     var destination: String

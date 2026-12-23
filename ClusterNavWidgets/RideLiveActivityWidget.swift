@@ -15,12 +15,12 @@ struct ClusterNavWidgets: WidgetBundle {
 struct RideLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: RideActivityAttributes.self) { context in
-            LockScreenRideView(state: context.isStale ? .stale : context.state,
+            LockScreenRideView(state: context.isStale ? context.state.expired : context.state,
                                destination: context.attributes.destination, isStale: context.isStale)
                 .activityBackgroundTint(.black.opacity(0.8))
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
-            let state = context.isStale ? RideActivityAttributes.ContentState.stale : context.state
+            let state = context.isStale ? context.state.expired : context.state
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     RideManeuverSymbol(state: state)
@@ -31,6 +31,11 @@ struct RideLiveActivityWidget: Widget {
                         VStack(alignment: .trailing, spacing: 2) {
                             Text("Arrive").font(.caption2).foregroundStyle(.secondary)
                             Text(arrival, style: .time).font(.headline)
+                        }
+                    } else if let since = state.since, !state.warning {
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text("Time").font(.caption2).foregroundStyle(.secondary)
+                            RideClock(since: since).font(.headline).multilineTextAlignment(.trailing)
                         }
                     }
                 }
@@ -60,8 +65,42 @@ struct LockScreenRideView: View {
     let isStale: Bool
 
     var body: some View {
+        Group {
+            if let since = state.since { freeRide(since) } else { route }
+        }
+        .foregroundStyle(isLuminanceReduced ? Color.secondary : Color.white)
+        .padding()
+    }
+
+    /// "14.2 km · 0:24:10 · Recording", for a ride without a destination.
+    private func freeRide(_ since: Date) -> some View {
+        HStack(spacing: 16) {
+            RideManeuverSymbol(state: state)
+                .font(.system(size: 34, weight: .bold))
+                .frame(width: 56)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(state.headline).font(.title.weight(.bold)).monospacedDigit().lineLimit(1)
+                HStack(spacing: 6) {
+                    if state.warning {
+                        Text(state.detail)
+                    } else {
+                        RideClock(since: since)
+                        Text("·")
+                        Label(state.detail, systemImage: state.detail == "Recording" ? "record.circle" : "circle.slash")
+                            .labelStyle(.titleAndIcon)
+                    }
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var route: some View {
         let presentation = RideActivityPresentation(state: state)
-        HStack(alignment: .top, spacing: 16) {
+        return HStack(alignment: .top, spacing: 16) {
             RideManeuverSymbol(state: state)
                 .font(.system(size: 44, weight: .bold))
                 .frame(width: 56)
@@ -104,8 +143,20 @@ struct LockScreenRideView: View {
             }
             Spacer(minLength: 0)
         }
-        .foregroundStyle(isLuminanceReduced ? Color.secondary : Color.white)
-        .padding()
+    }
+}
+
+/// Counts up without updates from the app. Sized to its own digits: a timer otherwise
+/// takes all the width it is offered.
+private struct RideClock: View {
+    let since: Date
+
+    var body: some View {
+        Text("0:00:00").hidden().overlay(alignment: .leading) {
+            Text(timerInterval: since...since.addingTimeInterval(86_400), countsDown: false).lineLimit(1)
+        }
+        .monospacedDigit()
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -161,6 +212,7 @@ private struct RideActivityPresentation {
         case "Paused", "Guidance paused": return "Paused"
         case "Follow the route": return "Route"
         case "Arrived": return "Arrived"
+        case "No updates": return "Paused"
         default: return "Status"
         }
     }
