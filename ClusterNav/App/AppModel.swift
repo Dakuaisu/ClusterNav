@@ -159,6 +159,16 @@ final class AppModel {
             if routePreferences != oldValue, journeyStarted { fetchNextLeg() }
         }
     }
+    var looksForFasterRoutes: Bool {
+        didSet {
+            defaults.set(looksForFasterRoutes, forKey: Self.fasterKey)
+            scheduleFasterCheck()
+        }
+    }
+    /// An offer that isn't answered is taken. Off, it goes away instead.
+    var switchesToFasterRoutes: Bool {
+        didSet { defaults.set(switchesToFasterRoutes, forKey: Self.fasterSwitchKey) }
+    }
     /// Fewer Live Activity updates and no map animations. Never changes GPS quality,
     /// freshness, rerouting or dashboard deadlines.
     var energySaving: Bool {
@@ -214,6 +224,10 @@ final class AppModel {
     @ObservationIgnored private var legRequest: UUID?
     @ObservationIgnored private var legTimer: TimerToken?
     @ObservationIgnored private var signalRetry: TimerToken?
+    /// A quicker way found during the ride, waiting for the rider's answer.
+    private(set) var fasterRoute: FasterRouteOffer?
+    @ObservationIgnored private var fasterRequest: UUID?
+    @ObservationIgnored private var fasterTimer: TimerToken?
     /// The last route failure was only a missing connection, so it may be tried again.
     @ObservationIgnored private var failedForSignal = false
     /// A place held on the map while a route is open; the rider says what to do with it.
@@ -323,6 +337,12 @@ final class AppModel {
 
     static let operationDeadline: Duration = .seconds(30)
     static let previewLifetime: Duration = .seconds(120)
+    static let fasterCheckInterval: Duration = .seconds(300)
+    /// After an offer that wasn't taken.
+    static let fasterCheckPause: Duration = .seconds(900)
+    static let fasterOfferLifetime: Duration = .seconds(60)
+    /// Time to cancel before an unanswered offer is taken.
+    static let fasterSwitchDelay: Duration = .seconds(30)
     /// Anything shorter was started by mistake and isn't kept.
     static let shortestKeptRide: TimeInterval = 60
     /// Smallest gap between wakes, so an overdue deadline can never spin.
@@ -339,6 +359,8 @@ final class AppModel {
     private static let voiceStyleKey = "voiceStyle"
     private static let routePreferencesKey = "routePreferences"
     private static let energyKey = "energySaving"
+    private static let fasterKey = "looksForFasterRoutes"
+    private static let fasterSwitchKey = "switchesToFasterRoutes"
     private static let diagnosticsTabKey = "diagnosticsTabEnabled"
 
     init(configuration: AppConfiguration = .load(), defaults: UserDefaults = .standard,
@@ -396,6 +418,8 @@ final class AppModel {
         routePreferences = defaults.data(forKey: Self.routePreferencesKey)
             .flatMap { try? JSONDecoder().decode(RoutePreferences.self, from: $0) } ?? RoutePreferences()
         energySaving = defaults.bool(forKey: Self.energyKey)
+        looksForFasterRoutes = defaults.object(forKey: Self.fasterKey) as? Bool ?? true
+        switchesToFasterRoutes = defaults.object(forKey: Self.fasterSwitchKey) as? Bool ?? true
         diagnosticsTabEnabled = defaults.bool(forKey: Self.diagnosticsTabKey)
         UIDevice.current.isBatteryMonitoringEnabled = true
 
@@ -1429,6 +1453,8 @@ final class AppModel {
         operation = Operation(id: id, ticket: ticket, reason: reason, context: context, session: session,
                               sourceSession: coordinator.session,
                               generation: generation, pending: pending, deadline: deadline)
+        if fasterRoute != nil { scheduleFasterCheck() }
+        fasterRequest = nil
         if reason == .manual || reason == .offRoute, isRiding, coordinator.session == session {
             coordinator.beginReroute(id: id, session: session)
         }
@@ -1472,6 +1498,97 @@ final class AppModel {
         heldRoutes.setActive(provider?.heldRoute, to: ride.activeTarget.coordinate, ride: ride.id)
         saveHeldRoutes()
         fetchNextLeg()
+        scheduleFasterCheck()
+    }
+
+    // MARK: A faster route
+
+    /// Only for a provider that neither charges for requests nor counts them.
+    private func scheduleFasterCheck(after delay: Duration = AppModel.fasterCheckInterval) {
+        endFasterCheck()
+        guard looksForFasterRoutes, mode == .live, case .unmetered = routeGate.policy, isRiding, !arrivalFinalized,
+              let ride, ride.savedRoute == nil else { return }
+        fasterTimer = timers.schedule(after: delay) { [weak self] in self?.lookForFasterRoute() }
+    }
+
+    private func endFasterCheck() {
+        fasterTimer?.cancel()
+        fasterTimer = nil
+        fasterRequest = nil
+        withdrawFasterRoute()
+    }
+
+    private func withdrawFasterRoute() {
+        guard let offer = fasterRoute else { return }
+        fasterRoute = nil
+        provider?.discardPrepared(offer.handle)
+    }
+
+    private func lookForFasterRoute() {
+        scheduleFasterCheck()
+        guard fasterTimer != nil, connectivity.isOnline, operation == nil, health.directionEligible,
+              let guidance, guidance.state == .active, let secondsLeft = guidance.remainingSeconds, secondsLeft >= 600,
+              let ride, let session = coordinator.session else { return }
+        let id = UUID(), generation = coordinator.generation.next
+        fasterRequest = id
+        let target = ride.activeTarget
+        let request = NavigationRouteRequest(operationID: id, session: session, generation: generation,
+                                             target: target.coordinate, title: target.label, preferences: routePreferences,
+                                             reason: .manual, alternatives: true, fix: .current)
+        provider?.findFasterRoute(request, secondsLeft: Double(secondsLeft)) { [weak self] offer in
+            guard let self, let offer else { return }
+            guard fasterRequest == id, operation == nil, isRiding else {
+                provider?.discardPrepared(offer.handle)
+                return
+            }
+            fasterRequest = nil
+            fasterRoute = offer
+            fasterTimer?.cancel()
+            let wait = switchesToFasterRoutes ? Self.fasterSwitchDelay : Self.fasterOfferLifetime
+            fasterTimer = timers.schedule(after: wait) { [weak self] in self?.fasterOfferUnanswered() }
+            voice.announce("There's a faster route. It saves about \(offer.minutes) minutes."
+                           + (offer.option.hasTolls ? " It has tolls." : "")
+                           + (switchesToFasterRoutes ? " Switching soon, unless you cancel." : ""))
+        }
+    }
+
+    private func fasterOfferUnanswered() {
+        guard switchesToFasterRoutes else { return declineFasterRoute() }
+        // Without a current position the turn-off may already be behind the rider.
+        guard health.directionEligible else { return scheduleFasterCheck() }
+        if takeFasterRoute() { voice.announce("Switched to the faster route.") }
+    }
+
+    func declineFasterRoute() {
+        scheduleFasterCheck(after: Self.fasterCheckPause)
+    }
+
+    @discardableResult
+    func takeFasterRoute() -> Bool {
+        guard let offer = fasterRoute, operation == nil, isRiding, !arrivalFinalized, var context = ride,
+              provider?.commitFasterRoute(offer) == true else {
+            scheduleFasterCheck()
+            return false
+        }
+        fasterRoute = nil
+        coordinator.replaceRoute()
+        context.preferences = routePreferences
+        ride = context
+        recovery.commit(context, startedAt: rideStartedAt ?? clock.wallNow, now: clock.wallNow)
+        history.breakSegment()
+        holdRoutes()
+        updateHealth()
+        return true
+    }
+
+    /// Ends the offer in time for the turn-off, or when it can no longer be taken.
+    private func checkFasterRoute(_ snapshot: NavigationSnapshot) {
+        guard let offer = fasterRoute else { return }
+        let left = provider?.riddenLine.map { offer.forkAlong - $0.along } ?? .infinity
+        if left < 100 || snapshot.state == .rerouting { return scheduleFasterCheck() }
+        // The new turn has to show early enough to be ridden calmly.
+        let notice = max(200, (provider?.lastFix?.sample.speed ?? 0) * 15)
+        if switchesToFasterRoutes, left < notice { fasterOfferUnanswered() }
     }
 
     /// On disk only for a rider who asked for interrupted rides to be resumed.
@@ -1943,6 +2060,7 @@ final class AppModel {
 
     func stopNavigation(keepingGroup: Bool = false) {
         if freeRide != nil { return endFreeRide() }
+        endFasterCheck()
         signalRetry?.cancel()
         if let op = operation {
             finishOperation(op)
@@ -2071,6 +2189,7 @@ final class AppModel {
 
     private func handleArrival() {
         guard !arrivalFinalized, let ride else { return }
+        endFasterCheck()
         switch ItineraryPolicy.arrival(ride) {
         case .reachedStop(let next):
             // End leg one completely: no calculation, no session, cleared dashboard,
@@ -2166,6 +2285,7 @@ final class AppModel {
                 routeApproach = provider?.approach
                 if routeApproach == nil { approachAnnounced = false }
             }
+            checkFasterRoute(snapshot)
             updateNavigationState()
             if let pending = pendingTrackFix, mode == .live, journeyStarted, isRiding, !arrivalFinalized,
                pending.session == snapshot.session, pending.generation == snapshot.generation,

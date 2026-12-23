@@ -52,6 +52,7 @@ ClusterNav is not affiliated with or endorsed by Bajaj Auto or Apple.
 | **The turn after next** | When two turns come within 150 m of each other, the phone shows **Then** with the second one and says both together. |
 | **Just ride** | No destination needed: live speed, time, distance, altitude, the map and your group, with an optional GPS recording. Distance, time and recording also show on the Lock Screen and in the Dynamic Island. |
 | **Route choice** | Up to three Apple Maps alternatives from one request, selectable in a list or by tapping the line on the map, with avoid-tolls and avoid-highways options. |
+| **Faster routes** | About every five minutes Apple Maps is asked whether another way is now quicker. If one saves enough time the phone says so and switches after about 30 seconds unless you tap **Cancel**. A setting makes it ask instead. |
 | **Spoken directions** | Detailed or concise prompts through the helmet, earphones or speaker, with repeat, and a hold when a headset disconnects. |
 | **Destinations from anywhere** | Search, Home and Work shortcuts, favourites and recents, a map long-press, coordinates or plus codes, pasted map links, the share extension, and Siri previews for Home, Work and favourites. |
 | **Several stops per trip** | Up to eight stops, reordered or removed before the ride. Each leg ends at its stop; continuing calculates a fresh route from where the rider is. Fuel and rest stops along the route can be suggested, ranked by the minutes they add. |
@@ -121,6 +122,7 @@ The [setup guide](docs/setup.md) covers Xcode first-launch setup, Developer Mode
 
 - **Pre-Ride Ready.** While parked, check **Route**, **Position**, **Bike** and **Helmet audio** in the route preview. **Start** checks your current position in live mode. Bike connection and spoken directions do not block starting.
 - **Route alternatives.** In a live preview, the routes are drawn on the map behind the panel. Pick one in the list, or tap its line or time-and-distance label, then tap **Start**.
+- **Faster routes.** Offered when at least ten minutes are left and it saves two minutes or more (up to five on long rides), early enough to take the turn. Without a tap the ride switches to it after about 30 seconds, or sooner when the turn-off is near, but not while GPS is lost. After **Cancel**, nothing is offered for a quarter of an hour. Turn off **Ride settings → Switch unless I cancel** to change only when you tap **Switch**; an unanswered offer then goes away after a minute. It needs a connection, doesn't apply to GPX routes, and can be turned off altogether with **Look for faster routes**. Not yet tried on the road.
 - **Cockpit.** While riding, tap the gauge button for a black, high-contrast view of the next turn; tap the map button to go back. The screen stays awake while riding unless Energy saving is on.
 - **Siri.** Try "Preview my route home in ClusterNav" (or to work, or to a favourite by name), "Ride status in ClusterNav", "Skip the next stop in ClusterNav", "Message my group in ClusterNav" or "Find my parked bike in ClusterNav". Previews open the app and need a separate tap on **Start**; ride status, skipping and group messages answer without opening it. None of this has been validated on a physical iPhone.
 - **Rehearse the route.** In the route preview, open **Rehearse this route** to step through each turn and tap **Hear it**. The cue plays on the audio output in use, so it also checks the headset.
@@ -170,8 +172,8 @@ scripts/test.sh all
 
 | Suite | Covers |
 | --- | --- |
-| RideCore (247 tests) | Frame encoding against golden vectors from the upstream protocol, write scheduling, route matching, rerouting, roundabouts, ride health, and deterministic replays of route fixtures. |
-| App unit tests (311 tests) | The app model on virtual time: route transactions, stops, recovery, history, GPS recaps, voice, and the Apple provider adapter with scripted locations and directions. |
+| RideCore (252 tests) | Frame encoding against golden vectors from the upstream protocol, write scheduling, route matching, rerouting, roundabouts, ride health, and deterministic replays of route fixtures. |
+| App unit tests (323 tests) | The app model on virtual time: route transactions, stops, recovery, history, GPS recaps, voice, and the Apple provider adapter with scripted locations and directions. |
 | Smoke test | One independent flow: enter a destination, check the pin, start a simulated ride, see a turn, end the ride. |
 | UI tests | Destination entry, confirmation, start and stop in simulation mode, settings, the bench tools and the Pre-Ride Ready panel. |
 
@@ -184,7 +186,7 @@ Neither suite validates road safety or physical-cluster compatibility. In the [r
 - Cluster timeout after disconnection remains unverified on the N250. Status packet profiles require separate parked validation.
 - A bike that goes out of reach is reconnected by iOS when it is back in range, until you tap **Bike → Disconnect**. After about 100 failed connections in a row the app gives up until you open it again, start a ride or tap **Connect**.
 - Real helmet or earphone voice output and sharing from another app's Share sheet still need device testing.
-- ETA is Apple's route time scaled by remaining distance. Traffic is not refreshed until a reroute.
+- ETA is Apple's route time scaled by remaining distance. Traffic is not refreshed until a reroute or a switch to a faster route.
 - Guidance supports **left-hand traffic only**. Maneuver classification uses English instructions, with a more conservative geometry fallback for other languages.
 - iOS does not let this app answer phone calls or read caller names.
 

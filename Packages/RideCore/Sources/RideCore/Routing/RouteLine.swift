@@ -205,7 +205,7 @@ public struct RouteLine: Sendable, Equatable {
         return low
     }
 
-    private func point(at along: Double) -> Coordinate {
+    func point(at along: Double) -> Coordinate {
         let i = min(max(firstIndex(atOrPast: along), 1), points.count - 1)
         let span = alongs[i] - alongs[i - 1]
         let t = span > 0 ? min(max((along - alongs[i - 1]) / span, 0), 1) : 0

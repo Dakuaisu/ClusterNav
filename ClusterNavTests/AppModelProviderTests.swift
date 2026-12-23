@@ -52,6 +52,17 @@ final class SpyProvider: LiveNavigationProvider {
         legs.append((from, to, completion))
     }
 
+    var fasterSearches: [(request: NavigationRouteRequest, answer: @MainActor (FasterRouteOffer?) -> Void)] = []
+    var fasterCommitted: [PreparedRouteHandle] = []
+    func findFasterRoute(_ request: NavigationRouteRequest, secondsLeft: Double,
+                         completion: @escaping @MainActor (FasterRouteOffer?) -> Void) {
+        fasterSearches.append((request, completion))
+    }
+    func commitFasterRoute(_ offer: FasterRouteOffer) -> Bool {
+        fasterCommitted.append(offer.handle)
+        return commitSucceeds
+    }
+
     func sharePositions(with handler: ((LocationSample) -> Void)?) { shareHandler = handler }
     func showGroup(_ markers: [GroupMarker], meeting: Coordinate?) {
         self.markers = markers

@@ -71,6 +71,7 @@ struct ActiveRideView: View {
     private var hud: some View {
         VStack(spacing: 12) {
             rideBackButton
+            fasterRouteCard
             metrics(font: .title2)
             statusRow
             actions
@@ -136,6 +137,7 @@ struct ActiveRideView: View {
                             .accessibilityLabel("GPS speed \(gpsSpeed)")
                     }
                     rideBackButton
+                    fasterRouteCard
                     GroupStrip()
                     metrics(font: .title2)
                     statusRow
@@ -160,6 +162,48 @@ struct ActiveRideView: View {
             Button { model.rideBack() } label: { Label("Ride back the same way", systemImage: "arrow.uturn.backward") }
                 .buttonStyle(PrimaryButtonStyle())
                 .accessibilityIdentifier("rideBackButton")
+        }
+    }
+
+    @ViewBuilder private var fasterRouteCard: some View {
+        if let offer = model.fasterRoute {
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label("Faster route, saves \(offer.minutes) min", systemImage: "arrow.triangle.branch")
+                        .font(.headline)
+                    if let detail = Self.detail(offer.option) {
+                        Text(detail).font(.subheadline).foregroundStyle(.white.opacity(0.75)).lineLimit(2)
+                    }
+                    if model.switchesToFasterRoutes {
+                        Text("Switching soon, unless you cancel").font(.subheadline.weight(.semibold))
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("fasterRoute")
+                HStack(spacing: 10) {
+                    fasterRouteButton(model.switchesToFasterRoutes ? "Cancel" : "Keep mine", fill: .white.opacity(0.16)) { model.declineFasterRoute() }
+                        .accessibilityIdentifier("keepRouteButton")
+                    fasterRouteButton(model.switchesToFasterRoutes ? "Switch now" : "Switch", fill: RideTheme.cobalt) { model.takeFasterRoute() }
+                        .accessibilityIdentifier("switchRouteButton")
+                }
+                .buttonStyle(PressStyle())
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private static func detail(_ option: RouteOption) -> String? {
+        let parts = [option.name.isEmpty ? nil : "Via \(option.name)", option.hasTolls ? "has tolls" : nil].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+
+    private func fasterRouteButton(_ title: String, fill: Color, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            Text(title)
+                .font(.headline)
+                .frame(maxWidth: .infinity, minHeight: 60)
+                .background(fill, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
     }
 

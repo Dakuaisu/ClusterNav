@@ -72,6 +72,17 @@ struct PreparedRoute: Sendable {
     var savedEarlier = false
 }
 
+/// A prepared route that gets there sooner than the one being ridden.
+struct FasterRouteOffer: Equatable, Sendable {
+    let handle: PreparedRouteHandle
+    let option: RouteOption
+    let savedSeconds: Double
+    /// Where it leaves the route being ridden, along that route.
+    let forkAlong: Double
+
+    var minutes: Int { Int(savedSeconds / 60) }
+}
+
 /// Whether the rider is still where a prepared route starts.
 enum StartCheck: Equatable, Sendable {
     case ready
@@ -154,6 +165,11 @@ protocol LiveNavigationProvider: AnyObject {
     /// Calculates a later leg while there is a connection. Leaves everything else alone.
     func calculateLeg(from: Coordinate, to: Coordinate, preferences: RoutePreferences,
                       completion: @escaping @MainActor (PlannedCandidate?) -> Void)
+    /// Looks for a route that beats the one being ridden, which stays as it is. Nil when there is none.
+    func findFasterRoute(_ request: NavigationRouteRequest, secondsLeft: Double,
+                         completion: @escaping @MainActor (FasterRouteOffer?) -> Void)
+    /// Makes it the active route from where the rider is now. Synchronous and silent.
+    func commitFasterRoute(_ offer: FasterRouteOffer) -> Bool
     /// A guess at the next turn from the last speed on the route, for a gap in GPS.
     func estimate(at instant: MonotonicInstant) -> GuidanceEstimate?
     /// Set while guiding towards a route without directions to it.
@@ -186,6 +202,9 @@ extension LiveNavigationProvider {
     func estimate(at instant: MonotonicInstant) -> GuidanceEstimate? { nil }
     func calculateLeg(from: Coordinate, to: Coordinate, preferences: RoutePreferences,
                       completion: @escaping @MainActor (PlannedCandidate?) -> Void) {}
+    func findFasterRoute(_ request: NavigationRouteRequest, secondsLeft: Double,
+                         completion: @escaping @MainActor (FasterRouteOffer?) -> Void) {}
+    func commitFasterRoute(_ offer: FasterRouteOffer) -> Bool { false }
     func rehearsalSteps(_ handle: PreparedRouteHandle, option: RouteOption.ID) -> [GuidanceStep] { [] }
     func routeLine(_ handle: PreparedRouteHandle, option: RouteOption.ID) -> [Coordinate] { [] }
 }

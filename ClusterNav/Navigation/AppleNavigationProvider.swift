@@ -36,7 +36,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
 
     private struct Prepared {
         let request: NavigationRouteRequest
-        let candidates: [PlannedCandidate]
+        var candidates: [PlannedCandidate]
         let origin: Coordinate
         /// Where on the followed line this route joins it.
         let joinAlong: Double
@@ -83,6 +83,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     private let directions: DirectionsClient
     /// Later legs, so that they never cancel a route the rider is waiting for.
     private let legDirections: DirectionsClient
+    private let fasterDirections: DirectionsClient
     private let clock: RideClock
     private let timers: RideTimers
     private let defaults: UserDefaults
@@ -128,13 +129,14 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
 
     init(clock: RideClock, timers: RideTimers, defaults: UserDefaults = .standard,
          location: LocationClient? = nil, directions: DirectionsClient? = nil,
-         legDirections: DirectionsClient? = nil) {
+         legDirections: DirectionsClient? = nil, fasterDirections: DirectionsClient? = nil) {
         self.clock = clock
         self.timers = timers
         self.defaults = defaults
         self.location = location ?? CoreLocationClient()
         self.directions = directions ?? MapKitDirectionsClient()
         self.legDirections = legDirections ?? MapKitDirectionsClient()
+        self.fasterDirections = fasterDirections ?? MapKitDirectionsClient()
         termsAccepted = defaults.bool(forKey: Self.termsKey)
         super.init()
         mapView.delegate = self
@@ -283,6 +285,39 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                                                 avoidHighways: preferences.avoidHighways, alternatives: false)) { result in
             completion((try? result.get())?.first)
         }
+    }
+
+    func findFasterRoute(_ request: NavigationRouteRequest, secondsLeft: Double,
+                         completion: @escaping @MainActor (FasterRouteOffer?) -> Void) {
+        guard let (line, along) = riddenLine, let sample = lastFix?.sample else { return completion(nil) }
+        let query = DirectionsQuery(origin: sample.coordinate, destination: request.target,
+                                    avoidTolls: request.preferences.avoidTolls,
+                                    avoidHighways: request.preferences.avoidHighways, alternatives: true)
+        let speed = sample.speed ?? 0
+        fasterDirections.calculate(query) { [weak self] result in
+            guard let candidates = try? result.get() else { return completion(nil) }
+            // Comparing long lines point by point is too slow for the main thread.
+            Task { [weak self] in
+                let find = await Task.detached(priority: .utility) {
+                    FasterRoute.find(among: candidates.map(\.route), riding: line, along: along,
+                                     secondsLeft: secondsLeft, speed: speed)
+                }.value
+                guard let self, let find, guiding, riddenLine?.line == line,
+                      case .success(let route) = keep([candidates[find.index]], for: request,
+                                                      origin: sample.coordinate, joinAlong: 0),
+                      let option = route.options.first else { return completion(nil) }
+                completion(FasterRouteOffer(handle: route.handle, option: option, savedSeconds: find.savedSeconds,
+                                            forkAlong: along + find.forkMetres))
+            }
+        }
+    }
+
+    func commitFasterRoute(_ offer: FasterRouteOffer) -> Bool {
+        guard guiding, let sample = lastFix?.sample, let candidate = prepared[offer.handle]?.candidates.first,
+              let line = RouteLine(candidate.route),
+              case .onLine(let along) = line.join(from: sample.coordinate, progress: 0) else { return false }
+        prepared[offer.handle]?.candidates = [Self.remainder(of: candidate, line, from: along)]
+        return commitPreparedRoute(offer.handle, option: offer.option.id)
     }
 
     private func keep(_ candidates: [PlannedCandidate], for request: NavigationRouteRequest, origin: Coordinate,
@@ -434,6 +469,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         approach = nil
         stranded = false
         legDirections.cancel()
+        fasterDirections.cancel()
         prepared = [:]
         previewing = nil
         drawRoutes()
