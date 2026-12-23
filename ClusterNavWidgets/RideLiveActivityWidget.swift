@@ -152,7 +152,7 @@ private struct RideClock: View {
     let since: Date
 
     var body: some View {
-        Text("0:00:00").hidden().overlay(alignment: .leading) {
+        Text("00:00:00").hidden().overlay(alignment: .leading) {
             Text(timerInterval: since...since.addingTimeInterval(86_400), countsDown: false).lineLimit(1)
         }
         .monospacedDigit()

@@ -86,7 +86,14 @@ final class AppModel {
 
     /// Persisted switch for the synthetic replay (and UI tests via `-simulationMode YES`).
     private(set) var simulationMode: Bool
-    private(set) var stage: RideStage = .choosing
+    private(set) var stage: RideStage = .choosing {
+        didSet {
+            if case .preview = stage { return }
+            // Its question was about a route that is no longer open.
+            heldPlace = nil
+            if droppedPin != nil { droppedPin = nil }
+        }
+    }
     private(set) var intent: DashboardIntent = .clear(.noSession)
     private(set) var navigationState: NavigationState = .idle
     private(set) var recentFrames: [SentFrame] = []
@@ -211,6 +218,7 @@ final class AppModel {
     @ObservationIgnored private var failedForSignal = false
     /// A place held on the map while a route is open; the rider says what to do with it.
     var droppedPin: DroppedPin?
+    @ObservationIgnored private var heldPlace: Coordinate?
     var showingGroup = false
     /// The map is keeping everyone in the group in view.
     private(set) var mapShowsGroup = false
@@ -557,7 +565,9 @@ final class AppModel {
         case .choosing:
             propose(place, provenance: .mapSelection)
         case .preview where mode == .simulation || proposal?.reason == .initial:
-            droppedPin = DroppedPin(coordinate: place)
+            // The question can't change its title once it is up, so the name gets a moment to arrive.
+            heldPlace = place
+            timers.schedule(after: .seconds(1)) { [weak self] in self?.askAboutHeldPlace(place) }
         default:
             return
         }
@@ -568,8 +578,16 @@ final class AppModel {
                 stage = .confirming(pending)
             } else if droppedPin?.coordinate == place {
                 droppedPin?.label = name
+            } else {
+                askAboutHeldPlace(place, name: name)
             }
         }
+    }
+
+    private func askAboutHeldPlace(_ place: Coordinate, name: String = "") {
+        guard heldPlace == place else { return }
+        heldPlace = nil
+        droppedPin = DroppedPin(coordinate: place, label: name)
     }
 
     func rideToDroppedPin() {
@@ -1915,6 +1933,7 @@ final class AppModel {
 
     func stopNavigation(keepingGroup: Bool = false) {
         if freeRide != nil { return endFreeRide() }
+        signalRetry?.cancel()
         if let op = operation {
             finishOperation(op)
             restoreReplacementInbox(op)

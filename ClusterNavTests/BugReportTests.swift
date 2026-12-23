@@ -171,4 +171,20 @@ struct BugReportTests {
         let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
         #expect(map.subviews.contains { $0.gestureRecognizers?.isEmpty == false })
     }
+
+    @Test func aHeldPlaceIsForgottenWhenThePreviewGoesAway() {
+        let h = RideHarness()
+        h.model.propose(h.office, label: "Office")
+        h.model.confirmDestination(label: "Office", saveAsFavourite: nil)
+        h.spy.pendingRoute?(.success(h.spy.options))
+        h.model.namePlace = { _ in nil }
+        h.spy.onLongPress?(h.fuel.coordinate)
+        #expect(h.model.droppedPin == nil)
+        h.wait(1)
+        #expect(h.model.droppedPin?.coordinate == h.fuel.coordinate, "asked without a name when none comes")
+        h.wait()
+        h.model.recalculatePreview()
+        guard case .requesting = h.model.stage else { Issue.record("expected a new calculation"); return }
+        #expect(h.model.droppedPin == nil, "its question would be about a route that is gone")
+    }
 }

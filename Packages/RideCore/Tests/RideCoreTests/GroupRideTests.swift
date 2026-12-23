@@ -163,4 +163,15 @@ struct GroupRideTests {
         #expect(name.utf8.count <= GroupMessage.maxNameBytes && name.allSatisfy { String($0) == family } && !name.isEmpty)
         #expect(GroupMessage.cleaned(String(repeating: "ಕ", count: 24)).count == 24)
     }
+
+    @Test func thePlanFitsEvenWithTheLongestNames() throws {
+        let place = Coordinate(latitude: -12.123456789, longitude: -177.123456789)!
+        let name = GroupMessage.cleaned(String(repeating: "👨‍👩‍👧‍👦", count: 24))
+        var full = message(1_800_000_000_000, at: place, note: .init(kind: .allGood), meet: .init(at: place, by: name, set: 1_800_000_000_000))
+        full.name = name
+        full.role = GroupMessage.Role.sweep.rawValue
+        full.plan = .init(places: (0...Itinerary.maxStops).map { _ in .init(at: place, label: String(repeating: "\"", count: 60)) },
+                          by: name, set: 1_800_000_000_000)
+        #expect(try full.sealed(for: invite).count <= GroupMessage.maxSealedLength)
+    }
 }

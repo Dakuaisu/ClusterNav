@@ -315,7 +315,7 @@ final class GroupRide {
         transport.send(sealed)
         if planIsWaiting && planPing == nil && withPlan != nil || meetIsWaiting && meetPing == nil {
             if withPlan != nil { planPing = pings.sent + 1 }
-            meetPing = pings.sent + 1
+            if meetPing == nil { meetPing = pings.sent + 1 }
             ping()
         }
         if let note, note.firstSent == nil {

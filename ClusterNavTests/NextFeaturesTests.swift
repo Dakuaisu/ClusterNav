@@ -150,6 +150,7 @@ struct NextFeaturesTests {
         h.model.confirmDestination(label: "Office", saveAsFavourite: nil)
         h.spy.pendingRoute?(.success(h.spy.options))
         h.spy.onLongPress?(h.fuel.coordinate)
+        h.wait(1)
         h.model.rideToDroppedPin()
         guard case .confirming(let pending) = h.model.stage else { Issue.record("expected the confirmation"); return }
         #expect(pending.coordinate == h.fuel.coordinate)
@@ -157,6 +158,7 @@ struct NextFeaturesTests {
         h.wait()
         h.startRide()
         h.spy.onLongPress?(h.fuel.coordinate)
+        h.wait(1)
         #expect(h.model.droppedPin == nil && h.model.isRiding)
     }
 
