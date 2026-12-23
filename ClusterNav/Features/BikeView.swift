@@ -23,6 +23,8 @@ struct BikeView: View {
                             .padding(.vertical, 12)
                     } else if model.bike.state.isReady {
                         connectedCard
+                    } else if isPairing {
+                        PodCodeEntry()
                     } else {
                         VStack(spacing: 12) {
                             Image(systemName: searching ? "antenna.radiowaves.left.and.right" : "motorcycle.fill")
@@ -40,7 +42,7 @@ struct BikeView: View {
                         .padding(.vertical, 12)
                     }
                 } footer: {
-                    Text("Close the official Bajaj app and disconnect other phones first; the dashboard talks to one phone at a time.")
+                    Text("Close the bike maker's own app and disconnect other phones first; the dashboard talks to one phone at a time.")
                 }
 
                 if !model.bike.discovered.isEmpty || model.bike.state == .scanning {
@@ -53,6 +55,10 @@ struct BikeView: View {
                                     Image(systemName: "motorcycle")
                                     VStack(alignment: .leading) {
                                         Text(bike.name).foregroundStyle(.primary)
+                                        if let kind = bike.kind {
+                                            Text(kind.isExperimental ? "\(kind.name) · experimental" : kind.name)
+                                                .font(.caption).foregroundStyle(.secondary)
+                                        }
                                         BikeSignalView(title: "Signal", rssi: bike.rssi)
                                     }
                                     Spacer()
@@ -68,6 +74,19 @@ struct BikeView: View {
                                 Text("Looking for bikes…").foregroundStyle(.secondary)
                             }
                         }
+                    }
+                }
+
+                if model.bike.rememberedBikeID != nil, model.bike.profile.isExperimental {
+                    Section {
+                        Label("\(model.bike.profile.name) support is experimental", systemImage: "flask")
+                            .accessibilityIdentifier("experimentalDashboard")
+                        if model.bike.profile.answersOnPhone {
+                            Button("Enter the dashboard's code again") { model.bike.pairAgain() }
+                                .accessibilityIdentifier("pairAgainButton")
+                        }
+                    } footer: {
+                        Text("Its messages follow what others have published, and nobody has confirmed them with this app on a bike. Use Check this bike while parked before you rely on it. The phone's screen and voice work either way.")
                     }
                 }
 
@@ -92,6 +111,15 @@ struct BikeView: View {
                     }
                 }
 
+                Section {
+                    NavigationLink {
+                        DashboardReportView()
+                    } label: {
+                        Label("My dashboard isn't supported", systemImage: "questionmark.circle")
+                    }
+                    .accessibilityIdentifier("dashboardReportLink")
+                }
+
                 if model.bike.rememberedBikeID != nil {
                     Section {
                         Button("Disconnect") { model.bike.disconnect() }
@@ -107,6 +135,13 @@ struct BikeView: View {
         }
         .sensoryFeedback(.success, trigger: model.bike.state.isReady) { wasReady, isReady in
             !wasReady && isReady
+        }
+    }
+
+    private var isPairing: Bool {
+        switch model.bike.state {
+        case .needsCode, .checkingCode: true
+        default: false
         }
     }
 
@@ -142,6 +177,8 @@ struct BikeView: View {
                 }
             }
             Divider()
+            LabeledContent("Dashboard", value: model.bike.profile.name)
+                .accessibilityIdentifier("dashboardKind")
             BikeSignalView(title: "Last scan", rssi: selectedBike?.rssi)
                 .accessibilityIdentifier("bikeSignal")
             LabeledContent("Last check", value: confirmedReport.map(checkStatus) ?? "No confirmed saved check")
@@ -200,6 +237,42 @@ struct BikeView: View {
                 .accessibilityIdentifier("scanButton")
             }
         }
+    }
+}
+
+/// The six digits a Tripper Pod shows the first time.
+struct PodCodeEntry: View {
+    @Environment(AppModel.self) private var model
+    @State private var code = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if case .checkingCode = model.bike.state {
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text("Waiting for the dashboard…")
+                }
+            } else {
+                Text("Type in the code on the dashboard").font(.headline)
+                if case .needsCode(wasWrong: true) = model.bike.state {
+                    Text("The dashboard didn't accept that code.").foregroundStyle(.orange)
+                }
+                TextField("6 digits", text: $code)
+                    .keyboardType(.numberPad)
+                    .textContentType(.oneTimeCode)
+                    .font(.title2.monospacedDigit())
+                    .accessibilityIdentifier("podCode")
+                Button {
+                    if model.bike.enterCode(code) { code = "" }
+                } label: {
+                    Text("Pair")
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(code.filter(\.isNumber).count != 6)
+                .accessibilityIdentifier("podPairButton")
+            }
+        }
+        .padding(.vertical, 8)
     }
 }
 

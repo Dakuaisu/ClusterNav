@@ -40,7 +40,7 @@ struct OnboardingView: View {
         card("arrow.triangle.turn.up.right.diamond.fill", "Works with just your iPhone",
              "Turn-by-turn directions on the screen, on the Lock Screen and through your helmet headset.")
         card("gauge.with.dots.needle.67percent", "And on your bike's dashboard",
-             "If you have a Pulsar N250 or a bike with the same Bluetooth dashboard, turn arrows and distances can show there too. It's optional.")
+             "Turn arrows and distances can show there too on a Pulsar N250 or a bike with the same dashboard, and as an experiment on some Suzuki, TVS Ntorq and Royal Enfield Tripper Pod dashboards. It's optional.")
         card("person.2.fill", "Alone or with friends",
              "Follow GPX routes, record rides if you want to, and see each other on the map in a group ride.")
     }

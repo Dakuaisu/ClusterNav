@@ -106,7 +106,9 @@ struct BikeSetupView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
         case .status:
-            Text(model.statusProfile == nil
+            Text(model.bike.profile.id != .bajajOTC
+                 ? "This step is for Bajaj dashboards. Tap Next to skip it."
+                 : model.statusProfile == nil
                  ? "The app isn't sending phone status. Skip this step, or pick a profile in Diagnostics first."
                  : "With status packets on, check the phone battery and signal bars on the dashboard.")
             ObservationPicker(title: "Battery and signal shown?", value: setup.report.statusVisual) { setup.observeStatus($0) }

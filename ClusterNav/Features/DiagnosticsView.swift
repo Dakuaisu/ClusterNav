@@ -41,6 +41,13 @@ struct DiagnosticsView: View {
                         Text("Send raw bytes to the dashboard and watch its buttons, or test every feature the owner's manual lists. Parked bike only.")
                     }
 
+                    if model.bike.profile.id != .bajajOTC {
+                        Section {
+                            Text("Your bike has a \(model.bike.profile.name) dashboard. Only the test frames below work with it; the other tools here are for Bajaj dashboards.")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
                     if model.diagnosticsLocked {
                         Section { LockBanner() }
                     }
