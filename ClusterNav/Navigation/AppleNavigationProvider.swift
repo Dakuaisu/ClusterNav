@@ -183,12 +183,23 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
             }
             var target = request.target
             var joinAlong = 0.0
+            var completion = completion
             if let follow = request.follow {
+                if let skips = Self.nearestSkips(request, from: sample.coordinate) {
+                    let done = completion
+                    completion = { result in
+                        done(result.map { route in
+                            var route = route
+                            route.nearestSkips = skips
+                            return route
+                        })
+                    }
+                }
                 let known = request.reason == .initial || self.lineProgress?.ref != follow.ref ? nil : self.lineProgress
                 // Past anything blocked that is still ahead on the line.
                 let clear = request.avoiding.compactMap { $0.end(on: follow.line, after: known?.along ?? 0) }.max()
                 switch follow.line.join(from: sample.coordinate, progress: clear ?? known?.along,
-                                        resuming: known == nil && request.reason != .initial) {
+                                        resuming: known == nil && (request.reason != .initial || follow.joinsNearest)) {
                 case .onLine(let along):
                     self.finishOperation(operation)
                     completion(self.keep([Self.candidate(following: follow, from: along, leadIn: nil)], for: request,
@@ -200,6 +211,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                 }
             }
             let course = request.reason.keepsSession ? Self.course(of: sample) : nil
+            let answered = completion
             let query = DirectionsQuery(origin: sample.coordinate, destination: target,
                                         avoidTolls: request.preferences.avoidTolls,
                                         avoidHighways: request.preferences.avoidHighways,
@@ -221,13 +233,13 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                             Self.candidate(following: follow, from: joinAlong, leadIn: $0)
                         }
                     }
-                    completion(self.keep(candidates, for: request, origin: sample.coordinate, joinAlong: joinAlong))
+                    answered(self.keep(candidates, for: request, origin: sample.coordinate, joinAlong: joinAlong))
                 case .failure(let failure):
                     // Offline, MapKit's own reason can be anything, "no route" included.
                     let failure = self.isOffline() ? .network : failure
-                    guard failure == .network else { return completion(.failure(failure)) }
+                    guard failure == .network else { return answered(.failure(failure)) }
                     if request.reason.keepsSession { self.stranded = true }
-                    completion(offline?() ?? .failure(failure))
+                    answered(offline?() ?? .failure(failure))
                 }
             }
             if !canWait, self.isOffline() { return answer(.failure(.network)) }
@@ -290,6 +302,16 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         guard let speed = sample.speed, speed >= ForwardRoute.leastSpeed, let course = sample.course, course >= 0,
               sample.courseAccuracy.map({ (0...45).contains($0) }) ?? true else { return nil }
         return course
+    }
+
+    private static func nearestSkips(_ request: NavigationRouteRequest, from here: Coordinate) -> Double? {
+        guard request.reason == .initial, let follow = request.follow, !follow.joinsNearest,
+              case .reach(_, 0) = follow.line.join(from: here, progress: nil),
+              case let nearest = follow.line.join(from: here, progress: nil, resuming: true) else { return nil }
+        let along = switch nearest {
+        case .onLine(let along), .reach(_, let along): along
+        }
+        return along >= 500 && follow.line.length - along >= 500 ? along : nil
     }
 
     /// What can be ridden without directions from here: a saved line, or a route calculated
@@ -491,7 +513,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         lastSpeedOnRoute = nil
         nextApproachRetry = clock.now + Self.approachRetryInterval
         if let follow = p.request.follow, p.request.reason == .initial || lineProgress?.ref != follow.ref {
-            lineProgress = LineProgress(ref: follow.ref)
+            lineProgress = LineProgress(ref: follow.ref, along: follow.joinsNearest ? p.joinAlong : nil)
         }
         prepared = [:]
         previewing = nil

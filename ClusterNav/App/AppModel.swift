@@ -140,6 +140,10 @@ final class AppModel {
     private(set) var places: SavedPlaces
     private(set) var plans: RidePlanList
     private(set) var stopSearch: StopSearch = .idle
+    /// The saved route being previewed is joined at its nearest point.
+    private(set) var joinsNearest = false
+    /// Metres left out that way; nil when it makes no difference.
+    private(set) var nearestSkips: Double?
     private(set) var twistySearch: TwistySearch = .idle
     @ObservationIgnored var stopFinder: StopFinderClient = MapKitStopFinder()
     @ObservationIgnored private var stopSearchToken: UUID?
@@ -1014,7 +1018,18 @@ final class AppModel {
             return
         }
         routeMessage = nil
+        joinsNearest = false
         requestRoute(.initial, context: context, pending: Self.pending(for: context))
+    }
+
+    /// Previews the saved route again, picked up at its nearest point or from its beginning.
+    func joinRoute(atNearest nearest: Bool) {
+        guard case .preview = stage, let proposal, proposal.reason == .initial, proposal.context.savedRoute != nil,
+              nearest != joinsNearest else { return }
+        joinsNearest = nearest
+        recalculation?.cancel()
+        guard routeGate.cooldown > .zero else { return recalculatePreview() }
+        recalculation = timers.schedule(after: routeGate.cooldown) { [weak self] in self?.recalculatePreview() }
     }
 
     // MARK: Group ride
@@ -1497,6 +1512,7 @@ final class AppModel {
                 refuseRoute(reason, pending: pending, message: "The saved route for this ride is no longer on this phone.")
                 return
             }
+            follow?.joinsNearest = reason == .initial && joinsNearest
         }
         let opensPreview = reason == .initial || reason == .recovery || reason == .nextLeg
         if opensPreview {
@@ -1939,6 +1955,7 @@ final class AppModel {
                 startStatus = .idle
                 routeOperation = .idle
                 routeApproach = route.approach
+                if !joinsNearest { nearestSkips = route.nearestSkips }
                 showOptions(route.options, for: op.pending)
             case .manual, .offRoute:
                 guard isRiding, !arrivalFinalized, coordinator.session == op.session,

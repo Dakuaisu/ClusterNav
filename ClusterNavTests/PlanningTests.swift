@@ -111,4 +111,33 @@ struct PlanningTests {
         #expect(added?.id == 1 && added?.twistiness == 250)
         #expect(provider.commitPreparedRoute(try #require(handle), option: 1))
     }
+
+    // MARK: Joining a GPX route
+
+    @Test func aSavedRouteCanBeJoinedAtItsNearestPoint() throws {
+        let r = AppReplayRunner()
+        func at(_ x: Double, _ y: Double) -> Coordinate { FakeDirections.point(r.origin, x: x, y: y) }
+        let points = stride(from: -4_000.0, through: 6_000, by: 50).map { at(1_000, $0) }
+        let gpx = "<gpx><trk><trkseg>" + points.map { "<trkpt lat=\"\($0.latitude)\" lon=\"\($0.longitude)\"/>" }.joined() + "</trkseg></trk></gpx>"
+        #expect(r.model.routes.add(try GPXFile.parse(Data(gpx.utf8)), fallbackName: "Loop", now: r.timers.clock.wallNow) == nil)
+        _ = r.run([.fix(x: 0, y: 0, speed: 5)])
+        r.model.rideRoute(SavedRouteRef(id: try #require(r.model.routes.routes.first?.id)))
+        #expect(r.directions.queries.last!.destination.distance(to: at(1_000, -4_000)) < 5)
+        func leadIn(_ to: Coordinate) -> PlannedCandidate {
+            PlannedCandidate(route: PlannedRoute(steps: [PlannedStep(points: [at(0, 0), to], instructions: "Arrive")], expectedTravelSeconds: 100), line: [at(0, 0), to],
+                             option: RouteOption(id: 0, name: "", distanceMetres: 1_000, expectedSeconds: 100, hasTolls: false, hasHighways: false))
+        }
+        r.directions.answer(.success([leadIn(at(1_000, -4_000))]))
+        #expect(abs((r.model.nearestSkips ?? 0) - 4_150) < 60, "\(String(describing: r.model.nearestSkips))")
+        r.model.joinRoute(atNearest: true)
+        r.timers.advance(by: .seconds(3))
+        let join = r.directions.queries.last!.destination
+        #expect(join.distance(to: at(1_000, 150)) < 60)
+        r.directions.answer(.success([leadIn(join)]))
+        #expect(r.model.joinsNearest && r.model.nearestSkips != nil)
+        _ = r.run([.start, .advance(milliseconds: 3_000), .fix(x: 100, y: 0, speed: 5)])
+        // A wrong turn on the way there doesn't send the rider back to the beginning.
+        r.model.requestReroute(.manual)
+        #expect(r.directions.queries.last!.destination.distance(to: at(1_000, 150)) < 400)
+    }
 }

@@ -29,6 +29,8 @@ struct FollowedRoute: Sendable, Equatable {
     let name: String
     let line: RouteLine
     var waypoints: [RouteWaypoint] = []
+    /// Start at the nearest point of the line instead of its beginning.
+    var joinsNearest = false
 }
 
 /// How to get to a saved route when directions to it aren't available.
@@ -73,6 +75,8 @@ struct PreparedRoute: Sendable {
     var approach: RouteApproach? = nil
     /// The route was calculated earlier on this ride, not just now.
     var savedEarlier = false
+    /// How much of a followed line would be left out by joining it at the nearest point, when that differs much.
+    var nearestSkips: Double? = nil
 }
 
 /// A prepared route that gets there sooner than the one being ridden.

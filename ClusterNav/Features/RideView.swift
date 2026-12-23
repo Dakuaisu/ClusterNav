@@ -321,6 +321,16 @@ private struct RouteChoice: View {
             } else if model.mode == .live, let label = model.provider?.routingLabel { Text(label) }
         }
 
+        if pending.savedRoute != nil, let skips = model.nearestSkips {
+            Section {
+                Toggle("Join at the nearest point", isOn: Binding(get: { model.joinsNearest }, set: { model.joinRoute(atNearest: $0) }))
+                    .disabled(model.startStatus == .checking)
+                    .accessibilityIdentifier("joinNearestToggle")
+            } footer: {
+                Text("Leaves out the first \(Format.distance(skips)). Off, the way to the beginning of the route is shown.")
+            }
+        }
+
         if let ref = pending.savedRoute, let profile = model.routes.elevation(ref) {
             Section("Climb") { ElevationSummary(profile: profile) }
         }
