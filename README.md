@@ -70,7 +70,7 @@ ClusterNav is not affiliated with or endorsed by Bajaj Auto, Suzuki, TVS, Royal 
 | **Hot phone** | When iOS reports that the phone is overheating, map animation and Lock Screen updates are reduced until it cools down. |
 | **Widgets** | When you left your bike, and one tap to Home, Work, your group or **Just ride**, on the Home Screen and Lock Screen. |
 | **Live Activity** | The current turn on the Lock Screen and Dynamic Island on supported devices. |
-| **Private by default** | Ride history, GPS recaps with GPX export, and ride recovery are each opt-in, stored on the phone only, and excluded from backups. The latest parked spot is saved by default on the phone only; turn it off or forget it on the Bike tab. A GPX export can leave out everything within 500 m of the start and end, with a preview of what will be shared. |
+| **Private by default** | Ride history, GPS recaps with GPX export, and ride recovery are each opt-in, stored on the phone only, and excluded from backups. The latest parked spot is saved by default on the phone only; turn it off or forget it on the Bike tab. A GPX export can leave out everything within 500 m of the start and end, with a preview of what will be shared. See the [privacy policy](docs/privacy.html). |
 | **Parked bench tools** | A simulation mode, a step-by-step bike compatibility check, a manual checklist and a Bluetooth console for inspecting what the cluster actually does. |
 
 ## How it works
@@ -212,6 +212,8 @@ Neither suite validates road safety or physical-cluster compatibility. In the [r
 | [Setup and device installation](docs/setup.md) | Xcode setup, simulator tests, signing and installing on an iPhone. |
 | [Support matrix](docs/support-matrix.md) | What has been verified, how, and what is still open. |
 | [Troubleshooting](docs/troubleshooting.md) | Build, test, pairing and dashboard problems, by symptom. |
+| [Privacy policy](docs/privacy.html) | What stays on the phone, what leaves it and when. |
+| [App Review notes](docs/app-review-notes.md) | How to try the app without a motorcycle, for App Store review. |
 | [Protocol provenance](docs/protocol/provenance.md) | Where the cluster protocol encoders come from and how they are checked. |
 | [Google feasibility](docs/feasibility.md) and [cost model](docs/cost-model.md) | Why the Google Navigation adapter is disabled. |
 

@@ -130,6 +130,13 @@ struct RideSettingsView: View {
                         Text("The last 500 events since the app was opened: bike, GPS, group and route states with their times. No locations, road names, people or bike identifiers. Share it before closing the app; it isn't saved.")
                     }
 
+                    Section {
+                        Link(destination: URL(string: "https://dakuaisu.github.io/ClusterNav/privacy.html")!) {
+                            Label("Privacy policy", systemImage: "hand.raised")
+                        }
+                        .accessibilityIdentifier("privacyPolicyLink")
+                    }
+
                     Section("Places") {
                         shortcutRow("Home", place: model.places.home, shortcut: .home)
                         shortcutRow("Work", place: model.places.work, shortcut: .work)
