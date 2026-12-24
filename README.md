@@ -205,7 +205,7 @@ Neither suite validates road safety or physical-cluster compatibility. In the [r
 - Real helmet or earphone voice output and sharing from another app's Share sheet still need device testing.
 - ETA is Apple's route time scaled by remaining distance. It is refreshed about every five minutes when Apple's answers include the road you are on, but not on GPX routes or without a connection.
 - Right-hand traffic is new and has been checked against real Apple Maps routes, but not ridden. With the wrong driving side set, roundabout exits can point the wrong way.
-- Maneuver classification uses English instructions, with a more conservative geometry fallback for other languages.
+- Turns are read from Apple's instructions in English and Spanish. In any other phone language they are worked out from the shape of the route alone, which leaves out more of them.
 - iOS does not let this app answer phone calls or read caller names.
 
 ## Documentation

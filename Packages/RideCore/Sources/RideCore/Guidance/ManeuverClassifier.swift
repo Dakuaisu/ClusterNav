@@ -1,8 +1,8 @@
 import Foundation
 
 /// Turns a route step into a typed maneuver for providers without structured
-/// guidance (Apple MapKit). Geometry is primary; English instruction text refines
-/// the kind and must agree on the side. Anything ambiguous is `.unsupported`.
+/// guidance (Apple MapKit). Geometry is primary; English or Spanish instruction text
+/// refines the kind and must agree on the side. Anything ambiguous is `.unsupported`.
 public enum ManeuverClassifier {
     public enum Side: Sendable, Equatable {
         case left, right
@@ -43,11 +43,12 @@ public enum ManeuverClassifier {
     static let sharpLimit = 165.0
     /// Near and far angles further apart than this mean the path bends twice
     /// (e.g. an unlabelled roundabout): no single arrow is faithful. Stricter when
-    /// the instruction text gives no cue (e.g. a non-English device language).
+    /// the instruction text gives no cue (e.g. another device language).
     static let bendDisagreement = 60.0
     static let bendDisagreementWithoutText = 25.0
 
     public static func cues(_ instructions: String) -> Cues {
+        if let spanish = SpanishInstruction.cues(instructions) { return spanish }
         var text = " " + instructions.lowercased() + " "
         for clause in [" onto ", " toward ", " towards ", " on to "] {
             if let range = text.range(of: clause) { text = String(text[..<range.lowerBound]) + " " }
