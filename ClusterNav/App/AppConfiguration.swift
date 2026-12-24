@@ -14,7 +14,7 @@ struct AppConfiguration {
     var googleAPIKey: String?
     /// Set only after GATE-1 and GATE-2 pass and the owner authorises activation (task 10).
     var liveNavigationAuthorized: Bool
-    /// Set only after the N250 bench test proves a profile (task 9).
+    /// The phone status layout known to work on Bajaj's one-colour dashboards.
     var provenStatusProfile: GeneralStatusProfile?
     /// The owner's relay for group rides, e.g. clusternav-relay.name.workers.dev.
     var groupRelayHost: String?

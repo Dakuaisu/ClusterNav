@@ -50,6 +50,8 @@ final class BikeConnection: NSObject {
     /// What kind of dashboard the remembered bike has. Bikes from before there was a choice are Bajaj ones.
     private(set) var profile = ClusterProfile.bajaj
     private(set) var tvsModel: TVSModel?
+    /// Of a Bajaj. Guessed from the name until the first connection.
+    private(set) var hasColourScreen = false
     /// Filled by `exploreGatt()` for the Bluetooth console.
     private(set) var gattServices: [GattServiceInfo] = []
     @ObservationIgnored var onConsoleEvent: ((ConsoleLinkEvent) -> Void)?
@@ -93,6 +95,7 @@ final class BikeConnection: NSObject {
     private static let rememberedKey = "rememberedBikeID"
     private static let profileKey = "rememberedBikeKind"
     private static let tvsKey = "rememberedTVSModel"
+    private static let colourKey = "rememberedBikeHasColourScreen"
     /// Bikes that have been greeted, or have accepted their code, before.
     private static let knownKey = "bikesThatKnowThisPhone"
     private static let scanDuration: Duration = .seconds(10)
@@ -114,6 +117,7 @@ final class BikeConnection: NSObject {
         rememberedBikeID = defaults.string(forKey: Self.rememberedKey).flatMap(UUID.init(uuidString:))
         profile = defaults.string(forKey: Self.profileKey).flatMap(ClusterDriverID.init(rawValue:)).map(ClusterProfile.profile) ?? .bajaj
         tvsModel = defaults.string(forKey: Self.tvsKey).flatMap(TVSModel.init(rawValue:))
+        hasColourScreen = defaults.bool(forKey: Self.colourKey)
         super.init()
         radioIsWaiting = startRadio && waitsForRider
         if startRadio, !waitsForRider { turnOnRadio() }
@@ -174,6 +178,7 @@ final class BikeConnection: NSObject {
         rememberedBikeID = bike.id
         defaults.set(bike.id.uuidString, forKey: Self.rememberedKey)
         remember(bike.kind ?? .bajaj)
+        rememberColourScreen(Self.hasColourScreen(name: bike.name, characteristics: []))
         stopScan()
         connectRemembered()
     }
@@ -198,6 +203,11 @@ final class BikeConnection: NSObject {
     private func remember(_ found: ClusterProfile) {
         profile = found
         defaults.set(found.id.rawValue, forKey: Self.profileKey)
+    }
+
+    private func rememberColourScreen(_ found: Bool) {
+        hasColourScreen = found
+        defaults.set(found, forKey: Self.colourKey)
     }
 
     private var knowsThisPhone: Bool {
@@ -243,6 +253,7 @@ final class BikeConnection: NSObject {
         defaults.removeObject(forKey: Self.rememberedKey)
         defaults.removeObject(forKey: Self.profileKey)
         profile = .bajaj
+        rememberColourScreen(false)
     }
 
     /// Keep the old link alive just long enough for its final stop write. A
@@ -670,7 +681,8 @@ final class BikeConnection: NSObject {
         lifecycle.resetRetryBudget()
         let transport = CoreBluetoothClusterTransport(peripheral: peripheral, navigation: navigation, status: status)
         self.transport = transport
-        coordinator.blinksCloseTurns = !Self.hasColourScreen(name: peripheral.name, characteristics: (navigation.service?.characteristics ?? []).map(\.uuid))
+        rememberColourScreen(Self.hasColourScreen(name: peripheral.name, characteristics: (navigation.service?.characteristics ?? []).map(\.uuid)))
+        coordinator.blinksCloseTurns = !hasColourScreen
         installValidatedLink(transport, info: info)
     }
 

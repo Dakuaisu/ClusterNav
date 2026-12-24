@@ -31,11 +31,21 @@ writes `Packages/RideCore/Tests/RideCoreTests/Resources/golden-vectors.json` (sy
 | Unknown maneuver | Upstream maps to wrong-way (66) | **Suppressed** (clear), never wrong-way or straight |
 | Blink | Icon + 32 when step < 100 m, except destination | Same |
 | Roundabout exit | High nibble of byte 7 (upstream relay actually always sends 0) | The Apple build uses route geometry and step text to derive an exit direction, then `RoundaboutCalibration.n250` maps it to an angle; unknown/undrawable → dashboard cleared |
-| General status | Legacy 55 bytes (no checksum) / V2 89 bytes (checksum @88); heartbeat shared, wrapping | Both profiles. Off by default; the build can set a default and the saved Diagnostics selection can turn packets on or off at runtime. Selection is not proof of compatibility. |
+| General status | Legacy 55 bytes (no checksum) / V2 89 bytes (checksum @88); heartbeat shared, wrapping | Both profiles. `legacy55` by default on one-colour Bajaj dashboards, none on colour ones until the rider picks one; see [below](#phone-status-packet). |
+
+## Phone status packet
+
+`legacy55` is what the N250's one-colour dashboard draws: the owner's bench test showed the battery and the signal bars,
+and [@K3rrs0nix](https://github.com/K3rrs0nix/ClusterNav) reports the same on a Pulsar N250 UG 2026 in Venezuela. Other
+projects send this layout to an [N160](https://github.com/AnishUdupaN/bajaj_ride_connect) and an
+[N160S](https://github.com/RahulGorai0206/Pulsar-N160S-NavBike), whose author found that the longer one garbles names
+there. [PulsarNav](https://github.com/nikhilmaity00/pulsarnav) sends colour dashboards `v2_89` instead, which this app
+has never tried, so they get nothing by default. PulsarNav also puts a checksum in byte 54 and says that some dashboards
+disconnect without it. Ride Relay and the other two leave that byte empty, as this app does, and neither N250 needed it.
 
 ## Open hazards (need the parked-bike test)
 
-- Which general-status profile (if any) the N250 cluster requires for link health.
+- Whether the N250 needs status packets to keep the link up.
 - Whether the stop frame clears the N250 display, and the cluster's own timeout after link loss.
 - Roundabout (owner bench 2026-11-12): byte-7 high nibble is an exit **angle** on a fixed picture (entry at
   bottom, 1/8 turn per step), not an exit count. Glyph 85 sweeps clockwise (1 sharp left … 7 sharp right),

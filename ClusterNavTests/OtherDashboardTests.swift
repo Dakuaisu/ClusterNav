@@ -94,6 +94,42 @@ struct OtherDashboardTests {
         #expect(!BikeConnection.hasColourScreen(name: "DOMINAR0000", characteristics: [music]) && !BikeConnection.hasColourScreen(name: nil, characteristics: []))
     }
 
+    private func model(_ defaults: UserDefaults) -> AppModel {
+        AppModel(configuration: AppConfiguration(navigationProvider: .apple, googleAPIKey: nil, liveNavigationAuthorized: false,
+                                                 provenStatusProfile: .legacy55),
+                 defaults: defaults, provider: SpyProvider(), dependencies: .test())
+    }
+
+    /// The sizes of the first packets a newly connected dashboard gets.
+    private func connect(_ model: AppModel, _ name: String) throws -> [Int] {
+        model.bike.select(DiscoveredBike(id: UUID(), name: name, rssi: -50))
+        let transport = RecordingTransport()
+        let info = ClusterLinkInfo(navigationWriteMode: .withResponse, statusWriteMode: .withResponse, maximumWriteLength: 244)
+        let pump = model.bike.installValidatedLink(transport, info: info, driver: model.bike.profile.driver(name: name))
+        for channel in [ClusterChannel.navigation, .status, .navigation] { pump.didCompleteWrite(on: channel, success: true) }
+        return transport.writes.map(\.count)
+    }
+
+    @Test func onlyOneColourBajajsGetThePhonesBatteryByThemselves() throws {
+        let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
+        #expect(try connect(model(defaults), "PULSAR0000").contains(55))
+        #expect(model(defaults).statusProfile == .legacy55)
+        #expect(try connect(model(defaults), "NS400Z").allSatisfy { $0 == TbtFrame.length })
+        #expect(model(defaults).statusProfile == nil, "remembered before it connects again")
+        let suzuki = model(defaults)
+        #expect(try connect(suzuki, "SBM210000000").allSatisfy { $0 == 30 } && suzuki.statusProfile == nil)
+    }
+
+    @Test func whatTheRiderChoseForTheBatteryIsKept() throws {
+        let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
+        let first = model(defaults)
+        first.setStatusProfile(nil)
+        #expect(first.statusProfile == nil && model(defaults).statusProfile == nil, "off stays off")
+        #expect(try connect(model(defaults), "PULSAR0000").allSatisfy { $0 == TbtFrame.length })
+        model(defaults).setStatusProfile(.v2_89)
+        #expect(try connect(model(defaults), "NS400Z").contains(89))
+    }
+
     @Test func anMVAgustaIsToldOfTheRideOnceAndNotWhereItGoes() throws {
         let h = RideHarness(), transport = RecordingTransport()
         let driver = try #require(ClusterProfile.mvAgusta.driver(name: "BRUTALE"))

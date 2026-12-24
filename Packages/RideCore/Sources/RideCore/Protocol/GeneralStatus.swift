@@ -1,9 +1,10 @@
 /// General status packet written to the cluster's status characteristic.
 ///
-/// Two layouts exist upstream and the cluster firmware accepts one of them; which
-/// one the N250 takes must be observed on the bench, never inferred from the model
-/// name. ClusterNav mirrors no calls, SMS or media, so every phone field is the
-/// neutral "no call" value Ride Relay sends when idle.
+/// Two layouts exist upstream and the cluster firmware accepts one of them. The N250's
+/// one-colour dashboard takes `legacy55`, seen on two bikes; other projects send it to
+/// other one-colour Bajaj dashboards and `v2_89` to a colour one. ClusterNav mirrors no
+/// calls, SMS or media, so every phone field is the neutral "no call" value Ride Relay
+/// sends when idle.
 public enum GeneralStatusProfile: String, Sendable, Codable, CaseIterable {
     /// `utils.CallFrame.phoneStatusNew`: 55 bytes, no checksum.
     case legacy55

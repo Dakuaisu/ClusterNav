@@ -85,8 +85,7 @@ public enum ClusterGATT {
     public static let navigation = "0110676E-6972-6565-6E69-676E4543544F"
     public static let generalStatus = "0210676E-6972-6565-6E69-676E4543544F"
 
-    /// Validates discovered characteristics. Navigation is required; status is
-    /// optional because its profile is unproven on the N250.
+    /// Validates discovered characteristics. Navigation is required, status is optional.
     public static func validate(
         serviceFound: Bool,
         navigation: CharacteristicProperties?,

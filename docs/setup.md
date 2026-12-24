@@ -61,9 +61,10 @@ Local limits (20 destinations/day, 600/month) are counted on the phone before ea
 reinstall and cannot see other usage on your billing account; they are not a zero-charge guarantee.
 
 ## 5. Bike pairing
-Close the bike maker's own app and disconnect other phones. Bike tab > Scan > pick your bike. Status packets are off by
-default. The **Status packet** picker in Diagnostics enables a profile for parked testing and remembers that choice;
-`N250_STATUS_PROFILE` can also set a build default. Turn the packets off when the chosen profile has not been validated.
+Close the bike maker's own app and disconnect other phones. Bike tab > Scan > pick your bike. Bajaj's one-colour
+dashboards get the phone's battery level in the `legacy55` layout; turn it off with **Phone battery on the dashboard** on
+the Bike tab. Colour Bajaj dashboards get none until you pick a layout with **Status packet** in Diagnostics, while
+parked. `N250_STATUS_PROFILE` changes the build's default.
 
 ## Regenerating protocol vectors
 ```sh

@@ -111,6 +111,16 @@ struct BikeView: View {
                     }
                 }
 
+                if model.bike.rememberedBikeID != nil, model.bike.profile.id == .bajajOTC, !model.bike.hasColourScreen {
+                    Section {
+                        Toggle("Phone battery on the dashboard", isOn: Binding(get: { model.statusProfile != nil },
+                                                                              set: { model.setStatusProfile($0 ? .legacy55 : nil) }))
+                            .accessibilityIdentifier("phoneStatusToggle")
+                    } footer: {
+                        Text("Turn it off if the dashboard shows it wrongly or keeps disconnecting. The signal beside it is always four bars, because iOS doesn't tell apps how strong it is.")
+                    }
+                }
+
                 ParkedBikeSection()
 
                 Section {

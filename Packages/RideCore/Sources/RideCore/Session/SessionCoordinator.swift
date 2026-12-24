@@ -5,7 +5,7 @@ public struct SessionConfiguration: Sendable {
     public var freshness: Duration
     public var navigationResendInterval: Duration
     public var statusInterval: Duration
-    /// nil until a profile is proven on this cluster: no status packets are sent.
+    /// nil sends no status packets.
     public var statusProfile: GeneralStatusProfile?
     public var roundaboutCalibration: RoundaboutCalibration
     public var timeZone: TimeZone
@@ -94,7 +94,7 @@ public final class SessionCoordinator {
     /// Anything that may move `nextDeadline`: a sync, a write completion, an event.
     public var onActivity: (() -> Void)?
     public var phoneStatus = PhoneStatus()
-    /// Status packet profile; nil sends none. Changeable at runtime for bench testing.
+    /// Status packet profile; nil sends none. Changeable at runtime.
     public var statusProfile: GeneralStatusProfile? {
         didSet {
             lastStatusSentAt = nil

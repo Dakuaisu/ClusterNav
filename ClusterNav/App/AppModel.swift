@@ -114,8 +114,15 @@ final class AppModel {
     private(set) var diagnostics = DiagnosticsLog()
     private(set) var termsAccepted: Bool
     private(set) var favourites: FavouritesList
-    /// Status packet profile under bench test; nil sends none.
-    private(set) var statusProfile: GeneralStatusProfile?
+    /// What the rider picked: a layout's name or "off". Nil until they do.
+    private var statusChoice: String?
+    @ObservationIgnored private let provenStatusProfile: GeneralStatusProfile?
+    /// Layout of the phone status packets; nil sends none. The default is known to suit only
+    /// Bajaj's one-colour dashboards.
+    var statusProfile: GeneralStatusProfile? {
+        if let statusChoice { return GeneralStatusProfile(rawValue: statusChoice) }
+        return bike.profile.id == .bajajOTC && !bike.hasColourScreen ? provenStatusProfile : nil
+    }
     var selectedTab: Tab = .ride
     var diagnosticsTabEnabled: Bool {
         didSet {
@@ -464,8 +471,7 @@ final class AppModel {
          provider injected: LiveNavigationProvider? = nil, dependencies: AppDependencies? = nil) {
         let deps = dependencies ?? .live()
         let clock = deps.clock
-        let coordinator = SessionCoordinator(clock: clock, configuration: SessionConfiguration(
-            statusProfile: configuration.provenStatusProfile))
+        let coordinator = SessionCoordinator(clock: clock)
         self.clock = clock
         timers = deps.timers
         self.coordinator = coordinator
@@ -500,10 +506,8 @@ final class AppModel {
                                appVersion: "\(info["CFBundleShortVersionString"] as? String ?? "?") (\(info["CFBundleVersion"] as? String ?? "?"))")
         favourites = defaults.data(forKey: Self.favouritesKey)
             .flatMap { try? JSONDecoder().decode(FavouritesList.self, from: $0) } ?? FavouritesList()
-        let profile = defaults.string(forKey: Self.statusProfileKey).flatMap(GeneralStatusProfile.init(rawValue:))
-            ?? configuration.provenStatusProfile
-        statusProfile = profile
-        coordinator.statusProfile = profile
+        statusChoice = defaults.string(forKey: Self.statusProfileKey)
+        provenStatusProfile = configuration.provenStatusProfile
         places = defaults.data(forKey: Self.placesKey)
             .flatMap { try? JSONDecoder().decode(SavedPlaces.self, from: $0) } ?? SavedPlaces()
         plans = defaults.data(forKey: Self.plansKey)
@@ -545,6 +549,7 @@ final class AppModel {
             }
         }
         coordinator.onActivity = { [weak self] in self?.scheduleWake() }
+        coordinator.statusProfile = statusProfile
         provider?.setZoomsWithSpeed(zoomsWithSpeed)
         provider?.onSnapshot = { [weak self] in self?.receive($0) }
         (provider as? AppleNavigationProvider)?.onPreviewRouteSelection = { [weak self] handle, option in
@@ -2809,6 +2814,7 @@ final class AppModel {
             lastLinkSummary = link
             record(.link(link))
         }
+        if coordinator.statusProfile != statusProfile { coordinator.statusProfile = statusProfile }
         if bike.state.isReady != bikeWasReady {
             bikeWasReady = bike.state.isReady
             if bikeWasReady {
@@ -2990,8 +2996,8 @@ final class AppModel {
     }
 
     func setStatusProfile(_ profile: GeneralStatusProfile?) {
-        statusProfile = profile
-        defaults.set(profile?.rawValue, forKey: Self.statusProfileKey)
+        statusChoice = profile?.rawValue ?? "off"
+        defaults.set(statusChoice, forKey: Self.statusProfileKey)
         coordinator.statusProfile = profile
     }
 

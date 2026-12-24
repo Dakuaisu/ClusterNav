@@ -183,6 +183,7 @@ final class BikeSetupModel {
                 report.gatt = .pass
                 report.writeMode = info.navigationWriteMode == .withResponse ? "acknowledged" : "unacknowledged"
                 report.maximumWrite = info.maximumWriteLength
+                report.statusProfile = host.statusProfile?.rawValue
             }
         case .link:
             break
@@ -275,6 +276,7 @@ final class BikeSetupModel {
 
     func observeStatus(_ observation: SetupObservation) {
         report.statusVisual = observation
+        report.statusProfile = host?.statusProfile?.rawValue
     }
 
     func observeReconnect(_ observation: SetupObservation) {

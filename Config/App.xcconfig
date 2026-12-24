@@ -1,11 +1,13 @@
-// Tracked defaults: Apple Maps routing (no key), Google disabled, no proven status profile.
+// Tracked defaults: Apple Maps routing (no key), Google disabled.
 N250_BUNDLE_ID = com.n250ride.app
 // apple (MapKit car routing) or google (needs the SDK packages re-enabled in project.yml)
 N250_NAV_PROVIDER = apple
 N250_DEVELOPMENT_TEAM =
 N250_GOOGLE_API_KEY =
 N250_LIVE_NAVIGATION_AUTHORIZED = NO
-N250_STATUS_PROFILE =
+// Phone battery and signal on Bajaj's one-colour dashboards: legacy55, v2_89, or empty for none.
+// legacy55 was seen working on two Pulsar N250s. Riders can turn it off on the Bike tab.
+N250_STATUS_PROFILE = legacy55
 // Host of your own relay for group rides (relay/README.md); empty turns the feature off.
 N250_GROUP_RELAY_HOST =
 

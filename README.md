@@ -199,7 +199,7 @@ Neither suite validates road safety or physical-cluster compatibility. In the [r
 
 - Locked-screen and background operation on a physical device remain unverified. Declared background modes and simulator behaviour are not proof of reliability on the road.
 - Road reliability is not validated and six-hour endurance has not been verified. Do bike checks while parked.
-- Cluster timeout after disconnection remains unverified on the N250. Status packet profiles require separate parked validation.
+- Cluster timeout after disconnection remains unverified on the N250. The phone's battery is shown on one-colour Bajaj dashboards only; the signal bars beside it are always four, because iOS doesn't tell apps the signal strength.
 - A bike that goes out of reach is reconnected by iOS when it is back in range, until you tap **Bike → Disconnect**. After about 100 failed connections in a row the app gives up until you open it again, start a ride or tap **Connect**.
 - Real helmet or earphone voice output and sharing from another app's Share sheet still need device testing.
 - ETA is Apple's route time scaled by remaining distance. It is refreshed about every five minutes when Apple's answers include the road you are on, but not on GPX routes or without a connection.

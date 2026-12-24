@@ -22,7 +22,7 @@ Kept as recorded at the time. Where the parked bench above differs, the bench is
 | --- | --- | --- |
 | Install on owner's iPhone | Installed 2026-11-12 (iPhone17,3, iOS 27.0.1, free Personal Team signing, expires after 7 days). First launch pending the owner trusting the developer certificate | task-progress.md |
 | iPhone ↔ N250 Bluetooth link | **Unverified** (owner reports N160/NS200 work; not this N250, not from iPhone) | task 20 / task 9 |
-| N250 status profile | Likely **legacy55** (owner: network bars appeared; phone has legacy55 saved). Battery display not yet confirmed. Signal bars are a fixed placeholder (4) - iOS gives apps no signal strength | task-09-15-procedures.md |
+| N250 status profile | **legacy55**: battery and signal bars shown (parked bench above; @K3rrs0nix reports the same on a Pulsar N250 UG 2026). Sent by default to one-colour Bajaj dashboards since 2026-12-24, with a switch on the Bike tab. Signal bars are a fixed placeholder (4) - iOS gives apps no signal strength | [provenance](protocol/provenance.md#phone-status-packet), OtherDashboardTests |
 | Turn arrows on N250 (parked) | Owner-observed 2026-11-12: test arrows display correctly | task-09-15-procedures.md |
 | Roundabout display | Owner bench 2026-11-12: value = angle on a fixed picture, 1/8 turn per step. Glyph 85 sweeps clockwise 1 sharp left → 7 sharp right; glyph 78 anticlockwise 1 right → 6 sharp left. Clockwise (India) roundabouts use 85. The shipping Apple build derives the exit from step text and geometry; unknown/undrawable directions clear the dashboard. Diagnostics samples to be confirmed on the bike | task-09-15-procedures.md |
 | Stop frame clears N250 display; cluster timeout after disconnect | **Unverified** | task 9 |
@@ -40,7 +40,7 @@ Kept as recorded at the time. Where the parked bench above differs, the bench is
 | Hero Xpulse 210 | **Experimental, never tried on a bike with this app.** Two riders report it working, a third bike shows no navigation even from Hero's app. Keeps its last arrow if the link stops. No roundabouts |
 | Honda RoadSync (reported by others on ADV350 and PCX) | **Experimental, never tried on a bike with this app.** Replaces the RoadSync pairing. No roundabouts |
 | MV Agusta | **Experimental, never tried on a bike with this app.** One other app reports it on a Brutale 800 |
-| Bajaj colour dashboards (NS400Z and others) | Same packets as the N250 without blinking arrows; **not tried** |
+| Bajaj colour dashboards (NS400Z and others) | Same packets as the N250 without blinking arrows and without the phone's battery; **not tried** |
 | KTM and others | Not supported; see [provenance](protocol/provenance.md) |
 
 ## Software checks and open device questions
