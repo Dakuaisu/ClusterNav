@@ -207,6 +207,8 @@ struct BikeView: View {
                     LinkStatusRow(state: model.bike.state)
                 }
             }
+            // On iOS 27 a list's own label style reports just the icon's width, which squeezes the text away.
+            .labelStyle(.titleAndIcon)
             Divider()
             LabeledContent("Dashboard", value: model.bike.profile.name)
                 .accessibilityIdentifier("dashboardKind")

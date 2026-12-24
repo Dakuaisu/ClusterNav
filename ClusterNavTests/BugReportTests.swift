@@ -167,6 +167,25 @@ struct BugReportTests {
         window.isHidden = true
     }
 
+    /// On iOS 27 a list's labels claim only their icon's width. Held to that, the name and the status
+    /// wrapped letter by letter into nothing and left a tall blank card.
+    @Test func theConnectedBikeCardShowsItsText() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let h = RideHarness()
+        _ = h.attachBike(RecordingTransport())
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: BikeView().environment(h.model))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(800))
+        func lists(in view: UIView) -> [UICollectionView] {
+            view.subviews.flatMap { ($0 as? UICollectionView).map { [$0] } ?? lists(in: $0) }
+        }
+        let list = try #require(lists(in: window).first)
+        let card = try #require(list.cellForItem(at: IndexPath(item: 0, section: 0)))
+        #expect(card.frame.height < 260, "\(card.frame.height) points tall")
+    }
+
     @Test func mapGesturesAreWhereTheProviderLooks() throws {
         let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
         #expect(map.subviews.contains { $0.gestureRecognizers?.isEmpty == false })
