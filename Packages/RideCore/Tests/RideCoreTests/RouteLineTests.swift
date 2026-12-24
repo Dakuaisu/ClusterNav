@@ -156,7 +156,11 @@ struct RouteLineTests {
                 "<trkpt lat=\"\(c.latitude)\" lon=\"\(c.longitude)\">\(height(i))</trkpt>"
             }.joined() + "</trkseg></trk>"))
         }
-        let hill = try #require(try file { i in "<ele>\(900 + (i <= 50 ? i * 4 : 400 - i * 4) + i % 2 * 2)</ele>" }.elevation)
+        func upAndDown(_ i: Int) -> String {
+            let climbed = i <= 50 ? i * 4 : 400 - i * 4
+            return "<ele>\(900 + climbed + i % 2 * 2)</ele>"
+        }
+        let hill = try #require(try file(upAndDown).elevation)
         #expect(abs(hill.ascent - 200) <= 8 && abs(hill.descent - 200) <= 8 && abs(hill.highest - 1_100) <= 6)
         #expect(hill.samples.count == 80 && hill.samples[0] == 900)
         let flat = try #require(try file { "<ele>\(900 + $0 % 2 * 3)</ele>" }.elevation)

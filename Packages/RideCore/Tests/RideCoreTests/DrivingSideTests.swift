@@ -59,7 +59,9 @@ struct DrivingSideTests {
     }
 
     @Test func theDemoMatchesTheSide() {
-        #expect(FixtureRoute.demo(.left).steps.map(\.maneuver).filter { $0 == .roundaboutClockwise || $0 == .uTurnRight }.count == 2)
-        #expect(FixtureRoute.demo(.right).steps.map(\.maneuver).filter { $0 == .roundaboutCounterClockwise || $0 == .uTurnLeft }.count == 2)
+        let sided: Set<Maneuver> = [.roundaboutClockwise, .uTurnRight, .roundaboutCounterClockwise, .uTurnLeft]
+        func maneuvers(_ side: DrivingSide) -> Set<Maneuver> { Set(FixtureRoute.demo(side).steps.map(\.maneuver)).intersection(sided) }
+        #expect(maneuvers(.left) == [.roundaboutClockwise, .uTurnRight])
+        #expect(maneuvers(.right) == [.roundaboutCounterClockwise, .uTurnLeft])
     }
 }

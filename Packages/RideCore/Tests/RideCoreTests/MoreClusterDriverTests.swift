@@ -117,8 +117,9 @@ struct MVAgustaDriverTests {
 struct HondaDriverTests {
     /// RoadSync's own screen, recorded.
     @Test func screensHaveTheRecordedShape() {
-        #expect(HondaDriver().display(turn(.turnRight, 300))!.packets == [[1, 0, 5, 10] + Array("Navigating".utf8)
-            + [0, 1, 4, 3, 1, 4, 1, 0, 5, 0, 0x2C, 0, 5] + Array("300 m".utf8) + [0, 0]])
+        let title: [UInt8] = [1, 0, 5, 10] + Array("Navigating".utf8)
+        let distance: [UInt8] = [0, 1, 4, 3, 1, 4, 1, 0, 5, 0, 0x2C, 0, 5] + Array("300 m".utf8) + [0, 0]
+        #expect(HondaDriver().display(turn(.turnRight, 300))!.packets == [title + distance])
         #expect(HondaDriver().numbered([1, 0, 5], 3) == [1, 0x73, 5] && HondaDriver().numbered([1, 0], 127)[1] == 0xEF && HondaDriver().numbered([1, 0], 128)[1] == 0x70)
         #expect(HondaSession.assignments.map(dump).prefix(3) == ["01 01 00 05 01 07 80 00", "01 02 00 06 01 07 81 00", "01 03 00 01 02"])
         #expect(HondaSession.assignments.count == 27 && dump(HondaSession.assignments[26]) == "02 1B 00 12 27 27 27")

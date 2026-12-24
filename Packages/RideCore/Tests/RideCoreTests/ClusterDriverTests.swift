@@ -68,7 +68,8 @@ struct NtorqDriverTests {
         #expect(NtorqDriver.control(step: 900, minutes: 3, remaining: 70_000, arrow: 3, rows: 2, active: true)
                 == [0x5A, 0x4E, 0x03, 0x84, 0x00, 0x03, 0x01, 0x11, 0x70, 3, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0xFF])
         #expect(NtorqDriver.control(step: 99_999, minutes: 0, remaining: 0, arrow: 7, rows: 1, active: true)[2...8] == [0xFF, 0xFF, 0, 0, 0, 0xFF, 0xFF])
-        #expect(NtorqDriver.text("TAKE RIGHT", id: 0x4F) == [0x5B, 0x4F] + Array("TAKE RIGHT".utf8) + [UInt8](repeating: 0, count: 7) + [0xFF])
+        let words: [UInt8] = [0x5B, 0x4F] + Array("TAKE RIGHT".utf8) + [0, 0, 0, 0, 0, 0, 0, 0xFF]
+        #expect(NtorqDriver.text("TAKE RIGHT", id: 0x4F) == words)
         #expect(driver.keepalive(clock: ClusterClock(hour24: 19, minute: 5, second: 42, day: 10, month: 12, year: 2026), batteryBars: 4)
                 == [0x5B, 0x4A, 0x44, 0, 0, 2, 7, 5, 42, 1, 0, 0, 10, 12, 26, 0, 0, 0, 0, 0xFF])
         for (text, shown) in [("Hello, World!", "Hello World"), ("Café", "Cafe"), ("NH-44 <- ^", "NH-44 <- ^"), ("  a   b  ", "a b"),

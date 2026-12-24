@@ -285,8 +285,9 @@ struct GuidanceEngineTests {
         c.beginSession(session)
         let first = try #require(GuidanceEngine(route: cityRoute, session: session, generation: c.generation))
 
-        let trace: [(Double, Double)] = (0...50).map { (0, Double($0) * 10) } + (1...40).map { (Double($0) * 10, 500) }
-            + (1...40).map { (400, 500 + Double($0) * 10) }
+        var trace: [(Double, Double)] = (0...50).map { (0, Double($0) * 10) }
+        trace += (1...40).map { (Double($0) * 10, 500) }
+        trace += (1...40).map { (400, 500 + Double($0) * 10) }
         for (x, y) in trace {
             clock.advance(by: .seconds(1))
             c.receive(first.update(LocationFix(coordinate: at(x, y), horizontalAccuracy: 5, observedAt: clock.now)).snapshot)
