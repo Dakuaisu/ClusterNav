@@ -60,7 +60,8 @@ ClusterNav is not affiliated with or endorsed by Bajaj Auto, Suzuki, TVS, Royal 
 | **Sharp bends** | Shows a bend ahead when your speed would need a strong lean, and says the sharpest aloud. Only as good as the line on the map. |
 | **Twisty routes** | A **Twistiest** tag when one route clearly is, and a button to look for one. |
 | **Faster routes** | About every five minutes Apple Maps is asked whether another way is now quicker. If one saves enough time the phone says so and switches after about 30 seconds unless you tap **Cancel**. A setting makes it ask instead. |
-| **Spoken directions** | Detailed or concise prompts through the helmet, earphones or speaker, with repeat, and a hold when a headset disconnects. |
+| **Spoken directions** | Detailed or concise prompts in English or Spanish through the helmet, earphones or speaker, with repeat, and a hold when a headset disconnects. |
+| **Left- and right-hand traffic** | Roundabouts and U-turns follow the side set by the iPhone's region, or the one you pick. |
 | **Destinations from anywhere** | Search, Home and Work shortcuts, favourites and recents, a map long-press, coordinates or plus codes, pasted map links, the share extension, and Siri previews for Home, Work and favourites. |
 | **Several stops per trip** | Up to eight stops, reordered or removed before the ride. Each leg ends at its stop; continuing calculates a fresh route from where the rider is. Fuel and rest stops along the route can be suggested, ranked by the minutes they add. |
 | **GPX routes** | Import a GPX track and ride along its line in either direction. Turns are worked out from its shape; Apple Maps gives directions to the line when the rider is away from it, and it can be started without a connection. Shows the climb when the file has heights. Share a saved route with one tap. |
@@ -137,7 +138,7 @@ With a free Apple ID, Apple lets the app run for **7 days** before the tool has 
 
 - **Group rides don't work** in these builds, because everyone would need [the same relay](relay/README.md) built in.
 - The tools rename the storage that the app shares with its widgets. The app looks for the new name, but this has **not been tried on a phone yet**; if it fails, the widgets show no parked bike and no Home or Work button. Everything else works without it.
-- `shasum -a 256` of the `.ipa` should match the `.sha256` file beside it.
+- The SHA-256 of the `.ipa` should match the `.sha256` file beside it: `certutil -hashfile <file> SHA256` on Windows, `sha256sum` on Linux, `shasum -a 256` on a Mac.
 
 ## Using the app
 
@@ -205,12 +206,12 @@ scripts/test.sh all
 
 | Suite | Covers |
 | --- | --- |
-| RideCore (317 tests) | Frame encoding against golden vectors from the upstream protocol, write scheduling, route matching, rerouting, roundabouts, ride health, and deterministic replays of route fixtures. |
-| App unit tests (381 tests) | The app model on virtual time: route transactions, stops, recovery, history, GPS recaps, voice, and the Apple provider adapter with scripted locations and directions. |
+| RideCore (335 tests) | Frame encoding against golden vectors from the upstream protocol, write scheduling, route matching, rerouting, roundabouts, ride health, and deterministic replays of route fixtures. |
+| App unit tests (396 tests) | The app model on virtual time: route transactions, stops, recovery, history, GPS recaps, voice, and the Apple provider adapter with scripted locations and directions. |
 | Smoke test | One independent flow: enter a destination, check the pin, start a simulated ride, see a turn, end the ride. |
 | UI tests | Destination entry, confirmation, start and stop in simulation mode, settings, the bench tools and the Pre-Ride Ready panel. |
 
-Neither suite validates road safety or physical-cluster compatibility. In the [recorded simulator run](docs/support-matrix.md#software-checks-and-open-device-questions), two switch-tap tests passed on a rerun.
+Neither suite validates road safety or physical-cluster compatibility. Four UI tests currently fail; the [support matrix](docs/support-matrix.md#software-checks-and-open-device-questions) says which.
 
 ## Current limits
 
@@ -239,6 +240,8 @@ Neither suite validates road safety or physical-cluster compatibility. In the [r
 ## Acknowledgements and licence
 
 The cluster frame and status encoders in RideCore are a Swift port of [Ride Relay](https://github.com/manov-ik/ride-relay) by Mano K, used under the MIT licence. The packets for other dashboards follow several open projects; see [third-party notices](THIRD_PARTY_NOTICES.md).
+
+[@K3rrs0nix](https://github.com/K3rrs0nix/ClusterNav) confirmed the phone status packet on a Pulsar N250 UG 2026, found the Swift 6.3 compiler crash, and showed in their fork that right-hand traffic, Spanish directions and an unsigned build were possible. The code here was written separately.
 
 ClusterNav's own code and the app are under the [PolyForm Noncommercial License 1.0.0](LICENSE.md): you may use, change and share them for any non-commercial purpose, such as your own rides, hobby projects, study or research, as long as the licence and its copyright line stay with every copy. **Commercial use is not allowed**; [ask first](https://github.com/Dakuaisu/ClusterNav/issues). The parts that come from other projects keep their own licences.
 
