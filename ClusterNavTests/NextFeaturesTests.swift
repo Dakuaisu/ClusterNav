@@ -300,6 +300,14 @@ struct NextFeaturesTests {
 
     // MARK: Widgets
 
+    @Test func theWidgetsFolderIsFoundAfterSigningTheAppAgain() {
+        let list = "<plist version=\"1.0\"><dict><key>Entitlements</key><dict><key>com.apple.security.application-groups</key>"
+            + "<array><string>group.com.n250ride.app.ABCDE12345</string></array></dict></dict></plist>"
+        let profile = Data([0x30, 0x82, 0xFF]) + Data("<?xml version=\"1.0\"?>\(list)".utf8) + Data([0xA0, 0x82, 0x00])
+        #expect(WidgetSnapshot.groups(in: profile) == ["group.com.n250ride.app.ABCDE12345"])
+        #expect(WidgetSnapshot.groups(in: profile.prefix(120)).isEmpty && WidgetSnapshot.groups(in: Data()).isEmpty)
+    }
+
     @Test func widgetsHearOnlyAboutChangesTheyShow() {
         #expect(h.widgets.published == [WidgetSnapshot()])
         h.model.setShortcut(.home, label: "Home", coordinate: h.office)

@@ -40,6 +40,9 @@ SIMULATOR_UDID=<udid> scripts/test.sh app             # app + UI tests on a simu
    then `xcrun devicectl device install app --device <UDID> <path to Debug-iphoneos/ClusterNav.app>`.
 4. Free Personal Team installs **expire after 7 days**; reconnect and Run again to renew.
 
+Without a Mac, see [Install without a Mac](../README.md#install-without-a-mac). Pushing a tag like `v1.1` also attaches
+that build to a GitHub release. It is a Debug build, signed only to carry the App Group's name.
+
 The app uses **Apple Maps** car routing (no key, no billing). On first use it shows Apple's required notice
 ("YOUR USE OF THIS REAL TIME ROUTE GUIDANCE APPLICATION IS AT YOUR SOLE RISK …"). Ride settings → Advanced → Simulation mode
 replays a synthetic route instead, with no route requests.

@@ -9,9 +9,21 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
     var hasWork = false
 
     private static var file: URL? {
-        guard let group = Bundle.main.object(forInfoDictionaryKey: "N250AppGroup") as? String, !group.isEmpty else { return nil }
-        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?
+        func folder(_ group: String) -> URL? { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) }
+        let own = (Bundle.main.object(forInfoDictionaryKey: "N250AppGroup") as? String).flatMap(folder)
+        // AltStore and similar tools sign the app again and rename the group.
+        let profile = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision")
+        return (own ?? profile.flatMap { try? Data(contentsOf: $0) }.map(groups)?.lazy.compactMap(folder).first)?
             .appendingPathComponent("widgets.json")
+    }
+
+    /// The App Groups in a provisioning profile, which is a property list inside a signature.
+    static func groups(in profile: Data) -> [String] {
+        guard let start = profile.range(of: Data("<plist".utf8)),
+              let end = profile.range(of: Data("</plist>".utf8), in: start.upperBound..<profile.endIndex),
+              let plist = try? PropertyListSerialization.propertyList(from: profile[start.lowerBound..<end.upperBound], format: nil) as? [String: Any],
+              let entitlements = plist["Entitlements"] as? [String: Any] else { return [] }
+        return entitlements["com.apple.security.application-groups"] as? [String] ?? []
     }
 
     static func load() -> WidgetSnapshot {

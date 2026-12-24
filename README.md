@@ -36,6 +36,7 @@ ClusterNav is not affiliated with or endorsed by Bajaj Auto, Suzuki, TVS, Royal 
 - [How it works](#how-it-works)
 - [Try it in the simulator](#try-it-in-the-simulator)
 - [Install on an iPhone](#install-on-an-iphone)
+- [Install without a Mac](#install-without-a-mac)
 - [Using the app](#using-the-app)
 - [Project layout](#project-layout)
 - [Testing](#testing)
@@ -123,6 +124,20 @@ cp Config/Local.example.xcconfig Config/Local.xcconfig
 Set `N250_DEVELOPMENT_TEAM` to your Xcode team ID and `N250_BUNDLE_ID` to a unique bundle identifier in that file, then run `xcodegen generate`, open the project, choose your iPhone and run. `Config/Local.xcconfig` is ignored by version control; never commit signing values or API keys.
 
 The [setup guide](docs/setup.md) covers Xcode first-launch setup, Developer Mode, trusting the certificate, and the 7-day expiry of free Personal Team installs. For the first pairing, close the bike maker's own app, disconnect other phones, and use **Bike → Scan for bike** while parked.
+
+## Install without a Mac
+
+Every push to `main` builds an `.ipa` that nobody has signed. A sideloading tool signs it with your own Apple ID and installs it. You need an iPhone with iOS 17 or later and, at least the first time, a computer with Windows, macOS or, for SideStore, Linux.
+
+1. Get the `.ipa`: from the [Releases page](https://github.com/Dakuaisu/ClusterNav/releases) when there is a release. Otherwise sign in to GitHub, open the newest green run of [Unsigned IPA](https://github.com/Dakuaisu/ClusterNav/actions/workflows/build-unsigned-ipa.yml), download one of the **ClusterNav-unsigned** files at the bottom and unzip it. Those are kept for 14 days.
+2. Install it with [SideStore](https://docs.sidestore.io/docs/installation/prerequisites), [AltStore Classic](https://faq.altstore.io) or [Sideloadly](https://sideloadly.io). If the tool asks about app extensions, keep them: they are the widgets, the Lock Screen directions and the Share sheet entry.
+3. On the iPhone, turn on **Settings → Privacy & Security → Developer Mode**, and trust your Apple ID under **Settings → General → VPN & Device Management** if iOS asks for it.
+
+With a free Apple ID, Apple lets the app run for **7 days** before the tool has to refresh it, allows three such apps at a time, and ten app IDs a week, of which ClusterNav uses three. Refresh it before a long ride.
+
+- **Group rides don't work** in these builds, because everyone would need [the same relay](relay/README.md) built in.
+- The tools rename the storage that the app shares with its widgets. The app looks for the new name, but this has **not been tried on a phone yet**; if it fails, the widgets show no parked bike and no Home or Work button. Everything else works without it.
+- `shasum -a 256` of the `.ipa` should match the `.sha256` file beside it.
 
 ## Using the app
 

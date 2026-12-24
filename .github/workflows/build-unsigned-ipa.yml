@@ -1,0 +1,131 @@
+# Builds the app without anyone's signing identity, for riders who install it with AltStore, SideStore or
+# Sideloadly. After the workflow that @K3rrs0nix proved in https://github.com/K3rrs0nix/ClusterNav.
+name: Unsigned IPA
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unsigned-ipa-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    # Free macOS runners can keep a job waiting for a long time, so two kinds are asked and one is enough.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      APP: build/DerivedData/Build/Products/Debug-iphoneos/ClusterNav.app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Select the newest Xcode
+        run: |
+          xcode="$(ls -d /Applications/Xcode_*.app | grep -E '/Xcode_[0-9.]+\.app$' | sort -V | tail -1)"
+          version="${xcode##*/Xcode_}"
+          if [ "${version%%.*}" -lt 26 ]; then echo "::error::Xcode 26 or later is needed, found $xcode"; exit 1; fi
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          xcodebuild -version
+
+      - name: Generate the project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Test RideCore
+        run: swift test --package-path Packages/RideCore
+
+      # Debug, because the optimiser of Swift 6.3 has crashed on this app.
+      - name: Build
+        run: |
+          mkdir -p build
+          xcodebuild \
+            -project ClusterNav.xcodeproj \
+            -scheme ClusterNav \
+            -configuration Debug \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            ENABLE_DEBUG_DYLIB=NO \
+            build 2>&1 | tee build/build.log
+
+      # Not a signature anyone could trust or iOS would accept. The installing tool reads the App Group from it.
+      - name: Record the App Group
+        run: |
+          id="$(plutil -extract CFBundleIdentifier raw "$APP/Info.plist")"
+          sed "s/\$(N250_BUNDLE_ID)/$id/" ClusterNav/ClusterNav.entitlements > build/app.entitlements
+          codesign --force --sign - "$APP/PlugIns/ClusterNavShare.appex"
+          codesign --force --sign - --entitlements build/app.entitlements "$APP/PlugIns/ClusterNavWidgets.appex"
+          codesign --force --sign - --entitlements build/app.entitlements "$APP"
+
+      - name: Package
+        run: |
+          mkdir -p build/Payload
+          cp -R "$APP" build/Payload/
+          cd build
+          ipa="ClusterNav-unsigned-${GITHUB_SHA::7}.ipa"
+          zip -qry "$ipa" Payload
+          size="$(stat -f%z "$ipa")"
+          if [ "$size" -lt 1000000 ]; then echo "::error::$ipa has only $size bytes"; exit 1; fi
+          shasum -a 256 "$ipa" | tee "$ipa.sha256"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ClusterNav-unsigned-${{ matrix.os }}
+          path: |
+            build/*.ipa
+            build/*.ipa.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ !cancelled() }}
+        with:
+          name: build-log-${{ matrix.os }}
+          path: build/build.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  release:
+    needs: build
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: ClusterNav-unsigned-*
+          path: builds
+
+      - name: Attach one of the builds to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ipa="$(find builds -name '*.ipa' | sort | head -1)"
+          if [ -z "$ipa" ]; then echo "::error::No build succeeded"; exit 1; fi
+          (cd "$(dirname "$ipa")" && sha256sum --check "$(basename "$ipa").sha256")
+          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --verify-tag --title "ClusterNav $TAG" \
+            --notes "An unsigned build to [install without a Mac](https://github.com/$GH_REPO#install-without-a-mac)."
+          gh release upload "$TAG" "$ipa" "$ipa.sha256" --clobber

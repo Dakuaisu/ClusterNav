@@ -17,7 +17,8 @@
 | Ride footer says "sent, not acknowledged" or "delivery uncertain" | The bike's Bluetooth didn't confirm the write. Only you can see what the dashboard shows; after a timed-out write the app reconnects and clears first. |
 | Arrow missing for a ramp/unknown maneuver | Deliberate: unclassifiable maneuvers clear the dashboard instead of guessing. |
 | Return to the official Bajaj app | Stop navigation, Diagnostics > Forget paired bike, then optionally iOS Settings > Bluetooth > Forget This Device. Nothing on the bike was changed. |
-| Free-signed app stops opening | Personal Team builds expire after 7 days. Reconnect and Run from Xcode. |
+| Free-signed app stops opening | Personal Team builds expire after 7 days. Reconnect and Run from Xcode, or refresh it in the tool that installed it. |
+| Widgets of a sideloaded app show no parked bike or no Home button | The tool didn't give the app and its widgets a shared App Group. Install the `.ipa` again and keep its app extensions. The rest of the app is not affected. |
 
 ## FPS and frame interval numbers over the map
 
