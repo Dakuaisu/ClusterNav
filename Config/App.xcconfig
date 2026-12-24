@@ -8,8 +8,8 @@ N250_LIVE_NAVIGATION_AUTHORIZED = NO
 // Phone battery and signal on Bajaj's one-colour dashboards: legacy55, v2_89, or empty for none.
 // legacy55 was seen working on two Pulsar N250s. Riders can turn it off on the Bike tab.
 N250_STATUS_PROFILE = legacy55
-// Host of your own relay for group rides (relay/README.md); empty turns the feature off.
-N250_GROUP_RELAY_HOST =
+// Relay that passes group ride messages (relay/README.md). A group needs the same one on every phone; empty turns the feature off.
+N250_GROUP_RELAY_HOST = clusternav-relay.clusternav.workers.dev
 
 // Machine-local overrides (ignored by version control). Copy Local.example.xcconfig.
 #include? "Local.xcconfig"

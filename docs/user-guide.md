@@ -90,7 +90,7 @@ Tap **Just ride** on the Ride tab for a ride without a destination: live speed, 
 
 ## Group rides
 
-- **Start.** [Set up the relay](../relay/README.md) once. Then tap the people button on the map, enter your name, and start a group; friends scan the QR code or open the link, and everyone needs ClusterNav built with the same relay.
+- **Start.** Tap the people button on the map, enter your name, and start a group; friends scan the QR code or open the link. They need ClusterNav too, newer than v1.0. If you build the app with [your own relay](../relay/README.md), everyone in the group needs that build.
 - **On the map.** Friends are arrows, with how far ahead or behind they are. Coloured arrows at the edge of the map point to friends outside it.
 - **Messages.** One tap sends one, such as **Fuel stop** or **Wait for me**. You can also set a meeting point.
 - **Routes and roles.** **Share my route with the group** offers your destination and stops (not GPX lines); friends tap **Follow** to use them. Pick Lead or Sweep under **My place**, and how far apart is worth a warning.

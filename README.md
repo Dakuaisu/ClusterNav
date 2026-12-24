@@ -34,7 +34,7 @@ ClusterNav is not affiliated with or endorsed by Bajaj Auto, Suzuki, TVS, Royal 
 </p>
 
 - **Sharp bends, before you reach them.** The next bend shows in yellow when your speed would need a strong lean, and the sharpest are spoken. Only as good as the line on the map.
-- **Friends on the same map.** See how far ahead or behind they are, send one-tap messages, share a route and set a meeting point. End-to-end encrypted, through [your own small relay](relay/README.md).
+- **Friends on the same map.** See how far ahead or behind they are, send one-tap messages, share a route and set a meeting point. End-to-end encrypted: the [small relay](relay/README.md) that passes it on can't read it.
 - **The next turn on the Lock Screen.** The turn, the arrival time and the bike's connection, with a button for a blocked road. The turn is in the Dynamic Island too.
 
 ### Before and after the ride
@@ -91,7 +91,7 @@ ClusterNav isn't on the App Store. There are three ways to run it:
 | Way | You need |
 | --- | --- |
 | [Install without a Mac](#install-without-a-mac) | An iPhone, a free Apple ID and a computer with Windows, macOS or Linux |
-| [Build it with Xcode](#build-it-with-xcode) | An iPhone and a Mac with Xcode 26 or later. The only way to get group rides |
+| [Build it with Xcode](#build-it-with-xcode) | An iPhone and a Mac with Xcode 26 or later |
 | [Try it in the simulator](#try-it-in-the-simulator) | A Mac with Xcode 26 or later, and no iPhone |
 
 ### Install without a Mac
@@ -109,7 +109,7 @@ With a free Apple ID, Apple lets the app run for **7 days** before the tool has 
 
 - **Newer builds.** Every push to `main` is built too. Sign in to GitHub, open the newest green run of [Unsigned IPA](https://github.com/Dakuaisu/ClusterNav/actions/workflows/build-unsigned-ipa.yml), download one of the **ClusterNav-unsigned** files at the bottom and unzip it. Those are kept for 14 days.
 - **Checking the download.** The SHA-256 of the `.ipa` should match the `.sha256` file beside it: `certutil -hashfile <file> SHA256` on Windows, `sha256sum` on Linux, `shasum -a 256` on a Mac.
-- **Group rides don't work** in these builds, because everyone would need [the same relay](relay/README.md) built in.
+- **Group rides don't work in v1.0**, which has no [relay](relay/README.md) built in. Newer builds have it.
 - **Widgets may show no parked bike** and no Home or Work button. The tools rename the storage that the app shares with its widgets. The app looks for the new name, but this has **not been tried on a phone yet**. Everything else works without it.
 
 </details>
@@ -228,7 +228,7 @@ The user guide has [the full list](docs/user-guide.md#limits).
 | [Setup and device installation](docs/setup.md) | Xcode setup, simulator tests, signing and installing on an iPhone. |
 | [Troubleshooting](docs/troubleshooting.md) | Build, test, pairing and dashboard problems, by symptom. |
 | [Support matrix](docs/support-matrix.md) | What has been verified, how, and what is still open. |
-| [Group ride relay](relay/README.md) | Setting up the small server that group rides need. |
+| [Group ride relay](relay/README.md) | The small server that passes group ride messages on, its limits, and how to run your own. |
 | [Protocol provenance](docs/protocol/provenance.md) | Where the dashboard messages come from and how they are checked. |
 | [Privacy policy](docs/privacy.html) | What stays on the phone, what leaves it and when. |
 | [App Review notes](docs/app-review-notes.md) | How to try the app without a motorcycle, for App Store review. |
