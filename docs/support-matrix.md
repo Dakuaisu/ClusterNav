@@ -47,7 +47,7 @@ Kept as recorded at the time. Where the parked bench above differs, the bench is
 
 Unit tests, simulator runs, and route replays do not establish real-device background reliability or road safety.
 
-Latest test run (2026-12-24): all 335 core tests passed, on GitHub's Xcode 26.3 too, and all 396 app unit tests on an iPhone 18 Pro simulator with iOS 27.2. Of the 21 UI tests there, 16 passed, the smoke flow among them, four failed, and the live Apple route test was skipped. The same four fail on the version from before that day's changes, and the tests look older than the screens they check:
+Latest test run (2026-12-25): all 335 core tests passed, and all 397 app unit tests on an iPhone 18 Pro simulator with iOS 27.2. The day before, the core tests also passed on GitHub's Xcode 26.3, and of the 21 UI tests 16 passed, the smoke flow among them, four failed, and the live Apple route test was skipped. The same four fail on the version from before that day's changes, and the tests look older than the screens they check:
 
 - `testConfirmStartAndStopSimulatedRide` and `testCockpitToggleKeepsTheRideAndReturnsToMap` look for a Cancel button in the **End this ride?** dialog. On iOS 27.2 its only button is **End ride**.
 - `testReadyPanelAndFullWidthStartKeepSimulatedRideAvailable` expects the Start button to be at least 80% as wide as the screen. It shares its row with Cancel and has 72%. On the older version the test stopped before that, at a row it couldn't scroll to.
