@@ -11,6 +11,7 @@ An unofficial iPhone app that plans a route with Apple Maps, tracks the ride wit
 ![Xcode 26+](https://img.shields.io/badge/Xcode-26%2B-147EFB?logo=xcode&logoColor=white)
 ![Strict concurrency](https://img.shields.io/badge/concurrency-strict-2EA44F)
 ![Status](https://img.shields.io/badge/status-development%20build-orange)
+[![Licence: non-commercial use only](https://img.shields.io/badge/licence-non--commercial-blue)](LICENSE.md)
 
 <br>
 
@@ -224,6 +225,6 @@ Neither suite validates road safety or physical-cluster compatibility. In the [r
 
 The cluster frame and status encoders in RideCore are a Swift port of [Ride Relay](https://github.com/manov-ik/ride-relay) by Mano K, used under the MIT licence. The packets for other dashboards follow several open projects; see [third-party notices](THIRD_PARTY_NOTICES.md).
 
-This repository does not yet include a licence file for ClusterNav's own code.
+ClusterNav's own code and the app are under the [PolyForm Noncommercial License 1.0.0](LICENSE.md): you may use, change and share them for any non-commercial purpose, such as your own rides, hobby projects, study or research, as long as the licence and its copyright line stay with every copy. **Commercial use is not allowed**; [ask first](https://github.com/Dakuaisu/ClusterNav/issues). The parts that come from other projects keep their own licences.
 
 The app was first published as N250 Ride. The `n250ride://` URL scheme, the bundle identifiers and the `N250_` build settings keep their original names so existing installs, links and local configuration continue to work.

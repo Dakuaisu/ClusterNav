@@ -31,7 +31,13 @@ targets:
       path: ClusterNav/ClusterNav.entitlements
       properties:
         com.apple.security.application-groups: [group.$(N250_BUNDLE_ID)]
-    sources: [ClusterNav, Shared]
+    sources:
+      - ClusterNav
+      - Shared
+      - path: LICENSE.md
+        buildPhase: resources
+      - path: THIRD_PARTY_NOTICES.md
+        buildPhase: resources
     dependencies:
       - package: RideCore
       - target: ClusterNavWidgets

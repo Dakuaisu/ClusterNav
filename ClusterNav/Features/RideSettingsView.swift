@@ -147,6 +147,20 @@ struct RideSettingsView: View {
                             Label("Privacy policy", systemImage: "hand.raised")
                         }
                         .accessibilityIdentifier("privacyPolicyLink")
+                        NavigationLink {
+                            LicenceView(title: "Licence", file: .own)
+                        } label: {
+                            Label("Licence", systemImage: "doc.text")
+                        }
+                        .accessibilityIdentifier("licenceLink")
+                        NavigationLink {
+                            LicenceView(title: "Code from other projects", file: .others)
+                        } label: {
+                            Label("Code from other projects", systemImage: "shippingbox")
+                        }
+                        .accessibilityIdentifier("noticesLink")
+                    } footer: {
+                        Text("ClusterNav may be used, changed and shared for non-commercial purposes only.")
                     }
 
                     Section("Places") {
