@@ -19,6 +19,10 @@ private func points(_ tag: String, _ line: [Coordinate], time: ((Int) -> String)
     }.joined()
 }
 
+private extension RouteLine {
+    func route(from along: Double, leadIn: PlannedRoute? = nil) -> PlannedRoute { route(from: along, leadIn: leadIn, drivingSide: .left) }
+}
+
 @Suite("Following a saved line")
 struct RouteLineTests {
     /// North 1 km, right for 1 km, left for 1 km.
@@ -32,7 +36,7 @@ struct RouteLineTests {
     @Test func turnsComeFromTheShapeOfTheLine() throws {
         #expect(maneuvers(line.route(from: 0)) == [.turnRight, .turnLeft, .arrival])
         #expect(maneuvers(line.reversed().route(from: 0)) == [.turnRight, .turnLeft, .arrival])
-        let corners = line.corners()
+        let corners = line.corners(drivingSide: .left)
         #expect(abs(corners[0].along - 1_000) < 10 && abs(corners[1].along - 2_000) < 10)
         #expect(maneuvers(line.route(from: 1_500)) == [.turnLeft, .arrival])
     }

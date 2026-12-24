@@ -193,7 +193,7 @@ struct FixtureReplayTests {
         let clock = ManualClock()
         let transport = FakeTransport()
         let coordinator = SessionCoordinator(clock: clock, configuration: SessionConfiguration(timeZone: TimeZone(identifier: "UTC")!))
-        let source = FixtureNavigationSource(route: .demo, clock: clock)
+        let source = FixtureNavigationSource(route: .demo(.left), clock: clock)
         var states: [NavigationState] = []
         source.onSnapshot = {
             states.append($0.state)

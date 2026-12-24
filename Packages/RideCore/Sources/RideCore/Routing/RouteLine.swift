@@ -95,12 +95,12 @@ public struct RouteLine: Sendable, Equatable {
     }
 
     /// Guidance along the rest of the line, after an optional calculated way to it.
-    public func route(from along: Double, leadIn: PlannedRoute? = nil) -> PlannedRoute {
+    public func route(from along: Double, leadIn: PlannedRoute? = nil, drivingSide: DrivingSide) -> PlannedRoute {
         var steps = leadIn?.steps ?? []
         // Its last instruction announces an arrival, but the ride carries on along the line.
         if let last = steps.indices.last { steps[last].instructions = "" }
         var from = along
-        for corner in corners() where corner.along > along + 10 {
+        for corner in corners(drivingSide: drivingSide) where corner.along > along + 10 {
             steps.append(PlannedStep(points: slice(from, corner.along), instructions: corner.instructions,
                                      maneuver: corner.maneuver))
             from = corner.along
@@ -142,7 +142,7 @@ public struct RouteLine: Sendable, Equatable {
 
     /// Places where the line changes direction within a junction's length. Long bends are
     /// the road itself and get no arrow.
-    func corners(drivingSide: DrivingSide = .left) -> [Corner] {
+    func corners(drivingSide: DrivingSide) -> [Corner] {
         var found: [Corner] = []
         var at = 25.0
         while at <= length - 25 {

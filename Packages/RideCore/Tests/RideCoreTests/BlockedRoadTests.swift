@@ -36,7 +36,7 @@ struct BlockedRoadTests {
     @Test func twoPartsBecomeOneRouteWithoutArrivingBetween() throws {
         let one = PlannedRoute(steps: [PlannedStep(points: [at(0, 0), at(0, 500)], instructions: "Arrive at the destination")], expectedTravelSeconds: 60)
         let two = PlannedRoute(steps: [PlannedStep(points: [at(0, 500), at(700, 500)], instructions: "Arrive at the destination")], expectedTravelSeconds: 90)
-        let both = one.joined(to: two)
+        let both = one.joined(to: two, drivingSide: .left)
         #expect(both.expectedTravelSeconds == 150)
         let engine = try #require(GuidanceEngine(route: both, session: SessionID(), generation: RouteGeneration(0)))
         #expect(engine.maneuvers.map(\.maneuver) == [.turnRight, .arrival])
@@ -48,7 +48,7 @@ struct BlockedRoadTests {
                                        PlannedStep(points: [at(0, 500), at(400, 500)], instructions: "Arrive")], expectedTravelSeconds: 90)
         let two = PlannedRoute(steps: [PlannedStep(points: [at(400, 500), at(0, 500)], instructions: "Turn right"),
                                        PlannedStep(points: [at(0, 500), at(0, 2_000)], instructions: "Arrive")], expectedTravelSeconds: 190)
-        let both = one.joined(to: two)
+        let both = one.joined(to: two, drivingSide: .left)
         let line = try #require(RouteLine(both))
         #expect(abs(line.length - 2_000) <= 100, "\(line.length)")
         #expect(abs(both.expectedTravelSeconds - 200) <= 10)

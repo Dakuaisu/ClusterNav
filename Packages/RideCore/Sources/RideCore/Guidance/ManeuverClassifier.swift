@@ -1,13 +1,5 @@
 import Foundation
 
-/// Which side of the road traffic keeps to. Sets roundabout circulation and the
-/// side of U-turns (left-hand traffic, e.g. India: clockwise roundabouts, U-turns
-/// to the right).
-public enum DrivingSide: String, Sendable, Codable {
-    case left
-    case right
-}
-
 /// Turns a route step into a typed maneuver for providers without structured
 /// guidance (Apple MapKit). Geometry is primary; English instruction text refines
 /// the kind and must agree on the side. Anything ambiguous is `.unsupported`.

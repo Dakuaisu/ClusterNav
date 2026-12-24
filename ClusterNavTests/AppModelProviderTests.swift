@@ -135,6 +135,8 @@ final class SpyProvider: LiveNavigationProvider {
     func recenter() {}
     func setMapVisible(_ visible: Bool) {}
     func setFollowAnimations(_ enabled: Bool) {}
+    var drivingSide: DrivingSide?
+    func setDrivingSide(_ side: DrivingSide) { drivingSide = side }
     /// Runs inside startGuidance(), like a real provider handling a fresh cached fix.
     var onStartGuidance: (() -> Void)?
     var onStop: (() -> Void)?

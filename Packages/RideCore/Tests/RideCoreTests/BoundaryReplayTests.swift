@@ -122,7 +122,7 @@ struct BoundaryReplayTests {
         let ring = RouteRehearsal.steps(for: roundaboutRoute(radius: 40, sweep: 270))
         #expect(ring.first?.maneuver == .roundaboutClockwise && ring.first?.roundaboutExit == 2)
         #expect((ring.first?.distanceMetres ?? 0) < 320, "a roundabout is counted down to its entry")
-        #expect(RouteRehearsal.steps(for: FixtureRoute.demo).count == FixtureRoute.demo.steps.count)
+        #expect(RouteRehearsal.steps(for: FixtureRoute.demo(.left)).count == FixtureRoute.demo(.left).steps.count)
         #expect(RouteRehearsal.steps(for: PlannedRoute(steps: [], expectedTravelSeconds: 0)).isEmpty)
     }
 

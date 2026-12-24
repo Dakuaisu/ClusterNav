@@ -95,6 +95,7 @@ Latest test run (2026-11-21): 179 core tests and 154 app unit tests passed, and 
 | Just ride on the Lock Screen | Distance, a clock that runs by itself and whether it is recording; marked as out of date 3 minutes after the last update. **Not seen on a phone** | NextFeaturesTests |
 | Just ride | Records and shows speed, time, distance and altitude without a route; nothing is sent to the dashboard. Unit-tested and seen on a Mac without GPS; **not ridden** | NextFeaturesTests |
 | Turn after the next | Shown and spoken when it follows within 150 m; phone only | FollowingTurnTests |
+| Driving side | Set by the iPhone's region or by hand; also applies to saved lines, detours and the ride in progress. Compared on 9 real Apple Maps routes in Spain, Colombia, France, the UK, the US and India (2026-12-24), where the wrong side gives some exits a wrong direction. **Right-hand traffic not ridden** | DrivingSideTests, DrivingSideSettingTests |
 | Hot phone | Reacts to iOS's own heat report (serious or critical); **not seen on a hot phone** | NextFeaturesTests |
 | Lock Screen buttons | Road blocked and skip stop in the Live Activity and Dynamic Island. The actions are unit-tested and the Lock Screen layout was drawn on a Mac; **not tapped on a phone** | LockScreenActionTests |
 | Sharing routes and plans | Written as GPX files and read back in tests; **not sent to another phone** | GPXExportTests, SharingTests |

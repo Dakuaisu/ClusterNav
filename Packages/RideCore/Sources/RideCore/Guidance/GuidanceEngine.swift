@@ -123,11 +123,14 @@ public final class GuidanceEngine {
     public let session: SessionID
     public let generation: RouteGeneration
     public let totalMetres: Double
-    let maneuvers: [PlannedManeuver]
+    private(set) var maneuvers: [PlannedManeuver] = []
 
+    private let steps: [PlannedStep]
+    /// Where each step ends.
+    private let ends: [Double]
     private let polyline: RoutePolyline
     private var expectedTravelSeconds: Double
-    private let configuration: GuidanceEngineConfiguration
+    private var configuration: GuidanceEngineConfiguration
     private(set) lazy var bends = RoadBend.all(on: polyline, junctions: maneuvers.map(\.along))
     public private(set) var progressMetres = 0.0
     private var offRouteCount = 0
@@ -162,13 +165,25 @@ public final class GuidanceEngine {
             pointAlong.append(pointAlong[i - 1] + (d.x * d.x + d.y * d.y).squareRoot())
         }
         let alongs = stepStarts.map { pointAlong[$0] }
-        let ends = Array(alongs.dropFirst()) + [polyline.length]
+        steps = route.steps
+        ends = Array(alongs.dropFirst()) + [polyline.length]
+        maneuvers = classified()
+    }
+
+    /// Also while riding: the turns stay where they are and only go the other way round.
+    public func setDrivingSide(_ side: DrivingSide) {
+        guard side != configuration.drivingSide else { return }
+        configuration.drivingSide = side
+        maneuvers = classified()
+    }
+
+    private func classified() -> [PlannedManeuver] {
         var maneuvers: [PlannedManeuver] = []
-        for index in route.steps.indices {
-            let instructions = route.steps[index].instructions
+        for index in steps.indices {
+            let instructions = steps[index].instructions
             let along = ends[index]
             guard along > 0 || !instructions.isEmpty else { continue }
-            if let known = route.steps[index].maneuver {
+            if let known = steps[index].maneuver {
                 maneuvers.append(PlannedManeuver(along: along, maneuver: known))
                 continue
             }
@@ -205,7 +220,7 @@ public final class GuidanceEngine {
         if maneuvers.last?.maneuver != .arrival {
             maneuvers.append(PlannedManeuver(along: polyline.length, maneuver: .arrival))
         }
-        self.maneuvers = maneuvers
+        return maneuvers
     }
 
     /// The last fix on the route, unless the rider has since been seen off it or has arrived.

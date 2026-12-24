@@ -57,7 +57,7 @@ extension Coordinate {
 
 extension PlannedRoute {
     /// This route and then `next`, as one. A side road ridden only to turn round in it is left out.
-    public func joined(to next: PlannedRoute, drivingSide: DrivingSide = .left) -> PlannedRoute {
+    public func joined(to next: PlannedRoute, drivingSide: DrivingSide) -> PlannedRoute {
         guard let mine = RouteLine(self), let other = RouteLine(next) else { return self }
         var back = 0.0
         while back + 20 <= min(mine.length - 50, other.length - 50),

@@ -68,6 +68,18 @@ struct RideSettingsView: View {
                     }
 
                     Section {
+                        Picker("Driving side", selection: $model.drivingSidePreference) {
+                            Text(DrivingSidePreference.automatic.resolved() == .left ? "Auto (Left)" : "Auto (Right)")
+                                .tag(DrivingSidePreference.automatic)
+                            Text("Left-hand traffic").tag(DrivingSidePreference.left)
+                            Text("Right-hand traffic").tag(DrivingSidePreference.right)
+                        }
+                        .accessibilityIdentifier("drivingSidePicker")
+                    } footer: {
+                        Text("Which way round roundabouts go, and the side of U-turns. Auto follows the region set in this iPhone's settings, not where you are: pick a side when you ride in a country that drives on the other one.")
+                    }
+
+                    Section {
                         Toggle("Warn about sharp bends", isOn: $model.warnsOfBends)
                             .accessibilityIdentifier("bendsToggle")
                     } footer: {

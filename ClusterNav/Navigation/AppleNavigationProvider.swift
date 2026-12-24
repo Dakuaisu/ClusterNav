@@ -116,6 +116,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     /// The map stays on the rider until they move it.
     private var follows = false
     private var zoomsWithSpeed = true
+    private var drivingSide = DrivingSide.left
     /// Set once the app holds the camera itself; until the rider moves off, MapKit does.
     private var camera: FollowCamera?
     private var cameraCourse: Double?
@@ -210,7 +211,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                                         resuming: known == nil && (request.reason != .initial || follow.joinsNearest)) {
                 case .onLine(let along):
                     self.finishOperation(operation)
-                    completion(self.keep([Self.candidate(following: follow, from: along, leadIn: nil)], for: request,
+                    completion(self.keep([self.candidate(following: follow, from: along, leadIn: nil)], for: request,
                                          origin: sample.coordinate, joinAlong: along))
                     return
                 case .reach(let point, let along):
@@ -238,7 +239,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                     }
                     if let follow = request.follow {
                         candidates = candidates.prefix(1).map {
-                            Self.candidate(following: follow, from: joinAlong, leadIn: $0)
+                            self.candidate(following: follow, from: joinAlong, leadIn: $0)
                         }
                     }
                     answered(self.keep(candidates, for: request, origin: sample.coordinate, joinAlong: joinAlong))
@@ -295,8 +296,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         directions.calculate(there) { [weak self] result in
             guard let first = (try? result.get()).flatMap({ Self.clear($0, of: blocked).first }) else { return next(nil) }
             self?.directions.calculate(onward) { result in
-                guard let second = (try? result.get()).flatMap({ Self.clear($0, of: blocked).first }) else { return next(nil) }
-                let route = first.route.joined(to: second.route)
+                guard let self, let second = (try? result.get()).flatMap({ Self.clear($0, of: blocked).first }) else { return next(nil) }
+                let route = first.route.joined(to: second.route, drivingSide: self.drivingSide)
                 next(PlannedCandidate(route: route, line: route.steps.flatMap(\.points), option: RouteOption(
                     id: 0, name: second.option.name, distanceMetres: RouteLine(route)?.length ?? first.option.distanceMetres + second.option.distanceMetres,
                     expectedSeconds: route.expectedTravelSeconds, hasTolls: first.option.hasTolls || second.option.hasTolls,
@@ -329,7 +330,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         guard !request.reason.keepsSession, request.reason != .replacement else { return nil }
         if let follow = request.follow {
             return { [unowned self] in
-                keep([Self.candidate(following: follow, from: joinAlong, leadIn: nil)], for: request, origin: here,
+                keep([candidate(following: follow, from: joinAlong, leadIn: nil)], for: request, origin: here,
                      joinAlong: joinAlong, approaching: followTarget)
             }
         }
@@ -465,9 +466,9 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         RouteApproach(metres: here.distance(to: place), bearing: here.bearing(to: place))
     }
 
-    private static func candidate(following follow: FollowedRoute, from along: Double,
-                                  leadIn: PlannedCandidate?) -> PlannedCandidate {
-        let route = follow.line.route(from: along, leadIn: leadIn?.route)
+    private func candidate(following follow: FollowedRoute, from along: Double,
+                           leadIn: PlannedCandidate?) -> PlannedCandidate {
+        let route = follow.line.route(from: along, leadIn: leadIn?.route, drivingSide: drivingSide)
         let metres = follow.line.length - along + (leadIn?.option.distanceMetres ?? 0)
         return PlannedCandidate(route: route, line: route.steps.flatMap(\.points),
                                 option: RouteOption(id: 0, name: follow.name, distanceMetres: metres,
@@ -487,7 +488,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
 
     func rehearsalSteps(_ handle: PreparedRouteHandle, option: RouteOption.ID) -> [GuidanceStep] {
         guard let candidate = prepared[handle]?.candidates.first(where: { $0.option.id == option }) else { return [] }
-        return RouteRehearsal.steps(for: candidate.route)
+        return RouteRehearsal.steps(for: candidate.route, configuration: engineConfiguration)
     }
 
     func routeLine(_ handle: PreparedRouteHandle, option: RouteOption.ID) -> [Coordinate] {
@@ -513,7 +514,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     func commitPreparedRoute(_ handle: PreparedRouteHandle, option: RouteOption.ID) -> Bool {
         guard let p = prepared[handle], let candidate = p.candidates.first(where: { $0.option.id == option }),
               let engine = GuidanceEngine(route: candidate.route, session: p.request.session,
-                                          generation: p.request.generation) else { return false }
+                                          generation: p.request.generation, configuration: engineConfiguration) else { return false }
         active = Active(engine: engine, candidate: candidate, follow: p.request.follow, joinAlong: p.joinAlong,
                         line: RouteLine(points: candidate.route.steps.flatMap(\.points)), approaching: p.approaching)
         approach = nil
@@ -695,6 +696,13 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         followAnimations = enabled
     }
 
+    func setDrivingSide(_ side: DrivingSide) {
+        drivingSide = side
+        active?.engine.setDrivingSide(side)
+    }
+
+    private var engineConfiguration: GuidanceEngineConfiguration { GuidanceEngineConfiguration(drivingSide: drivingSide) }
+
     // MARK: Group
 
     func sharePositions(with handler: ((LocationSample) -> Void)?) {
@@ -806,10 +814,10 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                 : line.join(from: here, progress: lineProgress?.along)
             switch join {
             case .onLine(let along):
-                let candidate = current.follow.map { Self.candidate(following: $0, from: along, leadIn: nil) }
+                let candidate = current.follow.map { self.candidate(following: $0, from: along, leadIn: nil) }
                     ?? Self.remainder(of: current.candidate, line, from: along)
-                guard let joined = GuidanceEngine(route: candidate.route, session: engine.session,
-                                                  generation: engine.generation) else { return true }
+                guard let joined = GuidanceEngine(route: candidate.route, session: engine.session, generation: engine.generation,
+                                                  configuration: engineConfiguration) else { return true }
                 active = Active(engine: joined, candidate: candidate, follow: current.follow, joinAlong: along,
                                 line: RouteLine(candidate.route))
                 approach = nil

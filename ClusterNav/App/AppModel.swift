@@ -229,6 +229,13 @@ final class AppModel {
             provider?.setZoomsWithSpeed(zoomsWithSpeed)
         }
     }
+    var drivingSidePreference: DrivingSidePreference {
+        didSet {
+            defaults.set(drivingSidePreference.rawValue, forKey: Self.drivingSideKey)
+            if oldValue.resolved() != activeDrivingSide { drivingSideChanged() }
+        }
+    }
+    var activeDrivingSide: DrivingSide { drivingSidePreference.resolved() }
     /// History shows where each ride went to. Turning it off also forgets the names already kept.
     var keepsDestinations: Bool {
         didSet {
@@ -315,7 +322,7 @@ final class AppModel {
     @ObservationIgnored private var failedForBlock = false
     /// Roads the rider said can't be ridden, until the ride ends.
     private(set) var blocked: [BlockedRoad] = []
-    @ObservationIgnored private var blockedRetry: TimerToken?
+    @ObservationIgnored private var rerouteRetry: TimerToken?
     @ObservationIgnored private var blockedFromLockScreenAt: MonotonicInstant?
     /// A place held on the map while a route is open; the rider says what to do with it.
     var droppedPin: DroppedPin?
@@ -461,6 +468,7 @@ final class AppModel {
     private static let onboardingKey = "hasCompletedOnboarding"
     private static let destinationsKey = "keepsDestinations"
     private static let zoomKey = "zoomsWithSpeed"
+    private static let drivingSideKey = "drivingSide"
     private static let fasterKey = "looksForFasterRoutes"
     private static let bendsKey = "warnsOfBends"
     private static let trafficKey = "warnsOfTraffic"
@@ -528,6 +536,7 @@ final class AppModel {
         energySaving = defaults.bool(forKey: Self.energyKey)
         keepsDestinations = defaults.object(forKey: Self.destinationsKey) as? Bool ?? true
         zoomsWithSpeed = defaults.object(forKey: Self.zoomKey) as? Bool ?? true
+        drivingSidePreference = defaults.string(forKey: Self.drivingSideKey).flatMap(DrivingSidePreference.init(rawValue:)) ?? .automatic
         looksForFasterRoutes = defaults.object(forKey: Self.fasterKey) as? Bool ?? true
         warnsOfBends = defaults.object(forKey: Self.bendsKey) as? Bool ?? true
         warnsOfTraffic = defaults.object(forKey: Self.trafficKey) as? Bool ?? true
@@ -551,6 +560,7 @@ final class AppModel {
         coordinator.onActivity = { [weak self] in self?.scheduleWake() }
         coordinator.statusProfile = statusProfile
         provider?.setZoomsWithSpeed(zoomsWithSpeed)
+        provider?.setDrivingSide(activeDrivingSide)
         provider?.onSnapshot = { [weak self] in self?.receive($0) }
         (provider as? AppleNavigationProvider)?.onPreviewRouteSelection = { [weak self] handle, option in
             self?.selectPreviewRoute(handle, option: option)
@@ -1117,9 +1127,23 @@ final class AppModel {
         guard case .preview = stage, let proposal, proposal.reason == .initial, proposal.context.savedRoute != nil,
               nearest != joinsNearest else { return }
         joinsNearest = nearest
+        recalculateWhenAllowed()
+    }
+
+    private func recalculateWhenAllowed() {
         recalculation?.cancel()
         guard routeGate.cooldown > .zero else { return recalculatePreview() }
         recalculation = timers.schedule(after: routeGate.cooldown) { [weak self] in self?.recalculatePreview() }
+    }
+
+    /// The turns of a saved line were worked out for the other side, so they are worked out again.
+    private func drivingSideChanged() {
+        provider?.setDrivingSide(activeDrivingSide)
+        if case .preview = stage, proposal?.context.savedRoute != nil {
+            recalculateWhenAllowed()
+        } else if canReportBlockedRoad, let ride, ride.savedRoute != nil, ride.isFinalLeg {
+            rerouteWhenAllowed()
+        }
     }
 
     // MARK: Group ride
@@ -1296,7 +1320,7 @@ final class AppModel {
     /// outside a preview. Reads what was already calculated; requests nothing.
     var rehearsalSteps: [GuidanceStep] {
         guard case .preview = stage else { return [] }
-        if mode == .simulation { return RouteRehearsal.steps(for: FixtureRoute.demo) }
+        if mode == .simulation { return fixture.map { RouteRehearsal.steps(for: $0.route) } ?? [] }
         guard let proposal, let selectedRouteID else { return [] }
         return provider?.rehearsalSteps(proposal.handle, option: selectedRouteID) ?? []
     }
@@ -1542,7 +1566,7 @@ final class AppModel {
         coordinator.beginSession(session)
         ride = context
         arrivalFinalized = false
-        let route = FixtureRoute.demo
+        let route = FixtureRoute.demo(activeDrivingSide)
         let source = FixtureNavigationSource(route: route, clock: clock)
         source.onSnapshot = { [weak self] in self?.receive($0) }
         fixture = source
@@ -1743,10 +1767,14 @@ final class AppModel {
         guard canReportBlockedRoad, let (line, along) = provider?.riddenLine,
               let road = BlockedRoad(on: line, from: along, metres: metres, speed: provider?.lastFix?.sample.speed ?? 0) else { return }
         blocked.append(road)
+        rerouteWhenAllowed()
+    }
+
+    private func rerouteWhenAllowed() {
         retireOperation()
-        blockedRetry?.cancel()
+        rerouteRetry?.cancel()
         guard routeGate.cooldown > .zero else { return requestReroute(.manual) }
-        blockedRetry = timers.schedule(after: routeGate.cooldown) { [weak self] in self?.requestReroute(.manual) }
+        rerouteRetry = timers.schedule(after: routeGate.cooldown) { [weak self] in self?.requestReroute(.manual) }
     }
 
     /// What the Lock Screen may offer right now.
@@ -1933,7 +1961,7 @@ final class AppModel {
         legTimer?.cancel()
         legRequest = nil
         heldRoutes.clear()
-        blockedRetry?.cancel()
+        rerouteRetry?.cancel()
         blocked = []
     }
 
@@ -2804,6 +2832,8 @@ final class AppModel {
         wake = nil
         wakeAt = nil
         wakeUp()
+        // The phone's region may have been changed meanwhile.
+        provider?.setDrivingSide(activeDrivingSide)
         bike.resumeIfGivenUp()
         group.checkConnection()
     }

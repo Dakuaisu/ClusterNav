@@ -135,6 +135,7 @@ The [setup guide](docs/setup.md) covers Xcode first-launch setup, Developer Mode
 - **Twisty routes.** **Look for a twistier route** in the preview asks once more without highways, up to 60% longer than the quickest. If you start a slower route on purpose, a faster one is only offered when it saves at least two minutes more than you gave up. A missed turn still leads to the quickest route.
 - **Shorter order of stops.** With two or more stops, **Find a shorter order** compares your order with the shortest one by road and shows the saving; nothing changes until you tap **Use this order**.
 - **Voice.** The best English voice installed is used, a woman's where there is one. **Ride settings → Voice** lists the others and plays a sample. Apps can't download voices: get an Enhanced or Premium one in the iPhone's Settings under **Accessibility → Spoken Content → Voices**. A short chime wakes a headset that has been quiet for a few seconds; turn it off with **Chime before directions**.
+- **Driving side.** Decides which way round roundabouts go and the side of U-turns. **Auto** follows the region set in the iPhone's settings, not where you are, so choose a side under **Ride settings → Driving side** when you ride in a country that drives on the other one. A change also applies to the ride in progress.
 - **Map zoom.** On a ride the map is closer in slow streets and before a turn, and further away with more road ahead when fast. Moving the map stops it until you tap the arrow button. Turn it off with **Zoom the map with speed**.
 - **Cockpit.** While riding, tap the gauge button for a black, high-contrast view of the next turn; tap the map button to go back. The screen stays awake while riding unless Energy saving is on.
 - **Siri.** "Ride home in ClusterNav" or "Ride to" Home, Work or a favourite finds the fastest route and starts. "Ride somewhere in ClusterNav" asks where to and only shows the route, because a name can be misheard or match another place. "Just ride", "Road blocked", "Find fuel", "End ride", "Ride status", "Skip the next stop" and "Message my group" work too, each followed by "in ClusterNav". The ones for use during a ride answer without opening the app. iOS allows ten such phrases for one app; previewing a route and finding the parked bike are still there as actions in the Shortcuts app. Not yet tried with a headset on the road.
@@ -203,7 +204,8 @@ Neither suite validates road safety or physical-cluster compatibility. In the [r
 - A bike that goes out of reach is reconnected by iOS when it is back in range, until you tap **Bike → Disconnect**. After about 100 failed connections in a row the app gives up until you open it again, start a ride or tap **Connect**.
 - Real helmet or earphone voice output and sharing from another app's Share sheet still need device testing.
 - ETA is Apple's route time scaled by remaining distance. It is refreshed about every five minutes when Apple's answers include the road you are on, but not on GPX routes or without a connection.
-- Guidance supports **left-hand traffic only**. Maneuver classification uses English instructions, with a more conservative geometry fallback for other languages.
+- Right-hand traffic is new and has been checked against real Apple Maps routes, but not ridden. With the wrong driving side set, roundabout exits can point the wrong way.
+- Maneuver classification uses English instructions, with a more conservative geometry fallback for other languages.
 - iOS does not let this app answer phone calls or read caller names.
 
 ## Documentation

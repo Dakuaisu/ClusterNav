@@ -40,15 +40,18 @@ public struct FixtureRoute: Sendable, Equatable, Identifiable {
     public var totalMetres: Int { steps.reduce(0) { $0 + $1.lengthMetres } }
 
     /// Synthetic demo used by the no-key simulation; no real place or route.
-    public static let demo = FixtureRoute(name: "Demo loop", steps: [
-        FixtureStep(.straight, after: 150, road: "Start Road"),
-        FixtureStep(.turnLeft, after: 400, road: "First Cross"),
-        FixtureStep(.turnRight, after: 650, road: "Second Main"),
-        FixtureStep(.roundaboutClockwise, after: 1_200, exit: 2, direction: .straight, road: "Circle"),
-        FixtureStep(.slightLeft, after: 500, road: "Service Road"),
-        FixtureStep(.uTurnRight, after: 300),
-        FixtureStep(.arrival, after: 250, road: "Destination"),
-    ])
+    public static func demo(_ side: DrivingSide) -> FixtureRoute {
+        FixtureRoute(name: "Demo loop", steps: [
+            FixtureStep(.straight, after: 150, road: "Start Road"),
+            FixtureStep(.turnLeft, after: 400, road: "First Cross"),
+            FixtureStep(.turnRight, after: 650, road: "Second Main"),
+            FixtureStep(side == .left ? .roundaboutClockwise : .roundaboutCounterClockwise, after: 1_200, exit: 2,
+                        direction: .straight, road: "Circle"),
+            FixtureStep(.slightLeft, after: 500, road: "Service Road"),
+            FixtureStep(side == .left ? .uTurnRight : .uTurnLeft, after: 300),
+            FixtureStep(.arrival, after: 250, road: "Destination"),
+        ])
+    }
 }
 
 /// Replays a synthetic route on an injected clock. Never touches the network.
