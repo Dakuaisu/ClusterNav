@@ -6,6 +6,7 @@ import RideCore
 final class FakeSpeech: SpeechClient {
     var onFinish: ((Int) -> Void)?
     var voiceIdentifier: String?
+    var language = SpeechLanguage.english
     private(set) var spoken: [(text: String, tag: Int)] = []
     private(set) var stops = 0
 

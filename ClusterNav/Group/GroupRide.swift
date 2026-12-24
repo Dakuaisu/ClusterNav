@@ -75,7 +75,7 @@ final class GroupRide {
     @ObservationIgnored var onSharingChange: ((Bool) -> Void)?
     /// Riders or the meeting point changed and the map should follow.
     @ObservationIgnored var onMapChange: (() -> Void)?
-    @ObservationIgnored var speak: ((String) -> Void)?
+    @ObservationIgnored var speak: ((SpokenLine) -> Void)?
     @ObservationIgnored var routeProgress: () -> (line: RouteLine, along: Double)? = { nil }
     @ObservationIgnored var savesEnergy: () -> Bool = { false }
 
@@ -454,29 +454,31 @@ final class GroupRide {
     // MARK: News
 
     private func announce(_ event: GroupRoster.Event) {
-        let text: String
+        let line: SpokenLine
         var urgent = false
         switch event {
         case .joined(let rider): return show("\(Self.called(rider)) joined")
         case .left(let rider): return show("\(Self.called(rider)) left the group")
         case .note(let rider, let kind):
-            text = "\(Self.called(rider)): \(Self.label(kind))"
+            line = SpokenLine("\(Self.called(rider)): \(Self.label(kind))",
+                              "\(Self.called(rider, in: .spanish)): \(Self.label(kind, in: .spanish))")
             urgent = kind == .help
             if kind == .allGood, banner?.text == "\(Self.called(rider)): \(Self.label(.help))" { dismissBanner() }
         case .meet(let rider):
             meetIsWaiting = false
-            text = "\(Self.called(rider)) set a meeting point"
+            line = SpokenLine("\(Self.called(rider)) set a meeting point", "\(Self.called(rider, in: .spanish)) puso un punto de encuentro")
         case .meetCleared(let rider):
             meetIsWaiting = false
-            text = "\(Self.called(rider)) called off the meeting point"
+            line = SpokenLine("\(Self.called(rider)) called off the meeting point",
+                              "\(Self.called(rider, in: .spanish)) canceló el punto de encuentro")
         case .plan(let rider):
             // Someone else's newer plan replaces the one offered here.
             offeredPlan = nil
             planIsWaiting = false
-            text = "\(Self.called(rider)) shared a route to follow"
+            line = SpokenLine("\(Self.called(rider)) shared a route to follow", "\(Self.called(rider, in: .spanish)) compartió una ruta para seguir")
         }
-        show(text, urgent: urgent)
-        speak?(text)
+        show(line.english, urgent: urgent)
+        speak?(line)
     }
 
     private func show(_ text: String, urgent: Bool = false) {
@@ -507,11 +509,15 @@ final class GroupRide {
             let since = apartSince[rider.id] ?? now
             apartSince[rider.id] = since
             guard now.duration(since: since) >= Self.apartFor, warned.insert(rider.id).inserted else { continue }
-            let far = "\(Int((gap.metres / 1_000).rounded())) kilometre\(gap.metres < 1_500 ? "" : "s")"
-            let text = gap.side == .ahead ? "You are \(far) behind \(Self.called(rider.name)), the lead"
-                : "\(Self.called(rider.name))\(rider.role == .sweep ? ", the sweep," : "") is \(far) behind"
-            show(text)
-            speak?(text)
+            let far = Int((gap.metres / 1_000).rounded()), plural = gap.metres < 1_500 ? "" : "s"
+            let name = Self.called(rider.name), nombre = Self.called(rider.name, in: .spanish)
+            let line = gap.side == .ahead
+                ? SpokenLine("You are \(far) kilometre\(plural) behind \(name), the lead",
+                             "Vas \(far) kilómetro\(plural) detrás de \(nombre), que va al frente")
+                : SpokenLine("\(name)\(rider.role == .sweep ? ", the sweep," : "") is \(far) kilometre\(plural) behind",
+                             "\(nombre)\(rider.role == .sweep ? ", que cierra el grupo," : "") va \(far) kilómetro\(plural) atrás")
+            show(line.english)
+            speak?(line)
         }
     }
 
@@ -522,17 +528,20 @@ final class GroupRide {
         called(rider.name) + (rider.role.map { " · \(title($0))" } ?? "")
     }
 
-    static func called(_ name: String) -> String { name.isEmpty ? "A rider" : name }
+    static func called(_ name: String, in language: SpeechLanguage = .english) -> String {
+        name.isEmpty ? (language == .spanish ? "Alguien del grupo" : "A rider") : name
+    }
 
-    static func label(_ kind: GroupMessage.Note) -> String {
-        switch kind {
-        case .fuel: "stopping for fuel"
-        case .wait: "wait for me"
-        case .goOn: "go on without me"
-        case .pullOver: "pulling over"
-        case .allGood: "all good"
-        case .help: "needs help"
+    static func label(_ kind: GroupMessage.Note, in language: SpeechLanguage = .english) -> String {
+        let line = switch kind {
+        case .fuel: SpokenLine("stopping for fuel", "paro por combustible")
+        case .wait: SpokenLine("wait for me", "espérame")
+        case .goOn: SpokenLine("go on without me", "sigue sin mí")
+        case .pullOver: SpokenLine("pulling over", "me detengo a un lado")
+        case .allGood: SpokenLine("all good", "todo bien")
+        case .help: SpokenLine("needs help", "necesita ayuda")
         }
+        return line.text(in: language)
     }
 
     // MARK: What the screens show

@@ -149,10 +149,10 @@ struct GroupRideFlowTests {
                                state: .active, step: GuidanceStep(maneuver: .turnLeft, distanceMetres: 250, sequence: sequence),
                                remainingMetres: 5_000, remainingSeconds: 600)
         }
-        voice.announce("Ravi: wait for me")
+        voice.announce(SpokenLine("Ravi: wait for me", ""))
         voice.handle(turn(1), eligible: true)
         #expect(speech.texts.count == 2 && speech.texts[1].contains("turn left") && speech.stops == 1)
-        voice.announce("Ravi: stopping for fuel")
+        voice.announce(SpokenLine("Ravi: stopping for fuel", ""))
         #expect(speech.texts.count == 2)
         speech.finish()
         #expect(speech.texts.last == "Ravi: stopping for fuel")

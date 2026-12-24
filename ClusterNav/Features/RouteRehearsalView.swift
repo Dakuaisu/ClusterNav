@@ -18,7 +18,7 @@ struct RouteRehearsalView: View {
                     let step = steps[min(current, steps.count - 1)]
                     Section {
                         TurnCard(snapshot: nil, rehearsal: step)
-                        Text(RouteRehearsal.cue(for: step, style: model.voiceStyle) ?? "The app does not announce this turn.")
+                        Text(RouteRehearsal.cue(for: step, style: model.voiceStyle, language: model.voice.language) ?? "The app does not announce this turn.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                             .accessibilityIdentifier("rehearsalCue")

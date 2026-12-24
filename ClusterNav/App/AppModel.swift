@@ -605,9 +605,9 @@ final class AppModel {
         }
         group.routeProgress = { [weak self] in self?.provider?.riddenLine }
         group.savesEnergy = { [weak self] in self.map { $0.energySaving || $0.isHot } ?? false }
-        group.speak = { [weak self] text in
+        group.speak = { [weak self] line in
             guard let self, speaksGroupNews else { return }
-            voice.announce(text)
+            voice.announce(line)
         }
         if dependencies == nil {
             NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil,
@@ -1328,13 +1328,13 @@ final class AppModel {
     /// Speaks one step's cue on the audio output in use now. Only in a preview: never
     /// over a ride's own directions.
     func hearRehearsalCue(_ step: GuidanceStep) {
-        guard case .preview = stage, let text = RouteRehearsal.cue(for: step, style: voiceStyle) else { return }
+        guard case .preview = stage, let text = RouteRehearsal.cue(for: step, style: voiceStyle, language: voice.language) else { return }
         voice.speakSample(text)
     }
 
     /// On a ride it waits its turn behind the directions.
-    func testVoice(_ text: String) {
-        if isRiding { voice.announce(text) } else { voice.speakSample(text) }
+    func testVoice(_ line: SpokenLine) {
+        if isRiding { voice.announce(line) } else { voice.speakSample(line.text(in: voice.language)) }
     }
 
     /// With the results of checking it, and the key it gave.
@@ -1864,7 +1864,7 @@ final class AppModel {
         trafficTimer?.cancel()
         trafficDelay = minutes
         trafficTimer = timers.schedule(after: Self.trafficDelayLifetime) { [weak self] in self?.trafficDelay = nil }
-        voice.announce("Traffic ahead. About \(minutes) minutes more.")
+        voice.announce(SpokenLine("Traffic ahead. About \(minutes) minutes more.", "Hay tráfico más adelante. Unos \(minutes) minutos más."))
     }
 
     func dismissTrafficDelay() {
@@ -1878,16 +1878,19 @@ final class AppModel {
         let wait = switchesToFasterRoutes ? Self.fasterSwitchDelay : Self.fasterOfferLifetime
         fasterTimer?.cancel()
         fasterTimer = timers.schedule(after: wait) { [weak self] in self?.fasterOfferUnanswered() }
-        voice.announce("There's a faster route. It saves about \(offer.minutes) minutes."
-                       + (offer.option.hasTolls ? " It has tolls." : "")
-                       + (switchesToFasterRoutes ? " Switching soon, unless you cancel." : ""))
+        voice.announce(SpokenLine("There's a faster route. It saves about \(offer.minutes) minutes."
+                                  + (offer.option.hasTolls ? " It has tolls." : "")
+                                  + (switchesToFasterRoutes ? " Switching soon, unless you cancel." : ""),
+                                  "Hay una ruta más rápida. Ahorra unos \(offer.minutes) minutos."
+                                  + (offer.option.hasTolls ? " Tiene peajes." : "")
+                                  + (switchesToFasterRoutes ? " Cambiaremos pronto, a menos que canceles." : "")))
     }
 
     private func fasterOfferUnanswered() {
         guard switchesToFasterRoutes else { return declineFasterRoute() }
         // Without a current position the turn-off may already be behind the rider.
         guard health.directionEligible else { return withdrawFasterRoute() }
-        if takeFasterRoute() { voice.announce("Switched to the faster route.") }
+        if takeFasterRoute() { voice.announce(SpokenLine("Switched to the faster route.", "Ahora vas por la ruta más rápida.")) }
     }
 
     func declineFasterRoute() {
@@ -2087,7 +2090,9 @@ final class AppModel {
                 if !keepReplacementMessage { routeOperation = .idle }
             case .manual, .offRoute, .replacement:
                 if !keepReplacementMessage { routeOperation = .failed(op.reason, failure.message) }
-                if failure == .blocked, op.reason == .manual { voice.announce("No way round the blocked road was found.") }
+                if failure == .blocked, op.reason == .manual {
+                    voice.announce(SpokenLine("No way round the blocked road was found.", "No se encontró un desvío para la vía cortada."))
+                }
             }
         case .success(let route):
             record(.routeRequest(.succeeded))
@@ -2683,13 +2688,17 @@ final class AppModel {
         guard let next, next.isHeavy, next.along != bendSpoken?.along,
               bendSpoken.map({ clock.now.duration(since: $0.at) >= Self.bendVoicePause }) ?? true else { return }
         bendSpoken = (next.along, clock.now)
-        voice.announce("\(next.isHairpin ? "Hairpin" : "Sharp bend") \(next.isLeft ? "left" : "right").")
+        voice.announce(SpokenLine("\(next.isHairpin ? "Hairpin" : "Sharp bend") \(next.isLeft ? "left" : "right").",
+                                  "Curva \(next.isHairpin ? "muy cerrada" : "cerrada") a la \(next.isLeft ? "izquierda" : "derecha")."))
     }
 
     private func announceApproach(_ approach: RouteApproach) {
         guard !approachAnnounced else { return }
         approachAnnounced = true
-        voice.announce("No connection for directions. Your route is \(VoicePromptPlanner.spoken(Int(approach.metres))) to the \(approach.compass).")
+        let metres = Int(approach.metres)
+        voice.announce(SpokenLine(
+            "No connection for directions. Your route is \(VoicePromptPlanner.spoken(metres)) to the \(approach.compass).",
+            "Sin conexión para calcular la ruta. La tienes a \(VoicePromptPlanner.spoken(metres, in: .spanish)), hacia el \(approach.compass(in: .spanish))."))
     }
 
     func repeatInstruction() {
@@ -2769,7 +2778,7 @@ final class AppModel {
         guard let new else {
             let hasFix = provider?.lastFix.map { clock.now < $0.expiresAt } ?? false
             if had, isRiding, !arrivalFinalized, health.estimating, !hasFix, guidance.map({ !isCurrent($0) }) ?? true {
-                voice.announce("Directions are paused until GPS is back.")
+                voice.announce(SpokenLine("Directions are paused until GPS is back.", "Indicaciones en pausa hasta que vuelva el GPS."))
             }
             estimateWarned = nil
             return

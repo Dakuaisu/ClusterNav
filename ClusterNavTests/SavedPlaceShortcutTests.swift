@@ -156,16 +156,16 @@ struct SavedPlaceShortcutTests {
 
     @Test func justRidingAndEndingByVoice() {
         let h = RideHarness()
-        #expect(h.model.endRideByVoice() == AppModel.notRiding && h.model.blockRoadByVoice() == AppModel.notRiding)
+        #expect(h.model.endRideByVoice() == AppModel.notRiding && h.model.blockRoadByVoice().english == AppModel.notRiding)
         #expect(ask(.free, h).isEmpty && h.model.freeRide != nil)
-        #expect(h.model.blockRoadByVoice() == AppModel.notRiding)
+        #expect(h.model.blockRoadByVoice().english == AppModel.notRiding)
         #expect(h.model.endRideByVoice() == "Ride ended." && h.model.freeRide == nil)
     }
 
     @Test func aBlockedRoadAndFuelByVoice() async {
         let h = RideHarness()
         h.startRide()
-        #expect(h.model.blockRoadByVoice().hasPrefix("I can't"))
+        #expect(h.model.blockRoadByVoice().english.hasPrefix("I can't"))
         h.spy.riddenLine = (RouteLine(points: [h.office, FakeDirections.point(h.office, x: 0, y: 9_000)])!, 0)
         let finder = FakeStopFinder()
         h.model.stopFinder = finder
@@ -175,7 +175,7 @@ struct SavedPlaceShortcutTests {
         let answer = await h.model.findFuelByVoice()
         #expect(answer.contains("Indian Oil"), "\(answer)")
         h.wait()
-        #expect(h.model.blockRoadByVoice().hasPrefix("Looking") && h.model.blocked.count == 1)
+        #expect(h.model.blockRoadByVoice().english.hasPrefix("Looking") && h.model.blocked.count == 1)
         #expect(h.spy.rerouteRequests.count == 1)
     }
 }

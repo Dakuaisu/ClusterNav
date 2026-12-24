@@ -29,10 +29,13 @@ public struct GuidanceEstimate: Sendable, Equatable {
     }
 
     /// "About 300 metres to the turn: turn left. ..." for one early spoken warning.
-    public var spokenWarning: String {
-        let what = VoicePromptPlanner.phrase(step, roads: false)
-        return isNear ? "No GPS. Watch for your next turn: \(what)."
-            : "No GPS. In about \(VoicePromptPlanner.spoken(step.distanceMetres)), \(what). Watch for it."
+    public var spokenWarning: SpokenLine {
+        func what(_ language: SpeechLanguage) -> String { VoicePromptPlanner.phrase(step, roads: false, in: language) }
+        func far(_ language: SpeechLanguage) -> String { VoicePromptPlanner.spoken(step.distanceMetres, in: language) }
+        return isNear ? SpokenLine("No GPS. Watch for your next turn: \(what(.english)).",
+                                   "Sin GPS. Presta atención al próximo giro: \(what(.spanish)).")
+            : SpokenLine("No GPS. In about \(far(.english)), \(what(.english)). Watch for it.",
+                         "Sin GPS. En aproximadamente \(far(.spanish)), \(what(.spanish)). Presta atención.")
     }
 }
 

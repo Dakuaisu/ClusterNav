@@ -56,13 +56,18 @@ public struct VoicePromptPlanner: Sendable {
     }
 
     private var step: StepKey?
-    private var spoken: Stage = .none
+    private var stage: Stage = .none
     private var lastState: NavigationState?
     public var style: VoiceStyle
+    public var language: SpeechLanguage
 
-    public init(style: VoiceStyle = .detailed) {
+    public init(style: VoiceStyle = .detailed, language: SpeechLanguage = .english) {
         self.style = style
+        self.language = language
     }
+
+    private func say(_ english: String, _ spanish: String) -> String { language == .spanish ? spanish : english }
+    private func spoken(_ metres: Int) -> String { Self.spoken(metres, in: language) }
 
     public mutating func prompt(for snapshot: NavigationSnapshot) -> String? {
         next(for: snapshot)?.text
@@ -79,32 +84,36 @@ public struct VoicePromptPlanner: Sendable {
     /// The current instruction again, on request. Nil unless guidance is active.
     public func repeatPrompt(for snapshot: NavigationSnapshot) -> String? {
         guard snapshot.state == .active, let next = snapshot.step, next.maneuver != .unsupported else { return nil }
-        if next.maneuver == .straight { return "Continue straight for \(Self.spoken(next.distanceMetres))." }
-        return "In \(Self.spoken(next.distanceMetres)), \(phrase(next))\(Self.chained(snapshot))."
+        if next.maneuver == .straight { return straight(next.distanceMetres) }
+        return ahead(next.distanceMetres, phrase(next) + chained(snapshot))
     }
 
     /// The current instruction for a cue that was due but not heard: worded as the
     /// final cue when the maneuver is that close, otherwise with the current distance.
     public func resumePrompt(for snapshot: NavigationSnapshot) -> String? {
         guard let text = repeatPrompt(for: snapshot), let next = snapshot.step else { return nil }
-        if next.maneuver != .straight, next.distanceMetres <= Self.nowMetres { return "Now, \(phrase(next))\(Self.chained(snapshot))." }
+        if next.maneuver != .straight, next.distanceMetres <= Self.nowMetres { return now(phrase(next) + chained(snapshot)) }
         return text
     }
+
+    private func straight(_ metres: Int) -> String { say("Continue straight for", "Continúa recto durante") + " \(spoken(metres))." }
+    private func ahead(_ metres: Int, _ what: String) -> String { say("In", "En") + " \(spoken(metres)), \(what)." }
+    private func now(_ what: String) -> String { say("Now", "Ahora") + ", \(what)." }
 
     private mutating func plan(_ snapshot: NavigationSnapshot) -> String? {
         defer { lastState = snapshot.state }
         switch snapshot.state {
         case .rerouting:
-            return lastState == .rerouting ? nil : "Rerouting."
+            return lastState == .rerouting ? nil : say("Rerouting.", "Recalculando la ruta.")
         case .noLocation:
-            return lastState == .noLocation ? nil : "GPS signal lost."
+            return lastState == .noLocation ? nil : say("GPS signal lost.", "Se perdió la señal de GPS.")
         case .arrived:
-            return lastState == .arrived ? nil : "You have arrived."
+            return lastState == .arrived ? nil : say("You have arrived.", "Has llegado a tu destino.")
         case .active:
             break
         default:
             step = nil
-            spoken = .none
+            stage = .none
             return nil
         }
         guard let next = snapshot.step, next.maneuver != .unsupported else { return nil }
@@ -113,45 +122,46 @@ public struct VoicePromptPlanner: Sendable {
                           direction: next.roundaboutDirection, road: next.roadText, sequence: next.sequence)
         if key != step {
             step = key
-            spoken = .none
+            stage = .none
         }
         let d = next.distanceMetres
         let phrase = phrase(next)
 
         if next.maneuver == .straight {
-            guard spoken == .none, d >= 1_000 else { return nil }
-            spoken = .now
-            return "Continue straight for \(Self.spoken(d))."
+            guard stage == .none, d >= 1_000 else { return nil }
+            stage = .now
+            return straight(d)
         }
         if d <= Self.nowMetres {
-            guard spoken < .now else { return nil }
-            spoken = .now
-            return "Now, \(phrase)\(Self.chained(snapshot))."
+            guard stage < .now else { return nil }
+            stage = .now
+            return now(phrase + chained(snapshot))
         }
         if d <= Self.midMetres {
-            guard spoken < .mid else { return nil }
-            spoken = .mid
-            return "In \(Self.spoken(d)), \(phrase)\(Self.chained(snapshot))."
+            guard stage < .mid else { return nil }
+            stage = .mid
+            return ahead(d, phrase + chained(snapshot))
         }
         if style == .detailed, d <= Self.farMetres, d >= Self.farFloorMetres {
-            guard spoken < .far else { return nil }
-            spoken = .far
-            return "In \(Self.spoken(d)), \(phrase)."
+            guard stage < .far else { return nil }
+            stage = .far
+            return ahead(d, phrase)
         }
         return nil
     }
 
     /// ", then turn right" for a turn that follows at once.
-    static func chained(_ snapshot: NavigationSnapshot) -> String {
-        snapshot.followingStep.map { ", then \(phrase($0, roads: false))" } ?? ""
+    private func chained(_ snapshot: NavigationSnapshot) -> String {
+        snapshot.followingStep.map { say(", then ", ", y luego ") + Self.phrase($0, roads: false, in: language) } ?? ""
     }
 
     func phrase(_ step: GuidanceStep) -> String {
-        Self.phrase(step, roads: style == .detailed)
+        Self.phrase(step, roads: style == .detailed, in: language)
     }
 
-    public static func phrase(_ step: GuidanceStep, roads: Bool = true) -> String {
+    public static func phrase(_ step: GuidanceStep, roads: Bool = true, in language: SpeechLanguage = .english) -> String {
         let road = roads ? step.roadText : nil
+        if language == .spanish { return SpanishPhrases.phrase(step, road: road) }
         let onto = road.map { " onto \($0)" } ?? ""
         switch step.maneuver {
         case .turnLeft: return "turn left" + onto
@@ -216,16 +226,18 @@ public struct VoicePromptPlanner: Sendable {
     }
 
     /// "300 metres" (nearest 50) or "1.5 kilometres".
-    public static func spoken(_ metres: Int) -> String {
+    public static func spoken(_ metres: Int, in language: SpeechLanguage = .english) -> String {
+        let spanish = language == .spanish
         if metres < 1_000 {
             let rounded = max(50, Int((Double(metres) / 50).rounded()) * 50)
-            return "\(rounded) metres"
+            return "\(rounded) \(spanish ? "metros" : "metres")"
         }
-        let km = (Double(metres) / 100).rounded() / 10
+        let km = (Double(metres) / 100).rounded() / 10, unit = spanish ? "kilómetro" : "kilometre"
         if km == km.rounded() {
             let whole = Int(km)
-            return whole == 1 ? "1 kilometre" : "\(whole) kilometres"
+            return whole == 1 ? "1 \(unit)" : "\(whole) \(unit)s"
         }
-        return String(format: "%.1f kilometres", km)
+        let number = String(format: "%.1f", km)
+        return "\(spanish ? number.replacingOccurrences(of: ".", with: ",") : number) \(unit)s"
     }
 }

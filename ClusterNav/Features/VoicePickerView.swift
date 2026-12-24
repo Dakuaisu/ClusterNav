@@ -1,3 +1,4 @@
+import RideCore
 import SwiftUI
 
 extension SpokenVoice {
@@ -10,7 +11,7 @@ struct VoicePickerView: View {
     @Environment(AppModel.self) private var model
     @State private var voices: [SpokenVoice] = []
 
-    static let sample = "In 300 metres, turn left onto MG Road."
+    static let sample = SpokenLine("In 300 metres, turn left onto MG Road.", "En 300 metros, gira a la izquierda por Calle Mayor.")
 
     var body: some View {
         List {
@@ -20,9 +21,9 @@ struct VoicePickerView: View {
                     Button("Test voice", systemImage: "speaker.wave.2.fill") { model.testVoice(Self.sample) }
                         .accessibilityIdentifier("testVoiceButton")
                 } footer: {
-                    if !voices.isEmpty, !voices.contains(where: { $0.quality > .standard }) {
-                        Text("For a more natural voice, download an Enhanced or Premium English voice in the iPhone's Settings, under Accessibility > Spoken Content > Voices.")
-                    }
+                    let better = voices.isEmpty || voices.contains { $0.quality > .standard } ? ""
+                        : " For a more natural one, download an Enhanced or Premium voice in the iPhone's Settings, under Accessibility > Spoken Content > Voices."
+                    Text("Directions are spoken in the voice's own language, English or Spanish." + better)
                 }
                 ForEach(SpokenVoice.Quality.allCases.reversed(), id: \.self) { quality in
                     let found = voices.filter { $0.quality == quality }.sorted { ($0.language, $0.name) < ($1.language, $1.name) }

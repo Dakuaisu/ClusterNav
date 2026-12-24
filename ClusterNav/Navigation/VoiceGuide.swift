@@ -9,6 +9,8 @@ protocol SpeechClient: AnyObject {
     var onFinish: ((Int) -> Void)? { get set }
     /// Nil for the best one installed.
     var voiceIdentifier: String? { get set }
+    /// What the voice in use speaks.
+    var language: SpeechLanguage { get }
     /// With `chime`, a soft tone first and a moment for a headset to wake up.
     func speak(_ text: String, tag: Int, chime: Bool)
     func stop()
@@ -67,6 +69,7 @@ final class VoiceGuide {
     var style: VoiceStyle {
         didSet { planner.style = style }
     }
+    var language: SpeechLanguage { speech.language }
 
     /// Helmet headsets sleep between directions and swallow the first words.
     @ObservationIgnored var chimes = true
@@ -86,7 +89,7 @@ final class VoiceGuide {
     @ObservationIgnored private var lost: VoicePrompt?
     /// News about the group being spoken; any direction cuts it.
     @ObservationIgnored private var announcing = false
-    @ObservationIgnored private var announcement: String?
+    @ObservationIgnored private var announcement: SpokenLine?
     @ObservationIgnored private var latest: NavigationSnapshot?
     @ObservationIgnored private var nextTag = 0
     @ObservationIgnored private var eligible = false
@@ -149,6 +152,7 @@ final class VoiceGuide {
         // Held or stale turns are not planned at all, so a stage that was never
         // spoken can still be spoken once it is current and allowed again.
         guard enabled, holds.isEmpty else { return }
+        planner.language = language
         if eligible || snapshot.state != .active, let prompt = planner.next(for: snapshot) {
             if prompt.priority == .turn { lost = nil }
             enqueue(prompt)
@@ -158,6 +162,7 @@ final class VoiceGuide {
     }
 
     private func speakLost() {
+        planner.language = language
         guard enabled, holds.isEmpty, current == nil, let prompt = lost,
               isCurrent(prompt, speaking: false), let latest,
               let text = planner.resumePrompt(for: latest) else { return }
@@ -168,6 +173,7 @@ final class VoiceGuide {
 
     /// The current instruction again; refused while held or not current.
     func repeatCurrent(eligible: Bool) {
+        planner.language = language
         guard enabled, holds.isEmpty, eligible, let latest, let text = planner.repeatPrompt(for: latest) else { return }
         self.eligible = eligible
         pending = nil
@@ -192,14 +198,14 @@ final class VoiceGuide {
     }
 
     /// News about the group. Waits for directions to finish and never delays one.
-    func announce(_ text: String) {
+    func announce(_ line: SpokenLine) {
         guard enabled, holds.isEmpty else { return }
         guard current == nil else {
-            announcement = text
+            announcement = line
             return
         }
         announcement = nil
-        say(VoicePrompt(text: text, priority: .status, session: SessionID(), generation: RouteGeneration(0)))
+        say(VoicePrompt(text: line.text(in: language), priority: .status, session: SessionID(), generation: RouteGeneration(0)))
         announcing = current != nil
     }
 
@@ -393,6 +399,8 @@ final class SystemSpeechClient: NSObject, SpeechClient, AVSpeechSynthesizerDeleg
             ?? AVSpeechSynthesisVoice(language: "en-IN") ?? AVSpeechSynthesisVoice(language: "en-GB")
         return voice
     }
+
+    var language: SpeechLanguage { SpeechLanguage(code: currentVoice()?.language) }
 
     func speak(_ text: String, tag: Int, chime: Bool) {
         let utterance = AVSpeechUtterance(string: text)

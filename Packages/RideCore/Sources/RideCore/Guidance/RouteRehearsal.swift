@@ -27,10 +27,10 @@ public enum RouteRehearsal {
     }
 
     /// What the rider would hear for this step, or nil for a turn the app never announces.
-    public static func cue(for step: GuidanceStep, style: VoiceStyle) -> String? {
+    public static func cue(for step: GuidanceStep, style: VoiceStyle, language: SpeechLanguage = .english) -> String? {
         let snapshot = NavigationSnapshot(session: SessionID(), generation: RouteGeneration(0),
                                           observedAt: MonotonicInstant(offset: .zero), state: .active, step: step,
                                           remainingMetres: step.distanceMetres, remainingSeconds: 0)
-        return VoicePromptPlanner(style: style).repeatPrompt(for: snapshot)
+        return VoicePromptPlanner(style: style, language: language).repeatPrompt(for: snapshot)
     }
 }

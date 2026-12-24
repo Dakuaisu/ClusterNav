@@ -175,7 +175,7 @@ struct RoadmapTests {
     // MARK: Voice actions
 
     @Test func voiceActionsSayWhatHappened() throws {
-        #expect(h.model.skipStopByVoice() == AppModel.notRiding && h.model.spokenRideStatus() == AppModel.notRiding)
+        #expect(h.model.skipStopByVoice().english == AppModel.notRiding && h.model.spokenRideStatus() == AppModel.notRiding)
         #expect(h.model.tellGroupByVoice(.fuel) == "You're not in a group ride.")
         #expect(h.model.showParkedBike() == "No parked spot is saved." && h.model.selectedTab == .bike)
         h.startRide(stop: h.fuel)
@@ -183,9 +183,9 @@ struct RoadmapTests {
         let status = h.model.spokenRideStatus()
         #expect(status.hasPrefix("4.0 km to Fuel, arriving at") && status.contains("turn left"))
         h.wait()
-        #expect(h.model.skipStopByVoice() == "Skipping Fuel. Finding a route to Office.")
+        #expect(h.model.skipStopByVoice().english == "Skipping Fuel. Finding a route to Office.")
         h.spy.pendingRoute?(.success(h.spy.options))
-        #expect(h.model.skipStopByVoice() == "There's no stop left to skip.")
+        #expect(h.model.skipStopByVoice().english == "There's no stop left to skip.")
         try joinBoth()
         #expect(h.model.tellGroupByVoice(.wait) == "Sent to your group.")
         #expect(friend.model.group.banner?.text == "Asha: wait for me")

@@ -12,11 +12,24 @@ struct VoiceChoiceTests {
     @Test func theMostNaturalWomansVoiceIsChosen() {
         let compact = voice("compact.en-IN", "en-IN"), full = voice("Tara", "en-IN"), man = voice("Rishi", "en-IN", .premium, female: false)
         let enhanced = voice("Kate", "en-GB", .enhanced), premium = voice("Zoe", "en-US", .premium), indian = voice("Isha", "en-IN", .enhanced)
-        #expect(SpokenVoice.best(of: [compact, full, man]) == full)
-        #expect(SpokenVoice.best(of: [full, man, enhanced]) == enhanced)
-        #expect(SpokenVoice.best(of: [enhanced, indian]) == indian)
-        #expect(SpokenVoice.best(of: [indian, premium]) == premium)
-        #expect(SpokenVoice.best(of: [man]) == man && SpokenVoice.best(of: []) == nil)
+        func best(_ voices: [SpokenVoice]) -> SpokenVoice? { SpokenVoice.best(of: voices, phoneLanguage: "en-IN") }
+        #expect(best([compact, full, man]) == full)
+        #expect(best([full, man, enhanced]) == enhanced)
+        #expect(best([enhanced, indian]) == indian)
+        #expect(best([indian, premium]) == premium)
+        #expect(best([man]) == man && best([]) == nil)
+    }
+
+    @Test func aSpanishPhoneGetsASpanishVoiceWhenThereIsOne() {
+        let spain = voice("Mónica", "es-ES"), mexico = voice("Paulina", "es-MX"), better = voice("Angélica", "es-MX", .enhanced)
+        let english = voice("Zoe", "en-US", .premium), man = voice("Jorge", "es-ES", .premium, female: false)
+        func best(_ voices: [SpokenVoice], on phone: String?) -> SpokenVoice? { SpokenVoice.best(of: voices, phoneLanguage: phone) }
+        #expect(best([english, mexico, spain], on: "es-ES") == spain && best([english, mexico, spain], on: "es-VE") == mexico)
+        #expect(best([english, better, spain], on: "es-ES") == better, "a better voice counts for more than the accent")
+        #expect(best([english, man], on: "es-419") == man, "any Spanish one before an English one")
+        #expect(best([english], on: "es-MX") == english)
+        #expect(best([english, mexico], on: "fr-FR") == english && best([english, mexico], on: nil) == english)
+        #expect(best([mexico], on: "en-US") == nil)
     }
 
     @Test func jokeAndRobotVoicesAreLeftOut() {

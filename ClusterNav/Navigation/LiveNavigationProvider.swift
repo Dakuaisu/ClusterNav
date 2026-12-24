@@ -39,8 +39,11 @@ struct RouteApproach: Sendable, Equatable {
     /// Degrees clockwise from north.
     let bearing: Double
 
-    var compass: String {
-        let names = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"]
+    var compass: String { compass(in: .english) }
+
+    func compass(in language: SpeechLanguage) -> String {
+        let names = language == .spanish ? ["norte", "noreste", "este", "sureste", "sur", "suroeste", "oeste", "noroeste"]
+            : ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"]
         return names[Int((bearing / 45).rounded()) % 8]
     }
 }

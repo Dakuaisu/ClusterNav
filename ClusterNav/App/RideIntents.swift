@@ -20,7 +20,7 @@ struct SkipStopIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        .result(dialog: "\(AppModel.shared.skipStopByVoice())")
+        .result(dialog: "\(AppModel.shared.skipStopByVoice().english)")
     }
 }
 
@@ -153,7 +153,7 @@ struct ReportBlockedRoadIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        .result(dialog: "\(AppModel.shared.blockRoadByVoice())")
+        .result(dialog: "\(AppModel.shared.blockRoadByVoice().english)")
     }
 }
 
@@ -218,21 +218,27 @@ extension AppModel {
         return text
     }
 
-    func skipStopByVoice() -> String {
-        guard isRiding, let ride else { return Self.notRiding }
-        guard ride.phase == .toStop, let stop = ride.itinerary.stop,
-              case .success(let next) = ItineraryPolicy.skipStop(ride) else { return "There's no stop left to skip." }
+    /// Siri answers in English, like the rest of the app; the Lock Screen button in the voice's language.
+    func skipStopByVoice() -> SpokenLine {
+        guard isRiding, let ride else { return SpokenLine(Self.notRiding, "No estás en un viaje.") }
+        guard ride.phase == .toStop, let stop = ride.itinerary.stop, case .success(let next) = ItineraryPolicy.skipStop(ride) else {
+            return SpokenLine("There's no stop left to skip.", "No queda ninguna parada por saltar.")
+        }
         skipStop()
-        if case .failed(_, let message) = routeOperation { return message }
+        if case .failed(_, let message) = routeOperation { return SpokenLine(message, "No se pudo saltar la parada.") }
         let after = next.activeTarget.label
-        return "Skipping \(stop.label.isEmpty ? "the stop" : stop.label). Finding a route to \(after.isEmpty ? "what comes next" : after)."
+        return SpokenLine(
+            "Skipping \(stop.label.isEmpty ? "the stop" : stop.label). Finding a route to \(after.isEmpty ? "what comes next" : after).",
+            "Saltando \(stop.label.isEmpty ? "la parada" : stop.label). Buscando una ruta a \(after.isEmpty ? "tu siguiente destino" : after).")
     }
 
-    func blockRoadByVoice() -> String {
-        guard isRiding else { return Self.notRiding }
+    func blockRoadByVoice() -> SpokenLine {
+        guard isRiding else { return SpokenLine(Self.notRiding, "No estás en un viaje.") }
         let before = blocked.count
         reportBlockedRoad(metres: 500)
-        return blocked.count > before ? "Looking for a way round the next 500 metres." : "I can't look for a way round right now."
+        return blocked.count > before
+            ? SpokenLine("Looking for a way round the next 500 metres.", "Buscando un desvío para los próximos 500 metros.")
+            : SpokenLine("I can't look for a way round right now.", "Ahora no puedo buscar un desvío.")
     }
 
     func findFuelByVoice() async -> String {
