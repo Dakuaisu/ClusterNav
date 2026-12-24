@@ -31,10 +31,4 @@ GROUP RIDES
 These need two phones with the app. One starts a group with the people button on the map, the other opens the invitation. Messages are end-to-end encrypted and pass through our own relay, which stores nothing.
 ```
 
-Other fields in App Store Connect:
-
-| Field | Value |
-| --- | --- |
-| Privacy Policy URL | `https://dakuaisu.github.io/ClusterNav/privacy.html` (needs GitHub Pages: **Settings → Pages → Deploy from a branch → main, /docs**) |
-| Support URL | `https://github.com/Dakuaisu/ClusterNav/issues` |
-| App Privacy | Data Not Collected, the same as the app's privacy manifest |
+The text and answers for all the other fields are in [App Store listing](app-store/README.md).

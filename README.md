@@ -231,7 +231,7 @@ The user guide has [the full list](docs/user-guide.md#limits).
 | [Group ride relay](relay/README.md) | The small server that passes group ride messages on, its limits, and how to run your own. |
 | [Protocol provenance](docs/protocol/provenance.md) | Where the dashboard messages come from and how they are checked. |
 | [Privacy policy](docs/privacy.html) | What stays on the phone, what leaves it and when. |
-| [App Review notes](docs/app-review-notes.md) | How to try the app without a motorcycle, for App Store review. |
+| [App Store listing](docs/app-store/README.md) and [review notes](docs/app-review-notes.md) | Texts, screenshots and answers for App Store Connect, and how to try the app without a motorcycle. |
 | [Google feasibility](docs/feasibility.md) and [cost model](docs/cost-model.md) | Why the Google Navigation adapter is disabled. |
 
 ## Acknowledgements and licence
