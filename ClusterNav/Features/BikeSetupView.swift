@@ -140,7 +140,8 @@ private struct ObservationPicker: View {
     let set: @MainActor @Sendable (SetupObservation) -> Void
 
     var body: some View {
-        Picker(title, selection: Binding(get: { value }, set: set)) {
+        // Passing `set` itself crashes the Swift 6.3 compiler.
+        Picker(title, selection: Binding(get: { value }, set: { set($0) })) {
             Text("Yes").tag(SetupObservation.pass)
             Text("No").tag(SetupObservation.fail)
             Text("Not sure").tag(SetupObservation.inconclusive)
