@@ -1,0 +1,171 @@
+{
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "extended-srgb:0.18000,0.37000,0.77000,1.00000",
+          "extended-srgb:0.09000,0.21000,0.50000,1.00000"
+        ]
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "extended-srgb:0.10000,0.19000,0.35000,1.00000",
+          "extended-srgb:0.05000,0.11000,0.21500,1.00000"
+        ]
+      }
+    }
+  ],
+  "groups": [
+    {
+      "layers": [
+        {
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "extended-srgb:1.00000,1.00000,1.00000,1.00000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "extended-srgb:0.95000,0.97000,1.00000,1.00000"
+              }
+            }
+          ],
+          "image-name": "arrow.svg",
+          "name": "arrow"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "layers": [
+        {
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "extended-srgb:1.00000,0.54000,0.08000,1.00000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "extended-srgb:1.00000,0.57000,0.13000,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "extended-srgb:1.00000,1.00000,1.00000,1.00000"
+              }
+            }
+          ],
+          "image-name": "redline.svg",
+          "name": "redline"
+        },
+        {
+          "fill-specializations": [
+            {
+              "value": {
+                "linear-gradient": [
+                  "extended-srgb:0.62000,0.83000,1.00000,1.00000",
+                  "extended-srgb:0.27000,0.49000,0.97000,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "extended-srgb:0.52000,0.76000,1.00000,1.00000",
+                  "extended-srgb:0.20000,0.41000,0.90000,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "linear-gradient": [
+                  "extended-srgb:0.86000,0.86000,0.86000,1.00000",
+                  "extended-srgb:0.72000,0.72000,0.72000,1.00000"
+                ]
+              }
+            }
+          ],
+          "image-name": "sweep.svg",
+          "name": "sweep"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.4
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "layers": [
+        {
+          "fill-specializations": [
+            {
+              "value": {
+                "linear-gradient": [
+                  "extended-srgb:0.03500,0.10500,0.20000,1.00000",
+                  "extended-srgb:0.00800,0.03200,0.06000,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "extended-srgb:0.01600,0.04200,0.07500,1.00000",
+                  "extended-srgb:0.00400,0.01300,0.02200,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "linear-gradient": [
+                  "extended-srgb:0.32000,0.32000,0.32000,1.00000",
+                  "extended-srgb:0.26000,0.26000,0.26000,1.00000"
+                ]
+              }
+            }
+          ],
+          "image-name": "face.svg",
+          "name": "face"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "specular": false,
+      "translucency": {
+        "enabled": true,
+        "value": 0.3
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "iOS"
+    ]
+  }
+}

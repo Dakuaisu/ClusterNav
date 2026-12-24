@@ -106,7 +106,7 @@ Latest test run (2026-12-24): all 335 core tests passed, and all 396 app unit te
 | Lock Screen buttons | Road blocked and skip stop in the Live Activity and Dynamic Island. The actions are unit-tested and the Lock Screen layout was drawn on a Mac; **not tapped on a phone** | LockScreenActionTests |
 | Unsigned build | The workflow's own steps were run on a Mac (2026-12-24): a 7 MB `.ipa` with both extensions, their App Group and no private settings. **Not yet run on GitHub, and not yet installed with AltStore, SideStore or Sideloadly** | [build-unsigned-ipa.yml](../.github/workflows/build-unsigned-ipa.yml) |
 | Sharing routes and plans | Written as GPX files and read back in tests; **not sent to another phone** | GPXExportTests, SharingTests |
-| App Store | The app has a privacy manifest. **It has no icon yet and hasn't been submitted** | AppReviewTests |
+| App Store | The app has a privacy manifest and an icon, `ClusterNav/AppIcon.icon`, which opens in Apple's Icon Composer. **It hasn't been submitted** | AppReviewTests |
 | Widgets | Parked bike and quick ride. Shared storage is signed into the build; links are tested. **Not placed on a Home Screen or Lock Screen** | NextFeaturesTests |
 | Ride picture, diagnostic log | Rendered and exported in tests; **sharing to another app not tried** | NextFeaturesTests, DiagnosticsTests |
 | Riding without signal | Current and later legs held for the ride only and deleted when it ends (Apple Maps terms, Att. 6 §2.5); off-route guidance back to the line with automatic retries; recorded rides as routes. Tested with scripted directions and connections; **not tried with a real loss of signal** | OfflineRideTests, OfflineProviderTests |
