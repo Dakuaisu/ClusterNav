@@ -18,7 +18,8 @@ if ! xcodebuild -checkFirstLaunchStatus; then
 fi
 
 xcodebuild -version
-if ! xcrun simctl list runtimes | grep -q "iOS"; then
+# Not `| grep -q`: with pipefail, simctl losing its pipe after a match would look like "no match".
+if [[ "$(xcrun simctl list runtimes)" != *iOS* ]]; then
   echo "Installing iOS simulator platform..."
   xcodebuild -downloadPlatform iOS
 fi
