@@ -47,7 +47,7 @@ Kept as recorded at the time. Where the parked bench above differs, the bench is
 
 Unit tests, simulator runs, and route replays do not establish real-device background reliability or road safety.
 
-Latest test run (2026-12-24): all 335 core tests passed, and all 396 app unit tests on an iPhone 18 Pro simulator with iOS 27.2. Of the 21 UI tests there, 16 passed, the smoke flow among them, four failed, and the live Apple route test was skipped. The same four fail on the version from before that day's changes, and the tests look older than the screens they check:
+Latest test run (2026-12-24): all 335 core tests passed, on GitHub's Xcode 26.3 too, and all 396 app unit tests on an iPhone 18 Pro simulator with iOS 27.2. Of the 21 UI tests there, 16 passed, the smoke flow among them, four failed, and the live Apple route test was skipped. The same four fail on the version from before that day's changes, and the tests look older than the screens they check:
 
 - `testConfirmStartAndStopSimulatedRide` and `testCockpitToggleKeepsTheRideAndReturnsToMap` look for a Cancel button in the **End this ride?** dialog. On iOS 27.2 its only button is **End ride**.
 - `testReadyPanelAndFullWidthStartKeepSimulatedRideAvailable` expects the Start button to be at least 80% as wide as the screen. It shares its row with Cancel and has 72%. On the older version the test stopped before that, at a row it couldn't scroll to.
@@ -104,7 +104,7 @@ Latest test run (2026-12-24): all 335 core tests passed, and all 396 app unit te
 | Driving side | Set by the iPhone's region or by hand; also applies to saved lines, detours and the ride in progress. Compared on 9 real Apple Maps routes in Spain, Colombia, France, the UK, the US and India (2026-12-24), where the wrong side gives some exits a wrong direction. **Right-hand traffic not ridden** | DrivingSideTests, DrivingSideSettingTests |
 | Hot phone | Reacts to iOS's own heat report (serious or critical); **not seen on a hot phone** | NextFeaturesTests |
 | Lock Screen buttons | Road blocked and skip stop in the Live Activity and Dynamic Island. The actions are unit-tested and the Lock Screen layout was drawn on a Mac; **not tapped on a phone** | LockScreenActionTests |
-| Unsigned build | The workflow's own steps were run on a Mac (2026-12-24): a 7 MB `.ipa` with both extensions, their App Group and no private settings. **Not yet run on GitHub, and not yet installed with AltStore, SideStore or Sideloadly** | [build-unsigned-ipa.yml](../.github/workflows/build-unsigned-ipa.yml) |
+| Unsigned build | Built by GitHub on both kinds of runner, with Xcode 26.3 (2026-12-24). The downloaded `.ipa` has both extensions, their App Group, the icon and no private settings. **Not yet installed with AltStore, SideStore or Sideloadly** | [build-unsigned-ipa.yml](../.github/workflows/build-unsigned-ipa.yml) |
 | Sharing routes and plans | Written as GPX files and read back in tests; **not sent to another phone** | GPXExportTests, SharingTests |
 | App Store | The app has a privacy manifest and an icon, `ClusterNav/AppIcon.icon`, which opens in Apple's Icon Composer. **It hasn't been submitted** | AppReviewTests |
 | Widgets | Parked bike and quick ride. Shared storage is signed into the build; links are tested. **Not placed on a Home Screen or Lock Screen** | NextFeaturesTests |
