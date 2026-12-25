@@ -739,7 +739,7 @@ final class AppModel {
         case .preview where mode == .simulation || proposal?.reason == .initial:
             // The question can't change its title once it is up, so the name gets a moment to arrive.
             heldPlace = place
-            timers.schedule(after: .seconds(1)) { [weak self] in self?.askAboutHeldPlace(place) }
+            _ = timers.schedule(after: .seconds(1)) { [weak self] in self?.askAboutHeldPlace(place) }
         default:
             return
         }
