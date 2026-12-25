@@ -35,7 +35,7 @@ struct RideHistoryEntry: Identifiable, Equatable {
     func matches(_ search: String) -> Bool {
         let words = search.split(whereSeparator: \.isWhitespace)
         guard !words.isEmpty else { return true }
-        let text = [about?.title ?? "", about?.isFree == true ? "Just ride" : "",
+        let text = [about?.title ?? "", about?.isFree == true ? "Just ride" : "", about?.inGroup == true ? "Group ride" : "",
                     startedAt.formatted(.dateTime.weekday(.wide).day().month(.wide).year()),
                     startedAt.formatted(date: .numeric, time: .omitted)].joined(separator: " ")
         return words.allSatisfy { text.localizedStandardContains($0) }

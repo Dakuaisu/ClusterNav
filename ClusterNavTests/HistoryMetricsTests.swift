@@ -160,7 +160,7 @@ struct HistoryMetricsTests {
         let december = Date(timeIntervalSince1970: 1_798_000_000)
         let nandi = entry("Nandi Hills", group: true, at: december), free = entry(nil, free: true, at: december)
         let old = RideHistoryEntry(id: RideID(), startedAt: december, summary: summary(RideID(), at: december, distance: 1, seconds: 1), track: nil)
-        #expect(nandi.matches("nandi") && nandi.matches("hills december") && nandi.matches(" ") && !nandi.matches("ooty"))
+        #expect(nandi.matches("nandi") && nandi.matches("hills december") && nandi.matches("group ride") && !free.matches("group") && nandi.matches(" ") && !nandi.matches("ooty"))
         #expect(nandi.matches(.group) && nandi.matches(.routes) && !nandi.matches(.free))
         #expect(free.matches(.free) && !free.matches(.routes) && free.matches("just ride"))
         #expect(old.matches(.all) && !old.matches(.routes) && !old.matches(.free) && old.matches("december"))
