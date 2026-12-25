@@ -1365,15 +1365,14 @@ final class AppModel {
     /// Saves the previewed ride (destination, stop and the route choices it was planned
     /// with) for another day. Nil on success, otherwise why not.
     func savePlan(named name: String) -> String? {
-        guard case .preview(let pending) = stage else { return "Open a route preview first." }
+        guard case .preview(let pending) = stage, let context = proposal?.context ?? ride else { return "Open a route preview first." }
         guard pending.savedRoute == nil else { return "This route is already saved." }
-        let label = FavouritesList.normalised(pending.label, fallback: pending.coordinate)
-        let plan = RidePlan(name: name, destination: Favourite(label: label, coordinate: pending.coordinate),
-                            stops: pending.stops.map {
-                                Favourite(label: FavouritesList.normalised($0.label, fallback: $0.coordinate),
-                                          coordinate: $0.coordinate)
-                            },
-                            preferences: (proposal?.context ?? ride)?.preferences ?? routePreferences)
+        func place(_ place: RideDestination) -> Favourite {
+            Favourite(label: FavouritesList.normalised(place.label, fallback: place.coordinate), coordinate: place.coordinate)
+        }
+        // Not `pending`, which may only lead to the next stop.
+        let plan = RidePlan(name: name, destination: place(context.itinerary.final), stops: context.itinerary.stops.map(place),
+                            preferences: context.preferences)
         guard plans.save(plan) else { return "You already have \(RidePlanList.maxPlans) ride plans. Delete one first." }
         persistPlans()
         return nil

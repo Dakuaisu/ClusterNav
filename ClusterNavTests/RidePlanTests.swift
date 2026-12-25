@@ -39,6 +39,23 @@ struct RidePlanTests {
         #expect(RideHarness(storage: h.storage, defaults: h.defaults).model.plans.items.isEmpty)
     }
 
+    @Test func aPlanSavedOnTheWayStillLeadsToTheEnd() throws {
+        let h = RideHarness()
+        h.model.propose(h.office, label: "Office")
+        h.model.confirmDestination(label: "Office", saveAsFavourite: false, stops: [
+            RideDestination(coordinate: h.fuel.coordinate, label: "Fuel", provenance: .saved),
+            RideDestination(coordinate: Coordinate(latitude: 12.99, longitude: 77.61)!, label: "Tea", provenance: .saved)])
+        h.spy.pendingRoute?(.success(h.spy.options))
+        h.model.startNavigation()
+        h.emit(.arrived)
+        h.wait()
+        h.model.continueJourney()
+        h.spy.pendingRoute?(.success(h.spy.options))
+        #expect(h.model.savePlan(named: "Rest of it") == nil)
+        let plan = try #require(h.model.plans.items.first)
+        #expect(plan.destination.coordinate == h.office && plan.stops.map(\.label) == ["Tea"], "\(plan.summary)")
+    }
+
     @Test func aPlanCannotReplaceARideInProgress() throws {
         let h = RideHarness()
         h.model.propose(h.office, label: "Office")
