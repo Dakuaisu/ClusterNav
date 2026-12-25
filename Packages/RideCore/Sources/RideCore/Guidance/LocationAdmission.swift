@@ -88,7 +88,7 @@ public struct LocationAdmission: Sendable {
 
     public mutating func admit(_ sample: LocationSample, receiptWall: Date,
                                receiptMonotonic: MonotonicInstant) -> Result<AdmittedFix, Rejection> {
-        guard sample.horizontalAccuracy >= 0 else { return .failure(.invalidAccuracy) }
+        guard sample.horizontalAccuracy.isFinite, sample.horizontalAccuracy >= 0 else { return .failure(.invalidAccuracy) }
         let rawAge = receiptWall.timeIntervalSince(sample.timestamp)
         guard rawAge >= -Self.futureTolerance else { return .failure(.fromTheFuture) }
         guard rawAge < Self.maxAge.seconds else { return .failure(.tooOld) }

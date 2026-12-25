@@ -90,6 +90,7 @@ struct LocationAdmissionTests {
         }
         let old = admit(sample(age: 5)), future = admit(sample(age: -1.5)), invalid = admit(sample(age: 1, accuracy: -1))
         #expect(old == .failure(.tooOld) && future == .failure(.fromTheFuture) && invalid == .failure(.invalidAccuracy))
+        for accuracy in [Double.infinity, .nan] { #expect(admit(sample(age: 1, accuracy: accuracy)) == .failure(.invalidAccuracy)) }
         let near = admit(sample(age: -0.5))
         #expect((try? near.get())?.measuredAt == monotonic, "slightly future samples are clamped to receipt, not given extra life")
         let duplicate = admit(sample(age: -0.5)), older = admit(sample(age: 1))
