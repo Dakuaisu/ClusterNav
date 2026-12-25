@@ -154,9 +154,11 @@ struct OtherDashboardTests {
     @Test func aBikesKeyIsForgottenWithIt() {
         let bike = UUID()
         BikeKeys.save([1, 2, 3], for: bike)
-        let stored = BikeKeys.load(bike)
+        let first = BikeKeys.load(bike)
+        BikeKeys.save([4, 5], for: bike)
+        let second = BikeKeys.load(bike)
         BikeKeys.delete(bike)
-        #expect(BikeKeys.load(bike) == nil && (stored == nil || stored == [1, 2, 3]))
+        #expect(BikeKeys.load(bike) == nil && (first == nil && second == nil || first == [1, 2, 3] && second == [4, 5]))
     }
 
     @Test func aPodsReplyServiceCanBeOfferedAgainAfterAFailure() {

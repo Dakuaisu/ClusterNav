@@ -15,9 +15,9 @@ enum BikeKeys {
     }
 
     static func save(_ key: [UInt8], for bike: UUID) {
-        delete(bike)
-        let item = query(bike).merging([kSecValueData: Data(key), kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]) { $1 }
-        SecItemAdd(item as CFDictionary, nil)
+        let value: [CFString: Any] = [kSecValueData: Data(key), kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        guard SecItemUpdate(query(bike) as CFDictionary, value as CFDictionary) == errSecItemNotFound else { return }
+        SecItemAdd(query(bike).merging(value) { $1 } as CFDictionary, nil)
     }
 
     static func delete(_ bike: UUID) { SecItemDelete(query(bike) as CFDictionary) }
