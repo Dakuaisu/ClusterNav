@@ -69,6 +69,16 @@ struct ManeuverClassifierTests {
         #expect(classify("Gire", near: 30, far: 28).0 == .slightRight)
     }
 
+    @Test func aTurnPastHalfACircleKeepsItsSide() {
+        for (near, far) in [(172.0, -175.0), (-176, 170), (-176, -150)] {
+            #expect(classify("Turn sharp right onto X", near: near, far: far).0 == .sharpRight, "\(near) \(far)")
+            #expect(classify("Turn left onto X", near: near, far: far).0 == .sharpLeft, "\(near) \(far)")
+            #expect(classify("", near: near, far: far).0 == (abs(near - far) < 100 && far > -165 ? .unsupported : .uTurnRight), "\(near) \(far)")
+        }
+        #expect(classify("Turn sharp right onto X", near: -150, far: -160).0 == .unsupported, "clearly the other way")
+        #expect(classify("Turn sharp right onto X", near: 150, far: -90).0 == .unsupported, "bends twice")
+    }
+
     @Test func roundaboutDirectionFromFarAngle() {
         #expect(classify("At the roundabout, take the 2nd exit", near: -40, far: 4) == (.roundaboutClockwise, .straight))
         #expect(classify("At the roundabout, take the 3rd exit", near: -40, far: 95) == (.roundaboutClockwise, .right))

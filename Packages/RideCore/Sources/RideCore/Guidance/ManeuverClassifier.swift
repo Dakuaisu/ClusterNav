@@ -130,13 +130,16 @@ public enum ManeuverClassifier {
         }
         guard let near = geometry.near else { return (.unsupported, nil) }
         if let far = geometry.far {
-            let sides = (Self.side(near), Self.side(far))
+            // Past half a circle the sign changes, although the road goes on turning the same way.
+            let further = RoutePolyline.turn(from: near, to: far)
+            let sides = (Self.side(near), Self.side(near + further))
             if let a = sides.0, let b = sides.1, a != b { return (.unsupported, nil) }
             let limit = cues.kind == nil ? bendDisagreementWithoutText : bendDisagreement
-            if abs(near - far) > limit { return (.unsupported, nil) }
+            if abs(further) > limit { return (.unsupported, nil) }
         }
         let geometrySide = Self.side(near)
-        if let textSide = cues.side, let geometrySide, textSide != geometrySide { return (.unsupported, nil) }
+        // Close to half a circle the line can't tell a very sharp left from a very sharp right.
+        if let textSide = cues.side, let geometrySide, textSide != geometrySide, abs(near) < sharpLimit { return (.unsupported, nil) }
         let side = cues.side ?? geometrySide
         let magnitude = abs(near)
 
