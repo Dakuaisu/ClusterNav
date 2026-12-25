@@ -125,21 +125,32 @@ struct StopsEditor: View {
     }
 
     private func row(_ stop: RideDestination, at index: Int) -> some View {
-        HStack(spacing: 12) {
+        let name = stop.label.isEmpty ? "Unnamed place" : stop.label
+        return HStack(spacing: 4) {
             Image(systemName: "\(index + 1).circle.fill").font(.title3).foregroundStyle(RideTheme.cobalt)
-            Text(stop.label.isEmpty ? "Unnamed place" : stop.label).lineLimit(2)
+            Text(name).lineLimit(2).padding(.leading, 8)
             Spacer(minLength: 0)
             if index > 0 {
-                Button("Move \(stop.label) up", systemImage: "arrow.up") { stops.swapAt(index, index - 1) }
+                Button { moveUp(stop) } label: { icon("arrow.up") }
+                    .accessibilityLabel("Move \(name) up")
                     .accessibilityIdentifier("moveStopUp-\(index)")
             }
-            Button("Remove \(stop.label)", systemImage: "minus.circle.fill", role: .destructive) { stops.remove(at: index) }
+            Button(role: .destructive) { stops.removeAll { $0.id == stop.id } } label: { icon("minus.circle.fill") }
                 .tint(.red)
+                .accessibilityLabel("Remove \(name)")
                 .accessibilityIdentifier("removeStop-\(index)")
         }
-        .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
-        .frame(minHeight: 44)
+    }
+
+    private func icon(_ symbol: String) -> some View {
+        Image(systemName: symbol).frame(width: 44, height: 44).contentShape(Rectangle())
+    }
+
+    /// Looked up again: a second quick tap can come from a row that has moved or gone.
+    private func moveUp(_ stop: RideDestination) {
+        guard let index = stops.firstIndex(where: { $0.id == stop.id }), index > 0 else { return }
+        stops.swapAt(index, index - 1)
     }
 
     private func add(_ stop: RideDestination) {
