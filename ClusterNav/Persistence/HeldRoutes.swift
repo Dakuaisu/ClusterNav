@@ -33,7 +33,8 @@ final class HeldRoutes {
         guard FileManager.default.fileExists(atPath: file.url.path) else { return }
         record = (try? file.load()) ?? nil
         if record == nil { try? file.delete() }
-        if record.map({ !(0..<Self.lifetime).contains(now.timeIntervalSince($0.savedAt)) }) ?? true { clear() }
+        // The clock may have been set back a little since.
+        if record.map({ !(-300..<Self.lifetime).contains(now.timeIntervalSince($0.savedAt)) }) ?? true { clear() }
     }
 
     func setActive(_ route: PlannedCandidate?, to target: Coordinate, ride: RideID) {

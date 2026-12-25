@@ -1651,6 +1651,7 @@ final class AppModel {
         // The synthetic replay never contacts a route provider.
         guard let provider, mode == .live else { return }
         dropRecalculation()
+        if reason == .initial { blocked = [] }
         var follow: FollowedRoute?
         if context.isFinalLeg, let ref = context.savedRoute {
             follow = routes.followed(ref)
@@ -1761,10 +1762,10 @@ final class AppModel {
     private func holdRoutes() {
         guard mode == .live, let ride else { return }
         heldRoutes.setActive(provider?.heldRoute, to: ride.activeTarget.coordinate, ride: ride.id)
+        heldRoutes.setBlocked(blocked, ride: ride.id)
         saveHeldRoutes()
         fetchNextLeg()
         traffic = TrafficWatch()
-        heldRoutes.setBlocked(blocked, ride: ride.id)
         if let option = provider?.heldRoute?.option {
             _ = traffic.update(secondsLeft: option.expectedSeconds, metresLeft: option.distanceMetres, at: clock.now)
         }

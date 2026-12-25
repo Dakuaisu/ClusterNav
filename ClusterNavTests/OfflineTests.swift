@@ -113,6 +113,25 @@ struct OfflineRideTests {
         #expect(h.spy.requests.last?.reason == .offRoute)
     }
 
+    @Test func aBlockedRoadOutlivesAnInterruptionButNotTheRide() {
+        h.model.recovery.setEnabled(true)
+        h.startRide()
+        h.spy.riddenLine = (RouteLine(points: [h.office, FakeDirections.point(h.office, x: 0, y: 9_000)])!, 0)
+        h.emit()
+        h.wait()
+        h.model.reportBlockedRoad(metres: 500)
+        h.spy.pendingReroute?(.success(()))
+        usleep(200_000)
+        let again = RideHarness(storage: h.storage, defaults: h.defaults)
+        again.model.resumeRecovery()
+        #expect(again.spy.requests.last?.avoiding.count == 1)
+        again.spy.pendingRoute?(.failure(.network))
+        again.wait()
+        again.model.propose(again.fuel.coordinate, label: "Fuel")
+        again.model.confirmDestination(label: "Fuel", saveAsFavourite: false)
+        #expect(again.spy.requests.last?.reason == .initial && again.spy.requests.last?.avoiding.isEmpty == true)
+    }
+
     @Test func anInterruptedRideHasItsRouteUntilItEnds() throws {
         let file = h.storage.appendingPathComponent("held-routes.json")
         func written() -> Bool {
