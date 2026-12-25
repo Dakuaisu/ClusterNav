@@ -140,7 +140,7 @@ final class RideLiveActivity {
         guard activityID != nil, let shown = shownState, let since = shown.since else { return }
         let time = now()
         let state = Self.freeState(since: since, metres: metres, recording: recording)
-        let waited = time.timeIntervalSince(lastSubmit)
+        let waited = abs(time.timeIntervalSince(lastSubmit))
         let interval = minimumInterval > 2 ? 3 * Self.freeInterval : Self.freeInterval
         guard state.detail != shown.detail || waited >= (state == shown ? Self.freeRenewal : interval) else { return }
         latestStaleDate = time.addingTimeInterval(Self.freeLifetime)
@@ -215,6 +215,9 @@ final class RideLiveActivity {
         flush?.cancel()
         flush = nil
         guard activityID != nil, let shown = shownState else { return }
+        // A clock that was set back must not hold an update for as long as it went back.
+        lastTextChange = min(lastTextChange, time)
+        lastSubmit = min(lastSubmit, time)
         let textDue = pendingText.map { _ in lastTextChange.addingTimeInterval(minimumInterval) }
         let renewalDue = needsRenewal ? lastSubmit.addingTimeInterval(Self.renewalInterval) : nil
         if let pending = pendingText, let textDue, time >= textDue {

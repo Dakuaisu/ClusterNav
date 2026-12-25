@@ -64,6 +64,34 @@ struct LockScreenActionTests {
         #expect(sink.calls.contains(.endAll(except: "activity")))
     }
 
+    @Test func aClockSetBackHoldsNothingBack() async {
+        let timers = ManualRideTimers(clock: ManualClock()), sink = FakeActivitySink()
+        var correction = 0.0
+        let activity = RideLiveActivity(enabled: true, sink: sink, timers: timers, now: { timers.clock.wallNow + correction })
+        let health = RideHealthEvaluator.evaluate(RideHealthInput(
+            phase: .navigating, position: .measured(age: .seconds(1), accuracy: 5), navigationState: .active,
+            intent: .clear(.noSession), route: .ok, link: .ready, delivery: .guidanceSubmitted, voice: .ok))
+        let session = SessionID()
+        func show(_ metres: Int) {
+            activity.update(NavigationSnapshot(session: session, generation: RouteGeneration(0), observedAt: timers.clock.now, state: .active,
+                                               step: GuidanceStep(maneuver: .turnLeft, distanceMetres: metres), remainingMetres: 900, remainingSeconds: 90),
+                            health: health, linkReady: true, staleDate: nil)
+        }
+        activity.start(destination: "Office")
+        show(300)
+        correction = -3_600
+        show(200)
+        timers.advance(by: .seconds(3))
+        await activity.settle()
+        #expect(sink.updatedStates.last?.headline == "200 m")
+        activity.startFree(since: timers.clock.wallNow + correction, recording: false)
+        correction = -7_200
+        timers.advance(by: .seconds(3))
+        activity.updateFree(metres: 40, recording: false)
+        await activity.settle()
+        #expect(sink.updatedStates.last?.headline == Format.distance(40))
+    }
+
     @Test func aButtonThatWasUsedGoesAwayAtOnce() async throws {
         let sink = FakeActivitySink(), h = RideHarness(activities: sink)
         h.model.energySaving = true
