@@ -25,7 +25,8 @@ public struct RideHealthInput: Sendable, Equatable {
     }
 
     public enum Voice: Sendable, Equatable {
-        case off, ok, held(String)
+        case off, ok
+        case held(String, speakerCanHelp: Bool = false)
     }
 
     public var phase: Phase
@@ -197,8 +198,8 @@ public enum RideHealthEvaluator {
                 items.append(.init(kind: .phone, severity: .warning,
                                    message: "Phone is hot - map animation reduced to keep directions running.", action: nil))
             }
-            if case .held(let reason) = input.voice {
-                items.append(.init(kind: .voice, severity: .info, message: reason, action: .allowSpeaker))
+            if case .held(let reason, let speakerCanHelp) = input.voice {
+                items.append(.init(kind: .voice, severity: .info, message: reason, action: speakerCanHelp ? .allowSpeaker : nil))
             }
         }
 

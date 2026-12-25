@@ -2771,7 +2771,7 @@ final class AppModel {
         case .connecting, .discovering, .needsCode, .checkingCode, .needsModel, .reconnecting, .scanning: .connecting
         default: bike.rememberedBikeID == nil ? .notPaired : .down
         }
-        let voiceState: RideHealthInput.Voice = !voiceEnabled ? .off : (voice.holdReason.map { .held($0) } ?? .ok)
+        let voiceState: RideHealthInput.Voice = !voiceEnabled ? .off : (voice.holdReason.map { [voice] in .held($0, speakerCanHelp: voice.holds.contains(.speakerFallback)) } ?? .ok)
         var input = RideHealthInput(
             phase: phase, position: position, navigationState: navigationState, intent: intent, route: route,
             link: link, delivery: coordinator.delivery, voice: voiceState,

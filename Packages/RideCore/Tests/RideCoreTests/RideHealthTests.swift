@@ -64,6 +64,11 @@ struct RideHealthTests {
         #expect(uncertain.primary.kind == .dashboard && uncertain.primary.severity == .warning)
     }
 
+    @Test func theSpeakerIsOfferedOnlyWhereItHelps() {
+        #expect(RideHealthEvaluator.evaluate(input(voice: .held("Headset disconnected.", speakerCanHelp: true))).items.last?.action == .allowSpeaker)
+        #expect(RideHealthEvaluator.evaluate(input(voice: .held("Voice paused by another app."))).items.last?.action == nil)
+    }
+
     @Test func confirmationsAreExplained() {
         #expect(RideHealthEvaluator.evaluate(input(phase: .atStop)).primary.action == .confirmLeg)
         #expect(RideHealthEvaluator.evaluate(input(phase: .recoveryOffered)).primary.action == .resumeRide)
