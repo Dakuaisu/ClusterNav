@@ -20,6 +20,9 @@ struct VoicePickerView: View {
                     row("Automatic", detail: SpokenVoice.best(of: voices).map { "The best one installed: \($0.name)" }, id: nil)
                     Button("Test voice", systemImage: "speaker.wave.2.fill") { model.testVoice(Self.sample) }
                         .accessibilityIdentifier("testVoiceButton")
+                    if let reason = model.voice.holdReason {
+                        Label(reason, systemImage: "speaker.slash").foregroundStyle(.orange)
+                    }
                 } footer: {
                     let better = voices.isEmpty || voices.contains { $0.quality > .standard } ? ""
                         : " For a more natural one, download an Enhanced or Premium voice in the iPhone's Settings, under Accessibility > Spoken Content > Voices."
