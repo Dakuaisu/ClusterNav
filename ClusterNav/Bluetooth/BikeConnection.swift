@@ -61,6 +61,7 @@ final class BikeConnection: NSObject {
     /// How long the bike took to answer one of the app's own writes.
     @ObservationIgnored var onWriteAnswered: ((_ milliseconds: Int) -> Void)?
     @ObservationIgnored private var exploring = false
+    @ObservationIgnored private var unexploredServices = 0
     @ObservationIgnored private var router = WriteCompletionRouter()
 
     @ObservationIgnored private let coordinator: SessionCoordinator
@@ -306,12 +307,15 @@ final class BikeConnection: NSObject {
 
     // MARK: Bluetooth console (parked bike only; the console enforces when)
 
-    /// Texas Instruments firmware-update families seen on Pulsar clusters: OAD image
-    /// transfer and control (F000FFC_) and OAD reset (F000FFD_). Never written to,
-    /// because a bad write could brick the dashboard.
+    /// Firmware updates. Texas Instruments' families were seen on Pulsar clusters: OAD image transfer and control
+    /// (F000FFC_) and OAD reset (F000FFD_). The rest are Nordic's old and new service, MCUmgr, Silicon Labs and Dialog.
+    private static let firmware = ["F000FFC", "F000FFD", "00001530-1212-EFDE-1523-785FEABCD123", "FE59",
+                                   "8D53DC1D-1DB7-4CD3-868B-8A527460AA84", "1D14D6EE-FD63-4FA1-BFA4-8F47B42119F0", "FEF5"]
+
+    /// Never written to, because a bad write could brick the dashboard.
     static func isBlocked(_ characteristic: String) -> Bool {
         let id = characteristic.uppercased()
-        return id.hasPrefix("F000FFC") || id.hasPrefix("F000FFD")
+        return firmware.contains { id.hasPrefix($0) }
     }
 
     /// Also refuses any characteristic inside a firmware-update service, whatever its own UUID.
@@ -378,6 +382,7 @@ final class BikeConnection: NSObject {
     func rawRead(_ uuid: String) -> String? {
         guard !releasingLink else { return "The bike is disconnecting." }
         guard state.isReady, let peripheral else { return "Bike not connected." }
+        guard driver == nil else { return "These tests are for Bajaj dashboards only." }
         guard let characteristic = characteristic(uuid) else { return "Channel not found. Explore services first." }
         guard characteristic.properties.contains(.read) else { return "This channel can't be read." }
         peripheral.readValue(for: characteristic)
@@ -397,7 +402,7 @@ final class BikeConnection: NSObject {
                                        properties: Self.properties($0.properties))
             })
         }
-        if exploring, !services.isEmpty, services.allSatisfy({ $0.characteristics != nil }) {
+        if exploring, !services.isEmpty, unexploredServices == 0 {
             exploring = false
             onConsoleEvent?(.explored(gattServices))
         }
@@ -760,6 +765,7 @@ final class BikeConnection: NSObject {
             break
         }
     }
+
     private func radioLost(_ reason: BluetoothUnavailableReason) {
         if releasingLink { finishLinkRelease(cancelPeripheral: false) } else { tearDownLink() }
         state = .unavailable(reason)
@@ -839,9 +845,9 @@ extension BikeConnection: CBPeripheralDelegate {
             // Once the link is up, discovery only serves the console's service list.
             if state.isReady {
                 guard !failed, !releasingLink else { return }
-                for service in self.peripheral?.services ?? [] {
-                    self.peripheral?.discoverCharacteristics(nil, for: service)
-                }
+                let services = self.peripheral?.services ?? []
+                unexploredServices = services.count
+                for service in services { self.peripheral?.discoverCharacteristics(nil, for: service) }
                 recordGatt()
                 return
             }
@@ -870,7 +876,8 @@ extension BikeConnection: CBPeripheralDelegate {
         MainActor.assumeIsolated {
             guard self.peripheral?.identifier == id, lifecycle.isCurrent(id) else { return }
             if state.isReady {
-                if !failed, !releasingLink { recordGatt() }
+                unexploredServices -= 1
+                if !releasingLink { recordGatt() }
                 return
             }
             let wanted = ([profile.service] + profile.otherServices).map { CBUUID(string: $0) }

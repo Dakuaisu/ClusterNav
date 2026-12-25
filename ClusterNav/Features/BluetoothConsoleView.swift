@@ -91,9 +91,10 @@ struct BluetoothConsoleView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(service.id).font(.caption.monospaced().weight(.semibold))
                             ForEach(service.characteristics) { characteristic in
-                                Text("  \(characteristic.id) \(Self.describe(characteristic.properties))\(BikeConnection.isBlocked(characteristic.id) ? " · BLOCKED" : "")")
+                                let isBlocked = BikeConnection.isBlocked(characteristic.id, service: service.id)
+                                Text("  \(characteristic.id) \(Self.describe(characteristic.properties))\(isBlocked ? " · BLOCKED" : "")")
                                     .font(.caption2.monospaced())
-                                    .foregroundStyle(BikeConnection.isBlocked(characteristic.id) ? .red : .secondary)
+                                    .foregroundStyle(isBlocked ? .red : .secondary)
                             }
                         }
                     }
@@ -123,7 +124,7 @@ struct BluetoothConsoleView: View {
         .rideListStyle()
         .navigationTitle("Bluetooth console")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { model.console.appeared() }
+        .onChange(of: model.bike.state.isReady, initial: true) { model.console.appeared() }
         .onDisappear { model.console.stop() }
         .alert("Write to an unknown channel?", isPresented: $console.confirmingUnknown) {
             Button("Send anyway", role: .destructive) { console.send(confirmed: true) }

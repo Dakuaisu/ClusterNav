@@ -137,6 +137,7 @@ final class BluetoothConsole {
         target = preset.target
         hexText = HexBytes.format(preset.bytes)
         fixChecksum = true
+        withResponse = bike.gattServices.flatMap(\.characteristics).first { $0.id.uppercased() == target }?.properties.contains(.write) ?? true
         send(confirmed: false, endsStatusTest: preset.endsStatusTest)
     }
 
@@ -150,8 +151,9 @@ final class BluetoothConsole {
         log(.info, "-", "Exploring services…")
     }
 
-    /// Explores once per connection so the button channel and service list are ready.
+    /// Explores once per connection so the button channel and service list are ready. Nothing here is for other dashboards.
     func appeared() {
+        guard (host?.bike.profile ?? .bajaj).id == .bajajOTC else { return }
         if bike.state.isReady, bike.gattServices.isEmpty { explore() }
     }
 

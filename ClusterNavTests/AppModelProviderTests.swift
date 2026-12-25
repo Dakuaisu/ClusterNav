@@ -514,6 +514,25 @@ struct AppModelProviderTests {
         }
         #expect(!BikeConnection.isBlocked(BluetoothConsole.controlChannel))
         #expect(!BikeConnection.isBlocked("F000FFE1-0451-4000-B000-000000000000"))
+        for service in ["FE59", "FEF5", "00001530-1212-EFDE-1523-785FEABCD123", "8D53DC1D-1DB7-4CD3-868B-8A527460AA84",
+                        "1D14D6EE-FD63-4FA1-BFA4-8F47B42119F0"] {
+            #expect(BikeConnection.isBlocked("DA2E7828-FBCE-4E01-AE9E-261174997C48", service: service), "\(service)")
+        }
+        for profile in ClusterProfile.all { #expect(!BikeConnection.isBlocked(profile.write, service: profile.service), "\(profile.name)") }
+    }
+
+    @Test func aPresetIsWrittenTheWayItsChannelTakesIt() throws {
+        var acknowledged: [Bool] = []
+        let alerts = GattCharacteristicInfo(id: PhonePackets.alertCharacteristic, serviceID: ClusterGATT.service, properties: .writeWithoutResponse)
+        let console = BluetoothConsole(bike: ReadyConsoleLink(services: [GattServiceInfo(id: ClusterGATT.service, characteristics: [alerts])]) {
+            acknowledged.append($2)
+            return nil
+        })
+        console.host = model
+        for target in [PhonePackets.alertCharacteristic, PhonePackets.missedCallCharacteristic] {
+            console.run(try #require(BluetoothConsole.presets(statusProfile: .legacy55).first { $0.target == target }))
+        }
+        #expect(acknowledged == [false, true])
     }
 
     @Test func emptyButtonChannelReadsAreReportedOnce() {
@@ -532,11 +551,12 @@ struct AppModelProviderTests {
 private final class ReadyConsoleLink: BluetoothConsoleLink {
     let state = BikeLinkState.ready(ClusterLinkInfo(
         navigationWriteMode: .withResponse, statusWriteMode: .withResponse, maximumWriteLength: 185))
-    let gattServices: [GattServiceInfo] = []
+    let gattServices: [GattServiceInfo]
     var onConsoleEvent: ((ConsoleLinkEvent) -> Void)?
     private let write: ([UInt8], String, Bool) -> String?
 
-    init(write: @escaping ([UInt8], String, Bool) -> String?) {
+    init(services: [GattServiceInfo] = [], write: @escaping ([UInt8], String, Bool) -> String?) {
+        gattServices = services
         self.write = write
     }
 
