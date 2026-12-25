@@ -201,7 +201,7 @@ public struct TbtFrameSummary: Sendable, Equatable {
 
     public init?(frame: [UInt8]) {
         guard frame.count == TbtFrame.length else { return nil }
-        frameType = frame[0] & 0x01
+        frameType = frame[0] & 0x03
         icon = frame[1]
         isPM = frame[0] & 0x80 != 0
         stepText = Self.distanceText(metresUnit: frame[0] & 0x10 != 0, bytes: frame[2...5])

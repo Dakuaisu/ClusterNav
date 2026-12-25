@@ -37,7 +37,7 @@ public enum ClusterIcon {
     }
 
     public static func name(_ icon: UInt8) -> String {
-        let base = icon >= 98 ? icon - blinkOffset : icon
+        let base = isKnown(icon) && !solid.contains(icon) ? icon - blinkOffset : icon
         let blink = base != icon ? " (blinking)" : ""
         let names: [UInt8: String] = [
             wrongWay: "Wrong way", slightLeft: "Slight left", slightRight: "Slight right",

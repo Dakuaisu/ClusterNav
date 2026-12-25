@@ -1,10 +1,11 @@
 /// Hex input and output for the Bluetooth console.
 public enum HexBytes {
-    /// Accepts "11 47 00", "0x11,0x47", "114700"; nil for odd digits or other characters.
+    /// Accepts "11 47 00", "0x11,0x47", "114700"; nil for half a byte or other characters.
     public static func parse(_ text: String) -> [UInt8]? {
-        var digits = text.lowercased().replacingOccurrences(of: "0x", with: "")
-        digits.removeAll { $0 == " " || $0 == "," || $0 == ":" || $0 == "-" || $0 == "\n" || $0 == "\t" }
-        guard !digits.isEmpty, digits.count % 2 == 0, digits.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }
+        let groups = text.lowercased().split { $0.isWhitespace || ",:-".contains($0) }.map { $0.hasPrefix("0x") ? $0.dropFirst(2) : $0 }
+        guard groups.allSatisfy({ !$0.isEmpty && $0.count % 2 == 0 && $0.allSatisfy { $0.isASCII && $0.isHexDigit } }) else { return nil }
+        let digits = groups.joined()
+        guard !digits.isEmpty else { return nil }
         var bytes: [UInt8] = []
         var index = digits.startIndex
         while index < digits.endIndex {
