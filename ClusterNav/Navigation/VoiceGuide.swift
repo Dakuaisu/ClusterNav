@@ -284,8 +284,14 @@ final class VoiceGuide {
         if let current, !isCurrent(current.prompt, speaking: true) {
             self.current = nil
             speech.stop()
-            audio.deactivate()
+            if let announcement { announce(announcement) } else { audio.deactivate() }
         }
+    }
+
+    /// Stops talking. A turn cut that way is said again when it can be.
+    private func cutOff() {
+        if let cut = pending ?? current?.prompt, cut.priority == .turn { lost = cut }
+        silence()
     }
 
     private func silence() {
@@ -302,8 +308,7 @@ final class VoiceGuide {
     private func setHold(_ hold: Hold, _ on: Bool) {
         if on {
             holds.insert(hold)
-            if let cut = pending ?? current?.prompt, cut.priority == .turn { lost = cut }
-            silence()
+            cutOff()
         } else {
             holds.remove(hold)
             speakLost()
@@ -311,7 +316,8 @@ final class VoiceGuide {
     }
 
     private func interruption(_ began: Bool) {
-        if began, callActive { return }
+        // The call cut what was being said, and nothing reports that it ended.
+        if began, callActive { return cutOff() }
         setHold(.interruption, began)
     }
 
@@ -323,7 +329,8 @@ final class VoiceGuide {
         switch change {
         case .outputLost where wasExternal && !isExternal:
             setHold(.speakerFallback, true)
-        case .outputAdded where isExternal:
+        // Picked by hand in Control Center, it isn't reported as added.
+        case _ where isExternal && holds.contains(.speakerFallback):
             setHold(.speakerFallback, false)
         default:
             break

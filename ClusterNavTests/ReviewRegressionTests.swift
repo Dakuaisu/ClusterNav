@@ -964,6 +964,39 @@ struct VoiceCutoffTests {
         #expect(voice.holds.isEmpty, "the previous route was already built-in, even though its name did not change")
     }
 
+    @Test func pickingAHeadsetByHandEndsThePause() {
+        let voice = VoiceGuide(speech: speech, audio: audio)
+        audio.headsetRemoved()
+        #expect(voice.holds == [.speakerFallback])
+        audio.outputName = "Helmet"
+        audio.isExternalOutput = true
+        audio.onRouteChange?(.other)
+        #expect(voice.holds.isEmpty)
+    }
+
+    @Test func theWarningOfATunnelIsNotHeldBackUntilAfterIt() {
+        let voice = VoiceGuide(speech: speech, audio: audio)
+        voice.handle(snap(290), eligible: true)
+        voice.announce(SpokenLine("No GPS.", "Sin GPS."))
+        #expect(speech.texts.count == 1)
+        voice.setEligible(false)
+        #expect(speech.texts.last == "No GPS." && speech.stops == 1)
+    }
+
+    @Test func aTurnCutByAnIncomingCallIsSaidAgainAndTheNextOneIsNotHeldUp() {
+        let voice = VoiceGuide(speech: speech, audio: audio)
+        voice.callChanged(true)
+        voice.handle(snap(290), eligible: true)
+        audio.onInterruption?(true)
+        clock.advance(by: .seconds(1))
+        voice.handle(snap(280), eligible: true)
+        #expect(speech.texts.count == 2 && speech.texts[1].contains("Jan Marg"), "iOS cut it without saying so")
+        audio.onInterruption?(true)
+        clock.advance(by: .seconds(20))
+        voice.handle(snap(50), eligible: true)
+        #expect(speech.texts.last?.hasPrefix("Now, ") == true)
+    }
+
     @Test func gpsLossAndRouteChangeStillCutIt() {
         let voice = VoiceGuide(speech: speech, audio: audio)
         voice.handle(snap(290), eligible: true)
