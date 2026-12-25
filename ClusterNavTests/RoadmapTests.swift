@@ -204,9 +204,9 @@ struct RoadmapTests {
 
     // MARK: Voice actions
 
-    @Test func voiceActionsSayWhatHappened() throws {
+    @Test func voiceActionsSayWhatHappened() async throws {
         #expect(h.model.skipStopByVoice().english == AppModel.notRiding && h.model.spokenRideStatus() == AppModel.notRiding)
-        #expect(h.model.tellGroupByVoice(.fuel) == "You're not in a group ride.")
+        #expect(await h.model.tellGroupByVoice(.fuel) == "You're not in a group ride.")
         #expect(h.model.showParkedBike() == "No parked spot is saved." && h.model.selectedTab == .bike)
         h.startRide(stop: h.fuel)
         h.emit()
@@ -217,7 +217,7 @@ struct RoadmapTests {
         h.spy.pendingRoute?(.success(h.spy.options))
         #expect(h.model.skipStopByVoice().english == "There's no stop left to skip.")
         try joinBoth()
-        #expect(h.model.tellGroupByVoice(.wait) == "Sent to your group.")
+        #expect(await h.model.tellGroupByVoice(.wait) == "Sent to your group.")
         #expect(friend.model.group.banner?.text == "Asha: wait for me")
     }
 

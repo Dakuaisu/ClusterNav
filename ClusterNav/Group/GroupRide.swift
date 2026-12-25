@@ -66,6 +66,7 @@ final class GroupRide {
     /// Shared here but not yet known to have reached the relay.
     private(set) var planIsWaiting = false
     private(set) var meetIsWaiting = false
+    private(set) var noteIsWaiting = false
     /// A ping sent after a message is answered only once the relay has that message too.
     @ObservationIgnored private var pings = (sent: 0, answered: 0)
     @ObservationIgnored private var planPing: Int?
@@ -110,6 +111,8 @@ final class GroupRide {
         let written: MonotonicInstant
         /// It is repeated for a while from here on. Nil while there is no connection.
         var firstSent: MonotonicInstant?
+        /// The ping whose answer means that the relay has it.
+        var ping: Int?
 
         @MainActor func isOver(at now: MonotonicInstant) -> Bool {
             if let firstSent { return now.duration(since: firstSent) >= GroupRide.noteLifetime }
@@ -227,6 +230,7 @@ final class GroupRide {
         offeredPlan = nil
         planIsWaiting = false
         meetIsWaiting = false
+        noteIsWaiting = false
         onSharingChange?(false)
         onMapChange?()
     }
@@ -246,10 +250,15 @@ final class GroupRide {
 
     func say(_ kind: GroupMessage.Note) {
         guard isActive else { return }
+        // Nothing but "all good" takes the place of a call for help that hasn't got out.
+        if noteIsWaiting, note?.kind == .help, kind != .help, kind != .allGood { return show("Still sending: \(Self.label(.help))") }
         note = OutgoingNote(sent: GroupMessage.SentNote(kind: kind), kind: kind, written: clock.now)
+        noteIsWaiting = true
+        show(connection == .online ? "Sending: \(Self.label(kind))" : Self.later(kind))
         send()
-        show(connection == .online ? "Sent: \(Self.label(kind))" : "Will send when you're back online: \(Self.label(kind))")
     }
+
+    private static func later(_ kind: GroupMessage.Note) -> String { "Will send when you're back online: \(label(kind))" }
 
     /// Nil calls the meeting point off.
     func meet(at place: Coordinate?) {
@@ -283,9 +292,15 @@ final class GroupRide {
             GroupMessage.Position(at: $0.coordinate, accuracy: max($0.horizontalAccuracy, 0), speed: $0.speed, course: $0.course,
                                   age: max(clock.wallNow.timeIntervalSince($0.timestamp), 0))
         }
-        if let note, note.isOver(at: clock.now) { self.note = nil }
+        forgetOldNote()
         return GroupMessage(rider: membership?.rider ?? UUID(), sent: stamp(), name: name,
                             position: leaving == true ? nil : current, note: note?.sent, meet: roster.meet, leaving: leaving, role: role)
+    }
+
+    private func forgetOldNote() {
+        guard let note, note.isOver(at: clock.now) else { return }
+        self.note = nil
+        noteIsWaiting = false
     }
 
     private func sendIfDue() {
@@ -313,14 +328,15 @@ final class GroupRide {
         guard let sealed = withPlan ?? seal(message) else { return }
         lastSent = clock.now
         transport.send(sealed)
-        if planIsWaiting && planPing == nil && withPlan != nil || meetIsWaiting && meetPing == nil {
+        let isNewNote = note != nil && note?.firstSent == nil
+        if planIsWaiting && planPing == nil && withPlan != nil || meetIsWaiting && meetPing == nil || isNewNote {
             if withPlan != nil { planPing = pings.sent + 1 }
             if meetPing == nil { meetPing = pings.sent + 1 }
+            if isNewNote {
+                note?.firstSent = clock.now
+                note?.ping = pings.sent + 1
+            }
             ping()
-        }
-        if let note, note.firstSent == nil {
-            self.note?.firstSent = clock.now
-            if clock.now.duration(since: note.written) > .seconds(1) { show("Sent: \(Self.label(note.kind))") }
         }
     }
 
@@ -356,6 +372,10 @@ final class GroupRide {
         pings = (0, 0)
         planPing = nil
         meetPing = nil
+        if noteIsWaiting {
+            note?.firstSent = nil
+            note?.ping = nil
+        }
         lastHeard = clock.now
         transport.connect(to: url)
     }
@@ -377,6 +397,10 @@ final class GroupRide {
         pings.answered += 1
         if let planPing, pings.answered >= planPing { planIsWaiting = false }
         if let meetPing, pings.answered >= meetPing { meetIsWaiting = false }
+        if noteIsWaiting, let note, let ping = note.ping, pings.answered >= ping {
+            noteIsWaiting = false
+            show("Sent: \(Self.label(note.kind))")
+        }
         heard()
     }
 
@@ -398,6 +422,7 @@ final class GroupRide {
         }
         connection = .offline
         probe = nil
+        if noteIsWaiting, let note, note.firstSent != nil { show(Self.later(note.kind)) }
         let delay = min(1 << min(attempts, 5), 30)
         attempts += 1
         retry?.cancel()
@@ -420,6 +445,7 @@ final class GroupRide {
         }
         scheduleTick()
         roster.prune(now: now)
+        forgetOldNote()
         if let probe, now >= probe.until {
             self.probe = nil
             if connection == .online, lastHeard < probe.since {

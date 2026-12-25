@@ -375,6 +375,22 @@ struct GroupConnectionTests {
         #expect(h.groupTransport.connects == 2 && h.model.group.connection == .online)
     }
 
+    @Test func aMessageIsCalledSentOnlyOnceTheRelayHasIt() {
+        let group = h.model.group
+        h.groupTransport.answersPings = false
+        group.say(.help)
+        #expect(group.noteIsWaiting && group.banner?.text == "Sending: needs help")
+        group.say(.fuel)
+        #expect(group.banner?.text == "Still sending: needs help", "nothing takes its place until it is out")
+        h.wait(26)
+        #expect(group.noteIsWaiting && group.banner?.text == "Will send when you're back online: needs help")
+        h.groupTransport.answersPings = true
+        h.wait(4)
+        #expect(!group.noteIsWaiting && group.banner?.text == "Sent: needs help" && h.groupTransport.connects == 2)
+        group.say(.allGood)
+        #expect(group.banner?.text == "Sent: all good")
+    }
+
     @Test func aMessageWrittenWithoutSignalIsSentWhenItReturns() {
         func offline(_ seconds: Int, note: GroupMessage.Note) -> String? {
             h.groupTransport.reachable = false

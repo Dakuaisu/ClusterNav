@@ -167,6 +167,7 @@ struct GroupSheet: View {
             }
             .buttonStyle(.plain)
             .listRowInsets(EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10))
+            if group.noteIsWaiting { waiting }
         } header: {
             Text("Tell the group")
         } footer: {

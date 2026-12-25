@@ -53,7 +53,7 @@ struct TellGroupIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        .result(dialog: "\(AppModel.shared.tellGroupByVoice(message.note))")
+        .result(dialog: "\(await AppModel.shared.tellGroupByVoice(message.note))")
     }
 }
 
@@ -264,10 +264,11 @@ extension AppModel {
         return grouped ? "Ride ended. You've left the group." : "Ride ended."
     }
 
-    func tellGroupByVoice(_ note: GroupMessage.Note) -> String {
+    func tellGroupByVoice(_ note: GroupMessage.Note) async -> String {
         guard group.isActive else { return "You're not in a group ride." }
         group.say(note)
-        return group.connection == .online ? "Sent to your group." : "No connection. It will be sent if you're back online soon."
+        for _ in 0..<15 where group.noteIsWaiting && group.connection == .online { try? await Task.sleep(for: .milliseconds(200)) }
+        return group.noteIsWaiting ? "No connection. It will be sent if you're back online soon." : "Sent to your group."
     }
 
     func showParkedBike() -> String {
