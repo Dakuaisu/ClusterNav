@@ -96,7 +96,6 @@ struct RootView: View {
         .onChange(of: model.stage) { _, _ in updateIdleTimer() }
         .onChange(of: model.navigationState) { _, _ in updateIdleTimer() }
         .onChange(of: model.guidance?.state) { _, _ in updateIdleTimer() }
-        .onChange(of: model.energySaving) { _, _ in updateIdleTimer() }
         .onChange(of: shortcutHandoff.pending) { _, _ in consumeShortcutsIfActive() }
         .onChange(of: shortcutHandoff.favourite) { _, _ in consumeShortcutsIfActive() }
         .onChange(of: shortcutHandoff.ride) { _, _ in consumeShortcutsIfActive() }
@@ -161,7 +160,7 @@ struct RootView: View {
         } else {
             navigating = false
         }
-        UIApplication.shared.isIdleTimerDisabled = scenePhase == .active && navigating && !model.energySaving
+        UIApplication.shared.isIdleTimerDisabled = scenePhase == .active && navigating
     }
 
     private func consumeShortcutsIfActive() {
