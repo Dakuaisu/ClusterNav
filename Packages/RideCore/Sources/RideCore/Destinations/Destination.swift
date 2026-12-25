@@ -50,8 +50,8 @@ public enum DestinationInputParser {
     public static func parse(_ input: String) -> Result<Coordinate, DestinationParseError> {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return .failure(.empty) }
-        if text.contains("+") { return parsePlusCode(text) }
-        return parseLatLng(text)
+        let coordinates = parseLatLng(text)
+        return coordinates == .failure(.malformed) && text.contains("+") ? parsePlusCode(text) : coordinates
     }
 
     private static func parseLatLng(_ text: String) -> Result<Coordinate, DestinationParseError> {

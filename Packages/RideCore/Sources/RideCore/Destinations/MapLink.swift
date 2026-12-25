@@ -56,7 +56,7 @@ public enum MapLinkParser {
             return .place(coordinate, name: nil)
         }
         // Not part of a longer number: "112.9716, 77.5946" is a typo, not 12.9716.
-        if let match = plain.firstMatch(of: /(?:^|[^\d.])(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/),
+        if let match = plain.firstMatch(of: /(?:^|[^\d.])(-?\d{1,2}\.\d{3,})\s*,\s*\+?(-?\d{1,3}\.\d{3,})/),
            let coordinate = coordinate(String(match.1), String(match.2)) {
             return .place(coordinate, name: nil)
         }
@@ -72,9 +72,7 @@ public enum MapLinkParser {
     public static func parse(url: URL) -> MapLinkResult? {
         if url.scheme?.lowercased() == "geo" { return geo(url) }
         guard let host = url.host?.lowercased() else { return nil }
-        if shortLinkHosts.contains(host) || (host == "goo.gl" && url.path.hasPrefix("/maps")) {
-            return .needsExpansion(url)
-        }
+        if shortLinkHosts.contains(host) { return .needsExpansion(url) }
         let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         let query = Dictionary((components?.queryItems ?? []).compactMap { item in
             item.value.map { (item.name.lowercased(), $0) }
@@ -101,12 +99,19 @@ public enum MapLinkParser {
             if let destination = query["destination"] ?? query["daddr"] {
                 return coordinateText(destination).map { .place($0, name: nil) }
             }
-            let path = url.pathComponents
+            // Unlike `pathComponents`, this keeps the empty origin of directions from "your location".
+            let path = url.path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
             if let index = path.firstIndex(of: "dir") {
-                let stops = path[(index + 1)...].filter { !$0.hasPrefix("@") && !$0.hasPrefix("data=") }
+                var stops = path[(index + 1)...].filter { !$0.hasPrefix("@") && !$0.hasPrefix("data=") }
+                while stops.last?.isEmpty == true { stops.removeLast() }
                 return stops.count >= 2 ? stops.last.flatMap(coordinateText).map { .place($0, name: nil) } : nil
             }
-            // A search is centred on the camera, which is not a place either.
+            // A dropped pin has no name, so its link searches for its coordinates.
+            if let index = path.firstIndex(where: { $0 == "search" || $0 == "place" }), index + 1 < path.count,
+               let pin = path[index + 1].wholeMatch(of: /(-?\d{1,2}\.\d+),[+\s]*(-?\d{1,3}\.\d+)/) {
+                return coordinate(String(pin.1), String(pin.2)).map { .place($0, name: nil) }
+            }
+            // Any other search is centred on the camera, which is not a place either.
             if path.contains("search"), query["query"].flatMap(coordinateText) == nil { return nil }
             if let match = url.absoluteString.firstMatch(of: /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/),
                let coordinate = coordinate(String(match.1), String(match.2)) {
@@ -150,7 +155,7 @@ public enum MapLinkParser {
 
     /// "12.97,77.59" possibly followed by "(Label)" or other text.
     public static func coordinateText(_ value: String) -> Coordinate? {
-        guard let match = value.firstMatch(of: /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/) else { return nil }
+        guard let match = value.firstMatch(of: /^[+\s]*(-?\d+(?:\.\d+)?)\s*,[+\s]*(-?\d+(?:\.\d+)?)/) else { return nil }
         return coordinate(String(match.1), String(match.2))
     }
 

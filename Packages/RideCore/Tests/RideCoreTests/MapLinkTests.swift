@@ -30,6 +30,31 @@ struct MapLinkTests {
         #expect(d.1 == 77.5946)
     }
 
+    /// What the Google Maps app shares for a pin dropped on the map, once its short link is expanded.
+    @Test func aDroppedPinIsItsCoordinates() throws {
+        for (link, latitude, longitude) in [
+            ("https://www.google.com/maps/search/12.971600,+77.594600?entry=tts&g_ep=EgoyMDI0", 12.9716, 77.5946),
+            ("https://www.google.com/maps/search/40.712800,+-74.006000?entry=tts", 40.7128, -74.006),
+            ("https://www.google.com/maps/search/-33.868800,%20151.209300", -33.8688, 151.2093),
+            ("https://www.google.com/maps/place/12.971600,77.594600", 12.9716, 77.5946),
+            ("https://maps.google.com/?q=12.971600,+77.594600", 12.9716, 77.5946),
+            ("https://www.google.com/maps/dir//12.971600,77.594600/@12.9,77.5,12z", 12.9716, 77.5946),
+            ("https://www.google.com/maps/dir//12.971600,77.594600/", 12.9716, 77.5946),
+        ] {
+            let pin = try #require(place(link), "\(link)")
+            #expect(pin.0 == latitude && pin.1 == longitude && pin.2 == nil, "\(link)")
+        }
+        #expect(place("https://www.google.com/maps/search/24,7+store/@12.9716,77.5946,15z") == nil)
+        #expect(place("https://www.google.com/maps/dir/12.971600,77.594600//@12.9,77.5,12z") == nil, "no destination yet")
+        #expect(place("https://www.google.com/maps/search/95.000000,+77.594600") == nil)
+    }
+
+    @Test(arguments: ["+12.9716, +77.5946", "+12.9716,+77.5946", "12.9716, +77.5946", "Meet at +12.97160, +77.59460", "geo:+12.9716,+77.5946"])
+    func aPlusSignIsNotAPlusCode(_ text: String) throws {
+        let pin = try #require(place(text))
+        #expect(pin.0 == 12.9716 && pin.1 == 77.5946)
+    }
+
     @Test func whatsAppLocationMessage() throws {
         let p = try #require(place("📍 Location: https://maps.google.com/maps?q=12.935200%2C77.624500&z=17&hl=en"))
         #expect(p.0 == 12.9352 && p.1 == 77.6245)
