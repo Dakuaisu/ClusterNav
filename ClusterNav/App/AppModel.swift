@@ -2125,6 +2125,7 @@ final class AppModel {
                     break
                 }
                 coordinator.replaceRoute()
+                acceptedSeconds = 0
                 ride = op.context
                 recovery.commit(op.context, startedAt: rideStartedAt ?? clock.wallNow, now: clock.wallNow)
                 history.breakSegment()

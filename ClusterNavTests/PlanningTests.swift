@@ -88,6 +88,23 @@ struct PlanningTests {
         #expect((h.model.fasterRoute != nil) == offered)
     }
 
+    /// A new route is the quickest from there; the slow road was left behind.
+    @Test func afterAnotherRouteFasterOnesAreOfferedAsUsual() {
+        preview([option(0, 1_000, 20), option(1, 1_500, 300)])
+        h.model.selectRoute(1)
+        h.model.startNavigation()
+        h.emit()
+        h.wait()
+        h.model.requestReroute(.offRoute)
+        h.spy.pendingReroute?(.success(()))
+        h.wait(299)
+        h.emit(generation: 1)
+        h.wait(1)
+        h.spy.checks.last?.answer(RouteCheck(offer: FasterRouteOffer(handle: PreparedRouteHandle(id: UUID()), option: option(0, 900, 20),
+                                                                     savedSeconds: 200, forkAlong: 5_000)))
+        #expect(h.model.fasterRoute != nil)
+    }
+
     @Test func theProviderAddsItToThePreview() throws {
         let timers = ManualRideTimers(clock: ManualClock()), location = FakeLocation(), directions = FakeDirections(), more = FakeDirections()
         let provider = AppleNavigationProvider(clock: timers.clock, timers: timers, defaults: UserDefaults(suiteName: UUID().uuidString)!,
