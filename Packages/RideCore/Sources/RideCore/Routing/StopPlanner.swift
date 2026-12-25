@@ -77,23 +77,9 @@ public enum StopPlanner {
     /// Evenly spaced points inside the line (never its ends): one for a short ride,
     /// up to `maxSearchPoints` for a long one.
     public static func searchPoints(along line: [Coordinate]) -> [Coordinate] {
-        let lengths = zip(line, line.dropFirst()).map { $0.distance(to: $1) }
-        let total = lengths.reduce(0, +)
-        guard total > 0 else { return [] }
-        let count = min(maxSearchPoints, max(1, Int(total / 3_000)))
-        return (1...count).compactMap { index in
-            var remaining = total * Double(index) / Double(count + 1)
-            for (segment, length) in lengths.enumerated() {
-                if remaining <= length, length > 0 {
-                    let t = remaining / length
-                    let a = line[segment], b = line[segment + 1]
-                    return Coordinate(latitude: a.latitude + (b.latitude - a.latitude) * t,
-                                      longitude: a.longitude + (b.longitude - a.longitude) * t)
-                }
-                remaining -= length
-            }
-            return line.last
-        }
+        guard let line = RouteLine(points: line) else { return [] }
+        let count = min(maxSearchPoints, max(1, Int(line.length / 3_000)))
+        return (1...count).map { line.point(at: line.length * Double($0) / Double(count + 1)) }
     }
 
     /// Search radius around each point, wide enough for neighbouring searches to meet.
@@ -146,20 +132,6 @@ public enum StopPlanner {
 
     /// Metres from a point to the nearest part of the line.
     static func distance(from point: Coordinate, to line: [Coordinate]) -> Double {
-        guard let first = line.first else { return .infinity }
-        let metresPerLongitude = cos(point.latitude * .pi / 180) * 111_320
-        func local(_ c: Coordinate) -> (x: Double, y: Double) {
-            ((c.longitude - point.longitude) * metresPerLongitude, (c.latitude - point.latitude) * 110_574)
-        }
-        var nearest = point.distance(to: first)
-        for (a, b) in zip(line, line.dropFirst()) {
-            let p = local(a), q = local(b)
-            let dx = q.x - p.x, dy = q.y - p.y
-            let lengthSquared = dx * dx + dy * dy
-            let t = lengthSquared > 0 ? max(0, min(1, -(p.x * dx + p.y * dy) / lengthSquared)) : 0
-            let x = p.x + t * dx, y = p.y + t * dy
-            nearest = min(nearest, (x * x + y * y).squareRoot())
-        }
-        return nearest
+        RoutePolyline(line).flatMap { $0.project(point, within: 0, $0.length)?.offset } ?? line.first?.distance(to: point) ?? .infinity
     }
 }

@@ -18,7 +18,7 @@ public struct SavedPlaces: Sendable, Equatable, Codable {
 
     /// Most recent first; an earlier visit to the same spot moves to the top.
     public mutating func recordRecent(label: String, coordinate: Coordinate) {
-        recents.removeAll { Self.distance($0.coordinate, coordinate) < Self.samePlaceMetres }
+        recents.removeAll { $0.coordinate.distance(to: coordinate) < Self.samePlaceMetres }
         recents.insert(Favourite(label: FavouritesList.normalised(label, fallback: coordinate), coordinate: coordinate),
                        at: 0)
         if recents.count > Self.maxRecents { recents.removeLast(recents.count - Self.maxRecents) }
@@ -26,11 +26,5 @@ public struct SavedPlaces: Sendable, Equatable, Codable {
 
     public mutating func clearRecents() {
         recents = []
-    }
-
-    static func distance(_ a: Coordinate, _ b: Coordinate) -> Double {
-        let dLat = (b.latitude - a.latitude) * 110_574
-        let dLng = (b.longitude - a.longitude) * 111_320 * cos(a.latitude * .pi / 180)
-        return (dLat * dLat + dLng * dLng).squareRoot()
     }
 }

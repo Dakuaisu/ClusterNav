@@ -51,7 +51,7 @@ extension Coordinate {
     public func moved(_ metres: Double, towards bearing: Double) -> Coordinate? {
         let angle = bearing * .pi / 180
         return Coordinate(latitude: latitude + metres * cos(angle) / 110_574,
-                          longitude: longitude + metres * sin(angle) / (111_320 * cos(latitude * .pi / 180)))
+                          longitude: RoutePolyline.turn(from: 0, to: longitude + metres * sin(angle) / (111_320 * cos(latitude * .pi / 180))))
     }
 }
 
@@ -81,11 +81,11 @@ extension RouteLine {
     /// The part of `route`, whose line this is, up to `end`.
     func beginning(of route: PlannedRoute, to end: Double) -> PlannedRoute {
         var steps: [PlannedStep] = []
-        var from = 0.0
+        var first = 0
         for step in route.steps where !step.points.isEmpty {
-            let metres = zip(step.points, step.points.dropFirst()).reduce(0) { $0 + $1.0.distance(to: $1.1) }
-            defer { from += metres }
-            if from + metres <= end { steps.append(step); continue }
+            let from = alongs[first]
+            first += step.points.count
+            if alongs[first - 1] <= end { steps.append(step); continue }
             var kept = step
             kept.points = ahead(from: from, metres: end - from)
             if !kept.points.isEmpty { steps.append(kept) }

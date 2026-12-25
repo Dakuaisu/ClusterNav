@@ -41,10 +41,10 @@ public enum FasterRoute {
     /// A tenth of the time left, but between two and five minutes.
     static func worthwhile(_ seconds: Double) -> Double { min(max(seconds / 10, 120), 300) }
 
-    /// Nil when it is the same road all the way.
+    /// The last place still on the road, or nil when it is the same one all the way.
     private static func fork(of candidate: RouteLine, from rest: RouteLine) -> Double? {
         stride(from: 0, to: candidate.length, by: sameRoadMetres).first {
             rest.along(candidate.point(at: $0), near: $0, within: sameRoadMetres) == nil
-        }
+        }.map { max($0 - sameRoadMetres, 0) }
     }
 }

@@ -244,6 +244,13 @@ struct GuidanceEngineTests {
         #expect(round.state == .active && round.step?.maneuver == .turnLeft)
     }
 
+    @Test func aStepWithoutALineMovesNoTurn() throws {
+        let route = PlannedRoute(steps: [PlannedStep(points: [at(0, 0), at(0, 100)], instructions: "Turn right onto A"), PlannedStep(points: [], instructions: ""),
+                                         PlannedStep(points: [at(0, 100), at(200, 100)], instructions: "Arrive")], expectedTravelSeconds: 60)
+        let e = try #require(GuidanceEngine(route: route, session: session, generation: RouteGeneration(0)))
+        #expect(e.maneuvers.map(\.maneuver) == [.turnRight, .arrival] && e.maneuvers.map { Int($0.along.rounded()) } == [100, 300])
+    }
+
     @Test func arrivalIsStickyAndPoorFixesAreNoLocation() {
         let e = engine
         #expect(e.update(fix(0, 100, accuracy: -1, t: 0)).snapshot.state == .noLocation)

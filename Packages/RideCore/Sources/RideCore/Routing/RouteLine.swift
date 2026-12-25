@@ -23,7 +23,7 @@ public struct RouteLine: Sendable, Equatable {
     /// See `GPXFile.gaps`.
     public let gaps: [Int]
     private let polyline: RoutePolyline
-    private let alongs: [Double]
+    var alongs: [Double] { polyline.alongs }
 
     /// The line of a calculated route.
     public init?(_ route: PlannedRoute) {
@@ -37,12 +37,6 @@ public struct RouteLine: Sendable, Equatable {
         self.polyline = polyline
         length = polyline.length
         self.seconds = seconds ?? polyline.length / Self.defaultMetresPerSecond
-        var alongs = [0.0]
-        for i in points.indices.dropFirst() {
-            let d = polyline.local(points[i]) - polyline.local(points[i - 1])
-            alongs.append(alongs[i - 1] + (d.x * d.x + d.y * d.y).squareRoot())
-        }
-        self.alongs = alongs
     }
 
     public static func == (a: RouteLine, b: RouteLine) -> Bool { a.points == b.points && a.seconds == b.seconds && a.gaps == b.gaps }
@@ -94,8 +88,12 @@ public struct RouteLine: Sendable, Equatable {
         return to - from > 1 ? slice(from, to) : []
     }
 
+    /// A route needs some length: right at the end, the last few metres are left.
+    private var lastStart: Double { max(length - 5, 0) }
+
     /// Guidance along the rest of the line, after an optional calculated way to it.
-    public func route(from along: Double, leadIn: PlannedRoute? = nil, drivingSide: DrivingSide) -> PlannedRoute {
+    public func route(from start: Double, leadIn: PlannedRoute? = nil, drivingSide: DrivingSide) -> PlannedRoute {
+        let along = min(start, lastStart)
         var steps = leadIn?.steps ?? []
         // Its last instruction announces an arrival, but the ride carries on along the line.
         if let last = steps.indices.last { steps[last].instructions = "" }
@@ -112,8 +110,7 @@ public struct RouteLine: Sendable, Equatable {
 
     /// What is left of `route`, whose line this is, from `along`: maneuvers already passed are gone.
     public func remainder(of route: PlannedRoute, from start: Double) -> PlannedRoute {
-        // A route needs some length: right at the end, the last few metres are left.
-        let along = min(start, max(length - 5, 0))
+        let along = min(start, lastStart)
         var steps: [PlannedStep] = []
         var first = 0
         for (i, step) in route.steps.enumerated() where !step.points.isEmpty {
@@ -211,6 +208,6 @@ public struct RouteLine: Sendable, Equatable {
         let t = span > 0 ? min(max((along - alongs[i - 1]) / span, 0), 1) : 0
         let a = points[i - 1], b = points[i]
         return Coordinate(latitude: a.latitude + (b.latitude - a.latitude) * t,
-                          longitude: a.longitude + (b.longitude - a.longitude) * t) ?? a
+                          longitude: a.longitude + RoutePolyline.turn(from: a.longitude, to: b.longitude) * t) ?? a
     }
 }

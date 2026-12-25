@@ -85,6 +85,11 @@ struct RouteLineTests {
         #expect(ahead >= 500, "never sent back to a part already ridden")
     }
 
+    @Test(arguments: [0.0, 0.5, 1, 3])
+    func theVeryEndOfTheLineIsStillARoute(left: Double) {
+        #expect(maneuvers(line.route(from: line.length - left)) == [.arrival])
+    }
+
     @Test func aWayToTheLineDoesNotEndTheRide() throws {
         let lead = PlannedRoute(steps: [PlannedStep(points: leg((-500, 0), (0, 0)), instructions: "Arrive at the destination")],
                                 expectedTravelSeconds: 60)

@@ -144,12 +144,12 @@ public final class GuidanceEngine {
                  configuration: GuidanceEngineConfiguration = GuidanceEngineConfiguration()) {
         var points: [Coordinate] = []
         var stepStarts: [Int] = []
-        for step in route.steps {
+        steps = route.steps.filter { !$0.points.isEmpty }
+        for step in steps {
             let skipJoint = points.last != nil && step.points.first == points.last
             stepStarts.append(skipJoint ? points.count - 1 : points.count)
             points.append(contentsOf: skipJoint ? Array(step.points.dropFirst()) : step.points)
         }
-        stepStarts = stepStarts.map { min($0, max(points.count - 1, 0)) }
         guard let polyline = RoutePolyline(points), route.expectedTravelSeconds.isFinite,
               route.expectedTravelSeconds >= 0 else { return nil }
         self.polyline = polyline
@@ -159,14 +159,7 @@ public final class GuidanceEngine {
         totalMetres = polyline.length
         expectedTravelSeconds = route.expectedTravelSeconds
 
-        var pointAlong = [0.0]
-        for i in points.indices.dropFirst() {
-            let d = polyline.local(points[i]) - polyline.local(points[i - 1])
-            pointAlong.append(pointAlong[i - 1] + (d.x * d.x + d.y * d.y).squareRoot())
-        }
-        let alongs = stepStarts.map { pointAlong[$0] }
-        steps = route.steps
-        ends = Array(alongs.dropFirst()) + [polyline.length]
+        ends = stepStarts.dropFirst().map { polyline.alongs[$0] } + [polyline.length]
         maneuvers = classified()
     }
 

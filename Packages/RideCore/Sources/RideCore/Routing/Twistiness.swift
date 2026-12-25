@@ -11,10 +11,10 @@ public enum Twistiness {
     /// Degrees of bend in each kilometre. Turns at junctions don't count: a city grid isn't a twisty road.
     public static func score(_ route: PlannedRoute) -> Double {
         guard let line = RoutePolyline(route.steps.flatMap(\.points)) else { return 0 }
-        var junctions: [Double] = [], end = 0.0
-        for step in route.steps {
-            end += zip(step.points, step.points.dropFirst()).reduce(0) { $0 + $1.0.distance(to: $1.1) }
-            junctions.append(end)
+        var junctions: [Double] = [], count = 0
+        for step in route.steps where !step.points.isEmpty {
+            count += step.points.count
+            junctions.append(line.alongs[count - 1])
         }
         var total = 0.0, next = 0
         for at in stride(from: piece, to: line.length - piece, by: piece) {
