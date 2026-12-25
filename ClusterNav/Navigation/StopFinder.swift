@@ -32,8 +32,8 @@ final class MapKitStopFinder: StopFinderClient {
             request.pointOfInterestFilter = MKPointOfInterestFilter(including: Self.categories(kind))
             let search = MKLocalSearch(request: request)
             searches.append(search)
-            search.start { response, _ in
-                let found = response.map { $0.mapItems.compactMap(Self.candidate) }
+            search.start { response, error in
+                let found = Self.found(response?.mapItems, error)
                 MainActor.assumeIsolated {
                     guard mine == self.generation else { return }
                     if let found {
@@ -102,6 +102,11 @@ final class MapKitStopFinder: StopFinderClient {
 
     private static func location(_ c: Coordinate) -> CLLocationCoordinate2D {
         CLLocationCoordinate2D(latitude: c.latitude, longitude: c.longitude)
+    }
+
+    /// Nil when the search failed. MapKit reports finding nothing as an error too.
+    nonisolated static func found(_ items: [MKMapItem]?, _ error: Error?) -> [StopCandidate]? {
+        items?.compactMap(candidate) ?? ((error as? MKError)?.code == .placemarkNotFound ? [] : nil)
     }
 
     nonisolated private static func candidate(_ item: MKMapItem) -> StopCandidate? {

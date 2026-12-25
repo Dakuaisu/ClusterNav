@@ -78,6 +78,12 @@ struct NavigationAdapterAuditTests {
         #expect(search.completer.queryFragment.isEmpty)
     }
 
+    @Test func aStretchWithoutFuelIsAnAnswerAndALostConnectionIsNot() {
+        #expect(MapKitStopFinder.found(nil, MKError(.placemarkNotFound)) == [])
+        #expect(MapKitStopFinder.found([mapItem(named: "Pump")], nil)?.map(\.name) == ["Pump"])
+        #expect(MapKitStopFinder.found(nil, URLError(.notConnectedToInternet)) == nil && MapKitStopFinder.found(nil, MKError(.loadingThrottled)) == nil)
+    }
+
     /// As Apple answered for a pass closed in winter, an island and the open sea.
     @Test func aPlaceWithoutRoadsIsNotANetworkProblem() {
         let reason = "Directions are not available between these locations."
