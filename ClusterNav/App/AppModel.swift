@@ -1531,7 +1531,7 @@ final class AppModel {
             Task { await importRoute(from: url) }
             return
         }
-        guard url.scheme == "n250ride" else { return }
+        guard url.scheme?.lowercased() == "n250ride" else { return }
         if openGroupLink(url.absoluteString) || openWidgetLink(url.host()) { return }
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let value = { (name: String) in items.first { $0.name == name }?.value }

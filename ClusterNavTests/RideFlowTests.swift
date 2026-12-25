@@ -471,6 +471,20 @@ struct InboxFlowTests {
         #expect(week.items.isEmpty, "seven days after receipt")
     }
 
+    @Test func aLinkThatOpensTheSecondTimeIsNoLongerCalledUnreadable() throws {
+        let inbox = IncomingInbox(directory: h.storage, now: h.clock.wallNow)
+        _ = inbox.add(coordinate: nil, label: "", link: "https://maps.app.goo.gl/abc", now: h.clock.wallNow)
+        let id = try #require(inbox.items.first?.id)
+        inbox.setStatus(id, .failed("Couldn't read a location from that link."))
+        #expect(inbox.resolve(id, coordinate: h.office, label: "Office") && inbox.item(id)?.status == .pending)
+    }
+
+    @Test func theAppsOwnLinksWorkInCapitalsToo() throws {
+        h.model.handleOpenURL(try #require(URL(string: "N250RIDE://open?ll=12.97,77.59&name=Office")))
+        guard case .confirming(let pending) = h.model.stage else { Issue.record("\(h.model.stage)"); return }
+        #expect(pending.label == "Office")
+    }
+
     @Test func linksFollowOnlyMapHosts() {
         #expect(LinkExpander.mayFollow(URL(string: "https://maps.app.goo.gl/abc")!))
         #expect(!LinkExpander.mayFollow(URL(string: "http://maps.app.goo.gl/abc")!), "HTTPS only")

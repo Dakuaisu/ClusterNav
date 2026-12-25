@@ -105,6 +105,7 @@ final class IncomingInbox {
         update(id) {
             $0.coordinate = coordinate
             $0.link = nil
+            $0.status = .pending
             if let label, $0.label.isEmpty { $0.label = String(label.prefix(RideDestination.maxLabelLength)) }
         }
     }
