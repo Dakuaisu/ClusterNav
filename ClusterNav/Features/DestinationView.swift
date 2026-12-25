@@ -13,6 +13,7 @@ struct DestinationPicker: View {
     @State private var shortcutReplacement: ShortcutReplacement?
     @State private var showShortcutReplacement = false
     @FocusState private var searchFocused: Bool
+    @FocusState private var pasteFocused: Bool
 
     var expandPanel: () -> Void = {}
     var collapsePanel: () -> Void = {}
@@ -131,17 +132,12 @@ struct DestinationPicker: View {
                     TextField("12.9716, 77.5946 or 7J4VWHC2+VG", text: $pasted)
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
+                        .focused($pasteFocused)
+                        .onSubmit(usePasted)
                         .accessibilityIdentifier("pasteField")
-                    Button("Use") {
-                        if let error = model.proposePasted(pasted) {
-                            pasteError = Self.message(for: error)
-                        } else {
-                            pasteError = nil
-                            pasted = ""
-                        }
-                    }
-                    .disabled(pasted.trimmingCharacters(in: .whitespaces).isEmpty)
-                    .accessibilityIdentifier("usePastedButton")
+                    Button("Use", action: usePasted)
+                        .disabled(pasted.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .accessibilityIdentifier("usePastedButton")
                 }
                 if let pasteError {
                     Text(pasteError)
@@ -308,6 +304,13 @@ struct DestinationPicker: View {
         case .shortPlusCode: "Short plus codes (like 7JCJ+8J Bengaluru) need a town lookup. Paste the full code, e.g. 7J4VWHC2+VG."
         case .invalidPlusCode: "That is not a valid plus code."
         }
+    }
+    private func usePasted() {
+        pasteError = model.proposePasted(pasted).map(Self.message)
+        guard pasteError == nil else { return }
+        // Otherwise the keyboard comes back once the confirmation has closed, over the routes.
+        pasteFocused = false
+        pasted = ""
     }
 }
 
