@@ -215,6 +215,13 @@ struct AppleProviderAdapterTests {
         #expect(fixes == 1 && snapshots == 1, "otherwise one position beside the road counts twice towards leaving it")
     }
 
+    @Test func losingThePermissionEndsTheWaitForAPosition() {
+        var results: [Result<PreparedRoute, RouteRequestFailure>] = []
+        provider.prepareRoute(request(fix: .current)) { results.append($0) }
+        location.onAuthorizationDenied?()
+        #expect(results.count == 1 && (try? results[0].get()) == nil && !provider.hasPendingFixWait)
+    }
+
     private func candidate(id: Int, line: [Coordinate], seconds: Double = 180) -> PlannedCandidate {
         var candidate = FakeDirections.route(from: origin)
         candidate.line = line

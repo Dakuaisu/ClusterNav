@@ -899,6 +899,12 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     }
 
     private func permissionDenied() {
+        let waiting = waiters
+        waiters = []
+        for waiter in waiting {
+            waiter.timeout.cancel()
+            waiter.completion(nil)
+        }
         guard guiding, let active else { return }
         onSnapshot?(NavigationSnapshot(session: active.engine.session, generation: active.engine.generation,
                                        observedAt: clock.now, state: .failed(.locationPermissionDenied)))
