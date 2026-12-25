@@ -312,7 +312,7 @@ private struct RouteChoice: View {
                 .accessibilityAddTraits(.isHeader)
         } footer: {
             if let approach = model.routeApproach {
-                Text("No connection for directions to this route. It is \(Format.distance(approach.metres)) to the \(approach.compass). You can start now: turns begin when you reach it.")
+                Text("No directions to this route from here. It is \(Format.distance(approach.metres)) to the \(approach.compass). You can start now: turns begin when you reach it.")
                     .foregroundStyle(.orange)
             } else if model.previewIsFromEarlier {
                 Text("No connection, so this is the route calculated earlier on this ride.").foregroundStyle(.orange)

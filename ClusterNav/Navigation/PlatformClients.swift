@@ -157,8 +157,14 @@ final class MapKitDirectionsClient: DirectionsClient {
             switch UInt(exactly: nsError.code).flatMap(MKError.Code.init(rawValue:)) {
             case .loadingThrottled: return .throttled
             case .directionsNotFound: return .noRoute
-            case .serverFailure: return .network
-            default: return .other("MapKit \(nsError.code)")
+            case .serverFailure:
+                // Apple reports that no road leads there as a server failure too. 2 is "not at this moment".
+                guard let code = nsError.userInfo["MKDirectionsErrorCode"] as? Int, code > 2,
+                      let reason = nsError.localizedFailureReason else { return .network }
+                return .unreachable(reason)
+            default:
+                if let cause = nsError.userInfo[NSUnderlyingErrorKey] as? NSError, cause.domain == NSURLErrorDomain { return failure(cause) }
+                return .other("MapKit \(nsError.code)")
             }
         }
         if nsError.domain == NSURLErrorDomain {

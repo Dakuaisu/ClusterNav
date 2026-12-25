@@ -56,6 +56,19 @@ struct NavigationAdapterAuditTests {
         #expect(MapKitDirectionsClient.failure(MKError(.serverFailure)) == .network)
     }
 
+    /// As Apple answered for a pass closed in winter, an island and the open sea.
+    @Test func aPlaceWithoutRoadsIsNotANetworkProblem() {
+        let reason = "Directions are not available between these locations."
+        func failure(_ code: Int?) -> RouteRequestFailure {
+            var info: [String: Any] = [NSLocalizedFailureReasonErrorKey: reason]
+            info["MKDirectionsErrorCode"] = code
+            return MapKitDirectionsClient.failure(NSError(domain: MKErrorDomain, code: Int(MKError.Code.serverFailure.rawValue), userInfo: info))
+        }
+        for code in [6, 7, 9, 14, 16] { #expect(failure(code) == .unreachable(reason), "\(code)") }
+        #expect(failure(nil) == .network && failure(2) == .network, "not at this moment")
+        #expect(MapKitDirectionsClient.failure(NSError(domain: MKErrorDomain, code: 1, userInfo: [NSUnderlyingErrorKey: URLError(.timedOut)])) == .network)
+    }
+
     private func mapItem(named name: String) -> MKMapItem {
         let location = CLLocation(latitude: 12.97, longitude: 77.59)
         let item: MKMapItem

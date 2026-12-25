@@ -316,7 +316,7 @@ final class AppModel {
     @ObservationIgnored private var acceptedSeconds = 0.0
     @ObservationIgnored private var fasterPausedUntil: MonotonicInstant?
     @ObservationIgnored private var fasterTimer: TimerToken?
-    /// The last route failure was only a missing connection, so it may be tried again.
+    /// The last route failure was only a missing connection, or no road from there, so it may be tried again.
     @ObservationIgnored private var failedForSignal = false
     /// Nothing got round a blocked road; from somewhere else something may.
     @ObservationIgnored private var failedForBlock = false
@@ -2077,7 +2077,8 @@ final class AppModel {
         case .failure(let failure):
             restoreReplacementInbox(op)
             record(.routeRequest(Self.summary(for: failure)))
-            failedForSignal = failure == .network || failure == .timedOut
+            let isUnreachable = if case .unreachable = failure { true } else { false }
+            failedForSignal = failure == .network || failure == .timedOut || isUnreachable
             failedForBlock = failure == .blocked
             switch op.reason {
             case .initial, .recovery:
@@ -2697,8 +2698,8 @@ final class AppModel {
         approachAnnounced = true
         let metres = Int(approach.metres)
         voice.announce(SpokenLine(
-            "No connection for directions. Your route is \(VoicePromptPlanner.spoken(metres)) to the \(approach.compass).",
-            "Sin conexión para calcular la ruta. La tienes a \(VoicePromptPlanner.spoken(metres, in: .spanish)), hacia el \(approach.compass(in: .spanish))."))
+            "No directions from here. Your route is \(VoicePromptPlanner.spoken(metres)) to the \(approach.compass).",
+            "Sin indicaciones desde aquí. Tu ruta está a \(VoicePromptPlanner.spoken(metres, in: .spanish)), hacia el \(approach.compass(in: .spanish))."))
     }
 
     func repeatInstruction() {
@@ -3096,7 +3097,7 @@ final class AppModel {
 
     static func summary(for failure: RouteRequestFailure) -> DiagnosticsLog.RouteRequestSummary {
         switch failure {
-        case .noTwoWheelerRoute, .noRoute: .failedNoRoute
+        case .noTwoWheelerRoute, .noRoute, .unreachable: .failedNoRoute
         case .network: .failedNetwork
         case .quotaExceeded: .failedQuota
         case .keyNotAuthorized: .failedKey

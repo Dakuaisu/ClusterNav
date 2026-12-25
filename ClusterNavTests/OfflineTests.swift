@@ -55,7 +55,7 @@ struct OfflineRideTests {
         h.spy.pendingReroute?(.failure(.network))
         #expect(h.model.routeOperation == .idle)
         h.emit(.rerouting)
-        #expect(h.model.routeApproach != nil && h.model.health.primary.message.hasPrefix("No connection for directions"))
+        #expect(h.model.routeApproach != nil && h.model.health.primary.message.hasPrefix("No directions from here"))
         h.wait()
         h.spy.onRerouteNeeded?()
         #expect(h.spy.requests.count == 3)
@@ -69,6 +69,18 @@ struct OfflineRideTests {
         h.wait()
         h.spy.onRerouteNeeded?()
         #expect(h.spy.requests.count == 4, "Apple's own refusal is left to the rider")
+    }
+
+    @Test func whereAppleKnowsNoWayBackItIsAskedAgainFurtherOn() {
+        h.startRide()
+        h.emit()
+        h.wait()
+        h.spy.onRerouteNeeded?()
+        h.spy.pendingReroute?(.failure(.unreachable("Directions are not available from this location.")))
+        #expect(h.model.routeOperation == .idle)
+        h.wait()
+        h.spy.onRerouteNeeded?()
+        #expect(h.spy.requests.count == 3)
     }
 
     @Test func anInterruptedRideHasItsRouteUntilItEnds() throws {
@@ -176,6 +188,20 @@ struct OfflineProviderTests {
         timers.advance(by: .seconds(5))
         location.deliver(at(5, 40), clock: timers.clock)
         #expect(states.first == .rerouting && states.last == .active && provider.approach == nil)
+    }
+
+    @Test func aSavedRouteBeyondTheLastRoadCanStillBeRiddenTo() throws {
+        let line = try #require(RouteLine(points: (0...100).map { at(3_000, Double($0) * 20) }))
+        var wanted = request(.initial), result: Result<PreparedRoute, RouteRequestFailure>?
+        wanted.follow = FollowedRoute(ref: SavedRouteRef(id: UUID()), name: "Trail", line: line)
+        let refusal = RouteRequestFailure.unreachable("Directions are not available to this destination.")
+        location.deliver(origin, clock: timers.clock)
+        provider.prepareRoute(wanted) { result = $0 }
+        directions.answer(.failure(refusal))
+        #expect(try #require(result).get().approach?.compass == "east")
+        provider.prepareRoute(request(.recovery, fallback: FakeDirections.route(from: origin))) { result = $0 }
+        directions.answer(.failure(refusal))
+        #expect((try? result?.get()) == nil, "Apple's reason is shown instead of an older route through a closed road")
     }
 
     @Test func leavingTheRouteOfflinePointsBackToItAndRejoinsAnywhereAhead() throws {

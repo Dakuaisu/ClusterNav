@@ -245,9 +245,13 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                 case .failure(let failure):
                     // Offline, MapKit's own reason can be anything, "no route" included.
                     let failure = self.isOffline() ? .network : failure
-                    guard failure == .network else { return answered(.failure(failure)) }
+                    let isUnreachable = if case .unreachable = failure { true } else { false }
+                    guard failure == .network || isUnreachable else { return answered(.failure(failure)) }
                     if request.reason.keepsSession { self.stranded = true }
-                    answered(offline?() ?? .failure(failure))
+                    // Where Apple knows no way to a saved line, the rider may. A route calculated earlier
+                    // could lead through a road that has been closed since.
+                    let instead = isUnreachable && request.follow == nil ? nil : offline?()
+                    answered(instead ?? .failure(failure))
                 }
             }
             if !canWait, self.isOffline() { return answer(.failure(.network)) }
