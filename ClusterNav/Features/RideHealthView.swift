@@ -259,6 +259,7 @@ struct InboxRow: View {
 /// During a ride: what arrived, and what can safely be done with it.
 struct QueuedDestinationsView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
     @State private var confirming: IncomingDestination?
 
     var body: some View {
@@ -275,6 +276,7 @@ struct QueuedDestinationsView: View {
                                             if let coordinate = item.coordinate {
                                                 model.addStop(RideDestination(coordinate: coordinate, label: item.label,
                                                                               provenance: .shared), inboxItem: item.id)
+                                                dismiss()
                                             }
                                         }
                                         .buttonStyle(.bordered)
@@ -300,6 +302,7 @@ struct QueuedDestinationsView: View {
             Button("Replace") {
                 if let confirming { model.replaceDestination(with: confirming.id) }
                 confirming = nil
+                dismiss()
             }
         }
     }
