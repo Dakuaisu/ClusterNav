@@ -53,6 +53,19 @@ struct DiagnosticProbeTests {
         #expect(!c.isShowingDiagnosticFrame)
     }
 
+    @Test func aProbeCanBeHeldForLonger() throws {
+        let c = ready()
+        #expect(c.showDiagnosticFrame(try roundabout(nibble: 3), for: .seconds(60)))
+        for _ in 0..<59 {
+            clock.advance(by: .seconds(1))
+            c.tick()
+        }
+        #expect(c.isShowingDiagnosticFrame && transport.navigationWrites.last != TbtFrame.stop())
+        clock.advance(by: .seconds(1))
+        c.tick()
+        #expect(!c.isShowingDiagnosticFrame && transport.navigationWrites.last == TbtFrame.stop())
+    }
+
     @Test func probeRefusedDuringNavigationAndCancelledByIt() throws {
         let c = ready()
         let frame = try roundabout(nibble: 1)

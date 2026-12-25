@@ -74,7 +74,7 @@ struct BikeCapabilityReport: Codable, Equatable {
 
     var verdict: String {
         let visual = Array(samples.values) + [arrowAppeared, stopFrameVisual]
-        if gatt == .fail || visual.contains(.fail) { return "Not compatible as tested" }
+        if gatt == .fail || clearTransport == .fail || visual.contains(.fail) { return "Not compatible as tested" }
         if gatt == .pass, !visual.isEmpty, visual.allSatisfy({ $0 == .pass }), samples.count == BikeSetupModel.samples.count {
             return "Works as tested (parked)"
         }
@@ -201,6 +201,7 @@ final class BikeSetupModel {
             guard report.arrowAppeared != .pass || report.stopFrameVisual != .notRun else {
                 return message = "Turn navigation off and record whether the arrow disappeared."
             }
+            host.stopTestFrame()
         case .status, .reconnect:
             break
         case .report:
@@ -243,10 +244,10 @@ final class BikeSetupModel {
         report.samples[sample.id] = observation
     }
 
-    /// Step one of the navigation-off check: show an arrow and leave it up.
+    /// Step one of the navigation-off check: show an arrow and leave it up while the rider answers.
     func showArrow() {
         guard let host, allowed(host) else { return }
-        host.sendTestFrame(.turnRight, stepMetres: 300)
+        host.sendTestFrame(.turnRight, stepMetres: 300, for: .seconds(60))
         arrowShown = true
         stopFrameRequested = false
         report.arrowAppeared = .notRun

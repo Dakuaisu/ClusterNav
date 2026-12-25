@@ -719,11 +719,16 @@ struct BikeSetupTests {
         setup.showArrow()
         answerWrites()
         setup.observeArrow(.pass)
-        // The bike keeps answering while the arrow expires; silence would stall the link.
-        for _ in 0..<12 {
-            h.timers.advance(by: .milliseconds(500))
-            answerWrites()
+        // The bike keeps answering; silence would stall the link.
+        func wait(seconds: Int) {
+            for _ in 0..<seconds * 2 {
+                h.timers.advance(by: .milliseconds(500))
+                answerWrites()
+            }
         }
+        wait(seconds: 50)
+        #expect(transport.writes.last != TbtFrame.stop(), "the rider is still looking at the arrow")
+        wait(seconds: 12)
         let cleared = transport.writes.count
         #expect(transport.writes.last == TbtFrame.stop())
         setup.turnNavigationOff()
@@ -731,6 +736,17 @@ struct BikeSetupTests {
         answerWrites()
         h.model.console.clearDashboard()
         #expect(transport.writes.count == cleared + 2 && transport.writes.last == TbtFrame.stop())
+    }
+
+    @Test func aTestArrowIsSentWithADestinationOpenToo() {
+        let h = RideHarness()
+        let transport = RecordingTransport()
+        let pump = h.attachBike(transport)
+        pump.didCompleteWrite(on: .navigation, success: true)
+        h.model.propose(h.office, label: "Office")
+        #expect(h.model.diagnosticsLockReason == nil)
+        h.model.sendTestFrame(.turnLeft, stepMetres: 250)
+        #expect(transport.writes.count == 2 && transport.writes.last != TbtFrame.stop())
     }
 
     @Test func visualStepsNeedTheRidersAnswer() {
@@ -749,6 +765,9 @@ struct BikeSetupTests {
         report.arrowAppeared = .pass
         report.stopFrameVisual = .pass
         #expect(report.verdict == "Works as tested (parked)")
+        report.clearTransport = .fail
+        #expect(report.verdict == "Not compatible as tested", "an arrow could stay on")
+        report.clearTransport = .pass
         report.samples["left"] = .fail
         #expect(report.verdict == "Not compatible as tested")
         #expect(!report.isCurrent(statusProfile: .legacy55), "evidence is tied to the status profile it used")

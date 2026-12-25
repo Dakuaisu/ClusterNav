@@ -132,7 +132,7 @@ public final class SessionCoordinator {
     private var lastNavigationSentAt: MonotonicInstant?
     private var lastStatusSentAt: MonotonicInstant?
     private var heartbeat = HeartbeatCounter()
-    private var diagnosticFrame: (packets: [[UInt8]], startedAt: MonotonicInstant)?
+    private var diagnosticFrame: (packets: [[UInt8]], until: MonotonicInstant)?
     /// Nil for the Bajaj dashboard. Stays after the link is lost, so that the phone can still
     /// say what this bike can't draw.
     public private(set) var driver: (any ClusterDriver)?
@@ -222,13 +222,13 @@ public final class SessionCoordinator {
         sync()
     }
 
-    /// Holds a raw, checksummed frame on the dashboard for the freshness window,
+    /// Holds a raw, checksummed frame on the dashboard for the freshness window or as long as asked,
     /// resent at the normal cadence, then clears. Refused while a navigation session
     /// exists; starting one cancels the probe.
     @discardableResult
-    public func showDiagnosticFrame(_ frame: [UInt8]) -> Bool {
+    public func showDiagnosticFrame(_ frame: [UInt8], for hold: Duration? = nil) -> Bool {
         guard machine.session == nil, linkRelease == nil, TbtFrame.hasValidChecksum(frame) else { return false }
-        diagnosticFrame = ([frame], clock.now)
+        diagnosticFrame = ([frame], clock.now + (hold ?? configuration.freshness))
         lastNavigationSentAt = nil
         sync()
         return true
@@ -236,9 +236,9 @@ public final class SessionCoordinator {
 
     /// The same for guidance on any other dashboard. False when it has no picture for it.
     @discardableResult
-    public func showTest(_ guidance: ClusterGuidance) -> Bool {
+    public func showTest(_ guidance: ClusterGuidance, for hold: Duration? = nil) -> Bool {
         guard machine.session == nil, linkRelease == nil, let display = driver?.display(guidance) else { return false }
-        diagnosticFrame = (display.opening + display.words + display.packets, clock.now)
+        diagnosticFrame = (display.opening + display.words + display.packets, clock.now + (hold ?? configuration.freshness))
         lastNavigationSentAt = nil
         sync()
         return true
@@ -384,7 +384,7 @@ public final class SessionCoordinator {
             deadlines.append((snapshot.measurementAt ?? snapshot.observedAt) + configuration.freshness)
         }
         if let held = diagnosticFrame {
-            deadlines.append(held.startedAt + configuration.freshness)
+            deadlines.append(held.until)
         }
         if pump != nil {
             if diagnosticFrame != nil || (sentIntent?.isGuidance ?? false) {
@@ -526,10 +526,7 @@ public final class SessionCoordinator {
             onIntentChange?(next)
         }
         let now = clock.now
-        if let held = diagnosticFrame,
-           machine.session != nil || now.duration(since: held.startedAt) >= configuration.freshness {
-            diagnosticFrame = nil
-        }
+        if let held = diagnosticFrame, machine.session != nil || now >= held.until { diagnosticFrame = nil }
         guard linkRelease == nil, let pump else { return }
 
         if let held = diagnosticFrame {
