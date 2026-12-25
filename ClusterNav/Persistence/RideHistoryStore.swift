@@ -33,7 +33,7 @@ final class RideHistoryStore {
             if ride.estimatedMetres.isFinite { metres += max(ride.estimatedMetres, 0) }
             if ride.activeSeconds.isFinite { seconds += max(ride.activeSeconds, 0) }
             if ride.estimatedMetres.isFinite { longestMetres = max(longestMetres, ride.estimatedMetres) }
-            ids = Array((ids + [ride.id]).suffix(200))
+            ids = Array((ids + [ride.id]).suffix(1_000))
         }
     }
 
@@ -76,8 +76,14 @@ final class RideHistoryStore {
             isBlocked = true
             problem = "Stored ride history can't be read (it may be from a newer version). Discard it to record again."
         }
-        // A draft left by a stopped app becomes an interrupted ride at its last observation.
         var changed = false
+        if defaults.bool(forKey: Self.optOutPendingKey) {
+            // A previous opt-out couldn't be stored: it still applies, also to the ride it interrupted.
+            changed = contents.consentEpoch != nil || contents.draft != nil
+            contents.consentEpoch = nil
+            contents.draft = nil
+        }
+        // A draft left by a stopped app becomes an interrupted ride at its last observation.
         if var draft = contents.draft {
             let ending = (defaults.string(forKey: Self.finishPendingKey) ?? "").split(separator: "|").map(String.init)
             if ending.count == 3, ending[0] == draft.id.description,
@@ -93,14 +99,7 @@ final class RideHistoryStore {
         let before = contents.rides
         prune(now: now)
         changed = changed || before != contents.rides
-        if defaults.bool(forKey: Self.optOutPendingKey) {
-            // A previous opt-out couldn't be stored: it still applies.
-            if contents.consentEpoch != nil || contents.draft != nil { changed = true }
-            contents.consentEpoch = nil
-            contents.draft = nil
-        }
-        rides = contents.rides
-        archive = contents.archive ?? Archive()
+        publish()
         if changed { save() }
         if defaults.bool(forKey: Self.optOutPendingKey), !isBlocked, problem == nil {
             defaults.removeObject(forKey: Self.optOutPendingKey)
@@ -257,7 +256,7 @@ final class RideHistoryStore {
         contents.deleted = Array(contents.deleted.suffix(50))
         guard save() else {
             contents = before
-            rides = contents.rides
+            publish()
             return false
         }
         if recording?.id == id { recording = nil }
@@ -275,7 +274,7 @@ final class RideHistoryStore {
         contents.archive = nil
         guard save() else {
             contents = before
-            rides = contents.rides
+            publish()
             return false
         }
         recording = nil
@@ -327,10 +326,14 @@ final class RideHistoryStore {
         prune(now: summary.lastObservedAt)
     }
 
-    @discardableResult
-    private func save() -> Bool {
+    private func publish() {
         rides = contents.rides
         archive = contents.archive ?? Archive()
+    }
+
+    @discardableResult
+    private func save() -> Bool {
+        publish()
         guard !isBlocked else { return false }
         do {
             try file.save(contents)

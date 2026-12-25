@@ -189,6 +189,8 @@ struct HistoryMetricsTests {
             let all = HistoryMetrics(entries: RideHistoryEntry.merged(summaries: [], tracks: [track]), period: .allTime, archive: reopened.archive, now: later)
             #expect(all.rideCount == 1 && abs((all.distanceMetres ?? 0) - metres) < 1 && all.longestMetres == metres, "its track is not a second ride")
         }
+        let full = RideHistoryStore(directory: directory, now: later, defaults: defaults, io: ReviewRegressionTests.failingIO())
+        #expect(!full.deleteAll() && full.archive.rides == 1, "nothing was deleted, so nothing disappears")
         let last = RideHistoryStore(directory: directory, now: later, defaults: defaults)
         #expect(last.deleteAll() && last.archive.rides == 0)
     }

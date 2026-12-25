@@ -870,6 +870,7 @@ struct FourthReviewRegressionTests {
 
         let reopened = RideHistoryStore(directory: storage, now: now.addingTimeInterval(60), defaults: defaults)
         #expect(!reopened.enabled, "the opt-out isn't reverted by the restart")
+        #expect(reopened.rides.isEmpty, "nor is the ride kept that it ended")
         reopened.resume(ride, now: now.addingTimeInterval(60))
         #expect(!reopened.isRecording, "and the interrupted ride doesn't resume recording")
         let again = RideHistoryStore(directory: storage, now: now.addingTimeInterval(120), defaults: defaults)
