@@ -162,6 +162,14 @@ struct FasterRouteTests {
         #expect(h.spy.checks.count == 2)
     }
 
+    @Test func otherChoicesWithdrawAnOfferMadeForTheOldOnes() throws {
+        let offer = try offered()
+        h.model.routePreferences.avoidTolls = true
+        #expect(h.model.fasterRoute == nil && h.spy.discarded == [offer.handle])
+        h.wait(60)
+        #expect(h.spy.fasterCommitted.isEmpty)
+    }
+
     @Test func nothingIsAskedOfflineOrWhenTurnedOff() {
         h.startRide()
         h.connectivity.set(false)

@@ -103,6 +103,34 @@ struct RouteTransactionTests {
         #expect(h.spy.routeRequests == 2 && h.spy.discarded.count == 1)
     }
 
+    @Test func startWaitsForTheRouteWithTheNewChoices() {
+        h.model.propose(h.office, label: "Office")
+        h.model.confirmDestination(label: "Office", saveAsFavourite: false)
+        h.spy.pendingRoute?(.success(h.spy.options))
+        h.model.routePreferences.avoidTolls = true
+        #expect(h.model.recalculation != nil)
+        h.model.startNavigation()
+        #expect(!h.model.isRiding && h.spy.committed.isEmpty, "the route on screen may still have tolls")
+        h.wait()
+        #expect(h.model.recalculation == nil && h.spy.requests.last?.preferences.avoidTolls == true)
+        h.spy.pendingRoute?(.success(h.spy.options))
+        h.model.startNavigation()
+        #expect(h.model.isRiding)
+    }
+
+    @Test func newStopsTakeTheNewChoicesAlong() {
+        h.model.propose(h.office, label: "Office")
+        h.model.confirmDestination(label: "Office", saveAsFavourite: false)
+        h.spy.pendingRoute?(.success(h.spy.options))
+        h.wait()
+        h.model.routePreferences.avoidTolls = true
+        h.model.changeStops([RideDestination(coordinate: h.fuel.coordinate, label: "Fuel", provenance: .saved)])
+        h.spy.pendingRoute?(.success(h.spy.options))
+        h.wait()
+        guard case .preview = h.model.stage else { Issue.record("\(h.model.stage)"); return }
+        #expect(h.spy.requests.count == 2 && h.spy.requests.last?.preferences.avoidTolls == true)
+    }
+
     @Test func startWithoutACurrentFixKeepsTheRouteInPreview() {
         h.spy.startCheck = .noCurrentFix
         h.startRide()

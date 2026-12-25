@@ -251,14 +251,6 @@ private struct RouteChoice: View {
     @State private var planName = ""
     @State private var planMessage: String?
 
-    private func preference(_ path: WritableKeyPath<RoutePreferences, Bool>) -> Binding<Bool> {
-        Binding(get: { model.routePreferences[keyPath: path] }, set: { on in
-            var changed = model.routePreferences
-            changed[keyPath: path] = on
-            model.changeRoutePreferences(changed)
-        })
-    }
-
     var body: some View {
         Section {
             ForEach(model.routeOptions) { option in
@@ -354,9 +346,9 @@ private struct RouteChoice: View {
 
         if model.mode == .live, pending.savedRoute == nil {
             Section {
-                Toggle("Avoid tolls", isOn: preference(\.avoidTolls))
+                Toggle("Avoid tolls", isOn: Bindable(model).routePreferences.avoidTolls)
                     .accessibilityIdentifier("previewAvoidTolls")
-                Toggle("Avoid highways", isOn: preference(\.avoidHighways))
+                Toggle("Avoid highways", isOn: Bindable(model).routePreferences.avoidHighways)
                     .accessibilityIdentifier("previewAvoidHighways")
             } footer: {
                 Text("Changing these looks for routes again and applies to later rides too.")
@@ -491,7 +483,7 @@ private struct PreviewActions: View {
                     Label("Start", systemImage: "location.north.fill")
                 }
                 .buttonStyle(PrimaryButtonStyle())
-                .disabled(model.startStatus == .checking || model.previewExpired || model.selectedRouteID == nil)
+                .disabled(model.startStatus == .checking || model.previewExpired || model.selectedRouteID == nil || model.recalculation != nil)
                 .accessibilityIdentifier("startNavigationButton")
             }
         }

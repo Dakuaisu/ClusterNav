@@ -194,8 +194,13 @@ final class AppModel {
     var routePreferences: RoutePreferences {
         didSet {
             defaults.set(try? JSONEncoder().encode(routePreferences), forKey: Self.routePreferencesKey)
-            // Later legs already calculated were for the old choices.
-            if routePreferences != oldValue, journeyStarted { fetchNextLeg() }
+            guard routePreferences != oldValue else { return }
+            // A faster route on offer, and later legs already calculated, were for the old choices.
+            checkRequest = nil
+            withdrawFasterRoute()
+            if journeyStarted { fetchNextLeg() }
+            // The route on screen is planned again once the rider has stopped tapping.
+            if mode == .live, case .preview = stage { recalculate(after: max(.seconds(1), routeGate.cooldown)) }
         }
     }
     var looksForFasterRoutes: Bool {
@@ -344,7 +349,8 @@ final class AppModel {
     /// Runs once the group sheet has closed; two sheets can't be up at once.
     @ObservationIgnored private var afterGroupSheet: (() -> Void)?
     @ObservationIgnored private var approachAnnounced = false
-    @ObservationIgnored private var recalculation: TimerToken?
+    /// The previewed route is about to be replaced, so it can't be started any more.
+    private(set) var recalculation: TimerToken?
     private(set) var locatingParkedBike = false
 
     @ObservationIgnored private let clock: RideClock
@@ -1023,18 +1029,6 @@ final class AppModel {
         requestRoute(.initial, context: context, pending: pending)
     }
 
-    /// Changes the toll and highway choices from the preview and plans it again, once the
-    /// rider has stopped tapping and another request is allowed.
-    func changeRoutePreferences(_ preferences: RoutePreferences) {
-        guard preferences != routePreferences else { return }
-        routePreferences = preferences
-        recalculation?.cancel()
-        guard mode == .live, case .preview = stage else { return }
-        recalculation = timers.schedule(after: max(.seconds(1), routeGate.cooldown)) { [weak self] in
-            self?.recalculatePreview()
-        }
-    }
-
     /// A shorter order for these stops, with the saving measured on real roads. The rider applies it.
     func shorterOrder(of stops: [RideDestination], to destination: Coordinate) async -> StopOrder {
         guard let start = provider?.lastFix?.sample.coordinate else { return .unknown("Your position isn't known yet. Try again in a moment.") }
@@ -1127,20 +1121,25 @@ final class AppModel {
         guard case .preview = stage, let proposal, proposal.reason == .initial, proposal.context.savedRoute != nil,
               nearest != joinsNearest else { return }
         joinsNearest = nearest
-        recalculateWhenAllowed()
+        recalculate(after: routeGate.cooldown)
     }
 
-    private func recalculateWhenAllowed() {
+    private func recalculate(after delay: Duration) {
+        dropRecalculation()
+        guard delay > .zero else { return recalculatePreview() }
+        recalculation = timers.schedule(after: delay) { [weak self] in self?.recalculatePreview() }
+    }
+
+    private func dropRecalculation() {
         recalculation?.cancel()
-        guard routeGate.cooldown > .zero else { return recalculatePreview() }
-        recalculation = timers.schedule(after: routeGate.cooldown) { [weak self] in self?.recalculatePreview() }
+        recalculation = nil
     }
 
     /// The turns of a saved line were worked out for the other side, so they are worked out again.
     private func drivingSideChanged() {
         provider?.setDrivingSide(activeDrivingSide)
         if case .preview = stage, proposal?.context.savedRoute != nil {
-            recalculateWhenAllowed()
+            recalculate(after: routeGate.cooldown)
         } else if canReportBlockedRoad, let ride, ride.savedRoute != nil, ride.isFinalLeg {
             rerouteWhenAllowed()
         }
@@ -1634,6 +1633,7 @@ final class AppModel {
         context.preferences = routePreferences
         // The synthetic replay never contacts a route provider.
         guard let provider, mode == .live else { return }
+        dropRecalculation()
         var follow: FollowedRoute?
         if context.isFinalLeg, let ref = context.savedRoute {
             follow = routes.followed(ref)
@@ -2157,7 +2157,7 @@ final class AppModel {
             scheduleWake()
             return
         }
-        guard let proposal, let provider else { return }
+        guard let proposal, let provider, recalculation == nil else { return }
         guard !previewExpired else {
             startStatus = .blocked("This route is more than two minutes old. Recalculate before starting.")
             return
@@ -2260,6 +2260,7 @@ final class AppModel {
 
     /// Calculates the current preview again (it expired or the rider moved).
     func recalculatePreview() {
+        dropRecalculation()
         guard case .preview(let pending) = stage, let old = proposal else { return }
         provider?.discardPrepared(old.handle)
         old.expiry.cancel()
@@ -2278,7 +2279,7 @@ final class AppModel {
         proposal = nil
         startStatus = .idle
         routeApproach = nil
-        recalculation?.cancel()
+        dropRecalculation()
         routeOptions = []
         selectedRouteID = nil
         switch old.reason {
@@ -2463,7 +2464,7 @@ final class AppModel {
         selectedRouteID = nil
         guidance = nil
         routeApproach = nil
-        recalculation?.cancel()
+        dropRecalculation()
         routeOperation = .idle
         startStatus = .idle
         previewExpired = false
