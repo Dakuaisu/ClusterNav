@@ -19,11 +19,12 @@ public enum GPXExport {
     }
 
     /// Without what lies within `metres` of either end, wherever the line passes there: on winding streets the
-    /// first 500 m of road can still end next door. Nil when too little would be left.
-    public static func withoutEnds(_ points: [Coordinate], gaps: [Int], waypoints: [RouteWaypoint],
+    /// first 500 m of road can still end next door. Nil when too little would be left. For `id` see `hiddenMetres`.
+    public static func withoutEnds(_ points: [Coordinate], gaps: [Int], waypoints: [RouteWaypoint], of id: UUID,
                                    metres: Double = 500) -> (points: [Coordinate], gaps: [Int], waypoints: [RouteWaypoint])? {
         guard let first = points.first, let last = points.last else { return nil }
-        func isHidden(_ at: Coordinate) -> Bool { at.distance(to: first) <= metres || at.distance(to: last) <= metres }
+        let hidden = hiddenMetres(id, atLeast: metres)
+        func isHidden(_ at: Coordinate) -> Bool { at.distance(to: first) <= hidden.start || at.distance(to: last) <= hidden.end }
         let breaks = Set(gaps)
         var kept: [Coordinate] = [], keptGaps: [Int] = [], length = 0.0, isBroken = false
         for (i, point) in points.enumerated() {
@@ -39,6 +40,12 @@ public enum GPXExport {
             kept.append(point)
         }
         return length >= metres ? (kept, keptGaps, waypoints.filter { !isHidden($0.at) }) : nil
+    }
+
+    /// Up to 250 m more at each end. A ride home cut off at exactly the same distance twice would show where home is.
+    /// It comes from the number a ride or route has on this phone, which isn't shared, so sharing it again shows no more.
+    public static func hiddenMetres(_ id: UUID, atLeast metres: Double) -> (start: Double, end: Double) {
+        (metres + Double(id.uuid.0) / 255 * 250, metres + Double(id.uuid.1) / 255 * 250)
     }
 
     /// The places in riding order, which other apps can read too, and the route choices.

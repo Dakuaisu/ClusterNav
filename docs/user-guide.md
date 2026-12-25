@@ -61,7 +61,7 @@ Routes are Apple's car routes, because Apple Maps has no motorcycle profile.
 ## Without signal or GPS
 
 - **Riding without signal.** Start with signal. The routes of the ride, later legs included, then stay on the phone until it ends, so **Continue** works at a stop without any. Off the route with no signal, the phone points the way back and gets a new route as soon as it can. A new Apple Maps destination always needs a connection. The map picture itself may be blank where it wasn't loaded before; Apple's terms don't allow an app to download it in advance. Not yet tried on the road.
-- **Places you ride to often.** Open a recorded ride in **History** and tap **Save as a route to ride again**, with or without its first and last 500 m. It can be ridden with no connection, and if no route can be found to a place, your own routes that lead there are offered.
+- **Places you ride to often.** Open a recorded ride in **History** and tap **Save as a route to ride again**, with or without at least 500 m at each end. It can be ridden with no connection, and if no route can be found to a place, your own routes that lead there are offered.
 - **If the app was closed.** Turn on **Offer to resume interrupted rides** to also carry on after the app was closed with no signal.
 - **Gaps in GPS.** In a tunnel or underpass the phone estimates the distance to the next turn from your last speed, for up to about a minute, or three with no turn near. It is marked **Estimated, no GPS**, gives one early warning and never says "now". The dashboard and Lock Screen pause, because they can't show that a distance is a guess. Slow traffic makes the estimate run ahead of you. Not yet tried on the road.
 
@@ -80,7 +80,7 @@ Tap **Import a GPX file** on the Ride tab, or open a `.gpx` file from Files. Tap
 - **Joining it.** Away from the line, Apple Maps gives directions to it. **Join at the nearest point** skips the part before you. Without a connection, start anyway: the phone shows how far away the route is and in which direction, and turns begin when you reach it.
 - **Either direction.** The menu has **Ride it in reverse**, **Rename** and **Remove**. At the end of the route, **Ride back the same way** previews it in reverse.
 - **Pins** in the file within 2 km of the route, such as passes, viewpoints and fuel stops, show on the map and are listed in the preview. Import older files again to get them.
-- **Sharing.** The share button sends the whole line as a GPX file; the menu can leave out everything within 500 m of either end, for routes that begin at home.
+- **Sharing.** The share button sends the whole line as a GPX file; the menu can leave out everything within at least 500 m of either end, for routes that begin at home.
 
 Not yet tried on the road.
 
@@ -109,7 +109,7 @@ Needs mobile data, and is not a way to call emergency services.
 
 - **Turning it on.** On the **History** tab, tap the gear to open **History settings** and turn on **Keep ride history** or **Record GPS tracks** before a new ride. Both are off by default and work independently. A ride ended within a minute is not kept. One list groups rides by day, newest first, whether a ride has a summary, a track or both.
 - **Finding rides.** Search by destination or date, or show only routes, group rides or free rides. **All time** adds up everything since this was introduced, including rides whose summaries have been removed because of their age. Destinations are kept by name; turn off **Remember destinations** in History settings to leave them out and remove those saved.
-- **Ride details.** Open a ride with a track and tap **Export GPX** to preview and share it. The default preview hides at least 500 m around each endpoint, with a wider trim for uncertain GPS fixes. Deleting a track doesn't delete exported copies.
+- **Ride details.** Open a ride with a track and tap **Export GPX** to preview and share it. The default preview hides 500 to 750 m around each endpoint, with a wider trim for uncertain GPS fixes. How much differs from ride to ride, so that several rides together don't show where they began. Deleting a track doesn't delete exported copies.
 - **Ride picture.** In a ride with a track, **Share as a picture** makes an image with the date, totals and the shape of the route. It leaves out the start and end unless you say otherwise, and has no map or place names.
 - **Deleting.** Delete summaries and tracks separately. Summaries contain no positions, only the name of the destination unless that is turned off, and are kept for up to 30 days, with a maximum of 100 rides. Tracks have a separate cap of 100 recordings and 20,000 points per recording.
 

@@ -38,7 +38,7 @@ struct SavedRoutesSection: View {
                         if route.distanceMetres >= 2_500 {
                             let file = SharedGPX(name: route.name) { [model] in model.routeFile(route.id, withoutEnds: true) }
                             ShareLink(item: file, preview: file.preview) {
-                                Label("Share without the first and last 500 m", systemImage: "square.and.arrow.up")
+                                Label("Share without at least 500 m at each end", systemImage: "square.and.arrow.up")
                             }
                         }
                         Button("Rename", systemImage: "pencil") {

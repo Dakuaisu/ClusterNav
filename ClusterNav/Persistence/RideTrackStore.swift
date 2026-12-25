@@ -29,7 +29,7 @@ struct RideTrack: Codable, Identifiable, Equatable, Sendable {
 
     /// A copy for sharing. Use the first and last guidance-quality fixes as anchors,
     /// omit uncertain leading/trailing fixes, and widen the zones by the reported
-    /// endpoint uncertainty. A removed stretch leaves a gap in the exported route.
+    /// endpoint uncertainty and by a little that nobody knows. A removed stretch leaves a gap in the exported route.
     func hidingEnds(within radius: Double = RideTrack.privacyRadiusMetres) -> RideTrack {
         let points = segments.flatMap { $0 }
         var shared = self
@@ -45,13 +45,14 @@ struct RideTrack: Codable, Identifiable, Equatable, Sendable {
         }
         // Protect the plausible area around even a coarse endpoint, not just the
         // better anchor: the rider may have moved since the last accurate fix.
-        let anchors = [points[first], points[last], start, end]
+        let hidden = GPXExport.hiddenMetres(id.raw, atLeast: radius)
+        let anchors = [(points[first], hidden.start), (start, hidden.start), (points[last], hidden.end), (end, hidden.end)]
         var offset = 0
         shared.segments = segments.flatMap { segment in
             defer { offset += segment.count }
             return segment.enumerated().split { index, point in
-                !(first...last).contains(offset + index) || anchors.contains { anchor in
-                    point.coordinate.distance(to: anchor.coordinate) <= radius + anchor.horizontalAccuracy
+                !(first...last).contains(offset + index) || anchors.contains { anchor, metres in
+                    point.coordinate.distance(to: anchor.coordinate) <= metres + anchor.horizontalAccuracy
                 }
             }.map { part in
                 part.map { _, point in

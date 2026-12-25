@@ -122,7 +122,7 @@ struct RideRecapDetailView: View {
                         .disabled(track.endedAt == nil || track.pointCount < 2 || savingRoute)
                         .accessibilityIdentifier("saveTrackAsRouteButton")
                         .confirmationDialog("Leave out the start and end?", isPresented: $choosingEnds, titleVisibility: .visible) {
-                            Button("Leave out the first and last 500 m") { save(track, hidingEnds: true) }
+                            Button("Leave out at least 500 m at each end") { save(track, hidingEnds: true) }
                             Button("Save the whole ride") { save(track, hidingEnds: false) }
                         } message: {
                             Text("Useful when the ride began or ended in a driveway or car park.")

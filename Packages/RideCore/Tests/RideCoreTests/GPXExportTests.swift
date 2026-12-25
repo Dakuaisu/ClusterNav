@@ -4,6 +4,9 @@ import Testing
 
 @Suite("Sharing routes and plans")
 struct GPXExportTests {
+    /// Hides exactly 500 m at both ends.
+    private let plain = UUID(uuidString: "00000000-0000-4000-8000-000000000000")!
+
     private func at(_ metresNorth: Double, _ east: Double = 0) -> Coordinate {
         Coordinate(latitude: 12.97 + metresNorth / 111_195, longitude: 77.59 + east / 108_350)!
     }
@@ -22,10 +25,22 @@ struct GPXExportTests {
     @Test func leavingOutTheEndsLeavesNothingNearThem() throws {
         let points = (0...100).map { at(Double($0) * 50) }
         let pins = [RouteWaypoint(at: at(100, 200), name: "Home", kind: .other, alongMetres: 100), RouteWaypoint(at: at(2_500), name: "Tea", kind: .food, alongMetres: 2_500)]
-        let cut = try #require(GPXExport.withoutEnds(points, gaps: [5, 50, 98], waypoints: pins))
+        let cut = try #require(GPXExport.withoutEnds(points, gaps: [5, 50, 98], waypoints: pins, of: plain))
         #expect(cut.points.allSatisfy { $0.distance(to: points[0]) >= 499 && $0.distance(to: points[100]) >= 499 })
         #expect(cut.waypoints.map(\.name) == ["Tea"] && cut.gaps.count == 1 && cut.points[cut.gaps[0]] == points[50])
-        #expect(GPXExport.withoutEnds(Array(points.prefix(30)), gaps: [], waypoints: []) == nil)
+        #expect(GPXExport.withoutEnds(Array(points.prefix(30)), gaps: [], waypoints: [], of: plain) == nil)
+    }
+
+    @Test func twoRidesFromHomeAreNotCutAtTheSameDistance() throws {
+        let points = (0...400).map { at(Double($0) * 10) }
+        func cut(_ id: UUID) throws -> (Double, Double) {
+            let left = try #require(GPXExport.withoutEnds(points, gaps: [], waypoints: [], of: id)).points
+            return (left[0].distance(to: points[0]), left[left.count - 1].distance(to: points[400]))
+        }
+        let ids = (0..<20).map { _ in UUID() }, cuts = try ids.map(cut)
+        #expect(cuts.allSatisfy { (500...760).contains($0.0) && (500...760).contains($0.1) })
+        #expect(Set(cuts.map { Int($0.0) }).count > 5 && Set(cuts.map { Int($0.1) }).count > 5)
+        #expect(try cut(ids[0]) == cuts[0], "the same every time it is shared")
     }
 
     @Test func aWindingStartAndAPassByHomeStayHidden() throws {
@@ -34,7 +49,7 @@ struct GPXExportTests {
         let away = (0...60).map { at(Double($0) * 50) }, back = (0...60).map { at(3_000 - Double($0) * 50, 100) }
         let on = (1...80).map { at(0, 100 + Double($0) * 50) }
         let points = street + away + back + on
-        let cut = try #require(GPXExport.withoutEnds(points, gaps: [], waypoints: []))
+        let cut = try #require(GPXExport.withoutEnds(points, gaps: [], waypoints: [], of: plain))
         #expect(cut.points.allSatisfy { $0.distance(to: points[0]) > 500 && $0.distance(to: on[79]) > 500 })
         #expect(cut.gaps.count == 1, "the way past home is a gap, not a straight line through it")
         let read = try GPXFile.parse(Data(GPXExport.route(name: "Loop", points: cut.points, gaps: cut.gaps, waypoints: []).utf8))

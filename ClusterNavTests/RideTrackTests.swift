@@ -508,7 +508,7 @@ struct RideTrackTests {
 
     @Test func richGPXPrivacyTrimRedactsProgressAndSummarizesOnlyVisiblePoints() throws {
         let store = RideTrackStore(directory: directory, defaults: defaults)
-        let id = RideID()
+        let id = plain
         store.setEnabled(true)
         store.begin(id, startedAt: start)
         let session = SessionID()
@@ -570,7 +570,7 @@ struct RideTrackTests {
         let out = stride(from: 0.0, through: 1_500, by: 100).map(north)
         let back = [north(300), north(900)]
         let onward = stride(from: 1_600.0, through: 3_000, by: 100).map(north)
-        let track = RideTrack(id: RideID(), startedAt: start, consentEpoch: "e", endedAt: start, complete: true,
+        let track = RideTrack(id: plain, startedAt: start, consentEpoch: "e", endedAt: start, complete: true,
                               segments: [out + back + onward])
         let shared = track.hidingEnds()
         let home = track.segments[0][0].coordinate, destination = track.segments[0].last!.coordinate
@@ -609,7 +609,7 @@ struct RideTrackTests {
 
     @Test func theGPXDocumentExportsThePreviewSnapshotWhileTheRecordingChanges() throws {
         let store = RideTrackStore(directory: directory, defaults: defaults)
-        let id = RideID()
+        let id = plain
         store.setEnabled(true)
         store.begin(id, startedAt: start)
         func add(_ north: Double, at elapsed: TimeInterval) {
@@ -682,6 +682,9 @@ struct RideTrackTests {
         return RideTrack(id: RideID(), startedAt: start, consentEpoch: "e", endedAt: start,
                          complete: true, segments: segments)
     }
+
+    /// Hides exactly 500 m at both ends.
+    private let plain = RideID(UUID(uuidString: "00000000-0000-4000-8000-000000000000")!)
 
     private func north(_ metres: Double) -> Coordinate {
         Coordinate(latitude: point.latitude + metres / 110_574, longitude: point.longitude)!

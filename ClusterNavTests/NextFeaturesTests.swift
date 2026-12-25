@@ -82,7 +82,8 @@ struct NextFeaturesTests {
 
     private func recording(metres: Int) -> RideTrack {
         let start = Date(timeIntervalSince1970: 1_700_000_000)
-        return RideTrack(id: RideID(), startedAt: start, consentEpoch: "x", endedAt: start.addingTimeInterval(600), complete: true,
+        let hides500 = RideID(UUID(uuidString: "00000000-0000-4000-8000-000000000000")!)
+        return RideTrack(id: hides500, startedAt: start, consentEpoch: "x", endedAt: start.addingTimeInterval(600), complete: true,
                          segments: [(0...metres / 20).map { i in
                              RideTrackPoint(coordinate: FakeDirections.point(h.office, x: 0, y: Double(i) * 20),
                                             timestamp: start.addingTimeInterval(Double(i) * 2), horizontalAccuracy: 5)

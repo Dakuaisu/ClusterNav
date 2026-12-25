@@ -144,7 +144,7 @@ final class RouteLibrary {
         guard let route = routes.first(where: { $0.id == id }), let points = points(id), points.count >= 2 else { return nil }
         let gaps = route.gaps ?? [], pins = route.waypoints ?? []
         guard withoutEnds else { return GPXExport.route(name: route.name, points: points, gaps: gaps, waypoints: pins) }
-        return GPXExport.withoutEnds(points, gaps: gaps, waypoints: pins).map {
+        return GPXExport.withoutEnds(points, gaps: gaps, waypoints: pins, of: id).map {
             GPXExport.route(name: route.name, points: $0.points, gaps: $0.gaps, waypoints: $0.waypoints)
         }
     }
