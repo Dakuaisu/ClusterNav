@@ -79,14 +79,11 @@ struct FavouriteEntity: AppEntity {
 struct FavouriteQuery: EntityQuery {
     @MainActor
     func entities(for identifiers: [UUID]) async throws -> [FavouriteEntity] {
-        all.filter { identifiers.contains($0.id) }
+        identifiers.compactMap(AppModel.shared.savedPlace).map { FavouriteEntity(id: $0.id, name: $0.label) }
     }
 
     @MainActor
-    func suggestedEntities() async throws -> [FavouriteEntity] { all }
-
-    @MainActor
-    private var all: [FavouriteEntity] {
+    func suggestedEntities() async throws -> [FavouriteEntity] {
         AppModel.shared.spokenPlaces.map { FavouriteEntity(id: $0.id, name: $0.label) }
     }
 }

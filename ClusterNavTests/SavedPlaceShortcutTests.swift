@@ -41,6 +41,22 @@ struct SavedPlaceShortcutTests {
         #expect(handoff.consumeIfActive(true, model: h.model).count == 1)
     }
 
+    /// A shortcut the rider made remembers which place it opens by this number.
+    @Test func movingHomeKeepsShortcutsToIt() throws {
+        let h = RideHarness()
+        h.model.setShortcut(.home, label: "Home", coordinate: h.office)
+        let before = h.model.places.home?.id
+        h.model.setShortcut(.home, label: "Home", coordinate: h.fuel.coordinate)
+        #expect(h.model.places.home?.id == before && h.model.places.home?.coordinate == h.fuel.coordinate)
+        h.model.setShortcut(.work, label: "Work", coordinate: h.office)
+        #expect(h.model.places.work?.id != before)
+        h.model.propose(h.fuel.coordinate, label: "Gym")
+        h.model.confirmDestination(label: "Gym", saveAsFavourite: true)
+        let gym = try #require(h.model.favourites.items.first)
+        h.model.setShortcut(.work, label: "Gym", coordinate: h.office)
+        #expect(!h.model.spokenPlaces.contains { $0.id == gym.id } && h.model.savedPlace(gym.id) == gym)
+    }
+
     @Test func missingPlacesGiveGuidanceWithoutRequests() {
         let h = RideHarness()
         let handoff = SavedPlaceShortcutHandoff()

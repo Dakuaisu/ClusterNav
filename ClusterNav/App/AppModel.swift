@@ -853,8 +853,9 @@ final class AppModel {
     func setShortcut(_ shortcut: Shortcut, label: String, coordinate: Coordinate) {
         let name = label.isEmpty ? (shortcut == .home ? "Home" : "Work") : label
         switch shortcut {
-        case .home: places.home = Favourite(label: name, coordinate: coordinate)
-        case .work: places.work = Favourite(label: name, coordinate: coordinate)
+        // A shortcut the rider made knows it by its number.
+        case .home: places.home = Favourite(id: places.home?.id ?? UUID(), label: name, coordinate: coordinate)
+        case .work: places.work = Favourite(id: places.work?.id ?? UUID(), label: name, coordinate: coordinate)
         }
         persistPlaces()
     }

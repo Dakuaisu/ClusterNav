@@ -4,7 +4,7 @@ import RideCore
 extension AppModel {
     func previewFavourite(_ id: UUID) -> String? {
         if let reason = previewBlocker { return reason }
-        guard let place = spokenPlaces.first(where: { $0.id == id }) else { return "That favourite is no longer saved." }
+        guard let place = savedPlace(id) else { return "That favourite is no longer saved." }
         selectedTab = .ride
         linkMessage = nil
         navigate(to: place)
@@ -37,6 +37,11 @@ extension AppModel {
         linkMessage = nil
         navigate(to: place)
         return nil
+    }
+
+    /// For shortcuts made earlier: also a favourite that Home or Work has since taken the name of.
+    func savedPlace(_ id: UUID) -> Favourite? {
+        ([places.home, places.work].compactMap { $0 } + favourites.items).first { $0.id == id }
     }
 
     /// Everything Siri knows by name.
