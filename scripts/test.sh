@@ -63,14 +63,20 @@ prepare_simulator_project() {
   (cd "$ROOT" && xcodegen generate --quiet)
 }
 
+# A granted location permission makes the map's live position dot animate nonstop, and XCUITest then
+# waits ~60 s for the app to go idle before every tap. Only a running simulator can be told to forget it.
+reset_location() {
+  xcrun simctl bootstatus "$1" -b > /dev/null
+  xcrun simctl privacy "$1" reset location > /dev/null 2>&1 || true
+}
+
 app() {
   local udid
   udid="$(simulator_udid)" || exit 2
   prepare_simulator_project
   local bundle="${RESULT_BUNDLE:-$EVIDENCE/app-tests-$(date +%Y%m%d-%H%M%S).xcresult}"
-  # A granted location permission makes the map's live position dot animate
-  # nonstop, and XCUITest then waits ~60 s for the app to go idle before every tap.
-  xcrun simctl privacy "$udid" reset location > /dev/null 2>&1 || true
+  mkdir -p "$(dirname "$bundle")"
+  reset_location "$udid"
   echo "simulator: $udid"
   echo "result bundle: $bundle"
   xcodebuild test -project "$ROOT/ClusterNav.xcodeproj" -scheme ClusterNav \
@@ -84,7 +90,7 @@ smoke() {
   local udid
   udid="$(simulator_udid)" || exit 2
   prepare_simulator_project
-  xcrun simctl privacy "$udid" reset location > /dev/null 2>&1 || true
+  reset_location "$udid"
   local log attempt
   log="$(mktemp -t clusternav-smoke)"
   for attempt in 1 2; do

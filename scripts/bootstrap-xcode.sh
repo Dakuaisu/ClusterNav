@@ -17,6 +17,8 @@ if ! xcodebuild -checkFirstLaunchStatus; then
   exit 2
 fi
 
+command -v xcodegen > /dev/null || { echo "xcodegen is missing. Run: brew install xcodegen" >&2; exit 2; }
+
 xcodebuild -version
 # Not `| grep -q`: with pipefail, simctl losing its pipe after a match would look like "no match".
 if [[ "$(xcrun simctl list runtimes)" != *iOS* ]]; then
