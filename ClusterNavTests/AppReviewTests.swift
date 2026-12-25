@@ -33,6 +33,10 @@ struct AppReviewTests {
         for name in [BikeSymbol.filled, BikeSymbol.outline, "bicycle"] { #expect(UIImage(systemName: name) != nil, "\(name)") }
     }
 
+    @Test func distancesNeverReadAThousandMetres() {
+        #expect([994, 995, 999.9, 1_000].map(Format.distance) == ["990 m", "1.0 km", "1.0 km", "1.0 km"])
+    }
+
     @Test func theLicencesComeWithTheApp() {
         let own = LicenceView.paragraphs(of: .own), others = LicenceView.paragraphs(of: .others)
         #expect(own.contains { $0.text.hasPrefix("Required Notice: Copyright 2026 Dakuaisu") })

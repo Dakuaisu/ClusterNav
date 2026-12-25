@@ -882,7 +882,7 @@ struct LinkStatusRow: View {
 
 enum Format {
     static func distance(_ metres: Double) -> String {
-        if metres < 1_000 { return "\(Int((metres / 10).rounded()) * 10) m" }
+        if metres < 995 { return "\(Int((metres / 10).rounded()) * 10) m" }
         return String(format: "%.1f km", metres / 1_000)
     }
 
