@@ -121,6 +121,31 @@ final class SimulationUITests: XCTestCase {
         XCTAssertTrue(reveal(app.textFields["searchField"], in: app.collectionViews.firstMatch, up: false))
     }
 
+    func testARideCanBeEndedWithTheLargestText() {
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        XCUIDevice.shared.system.open(URL(string: "n250ride://open?ll=12.9716,77.5946&name=Office")!)
+        XCTAssertTrue(app.buttons["cancelDestinationButton"].waitForExistence(timeout: 20))
+        let confirm = app.buttons["confirmDestinationButton"]
+        XCTAssertTrue(reveal(confirm))
+        confirm.tap()
+        let start = app.buttons["startNavigationButton"]
+        XCTAssertTrue(start.waitForExistence(timeout: 20))
+        start.tap()
+        let stop = app.buttons["stopButton"], cockpit = app.buttons["cockpitToggle"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 20))
+        XCTAssertTrue(stop.isHittable && app.frame.contains(stop.frame), "in sight without scrolling")
+        cockpit.tap()
+        XCTAssertEqual(cockpit.label, "Show map")
+        XCTAssertTrue(stop.isHittable && app.frame.contains(stop.frame))
+        stop.tap()
+        let question = app.alerts["End this ride?"]
+        XCTAssertTrue(question.waitForExistence(timeout: 20))
+        question.buttons["End ride"].tap()
+        XCTAssertTrue(app.textFields["searchField"].waitForExistence(timeout: 20))
+    }
+
     func testCockpitToggleKeepsTheRideAndReturnsToMap() {
         paste("12.9716, 77.5946")
         let confirm = app.buttons["confirmDestinationButton"]

@@ -80,6 +80,7 @@ struct RouteRehearsalView: View {
         Button(action: perform) {
             Image(systemName: symbol)
                 .font(.headline)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .frame(width: 56, height: 56)
                 .background(Color.primary.opacity(0.1), in: Circle())
                 .contentShape(Circle())

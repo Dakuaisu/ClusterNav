@@ -4,6 +4,7 @@ import SwiftUI
 /// Riding without a destination: speed, time, distance, the map and the group.
 struct FreeRideView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var confirmingEnd = false
     @State private var showingSettings = false
     @State private var cardHeight: CGFloat = 0
@@ -71,8 +72,10 @@ struct FreeRideView: View {
     }
 
     private func card(at date: Date) -> some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 8) {
+        let layout = dynamicTypeSize >= .xxxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        return VStack(spacing: 14) {
+            layout {
                 metric("Time", model.freeRide.map { Self.clock(date.timeIntervalSince($0.startedAt)) } ?? "--")
                 metric("Distance", Format.distance(model.freeRide?.metres ?? 0))
                 metric("Altitude", sample(at: date)?.altitude.map { "\(Int($0.rounded())) m" } ?? "--")
@@ -108,6 +111,7 @@ struct FreeRideView: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.title2.weight(.semibold))
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .frame(maxWidth: .infinity, minHeight: 60)
                 .background(fill, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         }

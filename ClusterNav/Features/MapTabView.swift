@@ -46,6 +46,7 @@ struct MapControls: View {
                     if !model.group.isActive, let hint = RideMap.hint(for: model) {
                         Text(hint)
                             .font(.footnote.weight(.medium))
+                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 9)
                             .glassSurface(Capsule())

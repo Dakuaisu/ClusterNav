@@ -236,6 +236,7 @@ struct Chip: View {
         }
         .font(.subheadline.weight(.semibold))
         .lineLimit(1)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .padding(.horizontal, 14)
         .frame(minHeight: 44)
         .glassSurface(Capsule())
@@ -250,6 +251,15 @@ private struct RouteChoice: View {
     @State private var editingStops = false
     @State private var planName = ""
     @State private var planMessage: String?
+
+    @ViewBuilder private func tags(_ option: RouteOption) -> some View {
+        if model.routeOptions.count > 1, option.id == model.routeOptions.min(by: { $0.expectedSeconds < $1.expectedSeconds })?.id {
+            Tag(text: "Fastest", tint: .green)
+        }
+        if option.id == model.twistiestRouteID { Tag(text: "Twistiest", tint: .purple) }
+        if option.hasHighways { Tag(text: "Highway", tint: .blue) }
+        if option.hasTolls { Tag(text: "Tolls", tint: .orange) }
+    }
 
     var body: some View {
         Section {
@@ -268,11 +278,9 @@ private struct RouteChoice: View {
                             Text("\(Format.distance(option.distanceMetres))\(option.name.isEmpty ? "" : " · via \(option.name)")")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
-                            HStack(spacing: 6) {
-                                if model.routeOptions.count > 1, option.id == model.routeOptions.min(by: { $0.expectedSeconds < $1.expectedSeconds })?.id { Tag(text: "Fastest", tint: .green) }
-                                if option.id == model.twistiestRouteID { Tag(text: "Twistiest", tint: .purple) }
-                                if option.hasHighways { Tag(text: "Highway", tint: .blue) }
-                                if option.hasTolls { Tag(text: "Tolls", tint: .orange) }
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 6) { tags(option) }
+                                VStack(alignment: .leading, spacing: 4) { tags(option) }
                             }
                         }
                         Spacer(minLength: 0)
@@ -468,6 +476,7 @@ private struct PreviewActions: View {
                 Button(role: .cancel) { model.cancelPreview() } label: {
                     Image(systemName: "xmark")
                         .font(.headline)
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                         .frame(width: 56, height: 56)
                         .background(Color.primary.opacity(0.1), in: Circle())
                         .contentShape(Circle())
@@ -704,6 +713,7 @@ private struct Tag: View {
     var body: some View {
         Text(text)
             .font(.caption.weight(.semibold))
+            .lineLimit(1)
             .padding(.horizontal, 8)
             .padding(.vertical, 2)
             .background(tint.opacity(0.15), in: Capsule())

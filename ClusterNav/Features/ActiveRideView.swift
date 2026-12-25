@@ -56,13 +56,17 @@ struct ActiveRideView: View {
             turnBanner
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { coveredTop = $0 }
                 .offset(y: arrived || reduceMotion ? 0 : -(coveredTop + 90))
+                .layoutPriority(1)
             Spacer(minLength: 0)
             MapControls(rowHeight: $controlsRow)
-            ScrollView {
-                hud
+            VStack(spacing: 12) {
+                ScrollView {
+                    hud
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .fixedSize(horizontal: false, vertical: dynamicTypeSize < .accessibility1)
+                actions
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .fixedSize(horizontal: false, vertical: dynamicTypeSize < .accessibility1)
             .padding(14)
             .glassSurface(Self.cardShape, tint: Self.glassTint)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { hudHeight = $0 }
@@ -81,7 +85,6 @@ struct ActiveRideView: View {
             trafficCard
             metrics(font: .title2)
             statusRow
-            actions
         }
     }
 
@@ -158,7 +161,7 @@ struct ActiveRideView: View {
         }
         .foregroundStyle(.white)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            actions.padding(.horizontal, 14).padding(.vertical, 10)
+            actions.padding(.horizontal, 14).padding(.vertical, 10).background(.black)
         }
         .background(Color.black.ignoresSafeArea())
     }
@@ -276,6 +279,7 @@ struct ActiveRideView: View {
             Label("Simulation", systemImage: "testtube.2")
                 .font(.caption.weight(.bold))
                 .foregroundStyle(.white.opacity(0.75))
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
                 .accessibilityIdentifier("simulationBadge")
         }
     }
@@ -299,7 +303,7 @@ struct ActiveRideView: View {
                           : RideHealthView.symbol(model.health.primary))
                         .foregroundStyle(RideHealthView.tint(model.health.primary.severity))
                     Text(model.health.primary.message)
-                        .lineLimit(2)
+                        .lineLimit(dynamicTypeSize < .xxxLarge ? 2 : 5)
                         .minimumScaleFactor(0.85)
                         .multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
@@ -309,9 +313,10 @@ struct ActiveRideView: View {
                 }
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 14)
+                .padding(.vertical, 4)
                 .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-                .background(Color.white.opacity(0.1), in: Capsule())
-                .contentShape(Capsule())
+                .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
             }
             .accessibilityHint("Opens ride details and recovery actions")
             .accessibilityIdentifier("rideHealth")
@@ -337,6 +342,7 @@ struct ActiveRideView: View {
     private func statusGlyph(_ name: String, tint: Color) -> some View {
         Image(systemName: name)
             .font(.headline)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .foregroundStyle(tint)
             .frame(width: 56, height: 56)
             .background(tint.opacity(0.16), in: Circle())
@@ -380,6 +386,7 @@ struct ActiveRideView: View {
         Button(action: perform) {
             Image(systemName: symbol)
                 .font(.title2.weight(.semibold))
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                 .frame(maxWidth: .infinity, minHeight: 60)
                 .background(fill, in: RoundedRectangle(cornerRadius: 20, style: .continuous))

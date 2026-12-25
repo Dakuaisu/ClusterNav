@@ -66,6 +66,7 @@ struct GlassCircleButton: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.title3.weight(.semibold))
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .foregroundStyle(.primary)
                 .frame(width: size, height: size)
                 .contentShape(Circle())
