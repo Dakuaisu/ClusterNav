@@ -68,6 +68,8 @@ final class ParkedBikeStore {
 
     private func store(_ new: ParkedSpot) {
         do {
+            // Only the latest spot is kept, so one that can't be read makes room for it.
+            if file.blocked != nil { try file.delete() }
             try file.save(new)
             spot = new
             problem = nil

@@ -220,6 +220,32 @@ struct ReviewRegressionTests {
         #expect(!FileManager.default.fileExists(atPath: storage.appendingPathComponent("inbox.json").path))
     }
 
+    @Test func savedRoutesThatCannotBeReadAreKeptUntilDiscarded() throws {
+        let storage = TestStorage.directory(), folder = storage.appendingPathComponent("routes")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let index = folder.appendingPathComponent("index.json"), future = Data(#"{"schemaVersion": 99, "payload": []}"#.utf8)
+        try future.write(to: index)
+        let points = (0...100).map { Coordinate(latitude: 12.97 + Double($0) * 0.00045, longitude: 77.59)! }
+        let file = try GPXFile.parse(Data(GPXExport.route(name: "Hills", points: points, gaps: [], waypoints: []).utf8))
+        let library = RouteLibrary(directory: storage)
+        #expect(library.isBlocked && library.add(file, fallbackName: "", now: Date()) != nil)
+        #expect(try Data(contentsOf: index) == future)
+        library.discardStored()
+        #expect(!library.isBlocked && library.problem == nil && library.add(file, fallbackName: "", now: Date()) == nil)
+        #expect(RouteLibrary(directory: storage).routes.map(\.name) == ["Hills"])
+    }
+
+    @Test func aParkedSpotThatCannotBeReadMakesRoomForTheNext() throws {
+        let storage = TestStorage.directory()
+        try FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
+        try Data("not json".utf8).write(to: storage.appendingPathComponent("parked-bike.json"))
+        let defaults = UserDefaults(suiteName: "parked-\(UUID())")!
+        let place = Coordinate(latitude: 12.97, longitude: 77.59)!
+        ParkedBikeStore(directory: storage, defaults: defaults)
+            .save(LocationSample(coordinate: place, horizontalAccuracy: 5, timestamp: Date()), manual: true)
+        #expect(ParkedBikeStore(directory: storage, defaults: defaults).spot?.coordinate == place)
+    }
+
     /// After a restart, nothing can be read until the phone has been unlocked once.
     @Test func theAppStartsUnlessItsStorageIsStillLocked() throws {
         let storage = TestStorage.directory(), files = FileManager.default

@@ -8,6 +8,7 @@ struct SavedRoutesSection: View {
     @State private var importing = false
     @State private var renaming: SavedRoute?
     @State private var newName = ""
+    @State private var confirmingDiscard = false
 
     var body: some View {
         Section {
@@ -58,6 +59,13 @@ struct SavedRoutesSection: View {
             if let message = model.routeMessage ?? model.routes.problem {
                 Text(message).font(.footnote).foregroundStyle(.secondary)
                     .accessibilityIdentifier("routeMessage")
+            }
+            if model.routes.isBlocked {
+                Button("Discard saved routes", role: .destructive) { confirmingDiscard = true }
+                    .confirmationDialog("Discard the saved routes? They can't be read by this version.",
+                                        isPresented: $confirmingDiscard, titleVisibility: .visible) {
+                        Button("Discard", role: .destructive) { model.routes.discardStored() }
+                    }
             }
         } header: {
             Text("GPX routes")

@@ -29,6 +29,8 @@ final class RouteLibrary {
     /// Newest first.
     private(set) var routes: [SavedRoute] = []
     private(set) var problem: String?
+    /// The stored list couldn't be read and is kept untouched until discarded.
+    private(set) var isBlocked = false
     @ObservationIgnored private let directory: URL
     @ObservationIgnored private let index: RecordFile<[SavedRoute]>
     @ObservationIgnored private var cached: (id: UUID, line: RouteLine)?
@@ -39,7 +41,19 @@ final class RouteLibrary {
         do {
             routes = try index.load() ?? []
         } catch {
-            problem = "Saved routes can't be read right now."
+            isBlocked = true
+            problem = "Saved routes can't be read. Discard them to save new ones."
+        }
+    }
+
+    func discardStored() {
+        do {
+            try FileManager.default.removeItem(at: directory)
+            try index.delete()
+            isBlocked = false
+            problem = nil
+        } catch {
+            problem = "Couldn't remove the saved routes."
         }
     }
 
