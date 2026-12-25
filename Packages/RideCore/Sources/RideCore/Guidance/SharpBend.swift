@@ -34,6 +34,7 @@ struct RoadBend: Equatable {
     static let leastSpeed = 30 / 3.6
 
     var comfortableSpeed: Double { (Self.comfortable * radius).squareRoot() }
+    func isHeavy(at speed: Double) -> Bool { speed * speed / radius >= Self.heavy }
 
     /// How far before the bend to speak up, or nil when this speed suits it.
     func warningMetres(at speed: Double) -> Double? {
@@ -52,12 +53,16 @@ struct RoadBend: Equatable {
         var run: (first: Double, tightest: Double, turn: Double)?
         func close(at end: Double) {
             defer { run = nil }
-            guard let run, let whole = line.turn(from: run.first - 30, to: end + 30) else { return }
-            let middle = (run.first + end) / 2
-            // One misplaced point swings out and back, leaving the road's direction as it was.
-            guard abs(whole) >= 45, whole * run.turn > 0,
-                  !junctions.contains(where: { abs($0 - middle) < junctionMetres + (end - run.first) / 2 }) else { return }
-            found.append(RoadBend(along: run.first, radius: run.tightest, turn: whole))
+            guard let run else { return }
+            let side = run.turn > 0 ? 1.0 : -1, middle = (run.first + end) / 2
+            // One misplaced point swings out and back, leaving the road's direction as it was. So do the
+            // two bends of an S, but those have several points each.
+            var turn = side * line.turn(from: run.first - 30, to: end + 30)
+            if line.bendingPoints(from: run.first - 5, to: end + 5, side: side) >= 3 {
+                turn = max(turn, side * line.turn(from: run.first - 5, to: end + 5, by: 5))
+            }
+            guard turn >= 45, !junctions.contains(where: { abs($0 - middle) < junctionMetres + (end - run.first) / 2 }) else { return }
+            found.append(RoadBend(along: run.first, radius: run.tightest, turn: side * turn))
         }
         for at in stride(from: arm, through: line.length - arm, by: step) {
             let turn = line.turn(at: at, arm: arm) ?? 0
@@ -75,13 +80,16 @@ struct RoadBend: Equatable {
 }
 
 extension GuidanceEngine {
-    /// The next sharp bend, once the rider is close enough to it to slow down gently.
+    /// The next sharp bend, once the rider is close enough to it to slow down gently. One that
+    /// needs a heavy lean comes before an easier one on the way to it.
     public func sharpBend(speed: Double) -> SharpBend? {
-        guard onRouteSince != nil, speed.isFinite, let bend = bends.first(where: { $0.along > progressMetres }) else { return nil }
-        let distance = bend.along - progressMetres
-        guard let warning = bend.warningMetres(at: speed), distance <= warning else { return nil }
+        guard onRouteSince != nil, speed.isFinite else { return nil }
+        let close = bends.filter { bend in
+            bend.along > progressMetres && bend.warningMetres(at: speed).map { bend.along - progressMetres <= $0 } ?? false
+        }
+        guard let bend = close.first(where: { $0.isHeavy(at: speed) }) ?? close.first else { return nil }
         return SharpBend(isLeft: bend.turn < 0, isHairpin: abs(bend.turn) >= 120 && bend.radius <= 30,
-                         distanceMetres: Int(distance.rounded()), isHeavy: speed * speed / bend.radius >= RoadBend.heavy, along: bend.along)
+                         distanceMetres: Int((bend.along - progressMetres).rounded()), isHeavy: bend.isHeavy(at: speed), along: bend.along)
     }
 }
 
@@ -92,11 +100,11 @@ extension RoutePolyline {
         return Self.turn(from: into, to: out)
     }
 
-    func turn(from start: Double, to end: Double) -> Double? {
+    func turn(from start: Double, to end: Double, by piece: Double = 15) -> Double {
         // Summed in small pieces: a hairpin can turn by more than half a circle.
-        var total = 0.0, last = bearing(from: start, to: start + 15)
-        for at in stride(from: start + 15, to: end, by: 15) {
-            guard let next = bearing(from: at, to: at + 15) else { continue }
+        var total = 0.0, last = bearing(from: start, to: start + piece)
+        for at in stride(from: start + piece, to: end, by: piece) {
+            guard let next = bearing(from: at, to: at + piece) else { continue }
             if let last { total += Self.turn(from: last, to: next) }
             last = next
         }

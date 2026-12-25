@@ -102,6 +102,17 @@ struct RoutePolyline: Sendable {
         return degrees < 0 ? degrees + 360 : degrees
     }
 
+    /// How many of the line's own points between two places turn it clearly to one side (1 is right, -1 left).
+    func bendingPoints(from start: Double, to end: Double, side: Double) -> Int {
+        var count = 0
+        for i in max(segment(at: start), 1)..<(points.count - 1) where cumulative[i] >= start {
+            guard cumulative[i] <= end else { break }
+            if let into = bearing(from: cumulative[i - 1], to: cumulative[i]), let out = bearing(from: cumulative[i], to: cumulative[i + 1]),
+               side * Self.turn(from: into, to: out) > 5 { count += 1 }
+        }
+        return count
+    }
+
     /// Signed turn from one bearing to another, (-180, 180], positive = right. Also the way
     /// from one longitude to another, which is short where they meet at 180 degrees.
     static func turn(from incoming: Double, to outgoing: Double) -> Double {
