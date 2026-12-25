@@ -141,7 +141,7 @@ struct GroupSheet: View {
                         .textInputAutocapitalization(.never)
                         .accessibilityIdentifier("groupLinkField")
                     Button("Open") {
-                        group.offered = GroupInvite(link: pasted)
+                        group.offered = GroupInvite(message: pasted)
                         pasteFailed = group.offered == nil
                     }
                     .disabled(pasted.isEmpty)

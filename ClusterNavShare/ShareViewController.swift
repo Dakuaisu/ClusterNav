@@ -5,8 +5,8 @@ import UIKit
 import UniformTypeIdentifiers
 
 /// "Share → ClusterNav" from Apple Maps, Google Maps, WhatsApp and others. Finds a
-/// location in what was shared, leaves it for the app, and asks the rider to open
-/// ClusterNav (iOS does not let share extensions open their app).
+/// location or a group invitation in what was shared, leaves it for the app, and asks the
+/// rider to open ClusterNav (iOS does not let share extensions open their app).
 final class ShareViewController: UIViewController {
     private let status = ShareStatus()
 
@@ -32,33 +32,43 @@ final class ShareViewController: UIViewController {
         for provider in providers.prefix(Self.maxProviders) {
             guard let text = await Self.text(from: provider) else { continue }
             let bounded = MapLinkParser.boundedShareText(text)
-            if MapLinkParser.parse(bounded) != nil {
-                return deliver(bounded)
-            }
+            if Self.isForTheApp(bounded) { return deliver(bounded) }
             texts.append(bounded)
         }
         let joined = MapLinkParser.boundedShareText(texts.joined(separator: " "))
-        if MapLinkParser.parse(joined) != nil {
+        if Self.isForTheApp(joined) {
             deliver(joined)
         } else {
             status.result = .noLocation
         }
     }
 
+    private static func isForTheApp(_ text: String) -> Bool {
+        MapLinkParser.parse(text) != nil || GroupInvite(message: text) != nil
+    }
+
     private func deliver(_ text: String) {
         status.result = ShareInbox().put(text) ? .sent : .failed
     }
 
+    /// Not with `loadObject`, which fails on a plain string from the share sheet.
     private static func text(from provider: NSItemProvider) async -> String? {
-        await withCheckedContinuation { continuation in
-            if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
-                _ = provider.loadObject(ofClass: URL.self) { url, _ in continuation.resume(returning: url?.absoluteString) }
-            } else if provider.canLoadObject(ofClass: String.self) {
-                _ = provider.loadObject(ofClass: String.self) { text, _ in continuation.resume(returning: text) }
-            } else {
-                continuation.resume(returning: nil)
+        for type in [UTType.url, .plainText] where provider.hasItemConformingToTypeIdentifier(type.identifier) {
+            let text: String? = await withCheckedContinuation { continuation in
+                provider.loadItem(forTypeIdentifier: type.identifier) { item, _ in
+                    let text: String? = switch item {
+                    // A file is worth reading only as text.
+                    case let url as URL: url.isFileURL ? nil : url.absoluteString
+                    case let text as String: text
+                    case let data as Data: String(data: data, encoding: .utf8)
+                    default: nil
+                    }
+                    continuation.resume(returning: text)
+                }
             }
+            if let text { return text }
         }
+        return nil
     }
 }
 

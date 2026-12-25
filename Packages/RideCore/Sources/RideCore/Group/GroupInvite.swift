@@ -22,6 +22,12 @@ public struct GroupInvite: Sendable, Hashable, Codable {
         secret = data
     }
 
+    /// The first invitation in a message somebody sent.
+    public init?(message: String) {
+        guard let found = message.split(whereSeparator: \.isWhitespace).lazy.compactMap({ GroupInvite(link: String($0)) }).first else { return nil }
+        self = found
+    }
+
     public func link(relayHost: String) -> String {
         let text = secret.base64EncodedString().replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")

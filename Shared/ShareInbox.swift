@@ -1,9 +1,8 @@
 import UIKit
 
 /// Hands a shared link or text from the Share extension to the app through a named
-/// pasteboard. This is a short-lived hand-off, not storage: iOS may drop it (for
-/// example on restart). The app copies it into its own inbox first and only then
-/// clears it. A durable extension queue needs an App Group, which this build does not use.
+/// pasteboard. It outlives the extension, but not a restart of the phone. The app copies
+/// it into its own inbox first and only then clears it.
 @MainActor
 struct ShareInbox {
     private let name: UIPasteboard.Name

@@ -21,6 +21,7 @@ struct GroupRideTests {
         let app = "n250ride://group#" + (try #require(link.split(separator: "#").last))
         #expect(GroupInvite(link: " \(app)\n") == invite)
         #expect(GroupInvite(link: "H" + link.dropFirst()) == invite, "a keyboard's capital letter")
+        #expect(GroupInvite(message: "Ride with us on Sunday!\n\(link) see you") == invite && GroupInvite(message: "See you on Sunday") == nil)
         #expect(invite.room.wholeMatch(of: /[0-9a-f]{32}/) != nil && invite.room != GroupInvite().room)
         for bad in ["", "https://relay.example.dev/join", "https://relay.example.dev/join#short",
                     "http://relay.example.dev/join#\(link.suffix(22))", "https://maps.apple.com/#\(link.suffix(22))"] {

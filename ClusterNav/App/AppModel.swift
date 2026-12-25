@@ -1173,8 +1173,7 @@ final class AppModel {
 
     /// Offers the group a link belongs to; joining is a separate tap.
     private func openGroupLink(_ text: String) -> Bool {
-        guard let invite = text.split(whereSeparator: \.isWhitespace).lazy.compactMap({ GroupInvite(link: String($0)) }).first
-        else { return false }
+        guard let invite = GroupInvite(message: text) else { return false }
         selectedTab = .ride
         if group.membership?.invite != invite {
             if group.isActive {
