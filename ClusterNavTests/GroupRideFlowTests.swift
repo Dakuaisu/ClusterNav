@@ -174,6 +174,16 @@ struct GroupRideFlowTests {
         #expect(me.speech.texts.count == 2)
     }
 
+    @Test func nobodyIsCalledFarAwayWhileThisPhoneHasNoPosition() throws {
+        try joinBoth()
+        friend.model.group.role = .lead
+        wait(26)
+        for _ in 0..<4 { move(friend, to: north(2_600)); wait(10) }
+        #expect(me.speech.texts.isEmpty, "this rider may be right behind them")
+        for _ in 0..<3 { move(me, to: start); move(friend, to: north(2_600)); wait(10) }
+        #expect(me.speech.texts == ["You are 3 kilometres behind Ravi, the lead"])
+    }
+
     @Test func aCallForHelpReachesAFriendWhoHadNoSignal() throws {
         try joinBoth()
         friend.groupTransport.reachable = false

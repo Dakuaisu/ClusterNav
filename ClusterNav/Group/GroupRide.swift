@@ -537,8 +537,12 @@ final class GroupRide {
 
     /// Once per separation: a friend far behind, or the lead far ahead.
     private func warnAboutSeparation() {
-        for rider in roster.riders where !rider.isStale(at: now) {
-            guard let gap = gap(to: rider) else { continue }
+        let knowsWhere = position.map { clock.wallNow.timeIntervalSince($0.timestamp) < GroupRoster.staleAfter.seconds } ?? false
+        for rider in roster.riders {
+            guard knowsWhere, !rider.isStale(at: now), let gap = gap(to: rider) else {
+                apartSince[rider.id] = nil
+                continue
+            }
             if gap.metres < warnMetres / 2 { warned.remove(rider.id) }
             let apart = warnMetres > 0 && gap.metres > warnMetres
                 && (gap.side == .behind || gap.side == .ahead && rider.role == .lead)
