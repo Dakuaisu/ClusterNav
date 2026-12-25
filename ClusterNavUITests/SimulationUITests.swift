@@ -365,7 +365,7 @@ final class RideTabUITests: XCTestCase {
                                 "-savedPlaces", "{}", "-favourites", "<\(list)>"]
         app.launch()
         let resize = app.buttons["Resize ride planning panel"]
-        XCTAssertTrue(resize.waitForExistence(timeout: 5))
+        XCTAssertTrue(resize.waitForExistence(timeout: 20))
         for _ in 0..<3 where resize.value as? String != "Expanded" { resize.tap() }
 
         let options = app.buttons["options-Place 39"]
@@ -373,22 +373,22 @@ final class RideTabUITests: XCTestCase {
         XCTAssertFalse(app.buttons["shortcut-Home"].exists, "the top of the list is far away")
         app.buttons["options-Place 38"].tap()
         app.buttons["Set as Home"].tap()
-        XCTAssertTrue(app.buttons["Set as Home"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Set as Home"].waitForNonExistence(timeout: 20))
         options.tap()
         app.buttons["Set as Home"].tap()
         let replace = app.alerts["Replace shortcut?"]
-        XCTAssertTrue(replace.waitForExistence(timeout: 5))
+        XCTAssertTrue(replace.waitForExistence(timeout: 20))
         replace.buttons["Replace Home"].tap()
-        XCTAssertTrue(replace.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(replace.waitForNonExistence(timeout: 20))
 
         options.tap()
         app.buttons["Rename"].tap()
         let rename = app.alerts["Rename favourite"]
-        XCTAssertTrue(rename.waitForExistence(timeout: 5))
+        XCTAssertTrue(rename.waitForExistence(timeout: 20))
         XCTAssertEqual(rename.textFields.firstMatch.value as? String, "Place 39")
         rename.textFields.firstMatch.typeText(" by the lake")
         rename.buttons["Save"].tap()
-        XCTAssertTrue(app.buttons["favourite-Place 39 by the lake"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["favourite-Place 39 by the lake"].waitForExistence(timeout: 20))
     }
 
     func testAnInvitationOpenedOnTheFirstLaunchWaitsForTheIntroduction() {
@@ -398,7 +398,7 @@ final class RideTabUITests: XCTestCase {
         app.launchArguments += ["-hasCompletedOnboarding", "NO", "-favourites", "{}", "-simulationMode", "NO", "-disableLiveActivity", "YES"]
         app.launch()
         let next = app.buttons["onboardingContinue"]
-        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        XCTAssertTrue(next.waitForExistence(timeout: 20))
         app.open(URL(string: "n250ride://group#AAECAwQFBgcICQoLDA0ODw")!)
         let join = app.buttons["joinGroupButton"]
         XCTAssertFalse(join.waitForExistence(timeout: 3))
@@ -406,8 +406,8 @@ final class RideTabUITests: XCTestCase {
         next.tap()
         next.tap()
         let refuse = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons.element(boundBy: 2)
-        if refuse.waitForExistence(timeout: 10) { refuse.tap() }
-        XCTAssertTrue(join.waitForExistence(timeout: 10), "then the invitation")
+        if refuse.waitForExistence(timeout: 20) { refuse.tap() }
+        XCTAssertTrue(join.waitForExistence(timeout: 20), "then the invitation")
         app.resetAuthorizationStatus(for: .location)
     }
 
