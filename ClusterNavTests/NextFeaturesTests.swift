@@ -306,6 +306,8 @@ struct NextFeaturesTests {
             + "<array><string>group.com.n250ride.app.ABCDE12345</string></array></dict></dict></plist>"
         let profile = Data([0x30, 0x82, 0xFF]) + Data("<?xml version=\"1.0\"?>\(list)".utf8) + Data([0xA0, 0x82, 0x00])
         #expect(WidgetSnapshot.groups(in: profile) == ["group.com.n250ride.app.ABCDE12345"])
+        let two = Data(String(decoding: Data(list.utf8), as: UTF8.self).replacingOccurrences(of: "<array>", with: "<array><string>group.com.sidestore</string>").utf8)
+        #expect(WidgetSnapshot.groups(in: two, like: "group.com.n250ride.app") == ["group.com.n250ride.app.ABCDE12345", "group.com.sidestore"])
         #expect(WidgetSnapshot.groups(in: profile.prefix(120)).isEmpty && WidgetSnapshot.groups(in: Data()).isEmpty)
     }
 

@@ -10,20 +10,22 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
 
     private static var file: URL? {
         func folder(_ group: String) -> URL? { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) }
-        let own = (Bundle.main.object(forInfoDictionaryKey: "N250AppGroup") as? String).flatMap(folder)
+        let own = Bundle.main.object(forInfoDictionaryKey: "N250AppGroup") as? String ?? ""
         // AltStore and similar tools sign the app again and rename the group.
         let profile = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision")
-        return (own ?? profile.flatMap { try? Data(contentsOf: $0) }.map(groups)?.lazy.compactMap(folder).first)?
+        return (folder(own) ?? profile.flatMap { try? Data(contentsOf: $0) }.map { groups(in: $0, like: own) }?.lazy.compactMap(folder).first)?
             .appendingPathComponent("widgets.json")
     }
 
-    /// The App Groups in a provisioning profile, which is a property list inside a signature.
-    static func groups(in profile: Data) -> [String] {
+    /// The App Groups in a provisioning profile, which is a property list inside a signature. The app's own come first,
+    /// so that the app and its widgets choose the same one.
+    static func groups(in profile: Data, like own: String = "") -> [String] {
         guard let start = profile.range(of: Data("<plist".utf8)),
               let end = profile.range(of: Data("</plist>".utf8), in: start.upperBound..<profile.endIndex),
               let plist = try? PropertyListSerialization.propertyList(from: profile[start.lowerBound..<end.upperBound], format: nil) as? [String: Any],
               let entitlements = plist["Entitlements"] as? [String: Any] else { return [] }
-        return entitlements["com.apple.security.application-groups"] as? [String] ?? []
+        let all = entitlements["com.apple.security.application-groups"] as? [String] ?? []
+        return all.filter { $0.hasPrefix(own) } + all.filter { !$0.hasPrefix(own) }
     }
 
     static func load() -> WidgetSnapshot {
