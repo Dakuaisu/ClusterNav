@@ -200,6 +200,15 @@ struct GroupRideFlowTests {
         #expect(me.model.group.banner?.text == "Meera: all good")
     }
 
+    @Test func aClockSetBackALittleDoesNotEndTheGroup() throws {
+        for (seconds, isCurrent) in [(60.0, true), (3_600, false)] {
+            let storage = TestStorage.directory()
+            try RecordFile<GroupRide.Membership>(directory: storage, name: "group.json", schemaVersion: 1, maxBytes: 10_000)
+                .save(.init(invite: GroupInvite(), rider: UUID(), joinedAt: me.clock.wallNow.addingTimeInterval(seconds)))
+            #expect((RideHarness(storage: storage).model.group.rejoinable != nil) == isCurrent)
+        }
+    }
+
     @Test func aMeetingPointIsSharedAndBecomesTheNextStop() throws {
         me.startRide()
         try joinBoth()

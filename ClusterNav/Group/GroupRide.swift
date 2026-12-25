@@ -168,7 +168,8 @@ final class GroupRide {
     }
 
     private static func isCurrent(_ membership: Membership, at now: Date) -> Bool {
-        (0..<lifetime).contains(now.timeIntervalSince(membership.joinedAt))
+        // The clock may have been corrected a little since.
+        (-300..<lifetime).contains(now.timeIntervalSince(membership.joinedAt))
     }
 
     // MARK: Joining and leaving
@@ -361,6 +362,8 @@ final class GroupRide {
 
     /// The app is in front again, perhaps after iOS had paused it.
     func checkConnection() {
+        // That may have been for longer than a group lasts.
+        ticked()
         networkChanged(online: true)
     }
 
