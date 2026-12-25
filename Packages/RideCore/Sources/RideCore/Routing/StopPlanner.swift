@@ -91,8 +91,9 @@ public enum StopPlanner {
 
     /// The few candidates nearest the line, without duplicates, nearest first.
     public static func shortlist(_ found: [StopCandidate], along line: [Coordinate]) -> [(candidate: StopCandidate, offRouteMetres: Double)] {
+        guard let line = RoutePolyline(line) else { return [] }
         var kept: [(candidate: StopCandidate, offRouteMetres: Double)] = []
-        let measured = found.map { (candidate: $0, offRouteMetres: distance(from: $0.coordinate, to: line)) }
+        let measured = found.map { (candidate: $0, offRouteMetres: line.project($0.coordinate, within: 0, line.length)?.offset ?? .infinity) }
             .filter { $0.offRouteMetres <= maxOffRouteMetres }
             .sorted { $0.offRouteMetres < $1.offRouteMetres }
         for item in measured where !kept.contains(where: {
