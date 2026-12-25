@@ -302,7 +302,7 @@ final class AppModel {
     @ObservationIgnored private var published: WidgetSnapshot?
     /// A widget asked for a ride without a destination; the rider still has to say yes.
     var asksAboutFreeRide = false
-    @ObservationIgnored private let heldRoutes: HeldRoutes
+    @ObservationIgnored let heldRoutes: HeldRoutes
     @ObservationIgnored private var legRequest: UUID?
     @ObservationIgnored private var legTimer: TimerToken?
     @ObservationIgnored private var signalRetry: TimerToken?
@@ -2468,9 +2468,9 @@ final class AppModel {
         if wasRiding || journeyStarted, let ride, mode == .live {
             finishRecording(ride.id, .endedByRider, startedAt: rideStartedAt)
             recovery.finish(ride.id, now: clock.wallNow)
+            dropHeldRoutes()
         }
         ride = nil
-        dropHeldRoutes()
         rideStartedAt = nil
         journeyStarted = false
         stage = .choosing
@@ -2584,11 +2584,13 @@ final class AppModel {
             history.breakSegment()
             history.checkpoint(now: clock.wallNow)
             tracks.pause()
-            recovery.commit(next, startedAt: rideStartedAt ?? clock.wallNow, now: clock.wallNow)
-            // The leg behind is done with; the ones ahead may still be missing.
-            heldRoutes.setActive(nil, to: next.activeTarget.coordinate, ride: next.id)
-            saveHeldRoutes()
-            fetchNextLeg()
+            if mode == .live {
+                recovery.commit(next, startedAt: rideStartedAt ?? clock.wallNow, now: clock.wallNow)
+                // The leg behind is done with; the ones ahead may still be missing.
+                heldRoutes.setActive(nil, to: next.activeTarget.coordinate, ride: next.id)
+                saveHeldRoutes()
+                fetchNextLeg()
+            }
             guidance = nil
         case .completed:
             arrivalFinalized = true
@@ -2597,8 +2599,8 @@ final class AppModel {
             if mode == .live {
                 finishRecording(ride.id, .completed, startedAt: rideStartedAt)
                 recovery.finish(ride.id, now: clock.wallNow)
+                dropHeldRoutes()
             }
-            dropHeldRoutes()
         case .ignored:
             break
         }

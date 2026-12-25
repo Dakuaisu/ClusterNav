@@ -123,7 +123,7 @@ struct OfflineRideTests {
         h.spy.pendingRoute?(.success(h.spy.options))
         h.model.startNavigation()
         h.emit(.arrived)
-        usleep(200_000)
+        h.model.heldRoutes.settle()
         if !heldRoutes { try? FileManager.default.removeItem(at: h.storage.appendingPathComponent("held-routes.json")) }
         return RideHarness(storage: h.storage, defaults: h.defaults)
     }
@@ -147,6 +147,32 @@ struct OfflineRideTests {
         #expect(again.model.stage == .choosing && again.model.recoveryOffer != nil && again.model.ride == nil)
     }
 
+    @Test func aSimulatedRideLeavesAnInterruptedOneAlone() {
+        h.model.recovery.setEnabled(true)
+        h.spy.heldRoute = route(h.office)
+        h.startRide()
+        h.model.heldRoutes.settle()
+        let again = RideHarness(storage: h.storage, defaults: h.defaults)
+        let before = again.model.recovery.journal
+        again.model.setSimulationMode(true)
+        for stops in [[RideDestination(coordinate: again.office, label: "Tea", provenance: .saved)], []] {
+            again.model.propose(again.fuel.coordinate, label: "Fuel")
+            again.model.confirmDestination(label: "Fuel", saveAsFavourite: false, stops: stops)
+            again.model.startNavigation()
+            again.wait(300)
+            if stops.isEmpty {
+                #expect(again.model.guidance?.state == .arrived)
+            } else {
+                guard case .atStop = again.model.stage else { Issue.record("\(again.model.stage)"); return }
+            }
+            again.model.stopNavigation()
+        }
+        #expect(again.model.recovery.journal == before && before.lastCommitted != nil)
+        again.model.setSimulationMode(false)
+        again.model.resumeRecovery()
+        #expect(again.spy.requests.last?.fallback?.route == h.spy.heldRoute?.route)
+    }
+
     @Test func aBlockedRoadOutlivesAnInterruptionButNotTheRide() {
         h.model.recovery.setEnabled(true)
         h.startRide()
@@ -155,7 +181,7 @@ struct OfflineRideTests {
         h.wait()
         h.model.reportBlockedRoad(metres: 500)
         h.spy.pendingReroute?(.success(()))
-        usleep(200_000)
+        h.model.heldRoutes.settle()
         let again = RideHarness(storage: h.storage, defaults: h.defaults)
         again.model.resumeRecovery()
         #expect(again.spy.requests.last?.avoiding.count == 1)
@@ -190,7 +216,7 @@ struct OfflineRideTests {
     @Test func nothingIsWrittenWithoutConsentToResumeRides() {
         h.spy.heldRoute = route(h.office)
         h.startRide()
-        usleep(200_000)
+        h.model.heldRoutes.settle()
         #expect(!FileManager.default.fileExists(atPath: h.storage.appendingPathComponent("held-routes.json").path))
     }
 
