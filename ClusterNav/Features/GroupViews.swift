@@ -16,9 +16,10 @@ struct GroupStrip: View {
                         Text(banner.text).font(.headline).lineLimit(banner.urgent ? 5 : 2)
                         Spacer(minLength: 0)
                         if banner.urgent {
-                            Button("Dismiss", systemImage: "xmark") { group.dismissBanner() }
-                                .labelStyle(.iconOnly)
-                                .frame(width: 44, height: 44)
+                            Button { group.dismissBanner() } label: {
+                                Image(systemName: "xmark").frame(width: 48, height: 48).contentShape(Rectangle())
+                            }
+                            .accessibilityLabel("Dismiss")
                         }
                     }
                     .foregroundStyle(banner.urgent ? Color.white : RideTheme.onCobalt)

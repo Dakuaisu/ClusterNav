@@ -86,7 +86,7 @@ struct RouteOperationRow: View {
                 ProgressView()
                 Text(reason == .replacement ? "Preparing the new route…" : "Recalculating…")
                 Spacer()
-                Button("Cancel") { model.cancelRouteOperation() }
+                Button("Cancel") { model.cancelRouteOperation() }.buttonStyle(.bordered)
                     .accessibilityIdentifier("cancelRerouteButton")
             }
         case .failed(let reason, let message):
@@ -99,7 +99,7 @@ struct RouteOperationRow: View {
                         Button("Retry") { model.requestReroute(.manual) }.buttonStyle(.bordered)
                             .accessibilityIdentifier("retryRerouteButton")
                     }
-                    Button("Dismiss") { model.dismissRouteError() }
+                    Button("Dismiss") { model.dismissRouteError() }.buttonStyle(.bordered)
                 }
             }
         }

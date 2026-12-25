@@ -206,9 +206,10 @@ struct ActiveRideView: View {
                 Label("Traffic ahead, +\(minutes) min", systemImage: "car.2.fill").font(.headline).foregroundStyle(.orange)
                     .accessibilityIdentifier("trafficDelay")
                 Spacer(minLength: 0)
-                Button("Dismiss", systemImage: "xmark") { model.dismissTrafficDelay() }
-                    .labelStyle(.iconOnly)
-                    .frame(width: 56, height: 44)
+                Button { model.dismissTrafficDelay() } label: {
+                    Image(systemName: "xmark").frame(width: 56, height: 48).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Dismiss")
             }
         }
     }
