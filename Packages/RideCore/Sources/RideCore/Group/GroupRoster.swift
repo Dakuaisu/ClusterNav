@@ -40,6 +40,8 @@ public struct GroupRoster: Sendable {
     public static let forgetAfter: Duration = .seconds(3_600)
     /// Notes older than this were for someone else's moment.
     static let noteLifetime: Duration = .seconds(60)
+    /// Except a call for help: long enough for a friend to come out of a stretch without signal.
+    public static let helpLifetime: Duration = .seconds(600)
     static let maxRiders = 32
     static let movedMetres = 30.0
 
@@ -89,7 +91,7 @@ public struct GroupRoster: Sendable {
         }
         if let note = message.note, note.id != rider.lastNote {
             rider.lastNote = note.id
-            if heldFor < Self.noteLifetime, let kind = GroupMessage.Note(rawValue: note.kind) {
+            if let kind = GroupMessage.Note(rawValue: note.kind), heldFor < (kind == .help ? Self.helpLifetime : Self.noteLifetime) {
                 events.append(.note(message.name, kind))
             }
         }

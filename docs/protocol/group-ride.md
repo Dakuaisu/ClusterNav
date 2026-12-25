@@ -24,7 +24,7 @@ For the secret `000102…0f` (`AAECAwQFBgcICQoLDA0ODw`), the room is `df27bf2661
 | `sent` | Sender's clock, ms since 1970, always increasing. Ignore a message that isn't newer than the last from that rider |
 | `name` | Up to 24 characters |
 | `position` | Optional: `at` {`latitude`, `longitude`}, `accuracy` in m, `age` in s when sent, optional `speed` in m/s and `course` in degrees |
-| `note` | Optional: `id` (UUID), `kind`: `fuel`, `wait`, `goOn`, `pullOver`, `allGood` or `help`; ignore others. Repeated for 45 s; show each `id` once |
+| `note` | Optional: `id` (UUID), `kind`: `fuel`, `wait`, `goOn`, `pullOver`, `allGood` or `help`; ignore others. Repeated for 45 s, `help` for 10 minutes; show each `id` once |
 | `meet` | Optional: `at`, or absent when called off, `by`, `set` in ms. The highest `set` wins; everyone repeats it |
 | `role` | Optional: `lead` or `sweep`; ignore others |
 | `plan` | Optional: a route to follow. `places` is the stops in order, then the destination (at most 9), each `a` latitude, `o` longitude and `l` label (up to 24 bytes); `by`; `set` in ms, highest wins. Sent only by the rider offering it, every 10 s and after connecting |

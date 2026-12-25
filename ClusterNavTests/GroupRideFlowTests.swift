@@ -174,6 +174,19 @@ struct GroupRideFlowTests {
         #expect(me.speech.texts.count == 2)
     }
 
+    @Test func aCallForHelpReachesAFriendWhoHadNoSignal() throws {
+        try joinBoth()
+        friend.groupTransport.reachable = false
+        friend.groupTransport.drop()
+        friend.groupTransport.onClose?(nil)
+        me.model.group.say(.help)
+        wait(300)
+        friend.groupTransport.reachable = true
+        friend.connectivity.set(true)
+        wait(12)
+        #expect(friend.model.group.banner?.text == "Asha: needs help")
+    }
+
     @Test func aMeetingPointIsSharedAndBecomesTheNextStop() throws {
         me.startRide()
         try joinBoth()

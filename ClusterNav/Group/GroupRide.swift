@@ -115,7 +115,7 @@ final class GroupRide {
         var ping: Int?
 
         @MainActor func isOver(at now: MonotonicInstant) -> Bool {
-            if let firstSent { return now.duration(since: firstSent) >= GroupRide.noteLifetime }
+            if let firstSent { return now.duration(since: firstSent) >= (kind == .help ? GroupRoster.helpLifetime : GroupRide.noteLifetime) }
             // Old news isn't worth sending, except that someone needs help.
             let limit = GroupRide.unsentNoteLifetime
             return kind != .help && now.duration(since: written) >= limit
