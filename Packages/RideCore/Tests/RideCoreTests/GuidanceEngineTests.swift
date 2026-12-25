@@ -244,6 +244,42 @@ struct GuidanceEngineTests {
         #expect(round.state == .active && round.step?.maneuver == .turnLeft)
     }
 
+    /// Skips the bend itself, as positions one second apart do.
+    @Test(arguments: [12.0, 25])
+    func goingRoundAHairpinShowsInTheRidersDirection(accuracy: Double) throws {
+        let road = PlannedRoute(steps: [PlannedStep(points: [at(0, 0), at(200, 0), at(200, 20), at(0, 20)], instructions: "")], expectedTravelSeconds: 60)
+        func progress(course: Double?) throws -> Double {
+            let e = try #require(GuidanceEngine(route: road, session: session, generation: RouteGeneration(0)))
+            for (t, x) in stride(from: 0.0, through: 180, by: 10).enumerated() { _ = e.update(fix(x, 4, accuracy: accuracy, t: t)) }
+            for (t, x) in [178.0, 170].enumerated() {
+                var after = fix(x, 11, accuracy: accuracy, t: 20 + t)
+                after.course = course
+                _ = e.update(after)
+            }
+            return e.progressMetres
+        }
+        #expect(try progress(course: nil) < 200, "the position alone can't tell")
+        #expect(abs(try progress(course: 268) - 250) < 5)
+        #expect(try progress(course: 95) < 200, "still on the way to it")
+    }
+
+    /// No position in the first bend; the next one is nearer to the road after the second.
+    @Test(arguments: [1, 12])
+    func aStretchBelowIsNotTheOneBeingRidden(secondsWithoutGPS: Int) throws {
+        let road = PlannedRoute(steps: [PlannedStep(points: [at(0, 0), at(200, 0), at(200, 40), at(0, 40), at(0, 80), at(200, 80)], instructions: "")],
+                                expectedTravelSeconds: 90)
+        func progress(course: Double?) throws -> Double {
+            let e = try #require(GuidanceEngine(route: road, session: session, generation: RouteGeneration(0)))
+            for (t, x) in stride(from: 0.0, through: 180, by: 10).enumerated() { _ = e.update(fix(x, 0, t: t)) }
+            var after = fix(100, 62, accuracy: 12, t: 18 + secondsWithoutGPS)
+            after.course = course
+            _ = e.update(after)
+            return e.progressMetres
+        }
+        #expect(abs(try progress(course: 268) - 340) < 5)
+        #expect(try progress(course: nil) > 500, "the position alone points to the other one")
+    }
+
     @Test func aStepWithoutALineMovesNoTurn() throws {
         let route = PlannedRoute(steps: [PlannedStep(points: [at(0, 0), at(0, 100)], instructions: "Turn right onto A"), PlannedStep(points: [], instructions: ""),
                                          PlannedStep(points: [at(0, 100), at(200, 100)], instructions: "Arrive")], expectedTravelSeconds: 60)

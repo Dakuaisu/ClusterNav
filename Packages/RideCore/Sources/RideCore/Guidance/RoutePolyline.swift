@@ -32,13 +32,15 @@ struct RoutePolyline: Sendable {
         length = cumulative[cumulative.count - 1]
     }
 
-    /// Closest point to `c` on the part of the line between `lower` and `upper` metres.
-    func project(_ c: Coordinate, within lower: Double, _ upper: Double) -> (along: Double, offset: Double)? {
+    /// Closest point to `c` on the part of the line between `lower` and `upper` metres, leaving out
+    /// what runs against `course`.
+    func project(_ c: Coordinate, within lower: Double, _ upper: Double, course: Double? = nil) -> (along: Double, offset: Double)? {
         guard lower <= min(upper, length) else { return nil }
         let here = SIMD2(Self.turn(from: firstLongitude, to: c.longitude), c.latitude), scale = Self.metresPerDegree(at: c.latitude)
         var best: (along: Double, offset: Double)?
         for i in segment(at: lower)..<(points.count - 1) {
             guard cumulative[i] <= upper else { break }
+            if let course, runs(i, against: course) { continue }
             let fit = nearest(on: i, to: here, scale, lower, upper)
             if best == nil || fit.offset < best!.offset { best = (fit.along, fit.offset) }
         }
@@ -57,6 +59,13 @@ struct RoutePolyline: Sendable {
             return (fit.along, fit.offset)
         }
         return nil
+    }
+
+    func runs(against course: Double, at along: Double) -> Bool { runs(segment(at: along), against: course) }
+
+    private func runs(_ segment: Int, against course: Double) -> Bool {
+        let way = (points[segment + 1] - points[segment]) * Self.metresPerDegree(at: points[segment].y), angle = course * .pi / 180
+        return way.x * sin(angle) + way.y * cos(angle) < 0
     }
 
     private func nearest(on i: Int, to here: SIMD2<Double>, _ scale: SIMD2<Double>, _ lower: Double, _ upper: Double)

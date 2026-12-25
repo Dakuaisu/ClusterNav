@@ -33,6 +33,12 @@ public struct LocationSample: Sendable, Equatable {
         self.course = nonnegative(course).flatMap { $0 < 360 ? $0 : nil }
         self.courseAccuracy = self.course == nil ? nil : nonnegative(courseAccuracy)
     }
+
+    /// Which way the rider is going, or nil when too slow or too unsure for it to mean anything.
+    public var travelCourse: Double? {
+        guard let speed, speed >= 2.5, courseAccuracy.map({ $0 <= 45 }) ?? true else { return nil }
+        return course
+    }
 }
 
 /// A sample accepted as genuine, current evidence of the rider's position.
@@ -50,7 +56,8 @@ public struct AdmittedFix: Sendable, Equatable {
     }
 
     public var fix: LocationFix {
-        LocationFix(coordinate: sample.coordinate, horizontalAccuracy: sample.horizontalAccuracy, observedAt: measuredAt)
+        LocationFix(coordinate: sample.coordinate, horizontalAccuracy: sample.horizontalAccuracy, observedAt: measuredAt,
+                    course: sample.travelCourse)
     }
 }
 

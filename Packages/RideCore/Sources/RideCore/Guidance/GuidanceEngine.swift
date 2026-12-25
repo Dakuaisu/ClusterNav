@@ -31,11 +31,14 @@ public struct LocationFix: Sendable, Equatable {
     /// Metres; negative means invalid (Core Location convention).
     public var horizontalAccuracy: Double
     public var observedAt: MonotonicInstant
+    /// Which way the rider is going, clockwise from north; nil when too slow to say.
+    public var course: Double?
 
-    public init(coordinate: Coordinate, horizontalAccuracy: Double, observedAt: MonotonicInstant) {
+    public init(coordinate: Coordinate, horizontalAccuracy: Double, observedAt: MonotonicInstant, course: Double? = nil) {
         self.coordinate = coordinate
         self.horizontalAccuracy = horizontalAccuracy
         self.observedAt = observedAt
+        self.course = course
     }
 }
 
@@ -279,20 +282,37 @@ public final class GuidanceEngine {
     }
 
     /// The first fit ahead, so a way back beside the route (a U-turn) can't win by being a few
-    /// metres nearer; if nothing fits ahead, a point within `reach` nearer by more than the
-    /// fix's accuracy (the rider went round); failing both, the nearest point in the window.
+    /// metres nearer. Where that hangs before a bend the rider has already gone round, their
+    /// direction shows it, or a point within `reach` nearer by more than the fix's accuracy.
+    /// If nothing fits ahead, the nearest point in the window.
     private func snap(_ fix: LocationFix, tolerance: Double, reach: Double) -> (along: Double, offset: Double)? {
+        /// On a ghat road the stretch below may be nearer, but it runs the other way.
+        func nearest(_ lower: Double, _ upper: Double) -> (along: Double, offset: Double)? {
+            if let course = fix.course, let onward = polyline.project(fix.coordinate, within: lower, upper, course: course),
+               onward.offset <= tolerance {
+                return onward
+            }
+            return polyline.project(fix.coordinate, within: lower, upper)
+        }
         let ahead = progressMetres + configuration.searchAheadMetres + reach
         if var fit = polyline.projectForward(fix.coordinate, from: progressMetres, ahead) {
-            if fit.along - progressMetres < 0.01,
-               let reached = polyline.project(fix.coordinate, within: progressMetres, progressMetres + reach),
-               reached.offset + fix.horizontalAccuracy < fit.offset {
-                fit = reached
+            if fit.along - progressMetres < 0.01 {
+                if let course = fix.course, polyline.runs(against: course, at: fit.along),
+                   let round = polyline.project(fix.coordinate, within: progressMetres, progressMetres + Self.hairpinMetres, course: course),
+                   round.offset <= fix.horizontalAccuracy + 10 {
+                    return round
+                }
+                if let reached = nearest(progressMetres, progressMetres + reach), reached.offset + fix.horizontalAccuracy < fit.offset {
+                    fit = reached
+                }
             }
             if fit.offset <= tolerance { return fit }
         }
-        return polyline.project(fix.coordinate, within: progressMetres - configuration.searchBehindMetres, ahead)
+        return nearest(progressMetres - configuration.searchBehindMetres, ahead)
     }
+
+    /// Far enough to be clear of the bend, but not to reach the one after it.
+    private static let hairpinMetres = 100.0
 
     private func guidance(at instant: MonotonicInstant) -> NavigationSnapshot {
         if rerouting { return snapshot(.rerouting, at: instant) }
