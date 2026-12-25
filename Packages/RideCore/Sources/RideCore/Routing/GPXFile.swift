@@ -57,7 +57,8 @@ public struct GPXFile: Sendable, Equatable {
         case tooSparse
     }
 
-    public static let maxBytes = 20_000_000
+    /// A day of riding recorded with ClusterNav is about 1 KB a point.
+    public static let maxBytes = 40_000_000
     public static let maxPoints = 10_000
     static let minimumSpacingMetres = 5.0
     static let maxAverageSpacingMetres = 200.0

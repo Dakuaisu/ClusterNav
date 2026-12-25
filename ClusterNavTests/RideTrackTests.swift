@@ -198,6 +198,21 @@ struct RideTrackTests {
         #expect(saved.pointCount == RideTrackStore.maxPoints && !saved.complete)
     }
 
+    @Test func theLongestRecordingCanBeReadBackAsARoute() throws {
+        let long = 1.0 / 3
+        let navigation = TrackNavigation(state: "active", sequence: 1_000, generation: 100, maneuver: "roundaboutCounterClockwise", stepMetres: 100_000,
+                                         roundaboutExit: 12, roundaboutDirection: "sharpRight", roundaboutAngleDegrees: 300 + long, roundaboutPhase: "entry",
+                                         remainingMetres: 1_000_000, remainingSeconds: 100_000, dashboardIntent: "guidance", dashboardIcon: 100,
+                                         dashboardExit: 12, delivery: "clearHandedOffWithoutResponse", linkReady: false)
+        let one = RideTrackPoint(coordinate: Coordinate(latitude: -12 - long, longitude: -177 - long)!, timestamp: start, horizontalAccuracy: 40 + long,
+                                 altitude: 5_000 + long, verticalAccuracy: 20 + long, speed: 40 + long, speedAccuracy: 1 + long, course: 300 + long,
+                                 courseAccuracy: 100 + long, navigation: navigation)
+        func size(_ points: Int) -> Int {
+            RideTrack(id: RideID(), startedAt: start, consentEpoch: "x", complete: true, segments: [Array(repeating: one, count: points)]).gpx.utf8.count
+        }
+        #expect(size(1) + (size(2) - size(1)) * RideTrackStore.maxPoints < GPXFile.maxBytes)
+    }
+
     @Test func theOldestRecapMakesRoomForANewRide() throws {
         let store = RideTrackStore(directory: directory, defaults: defaults)
         store.setEnabled(true)
