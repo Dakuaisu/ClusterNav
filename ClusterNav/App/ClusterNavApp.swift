@@ -40,7 +40,7 @@ struct ClusterNavApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            RootView(onboarding: model.needsOnboarding)
                 .environment(model)
                 .onOpenURL { model.handleOpenURL($0) }
         }
@@ -78,28 +78,38 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var shortcutHandoff = SavedPlaceShortcutHandoff.shared
     @State private var shortcutMessage: String?
-    @State private var onboarding = false
+    @State private var onboarding: Bool
+    /// The introduction has gone. Until then nothing else is shown, or it would take its place.
+    @State private var introduced: Bool
+
+    init(onboarding: Bool) {
+        _onboarding = State(initialValue: onboarding)
+        _introduced = State(initialValue: !onboarding)
+    }
 
     var body: some View {
         tabsWithFeedback
-        .sheet(item: confirmationBinding) { pending in
-            DestinationConfirmation(pending: pending.value)
-                .interactiveDismissDisabled()
+        .sheet(item: openSheet, onDismiss: { model.groupSheetClosed() }) { sheet in
+            switch sheet {
+            case .destination(let pending): DestinationConfirmation(pending: pending).interactiveDismissDisabled()
+            case .group: GroupSheet()
+            }
         }
-        .sheet(isPresented: Bindable(model).showingGroup, onDismiss: { model.groupSheetClosed() }) { GroupSheet() }
         .alert("Route preview", isPresented: shortcutMessageBinding) {
             Button("OK") { shortcutMessage = nil }
         } message: {
             Text(shortcutMessage ?? "")
         }
-        .fullScreenCover(isPresented: $onboarding) {
+        .fullScreenCover(isPresented: $onboarding, onDismiss: {
+            introduced = true
+            consumeShortcutsIfActive()
+        }) {
             OnboardingView {
                 onboarding = false
                 model.finishOnboarding()
             }
         }
         .task {
-            onboarding = model.needsOnboarding
             consumeShortcutsIfActive()
             updateIdleTimer()
         }
@@ -178,25 +188,37 @@ struct RootView: View {
     }
 
     private func consumeShortcutsIfActive() {
-        if let message = shortcutHandoff.consumeIfActive(scenePhase == .active, model: model).last {
+        if let message = shortcutHandoff.consumeIfActive(scenePhase == .active && introduced, model: model).last {
             shortcutMessage = message
         }
     }
 
-    private struct Identified: Identifiable {
-        let value: AppModel.PendingDestination
-        var id: String { "\(value.coordinate.latitude),\(value.coordinate.longitude)" }
+    private enum Sheet: Identifiable {
+        case destination(AppModel.PendingDestination), group
+
+        var id: String {
+            switch self {
+            case .destination(let pending): "\(pending.coordinate.latitude),\(pending.coordinate.longitude)"
+            case .group: "group"
+            }
+        }
     }
 
     /// Shown from any tab: long-press on the map, search, favourites and pasted
-    /// coordinates all lead to the same confirmation.
-    private var confirmationBinding: Binding<Identified?> {
+    /// coordinates all lead to the same confirmation. Two sheets can't be up at once, so an
+    /// invitation that is opened meanwhile comes first, and the destination again afterwards.
+    private var openSheet: Binding<Sheet?> {
         Binding(
             get: {
-                if case .confirming(let pending) = model.stage { return Identified(value: pending) }
+                guard introduced else { return nil }
+                if model.showingGroup { return .group }
+                if case .confirming(let pending) = model.stage { return .destination(pending) }
                 return nil
             },
-            set: { if $0 == nil { model.cancelDestination() } }
+            set: {
+                guard $0 == nil else { return }
+                if model.showingGroup { model.showingGroup = false } else { model.cancelDestination() }
+            }
         )
     }
 }

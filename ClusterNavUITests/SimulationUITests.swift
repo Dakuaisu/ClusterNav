@@ -352,6 +352,26 @@ final class SimulationUITests: XCTestCase {
 
 @MainActor
 final class RideTabUITests: XCTestCase {
+    func testAnInvitationOpenedOnTheFirstLaunchWaitsForTheIntroduction() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.resetAuthorizationStatus(for: .location)
+        app.launchArguments += ["-hasCompletedOnboarding", "NO", "-favourites", "{}", "-simulationMode", "NO", "-disableLiveActivity", "YES"]
+        app.launch()
+        let next = app.buttons["onboardingContinue"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        app.open(URL(string: "n250ride://group#AAECAwQFBgcICQoLDA0ODw")!)
+        let join = app.buttons["joinGroupButton"]
+        XCTAssertFalse(join.waitForExistence(timeout: 3))
+        XCTAssertTrue(next.isHittable, "the introduction stays")
+        next.tap()
+        next.tap()
+        let refuse = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons.element(boundBy: 2)
+        if refuse.waitForExistence(timeout: 10) { refuse.tap() }
+        XCTAssertTrue(join.waitForExistence(timeout: 10), "then the invitation")
+        app.resetAuthorizationStatus(for: .location)
+    }
+
     func testDiagnosticsIsHiddenUntilEnabledInSettings() {
         continueAfterFailure = false
         let app = XCUIApplication()
