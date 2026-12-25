@@ -16,7 +16,7 @@ enum SpanishInstruction {
         let whole = instructions.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
         guard let first = whole.prefixMatch(of: /\s*(\w+)/), openings.contains(String(first.1)) else { return nil }
         // Names of roads and places come last and can contain any of the words looked for.
-        let text = whole.replacing(/\ ((por|hacia)(?! la (derecha|izquierda)\b)|para|cerca de|en(?! (u|la (rotonda|glorieta|redoma))\b)) .*/, with: "")
+        let text = whole.replacing(/\ ((por|hacia)(?! la (derecha|izquierda|\S+ salida)\b)|para|cerca de|en(?! (u|la (rotonda|glorieta|redoma))\b)) .*/, with: "")
         let sides = Set(text.matches(of: /\b(?:a|de|por|hacia) (?:la|mano) (derecha|izquierda)\b/).map(\.1))
         let onward = text.contains(/\b(continua|sigue|recto|derecho)\b/)
 
@@ -46,8 +46,8 @@ enum SpanishInstruction {
         }
         // "Gira" is Italian and Catalan too, but then the word for the side is another one.
         if cues.side == nil, let kind = cues.kind, [.turn, .slight, .sharp, .keep].contains(kind) { return nil }
-        if let exit = text.firstMatch(of: /(\w+) salida\b/)?.1 {
-            cues.exit = ordinals[String(exit)] ?? exit.wholeMatch(of: /(\d)[aª]/).flatMap { Int($0.1) }
+        if let exit = text.firstMatch(of: /(\w+|\d\.[aª]) salida\b/)?.1 {
+            cues.exit = ordinals[String(exit)] ?? exit.wholeMatch(of: /(\d)\.?[aª]/).flatMap { Int($0.1) }
         }
         return cues
     }
@@ -55,7 +55,7 @@ enum SpanishInstruction {
     /// "Calle Mayor en dirección a Soria" in "Gira a la derecha por Calle Mayor en dirección a Soria".
     static func road(_ instructions: String) -> String? {
         let options: String.CompareOptions = [.regularExpression, .caseInsensitive]
-        guard let marker = instructions.range(of: #" (por(?! la (derecha|izquierda)\b)|hacia|en direcci[oó]n a) |\bincorp[oó]ra(te|rte) a "#, options: options),
+        guard let marker = instructions.range(of: #" (por(?! la (derecha|izquierda|\S+ salida)\b)|hacia|en direcci[oó]n a) |\bincorp[oó]ra(te|rte) a "#, options: options),
               instructions[marker].range(of: "por |incorp", options: options) != nil else { return nil }
         let name = instructions[marker.upperBound...].trimmingCharacters(in: .whitespaces)
         return name.isEmpty ? nil : name

@@ -35,8 +35,9 @@ struct SpanishInstructionTests {
 
     @Test func readsRoundabouts() {
         for ring in ["rotonda", "glorieta", "redoma"] {
-            for (word, exit) in [("primera", 1), ("segunda", 2), ("tercera", 3), ("cuarta", 4), ("séptima", 7), ("2ª", 2)] {
+            for (word, exit) in [("primera", 1), ("segunda", 2), ("tercera", 3), ("cuarta", 4), ("séptima", 7), ("2ª", 2), ("2.ª", 2)] {
                 #expect(cues("En la \(ring), toma la \(word) salida por Calle del Molino") == Cues(kind: .roundabout, exit: exit), "\(ring) \(word)")
+                #expect(cues("En la \(ring), sal por la \(word) salida hacia Montes") == Cues(kind: .roundabout, exit: exit), "\(ring) \(word)")
             }
             #expect(cues("En la \(ring), continúa por Calle del Molino") == Cues(kind: .roundabout, continues: true))
             #expect(cues("Sal de la \(ring) por Calle del Molino").kind == .roundabout)
@@ -80,7 +81,7 @@ struct SpanishInstructionTests {
             ("Incorpórate a Autopista del Valle", "Autopista del Valle"),
             ("Gira a la derecha por la izquierda", nil),
             ("Toma la salida 12 en dirección a Villa por Montes", nil),
-            ("Mantente a la derecha hacia Montes", nil), ("Gira a la derecha", nil),
+            ("Mantente a la derecha hacia Montes", nil), ("Gira a la derecha", nil), ("En la rotonda, sal por la segunda salida", nil),
             ("Turn right onto Calle por Hacer", "Calle por Hacer"),
         ]
         for (text, road) in roads { #expect(GuidanceEngine.road(text) == road, "\(text)") }
