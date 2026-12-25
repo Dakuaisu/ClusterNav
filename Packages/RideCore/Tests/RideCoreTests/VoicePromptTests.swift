@@ -95,6 +95,7 @@ struct VoicePromptTests {
         #expect(VoicePromptPlanner().repeatPrompt(for: withExit)
                 == "In 50 metres, at the roundabout, take the third exit, to the right, towards Jan Marg.")
         #expect(VoicePromptPlanner.spoken(1_000) == "1 kilometre")
+        #expect(VoicePromptPlanner.spoken(980) == "1 kilometre" && VoicePromptPlanner.spoken(970, in: .spanish) == "950 metros")
         #expect(VoicePromptPlanner.spoken(20) == "50 metres")
     }
 }
