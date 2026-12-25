@@ -61,6 +61,8 @@ final class VoiceGuide {
 
     private(set) var holds: Set<Hold> = []
     private(set) var outputName: String
+    /// Earphones or a helmet, not the phone itself.
+    private(set) var isExternalOutput: Bool
     private(set) var activationFailed = false
     /// Nil for the best one installed.
     var voiceIdentifier: String? {
@@ -78,7 +80,6 @@ final class VoiceGuide {
     @ObservationIgnored private let now: () -> ContinuousClock.Instant
     @ObservationIgnored private let speech: SpeechClient
     @ObservationIgnored private let audio: AudioSessionClient
-    @ObservationIgnored private var outputWasExternal: Bool
     @ObservationIgnored private var planner: VoicePromptPlanner
     @ObservationIgnored private var enabled = true
     @ObservationIgnored private var current: (tag: Int, prompt: VoicePrompt)?
@@ -103,7 +104,7 @@ final class VoiceGuide {
         self.style = style
         planner = VoicePromptPlanner(style: style)
         outputName = audio.outputName
-        outputWasExternal = audio.isExternalOutput
+        isExternalOutput = audio.isExternalOutput
         speech.onFinish = { [weak self] in self?.finished($0) }
         audio.onInterruption = { [weak self] began in self?.interruption(began) }
         audio.onRouteChange = { [weak self] in self?.routeChanged($0) }
@@ -322,9 +323,9 @@ final class VoiceGuide {
     }
 
     private func routeChanged(_ change: AudioRouteChange) {
-        let wasExternal = outputWasExternal
+        let wasExternal = isExternalOutput
         let isExternal = audio.isExternalOutput
-        outputWasExternal = isExternal
+        isExternalOutput = isExternal
         outputName = audio.outputName
         switch change {
         case .outputLost where wasExternal && !isExternal:

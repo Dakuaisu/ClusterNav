@@ -322,9 +322,13 @@ struct ActiveRideView: View {
             .accessibilityHint("Opens the Bike tab")
             .accessibilityIdentifier("linkStatus")
 
-            statusGlyph(audioReady ? "headphones" : "speaker.slash.fill", tint: audioReady ? .green : .orange)
-                .accessibilityElement()
-                .accessibilityLabel(audioDescription)
+            Button { showingDetails = true } label: {
+                statusGlyph(!audioReady ? "speaker.slash.fill" : model.voice.isExternalOutput ? "headphones" : "speaker.wave.2.fill",
+                            tint: audioReady ? .green : .orange)
+            }
+            .accessibilityLabel(audioDescription)
+            .accessibilityHint("Opens ride details and recovery actions")
+            .accessibilityIdentifier("audioStatus")
         }
         .buttonStyle(PressStyle())
     }

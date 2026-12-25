@@ -683,6 +683,7 @@ struct VoiceAdapterTests {
         voice.handle(snapshot(250), eligible: true)
         #expect(speech.texts.isEmpty, "the headset hold remains")
         #expect(voice.holdReason?.contains("Headset") == true)
+        #expect(!voice.isExternalOutput)
         voice.allowSpeaker()
         #expect(speech.texts.isEmpty, "clearing the holds replays nothing")
         voice.handle(snapshot(240), eligible: true)
