@@ -321,8 +321,8 @@ final class AppModel {
     @ObservationIgnored private var acceptedSeconds = 0.0
     @ObservationIgnored private var fasterPausedUntil: MonotonicInstant?
     @ObservationIgnored private var fasterTimer: TimerToken?
-    /// The last route failure was only a missing connection, or no road from there, so it may be tried again.
-    @ObservationIgnored private var failedForSignal = false
+    /// The last route failure was only a missing connection, Apple's limit, or no road from there, so it may be tried again.
+    @ObservationIgnored private var failedForNow = false
     /// Nothing got round a blocked road; from somewhere else something may.
     @ObservationIgnored private var failedForBlock = false
     /// Roads the rider said can't be ridden, until the ride ends.
@@ -2078,7 +2078,7 @@ final class AppModel {
             restoreReplacementInbox(op)
             record(.routeRequest(Self.summary(for: failure)))
             let isUnreachable = if case .unreachable = failure { true } else { false }
-            failedForSignal = failure == .network || failure == .timedOut || isUnreachable
+            failedForNow = failure == .network || failure == .timedOut || failure == .throttled || isUnreachable
             failedForBlock = failure == .blocked
             switch op.reason {
             case .initial, .recovery:
@@ -2086,7 +2086,7 @@ final class AppModel {
             case .nextLeg:
                 stage = .atStop(op.pending)
                 routeOperation = .failed(.nextLeg, failure.message)
-            case .offRoute where failedForSignal && routeGate.policy == .unmetered:
+            case .offRoute where failedForNow && routeGate.policy == .unmetered:
                 // Tried again by itself while off the route, and at once when signal returns.
                 if !keepReplacementMessage { routeOperation = .idle }
             case .manual, .offRoute, .replacement:
@@ -2298,10 +2298,8 @@ final class AppModel {
     func requestReroute(_ reason: RouteReason = .manual) {
         guard case .navigating(let pending) = stage, let ride, coordinator.session != nil, !arrivalFinalized else { return }
         if operation != nil { return }
-        if reason == .offRoute, case .failed(let failed, _) = routeOperation, failed == .replacement || !(failedForSignal || failedForBlock) {
-            // Apple found no route from here; asking again by itself won't change that.
-            return
-        }
+        // Apple found no route from here; asking again by itself won't change that.
+        if reason == .offRoute, case .failed(.offRoute, _) = routeOperation, !failedForNow, !failedForBlock { return }
         requestRoute(reason, context: ride, pending: pending)
     }
 
@@ -2651,6 +2649,8 @@ final class AppModel {
             if isRiding {
                 routeApproach = provider?.approach
                 if routeApproach == nil { approachAnnounced = false }
+                // The rider found the way back, so the next time off the route is a new one.
+                if snapshot.state == .active, case .failed(.offRoute, _) = routeOperation { routeOperation = .idle }
             }
             checkFasterRoute(snapshot)
             // It may have changed the route, and this turn belongs to the old one.

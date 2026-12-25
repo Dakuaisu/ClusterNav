@@ -83,6 +83,36 @@ struct OfflineRideTests {
         #expect(h.spy.requests.count == 3)
     }
 
+    @Test func afterAFailedRerouteTheNextTimeOffTheRouteCounts() {
+        h.startRide()
+        h.emit()
+        h.wait()
+        h.spy.onRerouteNeeded?()
+        h.spy.pendingReroute?(.failure(.noRoute))
+        #expect(h.model.routeOperation != .idle)
+        h.emit()
+        #expect(h.model.routeOperation == .idle, "back on the route by themselves")
+        h.wait()
+        h.spy.onRerouteNeeded?()
+        #expect(h.spy.requests.count == 3)
+        h.spy.pendingReroute?(.failure(.throttled))
+        h.wait()
+        h.spy.onRerouteNeeded?()
+        #expect(h.spy.requests.count == 4, "Apple's limit is over in a minute")
+    }
+
+    @Test func aRefusedChangeOfPlanDoesNotEndRerouting() {
+        h.startRide()
+        h.emit()
+        h.wait()
+        h.model.addStop(RideDestination(coordinate: h.fuel.coordinate, label: "Fuel", provenance: .saved))
+        h.spy.pendingRoute?(.failure(.noRoute))
+        #expect(h.model.routeOperation != .idle)
+        h.wait()
+        h.spy.onRerouteNeeded?()
+        #expect(h.spy.requests.last?.reason == .offRoute)
+    }
+
     @Test func anInterruptedRideHasItsRouteUntilItEnds() throws {
         let file = h.storage.appendingPathComponent("held-routes.json")
         func written() -> Bool {
