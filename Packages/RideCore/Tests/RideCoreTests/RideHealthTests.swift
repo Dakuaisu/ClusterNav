@@ -96,6 +96,21 @@ struct ClearDeliveryTests {
         #expect(coordinator.delivery == .linkDown)
     }
 
+    @Test func aClearAnsweredAfterNewGuidanceDoesNotSayTheDashboardIsClear() {
+        let transport = FakeTransport()
+        let coordinator = SessionCoordinator(clock: clock)
+        let pump = ClusterWritePump(transport: transport, clock: clock, link: responseLink)
+        coordinator.linkReady(pump)
+        coordinator.beginSession(SessionID())
+        coordinator.receive(NavigationSnapshot(
+            session: coordinator.session!, generation: coordinator.generation, observedAt: clock.now, state: .active,
+            step: GuidanceStep(maneuver: .turnLeft, distanceMetres: 300), remainingMetres: 4_000, remainingSeconds: 600,
+            measurementAt: clock.now))
+        #expect(coordinator.delivery == .guidanceSubmitted && transport.writes.count == 1, "it waits behind the clear")
+        pump.didCompleteWrite(on: .navigation, success: true)
+        #expect(coordinator.delivery == .guidanceSubmitted && transport.writes.count == 2)
+    }
+
     @Test func withoutResponseIsNeverAcknowledged() {
         let transport = FakeTransport()
         let coordinator = SessionCoordinator(clock: clock)

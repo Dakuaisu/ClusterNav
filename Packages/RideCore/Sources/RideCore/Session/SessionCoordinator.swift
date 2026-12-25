@@ -344,23 +344,20 @@ public final class SessionCoordinator {
     }
 
     private func record(_ event: ClusterWriteEvent) {
+        let outcome: DashboardDelivery
         switch event {
         case .failed(.status), .timedOut(.status), .rejectedTooLarge(.status, _, _): return
-        default: break
+        case .clearAcknowledged: outcome = .clearTransportAcknowledged
+        case .clearHandedOff: outcome = .clearHandedOffWithoutResponse
+        case .failed, .timedOut, .rejectedTooLarge, .unhealthy: outcome = .deliveryUncertain
         }
-        switch event {
-        case .clearAcknowledged:
-            clearAcknowledged = true
-            delivery = .clearTransportAcknowledged
-        case .clearHandedOff:
-            delivery = .clearHandedOffWithoutResponse
-        case .failed, .timedOut, .rejectedTooLarge, .unhealthy:
-            delivery = .deliveryUncertain
-        }
+        if event == .clearAcknowledged { clearAcknowledged = true }
+        // Newer guidance may already be waiting behind the clear that was answered.
+        if outcome == .deliveryUncertain || delivery != .guidanceSubmitted { delivery = outcome }
         if var fresh = freshClear, fresh.outcome == nil {
             switch event {
             case .clearAcknowledged, .clearHandedOff, .timedOut, .rejectedTooLarge, .unhealthy:
-                fresh.outcome = delivery
+                fresh.outcome = outcome
                 freshClear = fresh
             case .failed:
                 break
