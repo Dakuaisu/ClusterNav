@@ -48,12 +48,15 @@ struct FreeRideView: View {
 
     private func speed(at date: Date) -> some View {
         let sample = sample(at: date)
+        let speed = sample?.speed.map { String(format: "%.0f", $0 * 3.6) }
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(sample?.speed.map { String(format: "%.0f", $0 * 3.6) } ?? "--")
+            Text(speed ?? "--")
                 .font(.system(size: 64, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .contentTransition(.numericText())
-            Text("km/h").font(.title3.weight(.semibold)).foregroundStyle(.white.opacity(0.7))
+                .accessibilityLabel(speed.map { "\($0) km/h" } ?? "Speed unavailable")
+            Text("km/h").font(.title3.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
+                .accessibilityHidden(true)
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 6) {
                 if sample == nil { Label("No GPS", systemImage: "location.slash").foregroundStyle(.orange) }
@@ -101,7 +104,9 @@ struct FreeRideView: View {
             Text(value).font(.system(.title2, design: .rounded).weight(.bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(value == "--" ? "Unavailable" : value)
     }
 
     private func button(_ symbol: String, _ label: String, _ fill: Color, action: @escaping () -> Void) -> some View {
