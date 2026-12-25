@@ -15,7 +15,7 @@ struct IncomingDestination: Codable, Identifiable, Equatable {
     }
 
     let id: UUID
-    let receivedAt: Date
+    var receivedAt: Date
     var coordinate: Coordinate?
     var label: String
     /// A short link still to be expanded (HTTPS map hosts only, at most 4 KiB).
@@ -33,11 +33,10 @@ final class IncomingInbox {
     static let capacity = 10
     static let lifetime: TimeInterval = 7 * 24 * 60 * 60
     static let maxInputBytes = 4 * 1_024
-    static let duplicateWindow: TimeInterval = 60
 
     enum AddResult: Equatable {
         case added(UUID)
-        /// The same place arrived again within a minute; the earlier item stands.
+        /// The same place was already waiting; it counts as received now.
         case duplicate(UUID)
         case full
         case tooLarge
@@ -83,8 +82,8 @@ final class IncomingInbox {
         prune(now: now)
         if let link, link.utf8.count > Self.maxInputBytes { return .tooLarge }
         let label = String(label.trimmingCharacters(in: .whitespacesAndNewlines).prefix(RideDestination.maxLabelLength))
-        if let same = items.first(where: { now.timeIntervalSince($0.receivedAt) < Self.duplicateWindow
-            && $0.coordinate == coordinate && $0.link == link && $0.label == label }) {
+        if let same = items.first(where: { $0.coordinate == coordinate && $0.link == link && $0.label == label }) {
+            _ = update(same.id) { $0.receivedAt = now }
             return .duplicate(same.id)
         }
         guard items.count < Self.capacity else { return .full }
@@ -102,12 +101,16 @@ final class IncomingInbox {
 
     @discardableResult
     func resolve(_ id: UUID, coordinate: Coordinate, label: String?) -> Bool {
-        update(id) {
+        guard update(id, {
             $0.coordinate = coordinate
             $0.link = nil
             $0.status = .pending
             if let label, $0.label.isEmpty { $0.label = String(label.prefix(RideDestination.maxLabelLength)) }
-        }
+        }), let found = item(id) else { return false }
+        // Google Maps makes a new short link each time, so only now is it known to be the same place.
+        for earlier in items where earlier.id != id && earlier.status == .pending
+            && earlier.coordinate == found.coordinate && earlier.label == found.label { remove(earlier.id) }
+        return true
     }
 
     /// False when the change could not be stored; memory then keeps the old state.
@@ -145,6 +148,7 @@ final class IncomingInbox {
         return true
     }
 
+    @discardableResult
     private func remove(_ id: UUID) -> Bool {
         let before = items
         items.removeAll { $0.id == id }

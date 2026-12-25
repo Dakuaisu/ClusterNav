@@ -471,6 +471,32 @@ struct InboxFlowTests {
         #expect(week.items.isEmpty, "seven days after receipt")
     }
 
+    @Test func aPlaceSharedAgainAndAgainWaitsOnlyOnce() {
+        let day: TimeInterval = 24 * 3_600
+        for share in 0..<12 {
+            h.model.handleIncoming("Fuel https://maps.apple.com/?ll=12.95,77.58&q=Fuel")
+            guard case .confirming = h.model.stage else { Issue.record("share \(share): \(h.model.stage)"); return }
+            h.model.cancelDestination()
+            h.wait(60 * 60)
+        }
+        #expect(h.model.inbox.items.count == 1)
+        let inbox = h.model.inbox, first = h.clock.wallNow
+        let again = inbox.add(coordinate: inbox.items[0].coordinate, label: "Fuel", link: nil, now: first + 6 * day)
+        #expect(again == .duplicate(inbox.items[0].id))
+        inbox.prune(now: first + 8 * day)
+        #expect(inbox.items.count == 1, "kept for seven days after the last time")
+    }
+
+    @Test func aPlaceSharedByAnotherShortLinkReplacesTheEarlierOne() throws {
+        let inbox = IncomingInbox(directory: h.storage, now: h.clock.wallNow)
+        for share in 0..<3 {
+            _ = inbox.add(coordinate: nil, label: "", link: "https://maps.app.goo.gl/\(share)", now: h.clock.wallNow)
+            #expect(inbox.resolve(try #require(inbox.items.last?.id), coordinate: h.office, label: "Office"))
+        }
+        #expect(inbox.items.map(\.label) == ["Office"])
+        #expect(IncomingInbox(directory: h.storage, now: h.clock.wallNow).items.count == 1)
+    }
+
     @Test func aLinkThatOpensTheSecondTimeIsNoLongerCalledUnreadable() throws {
         let inbox = IncomingInbox(directory: h.storage, now: h.clock.wallNow)
         _ = inbox.add(coordinate: nil, label: "", link: "https://maps.app.goo.gl/abc", now: h.clock.wallNow)
