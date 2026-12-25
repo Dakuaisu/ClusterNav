@@ -68,7 +68,7 @@ final class FakeActivitySink: ActivitySink {
         case start(String)
         case update(headline: String, staleDate: Date?)
         case end
-        case endAll
+        case endAll(except: String?)
     }
 
     private(set) var calls: [Call] = []
@@ -88,7 +88,7 @@ final class FakeActivitySink: ActivitySink {
     }
 
     func end(_ id: String) async { calls.append(.end) }
-    func endAll() async { calls.append(.endAll) }
+    func endAll(except current: @MainActor () -> String?) async { calls.append(.endAll(except: current())) }
 
     var staleDates: [Date?] {
         calls.compactMap { if case .update(_, let date) = $0 { date } else { nil } }

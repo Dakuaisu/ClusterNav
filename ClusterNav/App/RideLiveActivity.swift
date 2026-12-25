@@ -8,7 +8,8 @@ protocol ActivitySink: AnyObject {
     func start(destination: String, state: RideActivityAttributes.ContentState) -> String?
     func update(_ id: String, state: RideActivityAttributes.ContentState, staleDate: Date?) async
     func end(_ id: String) async
-    func endAll() async
+    /// Every activity but the current one, asked for last: a ride may have started meanwhile.
+    func endAll(except current: @MainActor () -> String?) async
 }
 
 @MainActor
@@ -30,8 +31,8 @@ final class ActivityKitSink: ActivitySink {
         await Self.end(id)
     }
 
-    func endAll() async {
-        await Self.endAll()
+    func endAll(except current: @MainActor () -> String?) async {
+        for id in await Self.ids() where id != current() { await Self.end(id) }
     }
 
     // ActivityKit objects are not Sendable: they are found and used off the main actor only.
@@ -45,11 +46,7 @@ final class ActivityKitSink: ActivitySink {
         await Activity<RideActivityAttributes>.activities.first { $0.id == id }?.end(nil, dismissalPolicy: .immediate)
     }
 
-    nonisolated private static func endAll() async {
-        for activity in Activity<RideActivityAttributes>.activities {
-            await activity.end(nil, dismissalPolicy: .immediate)
-        }
-    }
+    nonisolated private static func ids() async -> [String] { Activity<RideActivityAttributes>.activities.map(\.id) }
 }
 
 /// Starts, updates and ends the ride's Live Activity. All requests run one after
@@ -200,7 +197,7 @@ final class RideLiveActivity {
     /// At launch: an activity left by a stopped app shows nothing current.
     func endOrphans() {
         guard enabled else { return }
-        enqueue { [sink] in await sink.endAll() }
+        enqueue { [weak self, sink] in await sink.endAll { self?.activityID } }
     }
 
     /// Lets tests wait until every queued request reached the sink.

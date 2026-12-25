@@ -30,6 +30,15 @@ struct LockScreenActionTests {
         #expect(h.spy.routeRequests == before + 1 && h.model.ride?.itinerary.stop?.label == "Tea", "a late tap leaves the next stop alone")
     }
 
+    @Test func aRideStartedRightAfterTheAppKeepsItsCard() async {
+        let timers = ManualRideTimers(clock: ManualClock()), sink = FakeActivitySink()
+        let activity = RideLiveActivity(enabled: true, sink: sink, timers: timers, now: { timers.clock.wallNow })
+        activity.endOrphans()
+        activity.startFree(since: timers.clock.wallNow, recording: false)
+        await activity.settle()
+        #expect(sink.calls.contains(.endAll(except: "activity")))
+    }
+
     @Test func buttonsGoAwayWhenTheRideIsOutOfDate() {
         var state = RideActivityAttributes.ContentState(symbol: "arrow.up", headline: "300 m", detail: "", arrival: nil, remaining: "", warning: false)
         state.actions = .init(blocksRoad: true, skipsStop: nil)
