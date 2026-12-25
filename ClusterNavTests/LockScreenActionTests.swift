@@ -30,6 +30,31 @@ struct LockScreenActionTests {
         #expect(h.spy.routeRequests == before + 1 && h.model.ride?.itinerary.stop?.label == "Tea", "a late tap leaves the next stop alone")
     }
 
+    /// Out of date, the card says "Guidance paused. Open ClusterNav".
+    @Test func onlyADirectionGoesOutOfDate() async throws {
+        let sink = FakeActivitySink(), h = RideHarness(activities: sink)
+        h.startRide()
+        h.emit(metres: 300)
+        await h.model.liveActivity.settle()
+        #expect(try #require(sink.staleDates.last) == h.clock.wallNow + 5)
+        h.wait(6)
+        await h.model.liveActivity.settle()
+        let paused = try #require(sink.staleDates.last)
+        #expect(sink.updatedStates.last?.headline == "Paused" && paused == nil)
+        for _ in 0..<10 {
+            h.wait(5)
+            h.model.foregroundSafetyCheck()
+        }
+        await h.model.liveActivity.settle()
+        #expect(zip(sink.updatedStates, sink.updatedStates.dropFirst()).allSatisfy { $0 != $1 }, "the same thing isn't sent twice")
+        h.emit(.arrived)
+        h.wait(10)
+        h.model.foregroundSafetyCheck()
+        await h.model.liveActivity.settle()
+        let arrived = try #require(sink.staleDates.last)
+        #expect(sink.updatedStates.last?.headline == "Arrived" && arrived == nil)
+    }
+
     @Test func aRideStartedRightAfterTheAppKeepsItsCard() async {
         let timers = ManualRideTimers(clock: ManualClock()), sink = FakeActivitySink()
         let activity = RideLiveActivity(enabled: true, sink: sink, timers: timers, now: { timers.clock.wallNow })
@@ -37,6 +62,21 @@ struct LockScreenActionTests {
         activity.startFree(since: timers.clock.wallNow, recording: false)
         await activity.settle()
         #expect(sink.calls.contains(.endAll(except: "activity")))
+    }
+
+    @Test func aButtonThatWasUsedGoesAwayAtOnce() async throws {
+        let sink = FakeActivitySink(), h = RideHarness(activities: sink)
+        h.model.energySaving = true
+        h.startRide(stop: h.fuel)
+        h.spy.riddenLine = (RouteLine(points: [h.office, FakeDirections.point(h.office, x: 0, y: 9_000)])!, 0)
+        h.emit(metres: 300)
+        await h.model.liveActivity.settle()
+        #expect(sink.updatedStates.last?.actions != nil)
+        h.wait(2)
+        h.model.blockRoadFromLockScreen()
+        h.emit(metres: 300)
+        await h.model.liveActivity.settle()
+        #expect(sink.updatedStates.last?.actions == nil)
     }
 
     @Test func buttonsGoAwayWhenTheRideIsOutOfDate() {

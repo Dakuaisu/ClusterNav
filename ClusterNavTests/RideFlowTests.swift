@@ -239,7 +239,8 @@ struct RouteTransactionTests {
         await h.model.liveActivity.settle()
         let warning = try #require(sink.updatedStates.last)
         #expect(warning.warning && warning.symbol == "exclamationmark.triangle")
-        #expect(sink.staleDates.last == measuredAt.addingTimeInterval(5))
+        let expiry = try #require(sink.staleDates.last)
+        #expect(expiry == nil, "iOS would put its own notice over this one")
     }
 
     @Test func idleAppSchedulesNoWakes() {

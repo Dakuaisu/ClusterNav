@@ -58,7 +58,7 @@ final class ActivityKitSink: ActivitySink {
 ///   `renewalInterval` (inside the five-second evidence lifetime), even when the
 ///   text is unchanged or a text change is still being held back;
 /// - text: changes are throttled to `minimumInterval` (longer in energy saving);
-///   warnings, symbol changes and new maneuvers go out at once. A held change that becomes equal
+///   warnings, buttons, symbol changes and new maneuvers go out at once. A held change that becomes equal
 ///   to what is shown again is dropped.
 @MainActor
 final class RideLiveActivity {
@@ -167,7 +167,7 @@ final class RideLiveActivity {
         stepIdentity = step
         if let staleDate, latestStaleDate.map({ staleDate > $0 }) ?? true { latestStaleDate = staleDate }
         if staleDate == nil { latestStaleDate = nil }
-        if newManeuver || state.symbol != shown.symbol || state.warning != shown.warning {
+        if newManeuver || state.symbol != shown.symbol || state.warning != shown.warning || state.actions != shown.actions {
             flush?.cancel()
             flush = nil
             pendingText = nil

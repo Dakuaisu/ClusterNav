@@ -2727,11 +2727,11 @@ final class AppModel {
         phase: .idle, position: .none, navigationState: .idle, intent: .clear(.noSession), route: .ok,
         link: .notPaired, delivery: .linkDown, voice: .off)
 
-    /// When the newest genuine position stops being evidence, on the wall clock.
+    /// When the position behind the direction on the Lock Screen stops being evidence, on the wall clock.
+    /// "Arrived" or "No GPS" stay true, and iOS would put its own notice over them.
     private var staleDate: Date? {
-        guard let measured = guidance?.measurementAt else { return nil }
-        let remaining = (measured + RideHealthEvaluator.maxMeasurementAge).duration(since: clock.now)
-        return clock.wallNow.addingTimeInterval(max(remaining.seconds, 0))
+        guard health.directionEligible, let guidance, guidance.state != .arrived, let measured = guidance.measurementAt else { return nil }
+        return clock.wallNow.addingTimeInterval((measured + RideHealthEvaluator.maxMeasurementAge).duration(since: clock.now).seconds)
     }
 
     private func updateHealth() {
