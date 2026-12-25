@@ -2625,11 +2625,11 @@ final class AppModel {
                 startedAt = nil
             }
         }
-        guard context.phase == .atStop || mode == .live else { return }
+        guard mode == .live else { return }
         rideStartedAt = startedAt
         blocked = heldRoutes.blocked(ride: context.id)
-        recovery.clearPendingStart()
         if context.phase == .atStop {
+            recovery.clearPendingStart()
             ride = context
             // Leg two continues the recording only if leg one was being recorded under current consent.
             history.resume(context.id, now: clock.wallNow)

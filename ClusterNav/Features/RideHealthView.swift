@@ -144,26 +144,30 @@ struct RecoveryPrompt: View {
     var body: some View {
         if let offer = model.recoveryOffer {
             Section {
-                switch offer {
-                case .resume(let intent):
-                    Text("Your ride to \(Self.name(intent.context)) was interrupted.")
-                    Button("Resume") { model.resumeRecovery() }
-                        .buttonStyle(.borderedProminent)
-                        .accessibilityIdentifier("resumeRideButton")
-                case .unfinishedStart(let pending, let previous):
-                    Text("A route change to \(Self.name(pending.context)) may not have started before the app stopped.")
-                    Button("Use the new destination") { model.resumeRecovery(usePending: true) }
-                        .accessibilityIdentifier("resumeRideButton")
-                    if let previous {
-                        Button("Resume the ride to \(Self.name(previous.context))") { model.resumeRecovery(usePending: false) }
+                Group {
+                    switch offer {
+                    case .resume(let intent):
+                        Text("Your ride to \(Self.name(intent.context)) was interrupted.")
+                        Button("Resume") { model.resumeRecovery() }
+                            .buttonStyle(.borderedProminent)
+                            .accessibilityIdentifier("resumeRideButton")
+                    case .unfinishedStart(let pending, let previous):
+                        Text("A route change to \(Self.name(pending.context)) may not have started before the app stopped.")
+                        Button("Use the new destination") { model.resumeRecovery(usePending: true) }
+                            .accessibilityIdentifier("resumeRideButton")
+                        if let previous {
+                            Button("Resume the ride to \(Self.name(previous.context))") { model.resumeRecovery(usePending: false) }
+                        }
                     }
                 }
+                .disabled(model.mode == .simulation)
                 Button("Discard", role: .destructive) { model.discardRecovery() }
                     .accessibilityIdentifier("discardRecoveryButton")
             } header: {
                 Text("Resume ride?")
             } footer: {
-                Text("Resuming finds your current position and asks for a fresh route. Directions start only when you tap Start.")
+                Text(model.mode == .simulation ? "Turn off Simulation mode to resume it."
+                    : "Resuming finds your current position and asks for a fresh route. Directions start only when you tap Start.")
             }
         }
     }

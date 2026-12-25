@@ -154,6 +154,25 @@ struct RideOperationAuditTests {
         #expect(RideHarness(storage: storage, defaults: defaults).model.recovery.journal == before)
     }
 
+    @Test func aResumeThatFailsLeavesTheNewDestinationForNextTime() throws {
+        let storage = TestStorage.directory()
+        let defaults = UserDefaults(suiteName: "RideOperationAudit-\(UUID())")!
+        let first = RideHarness(storage: storage, defaults: defaults)
+        first.model.recovery.setEnabled(true)
+        let context = try #require(RideContext(itinerary: Itinerary(final: RideDestination(
+            coordinate: first.office, label: "Office", provenance: .manual)), preferences: RoutePreferences()))
+        first.model.recovery.recordPendingStart(context, reason: "initial", now: first.clock.wallNow)
+        let restarted = RideHarness(storage: storage, defaults: defaults)
+        restarted.model.resumeRecovery()
+        restarted.spy.pendingRoute?(.failure(.network))
+        let again = RideHarness(storage: storage, defaults: defaults)
+        #expect(again.model.recoveryOffer != nil)
+        again.model.resumeRecovery()
+        again.spy.pendingRoute?(.success(again.spy.options))
+        again.model.startNavigation()
+        #expect(again.model.isRiding && again.model.recovery.journal.pendingStart == nil)
+    }
+
     @Test func linkExpansionIsDeduplicatedAndDoesNotOverwriteNewerMessages() async throws {
         let h = RideHarness()
         var calls = 0

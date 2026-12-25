@@ -140,6 +140,13 @@ struct OfflineRideTests {
         #expect(again.spy.legs.map(\.to) == [Coordinate(latitude: 12.99, longitude: 77.61)!, h.office])
     }
 
+    @Test func anInterruptedRideIsNotResumedAsASimulation() {
+        let again = interruptedAtAStop()
+        again.model.setSimulationMode(true)
+        again.model.resumeRecovery()
+        #expect(again.model.stage == .choosing && again.model.recoveryOffer != nil && again.model.ride == nil)
+    }
+
     @Test func aBlockedRoadOutlivesAnInterruptionButNotTheRide() {
         h.model.recovery.setEnabled(true)
         h.startRide()

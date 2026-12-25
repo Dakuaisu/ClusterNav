@@ -76,7 +76,7 @@ final class RecoveryStore {
     func clearPendingStart() {
         guard enabled, journal.pendingStart != nil else { return }
         journal.pendingStart = nil
-        write()
+        if journal.isEmpty { discard() } else { write() }
     }
 
     /// The ride is over (arrived or ended): it must never be offered again.
