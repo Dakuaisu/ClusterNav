@@ -43,23 +43,23 @@ struct ParkedBikeWidgetView: View {
     var body: some View {
         switch family {
         case .accessoryInline:
-            Label { age } icon: { Image(systemName: "motorcycle.fill") }
+            Label { age } icon: { Image(systemName: BikeSymbol.filled) }
         case .accessoryCircular:
             VStack(spacing: 0) {
-                Image(systemName: "motorcycle.fill").font(.title3)
+                Image(systemName: BikeSymbol.filled).font(.title3)
                 age.font(.caption2).minimumScaleFactor(0.6)
             }
             .multilineTextAlignment(.center)
         case .accessoryRectangular:
             VStack(alignment: .leading) {
-                Label("Parked bike", systemImage: "motorcycle.fill").font(.headline)
+                Label("Parked bike", systemImage: BikeSymbol.filled).font(.headline)
                 age
                 if moved { Text("May have moved").font(.caption) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         default:
             VStack(alignment: .leading, spacing: 4) {
-                Image(systemName: "motorcycle.fill").font(.title).foregroundStyle(.blue)
+                Image(systemName: BikeSymbol.filled).font(.title).foregroundStyle(.blue)
                 Spacer(minLength: 0)
                 Text("Parked").font(.headline)
                 age.font(.subheadline).foregroundStyle(.secondary)

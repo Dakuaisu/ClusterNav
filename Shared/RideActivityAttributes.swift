@@ -42,3 +42,14 @@ struct RideActivityAttributes: ActivityAttributes {
 
     var destination: String
 }
+
+/// iOS 17 has no motorcycle.
+enum BikeSymbol {
+    static var filled: String {
+        if #available(iOS 18.0, *) { "motorcycle.fill" } else { "bicycle" }
+    }
+
+    static var outline: String {
+        if #available(iOS 18.0, *) { "motorcycle" } else { "bicycle" }
+    }
+}

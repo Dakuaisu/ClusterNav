@@ -574,7 +574,7 @@ private struct PreRideReady: View {
                                    systemImage: "point.topleft.down.curvedto.point.bottomright.up",
                                    tint: routeReady ? RideTheme.cobalt : .orange)
                     ReadyStatusRow(title: "Position", detail: positionDetail, systemImage: "location", tint: .secondary)
-                    ReadyStatusRow(title: "Bike", detail: LinkStatusRow.text(model.bike.state), systemImage: "motorcycle",
+                    ReadyStatusRow(title: "Bike", detail: LinkStatusRow.text(model.bike.state), systemImage: BikeSymbol.outline,
                                    tint: model.bike.state.isReady ? .green : .orange)
                     ReadyStatusRow(title: "Helmet audio", detail: audioDetail, systemImage: "headphones",
                                    tint: model.voiceEnabled && model.voice.holdReason == nil ? RideTheme.cobalt : .secondary)

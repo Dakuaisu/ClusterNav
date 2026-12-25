@@ -148,7 +148,7 @@ final class RideLiveActivity {
     }
 
     private static func freeState(since: Date, metres: Double, recording: Bool) -> State {
-        State(symbol: "motorcycle.fill", headline: Format.distance(metres), detail: recording ? "Recording" : "Not recording",
+        State(symbol: BikeSymbol.filled, headline: Format.distance(metres), detail: recording ? "Recording" : "Not recording",
               arrival: nil, remaining: "", warning: false, since: since)
     }
 

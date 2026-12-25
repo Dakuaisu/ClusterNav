@@ -38,7 +38,7 @@ struct BikeView: View {
                         }
                     } else {
                         VStack(spacing: 12) {
-                            Image(systemName: searching ? "antenna.radiowaves.left.and.right" : "motorcycle.fill")
+                            Image(systemName: searching ? "antenna.radiowaves.left.and.right" : BikeSymbol.filled)
                                 .font(.system(size: 44, weight: .semibold))
                                 .foregroundStyle(searching ? RideTheme.cobalt : .orange)
                                 .symbolEffect(.variableColor.iterative, isActive: searching)
@@ -63,7 +63,7 @@ struct BikeView: View {
                                 model.bike.select(bike)
                             } label: {
                                 HStack {
-                                    Image(systemName: "motorcycle")
+                                    Image(systemName: BikeSymbol.outline)
                                     VStack(alignment: .leading) {
                                         Text(bike.name).foregroundStyle(.primary)
                                         if let kind = bike.kind {
@@ -188,7 +188,7 @@ struct BikeView: View {
             Text(selectedBike?.name ?? model.bike.rememberedBikeName ?? "Your bike")
                 .font(.headline)
         } icon: {
-            Image(systemName: "motorcycle")
+            Image(systemName: BikeSymbol.outline)
                 .foregroundStyle(.tint)
                 .accessibilityHidden(true)
         }

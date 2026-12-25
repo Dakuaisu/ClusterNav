@@ -147,7 +147,7 @@ struct LockScreenRideView: View {
                         Spacer(minLength: 8)
                     }
                     let bike = presentation.bikeStatus(isStale: isStale)
-                    Label(bike.short, systemImage: "motorcycle.fill")
+                    Label(bike.short, systemImage: BikeSymbol.filled)
                         .labelStyle(.titleAndIcon)
                         .fixedSize()
                         .accessibilityLabel(bike.spoken)
