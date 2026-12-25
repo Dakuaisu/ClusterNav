@@ -14,7 +14,8 @@ public struct GroupInvite: Sendable, Hashable, Codable {
     /// From `https://<relay>/join#<secret>` or `n250ride://group#<secret>`.
     public init?(link: String) {
         guard let url = URLComponents(string: link.trimmingCharacters(in: .whitespacesAndNewlines)),
-              (url.scheme == "https" && url.path == "/join") || (url.scheme == "n250ride" && url.host == "group"),
+              case let scheme = url.scheme?.lowercased(),
+              (scheme == "https" && url.path == "/join") || (scheme == "n250ride" && url.host == "group"),
               var text = url.fragment, text.count == 22 else { return nil }
         text = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         guard let data = Data(base64Encoded: text + "=="), data.count == Self.secretBytes else { return nil }

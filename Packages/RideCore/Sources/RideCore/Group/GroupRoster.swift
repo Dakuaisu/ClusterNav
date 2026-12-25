@@ -12,6 +12,7 @@ public struct GroupRider: Sendable, Equatable, Identifiable {
     public var slot: Int
     public var role: GroupMessage.Role?
     var sent: Int64
+    var heardAt: MonotonicInstant
     var anchor: Coordinate?
     var lastNote: UUID?
 
@@ -61,17 +62,18 @@ public struct GroupRoster: Sendable {
             return [.left(riders.remove(at: index).name)]
         }
         var events: [Event] = []
-        let measured = now - (heldFor + .seconds(message.position?.age ?? 0))
+        let heard = now - heldFor, measured = heard - .seconds(message.position?.age ?? 0)
         var rider: GroupRider
         if let index {
             rider = riders[index]
         } else {
             guard riders.count < Self.maxRiders else { return [] }
             let slot = (0...).first { slot in !riders.contains { $0.slot == slot } } ?? 0
-            rider = GroupRider(id: message.rider, name: message.name, measuredAt: measured, slot: slot, sent: 0)
+            rider = GroupRider(id: message.rider, name: message.name, measuredAt: measured, slot: slot, sent: 0, heardAt: heard)
             events.append(.joined(message.name))
         }
         rider.sent = message.sent
+        rider.heardAt = heard
         rider.name = message.name
         rider.role = message.role.flatMap(GroupMessage.Role.init(rawValue:))
         if let position = message.position {
@@ -121,7 +123,7 @@ public struct GroupRoster: Sendable {
     }
 
     public mutating func prune(now: MonotonicInstant) {
-        riders.removeAll { $0.age(at: now) > Self.forgetAfter }
+        riders.removeAll { now.duration(since: $0.heardAt) > Self.forgetAfter }
     }
 }
 

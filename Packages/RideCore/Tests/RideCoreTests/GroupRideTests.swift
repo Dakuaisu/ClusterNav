@@ -20,6 +20,7 @@ struct GroupRideTests {
         #expect(GroupInvite(link: link) == invite)
         let app = "n250ride://group#" + (try #require(link.split(separator: "#").last))
         #expect(GroupInvite(link: " \(app)\n") == invite)
+        #expect(GroupInvite(link: "H" + link.dropFirst()) == invite, "a keyboard's capital letter")
         #expect(invite.room.wholeMatch(of: /[0-9a-f]{32}/) != nil && invite.room != GroupInvite().room)
         for bad in ["", "https://relay.example.dev/join", "https://relay.example.dev/join#short",
                     "http://relay.example.dev/join#\(link.suffix(22))", "https://maps.apple.com/#\(link.suffix(22))"] {
@@ -59,6 +60,33 @@ struct GroupRideTests {
         #expect(opened.position?.speed == nil && opened.position?.course == nil)
         odd.position?.accuracy = -1
         #expect(GroupMessage.open(frame: "0 " + (try odd.sealed(for: invite)), invite: invite) == nil)
+    }
+
+    /// Counting on from the largest number there is would end the app.
+    @Test(arguments: [Int64.max, .max / 2, 0, .min])
+    func anImpossibleTimeIsIgnoredAndTheRiderCanStillSetTheirOwn(set: Int64) throws {
+        var hostile = message(5, meet: .init(at: at(0, 500), by: "Ravi", set: set))
+        hostile.plan = .init(places: [.init(at: at(0, 0), label: "Nandi")], by: "Ravi", set: set)
+        let opened = try #require(GroupMessage.open(frame: "0 " + hostile.sealed(for: invite), invite: invite)).message
+        #expect(opened.meet == nil && opened.plan == nil && opened.position != nil, "the rest of the message counts")
+        var roster = GroupRoster()
+        #expect(roster.receive(opened, heldFor: .zero, now: time(0)) == [.joined("Ravi")])
+        roster.setMeet(.init(at: at(0, 900), by: "Me", set: 40))
+        #expect(roster.meet?.set == 40)
+        #expect(roster.offer(.init(places: [.init(at: at(0, 0), label: "Mine")], by: "Me", set: 41)).set == 41)
+    }
+
+    @Test func aFriendWhoseGPSIsGoneStaysInTheGroup() {
+        var roster = GroupRoster()
+        var indoors = message(1)
+        indoors.position?.age = 4_000
+        #expect(roster.receive(indoors, heldFor: .zero, now: time(5_000)) == [.joined("Ravi")])
+        roster.prune(now: time(5_002))
+        indoors.sent = 2
+        #expect(roster.receive(indoors, heldFor: .zero, now: time(5_010)).isEmpty, "not joining again every ten seconds")
+        #expect(roster.riders.first?.isStale(at: time(5_010)) == true)
+        roster.prune(now: time(8_700))
+        #expect(roster.riders.isEmpty, "nothing heard for an hour")
     }
 
     @Test func replaysAndOldMessagesChangeNothing() {
