@@ -44,8 +44,38 @@ struct RoadmapTests {
         h.spy.onFix?(fix(point(0, 900), speed: 0))
         #expect(h.model.parked.spot?.coordinate == point(0, 900))
         h.wait()
+        h.spy.onFix?(fix(point(0, 1_400), speed: 8))
+        h.wait()
         h.spy.onFix?(fix(point(0, 2_000), speed: 0.3))
         #expect(h.model.parked.spot?.coordinate == point(0, 2_000), "the last stop counts")
+    }
+
+    @Test func walkingAwayLeavesTheBikeWhereItStopped() {
+        h.startRide()
+        loseBike(at: point(0, 0), speed: 14)
+        h.wait()
+        h.spy.onFix?(fix(point(0, 900), speed: 0))
+        for metres in [60.0, 120, 200] {
+            h.wait(40)
+            h.spy.onFix?(fix(point(metres, 900), speed: 1.4))
+            h.spy.onFix?(fix(point(metres, 900), speed: 0))
+        }
+        #expect(h.model.parked.spot?.coordinate == point(0, 900), "standing in a queue for tea")
+        h.model.stopNavigation()
+        #expect(h.parking.requests == 0 && h.model.parked.spot?.coordinate == point(0, 900))
+    }
+
+    @Test func aLinkLostAtSpeedWithAPoorPositionDoesNotParkOnTheHighway() {
+        h.startRide()
+        let pump = h.attachBike(RecordingTransport())
+        var poor = fix(point(0, 0), speed: 20)
+        poor.sample.horizontalAccuracy = 45
+        h.spy.lastFix = poor
+        h.model.bike.disconnect()
+        while pump.hasWriteInFlight { pump.didCompleteWrite(on: .navigation, success: true) }
+        #expect(h.parking.requests == 0 && h.model.parked.spot == nil)
+        h.spy.onFix?(fix(point(0, 3_000), speed: 0))
+        #expect(h.model.parked.spot?.coordinate == point(0, 3_000))
     }
 
     @Test func theRidersOwnPinIsKeptAtTheSameStopOnly() {

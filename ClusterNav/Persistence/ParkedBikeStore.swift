@@ -52,8 +52,8 @@ final class ParkedBikeStore {
         store(spot)
     }
 
-    func missed() {
-        problem = "Couldn't get your position when the bike disconnected."
+    func missed(manual: Bool) {
+        problem = manual ? "Couldn't get your position. Try again under open sky." : "Couldn't get your position when the bike disconnected."
     }
 
     func forget() {

@@ -379,6 +379,8 @@ final class AppModel {
     @ObservationIgnored private var bikeWasReady = false
     /// The bike's link was lost on the move, so it isn't parked yet.
     @ObservationIgnored private var parksWhenStopped = false
+    /// The rider has been riding since the last stop that was kept.
+    @ObservationIgnored private var rodeOn = false
     @ObservationIgnored private var callInProgress = false
     @ObservationIgnored private var consoleHoldsStatus = false
     /// The call stays on the dashboard at least this long after it starts ringing.
@@ -1264,16 +1266,23 @@ final class AppModel {
     }
 
     static let ridingMetresPerSecond = 3.0
+    /// Faster than anyone walks away from a parked bike.
+    static let walkingMetresPerSecond = 2.2
 
     private func bikeLeft() {
         guard parked.automatic else { return }
         let now = clock.wallNow
         let recent = provider?.lastFix?.sample
-        if let recent, FixRequirement(maxAge: 15, maxAccuracy: 30).accepts(recent, now: now) {
-            // A link lost at speed is only a bad link; the ride goes on to where it really ends.
-            parksWhenStopped = (isRiding || freeRide != nil) && (recent.speed ?? 0) > Self.ridingMetresPerSecond
-            if !parksWhenStopped { parked.save(recent, manual: false) }
+        // A link lost at speed is only a bad link; the ride goes on to where it really ends.
+        if isRiding || freeRide != nil, let recent, (recent.speed ?? 0) > Self.ridingMetresPerSecond,
+           FixRequirement(maxAge: 15, maxAccuracy: 100).accepts(recent, now: now) {
+            parksWhenStopped = true
+            rodeOn = true
             return
+        }
+        parksWhenStopped = false
+        if let recent, FixRequirement(maxAge: 15, maxAccuracy: 30).accepts(recent, now: now) {
+            return parked.save(recent, manual: false)
         }
         locateParkedBike(manual: false, orUse: recent.flatMap {
             FixRequirement(maxAge: 60, maxAccuracy: 100).accepts($0, now: now) ? $0 : nil
@@ -1282,9 +1291,17 @@ final class AppModel {
 
     /// After losing the link on the move: every stop from then on may be the last one.
     private func parkIfStopped(_ sample: LocationSample) {
-        guard parksWhenStopped, let speed = sample.speed, speed < 1, (0...30).contains(sample.horizontalAccuracy) else { return }
-        if let spot = parked.spot, spot.manual == false, spot.coordinate.distance(to: sample.coordinate) < 30 { return }
+        guard parksWhenStopped, let speed = sample.speed else { return }
+        if speed > Self.walkingMetresPerSecond { rodeOn = true }
+        guard rodeOn, speed < 1, parked.automatic, (0...30).contains(sample.horizontalAccuracy) else { return }
+        rodeOn = false
         parked.save(sample, manual: false)
+    }
+
+    /// The ride ended without the bike's link, so this may be where it is parked.
+    private func parkAtTheEnd(_ last: LocationSample?) {
+        if parksWhenStopped, rodeOn, parked.automatic { locateParkedBike(manual: false, orUse: last) }
+        parksWhenStopped = false
     }
 
     /// Never asks for permission itself: a disconnection is no moment for a prompt.
@@ -1292,14 +1309,14 @@ final class AppModel {
         switch locationAuthorization() {
         case .authorizedAlways, .authorizedWhenInUse: break
         default:
-            parked.missed()
+            parked.missed(manual: manual)
             return
         }
         locatingParkedBike = true
         parking.locate { [weak self] sample in
             guard let self else { return }
             locatingParkedBike = false
-            if let sample = sample ?? fallback { parked.save(sample, manual: manual) } else { parked.missed() }
+            if let sample = sample ?? fallback { parked.save(sample, manual: manual) } else { parked.missed(manual: manual) }
         }
     }
 
@@ -2388,10 +2405,7 @@ final class AppModel {
         liveActivity.end()
         stage = .choosing
         group.leave()
-        if parksWhenStopped {
-            parksWhenStopped = false
-            locateParkedBike(manual: false, orUse: last)
-        }
+        parkAtTheEnd(last)
         // Straight to what was recorded, if anything was.
         if history.rides.contains(where: { $0.id == ride.id }) || tracks.tracks.contains(where: { $0.id == ride.id }) {
             selectedTab = .history
@@ -2467,10 +2481,7 @@ final class AppModel {
         routeOperation = .idle
         startStatus = .idle
         previewExpired = false
-        if parksWhenStopped {
-            parksWhenStopped = false
-            locateParkedBike(manual: false, orUse: provider?.lastFix?.sample)
-        }
+        parkAtTheEnd(provider?.lastFix?.sample)
         updateHealth()
         scheduleWake()
     }
