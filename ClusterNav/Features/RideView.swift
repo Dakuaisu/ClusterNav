@@ -365,6 +365,9 @@ private struct RouteChoice: View {
                         editingStops = true
                     }
                     .accessibilityIdentifier("editStopsButton")
+                    .sheet(isPresented: $editingStops) {
+                        PreviewStopsSheet(stops: pending.stops, destination: pending.coordinate)
+                    }
                 }
             } header: {
                 if !pending.stops.isEmpty { Text("Stops on the way") }
@@ -372,9 +375,6 @@ private struct RouteChoice: View {
                 if !pending.stops.isEmpty {
                     Text("Times and distances are for the leg to the first stop. Each later leg is calculated when you continue.")
                 }
-            }
-            .sheet(isPresented: $editingStops) {
-                PreviewStopsSheet(stops: pending.stops, destination: pending.coordinate)
             }
         }
 
@@ -405,18 +405,18 @@ private struct RouteChoice: View {
                     Label("Save as a ride plan", systemImage: "bookmark")
                 }
                 .accessibilityIdentifier("savePlanButton")
+                .alert("Name this ride plan", isPresented: $namingPlan) {
+                    TextField("Name", text: $planName)
+                    Button("Save") {
+                        planMessage = model.savePlan(named: planName) ?? "Saved. Find it under Ride plans on the Ride tab."
+                    }
+                    Button("Cancel", role: .cancel) {}
+                }
             }
             if let planMessage {
                 Text(planMessage).font(.footnote).foregroundStyle(.secondary)
                     .accessibilityIdentifier("planMessage")
             }
-        }
-        .alert("Name this ride plan", isPresented: $namingPlan) {
-            TextField("Name", text: $planName)
-            Button("Save") {
-                planMessage = model.savePlan(named: planName) ?? "Saved. Find it under Ride plans on the Ride tab."
-            }
-            Button("Cancel", role: .cancel) {}
         }
     }
 }

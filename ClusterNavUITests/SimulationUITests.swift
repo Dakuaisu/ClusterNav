@@ -352,6 +352,42 @@ final class SimulationUITests: XCTestCase {
 
 @MainActor
 final class RideTabUITests: XCTestCase {
+    /// A list keeps only what is on the screen, so each favourite has to ask its own questions.
+    func testAFavouriteFarDownTheListCanBeRenamedAndMadeHome() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let saved = (10...39).map { "{\"id\":\"\(UUID())\",\"label\":\"Place \($0)\",\"coordinate\":{\"latitude\":12.\($0),\"longitude\":77.5}}" }
+        let list = Data("{\"items\":[\(saved.joined(separator: ","))]}".utf8).map { String(format: "%02x", $0) }.joined()
+        app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "YES", "-disableLiveActivity", "YES",
+                                "-savedPlaces", "{}", "-favourites", "<\(list)>"]
+        app.launch()
+        let resize = app.buttons["Resize ride planning panel"]
+        XCTAssertTrue(resize.waitForExistence(timeout: 5))
+        for _ in 0..<3 where resize.value as? String != "Expanded" { resize.tap() }
+
+        let options = app.buttons["options-Place 39"]
+        for _ in 0..<15 where !options.isHittable { app.collectionViews.firstMatch.swipeUp() }
+        XCTAssertFalse(app.buttons["shortcut-Home"].exists, "the top of the list is far away")
+        app.buttons["options-Place 38"].tap()
+        app.buttons["Set as Home"].tap()
+        XCTAssertTrue(app.buttons["Set as Home"].waitForNonExistence(timeout: 5))
+        options.tap()
+        app.buttons["Set as Home"].tap()
+        let replace = app.alerts["Replace shortcut?"]
+        XCTAssertTrue(replace.waitForExistence(timeout: 5))
+        replace.buttons["Replace Home"].tap()
+        XCTAssertTrue(replace.waitForNonExistence(timeout: 5))
+
+        options.tap()
+        app.buttons["Rename"].tap()
+        let rename = app.alerts["Rename favourite"]
+        XCTAssertTrue(rename.waitForExistence(timeout: 5))
+        XCTAssertEqual(rename.textFields.firstMatch.value as? String, "Place 39")
+        rename.textFields.firstMatch.typeText(" by the lake")
+        rename.buttons["Save"].tap()
+        XCTAssertTrue(app.buttons["favourite-Place 39 by the lake"].waitForExistence(timeout: 5))
+    }
+
     func testAnInvitationOpenedOnTheFirstLaunchWaitsForTheIntroduction() {
         continueAfterFailure = false
         let app = XCUIApplication()

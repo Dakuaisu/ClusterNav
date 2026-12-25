@@ -7,11 +7,7 @@ struct DestinationPicker: View {
     @State private var pasted = ""
     @State private var pasteError: String?
     @State private var showCoordinates = false
-    @State private var renaming: Favourite?
-    @State private var newLabel = ""
     @State private var shortcutSetup: ShortcutTarget?
-    @State private var shortcutReplacement: ShortcutReplacement?
-    @State private var showShortcutReplacement = false
     @FocusState private var searchFocused: Bool
     @FocusState private var pasteFocused: Bool
 
@@ -50,9 +46,6 @@ struct DestinationPicker: View {
         }
         .onChange(of: searchFocused) { _, focused in
             if focused { expandPanel() }
-        }
-        .sheet(item: $shortcutSetup) { target in
-            ShortcutSetup(target: target)
         }
 
         Section {
@@ -108,22 +101,13 @@ struct DestinationPicker: View {
                 }
             }
             .scrollClipDisabled()
+            .sheet(item: $shortcutSetup) { ShortcutSetup(target: $0) }
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
             if let message = model.linkMessage {
                 Text(message).font(.footnote).foregroundStyle(.orange)
             }
-        }
-        .alert("Replace shortcut?", isPresented: $showShortcutReplacement, presenting: shortcutReplacement) { replacement in
-            Button("Replace \(replacement.target.title)", role: .destructive) {
-                model.setShortcut(replacement.target.shortcut, label: replacement.place.label,
-                                  coordinate: replacement.place.coordinate)
-                shortcutReplacement = nil
-            }
-            Button("Cancel", role: .cancel) { shortcutReplacement = nil }
-        } message: { replacement in
-            Text("Replace your current \(replacement.target.title) shortcut with \(replacement.place.label)?")
         }
 
         if showCoordinates {
@@ -238,60 +222,13 @@ struct DestinationPicker: View {
                     Text("Save a destination when you confirm it, and it shows up here.")
                         .foregroundStyle(.secondary)
                 }
-                ForEach(model.favourites.items) { favourite in
-                    HStack {
-                        Button {
-                            model.propose(favourite.coordinate, label: favourite.label)
-                        } label: {
-                            Label(favourite.label, systemImage: "star.fill")
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
-                        }
-                        .accessibilityIdentifier("favourite-\(favourite.label)")
-                        RowMenu(name: favourite.label) {
-                            Button("Rename", systemImage: "pencil") {
-                                newLabel = favourite.label
-                                renaming = favourite
-                            }
-                            Button("Set as Home", systemImage: "house") { setShortcut(.home, to: favourite) }
-                            Button("Set as Work", systemImage: "briefcase") { setShortcut(.work, to: favourite) }
-                            Button("Remove from favourites", systemImage: "trash", role: .destructive) {
-                                model.deleteFavourite(favourite.id)
-                            }
-                        }
-                    }
-                    .buttonStyle(.borderless)
-                    .swipeActions {
-                        Button("Delete", role: .destructive) { model.deleteFavourite(favourite.id) }
-                        Button("Rename") {
-                            newLabel = favourite.label
-                            renaming = favourite
-                        }
-                    }
-                }
-            }
-            .alert("Rename favourite", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-                TextField("Name", text: $newLabel)
-                Button("Save") {
-                    if let renaming { model.renameFavourite(renaming.id, to: newLabel) }
-                    renaming = nil
-                }
-                Button("Cancel", role: .cancel) { renaming = nil }
+                ForEach(model.favourites.items) { FavouriteRow(favourite: $0) }
             }
             Section {
                 EmptyView()
             } footer: {
                 Text("Copy a place from Apple Maps, Google Maps or WhatsApp and paste it here, or use Share → ClusterNav.")
             }
-        }
-    }
-
-    private func setShortcut(_ target: ShortcutTarget, to place: Favourite) {
-        if target.currentPlace(in: model) != nil {
-            shortcutReplacement = ShortcutReplacement(target: target, place: place)
-            showShortcutReplacement = true
-        } else {
-            model.setShortcut(target.shortcut, label: place.label, coordinate: place.coordinate)
         }
     }
 
@@ -305,6 +242,7 @@ struct DestinationPicker: View {
         case .invalidPlusCode: "That is not a valid plus code."
         }
     }
+
     private func usePasted() {
         pasteError = model.proposePasted(pasted).map(Self.message)
         guard pasteError == nil else { return }
@@ -328,9 +266,64 @@ private enum ShortcutTarget: String, Identifiable {
     }
 }
 
-private struct ShortcutReplacement {
-    let target: ShortcutTarget
-    let place: Favourite
+/// Asks its questions itself: a list shows nothing that is attached to a part scrolled out of sight.
+private struct FavouriteRow: View {
+    @Environment(AppModel.self) private var model
+    let favourite: Favourite
+    @State private var renaming = false
+    @State private var newLabel = ""
+    @State private var replacing: ShortcutTarget?
+
+    var body: some View {
+        HStack {
+            Button {
+                model.propose(favourite.coordinate, label: favourite.label)
+            } label: {
+                Label(favourite.label, systemImage: "star.fill")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("favourite-\(favourite.label)")
+            RowMenu(name: favourite.label) {
+                Button("Rename", systemImage: "pencil", action: rename)
+                Button("Set as Home", systemImage: "house") { set(.home) }
+                Button("Set as Work", systemImage: "briefcase") { set(.work) }
+                Button("Remove from favourites", systemImage: "trash", role: .destructive) {
+                    model.deleteFavourite(favourite.id)
+                }
+            }
+        }
+        .buttonStyle(.borderless)
+        .swipeActions {
+            Button("Delete", role: .destructive) { model.deleteFavourite(favourite.id) }
+            Button("Rename", action: rename)
+        }
+        .alert("Rename favourite", isPresented: $renaming) {
+            TextField("Name", text: $newLabel)
+            Button("Save") { model.renameFavourite(favourite.id, to: newLabel) }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert("Replace shortcut?", isPresented: Binding(get: { replacing != nil }, set: { if !$0 { replacing = nil } }),
+               presenting: replacing) { target in
+            Button("Replace \(target.title)", role: .destructive) { save(target) }
+            Button("Cancel", role: .cancel) {}
+        } message: { target in
+            Text("Replace your current \(target.title) shortcut with \(favourite.label)?")
+        }
+    }
+
+    private func rename() {
+        newLabel = favourite.label
+        renaming = true
+    }
+
+    private func set(_ target: ShortcutTarget) {
+        if target.currentPlace(in: model) == nil { save(target) } else { replacing = target }
+    }
+
+    private func save(_ target: ShortcutTarget) {
+        model.setShortcut(target.shortcut, label: favourite.label, coordinate: favourite.coordinate)
+    }
 }
 
 private struct ShortcutButton: View {
