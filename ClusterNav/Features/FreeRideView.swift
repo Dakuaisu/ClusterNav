@@ -62,7 +62,7 @@ struct FreeRideView: View {
                 if sample == nil { Label("No GPS", systemImage: "location.slash").foregroundStyle(.orange) }
                 Label(model.isRecording ? "Recording" : "Not recording",
                       systemImage: model.isRecording ? "record.circle" : "circle.slash")
-                    .foregroundStyle(model.isRecording ? .red : .white.opacity(0.7))
+                    .foregroundStyle(model.isRecording ? .red : .white.opacity(0.85))
                     .accessibilityIdentifier("freeRideRecording")
                 if model.isHot { Label("Phone is hot", systemImage: "thermometer.sun.fill").foregroundStyle(.orange) }
             }
@@ -84,7 +84,7 @@ struct FreeRideView: View {
             }
             HStack(spacing: 10) {
                 button("gearshape.fill", "Ride settings", .white.opacity(0.16)) { showingSettings = true }
-                button("stop.fill", "End ride", Color(red: 0.78, green: 0.13, blue: 0.16)) { confirmingEnd = true }
+                button("stop.fill", "End ride", RideTheme.red) { confirmingEnd = true }
                     .accessibilityIdentifier("endFreeRideButton")
             }
         }
@@ -100,7 +100,7 @@ struct FreeRideView: View {
 
     private func metric(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.65))
+            Text(title).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.85))
             Text(value).font(.system(.title2, design: .rounded).weight(.bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

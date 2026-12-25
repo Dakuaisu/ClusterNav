@@ -21,10 +21,10 @@ struct GroupStrip: View {
                                 .frame(width: 44, height: 44)
                         }
                     }
-                    .foregroundStyle(.white)
+                    .foregroundStyle(banner.urgent ? Color.white : RideTheme.onCobalt)
                     .padding(.horizontal, 14)
                     .frame(minHeight: 48)
-                    .background(banner.urgent ? Color.red : RideTheme.cobalt, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .background(banner.urgent ? RideTheme.red : RideTheme.cobalt, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .accessibilityIdentifier("groupBanner")
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
@@ -304,7 +304,7 @@ struct GroupSheet: View {
             }
             .foregroundStyle(kind == .help ? Color.white : Color.primary)
             .frame(maxWidth: .infinity, minHeight: 76)
-            .background(kind == .help ? Color.red : Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+            .background(kind == .help ? RideTheme.red : Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
             .contentShape(Rectangle())
         }
         .accessibilityIdentifier("groupNote-\(kind.rawValue)")

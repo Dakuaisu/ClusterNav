@@ -108,7 +108,7 @@ struct RideHistoryView: View {
                     Button { filter = choice } label: {
                         Text(choice.title)
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(filter == choice ? Color.white : Color.primary)
+                            .foregroundStyle(filter == choice ? RideTheme.onCobalt : Color.primary)
                             .padding(.horizontal, 16)
                             .frame(minHeight: 44)
                             .background(filter == choice ? AnyShapeStyle(RideTheme.cobalt) : AnyShapeStyle(RideTheme.card), in: Capsule())

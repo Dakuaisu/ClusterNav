@@ -148,7 +148,7 @@ struct RecoveryPrompt: View {
                     switch offer {
                     case .resume(let intent):
                         Text("Your ride to \(Self.name(intent.context)) was interrupted.")
-                        Button("Resume") { model.resumeRecovery() }
+                        Button { model.resumeRecovery() } label: { Text("Resume").foregroundStyle(RideTheme.onCobalt) }
                             .buttonStyle(.borderedProminent)
                             .accessibilityIdentifier("resumeRideButton")
                     case .unfinishedStart(let pending, let previous):

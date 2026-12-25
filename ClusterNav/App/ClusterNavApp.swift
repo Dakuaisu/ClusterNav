@@ -7,6 +7,10 @@ enum RideTheme {
             ? UIColor(red: 0.37, green: 0.58, blue: 0.92, alpha: 1)
             : UIColor(red: 0.16, green: 0.32, blue: 0.65, alpha: 1)
     })
+    /// Text on cobalt.
+    static let onCobalt = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .black : .white })
+    /// Dark enough for white text.
+    static let red = Color(red: 0.78, green: 0.13, blue: 0.16)
     /// Translucent card on a glass panel or the app backdrop.
     static let card = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.08) : UIColor(white: 1, alpha: 0.62)

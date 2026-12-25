@@ -194,7 +194,7 @@ struct ActiveRideView: View {
                 HStack(spacing: 10) {
                     fasterRouteButton(model.switchesToFasterRoutes ? "Cancel" : "Keep mine", fill: .white.opacity(0.16)) { model.declineFasterRoute() }
                         .accessibilityIdentifier("keepRouteButton")
-                    fasterRouteButton(model.switchesToFasterRoutes ? "Switch now" : "Switch", fill: RideTheme.cobalt) { model.takeFasterRoute() }
+                    fasterRouteButton(model.switchesToFasterRoutes ? "Switch now" : "Switch", fill: RideTheme.cobalt, text: RideTheme.onCobalt) { model.takeFasterRoute() }
                         .accessibilityIdentifier("switchRouteButton")
                 }
                 .buttonStyle(PressStyle())
@@ -221,10 +221,11 @@ struct ActiveRideView: View {
         return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
 
-    private func fasterRouteButton(_ title: String, fill: Color, perform: @escaping () -> Void) -> some View {
+    private func fasterRouteButton(_ title: String, fill: Color, text: Color = .white, perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
             Text(title)
                 .font(.headline)
+                .foregroundStyle(text)
                 .frame(maxWidth: .infinity, minHeight: 60)
                 .background(fill, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -305,7 +306,7 @@ struct ActiveRideView: View {
                         .multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
                     if model.health.items.count > 1 {
-                        Text("+\(model.health.items.count - 1)").foregroundStyle(.white.opacity(0.7))
+                        Text("+\(model.health.items.count - 1)").foregroundStyle(.white.opacity(0.85))
                     }
                 }
                 .font(.subheadline.weight(.semibold))
@@ -365,7 +366,7 @@ struct ActiveRideView: View {
             }
             .disabled(!model.canReportBlockedRoad)
             .accessibilityIdentifier("roadBlockedButton")
-            action("stop.fill", label: "End ride", fill: Color(red: 0.78, green: 0.13, blue: 0.16)) { confirmingEnd = true }
+            action("stop.fill", label: "End ride", fill: RideTheme.red) { confirmingEnd = true }
                 .accessibilityIdentifier("stopButton")
         }
         .foregroundStyle(.white)
@@ -603,7 +604,7 @@ private struct RideHUDMetric: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.65))
+            Text(title).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.85))
             if let numericValue {
                 valueText
                     .contentTransition(.numericText(value: Double(numericValue)))

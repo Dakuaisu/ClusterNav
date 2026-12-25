@@ -104,14 +104,13 @@ struct PillStyle: ButtonStyle {
 
 /// The one main action on a screen.
 struct PrimaryButtonStyle: ButtonStyle {
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.title3.weight(.bold))
-            .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
+            .foregroundStyle(RideTheme.onCobalt)
             .frame(maxWidth: .infinity, minHeight: 56)
             .background(RideTheme.cobalt.gradient, in: Capsule())
             .contentShape(Capsule())
