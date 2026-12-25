@@ -53,7 +53,9 @@ final class PreRideReadyUITests: XCTestCase {
         XCTAssertTrue(start.isEnabled)
         XCTAssertEqual(app.buttons.matching(identifier: "startNavigationButton").count, 1)
         XCTAssertFalse(app.buttons["readyTestAudioButton"].exists)
-        XCTAssertGreaterThanOrEqual(start.frame.width, app.frame.width * 0.8)
+        let cancel = app.buttons["cancelPreviewButton"]
+        XCTAssertLessThan(cancel.frame.maxX, start.frame.minX)
+        XCTAssertGreaterThanOrEqual(start.frame.width, app.frame.width - cancel.frame.width - 60, "Start takes the rest of the row")
         XCTAssertGreaterThanOrEqual(start.frame.minX, app.frame.minX)
         XCTAssertLessThanOrEqual(start.frame.maxX, app.frame.maxX)
         let screenshot = XCTAttachment(screenshot: app.screenshot())

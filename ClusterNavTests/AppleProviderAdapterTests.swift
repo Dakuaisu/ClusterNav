@@ -228,7 +228,7 @@ struct AppleProviderAdapterTests {
         provider.startRoaming()
         #expect(!map.showsUserLocation)
         provider.setMapVisible(true)
-        #expect(map.showsUserLocation && map.userTrackingMode == .followWithHeading)
+        #expect(map.showsUserLocation && map.userTrackingMode != .none, "without location access MapKit follows but doesn't turn")
     }
 
     private func candidate(id: Int, line: [Coordinate], seconds: Double = 180) -> PlannedCandidate {

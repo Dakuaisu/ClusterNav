@@ -15,7 +15,8 @@ final class SimulationUITests: XCTestCase {
         continueAfterFailure = false
         app = XCUIApplication()
         app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "YES", "-disableLiveActivity", "YES",
-                                "-diagnosticsTabEnabled", "YES", "-savedPlaces", "{}", "-recoveryEnabled", "NO"]
+                                "-diagnosticsTabEnabled", "YES", "-savedPlaces", "{}", "-recoveryEnabled", "NO",
+                                "-manualChecklistResults", "{}", "-favourites", "{}"]
         app.launch()
     }
 
@@ -195,7 +196,7 @@ final class SimulationUITests: XCTestCase {
         XCTAssertTrue(reveal(favourite, in: app.collectionViews.firstMatch))
         app.buttons["options-\(name)"].tap()
         app.buttons["Remove from favourites"].tap()
-        XCTAssertFalse(favourite.waitForExistence(timeout: 2))
+        XCTAssertTrue(favourite.waitForNonExistence(timeout: 5))
     }
 
     /// Regression: one test frame used to start a hidden session that locked the panel.
@@ -287,15 +288,17 @@ final class SimulationUITests: XCTestCase {
         let link = app.buttons["manualChecklistLink"]
         XCTAssertTrue(link.waitForExistence(timeout: 5))
         link.tap()
+        XCTAssertTrue(app.navigationBars["Manual checklist"].waitForExistence(timeout: 10))
         let send = app.buttons["Turn right, 300 m"].firstMatch
-        XCTAssertTrue(send.waitForExistence(timeout: 10))
+        XCTAssertTrue(reveal(send, attempts: 20))
         send.tap()
-        XCTAssertTrue(app.staticTexts["Last: Bike not connected."].waitForExistence(timeout: 5),
-                      "tapping sent it; the simulator has no bike")
         let outcome = app.segmentedControls["outcome.nav.turn"]
-        XCTAssertTrue(outcome.waitForExistence(timeout: 5))
+        XCTAssertTrue(reveal(outcome))
         outcome.buttons["Nothing"].tap()
         XCTAssertTrue(outcome.buttons["Nothing"].isSelected)
+        let last = app.staticTexts["checklistLast"]
+        XCTAssertTrue(reveal(last, up: false, attempts: 20))
+        XCTAssertEqual(last.label, "Last: Bike not connected.", "tapping sent it; the simulator has no bike")
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH '1 of '")).firstMatch.exists)
     }
 
@@ -437,7 +440,7 @@ final class RideTabUITests: XCTestCase {
 
         app.buttons["Ride"].tap()
         setDiagnostics(false, in: app)
-        XCTAssertFalse(diagnostics.waitForExistence(timeout: 2))
+        XCTAssertTrue(diagnostics.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.buttons["History"].exists)
         app.terminate()
         app.launch()
