@@ -23,7 +23,7 @@ final class PlaceSearch: NSObject {
     private(set) var isResolving = false
     private(set) var errorMessage: String?
 
-    @ObservationIgnored private let completer = MKLocalSearchCompleter()
+    @ObservationIgnored let completer = MKLocalSearchCompleter()
     @ObservationIgnored private var completions: [MKLocalSearchCompletion] = []
     @ObservationIgnored private let locationManager = CLLocationManager()
     @ObservationIgnored private var resolution: (id: UUID, cancel: () -> Void)?
@@ -39,15 +39,16 @@ final class PlaceSearch: NSObject {
     }
 
     /// Resolves a suggestion to a named coordinate.
-    func resolve(_ suggestion: Suggestion, completion: @escaping @MainActor (Coordinate, String) -> Void) {
-        guard completions.indices.contains(suggestion.id) else { return }
-        let search = MKLocalSearch(request: MKLocalSearch.Request(completion: completions[suggestion.id]))
+    func resolve(_ suggestion: Suggestion, whenFound: @escaping @MainActor (Coordinate, String) -> Void) {
+        // Newer results may have moved it since it was drawn.
+        guard let completion = completions.first(where: { $0.title == suggestion.title && $0.subtitle == suggestion.subtitle }) else { return }
+        let search = MKLocalSearch(request: MKLocalSearch.Request(completion: completion))
         resolve(title: suggestion.title, start: { reply in
             search.start { response, _ in
                 // MapKit guarantees this callback on the main queue.
                 MainActor.assumeIsolated { reply(response?.mapItems.first) }
             }
-        }, cancel: search.cancel, completion: completion)
+        }, cancel: search.cancel, completion: whenFound)
     }
 
     func resolve(title: String, start: (@escaping @MainActor (MKMapItem?) -> Void) -> Void,
@@ -96,9 +97,11 @@ final class PlaceSearch: NSObject {
     private func updateQuery() {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         errorMessage = nil
+        cancelResolution()
         guard trimmed.count >= 2 else {
-            cancelResolution()
             completer.cancel()
+            // The completer stays silent when it is given the same text again.
+            completer.queryFragment = ""
             suggestions = []
             completions = []
             return

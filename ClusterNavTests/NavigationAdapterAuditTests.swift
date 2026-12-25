@@ -56,6 +56,28 @@ struct NavigationAdapterAuditTests {
         #expect(MapKitDirectionsClient.failure(MKError(.serverFailure)) == .network)
     }
 
+    @Test func typingOnDropsThePlaceChosenBefore() {
+        let search = PlaceSearch()
+        let pending = ScriptedSearch()
+        search.query = "Cubbon"
+        search.resolve(title: "Cubbon Park", start: pending.start, cancel: pending.cancel) { _, _ in
+            Issue.record("the rider is already looking for something else")
+        }
+        search.query = "Cubbon Road"
+        #expect(pending.cancelCount == 1 && !search.isResolving)
+        pending.reply?(mapItem(named: "Cubbon Park"))
+        #expect(search.query == "Cubbon Road")
+    }
+
+    /// MapKit gives no results for the same text twice in a row, even after `cancel()`.
+    @Test func clearedTextCanBeSearchedForAgain() {
+        let search = PlaceSearch()
+        search.query = "Cubbon Park"
+        #expect(search.completer.queryFragment == "Cubbon Park")
+        search.clear()
+        #expect(search.completer.queryFragment.isEmpty)
+    }
+
     /// As Apple answered for a pass closed in winter, an island and the open sea.
     @Test func aPlaceWithoutRoadsIsNotANetworkProblem() {
         let reason = "Directions are not available between these locations."
