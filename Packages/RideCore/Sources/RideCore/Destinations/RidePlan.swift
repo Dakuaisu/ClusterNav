@@ -73,12 +73,13 @@ public struct RidePlanList: Sendable, Equatable, Codable {
     /// A plan from somebody else never replaces one of the rider's own. Its name here, or nil when full.
     public mutating func add(_ plan: RidePlan) -> String? {
         guard items.count < Self.maxPlans else { return nil }
-        let taken = Set(items.map { $0.name.lowercased() })
-        let base = String((plan.name.isEmpty ? plan.destination.label : plan.name).prefix(FavouritesList.maxLabelLength - 3))
+        let name = plan.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let base = (name.isEmpty ? plan.destination.label : name).prefix(FavouritesList.maxLabelLength - 3)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         var plan = plan
         plan.name = base
         var number = 2
-        while taken.contains(plan.name.lowercased()) {
+        while items.contains(where: { $0.name.caseInsensitiveCompare(plan.name) == .orderedSame }) {
             plan.name = "\(base) \(number)"
             number += 1
         }

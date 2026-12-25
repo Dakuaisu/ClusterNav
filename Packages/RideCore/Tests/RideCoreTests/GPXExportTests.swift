@@ -66,6 +66,12 @@ struct GPXExportTests {
         let theirs = RidePlan(name: "commute", destination: Favourite(label: "Elsewhere", coordinate: at(9_000)))
         #expect(list.add(theirs) == "commute 2" && list.add(theirs) == "commute 3")
         #expect(list.items.contains { $0.id == mine.id && $0.destination.label == "Office" })
+        list.save(RidePlan(name: "Straße", destination: mine.destination))
+        for name in [" Commute ", "\tCOMMUTE\n", "STRASSE"] {
+            #expect(list.add(RidePlan(name: name, destination: theirs.destination))?.hasSuffix(name.trimmingCharacters(in: .whitespacesAndNewlines)) == false, "\(name)")
+        }
+        #expect(list.items.filter { $0.destination.label == "Office" }.count == 2)
+        #expect(list.add(RidePlan(name: " ", destination: theirs.destination)) == "Elsewhere")
         for i in 0..<30 { list.save(RidePlan(name: "P\(i)", destination: mine.destination)) }
         #expect(list.add(theirs) == nil && list.items.count == RidePlanList.maxPlans)
     }
