@@ -347,6 +347,23 @@ struct AppleProviderAdapterTests {
         #expect(selected == 2, "the callout is selectable even where the lines coincide")
     }
 
+    @Test func aRouteLabelStaysInPlaceWhenTheAppearanceChanges() throws {
+        _ = try prepare([candidate(id: 1, line: [origin, FakeDirections.point(origin, x: 0, y: 700)])])
+        let map = try configuredMap()
+        let label = try #require(map.annotations.compactMap { $0 as? RoutePreviewAnnotation }.first)
+        let view = try #require(provider.mapView(map, viewFor: label) as? RoutePreviewAnnotationView)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+        window.addSubview(view)
+        window.isHidden = false
+        view.center = CGPoint(x: 200, y: 300)
+        let pointer = try #require(view.layer.sublayers?.lazy.compactMap { $0 as? CAShapeLayer }.first)
+        let colour = pointer.fillColor
+        view.traitOverrides.userInterfaceStyle = view.traitCollection.userInterfaceStyle == .dark ? .light : .dark
+        view.updateTraitsIfNeeded()
+        #expect(pointer.fillColor != colour, "the label was drawn again")
+        #expect(view.center == CGPoint(x: 200, y: 300))
+    }
+
     @Test func previewCleanupDoesNotRemoveOtherMapContentOrAffectActiveGuidance() throws {
         let line = [origin, FakeDirections.point(origin, x: 0, y: 500)]
         let route = try prepare([candidate(id: 3, line: line), candidate(id: 4, line: line)])

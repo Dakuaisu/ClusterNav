@@ -147,7 +147,8 @@ final class RoutePreviewAnnotationView: MKAnnotationView {
 
     private func configure(_ route: RoutePreviewAnnotation) {
         let size = Self.size(for: route.option)
-        frame = CGRect(origin: .zero, size: size)
+        // Not the frame, which would also move it to the corner of the map.
+        bounds = CGRect(origin: .zero, size: size)
         centerOffset = CGPoint(x: 0, y: -size.height / 2)
         let background: UIColor = route.selected ? .systemBlue : .secondarySystemBackground
         button.backgroundColor = background
