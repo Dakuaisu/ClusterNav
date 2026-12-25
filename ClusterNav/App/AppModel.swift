@@ -651,8 +651,7 @@ final class AppModel {
         recovery.onDiscard = { [weak self] in self?.heldRoutes.deleteFile() }
         connectivity.onChange = { [weak self] in self?.connectivityChanged(online: $0) }
         (provider as? AppleNavigationProvider)?.isOffline = { [connectivity] in !connectivity.isOnline }
-        recoveryOffer = recovery.offer(now: now).flatMap { history.isFinished($0.rideID) ? nil : $0 }
-        if recoveryOffer == nil { heldRoutes.clear() }
+        lookForInterruptedRide()
         record(.appLaunched(live: mode == .live))
         if provider?.termsAccepted == true { acceptTerms() }
         updateHealth()
@@ -2647,6 +2646,16 @@ final class AppModel {
                      fix: FixRequirement(maxAge: 5, maxAccuracy: 50, measuredAfter: clock.wallNow))
     }
 
+    private func lookForInterruptedRide() {
+        recoveryOffer = recovery.offer(now: clock.wallNow).flatMap { history.isFinished($0.rideID) ? nil : $0 }
+        if recoveryOffer == nil { heldRoutes.clear() }
+    }
+
+    func setRecoveryEnabled(_ on: Bool) {
+        if !on, recoveryOffer != nil { discardRecovery() }
+        recovery.setEnabled(on)
+    }
+
     func discardRecovery() {
         recovery.discard()
         dropHeldRoutes()
@@ -2858,6 +2867,11 @@ final class AppModel {
         wake = nil
         wakeAt = nil
         wakeUp()
+        // It can only be resumed for a day, and the app may have been waiting for longer.
+        if recoveryOffer != nil {
+            lookForInterruptedRide()
+            updateHealth()
+        }
         // The phone's region may have been changed meanwhile.
         provider?.setDrivingSide(activeDrivingSide)
         bike.resumeIfGivenUp()

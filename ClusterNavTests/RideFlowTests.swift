@@ -520,6 +520,32 @@ struct RecoveryFlowTests {
         #expect(restarted.model.ride?.id == intent.context.id && restarted.model.recoveryOffer == nil)
     }
 
+    @Test(arguments: [true, false]) func anOfferEndsAfterADayOrWithTheSetting(_ waits: Bool) {
+        let storage = TestStorage.directory()
+        let defaults = UserDefaults(suiteName: "Recovery-\(UUID())")!
+        let first = RideHarness(storage: storage, defaults: defaults)
+        first.model.setRecoveryEnabled(true)
+        first.model.tracks.setEnabled(true)
+        first.startRide()
+        first.model.reportBlockedRoad(metres: 500)
+        first.model.heldRoutes.settle()
+        let restarted = RideHarness(storage: storage, defaults: defaults)
+        restarted.model.foregroundSafetyCheck()
+        #expect(restarted.model.recoveryOffer != nil && restarted.model.tracks.tracks.first?.endedAt == nil)
+        if waits {
+            restarted.timers.advance(by: .seconds(25 * 3_600))
+            restarted.model.foregroundSafetyCheck()
+        } else {
+            restarted.model.setRecoveryEnabled(false)
+            #expect(restarted.model.tracks.tracks.first?.endedAt != nil)
+        }
+        #expect(restarted.model.recoveryOffer == nil && restarted.model.health.primary.kind != .confirmation)
+        restarted.model.heldRoutes.settle()
+        for name in ["recovery.json", "held-routes.json"] {
+            #expect(!FileManager.default.fileExists(atPath: storage.appendingPathComponent(name).path), "\(name)")
+        }
+    }
+
     @Test func endedRidesAndDamagedRecordsAreNotOffered() throws {
         let storage = TestStorage.directory()
         let defaults = UserDefaults(suiteName: "Recovery-\(UUID())")!

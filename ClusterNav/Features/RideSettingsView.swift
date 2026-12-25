@@ -116,7 +116,7 @@ struct RideSettingsView: View {
                     Section {
                         Toggle("Offer to resume interrupted rides", isOn: Binding(
                             get: { model.recovery.enabled },
-                            set: { on in on ? (showRecoveryDisclosure = true) : model.recovery.setEnabled(false) }))
+                            set: { on in on ? (showRecoveryDisclosure = true) : model.setRecoveryEnabled(false) }))
                             .accessibilityIdentifier("recoveryToggle")
                         if let problem = model.recovery.problem {
                             Text(problem).font(.footnote).foregroundStyle(.orange)
@@ -186,7 +186,7 @@ struct RideSettingsView: View {
                 Button("Discard", role: .destructive) { model.discardRecovery() }
             }
             .alert("Keep interrupted rides?", isPresented: $showRecoveryDisclosure) {
-                Button("Turn on") { model.recovery.setEnabled(true) }
+                Button("Turn on") { model.setRecoveryEnabled(true) }
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("ClusterNav stores your current destination, stops and the routes of this ride on this phone, excluded from backups. Recovery expires after 24 hours; ClusterNav deletes the expired record when it next checks. Resuming always asks first and gets a fresh route when there is signal.")
