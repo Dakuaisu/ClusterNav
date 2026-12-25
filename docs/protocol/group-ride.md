@@ -13,7 +13,7 @@ Enough to write a client for another platform.
 
 For the secret `000102…0f` (`AAECAwQFBgcICQoLDA0ODw`), the room is `df27bf26618d21c341257263449820a9`.
 
-**Connection.** WebSocket to `wss://<relay>/v1/room/<room>`. Send text frames holding base64 of `nonce (12) || ciphertext || tag (16)`, AES-256-GCM with a random nonce and no associated data. Received frames are `<milliseconds the relay held it> <base64>`; only the messages replayed to someone who has just joined have a value above 0. Close code 4001 means the group is full, 4002 that a message was malformed.
+**Connection.** WebSocket to `wss://<relay>/v1/room/<room>`. Send text frames holding base64 of `nonce (12) || ciphertext || tag (16)`, AES-256-GCM with a random nonce and no associated data. Received frames are `<milliseconds the relay held it> <base64>`; only the messages replayed to someone who has just joined have a value above 0. Close code 4001 means the group is full, 4002 that a message was malformed, 4003 that the relay gave the place of a connection silent for 30 s to somebody else; connect again after it.
 
 **Message.** JSON. Each one is the rider's complete state, so a lost message needs no recovery.
 
@@ -35,3 +35,7 @@ For the secret `000102…0f` (`AAECAwQFBgcICQoLDA0ODw`), the room is `df27bf2661
 **Age.** Work out how old a position is from the relay's hold time plus `position.age`, not from `sent`: phone clocks differ. The app stops showing a rider as live after 25 s.
 
 **Rate.** Every 2 s while moving, every 10 s otherwise.
+
+**Delivery.** The relay confirms nothing itself. A WebSocket ping sent right after a message is answered only once the connection has carried both, so the app calls a message sent when that answer comes. It doesn't mean that a friend has read it.
+
+**Trust.** Everyone with the link is trusted completely. Messages aren't signed, so somebody in the group could write in another rider's name or call off the meeting point. The relay can't read or make up messages, but it could hold one back, delay it or send it again. Send the link only to people you ride with, and start a new group if it got out.

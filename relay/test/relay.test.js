@@ -63,9 +63,19 @@ test("floods are dropped and malformed messages end the connection", async () =>
   assert.equal(await a.closed, 4002);
 });
 
-test("a seventeenth rider is refused", async () => {
-  const name = room();
-  for (let i = 0; i < 16; i++) await rider(name);
+test("a seventeenth rider is refused, unless one of the others has been silent for long", async () => {
+  const name = room(), riders = [];
+  for (let i = 0; i < 16; i++) riders.push(await rider(name));
+  assert.equal(await (await rider(name)).closed, 4001);
+  for (let i = 0; i < 8; i++) {
+    await new Promise((r) => setTimeout(r, 4_000));
+    riders.slice(0, 15).forEach((r) => r.send("aGk="));
+  }
+  const back = await rider(name);
+  assert.equal(await riders[15].closed, 4003);
+  back.send("YmFjaw==");
+  await settle();
+  assert.ok(riders[0].inbox.includes("0 YmFjaw=="));
   assert.equal(await (await rider(name)).closed, 4001);
 });
 

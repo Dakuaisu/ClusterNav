@@ -3,21 +3,30 @@ import { DurableObject } from "cloudflare:workers";
 const MAX_RIDERS = 16;
 const MAX_MESSAGE = 2048;
 const MAX_PER_SECOND = 5;
+// Phones send at least every 10 seconds.
+const SILENT_MS = 30_000;
 
 // Passes sealed messages between the riders of one group. It can't read them, writes
 // nothing to storage, and forgets a rider's last message when their connection closes.
 export class Room extends DurableObject {
   async fetch() {
     const { 0: client, 1: server } = new WebSocketPair();
-    const others = this.ctx.getWebSockets();
+    const now = Date.now();
+    let others = this.ctx.getWebSockets().filter((other) => other.readyState === WebSocket.OPEN);
     if (others.length >= MAX_RIDERS) {
-      server.accept();
-      server.close(4001, "group full");
-      return new Response(null, { status: 101, webSocket: client });
+      // A connection that was lost without a goodbye may still hold the place of the rider who is coming back.
+      const silent = others.find((other) => now - (other.deserializeAttachment()?.at ?? now) > SILENT_MS);
+      if (!silent) {
+        server.accept();
+        server.close(4001, "group full");
+        return new Response(null, { status: 101, webSocket: client });
+      }
+      silent.close(4003, "silent");
+      others = others.filter((other) => other !== silent);
     }
     this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({ at: now });
     // Clamped: after hibernating elsewhere the clock may be slightly behind.
-    const now = Date.now();
     for (const other of others) {
       const state = other.deserializeAttachment();
       if (state?.last) server.send(`${Math.max(0, now - state.at)} ${state.last}`);

@@ -25,7 +25,7 @@ Run `xcodegen generate` and install the app again, on friends' phones too: every
 
 ## Limits
 
-- 16 riders per group, 5 messages per second per rider, 2 KB per message.
+- 16 riders per group, 5 messages per second per rider, 2 KB per message. In a full group, a connection that has been silent for 30 seconds makes room for whoever comes next.
 - Each phone sends about one message every 2 seconds while moving. The Workers Free plan allows 100,000 Durable Object requests a day and counts 20 incoming messages as one, so eight friends riding for five hours use under 4,000. That is about 25 such groups a day for everyone on one relay. Past a free limit, requests fail rather than being charged.
 - The address is in the app, so anyone could use up the free allowance. They can't join or read a group without its link.
 
