@@ -614,10 +614,17 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     private func beginFollowing() {
         follows = true
         metresToTurn = nil
-        guard camera != nil, let lastFix else {
-            return mapView.setUserTrackingMode(.followWithHeading, animated: followAnimations)
-        }
+        guard camera != nil, let lastFix else { return trackHeading() }
         moveCamera(to: lastFix.sample, animated: followAnimations)
+    }
+
+    /// MapKit turns the position on with it, which a map out of sight has to do without.
+    private func trackHeading() {
+        guard mapView.showsUserLocation else {
+            hiddenTrackingMode = .followWithHeading
+            return
+        }
+        mapView.setUserTrackingMode(.followWithHeading, animated: followAnimations)
     }
 
     func setZoomsWithSpeed(_ on: Bool) {
@@ -625,7 +632,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         zoomsWithSpeed = on
         guard !on, camera != nil else { return }
         camera = nil
-        if follows, guiding || roaming { mapView.setUserTrackingMode(.followWithHeading, animated: followAnimations) }
+        if follows, guiding || roaming { trackHeading() }
     }
 
     private func follow(_ sample: LocationSample) {

@@ -222,6 +222,15 @@ struct AppleProviderAdapterTests {
         #expect(results.count == 1 && (try? results[0].get()) == nil && !provider.hasPendingFixWait)
     }
 
+    @Test func startingWithTheMapOutOfSightLeavesItsPositionOff() throws {
+        let map = try configuredMap()
+        location.deliver(origin, clock: timers.clock)
+        provider.startRoaming()
+        #expect(!map.showsUserLocation)
+        provider.setMapVisible(true)
+        #expect(map.showsUserLocation && map.userTrackingMode == .followWithHeading)
+    }
+
     private func candidate(id: Int, line: [Coordinate], seconds: Double = 180) -> PlannedCandidate {
         var candidate = FakeDirections.route(from: origin)
         candidate.line = line
