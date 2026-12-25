@@ -78,6 +78,14 @@ extension AppModel {
         return reason
     }
 
+    /// Siri's answer. The route itself is asked for once the app is in front.
+    func showRouteByVoice(to name: String, handoff: SavedPlaceShortcutHandoff = .shared) async -> String {
+        if let reason = previewBlocker { return reason }
+        guard let place = await placeByName(name) else { return "I couldn't find \(name)." }
+        handoff.enqueue(ride: .place(place))
+        return "Here's the route to \(place.label)."
+    }
+
     func placeByName(_ name: String) async -> Favourite? {
         if let own = spokenPlaces.first(where: { $0.label.caseInsensitiveCompare(name) == .orderedSame }) { return own }
         return await lookUpPlace(name)

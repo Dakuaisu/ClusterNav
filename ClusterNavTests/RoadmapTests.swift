@@ -273,6 +273,11 @@ struct RoadmapTests {
         #expect(h.model.health.primary.message.hasPrefix("No directions from here"))
         #expect(h.speech.texts == ["No directions from here. Your route is 3 kilometres to the north-east."])
         #expect(!h.model.canSuggestStops)
+        h.wait(1)
+        h.emit(.rerouting)
+        #expect(h.model.spokenRideStatus() == "Your route is 3 kilometres to the north-east.")
+        h.wait(20)
+        #expect(h.model.spokenRideStatus().hasPrefix("GPS lost"), "the rider has moved on since")
         h.emit(.rerouting)
         #expect(h.speech.texts.count == 1)
         h.spy.approach = nil

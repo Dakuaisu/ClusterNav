@@ -126,9 +126,7 @@ struct RideToPlaceIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard let place = await AppModel.shared.placeByName(query) else { return .result(dialog: "I couldn't find \(query).") }
-        SavedPlaceShortcutHandoff.shared.enqueue(ride: .place(place))
-        return .result(dialog: "Here's the route to \(place.label).")
+        .result(dialog: "\(await AppModel.shared.showRouteByVoice(to: query))")
     }
 }
 
@@ -200,7 +198,7 @@ extension AppModel {
             return "You've ridden \(Format.distance(freeRide.metres)) in \(time)."
         }
         guard isRiding else { return Self.notRiding }
-        if let routeApproach {
+        if let routeApproach, !health.items.contains(where: { $0.kind == .position }) {
             return "Your route is \(VoicePromptPlanner.spoken(Int(routeApproach.metres))) to the \(routeApproach.compass)."
         }
         if guidance?.state == .arrived { return "You have arrived." }
@@ -243,17 +241,18 @@ extension AppModel {
         findStops(.fuel)
         // Siri gives up on an answer that takes much longer than this.
         for _ in 0..<40 {
-            guard case .searching = stopSearch else { break }
+            guard case .searching(.fuel) = stopSearch else { break }
             try? await Task.sleep(for: .milliseconds(200))
         }
         switch stopSearch {
-        case .results(_, let stops):
+        case .results(.fuel, let stops):
             guard let stop = stops.first else { return "I found no fuel in the next 30 kilometres." }
             let ahead = stop.aheadMetres.map { ", \(VoicePromptPlanner.spoken(Int($0))) ahead" } ?? ""
             let minutes = max(1, Int((stop.addedSeconds / 60).rounded()))
             return "\(stop.name)\(ahead), adds about \(minutes) \(minutes == 1 ? "minute" : "minutes"). You can add it as a stop in the ride details."
         case .failed(let message): return message
-        case .idle, .searching: return "That is taking too long. The result will be in the ride details."
+        case .searching(.fuel): return "That is taking too long. The result will be in the ride details."
+        case .idle, .searching, .results: return "The search for fuel was stopped."
         }
     }
 

@@ -170,6 +170,35 @@ struct SavedPlaceShortcutTests {
         #expect(h.spy.started == 0)
     }
 
+    @Test func siriPromisesARouteOnlyWhenItCanBeShown() async {
+        let h = RideHarness(), handoff = SavedPlaceShortcutHandoff()
+        var searches = 0
+        h.model.lookUpPlace = { name in
+            searches += 1
+            return name == "Nandi Hills" ? Favourite(label: name, coordinate: h.fuel.coordinate) : nil
+        }
+        #expect(await h.model.showRouteByVoice(to: "Nowhere", handoff: handoff) == "I couldn't find Nowhere." && handoff.ride == nil)
+        #expect(await h.model.showRouteByVoice(to: "Nandi Hills", handoff: handoff) == "Here's the route to Nandi Hills.")
+        #expect(handoff.consumeIfActive(true, model: h.model).isEmpty && searches == 2)
+        #expect(await h.model.showRouteByVoice(to: "Nandi Hills", handoff: handoff).hasPrefix("Finish or cancel the current route"))
+        #expect(handoff.ride == nil && searches == 2)
+    }
+
+    @Test func anotherSearchIsNotReadOutAsFuel() async {
+        let h = RideHarness(), finder = FakeStopFinder()
+        h.startRide()
+        h.spy.riddenLine = (RouteLine(points: [h.office, FakeDirections.point(h.office, x: 0, y: 9_000)])!, 0)
+        h.model.stopFinder = finder
+        h.emit()
+        finder.holdPlaces = true
+        async let answer = h.model.findFuelByVoice()
+        while finder.heldPlaces == nil { await Task.yield() }
+        finder.holdPlaces = false
+        finder.found = []
+        h.model.findStops(.rest)
+        #expect(await answer == "The search for fuel was stopped.")
+    }
+
     @Test func justRidingAndEndingByVoice() {
         let h = RideHarness()
         #expect(h.model.endRideByVoice() == AppModel.notRiding && h.model.blockRoadByVoice().english == AppModel.notRiding)
