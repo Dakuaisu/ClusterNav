@@ -13,6 +13,22 @@ struct AppReviewTests {
         #expect(used.count == 1 && used[0]["NSPrivacyAccessedAPITypeReasons"] as? [String] == ["CA92.1"] && plist["NSPrivacyTracking"] as? Bool == false)
     }
 
+    /// App Store Connect wants every orientation from an iPad app, and the same version in each extension.
+    @Test func theAppIsForIPhoneAndItsExtensionsHaveItsVersion() throws {
+        let folder = try #require(Bundle.main.builtInPlugInsURL)
+        let extensions = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "appex" }.compactMap(Bundle.init(url:))
+        #expect(extensions.count == 2)
+        let version = try #require(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
+        #expect(version.contains(/^\d+\.\d+/))
+        for bundle in [Bundle.main] + extensions {
+            let info = try #require(bundle.infoDictionary)
+            #expect(info["UIDeviceFamily"] as? [Int] == [1], "\(bundle.bundlePath)")
+            #expect(info["CFBundleShortVersionString"] as? String == version)
+            #expect(info["CFBundleVersion"] as? String == Bundle.main.infoDictionary?["CFBundleVersion"] as? String)
+        }
+    }
+
     @Test func theBikeIconExists() {
         for name in [BikeSymbol.filled, BikeSymbol.outline, "bicycle"] { #expect(UIImage(systemName: name) != nil, "\(name)") }
     }
