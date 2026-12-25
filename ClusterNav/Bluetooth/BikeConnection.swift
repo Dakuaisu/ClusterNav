@@ -47,6 +47,8 @@ final class BikeConnection: NSObject {
     @ObservationIgnored var onStateChange: ((BikeLinkState) -> Void)?
     private(set) var discovered: [DiscoveredBike] = []
     private(set) var rememberedBikeID: UUID?
+    /// As the rider saw it in the scan.
+    private(set) var rememberedBikeName: String?
     /// What kind of dashboard the remembered bike has. Bikes from before there was a choice are Bajaj ones.
     private(set) var profile = ClusterProfile.bajaj
     private(set) var tvsModel: TVSModel?
@@ -93,6 +95,7 @@ final class BikeConnection: NSObject {
 
     static let restoreIdentifier = "com.n250ride.cluster-central"
     private static let rememberedKey = "rememberedBikeID"
+    private static let nameKey = "rememberedBikeName"
     private static let profileKey = "rememberedBikeKind"
     private static let tvsKey = "rememberedTVSModel"
     private static let colourKey = "rememberedBikeHasColourScreen"
@@ -115,6 +118,7 @@ final class BikeConnection: NSObject {
         self.clock = clock
         self.defaults = defaults
         rememberedBikeID = defaults.string(forKey: Self.rememberedKey).flatMap(UUID.init(uuidString:))
+        rememberedBikeName = defaults.string(forKey: Self.nameKey)
         profile = defaults.string(forKey: Self.profileKey).flatMap(ClusterDriverID.init(rawValue:)).map(ClusterProfile.profile) ?? .bajaj
         tvsModel = defaults.string(forKey: Self.tvsKey).flatMap(TVSModel.init(rawValue:))
         hasColourScreen = defaults.bool(forKey: Self.colourKey)
@@ -177,6 +181,7 @@ final class BikeConnection: NSObject {
         if bike.id != rememberedBikeID { setTVSModel(nil) }
         rememberedBikeID = bike.id
         defaults.set(bike.id.uuidString, forKey: Self.rememberedKey)
+        remember(name: bike.name)
         remember(bike.kind ?? .bajaj)
         rememberColourScreen(Self.hasColourScreen(name: bike.name, characteristics: []))
         stopScan()
@@ -199,6 +204,13 @@ final class BikeConnection: NSObject {
             dropLinkForReconnect()
         }
     }
+
+    private func remember(name: String?) {
+        rememberedBikeName = name
+        defaults.set(name, forKey: Self.nameKey)
+    }
+
+    private var names: [String] { [rememberedBikeName, peripheral?.name].compactMap { $0 } }
 
     private func remember(_ found: ClusterProfile) {
         profile = found
@@ -249,6 +261,7 @@ final class BikeConnection: NSObject {
         knowsThisPhone = false
         if let rememberedBikeID { BikeKeys.delete(rememberedBikeID) }
         setTVSModel(nil)
+        remember(name: nil)
         rememberedBikeID = nil
         defaults.removeObject(forKey: Self.rememberedKey)
         defaults.removeObject(forKey: Self.profileKey)
@@ -436,6 +449,7 @@ final class BikeConnection: NSObject {
 
     private func discoverLink(_ target: CBPeripheral) {
         retryTask?.cancel()
+        if rememberedBikeName == nil { remember(name: target.name) }
         state = .discovering
         startDiscoveryTimeout(for: target)
         target.discoverServices(ClusterProfile.all.flatMap { [$0.service] + $0.otherServices }.map { CBUUID(string: $0) })
@@ -505,7 +519,7 @@ final class BikeConnection: NSObject {
 
     /// The services say what kind it is, and the name has to agree. Nothing has been written yet.
     private func identify(_ services: [CBService]) -> (profile: ClusterProfile, service: CBService)? {
-        for profile in ClusterProfile.all where profile.accepts(name: peripheral?.name) {
+        for profile in ClusterProfile.all where profile.accepts(names: names) {
             if let service = services.first(where: { $0.uuid == CBUUID(string: profile.service) }) { return (profile, service) }
         }
         return nil
@@ -516,7 +530,7 @@ final class BikeConnection: NSObject {
             discoveryTimeout?.cancel()
             return state = .needsModel
         }
-        guard let current = peripheral, let driver = found.driver(name: current.name, tvsModel: tvsModel) else {
+        guard let current = peripheral, let driver = found.driver(names: names, tvsModel: tvsModel) else {
             return endFailedLink(.incompatible(.serviceNotFound), cancelPeripheral: true)
         }
         let characteristics = service.characteristics ?? []
@@ -681,7 +695,7 @@ final class BikeConnection: NSObject {
         lifecycle.resetRetryBudget()
         let transport = CoreBluetoothClusterTransport(peripheral: peripheral, navigation: navigation, status: status)
         self.transport = transport
-        rememberColourScreen(Self.hasColourScreen(name: peripheral.name, characteristics: (navigation.service?.characteristics ?? []).map(\.uuid)))
+        rememberColourScreen(Self.hasColourScreen(name: names.joined(separator: " "), characteristics: (navigation.service?.characteristics ?? []).map(\.uuid)))
         coordinator.blinksCloseTurns = !hasColourScreen
         installValidatedLink(transport, info: info)
     }
@@ -755,12 +769,14 @@ extension BikeConnection: CBCentralManagerDelegate {
     nonisolated func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                                     advertisementData: [String: Any], rssi RSSI: NSNumber) {
         let id = peripheral.identifier
-        let name = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? peripheral.name
+        let advertised = advertisementData[CBAdvertisementDataLocalNameKey] as? String
+        let name = advertised ?? peripheral.name
         let rssi = RSSI.intValue
         MainActor.assumeIsolated {
             guard let name, !name.isEmpty else { return }
             if let index = discovered.firstIndex(where: { $0.id == id }) {
                 discovered[index].rssi = rssi
+                if let advertised, !advertised.isEmpty { discovered[index].name = advertised }
             } else {
                 discovered.append(DiscoveredBike(id: id, name: name, rssi: rssi))
             }

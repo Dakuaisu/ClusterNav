@@ -185,7 +185,7 @@ struct BikeView: View {
 
     private var bikeIdentity: some View {
         Label {
-            Text(selectedBike?.name ?? "Your bike")
+            Text(selectedBike?.name ?? model.bike.rememberedBikeName ?? "Your bike")
                 .font(.headline)
         } icon: {
             Image(systemName: "motorcycle")

@@ -160,4 +160,10 @@ struct ClusterProfileTests {
         #expect(ClusterProfile.likely(name: "TVS12345")?.id == .tvsNtorq && ClusterProfile.likely(name: "Headphones") == nil)
         #expect(Set(ClusterProfile.all.map(\.id)) == Set(ClusterDriverID.allCases))
     }
+    @Test func theNameABikeWasPickedByCountsToo() {
+        #expect(ClusterProfile.suzuki.driver(names: ["SBM210000000", "BLE Device"]) != nil && ClusterProfile.suzuki.driver(names: ["Smart Scale"]) == nil)
+        #expect(ClusterProfile.tripper.driver(names: ["Tripper", "RE_DISP"]) != nil && !ClusterProfile.tripper.accepts(names: []))
+        #expect(ClusterProfile.bajaj.accepts(names: []) && ClusterProfile.tvs.driver(names: ["TVS12345"], tvsModel: .ntorq) != nil)
+        for names in [["TVS12345", "TVS iQube"], ["IQUBE", "TVS12345"]] { #expect(ClusterProfile.tvs.driver(names: names, tvsModel: .ntorq) == nil) }
+    }
 }

@@ -72,6 +72,14 @@ struct OtherDashboardTests {
         #expect(h.model.bike.profile == .bajaj && RideHarness(defaults: defaults).model.bike.profile == .bajaj)
     }
 
+    @Test func aBikeKeepsTheNameItWasPickedBy() {
+        let h = RideHarness()
+        h.model.bike.select(DiscoveredBike(id: UUID(), name: "SBM210000000", rssi: -50))
+        #expect([h, RideHarness(defaults: h.defaults)].allSatisfy { $0.model.bike.rememberedBikeName == "SBM210000000" })
+        h.model.bike.forgetBike()
+        #expect([h, RideHarness(defaults: h.defaults)].allSatisfy { $0.model.bike.rememberedBikeName == nil })
+    }
+
     @Test func theBluetoothIdentifiersAreReal() {
         for profile in ClusterProfile.all {
             #expect(CBUUID(string: profile.service).uuidString == profile.service.uppercased(), "\(profile.name)")

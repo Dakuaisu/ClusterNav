@@ -153,6 +153,15 @@ public struct ClusterProfile: Sendable, Equatable {
         }
     }
 
+    /// A device can advertise one name and give another once connected. One that fits is enough; an iQube is refused by either.
+    public func accepts(names: [String]) -> Bool {
+        id == .tvsNtorq ? names.allSatisfy { accepts(name: $0) } : accepts(name: nil) || names.contains { accepts(name: $0) }
+    }
+
+    public func driver(names: [String], tvsModel: TVSModel? = nil) -> (any ClusterDriver)? {
+        accepts(names: names) ? driver(name: names.first { accepts(name: $0) }, tvsModel: tvsModel) : nil
+    }
+
     /// A guess from the advertised name alone, to label a scan. Never enough to write anything.
     public static func likely(name: String?) -> ClusterProfile? {
         if tripper.accepts(name: name) { return .tripper }
