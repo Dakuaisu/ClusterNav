@@ -152,6 +152,8 @@ final class RideTrackStore {
     @ObservationIgnored private var hasGap = false
     @ObservationIgnored private var lastFlush: Date?
     @ObservationIgnored private var pendingNavigationFlush: UUID?
+    /// Said again after every recording, because only deleting all tracks gets rid of those files.
+    @ObservationIgnored private var unreadableTracks: String?
     /// Checkpoints are encoded and written here: a long ride takes long enough to drop
     /// frames. Everything else that touches a track file waits for it first, so an old
     /// checkpoint can neither replace a newer save nor bring back a deleted track.
@@ -211,7 +213,8 @@ final class RideTrackStore {
         }
         index.sort { $0.startedAt < $1.startedAt }
         if changed { saveIndex() }
-        if unreadable { problem = Self.unreadable }
+        if unreadable { unreadableTracks = Self.unreadable }
+        problem = unreadableTracks
         publish()
     }
 
@@ -236,12 +239,6 @@ final class RideTrackStore {
         guard enabled, !index.contains(where: { $0.id == id }) else { return }
         if let active { finish(active.id, now: startedAt) }
         closeAbandonedDrafts()
-        while index.count >= Self.maxTracks, let oldest = index.first {
-            guard delete(oldest.id) else {
-                problem = "Track storage is full and the oldest recap couldn't be removed. Delete a recap first."
-                return
-            }
-        }
         let epoch = defaults.string(forKey: Self.epochKey) ?? UUID().uuidString
         defaults.set(epoch, forKey: Self.epochKey)
         let track = RideTrack(id: id, startedAt: startedAt, consentEpoch: epoch,
@@ -376,16 +373,21 @@ final class RideTrackStore {
         track.endedAt = now
         track.complete = !hasGap
         let saved = write(track, to: file)
-        // An unsaved ending leaves the draft on disk, which a relaunch shows as unfinished.
-        if !saved { track.complete = false }
+        // The draft on disk has no ending either. It gets one when the next ride begins.
+        if !saved {
+            track.complete = false
+            track.endedAt = nil
+        }
         active = nil
         activeFile = nil
         legStartedAt = nil
         cached = track
         record(track)
         saveIndex()
-        problem = saved ? nil : Self.saveFailed
+        problem = saved ? unreadableTracks : Self.saveFailed
         publish()
+        // Not when a ride begins: one that ends within a minute isn't kept.
+        while index.count > Self.maxTracks, let oldest = index.first, delete(oldest.id) {}
     }
 
     /// Saves now, before returning. For moments with nothing after them, like a pause.
@@ -420,7 +422,7 @@ final class RideTrackStore {
 
     private func checkpointed(_ metadata: RideTrackMetadata, saved: Bool) {
         if saved {
-            problem = hasGap ? Self.incomplete : nil
+            problem = hasGap ? Self.incomplete : unreadableTracks
         } else {
             hasGap = true
             problem = Self.saveFailed
@@ -522,6 +524,7 @@ final class RideTrackStore {
         activeFile = nil
         cached = nil
         legStartedAt = nil
+        unreadableTracks = nil
         problem = nil
         publish()
         return true

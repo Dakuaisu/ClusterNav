@@ -198,6 +198,27 @@ struct RideTrackTests {
         #expect(saved.pointCount == RideTrackStore.maxPoints && !saved.complete)
     }
 
+    @Test func anEndingThatCouldNotBeSavedIsFinishedByTheNextRide() throws {
+        let state = TrackIOState()
+        let io = RecordIO(write: { data, url in
+            if state.shouldFail { throw CocoaError(.fileWriteOutOfSpace) }
+            try RecordIO.real.write(data, url)
+        }, excludeFromBackup: RecordIO.real.excludeFromBackup)
+        let store = RideTrackStore(directory: directory, defaults: defaults, io: io)
+        let id = RideID()
+        store.setEnabled(true)
+        store.begin(id, startedAt: start)
+        for second in 0..<3 { store.add(sample(Double(second)), now: start) }
+        store.flush()
+        state.failExclusion()
+        store.finish(id, now: start.addingTimeInterval(60))
+        #expect(store.problem != nil && store.tracks.first?.endedAt == nil && store.route(id)?.endedAt == nil)
+        state.recover()
+        store.begin(RideID(), startedAt: start.addingTimeInterval(100))
+        let closed = try #require(RideTrackStore(directory: directory, defaults: defaults).route(id))
+        #expect(closed.endedAt == start.addingTimeInterval(2) && !closed.complete)
+    }
+
     @Test func theLongestRecordingCanBeReadBackAsARoute() throws {
         let long = 1.0 / 3
         let navigation = TrackNavigation(state: "active", sequence: 1_000, generation: 100, maneuver: "roundaboutCounterClockwise", stepMetres: 100_000,
@@ -226,6 +247,9 @@ struct RideTrackTests {
             store.finish(id, now: began.addingTimeInterval(30))
         }
         #expect(store.problem == nil)
+        let short = RideID()
+        store.begin(short, startedAt: start.addingTimeInterval(10_000))
+        #expect(store.delete(short) && store.tracks.count == RideTrackStore.maxTracks, "a ride that isn't kept costs no other")
         let reloaded = RideTrackStore(directory: directory, defaults: defaults)
         #expect(reloaded.tracks.count == RideTrackStore.maxTracks)
         #expect(reloaded.route(ids[0]) == nil, "the oldest recap was removed")
@@ -285,6 +309,12 @@ struct RideTrackTests {
         let store = RideTrackStore(directory: directory, defaults: defaults)
         #expect(store.tracks.isEmpty && store.problem != nil)
         #expect(FileManager.default.fileExists(atPath: file.path))
+        store.setEnabled(true)
+        let id = RideID()
+        store.begin(id, startedAt: start)
+        for second in 0..<3 { store.add(sample(Double(second)), now: start) }
+        store.finish(id, now: start.addingTimeInterval(3))
+        #expect(store.delete(id) && store.problem != nil, "or nothing would offer to delete it")
         #expect(store.deleteAll())
         #expect(store.problem == nil && !FileManager.default.fileExists(atPath: file.path))
     }
@@ -805,4 +835,5 @@ private final class TrackIOState: @unchecked Sendable {
     var writes: Int { lock.lock(); defer { lock.unlock() }; return count }
     func recordWrite() { lock.lock(); defer { lock.unlock() }; count += 1 }
     func failExclusion() { lock.lock(); defer { lock.unlock() }; failure = true }
+    func recover() { lock.lock(); defer { lock.unlock() }; failure = false }
 }
