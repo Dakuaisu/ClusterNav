@@ -200,6 +200,21 @@ struct AppleProviderAdapterTests {
         #expect(checks.last == .ready)
     }
 
+    @Test func aPositionThatStartWaitedForIsUsedOnce() throws {
+        let route = try prepare([FakeDirections.route(from: origin)])
+        timers.advance(by: .seconds(10))
+        var fixes = 0, snapshots = 0
+        provider.onFix = { _ in fixes += 1 }
+        provider.onSnapshot = { _ in snapshots += 1 }
+        provider.checkStart(route.handle) { [provider] _ in
+            #expect(provider.commitPreparedRoute(route.handle, option: 0))
+            provider.startGuidance()
+        }
+        #expect(fixes == 0)
+        location.deliver(FakeDirections.point(origin, x: 70, y: 0), clock: timers.clock)
+        #expect(fixes == 1 && snapshots == 1, "otherwise one position beside the road counts twice towards leaving it")
+    }
+
     private func candidate(id: Int, line: [Coordinate], seconds: Double = 180) -> PlannedCandidate {
         var candidate = FakeDirections.route(from: origin)
         candidate.line = line

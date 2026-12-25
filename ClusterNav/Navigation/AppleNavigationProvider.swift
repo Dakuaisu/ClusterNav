@@ -761,8 +761,9 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                                                            receiptMonotonic: clock.now) else { continue }
             lastSample = sample
             lastFix = fix
-            serveWaiters(with: sample)
+            // First: a Start that waited for this position uses it too, and would handle it a second time.
             handle(fix)
+            serveWaiters(with: sample)
             shareHandler?(sample)
         }
     }
