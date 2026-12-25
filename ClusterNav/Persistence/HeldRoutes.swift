@@ -37,8 +37,12 @@ final class HeldRoutes {
         if record.map({ !(-300..<Self.lifetime).contains(now.timeIntervalSince($0.savedAt)) }) ?? true { clear() }
     }
 
-    func setActive(_ route: PlannedCandidate?, to target: Coordinate, ride: RideID) {
+    private func open(_ ride: RideID) {
         if record?.ride != ride { record = Record(ride: ride, savedAt: Date()) }
+    }
+
+    func setActive(_ route: PlannedCandidate?, to target: Coordinate, ride: RideID) {
+        open(ride)
         record?.active = route
         record?.target = target
     }
@@ -53,7 +57,7 @@ final class HeldRoutes {
     }
 
     func add(_ leg: Leg, ride: RideID) {
-        guard record?.ride == ride else { return }
+        open(ride)
         record?.legs.removeAll { $0.from == leg.from && $0.to == leg.to }
         record?.legs.append(leg)
     }

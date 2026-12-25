@@ -2638,6 +2638,7 @@ final class AppModel {
             journeyStarted = true
             recoveryOffer = nil
             stage = .atStop(Self.pending(for: context))
+            fetchNextLeg()
             updateHealth()
             return
         }

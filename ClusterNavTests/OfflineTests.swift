@@ -113,6 +113,33 @@ struct OfflineRideTests {
         #expect(h.spy.requests.last?.reason == .offRoute)
     }
 
+    /// The ride was stopped at the first of two stops; `heldRoutes` says whether its routes were written in time.
+    private func interruptedAtAStop(heldRoutes: Bool = true) -> RideHarness {
+        h.model.recovery.setEnabled(true)
+        h.model.propose(h.office, label: "Office")
+        h.model.confirmDestination(label: "Office", saveAsFavourite: false, stops: [
+            RideDestination(coordinate: h.fuel.coordinate, label: "Fuel", provenance: .saved),
+            RideDestination(coordinate: Coordinate(latitude: 12.99, longitude: 77.61)!, label: "Tea", provenance: .saved)])
+        h.spy.pendingRoute?(.success(h.spy.options))
+        h.model.startNavigation()
+        h.emit(.arrived)
+        usleep(200_000)
+        if !heldRoutes { try? FileManager.default.removeItem(at: h.storage.appendingPathComponent("held-routes.json")) }
+        return RideHarness(storage: h.storage, defaults: h.defaults)
+    }
+
+    @Test func eachLaterLegIsAskedForOnceAfterAnInterruption() {
+        let again = interruptedAtAStop(heldRoutes: false)
+        again.model.resumeRecovery()
+        guard case .atStop = again.model.stage else { Issue.record("\(again.model.stage)"); return }
+        #expect(again.spy.legs.map(\.from) == [h.fuel.coordinate])
+        for leg in 0..<2 {
+            again.spy.legs[leg].answer(route(h.fuel.coordinate))
+            again.wait(10)
+        }
+        #expect(again.spy.legs.map(\.to) == [Coordinate(latitude: 12.99, longitude: 77.61)!, h.office])
+    }
+
     @Test func aBlockedRoadOutlivesAnInterruptionButNotTheRide() {
         h.model.recovery.setEnabled(true)
         h.startRide()
