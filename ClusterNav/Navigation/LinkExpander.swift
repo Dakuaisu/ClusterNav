@@ -23,18 +23,24 @@ enum LinkExpander {
 
     static func expand(_ url: URL) async -> URL? {
         guard mayFollow(url) else { return nil }
-        let guardDelegate = RedirectGuard()
-        let session = URLSession(configuration: .ephemeral, delegate: guardDelegate, delegateQueue: nil)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForResource = 2 * timeout
+        let session = URLSession(configuration: configuration, delegate: RedirectGuard(), delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = "HEAD"
-        guard let response = try? await session.data(for: request).1, var final = response.url,
-              mayFollow(final) else { return nil }
+        return (try? await session.data(for: request).1).flatMap(end)
+    }
+
+    /// Where the redirects led. Nil when one was refused: the answer is then that redirect itself.
+    static func end(of response: URLResponse) -> URL? {
+        guard let response = response as? HTTPURLResponse, !(300..<400).contains(response.statusCode),
+              let final = response.url, mayFollow(final) else { return nil }
         if final.host?.hasPrefix("consent.") == true,
            let next = URLComponents(url: final, resolvingAgainstBaseURL: false)?
             .queryItems?.first(where: { $0.name == "continue" })?.value,
            let continued = URL(string: next), mayFollow(continued) {
-            final = continued
+            return continued
         }
         return final
     }
@@ -51,6 +57,9 @@ private final class RedirectGuard: NSObject, URLSessionTaskDelegate, @unchecked 
             return redirects
         }
         guard count <= LinkExpander.maxRedirects, let url = request.url, LinkExpander.mayFollow(url) else { return nil }
+        // After a 303 it would download the page.
+        var request = request
+        request.httpMethod = "HEAD"
         return request
     }
 }

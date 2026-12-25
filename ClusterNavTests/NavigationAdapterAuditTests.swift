@@ -97,6 +97,17 @@ struct NavigationAdapterAuditTests {
         #expect(MapKitDirectionsClient.failure(NSError(domain: MKErrorDomain, code: 1, userInfo: [NSUnderlyingErrorKey: URLError(.timedOut)])) == .network)
     }
 
+    @Test func aRefusedRedirectIsNotReadAsThePlace() throws {
+        func end(_ link: String, _ status: Int) throws -> URL? {
+            let url = try #require(URL(string: link))
+            return LinkExpander.end(of: try #require(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)))
+        }
+        #expect(try end("https://www.google.com/url?q=https://elsewhere.example/@12.97,77.59", 302) == nil)
+        #expect(try end("https://www.google.com/maps/@12.97,77.59,15z", 200) != nil)
+        #expect(try end("https://consent.google.com/m?continue=https://www.google.com/maps/@12.97,77.59,15z", 200)?.host == "www.google.com")
+        #expect(try end("https://elsewhere.example/@12.97,77.59", 200) == nil)
+    }
+
     private func mapItem(named name: String) -> MKMapItem {
         let location = CLLocation(latitude: 12.97, longitude: 77.59)
         let item: MKMapItem
