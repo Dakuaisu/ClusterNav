@@ -489,7 +489,7 @@ final class GroupRide {
             line = SpokenLine("\(Self.called(rider)): \(Self.label(kind))",
                               "\(Self.called(rider, in: .spanish)): \(Self.label(kind, in: .spanish))")
             urgent = kind == .help
-            if kind == .allGood, banner?.text == "\(Self.called(rider)): \(Self.label(.help))" { dismissBanner() }
+            if kind == .allGood { withdrawHelp(rider) }
         case .meet(let rider):
             meetIsWaiting = false
             line = SpokenLine("\(Self.called(rider)) set a meeting point", "\(Self.called(rider, in: .spanish)) puso un punto de encuentro")
@@ -508,12 +508,22 @@ final class GroupRide {
     }
 
     private func show(_ text: String, urgent: Bool = false) {
-        // A call for help stays until it is dismissed.
-        if banner?.urgent == true, !urgent { return }
+        // A call for help stays until it is dismissed, also when somebody else needs help too.
+        if let banner, banner.urgent {
+            guard urgent, !banner.text.components(separatedBy: "\n").contains(text) else { return }
+            self.banner = Banner(text: banner.text + "\n" + text, urgent: true)
+            return
+        }
         bannerTimer?.cancel()
         banner = Banner(text: text, urgent: urgent)
         guard !urgent else { return }
         bannerTimer = timers.schedule(after: .seconds(8)) { [weak self] in self?.banner = nil }
+    }
+
+    private func withdrawHelp(_ rider: String) {
+        guard let banner, banner.urgent else { return }
+        let others = banner.text.components(separatedBy: "\n").filter { $0 != "\(Self.called(rider)): \(Self.label(.help))" }
+        if others.isEmpty { dismissBanner() } else { self.banner = Banner(text: others.joined(separator: "\n"), urgent: true) }
     }
 
     func dismissBanner() {

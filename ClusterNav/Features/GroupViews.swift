@@ -13,7 +13,7 @@ struct GroupStrip: View {
                 if let banner = group.banner {
                     HStack(spacing: 10) {
                         Image(systemName: banner.urgent ? "exclamationmark.triangle.fill" : "person.2.wave.2.fill")
-                        Text(banner.text).font(.headline).lineLimit(2)
+                        Text(banner.text).font(.headline).lineLimit(banner.urgent ? 5 : 2)
                         Spacer(minLength: 0)
                         if banner.urgent {
                             Button("Dismiss", systemImage: "xmark") { group.dismissBanner() }

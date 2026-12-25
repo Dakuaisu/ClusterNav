@@ -187,6 +187,19 @@ struct GroupRideFlowTests {
         #expect(friend.model.group.banner?.text == "Asha: needs help")
     }
 
+    @Test func aSecondCallForHelpDoesNotHideTheFirst() throws {
+        try joinBoth()
+        let third = RideHarness(relay: relay)
+        third.model.group.name = "Meera"
+        third.model.joinGroup(try #require(me.model.group.membership?.invite))
+        for rider in [friend, third, friend] { rider.model.group.say(.help) }
+        #expect(me.model.group.banner?.text == "Ravi: needs help\nMeera: needs help")
+        friend.model.group.say(.allGood)
+        #expect(me.model.group.banner?.text == "Meera: needs help" && me.model.group.banner?.urgent == true)
+        third.model.group.say(.allGood)
+        #expect(me.model.group.banner?.text == "Meera: all good")
+    }
+
     @Test func aMeetingPointIsSharedAndBecomesTheNextStop() throws {
         me.startRide()
         try joinBoth()
