@@ -86,6 +86,43 @@ struct ReroutingTests {
         #expect(r.model.blocked.isEmpty)
     }
 
+    @Test func aSearchThatTakesAWhileIsNotCutShort() {
+        ride([at(0, 0), at(0, 9_000)])
+        _ = r.run([.fix(x: 0, y: 100, speed: 5)])
+        r.model.reportBlockedRoad(metres: 500)
+        func answer(_ result: Result<[PlannedCandidate], RouteRequestFailure>) {
+            r.timers.advance(by: .seconds(6))
+            r.directions.answer(result)
+        }
+        answer(.success([planned([at(0, 100), at(0, 9_000)], 500)]))
+        let east = r.directions.queries.last!.destination
+        answer(.success([planned([at(0, 100), at(400, 100), east], 60)]))
+        answer(.success([planned([east, at(400, 9_000), at(0, 9_000)], 700)]))
+        answer(.failure(.noRoute))
+        #expect(onto([at(400, 9_000)]) && r.model.routeOperation == .idle)
+    }
+
+    @Test(arguments: [RouteRequestFailure.network, .throttled]) func aSearchThatBreaksOffDoesNotSayThereIsNoWay(_ failure: RouteRequestFailure) {
+        ride([at(0, 0), at(0, 9_000)])
+        _ = r.run([.fix(x: 0, y: 100, speed: 5)])
+        r.model.reportBlockedRoad(metres: 500)
+        r.directions.answer(.success([planned([at(0, 100), at(0, 9_000)], 500)]))
+        r.directions.answer(.failure(failure))
+        #expect(r.model.routeOperation == .failed(.manual, failure.message) && !r.directions.isWaiting)
+    }
+
+    @Test func aWayAlreadyFoundIsTakenWhenTheConnectionGoes() {
+        ride([at(0, 0), at(0, 9_000)])
+        _ = r.run([.fix(x: 0, y: 100, speed: 5)])
+        r.model.reportBlockedRoad(metres: 500)
+        r.directions.answer(.success([planned([at(0, 100), at(0, 9_000)], 500)]))
+        let east = r.directions.queries.last!.destination
+        r.directions.answer(.success([planned([at(0, 100), at(400, 100), east], 60)]))
+        r.directions.answer(.success([planned([east, at(400, 9_000), at(0, 9_000)], 700)]))
+        r.directions.answer(.failure(.network))
+        #expect(onto([at(400, 9_000)]) && r.model.routeOperation == .idle)
+    }
+
     @Test func aDetourThroughADeadEndIsDrawnAndMeasuredWithoutIt() throws {
         ride([at(0, 0), at(0, 9_000)])
         _ = r.run([.fix(x: 0, y: 100, speed: 5)])

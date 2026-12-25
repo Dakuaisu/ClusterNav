@@ -104,6 +104,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     private var prepared: [PreparedRouteHandle: Prepared] = [:]
     private var previewing: (handle: PreparedRouteHandle, option: RouteOption.ID)?
     private var pendingOperation: UUID?
+    private var patience: TimerToken?
     private var waiters: [FixWaiter] = []
     private var owners: Set<LocationOwner> = []
     private var overlays: [MKPolyline] = []
@@ -128,7 +129,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     private var hiddenTrackingMode: MKUserTrackingMode?
     private(set) var locationCallbacks = 0
 
-    /// Weak signal can leave a request hanging. With something to fall back on, don't wait longer.
+    /// Weak signal can leave a request hanging. With something to fall back on, don't wait longer for one.
     static let directionsPatience: Duration = .seconds(12)
     static let approachRetryInterval: Duration = .seconds(30)
     static let fixTimeout: Duration = .seconds(15)
@@ -227,10 +228,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                                         alternatives: request.alternatives && request.follow == nil || course != nil || !request.avoiding.isEmpty)
             let offline = self.offlineAnswer(request, from: sample.coordinate, followTarget: target, joinAlong: joinAlong)
             let canWait = offline == nil && !request.reason.keepsSession
-            var patience: TimerToken?
             let answer: @MainActor (Result<[PlannedCandidate], RouteRequestFailure>) -> Void = { [weak self] result in
                 guard let self, self.pendingOperation == operation else { return }
-                patience?.cancel()
                 self.finishOperation(operation)
                 switch result {
                 case .success(var candidates):
@@ -253,20 +252,26 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
             }
             if !canWait, self.isOffline() { return answer(.failure(.network)) }
             Self.log.info("directions request started reason=\(request.reason.rawValue, privacy: .public)")
-            if !canWait {
-                patience = self.timers.schedule(after: Self.directionsPatience) { [weak self] in
-                    guard let self, self.pendingOperation == operation else { return }
-                    self.directions.cancel()
-                    answer(.failure(.network))
-                }
-            }
-            self.calculate(query, avoiding: request.avoiding, completion: answer)
+            self.calculate(query, avoiding: request.avoiding, canWait: canWait, completion: answer)
         }
     }
 
-    private func calculate(_ query: DirectionsQuery, avoiding blocked: [BlockedRoad],
-                           completion: @escaping @MainActor (Result<[PlannedCandidate], RouteRequestFailure>) -> Void) {
+    private func ask(_ query: DirectionsQuery, canWait: Bool,
+                     completion: @escaping @MainActor (Result<[PlannedCandidate], RouteRequestFailure>) -> Void) {
+        patience?.cancel()
+        patience = canWait ? nil : timers.schedule(after: Self.directionsPatience) { [weak self] in
+            self?.directions.cancel()
+            completion(.failure(.network))
+        }
         directions.calculate(query) { [weak self] result in
+            self?.patience?.cancel()
+            completion(result)
+        }
+    }
+
+    private func calculate(_ query: DirectionsQuery, avoiding blocked: [BlockedRoad], canWait: Bool,
+                           completion: @escaping @MainActor (Result<[PlannedCandidate], RouteRequestFailure>) -> Void) {
+        ask(query, canWait: canWait) { [weak self] result in
             guard let self, !blocked.isEmpty, case .success(let candidates) = result else { return completion(result) }
             let clear = Self.clear(candidates, of: blocked)
             if !clear.isEmpty { return completion(.success(clear)) }
@@ -282,10 +287,16 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     private func findWayRound(_ places: ArraySlice<Coordinate>, _ query: DirectionsQuery, avoiding blocked: [BlockedRoad],
                               found: [PlannedCandidate],
                               completion: @escaping @MainActor (Result<[PlannedCandidate], RouteRequestFailure>) -> Void) {
+        let best = found.min { $0.option.expectedSeconds < $1.option.expectedSeconds }
         // Further away is tried only when neither side nearer by was any use.
         guard let place = places.first, found.isEmpty || !places.count.isMultiple(of: 2) else {
-            let best = found.min { $0.option.expectedSeconds < $1.option.expectedSeconds }
             return completion(best.map { .success([$0]) } ?? .failure(.blocked))
+        }
+        /// A lost connection says nothing about the roads, so it ends the search.
+        func isAnswer(_ result: Result<[PlannedCandidate], RouteRequestFailure>) -> Bool {
+            guard case .failure(let failure) = result, failure == .network || failure == .throttled else { return true }
+            completion(best.map { .success([$0]) } ?? .failure(failure))
+            return false
         }
         let next: @MainActor (PlannedCandidate?) -> Void = { [weak self] way in
             self?.findWayRound(places.dropFirst(), query, avoiding: blocked, found: found + [way].compactMap { $0 }, completion: completion)
@@ -293,9 +304,11 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         var there = query, onward = query
         there.destination = place
         onward.origin = place
-        directions.calculate(there) { [weak self] result in
+        ask(there, canWait: false) { [weak self] result in
+            guard isAnswer(result) else { return }
             guard let first = (try? result.get()).flatMap({ Self.clear($0, of: blocked).first }) else { return next(nil) }
-            self?.directions.calculate(onward) { result in
+            self?.ask(onward, canWait: false) { result in
+                guard isAnswer(result) else { return }
                 guard let self, let second = (try? result.get()).flatMap({ Self.clear($0, of: blocked).first }) else { return next(nil) }
                 let route = first.route.joined(to: second.route, drivingSide: self.drivingSide)
                 next(PlannedCandidate(route: route, line: route.steps.flatMap(\.points), option: RouteOption(
@@ -553,6 +566,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
 
     private func finishOperation(_ operation: UUID) {
         if pendingOperation == operation { pendingOperation = nil }
+        patience?.cancel()
         release(.acquisition(operation))
     }
 
