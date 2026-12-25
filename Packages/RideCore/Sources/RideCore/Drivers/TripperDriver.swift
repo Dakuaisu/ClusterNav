@@ -27,8 +27,10 @@ enum TripperFrame {
     static let askIdentity = make([0x30])
 
     static func pin(_ digits: String) -> [UInt8]? {
-        guard digits.utf8.count == 6, digits.utf8.allSatisfy({ (0x30...0x39).contains($0) }) else { return nil }
-        return make([0x20] + Array(digits.utf8))
+        // Some keyboards type digits of their own.
+        let values = digits.compactMap(\.wholeNumberValue)
+        guard values.count == 6, digits.count == 6, values.allSatisfy({ (0...9).contains($0) }) else { return nil }
+        return make([0x20] + values.map { 0x30 + UInt8($0) })
     }
 
     /// The half of the day is in the top two bits, as the maker's iPhone app sends it.

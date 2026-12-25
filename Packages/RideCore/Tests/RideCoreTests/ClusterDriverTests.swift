@@ -140,7 +140,8 @@ struct TripperDriverTests {
     @Test func pairingWaitsForThePodsOwnYes() {
         var (handshake, first) = TripperHandshake.begin(paired: false, clock: clock)
         #expect(first == [TripperFrame.showPIN] && handshake.step == .needsPIN(wasWrong: false))
-        #expect(handshake.enter("12345") == nil && handshake.enter("12a456") == nil && handshake.enter("१२३४५६") == nil)
+        #expect(handshake.enter("12345") == nil && handshake.enter("12a456") == nil && handshake.enter("½23456") == nil)
+        #expect(TripperFrame.pin("१२३४५६") == TripperFrame.pin("123456"), "some keyboards type digits of their own")
         #expect(handshake.enter("123456").map { Array($0[0...6]) } == [0x20] + Array("123456".utf8))
         #expect(handshake.received([0x20, 0x01], clock: clock).isEmpty && handshake.step == .checkingPIN, "a damaged answer is no answer")
         #expect(handshake.received(TripperFrame.make([0x20, 0x00]), clock: clock) == [TripperFrame.showPIN])
@@ -160,6 +161,7 @@ struct ClusterProfileTests {
         #expect(ClusterProfile.likely(name: "TVS12345")?.id == .tvsNtorq && ClusterProfile.likely(name: "Headphones") == nil)
         #expect(Set(ClusterProfile.all.map(\.id)) == Set(ClusterDriverID.allCases))
     }
+
     @Test func theNameABikeWasPickedByCountsToo() {
         #expect(ClusterProfile.suzuki.driver(names: ["SBM210000000", "BLE Device"]) != nil && ClusterProfile.suzuki.driver(names: ["Smart Scale"]) == nil)
         #expect(ClusterProfile.tripper.driver(names: ["Tripper", "RE_DISP"]) != nil && !ClusterProfile.tripper.accepts(names: []))

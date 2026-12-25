@@ -301,7 +301,7 @@ struct PodCodeEntry: View {
                     Text("Pair")
                 }
                 .buttonStyle(PrimaryButtonStyle())
-                .disabled(code.filter(\.isNumber).count != 6)
+                .disabled(code.filter(\.isWholeNumber).count != 6)
                 .accessibilityIdentifier("podPairButton")
             }
         }

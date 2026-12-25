@@ -81,6 +81,8 @@ final class BikeConnection: NSObject {
     @ObservationIgnored private var stepTimer: Task<Void, Never>?
     @ObservationIgnored private var pairingTask: Task<Void, Never>?
     @ObservationIgnored private var replies: PodReplies?
+    /// Packets sent to a Pod before the pump took over, whose answers are still to come.
+    @ObservationIgnored private var podAnswersDue = 0
     /// Found while the link is checked, before anything is written.
     @ObservationIgnored private var checked: (info: ClusterLinkInfo, write: CBCharacteristic)?
     @ObservationIgnored private var wantConnection = false
@@ -504,6 +506,7 @@ final class BikeConnection: NSObject {
         steps = []
         waitingFor = nil
         stepTimer?.cancel()
+        podAnswersDue = 0
         checked = nil
         driver = nil
         if retire { lifecycle.retire() }
@@ -643,11 +646,19 @@ final class BikeConnection: NSObject {
             for packet in packets {
                 try? await Task.sleep(for: .milliseconds(200))
                 guard !Task.isCancelled, let self, lifecycle.epoch == epoch else { return }
-                transport?.write(packet, to: .navigation, mode: checked?.info.navigationWriteMode ?? .withoutResponse)
+                writeToPod(packet)
             }
             var waited = 0
             while !Task.isCancelled, let self, lifecycle.epoch == epoch, let step = handshake?.step {
-                if step == .done { return openLink(greeting: []) }
+                if step == .done {
+                    // The pump would take an answer still to come for one to its own first packet.
+                    try? await Task.sleep(for: .milliseconds(200))
+                    guard !Task.isCancelled, lifecycle.epoch == epoch else { return }
+                    if podAnswersDue == 0 { return openLink(greeting: []) }
+                    waited += 1
+                    if waited >= 15 { return dropLinkForReconnect() }
+                    continue
+                }
                 try? await Task.sleep(for: .seconds(2))
                 guard !Task.isCancelled else { return }
                 waited += 1
@@ -655,9 +666,15 @@ final class BikeConnection: NSObject {
                     handshake?.gaveNoAnswer()
                     showPairing()
                 }
-                transport?.write(TripperHandshake.keepOpen, to: .navigation, mode: checked?.info.navigationWriteMode ?? .withoutResponse)
+                writeToPod(TripperHandshake.keepOpen)
             }
         }
+    }
+
+    private func writeToPod(_ packet: [UInt8]) {
+        let mode = checked?.info.navigationWriteMode ?? .withoutResponse
+        if mode == .withResponse { podAnswersDue += 1 }
+        transport?.write(packet, to: .navigation, mode: mode)
     }
 
     private func showPairing() {
@@ -671,7 +688,7 @@ final class BikeConnection: NSObject {
     /// The six digits on the Pod. False when they can't be right.
     @discardableResult
     func enterCode(_ digits: String) -> Bool {
-        guard let packet = handshake?.enter(digits.filter { !$0.isWhitespace }) else { return false }
+        guard let packet = handshake?.enter(digits.filter(\.isWholeNumber)) else { return false }
         sendToPod([packet])
         return true
     }
@@ -913,6 +930,7 @@ extension BikeConnection: CBPeripheralDelegate {
                 guard message == nil else { return endFailedLink(.interrupted, cancelPeripheral: true) }
                 return finished(step)
             }
+            if pump == nil, podAnswersDue > 0 { return podAnswersDue -= 1 }
             switch router.complete(uuid) {
             case .raw:
                 onConsoleEvent?(.wrote(characteristic: uuid, error: message))
