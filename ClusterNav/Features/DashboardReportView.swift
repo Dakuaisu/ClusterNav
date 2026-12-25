@@ -27,7 +27,7 @@ struct DashboardReportView: View {
                         Text(report).font(.caption2.monospaced()).textSelection(.enabled)
                     }
                 } footer: {
-                    Text("Park the bike with the ignition on. This only reads the list of Bluetooth services; it sends nothing to the bike. The report has the start of its Bluetooth name but no serial number, location or anything about you.")
+                    Text("Park the bike with the ignition on. This only reads the list of Bluetooth services; it sends nothing to the bike. The report has the bike's Bluetooth name without its serial number, and nothing about where you are.")
                 }
                 if inspector.step == .scanning, !inspector.devices.isEmpty {
                     Section("Nearby devices - tap your bike") {

@@ -41,7 +41,7 @@ final class DashboardInspector: NSObject {
     }
 
     func read(_ device: Device) {
-        guard let central, let peripheral = central.retrievePeripherals(withIdentifiers: [device.id]).first else { return }
+        guard step == .scanning, let central, let peripheral = central.retrievePeripherals(withIdentifiers: [device.id]).first else { return }
         central.stopScan()
         target = peripheral
         peripheral.delegate = self
@@ -147,11 +147,13 @@ extension DashboardInspector: CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     nonisolated func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
-        MainActor.assumeIsolated { finish(.failed("Couldn't connect to it.")) }
+        let id = peripheral.identifier
+        MainActor.assumeIsolated { if target?.identifier == id { finish(.failed("Couldn't connect to it.")) } }
     }
 
     nonisolated func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
-        MainActor.assumeIsolated { finish(.failed("It ended the connection before everything was read.")) }
+        let id = peripheral.identifier
+        MainActor.assumeIsolated { if target?.identifier == id { finish(.failed("It ended the connection before everything was read.")) } }
     }
 
     nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
