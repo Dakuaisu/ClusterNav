@@ -80,6 +80,7 @@ struct HeroDriverTests {
         for (metres, shown) in [(850, "008501"), (1_000, "00001k"), (9_400, "009.4k"), (9_600, "00010k"), (12_345, "00012k")] {
             #expect(HeroDriver.remaining(metres) == shown)
         }
+        #expect(Set([0, 999, 9_400, 999_999, 9_999_500, .max].map { HeroDriver.navigation("I", step: $0, clock: clock, remaining: $0, road: "").count }).count == 1)
         for (road, shown) in [("Short", "Short~~~~~~~~~~~~~"), ("A very long road name here", "A very long road n"),
                               ("Church Street / Kadamba Depot Rd", "Church Street Kada"), ("", "~~~~~~~~~~~~~~~~~~")] { #expect(HeroDriver.road(road) == shown) }
     }

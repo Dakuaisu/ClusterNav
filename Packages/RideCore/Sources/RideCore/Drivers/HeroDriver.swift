@@ -33,14 +33,14 @@ struct HeroDriver: ClusterDriver {
 
     /// Five characters and a unit, in the steps the maker's app uses: "0500 " 1, "01.2 " k.
     static func distance(_ metres: Int) -> String {
-        let m = max(metres, 0)
+        let m = min(max(metres, 0), 9_999_000)
         if m >= 975 { return pad(kilometres(m) + " ") + "k" }
         let step = m <= 100 ? 5 : m <= 300 ? 10 : 50
         return pad("\(max(Int((Double(m) / Double(step)).rounded()) * step, step)) ") + "1"
     }
 
     static func remaining(_ metres: Int) -> String {
-        let m = max(metres, 0)
+        let m = min(max(metres, 0), 9_999_000)
         return m <= 999 ? pad("\(m)") + "1" : pad(kilometres(m)) + "k"
     }
 
