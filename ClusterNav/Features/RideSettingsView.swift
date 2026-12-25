@@ -103,7 +103,7 @@ struct RideSettingsView: View {
                     Section {
                         Toggle("Simulation mode", isOn: Binding(get: { model.simulationMode },
                                                                 set: { model.setSimulationMode($0) }))
-                            .disabled(model.stage != .choosing || model.provider == nil)
+                            .disabled(model.stage != .choosing || model.provider == nil || model.group.isActive)
                             .accessibilityIdentifier("settingsSimulationToggle")
                         Toggle("Show Diagnostics tab", isOn: $model.diagnosticsTabEnabled)
                             .accessibilityIdentifier("diagnosticsTabToggle")
