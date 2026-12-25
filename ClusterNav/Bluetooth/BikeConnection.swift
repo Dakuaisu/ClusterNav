@@ -746,24 +746,23 @@ final class BikeConnection: NSObject {
         switch central.state {
         case .poweredOn:
             if case .unavailable = state { state = .idle }
-            if wantConnection || peripheral == nil { connectRemembered() }
             if scansWhenOn {
                 scansWhenOn = false
                 scan()
+            } else if wantConnection || peripheral == nil {
+                connectRemembered()
             }
-        case .poweredOff:
-            if releasingLink { finishLinkRelease(cancelPeripheral: false) } else { tearDownLink() }
-            state = .unavailable(.poweredOff)
-        case .unauthorized:
-            state = .unavailable(.unauthorized)
-        case .unsupported:
-            state = .unavailable(.unsupported)
-        case .resetting:
-            if releasingLink { finishLinkRelease(cancelPeripheral: false) } else { tearDownLink() }
-            state = .unavailable(.resetting)
+        case .poweredOff: radioLost(.poweredOff)
+        case .unauthorized: radioLost(.unauthorized)
+        case .unsupported: radioLost(.unsupported)
+        case .resetting: radioLost(.resetting)
         default:
             break
         }
+    }
+    private func radioLost(_ reason: BluetoothUnavailableReason) {
+        if releasingLink { finishLinkRelease(cancelPeripheral: false) } else { tearDownLink() }
+        state = .unavailable(reason)
     }
 }
 
@@ -773,10 +772,9 @@ extension BikeConnection: CBCentralManagerDelegate {
     }
 
     nonisolated func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
-        let restored = (dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral])?.first
-        let id = restored?.identifier
+        let restored = (dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral] ?? []).map(\.identifier)
         MainActor.assumeIsolated {
-            guard let id, id == rememberedBikeID,
+            guard let id = rememberedBikeID, restored.contains(id),
                   let target = self.central.retrievePeripherals(withIdentifiers: [id]).first else { return }
             wantConnection = true
             peripheral = target
