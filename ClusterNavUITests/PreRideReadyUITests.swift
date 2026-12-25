@@ -63,7 +63,7 @@ final class PreRideReadyUITests: XCTestCase {
         let stop = app.buttons["stopButton"]
         XCTAssertTrue(reveal(stop, in: app))
         stop.tap()
-        let endDialog = app.sheets["End this ride?"]
+        let endDialog = app.alerts["End this ride?"]
         XCTAssertTrue(endDialog.waitForExistence(timeout: 5))
         endDialog.buttons["End ride"].tap()
         XCTAssertTrue(app.textFields["searchField"].waitForExistence(timeout: 5))

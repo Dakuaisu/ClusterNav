@@ -31,12 +31,7 @@ struct FreeRideView: View {
         .padding(.bottom, 8)
         .environment(\.colorScheme, .dark)
         .sheet(isPresented: $showingSettings) { RideSettingsView() }
-        .confirmationDialog("End this ride?", isPresented: $confirmingEnd, titleVisibility: .visible) {
-            Button("End ride", role: .destructive) { model.stopNavigation() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            if model.group.isActive { Text("You also leave the group.") }
-        }
+        .modifier(EndRideQuestion(isPresented: $confirmingEnd))
     }
 
     /// Nil rather than an old value.

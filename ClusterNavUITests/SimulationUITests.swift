@@ -105,7 +105,7 @@ final class SimulationUITests: XCTestCase {
         add(shot)
         let stop = app.buttons["stopButton"]
         stop.tap()
-        let endDialog = app.sheets["End this ride?"]
+        let endDialog = app.alerts["End this ride?"]
         XCTAssertTrue(endDialog.waitForExistence(timeout: 5))
         XCTAssertTrue(endDialog.buttons["End ride"].exists)
         XCTAssertTrue(endDialog.buttons["Cancel"].exists)
@@ -143,7 +143,7 @@ final class SimulationUITests: XCTestCase {
 
         let stop = app.buttons["stopButton"]
         stop.tap()
-        let endDialog = app.sheets["End this ride?"]
+        let endDialog = app.alerts["End this ride?"]
         XCTAssertTrue(endDialog.waitForExistence(timeout: 5))
         endDialog.buttons["Cancel"].tap()
         XCTAssertTrue(endDialog.waitForNonExistence(timeout: 5))

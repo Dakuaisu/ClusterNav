@@ -184,14 +184,14 @@ struct LockBanner: View {
                 }
                 .accessibilityIdentifier("unlockDiagnosticsButton")
             }
-            .confirmationDialog("End the current ride?", isPresented: $confirmingEnd, titleVisibility: .visible) {
-                Button("End ride", role: .destructive) { model.endRideForDiagnostics() }
-            }
+            .modifier(EndRideQuestion(isPresented: $confirmingEnd))
         }
     }
 
     private var isRide: Bool {
-        if case .navigating = model.stage { return true }
-        return false
+        switch model.stage {
+        case .navigating, .atStop, .freeRide: true
+        default: false
+        }
     }
 }

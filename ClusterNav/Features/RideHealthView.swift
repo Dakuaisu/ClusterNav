@@ -110,6 +110,7 @@ struct RouteOperationRow: View {
 struct AtStop: View {
     @Environment(AppModel.self) private var model
     let pending: AppModel.PendingDestination
+    @State private var confirmingEnd = false
 
     var body: some View {
         let stopName = model.ride?.itinerary.stop?.label ?? ""
@@ -130,9 +131,25 @@ struct AtStop: View {
             Text("A new route from where you are now is calculated when you continue.")
         }
         Section {
-            Button("End ride", role: .destructive) { model.stopNavigation() }
+            Button("End ride", role: .destructive) { confirmingEnd = true }
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("endAtStopButton")
+                .modifier(EndRideQuestion(isPresented: $confirmingEnd))
+        }
+    }
+}
+
+/// An alert, because a confirmation dialog shows no Cancel button since iOS 26.
+struct EndRideQuestion: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Binding var isPresented: Bool
+
+    func body(content: Content) -> some View {
+        content.alert("End this ride?", isPresented: $isPresented) {
+            Button("End ride", role: .destructive) { model.stopNavigation() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if model.group.isActive { Text("You also leave the group.") }
         }
     }
 }

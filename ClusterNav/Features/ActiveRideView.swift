@@ -46,10 +46,7 @@ struct ActiveRideView: View {
         } message: {
             Text("Finds a way round, and stays off that road until this ride ends.")
         }
-        .confirmationDialog("End this ride?", isPresented: $confirmingEnd, titleVisibility: .visible) {
-            Button("End ride", role: .destructive) { model.stopNavigation() }
-            Button("Cancel", role: .cancel) {}
-        }
+        .modifier(EndRideQuestion(isPresented: $confirmingEnd))
     }
 
     // MARK: Over the map

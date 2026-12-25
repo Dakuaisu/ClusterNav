@@ -71,7 +71,7 @@ final class LiveAppleRouteUITests: XCTestCase {
         sleep(3)
         snapshot("7-map-navigating", app)
         app.buttons["stopButton"].tap()
-        let endDialog = app.sheets["End this ride?"]
+        let endDialog = app.alerts["End this ride?"]
         XCTAssertTrue(endDialog.waitForExistence(timeout: 5))
         endDialog.buttons["End ride"].tap()
         XCTAssertTrue(app.textFields["searchField"].waitForExistence(timeout: 5))
