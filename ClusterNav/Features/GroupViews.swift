@@ -156,6 +156,16 @@ struct GroupSheet: View {
     @ViewBuilder
     private func active(_ group: GroupRide) -> some View {
         @Bindable var group = group
+        if let offered = group.offered {
+            Section {
+                Button("Leave this group and join the other", systemImage: "arrow.left.arrow.right") { model.joinGroup(offered) }
+                    .accessibilityIdentifier("switchGroupButton")
+            } header: {
+                Text("Another invitation")
+            } footer: {
+                Text("You opened an invitation to a different group. You can be in only one.")
+            }
+        }
         Section {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
                 note("Fuel stop", "fuelpump.fill", .fuel)

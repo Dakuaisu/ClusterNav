@@ -210,6 +210,15 @@ struct GroupRideFlowTests {
         #expect(me.model.group.banner?.text == "Meera: all good")
     }
 
+    @Test func anInvitationToAnotherGroupCanBeTakenInstead() throws {
+        try joinBoth()
+        let other = GroupInvite()
+        me.model.handleIncoming("Join us \(other.link(relayHost: "relay.test"))")
+        #expect(me.model.showingGroup && me.model.group.offered == other && friend.model.group.riders.count == 1, "only offered")
+        me.model.joinGroup(other)
+        #expect(me.model.group.membership?.invite == other && me.model.group.offered == nil && friend.model.group.riders.isEmpty)
+    }
+
     @Test func aClockSetBackALittleDoesNotEndTheGroup() throws {
         for (seconds, isCurrent) in [(60.0, true), (3_600, false)] {
             let storage = TestStorage.directory()

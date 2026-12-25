@@ -1174,13 +1174,7 @@ final class AppModel {
     private func openGroupLink(_ text: String) -> Bool {
         guard let invite = GroupInvite(message: text) else { return false }
         selectedTab = .ride
-        if group.membership?.invite != invite {
-            if group.isActive {
-                linkMessage = "Leave your current group before joining another."
-            } else {
-                group.offered = invite
-            }
-        }
+        if group.membership?.invite != invite { group.offered = invite }
         showingGroup = true
         return true
     }
