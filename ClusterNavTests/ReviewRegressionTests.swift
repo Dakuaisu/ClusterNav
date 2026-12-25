@@ -220,6 +220,18 @@ struct ReviewRegressionTests {
         #expect(!FileManager.default.fileExists(atPath: storage.appendingPathComponent("inbox.json").path))
     }
 
+    /// After a restart, nothing can be read until the phone has been unlocked once.
+    @Test func theAppStartsUnlessItsStorageIsStillLocked() throws {
+        let storage = TestStorage.directory(), files = FileManager.default
+        #expect(StorageLocation.isReadable(in: storage) && StorageLocation.isReadable(in: storage))
+        let probe = storage.appendingPathComponent("unlocked").path
+        try files.setAttributes([.posixPermissions: 0o000], ofItemAtPath: probe)
+        try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: storage.path)
+        #expect(!StorageLocation.isReadable(in: storage))
+        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: storage.path)
+        #expect(StorageLocation.isReadable(in: storage), "a damaged file alone must not keep the rider out")
+    }
+
     @Test func m4RecoveryWithUnreadableJournalDoesNotOverwrite() throws {
         let storage = TestStorage.directory()
         try FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)

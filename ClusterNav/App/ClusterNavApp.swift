@@ -15,6 +15,16 @@ enum RideTheme {
 }
 
 @main
+enum ClusterNavMain {
+    @MainActor
+    static func main() {
+        // After a restart iOS can start the app for its Live Activity before the phone was ever unlocked. Settings and
+        // files can't be read yet; an app that went on would take them for empty and later save over them.
+        guard StorageLocation.isReadable() else { exit(0) }
+        ClusterNavApp.main()
+    }
+}
+
 struct ClusterNavApp: App {
     @State private var model = AppModel.shared
     @Environment(\.scenePhase) private var scenePhase

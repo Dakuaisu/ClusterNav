@@ -160,4 +160,22 @@ enum StorageLocation {
             ?? FileManager.default.temporaryDirectory
         return base.appendingPathComponent("ClusterNav", isDirectory: true)
     }
+
+    /// False until the phone has been unlocked once after a restart, told by a file protected like all the others.
+    static func isReadable(in directory: URL = standard) -> Bool {
+        let probe = directory.appendingPathComponent("unlocked")
+        func write() -> Bool {
+            (try? Data([1]).write(to: probe, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
+        }
+        do {
+            _ = try Data(contentsOf: probe)
+        } catch CocoaError.fileReadNoPermission {
+            // Once unlocked it could be replaced, so a damaged one can't keep the rider out.
+            return write()
+        } catch {
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            _ = write()
+        }
+        return true
+    }
 }
