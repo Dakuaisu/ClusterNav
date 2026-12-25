@@ -105,6 +105,8 @@ struct RouteLineTests {
         let file = try GPXFile.parse(gpx("<trk><name>Nandi &amp; back</name><trkseg>"
             + points("trkpt", track) { formatter.string(from: start + Double($0) * 2) } + "</trkseg></trk>"))
         #expect(file.name == "Nandi & back" && file.recordedSeconds == 100)
+        let untitled = try GPXFile.parse(gpx("<metadata><name> </name></metadata><trk><name>Ghats</name><trkseg>" + points("trkpt", track) + "</trkseg></trk>"))
+        #expect(untitled.name == "Ghats", "a blank title doesn't hide the track's name")
         #expect(abs(file.distanceMetres - 1_000) < 10 && file.points.count == track.count)
     }
 

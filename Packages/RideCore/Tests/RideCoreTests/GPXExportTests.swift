@@ -50,6 +50,14 @@ struct GPXExportTests {
         #expect(zip(back.stops + [back.destination], plan.stops + [plan.destination]).allSatisfy { $0.coordinate.distance(to: $1.coordinate) < 0.1 })
     }
 
+    @Test func namesSurviveAnotherAppSavingTheFile() throws {
+        let plan = RidePlan(name: "Sunday", destination: Favourite(label: "Beach", coordinate: at(90_000)))
+        let text = GPXExport.plan(plan).replacingOccurrences(of: "<name>Sunday</name>", with: "<name><![CDATA[Sunday]]></name>")
+            .replacingOccurrences(of: "<name>Beach</name>", with: "<name><![CDATA[Beach]]></name>")
+        let back = try #require(GPXExport.readPlan(Data(text.utf8)))
+        #expect(back.name == "Sunday" && back.destination.label == "Beach")
+    }
+
     @Test func aDamagedPlanIsNotGuessedAt() {
         let plan = RidePlan(name: "A", destination: Favourite(label: "B", coordinate: at(0)), stops: [Favourite(label: "C", coordinate: at(900))])
         let text = GPXExport.plan(plan)

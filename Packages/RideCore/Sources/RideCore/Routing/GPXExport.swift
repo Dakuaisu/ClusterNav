@@ -72,7 +72,7 @@ public enum GPXExport {
 
     private static func position(_ at: Coordinate) -> String {
         // GPX longitude excludes +180, which is the same meridian as -180.
-        String(format: "lat=\"%.7f\" lon=\"%.7f\"", at.latitude, at.longitude == 180 ? -180 : at.longitude)
+        String(format: "lat=\"%.7f\" lon=\"%.7f\"", at.latitude, at.longitude >= 179.99999995 ? -180 : at.longitude)
     }
 
     private static func escaped(_ text: String) -> String {
@@ -114,6 +114,7 @@ public enum GPXExport {
         }
 
         func parser(_ parser: XMLParser, foundCharacters string: String) { text += string }
+        func parser(_ parser: XMLParser, foundCDATA block: Data) { text += String(decoding: block, as: UTF8.self) }
 
         func parser(_ parser: XMLParser, didEndElement element: String, namespaceURI: String?, qualifiedName: String?) {
             let value = text.trimmingCharacters(in: .whitespacesAndNewlines)

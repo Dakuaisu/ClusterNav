@@ -102,8 +102,7 @@ public struct GPXFile: Sendable, Equatable {
             let elapsed = last.timeIntervalSince(first)
             if elapsed > 0, (1.5...50).contains(distance / elapsed) { seconds = elapsed }
         }
-        let name = reader.name?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return GPXFile(name: name.flatMap { $0.isEmpty ? nil : String($0.prefix(FavouritesList.maxLabelLength)) },
+        return GPXFile(name: reader.name.map { String($0.prefix(FavouritesList.maxLabelLength)) },
                        points: line, distanceMetres: distance,
                        gaps: starts.filter { steps[$0 - 1] > minimumGapMetres }, longestGapMetres: steps.max() ?? 0, recordedSeconds: seconds,
                        elevation: ElevationProfile(raw.map { ($0.coordinate, $0.elevation) }),
@@ -182,7 +181,8 @@ public struct GPXFile: Sendable, Equatable {
             let parent = path.dropLast().last
             switch path.last {
             case "name" where name == nil && ["trk", "rte", "metadata"].contains(parent):
-                name = text
+                let written = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !written.isEmpty { name = written }
             case "time" where parent == "trkpt" || parent == "rtept":
                 let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 pending?.time = plain.date(from: value) ?? fractional.date(from: value)
