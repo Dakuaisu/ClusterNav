@@ -89,7 +89,7 @@ final class GroupRide {
     @ObservationIgnored private var position: LocationSample?
     @ObservationIgnored private var note: OutgoingNote?
     /// The network changed; the connection has until then to prove it still works.
-    @ObservationIgnored private var probe: (since: MonotonicInstant, until: MonotonicInstant)?
+    @ObservationIgnored private var probe: (ping: Int, until: MonotonicInstant)?
     @ObservationIgnored private var lastStamp: Int64 = 0
     @ObservationIgnored private var lastSent: MonotonicInstant?
     @ObservationIgnored private var lastHeard = MonotonicInstant(offset: .zero)
@@ -348,7 +348,8 @@ final class GroupRide {
         guard isActive else { return }
         switch connection {
         case .online:
-            if probe == nil { probe = (clock.now, clock.now + Self.probeLimit) }
+            // A friend's message may still have been on its way, so only the answer to this ping counts.
+            if probe == nil { probe = (pings.sent + 1, clock.now + Self.probeLimit) }
             ping()
         case .connecting, .offline:
             guard online else { return }
@@ -448,7 +449,7 @@ final class GroupRide {
         forgetOldNote()
         if let probe, now >= probe.until {
             self.probe = nil
-            if connection == .online, lastHeard < probe.since {
+            if connection == .online, pings.answered < probe.ping {
                 attempts = 0
                 transport.close(after: nil)
                 closed(nil)

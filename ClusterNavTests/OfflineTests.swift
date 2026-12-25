@@ -375,6 +375,16 @@ struct GroupConnectionTests {
         #expect(h.groupTransport.connects == 2 && h.model.group.connection == .online)
     }
 
+    @Test func aFriendsLateMessageDoesNotProveTheConnection() throws {
+        let invite = try #require(h.model.group.membership?.invite)
+        h.groupTransport.answersPings = false
+        h.connectivity.set(true)
+        h.wait(1)
+        h.groupTransport.onText?("0 " + (try GroupMessage(rider: UUID(), sent: 1, name: "Ravi").sealed(for: invite)))
+        h.wait(8)
+        #expect(h.groupTransport.connects == 2)
+    }
+
     @Test func aMessageIsCalledSentOnlyOnceTheRelayHasIt() {
         let group = h.model.group
         h.groupTransport.answersPings = false
@@ -389,6 +399,12 @@ struct GroupConnectionTests {
         #expect(!group.noteIsWaiting && group.banner?.text == "Sent: needs help" && h.groupTransport.connects == 2)
         group.say(.allGood)
         #expect(group.banner?.text == "Sent: all good")
+    }
+
+    @Test func aGroupThatRanOutWhileTheAppWasPausedIsNotJoinedAgain() {
+        h.clock.advance(by: .seconds(13 * 3_600))
+        h.model.foregroundSafetyCheck()
+        #expect(!h.model.group.isActive && h.groupTransport.connects == 1)
     }
 
     @Test func aMessageWrittenWithoutSignalIsSentWhenItReturns() {

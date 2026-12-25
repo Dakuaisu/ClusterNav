@@ -61,12 +61,6 @@ final class WebSocketGroupTransport: NSObject, GroupTransport, URLSessionWebSock
         task.send(.string(last)) { _ in task.cancel(with: .normalClosure, reason: nil) }
     }
 
-    /// Ends the session, which otherwise keeps its delegate alive.
-    func invalidate() {
-        session?.finishTasksAndInvalidate()
-        session = nil
-    }
-
     private func receive(on task: URLSessionWebSocketTask) {
         task.receive { [weak self] result in
             Task { @MainActor in
