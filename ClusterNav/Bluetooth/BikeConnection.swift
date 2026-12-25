@@ -199,8 +199,9 @@ final class BikeConnection: NSObject {
     func chooseTVSModel(_ model: TVSModel) {
         guard profile.id == .tvsNtorq, model != tvsModel else { return }
         setTVSModel(model)
-        if state == .needsModel, let service = peripheral?.services?.first(where: { $0.uuid == CBUUID(string: profile.service) }) {
+        if state == .needsModel, let peripheral, let service = peripheral.services?.first(where: { $0.uuid == CBUUID(string: profile.service) }) {
             state = .discovering
+            startDiscoveryTimeout(for: peripheral)
             check(service, as: profile)
         } else if state.isReady || state == .needsModel {
             dropLinkForReconnect()
@@ -957,7 +958,10 @@ extension BikeConnection: CBPeripheralDelegate {
                     if !state.isReady { endFailedLink(.interrupted, cancelPeripheral: true) }
                     return
                 }
-                return run(session?.received(bytes, from: uuid) ?? [])
+                let next = session?.received(bytes, from: uuid) ?? []
+                // The question was answered in time, even if the next one can't go out just yet.
+                if !next.isEmpty { stepTimer?.cancel() }
+                return run(next)
             }
             if let driver {
                 // Speed, odometer and the like: not used and not logged.
