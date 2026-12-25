@@ -214,6 +214,17 @@ struct NextFeaturesTests {
         #expect(h.model.isRiding && h.model.freeRide == nil)
     }
 
+    @Test func nothingIsAskedOrRecordedWhenARideCannotStart() {
+        h.model.setSimulationMode(true)
+        h.model.askAboutFreeRide()
+        #expect(!h.model.asksAboutFreeRide && h.model.freeRideMessage == "Turn off Simulation mode first.")
+        h.model.handleOpenURL(URL(string: "n250ride://ride")!)
+        #expect(!h.model.asksAboutFreeRide && !h.model.tracks.enabled)
+        h.model.setSimulationMode(false)
+        h.model.askAboutFreeRide()
+        #expect(h.model.asksAboutFreeRide && h.model.freeRideMessage == nil)
+    }
+
     @Test func positionsKeepComingWhileJustRiding() {
         let timers = ManualRideTimers(clock: ManualClock())
         let location = FakeLocation()

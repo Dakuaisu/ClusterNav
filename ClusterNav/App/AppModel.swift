@@ -1427,7 +1427,7 @@ final class AppModel {
             showingGroup = true
         case "ride":
             selectedTab = .ride
-            if stage == .choosing || isFailed { asksAboutFreeRide = true }
+            if stage == .choosing || isFailed { askAboutFreeRide() }
         default: return false
         }
         return true
@@ -2351,6 +2351,12 @@ final class AppModel {
     }
 
     // MARK: Just ride
+
+    /// Asks about recording, or says at once why a ride can't start.
+    func askAboutFreeRide() {
+        freeRideMessage = freeRideBlocker
+        asksAboutFreeRide = freeRideMessage == nil
+    }
 
     /// Out without a destination: recording, the map and the group, but no directions.
     func startFreeRide() {

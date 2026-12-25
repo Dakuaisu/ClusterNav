@@ -123,7 +123,7 @@ struct FreeRideSection: View {
     var body: some View {
         Section {
             Button {
-                if model.recordsRides { model.startFreeRide() } else { model.asksAboutFreeRide = true }
+                if model.recordsRides { model.startFreeRide() } else { model.askAboutFreeRide() }
             } label: {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
