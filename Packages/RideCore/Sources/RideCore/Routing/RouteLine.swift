@@ -98,7 +98,6 @@ public struct RouteLine: Sendable, Equatable {
 
     /// Guidance along the rest of the line, after an optional calculated way to it.
     public func route(from start: Double, leadIn: PlannedRoute? = nil, drivingSide: DrivingSide) -> PlannedRoute {
-        let along = min(start, lastStart)
         var steps = leadIn?.steps ?? []
         // The way to the line is a route already, and it ends where the line is met.
         let along = min(start, steps.isEmpty ? lastStart : length)
@@ -162,16 +161,23 @@ public struct RouteLine: Sendable, Equatable {
         }
         // In, round and out again: two corners against the circulation with an arc between.
         let circulation = drivingSide == .left ? 1.0 : -1.0
+        // The corners of a small ring run into each other.
+        let rings = rings(circulation)
+        found = found.filter { corner in !rings.contains { $0.entry - 30 < corner.along && corner.along < $0.exit + 30 } }
+        found = (found.filter { !isSwerve($0, among: found) }
+                 + rings.map { Corner(along: $0.exit, angle: -circulation * 90, instructions: Self.ringInstructions) }).sorted { $0.along < $1.along }
         var result: [Corner] = []
         var i = 0
         while i < found.count {
             var corner = found[i]
-            if corner.angle * circulation < 0,
+            if !corner.instructions.isEmpty {
+                // Named already.
+            } else if corner.angle * circulation < 0,
                let exit = found[(i + 1)...].firstIndex(where: { $0.angle * circulation < 0 }),
                found[exit].along - corner.along <= 200,
                isRing(from: corner.along + 10, to: found[exit].along - 10, circulation: circulation) {
                 corner = found[exit]
-                corner.instructions = "Take the exit at the roundabout"
+                corner.instructions = Self.ringInstructions
                 i = exit
             } else {
                 corner.maneuver = ManeuverClassifier.byGeometry(corner.angle, drivingSide: drivingSide)
@@ -180,6 +186,54 @@ public struct RouteLine: Sendable, Equatable {
             i += 1
         }
         return result
+    }
+
+    private static let ringInstructions = "Take the exit at the roundabout"
+
+    /// Where the road swings in against the circulation, round with it and out against it again within a few metres each.
+    private func rings(_ circulation: Double) -> [(entry: Double, exit: Double)] {
+        let step = 5.0, places = polyline.positions(every: step)
+        guard places.count > 6 else { return [] }
+        let ways = (1..<(places.count - 1)).map { RoutePolyline.bearing(from: places[$0 - 1], to: places[$0 + 1]) ?? 0 }
+        let turns = zip(ways, ways.dropFirst()).map { RoutePolyline.turn(from: $0, to: $1) * circulation }
+        func swing(from start: Int) -> (end: Int, degrees: Double) {
+            var end = start, degrees = 0.0
+            while end < turns.count, end - start < 4, turns[end] < -5 {
+                degrees -= turns[end]
+                end += 1
+            }
+            return (end, degrees)
+        }
+        func place(_ start: Int, _ end: Int) -> Double { (Double(start + end) / 2 + 1) * step }
+        var found: [(entry: Double, exit: Double)] = []
+        var i = 0
+        while i < turns.count {
+            let into = swing(from: i)
+            guard into.degrees >= 45 else { i += 1; continue }
+            var end = into.end, round = 0.0, turning = 0
+            while end < turns.count, end - into.end <= 40, turns[end] >= -5 {
+                round += turns[end]
+                if turns[end] > 4 { turning += 1 }
+                end += 1
+            }
+            let out = swing(from: end)
+            if out.degrees >= 45, round >= 50, Double(turning) >= 0.7 * Double(end - into.end) {
+                found.append((place(i, into.end), place(end, out.end)))
+                i = out.end
+            } else {
+                i += 1
+            }
+        }
+        // Where the line only jumps across a gap, there is no road to say anything about.
+        return found.filter { ring in !gaps.contains { alongs[$0 - 1] - 25 < ring.exit && ring.entry < alongs[$0] + 25 } }
+    }
+
+    /// A road that swings aside and carries on as before is no turn, unless the next corner takes the direction back.
+    private func isSwerve(_ corner: Corner, among found: [Corner]) -> Bool {
+        guard let into = polyline.bearing(from: corner.along - 60, to: corner.along - 35),
+              let out = polyline.bearing(from: corner.along + 35, to: corner.along + 60),
+              abs(RoutePolyline.turn(from: into, to: out)) < 25 else { return false }
+        return !found.contains { ($0.angle > 0) != (corner.angle > 0) && abs($0.along - corner.along) < 80 }
     }
 
     /// Keeps turning the way traffic circulates, unlike a corner between two straights.

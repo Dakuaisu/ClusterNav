@@ -60,6 +60,39 @@ struct RouteLineTests {
         #expect(maneuvers(road.route(from: 0)) == [.roundaboutClockwise, .arrival])
     }
 
+    /// Round a ring of this radius, with a point every five or ten metres as recordings have them.
+    private func ring(_ radius: Double, _ degrees: Double, every spacing: Double, _ side: DrivingSide) throws -> RouteLine {
+        let mirror = side == .left ? 1.0 : -1, end = degrees * .pi / 180, count = max(Int((radius * end / spacing).rounded()), 2)
+        let arc = (0...count).map { i -> (Double, Double) in
+            let a = end * Double(i) / Double(count)
+            return (-radius * sin(a), 300 + radius - radius * cos(a))
+        }
+        let out = (arc[count].0 - sin(end) * 300, arc[count].1 - cos(end) * 300)
+        return try #require(RouteLine(points: leg((0, 0), (0, 300), every: spacing) + arc.dropFirst().map { at($0.0 * mirror, $0.1) }
+                                      + leg((arc[count].0 * mirror, arc[count].1), (out.0 * mirror, out.1), every: spacing).dropFirst()))
+    }
+
+    @Test(arguments: [10.0, 12, 15, 20, 30], [DrivingSide.left, .right])
+    func smallRoundaboutsAreRecognisedToo(radius: Double, side: DrivingSide) throws {
+        for spacing in [5.0, 10] {
+            for (degrees, left, right) in [(180.0, RoundaboutDirection.straight, RoundaboutDirection.straight), (270, .right, .left)] {
+                let route = try ring(radius, degrees, every: spacing, side).route(from: 0, drivingSide: side)
+                let engine = try #require(GuidanceEngine(route: route, session: SessionID(), generation: RouteGeneration(0),
+                                                         configuration: GuidanceEngineConfiguration(drivingSide: side)))
+                #expect(engine.maneuvers.map(\.maneuver) == [side == .left ? .roundaboutClockwise : .roundaboutCounterClockwise, .arrival],
+                        "\(degrees)°, a point every \(spacing) m: \(engine.maneuvers)")
+                #expect(engine.maneuvers[0].roundaboutDirection == (side == .left ? left : right))
+            }
+        }
+        // Off at the first exit it is one turn, whichever way it is named.
+        #expect(try ring(radius, 90, every: 5, side).corners(drivingSide: side).count == 1)
+    }
+
+    /// Round an island on the side where nobody circulates.
+    @Test func aRoadThatSwingsAsideAndCarriesOnIsNoTurn() throws {
+        for spacing in [5.0, 10] { #expect(maneuvers(try ring(12, 180, every: spacing, .right).route(from: 0)) == [.arrival]) }
+    }
+
     @Test func theWayToTheVeryEndOfTheLineDoesNotGoBack() throws {
         let way = PlannedRoute(steps: [PlannedStep(points: [at(1_000, 1_500), at(1_000, 2_000)], instructions: "Arrive", maneuver: .arrival)],
                                expectedTravelSeconds: 60)
