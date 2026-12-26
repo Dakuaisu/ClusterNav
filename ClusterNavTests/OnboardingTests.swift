@@ -25,7 +25,8 @@ struct OnboardingTests {
     @Test func bluetoothWaitsForTheFirstScan() {
         let h = RideHarness()
         #expect(!h.model.bike.radioIsWaiting)
-        let bike = BikeConnection(coordinator: .init(clock: h.clock), clock: h.clock, defaults: h.defaults, startRadio: true, waitsForRider: true)
+        let bike = BikeConnection(coordinator: .init(clock: h.clock), clock: h.clock, timers: h.timers, defaults: h.defaults,
+                                  startRadio: true, waitsForRider: true)
         #expect(bike.radioIsWaiting && bike.state == .idle)
         bike.connectRemembered()
         #expect(bike.radioIsWaiting)
