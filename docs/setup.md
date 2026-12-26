@@ -79,8 +79,9 @@ scripts/oracle/generate-vectors.sh --check
 ```sh
 U=<simulator udid>
 xcrun simctl privacy $U grant location-always <bundle id>
-xcrun simctl location $U start --speed=6 --interval=1 - < waypoints.txt   # or: location $U set 12.9757,77.6050
+xcrun simctl location $U start --speed=2 --interval=1 12.9757,77.6050 12.9762,77.6030 12.9770,77.6000
 TEST_RUNNER_N250_LIVE=1 xcodebuild test -project ClusterNav.xcodeproj -scheme ClusterNav \
   -destination "platform=iOS Simulator,id=$U" -only-testing:ClusterNavUITests/LiveAppleRouteUITests
 ```
-Normal test runs skip this test, so they never contact Apple.
+Normal test runs skip this test, so they never contact Apple. The position has to move: `location $U set` sends it
+only once, and **Start** refuses a position that is more than a few seconds old.
