@@ -36,13 +36,10 @@ enum LinkExpander {
     static func end(of response: URLResponse) -> URL? {
         guard let response = response as? HTTPURLResponse, !(300..<400).contains(response.statusCode),
               let final = response.url, mayFollow(final) else { return nil }
-        if final.host?.hasPrefix("consent.") == true,
-           let next = URLComponents(url: final, resolvingAgainstBaseURL: false)?
-            .queryItems?.first(where: { $0.name == "continue" })?.value,
-           let continued = URL(string: next), mayFollow(continued) {
-            return continued
-        }
-        return final
+        guard final.host?.lowercased().hasPrefix("consent.") == true else { return final }
+        // The page about cookies is no place itself, only what it leads on to.
+        return URLComponents(url: final, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "continue" }?.value
+            .flatMap(URL.init(string:)).flatMap { mayFollow($0) ? $0 : nil }
     }
 }
 
