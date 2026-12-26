@@ -213,7 +213,8 @@ public final class SessionCoordinator {
     public func endReroute(id: UUID) {
         guard reroute?.id == id else { return }
         reroute = nil
-        awaitMeasurementAfterReroute = clock.now
+        // Back on the route, or never off it, the turn shown is still right.
+        if machine.latest?.state != .active { awaitMeasurementAfterReroute = clock.now }
         sync()
     }
 

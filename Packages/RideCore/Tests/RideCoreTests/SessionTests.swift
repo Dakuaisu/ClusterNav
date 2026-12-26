@@ -158,6 +158,21 @@ struct SessionCoordinatorTests {
         #expect(TbtFrameSummary(frame: transport.navigationWrites.last!)?.icon == ClusterIcon.turnLeft)
     }
 
+    @Test func aRecalculationThatEndsOnTheRouteLeavesTheTurnUp() {
+        let (c, pump) = makeCoordinator()
+        let session = SessionID(), id = UUID()
+        c.beginSession(session)
+        c.linkReady(pump)
+        ack(pump)
+        c.receive(active(c))
+        ack(pump)
+        c.beginReroute(id: id, session: session)
+        let before = transport.navigationWrites.count
+        clock.advance(by: .milliseconds(300))
+        c.endReroute(id: id)
+        #expect(c.intent.isGuidance && transport.navigationWrites.count == before, "no blank dashboard until the next fix")
+    }
+
     @Test func rerouteNeedsActualFreshMeasurementAndCannotOutliveSession() {
         let (c, pump) = makeCoordinator()
         let session = SessionID()
