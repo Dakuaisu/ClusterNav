@@ -111,7 +111,8 @@ struct BikeView: View {
                     }
                 }
 
-                if model.bike.rememberedBikeID != nil, model.bike.profile.id == .bajajOTC, !model.bike.hasColourScreen {
+                if model.bike.rememberedBikeID != nil, model.bike.profile.id == .bajajOTC,
+                   !model.bike.hasColourScreen || model.statusProfile != nil {
                     Section {
                         Toggle("Phone battery on the dashboard", isOn: Binding(get: { model.statusProfile != nil },
                                                                               set: { model.setStatusProfile($0 ? .legacy55 : nil) }))

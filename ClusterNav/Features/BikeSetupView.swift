@@ -111,7 +111,9 @@ struct BikeSetupView: View {
                  : model.statusProfile == nil
                  ? "The app isn't sending phone status to this dashboard. Tap Next to skip this step."
                  : "With status packets on, check the phone battery and signal bars on the dashboard.")
-            ObservationPicker(title: "Battery and signal shown?", value: setup.report.statusVisual) { setup.observeStatus($0) }
+            if model.bike.profile.id == .bajajOTC, model.statusProfile != nil {
+                ObservationPicker(title: "Battery and signal shown?", value: setup.report.statusVisual) { setup.observeStatus($0) }
+            }
         case .reconnect:
             LinkStatusRow(state: model.bike.state)
             Text("Switch the ignition off for 10 seconds, then on. Watch whether the app reconnects by itself.")

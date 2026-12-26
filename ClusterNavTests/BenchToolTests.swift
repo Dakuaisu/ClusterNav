@@ -34,6 +34,15 @@ struct BenchToolTests {
         #expect(setup.report.clearTransport == .notRun && setup.clearRequest == nil && setup.message?.contains("disconnected") == true)
     }
 
+    @Test func turningThePhoneStatusOffLeavesACheckValid() {
+        var report = BikeCapabilityReport(appVersion: "1", calibration: BikeCapabilityReport.calibration, statusProfile: "legacy55", date: Date())
+        #expect(report.isCurrent(statusProfile: .legacy55) && report.isCurrent(statusProfile: nil) && !report.isCurrent(statusProfile: .v2_89))
+        report.statusProfile = nil
+        #expect(!report.isCurrent(statusProfile: .legacy55), "nobody saw how the dashboard takes them")
+        report.calibration = "older"
+        #expect(!report.isCurrent(statusProfile: nil))
+    }
+
     @MainActor
     private final class SlowLink: BluetoothConsoleLink {
         let state = BikeLinkState.ready(ClusterLinkInfo(navigationWriteMode: .withResponse, statusWriteMode: nil, maximumWriteLength: 185))

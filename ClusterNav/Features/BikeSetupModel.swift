@@ -37,9 +37,10 @@ struct BikeCapabilityReport: Codable, Equatable {
     var statusVisual = SetupObservation.notRun
     var reconnect = SetupObservation.notRun
 
-    /// Out of date when the app's calibration or the status packet changed since.
+    /// Out of date when the app's calibration changed since, or it sends status packets that weren't there.
+    /// What worked beside them works without them too.
     func isCurrent(statusProfile: GeneralStatusProfile?) -> Bool {
-        calibration == Self.calibration && self.statusProfile == statusProfile?.rawValue
+        calibration == Self.calibration && (statusProfile == nil || self.statusProfile == statusProfile?.rawValue)
     }
 
     private enum CodingKeys: String, CodingKey {
