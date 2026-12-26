@@ -31,6 +31,15 @@ struct GPXExportTests {
         #expect(GPXExport.withoutEnds(Array(points.prefix(30)), gaps: [], waypoints: [], of: plain) == nil)
     }
 
+    @Test func placesOnAShortenedRouteAreMeasuredFromItsNewStart() throws {
+        let points = stride(from: 0.0, through: 5_000, by: 50).map { at($0) }
+        let pins = [100.0, 2_000, 3_000].map { RouteWaypoint(at: at($0), name: "\($0)", kind: .fuel, alongMetres: $0) }
+        let cut = try #require(GPXExport.withoutEnds(points, gaps: [], waypoints: pins, of: UUID()))
+        #expect(cut.waypoints.count == 2)
+        for pin in cut.waypoints { #expect(abs(pin.alongMetres - cut.points[0].distance(to: pin.at)) < 5, "\(pin)") }
+        #expect(GPXExport.withoutEnds([at(0), at(0.5)], gaps: [], waypoints: [], of: UUID(), metres: 0) == nil, "nothing is left")
+    }
+
     @Test func twoRidesFromHomeAreNotCutAtTheSameDistance() throws {
         let points = (0...400).map { at(Double($0) * 10) }
         func cut(_ id: UUID) throws -> (Double, Double) {

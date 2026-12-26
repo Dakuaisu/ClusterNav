@@ -26,8 +26,9 @@ public enum GPXExport {
         let hidden = hiddenMetres(id, atLeast: metres)
         func isHidden(_ at: Coordinate) -> Bool { at.distance(to: first) <= hidden.start || at.distance(to: last) <= hidden.end }
         let breaks = Set(gaps)
-        var kept: [Coordinate] = [], keptGaps: [Int] = [], length = 0.0, isBroken = false
+        var kept: [Coordinate] = [], keptGaps: [Int] = [], length = 0.0, isBroken = false, leftOut = 0.0
         for (i, point) in points.enumerated() {
+            if i > 0, kept.isEmpty { leftOut += points[i - 1].distance(to: point) }
             if breaks.contains(i) { isBroken = true }
             guard !isHidden(point) else {
                 isBroken = true
@@ -39,7 +40,10 @@ public enum GPXExport {
             isBroken = false
             kept.append(point)
         }
-        return length >= metres ? (kept, keptGaps, waypoints.filter { !isHidden($0.at) }) : nil
+        guard kept.count > 1, length >= metres else { return nil }
+        return (kept, keptGaps, waypoints.filter { !isHidden($0.at) && $0.alongMetres >= leftOut }.map {
+            RouteWaypoint(at: $0.at, name: $0.name, kind: $0.kind, alongMetres: $0.alongMetres - leftOut)
+        })
     }
 
     /// Up to 250 m more at each end. A ride home cut off at exactly the same distance twice would show where home is.
