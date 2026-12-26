@@ -236,8 +236,12 @@ struct BikeView: View {
         case .scanning:
             Button("Stop scanning") { model.bike.stopScan() }
                 .buttonStyle(.bordered)
-        case .connecting, .discovering, .reconnecting:
+        case .connecting, .discovering:
             ProgressView()
+        case .reconnecting:
+            ProgressView()
+            Button("Scan for another bike") { model.bike.scan() }
+                .accessibilityIdentifier("scanButton")
         case .unavailable(.unauthorized):
             Button {
                 if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }

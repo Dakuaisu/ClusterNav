@@ -99,6 +99,89 @@ struct BikeLinkTests {
 
     // MARK: Scanning
 
+    @Test func anotherBikeCanBeLookedForWhileTheOldOneIsAway() {
+        let (h, bike) = LinkHarness.ready("Pulsar")
+        let other = FakeBike(name: "Dominar")
+        h.radio.bikes.append(other)
+        h.lose(bike)
+        h.pass(.seconds(2))
+        h.link.scan()
+        #expect(h.link.state == .scanning && h.radio.isScanning)
+        h.pass(.seconds(10))
+        #expect(h.link.state == .reconnecting(attempt: 1) && !h.radio.isScanning && h.radio.cancels.isEmpty, "still waiting for the first")
+        h.link.scan()
+        h.link.found(other, advertised: "Dominar", rssi: -50)
+        h.pick(other)
+        #expect(h.link.state == .connecting && !h.radio.isScanning && h.radio.cancels == [bike.identifier])
+        #expect(h.radio.connects.last == other.identifier)
+    }
+
+    @Test func theOldBikeComingBackEndsTheScan() {
+        let (h, bike) = LinkHarness.ready("Pulsar")
+        h.lose(bike)
+        h.pass(.seconds(2))
+        h.link.scan()
+        h.open(bike, .bajaj)
+        bike.answerAll(h.link)
+        #expect(h.link.state.isReady && !h.radio.isScanning)
+        h.pass(.seconds(12))
+        #expect(h.link.state.isReady)
+    }
+
+    /// Its name says nothing, so a scan would list it as a bike of no particular kind.
+    @Test func tappingTheConnectedBikeChangesNothing() {
+        let bike = FakeBike(name: "Ninja"), h = LinkHarness([bike])
+        h.pick(bike)
+        h.open(bike, .kawasaki, with: KawasakiFrame.notify.map { ($0, .notify) })
+        #expect(h.link.profile == .kawasaki)
+        h.pick(bike)
+        #expect(h.link.profile == .kawasaki && h.radio.connects.count == 1 && h.radio.cancels.isEmpty)
+    }
+
+    @Test func disconnectingStopsAScan() {
+        let bike = FakeBike(name: "Pulsar"), h = remembered(bike, known: true)
+        h.link.scan()
+        h.link.disconnect()
+        #expect(h.link.state == .idle && !h.radio.isScanning)
+    }
+
+    @Test func aScanAskedForBeforeTheRadioIsOnIsForgottenWhenItGoesOff() {
+        let h = LinkHarness(state: .unknown)
+        h.link.scan()
+        h.radio.state = .poweredOff
+        h.link.radioChanged()
+        h.radio.state = .poweredOn
+        h.link.radioChanged()
+        #expect(h.radio.scans == 0 && h.link.state == .idle)
+        let waiting = LinkHarness(state: .unknown)
+        waiting.link.scan()
+        waiting.radio.state = .poweredOn
+        waiting.link.radioChanged()
+        #expect(waiting.link.state == .scanning)
+    }
+
+    @Test func eachDeviceIsListedOnceUnderItsBestName() {
+        let bike = FakeBike(name: nil), h = LinkHarness([bike])
+        h.radio.elsewhere = [(ClusterGATT.service, bike), (HondaGATT.security, bike), (ClusterProfile.honda.service, bike)]
+        h.link.scan()
+        #expect(h.link.discovered.map(\.name) == [BikeConnection.unnamed])
+        bike.name = "Pulsar"
+        h.link.found(bike, advertised: "", rssi: -50)
+        #expect(h.link.discovered.map(\.name) == ["Pulsar"], "an empty advertised name says nothing")
+    }
+
+    @Test func aStandInForANameIsNotKept() {
+        let bike = FakeBike(name: nil), h = LinkHarness([bike])
+        h.link.select(DiscoveredBike(id: bike.identifier, name: BikeConnection.unnamed, rssi: 0))
+        #expect(h.link.rememberedBikeName == nil)
+        h.open(bike, .bajaj)
+        bike.name = "Pulsar"
+        h.link.nameChanged(bike.identifier)
+        #expect(h.link.rememberedBikeName == "Pulsar" && LinkHarness(defaults: h.defaults).link.rememberedBikeName == "Pulsar")
+        h.defaults.set(BikeConnection.unnamed, forKey: "rememberedBikeName")
+        #expect(LinkHarness(defaults: h.defaults).link.rememberedBikeName == nil, "kept by an earlier version")
+    }
+
     // MARK: Forgetting and starting over
 
     // MARK: Several services

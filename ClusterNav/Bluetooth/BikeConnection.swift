@@ -148,7 +148,7 @@ final class BikeConnection: NSObject {
         self.radio = radio
         self.offerReplies = offerReplies
         rememberedBikeID = defaults.string(forKey: Self.rememberedKey).flatMap(UUID.init(uuidString:))
-        rememberedBikeName = defaults.string(forKey: Self.nameKey)
+        rememberedBikeName = defaults.string(forKey: Self.nameKey).flatMap { $0 == Self.unnamed ? nil : $0 }
         profile = defaults.string(forKey: Self.profileKey).flatMap(ClusterDriverID.init(rawValue:)).map(ClusterProfile.profile) ?? .bajaj
         tvsModel = defaults.string(forKey: Self.tvsKey).flatMap(TVSModel.init(rawValue:))
         hasColourScreen = defaults.bool(forKey: Self.colourKey)
@@ -183,16 +183,24 @@ final class BikeConnection: NSObject {
 
     /// Foreground-only bounded scan. The custom service may not be advertised, so
     /// the scan is unfiltered; nothing connects until the rider picks a bike.
+    /// The remembered bike goes on being connected meanwhile.
     func scan() {
-        if radioIsWaiting {
-            scansWhenOn = true
-            return turnOnRadio()
+        if radioIsWaiting { turnOnRadio() }
+        guard let central, !releasingLink else { return }
+        switch state {
+        case .discovering, .needsCode, .checkingCode, .needsModel, .ready: return
+        case .unavailable, .idle, .scanning, .connecting, .reconnecting, .failed: break
         }
-        guard let central, central.state == .poweredOn else { return }
+        guard central.state == .poweredOn else {
+            scansWhenOn = central.state == .unknown || central.state == .resetting
+            return
+        }
+        var listed = Set<UUID>()
         discovered = ClusterProfile.all.flatMap { profile in
             central.connected(offering: CBUUID(string: profile.service)).filter { profile.accepts(name: $0.name) }
         }
-            .map { DiscoveredBike(id: $0.identifier, name: $0.name ?? "Connected device", rssi: 0) }
+            .filter { listed.insert($0.identifier).inserted }
+            .map { DiscoveredBike(id: $0.identifier, name: $0.name ?? Self.unnamed, rssi: 0) }
         central.scanForAnything()
         state = .scanning
         scanTimeout?.cancel()
@@ -200,6 +208,7 @@ final class BikeConnection: NSObject {
     }
 
     func stopScan() {
+        scansWhenOn = false
         scanTimeout?.cancel()
         if lookingFor == nil, let central, central.isScanning { central.stopScan() }
         if state == .scanning { state = attempt }
@@ -514,7 +523,7 @@ final class BikeConnection: NSObject {
 
     /// Fails like any other attempt when the phone can't offer the service, so it is tried again.
     private func prepare(_ replies: PodReplies, for target: any BikePeripheral, epoch: Int) {
-        state = lifecycle.retryAttempt == 0 ? .connecting : .reconnecting(attempt: lifecycle.retryAttempt)
+        showAttempt()
         retryTimer = timers.schedule(after: Self.connectTimeout) { [weak self] in
             guard let self, lifecycle.owns(target.identifier, epoch: epoch) else { return }
             endFailedLink(.interrupted, cancelPeripheral: true)
@@ -529,7 +538,7 @@ final class BikeConnection: NSObject {
 
     private func openConnection(to target: any BikePeripheral, epoch: Int) {
         if target.state == .connected { return discoverLink(target) }
-        state = lifecycle.retryAttempt == 0 ? .connecting : .reconnecting(attempt: lifecycle.retryAttempt)
+        showAttempt()
         central?.connect(target)
         // A first connection is given up after a while so the rider learns of it. A lost one
         // is left standing: iOS then connects the moment the bike is in range again, with the
@@ -543,6 +552,7 @@ final class BikeConnection: NSObject {
 
     private func discoverLink(_ target: any BikePeripheral) {
         retryTimer?.cancel()
+        stopScan()
         if rememberedBikeName == nil { remember(name: target.name) }
         state = .discovering
         startDiscoveryTimeout(for: target)
@@ -570,9 +580,10 @@ final class BikeConnection: NSObject {
         switch action {
         case .fail(let failure):
             wantConnection = false
+            stopScan()
             state = .failed(failure)
-        case .retry(let attempt, let delay):
-            state = .reconnecting(attempt: attempt)
+        case .retry(_, let delay):
+            showAttempt()
             let epoch = lifecycle.epoch
             retryTimer = timers.schedule(after: delay) { [weak self] in
                 guard let self, wantConnection, lifecycle.owns(target.identifier, epoch: epoch) else { return }
@@ -899,10 +910,15 @@ extension BikeConnection {
         guard state == .scanning, let name = advertised ?? bike.name, !name.isEmpty else { return }
         if let index = discovered.firstIndex(where: { $0.id == id }) {
             discovered[index].rssi = rssi
-            if let advertised, !advertised.isEmpty { discovered[index].name = advertised }
+            if advertised != nil || discovered[index].name == Self.unnamed { discovered[index].name = name }
         } else {
             discovered.append(DiscoveredBike(id: id, name: name, rssi: rssi))
         }
+    }
+
+    func nameChanged(_ id: UUID) {
+        guard isCurrent(id), rememberedBikeName == nil else { return }
+        remember(name: peripheral?.name)
     }
 
     func connected(_ id: UUID) {
@@ -1082,6 +1098,11 @@ extension BikeConnection: CBCentralManagerDelegate {
 }
 
 extension BikeConnection: CBPeripheralDelegate {
+    nonisolated func peripheralDidUpdateName(_ peripheral: CBPeripheral) {
+        let id = peripheral.identifier
+        MainActor.assumeIsolated { nameChanged(id) }
+    }
+
     nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         let id = peripheral.identifier, failed = error != nil
         MainActor.assumeIsolated { servicesFound(id, failed: failed) }
