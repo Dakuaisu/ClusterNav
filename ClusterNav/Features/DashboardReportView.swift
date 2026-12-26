@@ -29,7 +29,7 @@ struct DashboardReportView: View {
                 } footer: {
                     Text("Park the bike with the ignition on. This only reads the list of Bluetooth services; it sends nothing to the bike. The report has the bike's Bluetooth name without its serial number, and nothing about where you are.")
                 }
-                if inspector.step == .scanning, !inspector.devices.isEmpty {
+                if inspector.step == .scanning || inspector.step == .idle, !inspector.devices.isEmpty {
                     Section("Nearby devices - tap your bike") {
                         ForEach(inspector.devices) { device in
                             Button(device.name) { inspector.read(device) }

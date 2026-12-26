@@ -20,45 +20,54 @@ final class DashboardInspector: NSObject {
 
     private(set) var devices: [Device] = []
     private(set) var step = Step.idle
-    @ObservationIgnored private var central: CBCentralManager?
-    @ObservationIgnored private var target: CBPeripheral?
-    @ObservationIgnored private var waiting = 0
-    @ObservationIgnored private var timeout: Task<Void, Never>?
+    @ObservationIgnored private let timers: RideTimers
+    /// Tests bring their own.
+    @ObservationIgnored private let radio: (any BikeCentral)?
+    @ObservationIgnored private var central: (any BikeCentral)?
+    @ObservationIgnored private var target: (any BikePeripheral)?
+    /// What each device advertised, in one packet or several.
+    @ObservationIgnored private var advertised: [UUID: [String]] = [:]
+    /// Services whose characteristics are still to be read.
+    @ObservationIgnored private var unread: Set<CBUUID> = []
+    @ObservationIgnored private var timeout: TimerToken?
+
+    static let scanLimit: Duration = .seconds(30)
+    static let readLimit: Duration = .seconds(20)
+
+    init(timers: RideTimers = SystemRideTimers(), radio: (any BikeCentral)? = nil) {
+        self.timers = timers
+        self.radio = radio
+    }
 
     func scan() {
         stop()
-        devices = []
+        (devices, advertised) = ([], [:])
         step = .scanning
-        if let central { begin(central) } else { central = CBCentralManager(delegate: self, queue: .main) }
-    }
-
-    private func begin(_ central: CBCentralManager) {
-        switch central.state {
-        case .poweredOn: central.scanForPeripherals(withServices: nil)
-        case .unknown, .resetting: break
-        default: step = .failed("Turn Bluetooth on and allow it for ClusterNav first.")
-        }
+        if central == nil { central = radio ?? CBCentralManager(delegate: self, queue: .main) }
+        radioChanged()
     }
 
     func read(_ device: Device) {
-        guard step == .scanning, let central, let peripheral = central.retrievePeripherals(withIdentifiers: [device.id]).first else { return }
-        central.stopScan()
+        guard step == .scanning || step == .idle, let central else { return }
+        stop()
+        guard let peripheral = central.known(device.id) else { return step = .failed("It's out of reach now. Look for it again.") }
         target = peripheral
         peripheral.delegate = self
         step = .reading
         central.connect(peripheral)
-        timeout = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(20))
-            guard !Task.isCancelled else { return }
+        timeout = timers.schedule(after: Self.readLimit) { [weak self] in
             self?.finish(.failed("It didn't answer. Keep the ignition on and close the bike maker's app, then try again."))
         }
     }
 
     func stop() {
         timeout?.cancel()
-        central?.stopScan()
-        if let target { central?.cancelPeripheralConnection(target) }
-        target = nil
+        if let central, central.state == .poweredOn {
+            if central.isScanning { central.stopScan() }
+            if let target { central.cancelConnection(target) }
+        }
+        target?.delegate = nil
+        (target, unread) = (nil, [])
         if step == .scanning || step == .reading { step = .idle }
     }
 
@@ -68,8 +77,65 @@ final class DashboardInspector: NSObject {
         stop()
     }
 
+    // MARK: What Bluetooth reports
+
+    func radioChanged() {
+        guard let central, step == .scanning || step == .reading else { return }
+        switch central.state {
+        case .poweredOn:
+            guard step == .scanning, !central.isScanning else { return }
+            central.scanForAnything()
+            timeout?.cancel()
+            timeout = timers.schedule(after: Self.scanLimit) { [weak self] in
+                guard let self else { return }
+                stop()
+                if devices.isEmpty { step = .failed("Nothing was found. Turn the ignition on and stay close to the bike.") }
+            }
+        case .unknown: break
+        case .resetting where step == .scanning: break
+        default:
+            stop()
+            step = .failed("Turn Bluetooth on and allow it for ClusterNav first.")
+        }
+    }
+
+    func found(_ id: UUID, name: String?, services: [String], rssi: Int) {
+        guard step == .scanning else { return }
+        let known = devices.first { $0.id == id }, before = advertised[id] ?? []
+        let all = before + services.filter { !before.contains($0) }
+        advertised[id] = all
+        guard let name = name.flatMap({ $0.isEmpty ? nil : $0 }) ?? known?.name else { return }
+        devices.removeAll { $0.id == id }
+        devices.append(Device(id: id, name: name, services: all, rssi: rssi))
+        devices.sort { ($0.name, $0.id.uuidString) < ($1.name, $1.id.uuidString) }
+    }
+
+    func connected(_ id: UUID) {
+        guard let target, target.identifier == id else { return }
+        target.discoverServices(nil)
+    }
+
+    func ended(_ id: UUID, because reason: String) {
+        if target?.identifier == id { finish(.failed(reason)) }
+    }
+
+    func servicesFound(_ id: UUID, failed: Bool) {
+        guard let target, target.identifier == id else { return }
+        guard !failed else { return finish(.failed("Couldn't read its Bluetooth services.")) }
+        let services = target.services ?? []
+        unread = Set(services.map(\.uuid))
+        for service in services { target.discoverCharacteristics(nil, for: service) }
+        finishIfComplete()
+    }
+
+    func characteristicsFound(_ id: UUID, in service: CBUUID, failed: Bool) {
+        guard target?.identifier == id, unread.remove(service) != nil else { return }
+        guard !failed else { return finish(.failed("Couldn't read all of its Bluetooth services.")) }
+        finishIfComplete()
+    }
+
     private func finishIfComplete() {
-        guard let target, waiting == 0, let device = devices.first(where: { $0.id == target.identifier }) else { return }
+        guard let target, unread.isEmpty, let device = devices.first(where: { $0.id == target.identifier }) else { return }
         let services = (target.services ?? []).map { service in
             DashboardReport.Service(id: service.uuid.uuidString, characteristics: (service.characteristics ?? []).map {
                 DashboardReport.Characteristic(id: $0.uuid.uuidString, properties: Self.names($0.properties))
@@ -126,53 +192,40 @@ struct DashboardReport: Encodable {
 
 extension DashboardInspector: CBCentralManagerDelegate, CBPeripheralDelegate {
     nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        MainActor.assumeIsolated { if step == .scanning, let central = self.central { begin(central) } }
+        MainActor.assumeIsolated { radioChanged() }
     }
 
     nonisolated func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                                     advertisementData: [String: Any], rssi RSSI: NSNumber) {
         let id = peripheral.identifier, rssi = RSSI.intValue
-        let name = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? peripheral.name
+        let advertised = (advertisementData[CBAdvertisementDataLocalNameKey] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let name = advertised ?? peripheral.name
         let services = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []).map(\.uuidString)
-        MainActor.assumeIsolated {
-            guard let name, !name.isEmpty else { return }
-            devices.removeAll { $0.id == id }
-            devices.append(Device(id: id, name: name, services: services, rssi: rssi))
-            devices.sort { $0.name < $1.name }
-        }
+        MainActor.assumeIsolated { found(id, name: name, services: services, rssi: rssi) }
     }
 
     nonisolated func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-        MainActor.assumeIsolated { target?.discoverServices(nil) }
+        let id = peripheral.identifier
+        MainActor.assumeIsolated { connected(id) }
     }
 
     nonisolated func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
         let id = peripheral.identifier
-        MainActor.assumeIsolated { if target?.identifier == id { finish(.failed("Couldn't connect to it.")) } }
+        MainActor.assumeIsolated { ended(id, because: "Couldn't connect to it.") }
     }
 
     nonisolated func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         let id = peripheral.identifier
-        MainActor.assumeIsolated { if target?.identifier == id { finish(.failed("It ended the connection before everything was read.")) } }
+        MainActor.assumeIsolated { ended(id, because: "It ended the connection before everything was read.") }
     }
 
     nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
-        let failed = error != nil
-        MainActor.assumeIsolated {
-            guard let target else { return }
-            guard !failed else { return finish(.failed("Couldn't read its Bluetooth services.")) }
-            waiting = target.services?.count ?? 0
-            target.services?.forEach { target.discoverCharacteristics(nil, for: $0) }
-            finishIfComplete()
-        }
+        let id = peripheral.identifier, failed = error != nil
+        MainActor.assumeIsolated { servicesFound(id, failed: failed) }
     }
 
     nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
-        let failed = error != nil
-        MainActor.assumeIsolated {
-            guard !failed else { return finish(.failed("Couldn't read all of its Bluetooth services.")) }
-            waiting -= 1
-            finishIfComplete()
-        }
+        let id = peripheral.identifier, uuid = service.uuid.uuidString, failed = error != nil
+        MainActor.assumeIsolated { characteristicsFound(id, in: CBUUID(string: uuid), failed: failed) }
     }
 }
