@@ -208,6 +208,17 @@ struct BikeLinkTests {
         #expect(bike.serviceSearches == before + 3)
     }
 
+    @Test func aConsoleWriteWithoutAnAnswerNamesItsChannel() {
+        let bike = FakeBike(name: "Pulsar"), h = LinkHarness([bike]), channel = PhonePackets.missedCallCharacteristic
+        h.pick(bike)
+        h.open(bike, .bajaj, with: [(channel, .write)])
+        bike.answerAll(h.link)
+        #expect(h.link.rawWrite([1], to: channel, withResponse: true) == nil && h.console.isEmpty)
+        h.pass(.seconds(3))
+        guard case .wrote(channel, _?)? = h.console.last else { Issue.record("\(h.console)"); return }
+        #expect(h.link.state == .reconnecting(attempt: 1))
+    }
+
     @Test func theConsolesChannelsAreThereFromTheStart() {
         let (_, bike) = LinkHarness.ready("Pulsar")
         let asked = bike.characteristicsAsked[ClusterGATT.service] ?? []

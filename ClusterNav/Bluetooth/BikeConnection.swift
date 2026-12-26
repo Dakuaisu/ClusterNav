@@ -366,7 +366,7 @@ final class BikeConnection: NSObject {
                                                          pumpBusyOn: pump?.inFlightChannel) else {
                 return "The app's own write on this channel is still waiting for the bike. Try again in a moment."
             }
-            watchRawWrite(id, on: peripheral.identifier)
+            watchRawWrite(id, on: peripheral.identifier, characteristic: uuid)
         } else {
             guard peripheral.canSendWriteWithoutResponse else {
                 return "Bluetooth is busy sending. Try again in a moment."
@@ -379,11 +379,11 @@ final class BikeConnection: NSObject {
 
     /// A raw write the bike never answers leaves the link's answer order unknown and
     /// holds its channel: after the same 3 s as the app's own writes, the link is retired.
-    private func watchRawWrite(_ id: Int, on target: UUID) {
+    private func watchRawWrite(_ id: Int, on target: UUID, characteristic: String) {
         let epoch = lifecycle.epoch
         _ = timers.schedule(after: .seconds(3)) { [weak self] in
             guard let self, !releasingLink, lifecycle.owns(target, epoch: epoch), router.isPending(id) else { return }
-            onConsoleEvent?(.wrote(characteristic: "-", error: "No answer from the bike in 3 s; reconnecting."))
+            onConsoleEvent?(.wrote(characteristic: characteristic, error: "No answer from the bike in 3 s; reconnecting."))
             dropLinkForReconnect()
         }
     }
