@@ -40,6 +40,11 @@ struct BluetoothConsoleView: View {
                             Text("\(ClusterIcon.name(preview.icon)) · \(preview.stepText) / \(preview.totalText) · ETA \(preview.etaHour):\(String(format: "%02d", preview.etaMinute))\(preview.isPM ? " PM" : " AM") · exit \(preview.roundaboutExit) · type \(preview.frameType) · GPS \((console.parsed?[12] ?? 0) >> 2 & 0x03)")
                                 .font(.caption.monospaced())
                                 .foregroundStyle(.secondary)
+                            if !preview.checksumValid {
+                                Label("The checksum is wrong, so this can't be sent. Turn on Fix checksum.", systemImage: "exclamationmark.triangle")
+                                    .font(.caption)
+                                    .foregroundStyle(.red)
+                            }
                         }
                     } else {
                         Toggle("Wait for acknowledgement", isOn: $console.withResponse)
