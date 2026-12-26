@@ -235,12 +235,14 @@ public final class GuidanceEngine {
         expectedTravelSeconds = seconds * totalMetres / (totalMetres - along)
     }
 
-    /// For a route found after leaving another. One that begins out of reach of `place`, where the rider was,
-    /// leaves them off the route, and the next request waits as long as it would have without it.
-    public func takeOver(from old: GuidanceEngine, at place: Coordinate) {
-        guard place.distance(to: steps[0].points[0]) > configuration.offRouteMetres else { return }
+    /// For a route found after leaving another. One out of reach of `place`, where the rider was, leaves them off
+    /// the route, and the next request waits for its turn after the one at `askedAt` that led to this one.
+    public func takeOver(from old: GuidanceEngine, at place: Coordinate, askedAt: MonotonicInstant? = nil) {
+        let near = polyline.project(place, within: 0, configuration.searchAheadMetres)
+        guard near.map({ $0.offset > configuration.offRouteMetres }) ?? true else { return }
         rerouting = old.rerouting
-        lastRerouteRequest = old.lastRerouteRequest
+        offRouteCount = old.offRouteCount
+        lastRerouteRequest = askedAt ?? old.lastRerouteRequest
     }
 
     public func update(_ fix: LocationFix) -> GuidanceUpdate {

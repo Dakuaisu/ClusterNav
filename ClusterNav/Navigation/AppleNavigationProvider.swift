@@ -42,6 +42,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         let joinAlong: Double
         /// No directions to the line could be had: the rider finds their own way to it.
         let approaching: Bool
+        /// When the route was last asked for.
+        let askedAt: MonotonicInstant
     }
 
     private struct Active {
@@ -104,6 +106,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     private var prepared: [PreparedRouteHandle: Prepared] = [:]
     private var previewing: (handle: PreparedRouteHandle, option: RouteOption.ID)?
     private var pendingOperation: UUID?
+    private var askedAt: MonotonicInstant?
     private var patience: TimerToken?
     private var waiters: [FixWaiter] = []
     private var owners: Set<LocationOwner> = []
@@ -183,6 +186,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         if let pendingOperation { cancelPreparation(pendingOperation) }
         let operation = request.operationID
         pendingOperation = operation
+        askedAt = clock.now
         acquire(.acquisition(operation))
         awaitFix(request.fix, owner: .acquisition(operation)) { [weak self] sample in
             guard let self, self.pendingOperation == operation else { return }
@@ -469,7 +473,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         guard let first = usable.first else { return .failure(.other("empty route")) }
         let handle = PreparedRouteHandle(id: UUID())
         prepared[handle] = Prepared(request: request, candidates: usable, origin: origin, joinAlong: joinAlong,
-                                    approaching: target != nil)
+                                    approaching: target != nil, askedAt: askedAt ?? clock.now)
         if !guiding {
             previewing = (handle, first.option.id)
             drawRoutes()
@@ -532,7 +536,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         guard let p = prepared[handle], let candidate = p.candidates.first(where: { $0.option.id == option }),
               let engine = GuidanceEngine(route: candidate.route, session: p.request.session,
                                           generation: p.request.generation, configuration: engineConfiguration) else { return false }
-        if p.request.reason.keepsSession, let active { engine.takeOver(from: active.engine, at: p.origin) }
+        if p.request.reason.keepsSession, let active { engine.takeOver(from: active.engine, at: p.origin, askedAt: p.askedAt) }
         active = Active(engine: engine, candidate: candidate, follow: p.request.follow, joinAlong: p.joinAlong,
                         line: RouteLine(points: candidate.route.steps.flatMap(\.points)), approaching: p.approaching)
         approach = nil

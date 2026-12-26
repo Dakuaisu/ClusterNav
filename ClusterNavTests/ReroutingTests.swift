@@ -58,6 +58,31 @@ struct ReroutingTests {
         #expect(r.speech.texts.filter { $0 == "Rerouting." }.count == 1)
     }
 
+    /// Looking for a way round a blocked road takes several of Apple's answers, together longer than the
+    /// pause between two requests.
+    @Test func aSlowSearchDoesNotPutOffTheNextOne() {
+        ride([at(0, 0), at(0, 9_000)])
+        _ = r.run([.fix(x: 0, y: 100, speed: 5)])
+        r.model.reportBlockedRoad(metres: 500)
+        r.directions.answer(.success([planned([at(0, 100), at(900, 100), at(900, 9_000), at(0, 9_000)], 900)]))
+        func wait(_ seconds: Int) {
+            for _ in 0..<seconds { _ = r.run([.advance(milliseconds: 1_000), .fix(x: -400, y: 100, speed: 5)]) }
+        }
+        for _ in 0..<20 where !r.directions.isWaiting { wait(1) }
+        let asked = r.directions.queries.count
+        wait(9)
+        r.directions.answer(.success([planned([at(-200, 100), at(0, 100), at(0, 9_000)], 500)]))
+        wait(9)
+        #expect(r.directions.queries.count == asked + 1, "still the same search")
+        while r.directions.isWaiting, let query = r.directions.queries.last {
+            r.directions.answer(.success([planned([at(-200, 100), at(-900, 3_000), query.destination], 600)]))
+        }
+        #expect(r.model.routeOperation == .idle && r.model.guidance?.state == .rerouting, "the way found begins 200 m off")
+        let answered = r.directions.queries.count
+        wait(2)
+        #expect(r.directions.queries.count == answered + 1, "18 seconds have passed since the last request")
+    }
+
     @Test func aBlockedRoadIsLeftOutOfEveryLaterRoute() async throws {
         ride([at(0, 0), at(0, 9_000)])
         _ = r.run([.fix(x: 0, y: 100, speed: 5)])

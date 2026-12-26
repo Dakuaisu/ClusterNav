@@ -366,6 +366,20 @@ struct GuidanceEngineTests {
         #expect(e.update(fix(20, 0, t: 2)).snapshot.step?.maneuver == .turnRight)
     }
 
+    @Test func aNewRouteIsTakenOverOnlyWhereTheRiderIsNotOnIt() {
+        let old = engine
+        _ = old.update(fix(0, 200, t: 0))
+        for t in 1...3 { _ = old.update(fix(200, 250, t: t)) }
+        let reached = engine
+        reached.takeOver(from: old, at: at(0, 300))
+        #expect(reached.update(fix(0, 310, t: 4)).snapshot.step?.maneuver == .turnRight, "on it, though past its beginning")
+        // The answer took 20 seconds; the request that led to it is what counts.
+        let missed = engine
+        missed.takeOver(from: old, at: at(200, 250), askedAt: MonotonicInstant(offset: .seconds(3)))
+        #expect(missed.update(fix(200, 250, t: 23)).requestReroute)
+        #expect(!missed.update(fix(200, 250, t: 24)).requestReroute)
+    }
+
     @Test func aStrangeTimeLeftIsIgnored() throws {
         let e = engine
         for (seconds, along) in [(Double.nan, 0.0), (100, .nan), (100, -500), (-1, 0), (.infinity, 0)] { e.setSecondsLeft(seconds, from: along) }
