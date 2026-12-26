@@ -384,10 +384,8 @@ final class RideTabUITests: XCTestCase {
     func testAFavouriteFarDownTheListCanBeRenamedAndMadeHome() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        let saved = (10...39).map { "{\"id\":\"\(UUID())\",\"label\":\"Place \($0)\",\"coordinate\":{\"latitude\":12.\($0),\"longitude\":77.5}}" }
-        let list = Data("{\"items\":[\(saved.joined(separator: ","))]}".utf8).map { String(format: "%02x", $0) }.joined()
         app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "YES", "-disableLiveActivity", "YES",
-                                "-savedPlaces", "{}", "-favourites", "<\(list)>"]
+                                "-savedPlaces", "{}", "-favourites", favourites(10...39)]
         app.launch()
         let resize = app.buttons["Resize ride planning panel"]
         XCTAssertTrue(resize.waitForExistence(timeout: 20))
@@ -414,6 +412,33 @@ final class RideTabUITests: XCTestCase {
         rename.textFields.firstMatch.typeText(" by the lake")
         rename.buttons["Save"].tap()
         XCTAssertTrue(app.buttons["favourite-Place 39 by the lake"].waitForExistence(timeout: 20))
+    }
+
+    /// Taps that come while the list still moves belong to a row that may be gone.
+    func testStopsCanBeRemovedWithManyQuickTaps() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "YES", "-disableLiveActivity", "YES",
+                                "-savedPlaces", "{}", "-favourites", favourites(10...12)]
+        app.launch()
+        XCUIDevice.shared.system.open(URL(string: "n250ride://open?ll=12.9716,77.5946&name=Office")!)
+        let stops = app.buttons["stopsLink"]
+        XCTAssertTrue(stops.waitForExistence(timeout: 20))
+        stops.tap()
+        for place in 10...12 {
+            let add = app.buttons["addStop-Place \(place)"]
+            XCTAssertTrue(add.waitForExistence(timeout: 20))
+            add.tap()
+        }
+        XCTAssertTrue(app.buttons["removeStop-2"].waitForExistence(timeout: 20))
+        app.buttons["removeStop-0"].tap(withNumberOfTaps: 5, numberOfTouches: 1)
+        XCTAssertTrue(app.buttons["removeStop-2"].waitForNonExistence(timeout: 20))
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    private func favourites(_ numbers: ClosedRange<Int>) -> String {
+        let saved = numbers.map { "{\"id\":\"\(UUID())\",\"label\":\"Place \($0)\",\"coordinate\":{\"latitude\":12.\($0),\"longitude\":77.5}}" }
+        return "<" + Data("{\"items\":[\(saved.joined(separator: ","))]}".utf8).map { String(format: "%02x", $0) }.joined() + ">"
     }
 
     func testAnInvitationOpenedOnTheFirstLaunchWaitsForTheIntroduction() {
