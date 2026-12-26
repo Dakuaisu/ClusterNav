@@ -17,7 +17,8 @@ final class PlaceSearch: NSObject {
     }
 
     var query = "" {
-        didSet { updateQuery() }
+        // A text field writes the same text again when a tap on a result takes its focus away.
+        didSet { if query != oldValue { updateQuery() } }
     }
     private(set) var suggestions: [Suggestion] = []
     private(set) var isResolving = false

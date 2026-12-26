@@ -69,6 +69,17 @@ struct NavigationAdapterAuditTests {
         #expect(search.query == "Cubbon Road")
     }
 
+    @Test func theSameTextAgainKeepsThePlaceBeingLookedUp() {
+        let search = PlaceSearch()
+        let pending = ScriptedSearch()
+        var chosen: [String] = []
+        search.query = "Cubbon Park"
+        search.resolve(title: "Cubbon Park", start: pending.start, cancel: pending.cancel) { _, name in chosen.append(name) }
+        search.query = "Cubbon Park"
+        pending.reply?(mapItem(named: "Cubbon Park"))
+        #expect(pending.cancelCount == 0 && chosen == ["Cubbon Park"])
+    }
+
     /// MapKit gives no results for the same text twice in a row, even after `cancel()`.
     @Test func clearedTextCanBeSearchedForAgain() {
         let search = PlaceSearch()
