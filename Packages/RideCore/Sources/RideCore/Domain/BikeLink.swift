@@ -101,9 +101,11 @@ public enum ClusterGATT {
         guard available >= TbtFrame.length else {
             return .failure(.writeLengthTooSmall(required: TbtFrame.length, available: available))
         }
+        // A status packet that doesn't fit is left out; the arrows matter more.
+        let statusMode = status?.preferredWriteMode.flatMap { maximumWriteLength($0) >= GeneralStatusProfile.legacy55.length ? $0 : nil }
         return .success(ClusterLinkInfo(
             navigationWriteMode: navMode,
-            statusWriteMode: status?.preferredWriteMode,
+            statusWriteMode: statusMode,
             maximumWriteLength: available
         ))
     }

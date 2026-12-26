@@ -281,6 +281,9 @@ struct LinkPolicyTests {
             == .failure(.characteristicNotWritable(ClusterGATT.navigation)))
         #expect(ClusterGATT.validate(serviceFound: true, navigation: [.write], status: nil) { _ in 20 }
             == .failure(.writeLengthTooSmall(required: 48, available: 20)))
+        #expect(ClusterGATT.validate(serviceFound: true, navigation: [.write], status: [.write]) { _ in 50 }
+            == .success(ClusterLinkInfo(navigationWriteMode: .withResponse, statusWriteMode: nil, maximumWriteLength: 50)),
+                "arrows fit, the status packet doesn't")
     }
 
     @Test func reconnectBackoffIsBounded() {
