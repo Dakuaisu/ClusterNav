@@ -55,6 +55,23 @@ struct MapLinkTests {
         #expect(pin.0 == 12.9716 && pin.1 == 77.5946)
     }
 
+    @Test func linksWrittenInOtherWaysAreReadToo() throws {
+        for (link, name) in [
+            ("HTTPS://www.google.com/maps/place/Cubbon+Park/@12.9,77.5,15z/data=!3m1!4b1!4m6!3m5!8m2!3d12.9500!4d77.5000!16s!8m2!3d12.9763!4d77.5929", "Cubbon Park"),
+            ("https://maps.apple.com/?ll=12.9763,77.5929&q=Cubbon+Park", "Cubbon Park"),
+            ("https://www.google.com/maps/search/+12.9763,+77.5929", nil),
+            ("geo:12.9763%2C77.5929", nil), ("GEO:0,0?q=12.9763,77.5929(Cubbon+Park)", "Cubbon Park"),
+        ] as [(String, String?)] {
+            let pin = try #require(place(link), "\(link)")
+            #expect(pin.0 == 12.9763 && pin.1 == 77.5929 && pin.2 == name, "\(link): \(pin)")
+        }
+        #expect(MapLinkParser.parse("HTTPS://maps.app.goo.gl/AbCdEf123") == .needsExpansion(URL(string: "HTTPS://maps.app.goo.gl/AbCdEf123")!))
+        #expect(place("Meet at 12.97160, +-77.59460") == nil)
+        for text in ["See you at 7J4VWHC2+VG.", "(7J4VWHC2+VG)", "7J4VWHC2+VG, Bengaluru", "7J4VWHC2+VG Bengaluru, Karnataka"] {
+            #expect(try #require(place(text), "\(text)").0 > 12.9)
+        }
+    }
+
     @Test func whatsAppLocationMessage() throws {
         let p = try #require(place("📍 Location: https://maps.google.com/maps?q=12.935200%2C77.624500&z=17&hl=en"))
         #expect(p.0 == 12.9352 && p.1 == 77.6245)

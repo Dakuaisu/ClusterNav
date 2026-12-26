@@ -56,13 +56,13 @@ public enum MapLinkParser {
             return .place(coordinate, name: nil)
         }
         // Not part of a longer number: "112.9716, 77.5946" is a typo, not 12.9716.
-        if let match = plain.firstMatch(of: /(?:^|[^\d.])(-?\d{1,2}\.\d{3,})\s*,\s*\+?(-?\d{1,3}\.\d{3,})/),
+        if let match = plain.firstMatch(of: /(?:^|[^\d.])(-?\d{1,2}\.\d{3,})\s*,\s*([+-]?\d{1,3}\.\d{3,})/),
            let coordinate = coordinate(String(match.1), String(match.2)) {
             return .place(coordinate, name: nil)
         }
         for token in words where token.contains("+") {
-            if OpenLocationCode.isFull(String(token)),
-               case .success(let coordinate) = DestinationInputParser.parse(String(token)) {
+            let code = token.trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?()\"'"))
+            if OpenLocationCode.isFull(code), case .success(let coordinate) = DestinationInputParser.parse(code) {
                 return .place(coordinate, name: nil)
             }
         }
@@ -73,7 +73,10 @@ public enum MapLinkParser {
         if url.scheme?.lowercased() == "geo" { return geo(url) }
         guard let host = url.host?.lowercased() else { return nil }
         if shortLinkHosts.contains(host) { return .needsExpansion(url) }
-        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        // A plus sign is a space here; a real one is written %2B.
+        let encoded = components?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%20")
+        components?.percentEncodedQuery = encoded
         let query = Dictionary((components?.queryItems ?? []).compactMap { item in
             item.value.map { (item.name.lowercased(), $0) }
         }, uniquingKeysWith: { first, _ in first })
@@ -108,12 +111,13 @@ public enum MapLinkParser {
             }
             // A dropped pin has no name, so its link searches for its coordinates.
             if let index = path.firstIndex(where: { $0 == "search" || $0 == "place" }), index + 1 < path.count,
-               let pin = path[index + 1].wholeMatch(of: /(-?\d{1,2}\.\d+),[+\s]*(-?\d{1,3}\.\d+)/) {
+               let pin = path[index + 1].wholeMatch(of: /[+\s]*(-?\d{1,2}\.\d+),[+\s]*(-?\d{1,3}\.\d+)/) {
                 return coordinate(String(pin.1), String(pin.2)).map { .place($0, name: nil) }
             }
             // Any other search is centred on the camera, which is not a place either.
             if path.contains("search"), query["query"].flatMap(coordinateText) == nil { return nil }
-            if let match = url.absoluteString.firstMatch(of: /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/),
+            // With several, the last one is the place that was opened.
+            if let match = url.absoluteString.matches(of: /!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/).last,
                let coordinate = coordinate(String(match.1), String(match.2)) {
                 return .place(coordinate, name: googlePlaceName(url))
             }
@@ -135,9 +139,9 @@ public enum MapLinkParser {
         let body = String(url.absoluteString.dropFirst("geo:".count))
         let parts = body.split(separator: "?", maxSplits: 1).map(String.init)
         let q = parts.count > 1
-            ? URLComponents(string: "x:?" + parts[1])?.queryItems?.first { $0.name == "q" }?.value : nil
+            ? URLComponents(string: "x:?" + parts[1].replacingOccurrences(of: "+", with: "%20"))?.queryItems?.first { $0.name == "q" }?.value : nil
         let name = q.flatMap { $0.firstMatch(of: /\(([^)]+)\)/).map { String($0.1) } }
-        let point = parts.first?.split(separator: ";").first.map(String.init) ?? ""
+        let point = parts.first.map { $0.removingPercentEncoding ?? $0 }?.split(separator: ";").first.map(String.init) ?? ""
         if let coordinate = coordinateText(point), coordinate.latitude != 0 || coordinate.longitude != 0 {
             return .place(coordinate, name: name)
         }
@@ -173,10 +177,10 @@ public enum MapLinkParser {
         // other URLs alone, where a trailing character may be part of a query value.
         let shortCandidate = unwrapped(token.trimmingCharacters(in: CharacterSet(charactersIn: ".,")))
             .trimmingCharacters(in: CharacterSet(charactersIn: ".,"))
-        if shortCandidate.hasPrefix("http"), let url = URL(string: shortCandidate),
+        if shortCandidate.lowercased().hasPrefix("http"), let url = URL(string: shortCandidate),
            let host = url.host, isShortLinkHost(host) { return url }
-        let candidate = unwrapped(String(token))
-        guard candidate.hasPrefix("http") || candidate.lowercased().hasPrefix("geo:") else { return nil }
+        let candidate = unwrapped(String(token)), start = candidate.lowercased()
+        guard start.hasPrefix("http") || start.hasPrefix("geo:") else { return nil }
         return URL(string: candidate)
     }
 

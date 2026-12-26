@@ -70,7 +70,9 @@ public enum DestinationInputParser {
         return Double(s)
     }
 
-    private static func parsePlusCode(_ text: String) -> Result<Coordinate, DestinationParseError> {
+    private static func parsePlusCode(_ input: String) -> Result<Coordinate, DestinationParseError> {
+        // Maps apps write the town after the code.
+        let text = String(input.prefix { !$0.isWhitespace && $0 != "," })
         guard OpenLocationCode.isValid(text) else { return .failure(.invalidPlusCode) }
         guard OpenLocationCode.isFull(text) else { return .failure(.shortPlusCode) }
         guard let area = OpenLocationCode.decode(text),

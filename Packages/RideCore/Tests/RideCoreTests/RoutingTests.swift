@@ -122,12 +122,19 @@ struct DestinationInputTests {
         ("-90.0001,0", .latitudeOutOfRange),
         ("12,180.5", .longitudeOutOfRange),
         ("7JCJ+8J", .shortPlusCode),
-        ("7JCJ+8J Bengaluru", .invalidPlusCode),
+        ("7JCJ+8J Bengaluru", .shortPlusCode),
         ("8FWC2345+G", .invalidPlusCode),
         ("8FWC2_45+G6", .invalidPlusCode),
     ])
     func rejectsBadInput(input: String, expected: DestinationParseError) {
         #expect(DestinationInputParser.parse(input) == .failure(expected))
+    }
+
+    @Test func aPlusCodeMayHaveItsTownBehindIt() throws {
+        let alone = try DestinationInputParser.parse("7J4VWHC2+VG").get()
+        #expect(try DestinationInputParser.parse("7J4VWHC2+VG Bengaluru").get() == alone)
+        #expect(try DestinationInputParser.parse(" 7j4vwhc2+vg, Bengaluru, Karnataka").get() == alone)
+        #expect(DestinationInputParser.parse("WHC2+VG Bengaluru") == .failure(.shortPlusCode), "it needs to know where Bengaluru is")
     }
 
     @Test func decodesFullPlusCodeToCentre() throws {
