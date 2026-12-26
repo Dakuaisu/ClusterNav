@@ -8,6 +8,8 @@ public enum ForwardRoute {
     static let worthTurningSeconds = 120.0
     static let watchedMetres = 150.0
     static let reversalDegrees = 150.0
+    /// On a roundabout the rider faces back for a moment too.
+    static let reversedMetres = 40.0
 
     /// The quickest candidate, or a slightly slower one that carries on in the direction of `course`.
     public static func best(_ candidates: [PlannedRoute], course: Double) -> Int? {
@@ -21,8 +23,18 @@ public enum ForwardRoute {
 
     static func turnsBack(_ route: PlannedRoute, from course: Double) -> Bool {
         guard let line = RoutePolyline(route.steps.flatMap(\.points)) else { return false }
-        return stride(from: 0, to: min(watchedMetres, line.length - 20), by: 20).contains { along in
-            line.bearing(from: along, to: along + 20).map { abs(RoutePolyline.turn(from: course, to: $0)) > reversalDegrees } ?? false
+        var since: Double?
+        for along in stride(from: 0, through: min(watchedMetres + reversedMetres, max(line.length - 10, 0)), by: 10) {
+            let end = min(along + 20, line.length)
+            guard let bearing = line.bearing(from: along, to: end), abs(RoutePolyline.turn(from: course, to: bearing)) > reversalDegrees else {
+                since = nil
+                continue
+            }
+            let start = since ?? along
+            since = start
+            guard start < watchedMetres else { return false }
+            if end - start >= reversedMetres || end == line.length { return true }
         }
+        return false
     }
 }
