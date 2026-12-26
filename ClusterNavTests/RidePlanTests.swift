@@ -46,11 +46,13 @@ struct RidePlanTests {
             RideDestination(coordinate: h.fuel.coordinate, label: "Fuel", provenance: .saved),
             RideDestination(coordinate: Coordinate(latitude: 12.99, longitude: 77.61)!, label: "Tea", provenance: .saved)])
         h.spy.pendingRoute?(.success(h.spy.options))
+        #expect(h.model.laterDestination == nil, "the preview is already named after it")
         h.model.startNavigation()
         h.emit(.arrived)
         h.wait()
         h.model.continueJourney()
         h.spy.pendingRoute?(.success(h.spy.options))
+        #expect(h.model.laterDestination?.label == "Office", "this preview is named after the next stop")
         #expect(h.model.savePlan(named: "Rest of it") == nil)
         let plan = try #require(h.model.plans.items.first)
         #expect(plan.destination.coordinate == h.office && plan.stops.map(\.label) == ["Tea"], "\(plan.summary)")

@@ -368,6 +368,10 @@ private struct RouteChoice: View {
                 ForEach(Array(pending.stops.enumerated()), id: \.element.id) { index, stop in
                     Label(stop.label.isEmpty ? "Unnamed place" : stop.label, systemImage: "\(index + 1).circle.fill")
                 }
+                if let last = model.laterDestination {
+                    Label("Then to \(last.label.isEmpty ? "an unnamed place" : last.label)", systemImage: "flag.checkered")
+                        .accessibilityIdentifier("laterDestination")
+                }
                 if model.canEditStops {
                     Button(pending.stops.isEmpty ? "Add stops" : "Edit stops", systemImage: "mappin.and.ellipse") {
                         editingStops = true
@@ -407,7 +411,7 @@ private struct RouteChoice: View {
             .accessibilityIdentifier("rehearseRouteLink")
             if pending.savedRoute == nil {
                 Button {
-                    planName = RideView.title(pending)
+                    planName = model.laterDestination?.label ?? RideView.title(pending)
                     namingPlan = true
                 } label: {
                     Label("Save as a ride plan", systemImage: "bookmark")

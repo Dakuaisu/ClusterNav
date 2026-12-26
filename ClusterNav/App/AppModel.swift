@@ -898,6 +898,13 @@ final class AppModel {
         return proposal.reason == .initial && proposal.context.savedRoute == nil
     }
 
+    /// Where the ride ends, when the open preview leads only to a stop before that.
+    var laterDestination: RideDestination? {
+        guard case .preview(let pending) = stage, let final = (proposal?.context ?? ride)?.itinerary.final,
+              final.coordinate != pending.coordinate else { return nil }
+        return final
+    }
+
     var canSuggestStops: Bool {
         if isRiding {
             return mode == .live && !arrivalFinalized && routeApproach == nil && ride?.itinerary.isFull == false
