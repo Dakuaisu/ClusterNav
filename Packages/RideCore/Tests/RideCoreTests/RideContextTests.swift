@@ -183,6 +183,22 @@ struct BikeLinkLifecycleTests {
         #expect(end() == .retry(attempt: 2, delay: .seconds(2)), "a real second attempt can fail independently")
     }
 
+    @Test func anotherBikeStartsWithAllItsAttempts() {
+        var link = BikeLinkLifecycle()
+        let a = UUID(), b = UUID()
+        func fail(_ bike: UUID) -> BikeLinkLifecycle.EndAction? {
+            link.begin(bike)
+            return link.end(bike, reason: .interrupted, retryWith: ReconnectPolicy())
+        }
+        _ = fail(a)
+        #expect(fail(a) == .retry(attempt: 2, delay: .seconds(2)))
+        #expect(fail(b) == .retry(attempt: 1, delay: .seconds(1)))
+        #expect(fail(b) == .retry(attempt: 2, delay: .seconds(2)), "the same bike keeps counting")
+        link.forget()
+        #expect(link.retryAttempt == 0 && link.target == nil)
+        #expect(fail(b) == .retry(attempt: 1, delay: .seconds(1)))
+    }
+
     @Test func selectingTheActiveBikeDoesNotInvalidateItsEpoch() {
         var link = BikeLinkLifecycle()
         let bike = UUID()

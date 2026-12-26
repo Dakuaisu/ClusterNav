@@ -29,6 +29,8 @@ public struct BikeLinkLifecycle: Sendable, Equatable {
     public mutating func begin(_ peripheral: UUID) -> (epoch: Int, replaced: UUID?) {
         if isCurrent(peripheral) { return (epoch, nil) }
         let replaced = target.flatMap { $0 == peripheral ? nil : $0 }
+        // Another bike's failures say nothing about this one.
+        if replaced != nil { retryAttempt = 0 }
         target = peripheral
         epoch += 1
         validatedEpoch = nil
@@ -45,6 +47,7 @@ public struct BikeLinkLifecycle: Sendable, Equatable {
 
     public mutating func forget() {
         retire()
+        retryAttempt = 0
         target = nil
     }
 
