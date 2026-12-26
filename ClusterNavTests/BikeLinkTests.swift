@@ -320,4 +320,38 @@ struct BikeLinkTests {
     }
 
     // MARK: What the rest of the app is told
+
+    @Test func aReadyLinkHasItsClearOnTheWay() {
+        let bike = FakeBike(name: "Pulsar"), h = LinkHarness([bike])
+        var seen: DashboardDelivery?
+        h.link.onStateChange = { [coordinator = h.coordinator] in if $0.isReady { seen = coordinator.delivery } }
+        h.pick(bike)
+        h.open(bike, .bajaj)
+        #expect(seen == .clearPending)
+    }
+
+    @Test func aColourScreenIsNeverSentBlinkingTurns() {
+        let bike = FakeBike(name: "NS400Z"), first = LinkHarness([bike])
+        first.pick(bike)
+        #expect(!first.coordinator.blinksCloseTurns && !LinkHarness(defaults: first.defaults).coordinator.blinksCloseTurns)
+        first.link.forgetBike()
+        #expect(first.coordinator.blinksCloseTurns)
+    }
+
+    /// Only its channels tell, so the phone's battery mustn't go out before those were looked at.
+    @Test func aColourBajajWithAPlainNameGetsNoPhoneStatus() {
+        let bike = FakeBike(name: "PULSAR0000"), radio = FakeRadio([bike])
+        let timers = ManualRideTimers(clock: ManualClock())
+        let configuration = AppConfiguration(navigationProvider: .apple, googleAPIKey: nil, liveNavigationAuthorized: false, provenStatusProfile: .legacy55)
+        let model = AppModel(configuration: configuration, defaults: UserDefaults(suiteName: "BikeLink-\(UUID())")!, provider: SpyProvider(),
+                             dependencies: .virtual(timers, radio: radio))
+        model.bike.select(DiscoveredBike(id: bike.identifier, name: "PULSAR0000", rssi: -50))
+        #expect(model.statusProfile == .legacy55)
+        bike.appear(to: model.bike, [FakeBike.service(ClusterGATT.service, [
+            (ClusterGATT.navigation, .write), (ClusterGATT.generalStatus, .write), ("0910676E-6972-6565-6E69-676E4543544F", .write)])])
+        bike.report(ClusterGATT.service, to: model.bike)
+        bike.answerAll(model.bike)
+        #expect(model.bike.state.isReady && model.bike.hasColourScreen && model.statusProfile == nil)
+        #expect(bike.writes.allSatisfy { $0.characteristic == ClusterGATT.navigation })
+    }
 }

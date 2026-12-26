@@ -643,6 +643,7 @@ final class AppModel {
             }()))
         }
         bike.onStateChange = { [weak self] _ in self?.linkChanged() }
+        bike.beforeOpening = { [weak self] in self?.matchStatusProfile() }
         calls.onChange = { [weak self] active in self?.callChanged(active) }
         voice.setEnabled(voiceEnabled)
         callChanged(calls.callInProgress)
@@ -2885,13 +2886,17 @@ final class AppModel {
         group.checkConnection()
     }
 
+    private func matchStatusProfile() {
+        if coordinator.statusProfile != statusProfile { coordinator.statusProfile = statusProfile }
+    }
+
     private func linkChanged() {
         let link = DiagnosticsLog.LinkSummary(bike.state)
         if link != lastLinkSummary {
             lastLinkSummary = link
             record(.link(link))
         }
-        if coordinator.statusProfile != statusProfile { coordinator.statusProfile = statusProfile }
+        matchStatusProfile()
         if bike.state.isReady != bikeWasReady {
             bikeWasReady = bike.state.isReady
             if bikeWasReady {

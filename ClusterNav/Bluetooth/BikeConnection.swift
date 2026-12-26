@@ -60,6 +60,8 @@ final class BikeConnection: NSObject {
     @ObservationIgnored var onWriteEvent: ((ClusterWriteEvent) -> Void)?
     /// How long the bike took to answer one of the app's own writes.
     @ObservationIgnored var onWriteAnswered: ((_ milliseconds: Int) -> Void)?
+    /// Just before a link opens, when it is known what kind of dashboard this is.
+    @ObservationIgnored var beforeOpening: (() -> Void)?
     @ObservationIgnored private var exploring = false
     /// Services whose characteristics are still to be reported, for the console or before the link opens.
     @ObservationIgnored private var unread: Set<CBUUID> = []
@@ -147,6 +149,7 @@ final class BikeConnection: NSObject {
         tvsModel = defaults.string(forKey: Self.tvsKey).flatMap(TVSModel.init(rawValue:))
         hasColourScreen = defaults.bool(forKey: Self.colourKey)
         super.init()
+        coordinator.blinksCloseTurns = !hasColourScreen
         radioIsWaiting = startRadio && waitsForRider
         if startRadio, !waitsForRider { turnOnRadio() }
         coordinator.onWriteEvent = { [weak self] event in
@@ -242,6 +245,7 @@ final class BikeConnection: NSObject {
     private func rememberColourScreen(_ found: Bool) {
         hasColourScreen = found
         defaults.set(found, forKey: Self.colourKey)
+        coordinator.blinksCloseTurns = !found
     }
 
     private func remember(key: [UInt8]) {
@@ -767,7 +771,6 @@ final class BikeConnection: NSObject {
         let transport = CoreBluetoothClusterTransport(peripheral: peripheral, navigation: navigation, status: status)
         self.transport = transport
         rememberColourScreen(Self.hasColourScreen(name: names.joined(separator: " "), characteristics: beside.map(\.uuid)))
-        coordinator.blinksCloseTurns = !hasColourScreen
         installValidatedLink(transport, info: info)
     }
 
@@ -782,8 +785,10 @@ final class BikeConnection: NSObject {
         self.driver = driver
         pump.isChannelHeld = { [weak self] channel in self?.router.holds(channel) ?? false }
         self.pump = pump
-        state = .ready(info)
+        // First what may be sent to this dashboard, then its clear, and only then is anybody told that it is there.
+        beforeOpening?()
         coordinator.linkReady(pump, driver: driver, greeting: greeting)
+        state = .ready(info)
         return pump
     }
 
