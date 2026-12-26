@@ -122,6 +122,27 @@ struct RideAccumulatorTests {
         #expect(a.activeSeconds == 31)
     }
 
+    /// Thrown 300 m aside for one position; the next one comes only later.
+    @Test func aPositionThrownAsideAddsNothing() {
+        var ride = RideAccumulator()
+        for t in 0...10 { ride.add(fix(0, Double(t) * 10, t: t)) }
+        #expect(abs(ride.estimatedMetres - 100) < 1)
+        ride.add(fix(300, 110, t: 11))
+        for t in 19...25 { ride.add(fix(0, Double(t) * 10, t: t)) }
+        #expect(abs(ride.estimatedMetres - 250) < 15, "\(ride.estimatedMetres)")
+        // The first position after a tunnel is the wrong one.
+        ride = RideAccumulator()
+        ride.add(fix(300, 0, t: 0))
+        for t in 1...10 { ride.add(fix(0, Double(t) * 10, t: t)) }
+        #expect(abs(ride.estimatedMetres - 90) < 15, "\(ride.estimatedMetres)")
+    }
+
+    @Test func crawlingInTrafficCountsToo() {
+        var ride = RideAccumulator()
+        for t in 0...3_000 { ride.add(fix(0, Double(t) * 0.1, t: t, accuracy: 12)) }
+        #expect(ride.estimatedMetres > 270, "\(ride.estimatedMetres) of 300 m")
+    }
+
     @Test func longGapsAndBreaksAreNotBridged() {
         var a = RideAccumulator(baselineSeconds: 50, baselineMetres: 400)
         a.add(fix(0, 0, t: 0))

@@ -55,7 +55,7 @@ public struct RideSummary: Sendable, Equatable, Codable, Identifiable {
 /// Accumulates active time and an estimated travelled distance from accepted,
 /// genuinely new fixes. Keeps only the previous anchor in memory, never a track.
 ///
-/// Distance filter: accuracy <= 25 m; gap <= 120 s; implied speed <= 45 m/s; a step
+/// Distance filter: accuracy <= 25 m; gap between fixes <= 120 s; implied speed <= 45 m/s; a step
 /// counts only when it exceeds max(5 m, sum of both accuracy radii), otherwise the
 /// anchor is kept until movement is distinguishable from noise.
 public struct RideAccumulator: Sendable, Equatable {
@@ -66,9 +66,12 @@ public struct RideAccumulator: Sendable, Equatable {
 
     public private(set) var activeSeconds: Double
     public private(set) var estimatedMetres: Double
-    private var anchor: (coordinate: Coordinate, accuracy: Double, at: MonotonicInstant)?
-    private var segmentStart: MonotonicInstant?
+    private typealias Place = (coordinate: Coordinate, accuracy: Double, at: MonotonicInstant)
+    private var anchor: Place?
+    /// Too far away to have been ridden to: either this one is wrong, or the anchor is.
+    private var suspect: Place?
     private var lastSeen: MonotonicInstant?
+    private var lastGood: MonotonicInstant?
 
     public static func == (a: Self, b: Self) -> Bool {
         a.activeSeconds == b.activeSeconds && a.estimatedMetres == b.estimatedMetres
@@ -89,29 +92,38 @@ public struct RideAccumulator: Sendable, Equatable {
         }
         lastSeen = at
         guard fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= Self.maxAccuracy else { return }
-        guard let anchor else {
-            self.anchor = (fix.coordinate, fix.horizontalAccuracy, at)
+        let here: Place = (fix.coordinate, fix.horizontalAccuracy, at)
+        // Crawling in traffic takes long to show. Only time without a position breaks the way.
+        let isBroken = lastGood.map { at.duration(since: $0) > Self.maxGap } ?? true
+        lastGood = at
+        guard let anchor, !isBroken else {
+            (self.anchor, suspect) = (here, nil)
             return
         }
-        let elapsed = at.duration(since: anchor.at)
-        guard elapsed <= Self.maxGap else {
-            self.anchor = (fix.coordinate, fix.horizontalAccuracy, at)
-            return
+        if let step = Self.step(from: anchor, to: here) {
+            suspect = nil
+            guard step > 0 else { return }
+            estimatedMetres += step
+            self.anchor = here
+        } else if let suspect, let step = Self.step(from: suspect, to: here) {
+            // The second one over there: it was the anchor that was wrong.
+            estimatedMetres += step
+            (self.anchor, self.suspect) = (here, nil)
+        } else {
+            suspect = here
         }
-        let step = fix.coordinate.distance(to: anchor.coordinate)
-        guard step > max(Self.minStep, fix.horizontalAccuracy + anchor.accuracy) else { return }
-        guard elapsed.seconds > 0, step / elapsed.seconds <= Self.maxSpeed else {
-            self.anchor = (fix.coordinate, fix.horizontalAccuracy, at)
-            return
-        }
-        estimatedMetres += step
-        self.anchor = (fix.coordinate, fix.horizontalAccuracy, at)
+    }
+
+    /// 0 when it can't be told from standing still, nil when nobody rides that fast.
+    private static func step(from a: Place, to b: Place) -> Double? {
+        let metres = b.coordinate.distance(to: a.coordinate), seconds = b.at.duration(since: a.at).seconds
+        guard metres > max(minStep, a.accuracy + b.accuracy) else { return 0 }
+        return seconds > 0 && metres / seconds <= maxSpeed ? metres : nil
     }
 
     /// A gap that must not be bridged: stop, leg change, reroute, restart.
     public mutating func breakSegment() {
-        anchor = nil
-        lastSeen = nil
+        (anchor, suspect, lastSeen, lastGood) = (nil, nil, nil, nil)
     }
 }
 
