@@ -85,6 +85,16 @@ struct RouteRequestGateTests {
         #expect(g.usage.limits == nil)
     }
 
+    @Test func strangeCountersDoNotEndTheApp() {
+        for count in [Int.min, -5, Int.max] {
+            let store = InMemoryUsageCounterStore(), clock = clock("2026-07-10T10:00:00Z")
+            store.save(UsageCounters(dayKey: "2026-07-10", dayCount: count, monthKey: "2026-07", monthCount: count))
+            let g = gate(.metered(RouteRequestLimits(perDay: 20, perMonth: 600)), clock: clock, store: store)
+            #expect((try? g.authorize(destinationCount: 1).get()) != nil || count == .max, "\(count)")
+            #expect((try? g.authorize(destinationCount: .max).get()) == nil)
+        }
+    }
+
     @Test func rejectsEmptyRequests() {
         let g = gate(.metered(RouteRequestLimits()), clock: clock("2026-11-11T04:00:00Z"))
         #expect(g.authorize(destinationCount: 0) == .failure(.invalidDestinationCount))

@@ -126,7 +126,7 @@ public struct DiagnosticsLog: Sendable, Equatable {
     public let capacity: Int
 
     public init(capacity: Int = 500) {
-        self.capacity = capacity
+        self.capacity = max(capacity, 0)
     }
 
     public mutating func record(_ event: Event, at instant: MonotonicInstant) {

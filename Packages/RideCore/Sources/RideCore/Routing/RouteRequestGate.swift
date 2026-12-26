@@ -125,10 +125,10 @@ public final class RouteRequestGate {
 
         if case .metered(let limits) = policy {
             var counters = currentCounters()
-            guard counters.dayCount + destinationCount <= limits.perDay else {
+            guard destinationCount <= limits.perDay - counters.dayCount else {
                 return .failure(.dailyLimitReached(limit: limits.perDay))
             }
-            guard counters.monthCount + destinationCount <= limits.perMonth else {
+            guard destinationCount <= limits.perMonth - counters.monthCount else {
                 return .failure(.monthlyLimitReached(limit: limits.perMonth))
             }
             counters.dayCount += destinationCount
@@ -169,6 +169,8 @@ public final class RouteRequestGate {
         let monthKey = String(format: "%04d-%02d", c.year ?? 0, c.month ?? 0)
         let dayKey = monthKey + String(format: "-%02d", c.day ?? 0)
         var counters = store.load() ?? UsageCounters(dayKey: dayKey, dayCount: 0, monthKey: monthKey, monthCount: 0)
+        // Read from the disk, so it could be anything.
+        (counters.dayCount, counters.monthCount) = (max(counters.dayCount, 0), max(counters.monthCount, 0))
         if counters.monthKey != monthKey {
             counters.monthKey = monthKey
             counters.monthCount = 0

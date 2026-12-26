@@ -111,6 +111,10 @@ struct FasterRouteTests {
         #expect(alerts([(0, 60, 60_000), (5, 64, 55_000), (10, 59, 50_000), (15, 54, 45_000)]) == [nil, 9, nil, nil])
     }
 
+    @Test func aCheckWithoutATimeIsSkipped() {
+        #expect(alerts([(0, 60, 60_000), (3, .nan, 57_000), (4, 60, .infinity), (5, 64, 55_000)]) == [nil, nil, nil, 9])
+    }
+
     @Test func aBreakOrAnUnevenRoadIsNoTraffic() {
         #expect(alerts([(0, 60, 60_000), (25, 60, 60_000), (30, 55, 55_000)]) == [nil, nil, nil], "25 minutes of tea")
         #expect(alerts([(0, 60, 60_000), (10, 50, 40_000), (20, 40, 20_000)]) == [nil, nil, nil], "a fast road first, then a town")

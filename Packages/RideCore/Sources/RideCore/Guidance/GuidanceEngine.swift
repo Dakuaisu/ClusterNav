@@ -231,7 +231,7 @@ public final class GuidanceEngine {
 
     /// The rest of the route, from `along`, is now known to take this long.
     public func setSecondsLeft(_ seconds: Double, from along: Double) {
-        guard seconds.isFinite, seconds >= 0, totalMetres - along > 1 else { return }
+        guard seconds.isFinite, seconds >= 0, along >= 0, totalMetres - along > 1 else { return }
         expectedTravelSeconds = seconds * totalMetres / (totalMetres - along)
     }
 

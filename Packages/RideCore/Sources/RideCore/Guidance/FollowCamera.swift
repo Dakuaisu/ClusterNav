@@ -17,6 +17,7 @@ public struct FollowCamera: Sendable, Equatable {
 
     /// A step towards what this speed calls for; small ones, so the map never jumps.
     public mutating func update(speed: Double, metresToTurn: Double?) {
+        guard speed.isFinite else { return }
         let share = min(max((speed - Self.slow) / (Self.fast - Self.slow), 0), 1.4)
         let nearTurn = metresToTurn.map { $0 <= Self.turnMetres } ?? false
         let wanted = nearTurn ? Self.near : Self.near + 1_300 * share

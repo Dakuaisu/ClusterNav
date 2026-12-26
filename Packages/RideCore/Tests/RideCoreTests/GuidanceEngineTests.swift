@@ -366,6 +366,12 @@ struct GuidanceEngineTests {
         #expect(e.update(fix(20, 0, t: 2)).snapshot.step?.maneuver == .turnRight)
     }
 
+    @Test func aStrangeTimeLeftIsIgnored() throws {
+        let e = engine
+        for (seconds, along) in [(Double.nan, 0.0), (100, .nan), (100, -500), (-1, 0), (.infinity, 0)] { e.setSecondsLeft(seconds, from: along) }
+        #expect(e.update(fix(0, 0, t: 0)).snapshot.remainingSeconds == 260)
+    }
+
     /// No position in the first bend; the next one is nearer to the road after the second.
     @Test(arguments: [1, 12])
     func aStretchBelowIsNotTheOneBeingRidden(secondsWithoutGPS: Int) throws {

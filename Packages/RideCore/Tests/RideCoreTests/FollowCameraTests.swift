@@ -17,6 +17,13 @@ struct FollowCameraTests {
         #expect(alley.aheadMetres < road.aheadMetres && road.aheadMetres < highway.aheadMetres)
     }
 
+    @Test func aStrangeSpeedMovesNothing() {
+        var camera = settled(80)
+        let before = camera
+        for speed in [Double.nan, .infinity, -.infinity] { camera.update(speed: speed, metresToTurn: 100) }
+        #expect(camera == before)
+    }
+
     @Test func aTurnBringsItCloserWithoutAJump() {
         var camera = settled(80)
         let before = camera.distance

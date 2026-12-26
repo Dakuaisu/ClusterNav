@@ -87,10 +87,8 @@ public final class FixtureNavigationSource: NavigationSource {
     /// Advances the simulated rider; call on the app's tick.
     public func tick() {
         guard let startedAt, !finished else { return }
-        let elapsed = clock.now.duration(since: startedAt).components
-        let seconds = Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
-        let travelled = Int(seconds * route.metresPerSecond)
-        let total = route.totalMetres
+        let speed = route.metresPerSecond > 0 ? route.metresPerSecond : 1, total = route.totalMetres
+        let travelled = Int(min(max(clock.now.duration(since: startedAt).seconds, 0) * speed, Double(total)))
         guard travelled < total else {
             finished = true
             emit(.arrived, remainingMetres: 0, remainingSeconds: 0)
@@ -109,7 +107,7 @@ public final class FixtureNavigationSource: NavigationSource {
                                        distanceMetres: boundary - travelled, roadText: step.roadText,
                                        sequence: index),
                     remainingMetres: remaining,
-                    remainingSeconds: Int(Double(remaining) / route.metresPerSecond)
+                    remainingSeconds: Int(Double(remaining) / speed)
                 )
                 return
             }

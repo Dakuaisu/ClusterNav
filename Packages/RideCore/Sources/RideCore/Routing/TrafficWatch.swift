@@ -12,6 +12,7 @@ public struct TrafficWatch: Sendable, Equatable {
 
     /// Seconds of new delay ahead, once there is enough of it to mention. It then counts afresh.
     public mutating func update(secondsLeft: Double, metresLeft: Double, at now: MonotonicInstant) -> Double? {
+        guard secondsLeft.isFinite, metresLeft.isFinite else { return nil }
         defer { last = (secondsLeft, metresLeft, now) }
         guard let last, last.metres > 0 else { return nil }
         // Later overall, and longer than the same road needed before: a break for tea is only
