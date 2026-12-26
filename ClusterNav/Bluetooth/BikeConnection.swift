@@ -584,6 +584,8 @@ final class BikeConnection: NSObject {
     }
 
     private func run(_ more: [ClusterStep]) {
+        // Once the bike has said no, nothing still to be sent matters.
+        if let no = more.first(where: { if case .refuse = $0 { true } else { false } }) { return take(no) }
         steps += more
         while waitingFor == nil, session != nil, !steps.isEmpty { take(steps.removeFirst()) }
     }

@@ -137,6 +137,22 @@ struct BikeLinkTests {
 
     // MARK: Answers during and after the setup
 
+    @Test func aKawasakisNoIsHeardAtOnce() {
+        let bike = FakeBike(name: "KAWASAKI"), h = LinkHarness([bike])
+        h.pick(bike)
+        h.open(bike, .kawasaki, with: KawasakiFrame.notify.map { ($0, .notify) })
+        KawasakiFrame.notify.forEach { h.link.listening(bike.identifier, to: $0, true) }
+        for asked in [UInt8(0x03), 0x40, 0x1A] {
+            h.pass(.milliseconds(100))
+            #expect(bike.writes.last?.bytes.first == asked)
+            bike.answerAll(h.link)
+            bike.say([0x20, 0, 0, asked], on: KawasakiFrame.notify[0], to: h.link)
+        }
+        bike.say([0x1A] + [UInt8](repeating: 0, count: 11) + [0xF0, 0], on: KawasakiFrame.notify[0], to: h.link)
+        guard case .failed(.refused) = h.link.state else { Issue.record("\(h.link.state)"); return }
+        #expect(bike.writes.count == 3, "nothing more is asked")
+    }
+
     @Test func aHeroThatStopsAnsweringIsConnectedAgain() {
         let bike = FakeBike(name: "MDL0100001"), h = LinkHarness([bike])
         h.pick(bike)
