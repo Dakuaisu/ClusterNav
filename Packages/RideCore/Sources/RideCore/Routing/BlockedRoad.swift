@@ -20,12 +20,20 @@ public struct BlockedRoad: Sendable, Equatable, Codable {
 
     public func isUsed(by route: [Coordinate]) -> Bool {
         guard let blocked = RoutePolyline(points), let line = RouteLine(points: route) else { return false }
-        let step = Self.sameRoadMetres
-        var run = 0.0
+        let near = Self.sameRoadMetres
+        // A short one, just before the destination, has to be recognised from the part of it that is ridden.
+        let isShort = blocked.length <= Self.alongMetres, step = isShort ? 5.0 : near
+        var run = 0.0, ridden: (from: Double, to: Double)?
         for along in stride(from: 0, through: line.length, by: step) {
-            let near = blocked.project(line.point(at: along), within: 0, blocked.length).map { $0.offset <= step } ?? false
-            run = near ? run + step : 0
-            if run > Self.alongMetres { return true }
+            guard let place = blocked.project(line.point(at: along), within: 0, blocked.length), place.offset <= near else {
+                run = 0
+                ridden = nil
+                continue
+            }
+            run += step
+            if !isShort, run > Self.alongMetres { return true }
+            ridden = (min(ridden?.from ?? place.along, place.along), max(ridden?.to ?? place.along, place.along))
+            if isShort, let ridden, ridden.to - ridden.from >= blocked.length * 0.6 { return true }
         }
         return false
     }
@@ -40,7 +48,7 @@ public struct BlockedRoad: Sendable, Equatable, Codable {
     /// Places to go through when every route offered uses it, nearest first and in pairs, one on
     /// each side. Beside its beginning, where the last roads off it are.
     public var waysRound: [[Coordinate]] {
-        guard let line = RouteLine(points: points), let bearing = RoutePolyline(points)?.bearing(from: 0, to: line.length) else { return [] }
+        guard let line = RoutePolyline(points), let bearing = line.bearing(from: 0, to: min(50, line.length)) else { return [] }
         return [400.0, 1_000, 2_500].map { metres in
             [90.0, -90].compactMap { points[0].moved(metres, towards: bearing + $0) }
         }
@@ -67,6 +75,7 @@ extension PlannedRoute {
         guard let last = first.steps.indices.last else { return second }
         // Its instruction announces an arrival; what happens here is known only from the lines.
         first.steps[last].instructions = ""
+        first.steps[last].maneuver = nil
         if let into = RoutePolyline(first.steps.flatMap(\.points)), let out = RoutePolyline(second.steps.flatMap(\.points)),
            let before = into.bearing(from: into.length - 30, to: into.length), let after = out.bearing(from: 0, to: 30) {
             let angle = RoutePolyline.turn(from: before, to: after)

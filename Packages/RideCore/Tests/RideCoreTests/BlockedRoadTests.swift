@@ -22,6 +22,20 @@ struct BlockedRoadTests {
         #expect(!blocked.isUsed(by: [at(40, 1_000), at(40, 5_000)]), "a road beside it")
     }
 
+    @Test(arguments: [15.0, 30, 55, 80])
+    func aShortBlockNearTheEndCountsToo(metres: Double) throws {
+        let short = try #require(BlockedRoad(on: line, from: 4_950 - metres, metres: 500, speed: 0))
+        #expect(abs(short.points.first!.distance(to: short.points.last!) - metres) < 2)
+        #expect(short.isUsed(by: [at(0, 4_000), at(0, 5_000)]) && short.isUsed(by: [at(0, 5_000), at(0, 4_000)]))
+        #expect(!short.isUsed(by: [at(-900, 5_000 - metres / 2), at(900, 5_000 - metres / 2)]), "straight across")
+        #expect(!short.isUsed(by: [at(0, 4_000), at(0, 4_990 - metres), at(600, 4_990 - metres)]), "off before it")
+    }
+
+    @Test func waysRoundStartFromTheRoadItselfNotFromWhereItLeads() throws {
+        let bent = try #require(BlockedRoad([at(0, 0), at(0, 60), at(440, 60)]))
+        #expect(bent.waysRound[0][0].distance(to: at(400, 0)) < 5 && bent.waysRound[0][1].distance(to: at(-400, 0)) < 5)
+    }
+
     @Test func aFollowedLineIsPickedUpPastIt() {
         #expect(abs((blocked.end(on: line, after: 1_000) ?? 0) - 1_600) < 3)
         #expect(blocked.end(on: line, after: 1_700) == nil, "already behind")
@@ -40,6 +54,13 @@ struct BlockedRoadTests {
         #expect(both.expectedTravelSeconds == 150)
         let engine = try #require(GuidanceEngine(route: both, session: SessionID(), generation: RouteGeneration(0)))
         #expect(engine.maneuvers.map(\.maneuver) == [.turnRight, .arrival])
+    }
+
+    @Test func aKnownArrivalBetweenTheTwoPartsIsForgotten() throws {
+        let one = PlannedRoute(steps: [PlannedStep(points: [at(0, 0), at(0, 500)], instructions: "", maneuver: .arrival)], expectedTravelSeconds: 60)
+        let two = PlannedRoute(steps: [PlannedStep(points: [at(0, 500), at(0, 900)], instructions: "", maneuver: .arrival)], expectedTravelSeconds: 60)
+        let engine = try #require(GuidanceEngine(route: one.joined(to: two, drivingSide: .left), session: SessionID(), generation: RouteGeneration(0)))
+        #expect(engine.maneuvers.filter { $0.maneuver == .arrival }.map { Int($0.along.rounded()) } == [900])
     }
 
     @Test func aSideRoadIsNotRiddenOnlyToTurnRound() throws {
