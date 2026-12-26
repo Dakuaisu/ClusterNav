@@ -40,6 +40,15 @@ struct GuidanceEstimateTests {
         #expect(guess(engine, after: 35) == nil)
     }
 
+    @Test func theExitIsStillKnownOnTheRing() throws {
+        let engine = try #require(GuidanceEngine(route: roundaboutRoute(radius: 60, sweep: 270), session: SessionID(), generation: RouteGeneration(0)))
+        for y in stride(from: -360.0, through: -60, by: 20) { _ = engine.update(fix(0, y, (y + 360) / 10)) }
+        _ = engine.update(fix(-60, 0, 40))
+        #expect(engine.progressMetres > 330)
+        let guess = try #require(engine.estimate(at: MonotonicInstant(offset: .seconds(46)), speed: 6))
+        #expect(!guess.isNear && guess.step.distanceMetres == 200 && guess.step.roundaboutDirection == .right, "\(guess)")
+    }
+
     @Test func aLongTunnelWithoutTurnsRunsLonger() throws {
         let engine = try engine(at: 300)
         #expect(guess(engine, after: 65)?.step.distanceMetres == 1_000)

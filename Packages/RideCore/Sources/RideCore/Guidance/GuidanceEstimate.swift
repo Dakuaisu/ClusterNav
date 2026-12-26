@@ -48,9 +48,10 @@ extension GuidanceEngine {
         guard elapsed >= GuidanceEstimate.startsAfter, elapsed <= GuidanceEstimate.limitWithoutTurns else { return nil }
         guard let index = maneuvers.firstIndex(where: { $0.maneuver != .straight && $0.along > progressMetres + 1 }) else { return nil }
         let next = maneuvers[index]
-        guard next.maneuver != .unsupported, next.countdownAlong > progressMetres else { return nil }
+        guard next.maneuver != .unsupported else { return nil }
         let travelled = min(speed, 40) * elapsed
-        let gap = next.countdownAlong - progressMetres - travelled
+        // On a roundabout already, only its exit is left.
+        let gap = (next.countdownAlong > progressMetres ? next.countdownAlong : next.along) - progressMetres - travelled
         let doubt = GuidanceEstimate.doubt(afterMetres: travelled)
         guard gap > -doubt, elapsed <= GuidanceEstimate.limit || gap >= GuidanceEstimate.clearRoadMetres else { return nil }
         let step = GuidanceStep(maneuver: next.maneuver, roundaboutExit: next.exitNumber,

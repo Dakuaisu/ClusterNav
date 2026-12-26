@@ -55,6 +55,25 @@ struct RoundaboutTests {
         }
     }
 
+    /// A new route is often asked for on the ring itself, after the exit was missed.
+    @Test(arguments: [0.0, 1, 12, 40, 70])
+    func aRouteThatBeginsOnTheRingStillHasADirection(skipped: Double) throws {
+        for (radius, sweep) in [(30.0, 180.0), (30, 270), (50, 180)] {
+            var route = roundaboutRoute(radius: radius, sweep: sweep)
+            let line = try #require(RouteLine(points: route.steps[1].points)), entry = 300 + skipped
+            guard line.length - entry > 25 else { continue }
+            route.steps[1].points = line.ahead(from: entry, metres: line.length)
+            route.steps[0].points = [route.steps[1].points[0]]
+            for instructions in ["At the traffic circle, take the second exit onto Exit Road", ""] {
+                route.steps[1].instructions = instructions
+                let engine = try #require(GuidanceEngine(route: route, session: session, generation: RouteGeneration(0)))
+                let first = try #require(engine.maneuvers.first)
+                if !instructions.isEmpty { #expect(first.roundaboutDirection != nil, "\(radius) m, \(skipped) m in: \(first)") }
+                #expect(first.maneuver != .unsupported, "\(radius) m, \(skipped) m in, '\(instructions)': \(first)")
+            }
+        }
+    }
+
     @Test func countdownEndsAtTheEntryAndTheRoundaboutLastsUntilTheExit() throws {
         let radius = 50.0
         let route = roundaboutRoute(radius: radius, sweep: 180)

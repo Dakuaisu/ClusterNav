@@ -433,12 +433,13 @@ public final class GuidanceEngine {
             ring.append(bearing)
         }
         guard curved >= 20 else {
-            guard let before = line.bearing(from: max(exit - 40, 0), to: max(exit - 5, 1)) else { return nil }
+            guard let before = line.bearing(from: max(exit - 40, 0), to: max(exit - 5, 1)) ?? line.bearing(from: 0, to: exit) else { return nil }
             return (exit, RoutePolyline.turn(from: before, to: out))
         }
         let entry = exit - Double(firstRingPiece + 1) * piece
         let approachEnd = entry >= 20 ? entry - 15 : entry
-        guard let approach = line.bearing(from: max(approachEnd - 30, 0), to: approachEnd) else { return nil }
+        // A route can begin on the ring; the rider then turns from where they are heading on it.
+        let approach = line.bearing(from: max(approachEnd - 30, 0), to: approachEnd) ?? ring[firstRingPiece]
         let path = [approach] + ring[0...firstRingPiece].reversed() + [out]
         let angle = zip(path, path.dropFirst()).reduce(0.0) { $0 + RoutePolyline.turn(from: $1.0, to: $1.1) }
         return (entry, angle)
