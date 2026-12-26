@@ -75,6 +75,17 @@ struct KawasakiDriverTests {
         let answer = session.received([0x1A, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xF0, 0], from: "")
         guard case .refuse? = answer.first else { Issue.record("not refused"); return }
     }
+    /// It confirms that a question arrived before it answers it.
+    @Test func aRefusalCountsEvenAfterTheNextQuestionIsOnItsWay() {
+        let no: [UInt8] = [0x1A, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xF0, 0]
+        var session = KawasakiSession()
+        _ = session.start(); _ = session.timedOut(); _ = session.timedOut()
+        #expect(session.received([0x20, 0, 0, 0x1A], from: "").contains(.write([0x1D, 0, 0], to: KawasakiFrame.control, response: true)))
+        guard case .refuse? = session.received(no, from: "").first else { Issue.record("not refused"); return }
+        while session.timedOut() != [.ready] {}
+        guard case .refuse? = session.received(no, from: "").first else { Issue.record("not refused at the end"); return }
+        #expect(session.received([0x1A, 0, 0], from: "") == [], "too short to say so")
+    }
 }
 
 @Suite("Hero packets")

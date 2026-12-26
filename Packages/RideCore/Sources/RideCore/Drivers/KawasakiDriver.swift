@@ -100,10 +100,11 @@ struct KawasakiSession: ClusterSession {
     }
 
     mutating func received(_ bytes: [UInt8], from characteristic: String) -> [ClusterStep] {
+        // Often only after a first sign that the question arrived, when the next one is already on its way.
+        if bytes.first == 0x1A, bytes.count >= 14, bytes[12] >> 4 == 15 { return [.refuse("This Kawasaki's dashboard can't show directions.")] }
         guard next >= 1, next <= KawasakiFrame.questions.count, let kind = bytes.first else { return [] }
         let asked = KawasakiFrame.questions[next - 1][0]
         guard kind == asked || kind == 0x20 && bytes.count > 3 && bytes[3] == asked else { return [] }
-        if kind == 0x1A, bytes.count >= 14, bytes[12] >> 4 == 15 { return [.refuse("This Kawasaki's dashboard can't show directions.")] }
         return ask()
     }
 
