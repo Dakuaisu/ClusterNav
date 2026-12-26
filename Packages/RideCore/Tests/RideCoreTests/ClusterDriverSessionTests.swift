@@ -215,4 +215,21 @@ struct ClusterDriverSessionTests {
         #expect(transport.writes.suffix(3) == [[1], [4], [2, 29]])
     }
 
+    @Test func disconnectingWaitsLongEnoughForALongClear() throws {
+        let driver = SuzukiDriver(try #require(SuzukiModel(name: "SBM210000000")))
+        let (coordinator, pump) = link(driver, acknowledged: true)
+        answerAll(pump)
+        transport.writes = []
+        var released = 0
+        coordinator.clearForLinkRelease { released = transport.writes.count }
+        for _ in 0..<9 {
+            clock.advance(by: .milliseconds(200))
+            coordinator.tick()
+            pump.didCompleteWrite(on: .navigation, success: true)
+        }
+        #expect(released == 0 && transport.writes.count == 10, "nine of ten answered after 1.8 seconds")
+        pump.didCompleteWrite(on: .navigation, success: true)
+        #expect(released == 10)
+    }
+
 }

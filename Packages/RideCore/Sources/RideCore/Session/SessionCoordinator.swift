@@ -289,7 +289,8 @@ public final class SessionCoordinator {
     public func clearForLinkRelease(_ complete: @escaping () -> Void) {
         guard linkRelease == nil else { return }
         guard let pump else { complete(); return }
-        linkRelease = (clock.now + .seconds(1), complete)
+        // Some dashboards take ten packets to clear.
+        linkRelease = (clock.now + .milliseconds(1_000 + 150 * (pump.clearPacketCount - 1)), complete)
         diagnosticFrame = nil
         // The release clear supersedes any pending bench clear; its answer can't
         // count as evidence for the bench request.
