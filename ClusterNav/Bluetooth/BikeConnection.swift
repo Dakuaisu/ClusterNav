@@ -108,6 +108,8 @@ final class BikeConnection: NSObject {
     /// The old bike is being let go so that another can be connected.
     private(set) var isSwitching = false
     @ObservationIgnored private var bikeAfterRelease: (any BikePeripheral)?
+    /// The bike's name stays on the screen until its last clear is out.
+    @ObservationIgnored private var forgetsAfterRelease = false
     /// iOS no longer knows this bike, so it is looked for in the air.
     @ObservationIgnored private var lookingFor: UUID?
     @ObservationIgnored private var lookTimer: TimerToken?
@@ -227,6 +229,7 @@ final class BikeConnection: NSObject {
     func select(_ bike: DiscoveredBike) {
         let isNew = bike.id != rememberedBikeID
         if isNew { setTVSModel(nil) }
+        forgetsAfterRelease = false
         rememberedBikeID = bike.id
         defaults.set(bike.id.uuidString, forKey: Self.rememberedKey)
         remember(name: bike.name == Self.unnamed ? nil : bike.name)
@@ -250,9 +253,15 @@ final class BikeConnection: NSObject {
             state = .discovering
             startDiscoveryTimeout(for: peripheral)
             check(service, as: profile)
-        } else if state.isReady || state == .needsModel {
-            dropLinkForReconnect()
+        } else if state.isReady || state == .needsModel || checked != nil {
+            startOver()
         }
+    }
+
+    /// Takes the arrow away in the packets this link was opened with, then connects again.
+    private func startOver() {
+        guard let peripheral, lifecycle.isCurrent(peripheral.identifier) else { return connectRemembered() }
+        releaseLink(thenConnect: peripheral)
     }
 
     private func remember(name: String?) {
@@ -355,16 +364,27 @@ final class BikeConnection: NSObject {
 
     /// Clears the remembered bike; the rider must scan and pick again.
     func forgetBike() {
-        disconnect()
         knowsThisPhone = false
-        if let rememberedBikeID { BikeKeys.delete(rememberedBikeID) }
-        setTVSModel(nil)
-        remember(name: nil)
+        if let rememberedBikeID {
+            BikeKeys.delete(rememberedBikeID)
+            unsavedKeys[rememberedBikeID] = nil
+        }
+        for key in [Self.rememberedKey, Self.nameKey, Self.profileKey, Self.tvsKey, Self.colourKey] { defaults.removeObject(forKey: key) }
+        forgetsAfterRelease = true
+        disconnect()
+    }
+
+    private func forgetIdentity() {
+        forgetsAfterRelease = false
         rememberedBikeID = nil
-        defaults.removeObject(forKey: Self.rememberedKey)
-        defaults.removeObject(forKey: Self.profileKey)
+        rememberedBikeName = nil
+        tvsModel = nil
         profile = .bajaj
-        rememberColourScreen(false)
+        hasColourScreen = false
+        coordinator.blinksCloseTurns = true
+        coordinator.forgetDriver()
+        replies?.stop()
+        replies = nil
     }
 
     /// Keep the old link alive just long enough for its final stop write. A
@@ -374,13 +394,11 @@ final class BikeConnection: NSObject {
         bikeAfterRelease = target
         greetingsDue = 0
         retryTimer?.cancel()
-        guard !releasingLink else {
-            isSwitching = target != nil
-            return
-        }
+        let switches = target.map { $0.identifier != peripheral?.identifier } ?? false
+        guard !releasingLink else { return isSwitching = switches }
         guard state.isReady, pump != nil, central == nil || peripheral?.state == .connected else { return finishLinkRelease() }
         releasingLink = true
-        isSwitching = target != nil
+        isSwitching = switches
         coordinator.clearForLinkRelease { [weak self] in self?.finishLinkRelease() }
     }
 
@@ -389,15 +407,20 @@ final class BikeConnection: NSObject {
         isSwitching = false
         let next = bikeAfterRelease
         bikeAfterRelease = nil
-        if let old = peripheral, lifecycle.isCurrent(old.identifier) {
-            tearDownLink()
-            old.delegate = nil
-            if cancelPeripheral { central?.cancelConnection(old) }
-        } else if pump != nil {
-            tearDownLink()
+        let old = peripheral.flatMap { lifecycle.isCurrent($0.identifier) ? $0 : nil }
+        if old != nil || pump != nil { tearDownLink() }
+        old?.delegate = nil
+        if let old, cancelPeripheral { central?.cancelConnection(old) }
+        if forgetsAfterRelease { forgetIdentity() }
+        guard let next, central?.state == .poweredOn else { return state = .idle }
+        guard cancelPeripheral, next.identifier == old?.identifier else { return connect(next) }
+        // iOS reports the end of the old link a little later, and it would pass for the end of the new one.
+        state = attempt
+        let epoch = lifecycle.epoch
+        retryTimer = timers.schedule(after: .seconds(1)) { [weak self] in
+            guard let self, wantConnection, lifecycle.epoch == epoch else { return }
+            connect(next)
         }
-        if let next, central?.state == .poweredOn { connect(next) }
-        else { state = .idle }
     }
 
     // MARK: Bluetooth console (parked bike only; the console enforces when)
@@ -505,6 +528,7 @@ final class BikeConnection: NSObject {
     private func connect(_ target: any BikePeripheral) {
         guard !lifecycle.isCurrent(target.identifier) else { return }
         stopLooking()
+        if let peripheral, peripheral.identifier != target.identifier { coordinator.forgetDriver() }
         let (epoch, _) = lifecycle.begin(target.identifier)
         peripheral = target
         target.delegate = self
@@ -818,7 +842,7 @@ final class BikeConnection: NSObject {
         guard profile.answersOnPhone else { return }
         greetingsDue = 0
         knowsThisPhone = false
-        dropLinkForReconnect()
+        startOver()
     }
 
     private func podWrote(_ bytes: [UInt8]) {

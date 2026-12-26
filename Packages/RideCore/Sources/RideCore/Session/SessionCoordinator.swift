@@ -332,6 +332,13 @@ public final class SessionCoordinator {
         sync()
     }
 
+    /// Another bike, or none: what the last one could draw no longer matters.
+    public func forgetDriver() {
+        guard pump == nil else { return }
+        driver = nil
+        sync()
+    }
+
     public func linkLost() {
         pump?.reset()
         pump = nil

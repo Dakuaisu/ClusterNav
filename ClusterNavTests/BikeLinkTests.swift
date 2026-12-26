@@ -184,6 +184,30 @@ struct BikeLinkTests {
 
     // MARK: Forgetting and starting over
 
+    @Test func aForgottenBikeKeepsItsNameUntilItsLastClearIsOut() {
+        let (h, bike) = LinkHarness.ready("SBM210000000", .suzuki)
+        h.link.forgetBike()
+        #expect(h.link.state.isReady && h.link.rememberedBikeName == "SBM210000000" && h.link.profile == .suzuki)
+        #expect(LinkHarness(defaults: h.defaults).link.rememberedBikeID == nil, "closing the app now doesn't bring it back")
+        bike.answerAll(h.link)
+        #expect(h.link.state == .idle && h.link.rememberedBikeID == nil && h.link.rememberedBikeName == nil && h.link.profile == .bajaj)
+        #expect(h.coordinator.driver == nil && h.radio.cancels == [bike.identifier])
+    }
+
+    @Test func anotherTVSModelTakesTheOldArrowAwayInItsOwnPackets() {
+        let (h, bike) = LinkHarness.ready("TVS123", .tvs, tvs: .ntorq)
+        h.link.chooseTVSModel(.apache160)
+        bike.answerAll(h.link)
+        #expect(bike.writes.last?.bytes == NtorqDriver().clear.last && h.radio.cancels.count == 1)
+        #expect(h.link.state == .connecting && !h.link.isSwitching && h.radio.connects.count == 1, "the end of the old link is reported first")
+        h.link.disconnected(bike.identifier)
+        h.pass(.seconds(1))
+        #expect(h.link.state == .connecting && h.radio.connects.count == 2)
+        h.open(bike, .tvs)
+        bike.answerAll(h.link)
+        #expect(bike.writes.contains { $0.bytes == ApacheDriver().clear[0] })
+    }
+
     // MARK: Several services
 
     private func hondaServices(_ takes: CBCharacteristicProperties = .write) -> [CBMutableService] {
@@ -410,6 +434,24 @@ struct BikeLinkTests {
         h.pick(bike)
         try #require(h.link.replies).radioChanged(to: .unauthorized)
         #expect(h.link.state == .reconnecting(attempt: 1) && h.offers.count == 0)
+    }
+
+    @Test func aNewCodeIsAskedForOnlyAfterThePodIsCleared() throws {
+        let (h, bike) = try pod()
+        h.defaults.set([bike.identifier.uuidString], forKey: "bikesThatKnowThisPhone")
+        h.lose(bike)
+        h.pass(.seconds(1))
+        h.open(bike, .tripper)
+        for _ in 0..<5 { h.pass(.milliseconds(400)); bike.answerAll(h.link) }
+        #expect(h.link.state.isReady)
+        h.link.pairAgain()
+        #expect(bike.writes.last?.bytes == TripperDriver().clear[0] && h.link.state.isReady)
+        bike.answerAll(h.link)
+        h.pass(.seconds(1))
+        h.open(bike, .tripper)
+        #expect(h.link.state == .needsCode(wasWrong: false))
+        h.link.forgetBike()
+        #expect(h.link.replies == nil)
     }
 
     // MARK: The console
