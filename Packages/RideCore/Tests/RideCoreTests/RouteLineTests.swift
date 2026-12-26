@@ -163,6 +163,26 @@ struct RouteLineTests {
         }
     }
 
+    /// Two parts with a transfer between them, each drawn closely.
+    @Test func aPauseInTheRecordingDoesNotMakeItTooSparse() throws {
+        let file = try GPXFile.parse(gpx("<trk><trkseg>\(points("trkpt", leg((0, 0), (0, 300), every: 100)))</trkseg><trkseg>"
+                                         + "\(points("trkpt", leg((0, 40_000), (0, 40_300), every: 100)))</trkseg></trk>"))
+        #expect(file.gaps == [4] && file.longestGapMetres > 39_000)
+        #expect(throws: GPXFile.Problem.tooSparse) {
+            try GPXFile.parse(gpx("<trk><trkseg>\(points("trkpt", [at(0, 0), at(0, 30_000), at(9_000, 40_000)]))</trkseg></trk>"))
+        }
+    }
+
+    @Test func theLastBendBeforeTheEndIsKept() {
+        let road = leg((0, 0), (0, 200_000), every: 10) + [at(6, 200_000)]
+        let thin = GPXFile.thinned([road])[0]
+        #expect(thin.count <= GPXFile.maxPoints && thin.last == road.last)
+        #expect(thin.contains { $0.distance(to: at(0, 200_000)) < 40 && $0 != road.last })
+        // Thousands of tiny parts still end up within the limit.
+        let many = GPXFile.thinned((0..<7_000).map { i in [at(0, Double(i) * 40), at(0, Double(i) * 40 + 20)] })
+        #expect(many.reduce(0) { $0 + $1.count } <= GPXFile.maxPoints)
+    }
+
     @Test func thinningKeepsTheEndAndTheCap() {
         let dense = leg((0, 0), (0, 200_000), every: 10)
         let thin = GPXFile.thinned([dense])[0]

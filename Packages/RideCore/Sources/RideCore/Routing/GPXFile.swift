@@ -96,7 +96,9 @@ public struct GPXFile: Sendable, Equatable {
         let steps = zip(line, line.dropFirst()).map { $0.distance(to: $1) }
         let distance = steps.reduce(0, +)
         guard distance >= 100 else { throw .noLine }
-        guard distance / Double(steps.count) <= maxAverageSpacingMetres else { throw .tooSparse }
+        // Where the recording was paused there is no road to draw, however far the next part is.
+        let jumps = starts.reduce(0) { $0 + steps[$1 - 1] }
+        guard distance - jumps <= maxAverageSpacingMetres * Double(max(steps.count - starts.count, 1)) else { throw .tooSparse }
         var seconds: Double?
         let times = raw.compactMap(\.time)
         if times.count == raw.count, let first = times.first, let last = times.last {
@@ -117,12 +119,15 @@ public struct GPXFile: Sendable, Equatable {
             let thin = segments.map { points in
                 var kept: [Coordinate] = []
                 for point in points where kept.last.map({ $0.distance(to: point) >= spacing }) ?? true { kept.append(point) }
-                if let end = points.last, kept.count > 1, kept.last != end { kept[kept.count - 1] = end }
+                // The end counts, but not instead of the last bend before it.
+                if let end = points.last, kept.count > 1, let last = kept.last, last != end {
+                    if last.distance(to: end) < minimumSpacingMetres { kept[kept.count - 1] = end } else { kept.append(end) }
+                }
                 return kept
             }
             // More segments than points allowed can't be thinned within them.
             if thin.reduce(0, { $0 + $1.count }) <= maxPoints { return thin }
-            if thin.allSatisfy({ $0.count <= 1 }) { return thinned([thin.flatMap { $0 }]) }
+            if thin.allSatisfy({ $0.count <= 2 }) { return thinned([thin.flatMap { $0 }]) }
             spacing *= 1.5
         }
     }
