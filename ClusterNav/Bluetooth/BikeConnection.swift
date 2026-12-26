@@ -61,7 +61,8 @@ final class BikeConnection: NSObject {
     /// How long the bike took to answer one of the app's own writes.
     @ObservationIgnored var onWriteAnswered: ((_ milliseconds: Int) -> Void)?
     @ObservationIgnored private var exploring = false
-    @ObservationIgnored private var unexploredServices = 0
+    /// Services whose characteristics are still to be reported, for the console or before the link opens.
+    @ObservationIgnored private var unread: Set<CBUUID> = []
     @ObservationIgnored private var router = WriteCompletionRouter()
 
     @ObservationIgnored private let coordinator: SessionCoordinator
@@ -333,7 +334,7 @@ final class BikeConnection: NSObject {
     }
 
     func exploreGatt() {
-        guard !releasingLink, state.isReady, let peripheral else { return }
+        guard !releasingLink, state.isReady, !exploring, let peripheral else { return }
         exploring = true
         peripheral.discoverServices(nil)
     }
@@ -410,7 +411,7 @@ final class BikeConnection: NSObject {
                                        properties: Self.properties($0.properties))
             })
         }
-        if exploring, !services.isEmpty, unexploredServices == 0 {
+        if exploring, unread.isEmpty {
             exploring = false
             onConsoleEvent?(.explored(gattServices))
         }
@@ -522,6 +523,7 @@ final class BikeConnection: NSObject {
         driver = nil
         if retire { lifecycle.retire() }
         exploring = false
+        unread = []
         router.reset()
         gattServices = []
         coordinator.linkLost()
@@ -749,6 +751,7 @@ final class BikeConnection: NSObject {
     }
 
     private static let colourOnly = ["0510", "0910", "0B10"].map { CBUUID(string: "\($0)676E-6972-6565-6E69-676E4543544F") }
+    private static let consoleOnly = [PhonePackets.missedCallCharacteristic, PhonePackets.alertCharacteristic].map { CBUUID(string: $0) }
 
     func radioChanged() {
         switch central?.state {
@@ -818,8 +821,13 @@ extension BikeConnection {
         let services = peripheral.services ?? []
         // Once the link is up, discovery only serves the console's service list.
         if state.isReady {
-            guard !failed, !releasingLink else { return }
-            unexploredServices = services.count
+            guard exploring, !releasingLink else { return }
+            guard !failed, !services.isEmpty else {
+                exploring = false
+                onConsoleEvent?(.explored([]))
+                return
+            }
+            unread = Set(services.map(\.uuid))
             for service in services { peripheral.discoverCharacteristics(nil, for: service) }
             recordGatt()
             return
@@ -831,29 +839,25 @@ extension BikeConnection {
         let wasPrepared = profile.answersOnPhone == found.profile.answersOnPhone
         remember(found.profile)
         guard wasPrepared else { return endFailedLink(.interrupted, cancelPeripheral: true) }
-        peripheral.discoverCharacteristics(found.profile.id == .bajajOTC ? [navigationUUID, statusUUID, controlUUID] + Self.colourOnly
+        let others = found.profile.otherServices.map { id in services.first { $0.uuid == CBUUID(string: id) } }
+        guard !others.contains(nil) else { return endFailedLink(.incompatible(.serviceNotFound), cancelPeripheral: true) }
+        // iOS still has the lists of an earlier link, so what counts is which ones it reports now.
+        unread = Set(([found.service] + others.compactMap { $0 }).map(\.uuid))
+        peripheral.discoverCharacteristics(found.profile.id == .bajajOTC ? [navigationUUID, statusUUID, controlUUID] + Self.colourOnly + Self.consoleOnly
             : found.profile.notify.map { [CBUUID(string: found.profile.write), CBUUID(string: $0)] }, for: found.service)
-        for service in services where found.profile.otherServices.contains(where: { CBUUID(string: $0) == service.uuid }) {
-            peripheral.discoverCharacteristics(nil, for: service)
-        }
+        for service in others.compactMap({ $0 }) { peripheral.discoverCharacteristics(nil, for: service) }
     }
 
     func characteristicsFound(_ id: UUID, in service: CBUUID, failed: Bool) {
         guard isCurrent(id), let peripheral else { return }
+        guard state == .discovering || exploring, unread.remove(service) != nil else { return }
         if state.isReady {
-            unexploredServices -= 1
             if !releasingLink { recordGatt() }
             return
         }
-        let wanted = ([profile.service] + profile.otherServices).map { CBUUID(string: $0) }
-        guard state == .discovering, session == nil, wanted.contains(service) else { return }
         guard !failed else { return endFailedLink(.interrupted, cancelPeripheral: true) }
-        guard let clusterService = peripheral.services?.first(where: { $0.uuid == CBUUID(string: profile.service) }) else { return }
-        guard profile.id == .bajajOTC else {
-            let found = (peripheral.services ?? []).filter { wanted.contains($0.uuid) }
-            if found.allSatisfy({ $0.characteristics != nil }) { check(clusterService, as: profile) }
-            return
-        }
+        guard unread.isEmpty, let clusterService = peripheral.services?.first(where: { $0.uuid == CBUUID(string: profile.service) }) else { return }
+        guard profile.id == .bajajOTC else { return check(clusterService, as: profile) }
         let characteristics = clusterService.characteristics ?? []
         let navigation = characteristics.first { $0.uuid == navigationUUID }, status = characteristics.first { $0.uuid == statusUUID }
         switch ClusterGATT.validate(serviceFound: true, navigation: navigation.map { Self.properties($0.properties) },

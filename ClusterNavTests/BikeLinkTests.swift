@@ -61,6 +61,25 @@ struct BikeLinkTests {
 
     private let hondaIDs = [ClusterProfile.honda.service, HondaGATT.security, HondaGATT.assignment]
 
+    /// On a second connection iOS still has the lists of the first one, before the bike has sent them again.
+    @Test func aHondaIsAskedOnlyOnceAllItsServicesAreRead() {
+        let bike = FakeBike(name: "HONDA BTU"), h = LinkHarness([bike])
+        h.pick(bike)
+        bike.appear(to: h.link, hondaServices())
+        for id in hondaIDs {
+            #expect(bike.reads.isEmpty)
+            bike.report(id, to: h.link)
+        }
+        #expect(bike.reads == [HondaGATT.securityStatus])
+    }
+
+    @Test func aHondaWithoutOneOfItsServicesIsLeftAlone() {
+        let bike = FakeBike(name: "HONDA BTU"), h = LinkHarness([bike])
+        h.pick(bike)
+        bike.appear(to: h.link, Array(hondaServices().dropLast()))
+        #expect(h.link.state == .failed(.serviceNotFound) && bike.writes.isEmpty && bike.reads.isEmpty)
+    }
+
     private let shared = [UInt8](1...16)
 
     /// The bike's side of the first pairing.
@@ -167,6 +186,33 @@ struct BikeLinkTests {
     }
 
     // MARK: The console
+
+    @Test func theServicesAreReadOnceAndReportedOnce() {
+        let (h, bike) = LinkHarness.ready("Pulsar")
+        func explored() -> [Int] { h.console.compactMap { if case .explored(let services) = $0 { services.count } else { nil } } }
+        let before = bike.serviceSearches
+        h.link.exploreGatt()
+        h.link.exploreGatt()
+        #expect(bike.serviceSearches == before + 1)
+        bike.services = [bike.services![0], FakeBike.service("180A", [])]
+        h.link.servicesFound(bike.identifier, failed: false)
+        bike.report("180A", to: h.link)
+        bike.report("180A", to: h.link)
+        #expect(explored().isEmpty)
+        bike.report(ClusterGATT.service, to: h.link)
+        #expect(explored() == [2])
+        h.link.exploreGatt()
+        h.link.servicesFound(bike.identifier, failed: true)
+        #expect(explored() == [2, 0], "a failure ends it too")
+        h.link.exploreGatt()
+        #expect(bike.serviceSearches == before + 3)
+    }
+
+    @Test func theConsolesChannelsAreThereFromTheStart() {
+        let (_, bike) = LinkHarness.ready("Pulsar")
+        let asked = bike.characteristicsAsked[ClusterGATT.service] ?? []
+        #expect([PhonePackets.missedCallCharacteristic, PhonePackets.alertCharacteristic].allSatisfy(asked.contains))
+    }
 
     // MARK: What the rest of the app is told
 }
