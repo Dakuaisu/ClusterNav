@@ -158,6 +158,12 @@ struct BoundaryReplayTests {
         #expect(points.allSatisfy { $0.distance(to: line[0]) > 1_000 && $0.distance(to: line[2]) > 1_000 },
                 "never at the start or the destination")
         #expect(StopPlanner.searchPoints(along: [at(0, 0), at(0, 800)]).count == 1)
+        // Up to about 90 km the searches meet, so that no stretch of the ride is left out.
+        for metres in [30_000.0, 50_000, 90_000] {
+            let ride = [at(0, 0), at(0, metres)]
+            #expect(metres / Double(StopPlanner.searchPoints(along: ride).count + 1) <= 2 * StopPlanner.searchRadius(along: ride), "\(metres)")
+        }
+        #expect(StopPlanner.searchPoints(along: [at(0, 0), at(0, 400_000)]).count == StopPlanner.maxSearchPoints)
         #expect(StopPlanner.searchPoints(along: [at(0, 0)]).isEmpty)
         #expect((1_000...5_000).contains(StopPlanner.searchRadius(along: line)))
 
