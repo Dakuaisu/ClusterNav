@@ -29,9 +29,11 @@ public enum ClusterWriteEvent: Sendable, Equatable {
 /// - Navigation keeps only the newest pending frame; a clear supersedes it and is
 ///   always sent before any newer frame. Status keeps only the newest packet.
 /// - Packets handed over together are one unit: the first that is sent brings the rest along,
-///   nothing goes between them, and a newer unit replaces only one that hasn't begun.
+///   nothing goes between them, and a newer unit replaces only one that hasn't begun. Only a
+///   clear cuts one off, because what it would still draw is already wrong.
 /// - A clear of several packets is acknowledged only when the last one is.
-/// - Nothing is fragmented: a payload above the write limit is rejected.
+/// - Nothing is fragmented: a payload above the write limit is rejected, together with its unit.
+/// - A channel that takes no writes for the length of a write timeout counts as timed out too.
 /// - `reset()` on link loss purges everything; a clear is never reported delivered
 ///   unless the cluster acknowledged it on the current link.
 /// - A clear that fails is sent again unless newer guidance replaced it; repeated
@@ -69,6 +71,8 @@ public final class ClusterWritePump {
     private var sentPackets = 0
     private var pendingStatus: [UInt8]?
     private var inFlight: (channel: ClusterChannel, isClear: Bool, endsClear: Bool, startedAt: MonotonicInstant)?
+    /// Since when something has been waiting for a channel that isn't ready for writes without an answer.
+    private var blocked: (channel: ClusterChannel, since: MonotonicInstant)?
     private var lastServed: ClusterChannel?
     private var consecutiveFailures = 0
     /// Set by a write timeout; the link must be replaced.
@@ -98,9 +102,9 @@ public final class ClusterWritePump {
             && pendingSetup.isEmpty && pendingKeepalive == nil
     }
 
-    /// When the outstanding acknowledged write times out, if one is outstanding.
+    /// When the outstanding write, or the wait for a channel, times out.
     public var nextDeadline: MonotonicInstant? {
-        inFlight.map { $0.startedAt + writeTimeout }
+        stalled ? nil : [inFlight?.startedAt, blocked?.since].compactMap { $0 }.min().map { $0 + writeTimeout }
     }
 
     public var hasWriteInFlight: Bool { inFlight != nil }
@@ -130,6 +134,7 @@ public final class ClusterWritePump {
 
     public func submitClear() {
         pendingNavigation = nil
+        continuation = nil
         pendingClear = true
         pump()
     }
@@ -174,10 +179,16 @@ public final class ClusterWritePump {
         onProgress?()
     }
 
-    /// Times out a stuck acknowledged write; call periodically.
+    /// Times out a stuck write; call periodically.
     public func tick() {
-        guard !stalled, let current = inFlight,
-              clock.now.duration(since: current.startedAt) >= writeTimeout else { return }
+        guard !stalled else { return }
+        if inFlight == nil, blocked != nil { pump() }
+        if let blocked, clock.now.duration(since: blocked.since) >= writeTimeout {
+            self.blocked = nil
+            stalled = true
+            return recordFailure(.timedOut(blocked.channel), on: blocked.channel)
+        }
+        guard let current = inFlight, clock.now.duration(since: current.startedAt) >= writeTimeout else { return }
         inFlight = nil
         continuation = nil
         stalled = true
@@ -194,6 +205,7 @@ public final class ClusterWritePump {
         pendingSetup = []
         pendingKeepalive = nil
         inFlight = nil
+        blocked = nil
         lastServed = nil
         consecutiveFailures = 0
         stalled = true
@@ -212,15 +224,21 @@ public final class ClusterWritePump {
         }
     }
 
+    private func mode(_ channel: ClusterChannel) -> WriteMode { channel == .navigation ? navigationMode : (statusMode ?? .withResponse) }
+
+    private func isReady(_ channel: ClusterChannel) -> Bool {
+        mode(channel) == .withResponse || transport.canSendWriteWithoutResponse
+    }
+
     private func pump() {
+        defer { noteBlocked() }
         while !stalled, inFlight == nil, let next = nextWrite() {
-            let mode = next.channel == .navigation ? navigationMode : (statusMode ?? .withResponse)
-            if mode == .withoutResponse, !transport.canSendWriteWithoutResponse { return }
+            let mode = mode(next.channel), unit = next.kind == .main ? unit(next) : [next.bytes]
             take(next)
             let maximum = transport.maximumWriteLength(for: mode)
-            guard next.bytes.count <= maximum else {
-                continuation = nil
-                onEvent?(.rejectedTooLarge(next.channel, size: next.bytes.count, maximum: maximum))
+            if let size = unit.map(\.count).max(), size > maximum {
+                if next.channel == .navigation { continuation = nil }
+                onEvent?(.rejectedTooLarge(next.channel, size: size, maximum: maximum))
                 continue
             }
             lastServed = next.channel
@@ -234,6 +252,23 @@ public final class ClusterWritePump {
         }
     }
 
+    /// Work that waits only for its channel to become ready.
+    private func noteBlocked() {
+        let waiting: ClusterChannel? = if stalled || inFlight != nil { nil }
+            else if !isReady(.navigation), !(isChannelHeld?(.navigation) ?? false), hasNavigationWork { .navigation }
+            else if !isReady(.status), !(isChannelHeld?(.status) ?? false), pendingStatus != nil { .status }
+            else { nil }
+        blocked = waiting.map { channel in blocked.flatMap { $0.channel == channel ? $0 : nil } ?? (channel, clock.now) }
+    }
+
+    private var hasNavigationWork: Bool {
+        continuation != nil || !pendingSetup.isEmpty || pendingClear || pendingKeepalive != nil || pendingNavigation != nil
+    }
+
+    private func unit(_ write: Write) -> [[UInt8]] {
+        write.channel == .status ? [write.bytes] : write.isClear ? clearPackets : pendingNavigation ?? []
+    }
+
     private struct Write {
         var channel: ClusterChannel
         var bytes: [UInt8]
@@ -243,8 +278,8 @@ public final class ClusterWritePump {
     }
 
     private func nextWrite() -> Write? {
-        let navigationHeld = isChannelHeld?(.navigation) ?? false
-        let statusHeld = isChannelHeld?(.status) ?? false
+        let navigationHeld = (isChannelHeld?(.navigation) ?? false) || !isReady(.navigation)
+        let statusHeld = (isChannelHeld?(.status) ?? false) || !isReady(.status)
         if !navigationHeld {
             if let continuation, let bytes = continuation.packets.first {
                 return Write(channel: .navigation, bytes: bytes, isClear: continuation.isClear, kind: .rest)

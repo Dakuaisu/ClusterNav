@@ -209,6 +209,63 @@ struct WritePumpTests {
         #expect(transport.writes.map(\.bytes) == [TbtFrame.stop()])
         #expect(events == [.clearHandedOff], "without-response clears are never claimed acknowledged")
     }
+
+    @Test func aClearCutsOffAUnitThatHasBegun() {
+        let transport = FakeTransport()
+        let pump = ClusterWritePump(transport: transport, clock: ManualClock(), link: responseLink)
+        pump.submitNavigation([[1], [2], [3]])
+        pump.submitClear()
+        pump.didCompleteWrite(on: .navigation, success: true)
+        #expect(transport.navigationWrites == [[1], TbtFrame.stop()], "an old arrow must not be drawn before the clear")
+    }
+
+    @Test func aUnitWithAPacketThatDoesNotFitIsNotBegun() {
+        let transport = FakeTransport()
+        transport.maximumLength = 2
+        let pump = ClusterWritePump(transport: transport, clock: ManualClock(), link: responseLink)
+        var events: [ClusterWriteEvent] = []
+        pump.onEvent = { events.append($0) }
+        pump.submitNavigation([[1], [2, 2, 2], [3]])
+        #expect(transport.writes.isEmpty && pump.isIdle)
+        #expect(events == [.rejectedTooLarge(.navigation, size: 3, maximum: 2)])
+    }
+
+    @Test func aChannelThatTakesNothingTimesOutLikeAWriteWithoutAnAnswer() {
+        let clock = ManualClock(), transport = FakeTransport()
+        transport.canSendWriteWithoutResponse = false
+        let pump = ClusterWritePump(transport: transport, clock: clock, link: ClusterLinkInfo(
+            navigationWriteMode: .withoutResponse, statusWriteMode: nil, maximumWriteLength: 244))
+        var events: [ClusterWriteEvent] = []
+        pump.onEvent = { events.append($0) }
+        #expect(pump.nextDeadline == nil)
+        pump.submitNavigation([1])
+        #expect(pump.nextDeadline == MonotonicInstant(offset: .seconds(3)))
+        clock.advance(by: .seconds(2))
+        pump.submitNavigation([2])
+        #expect(pump.nextDeadline == MonotonicInstant(offset: .seconds(3)), "newer guidance doesn't start the wait again")
+        transport.canSendWriteWithoutResponse = true
+        pump.tick()
+        #expect(transport.navigationWrites == [[2]] && pump.nextDeadline == nil, "ready again, even when nobody said so")
+        transport.canSendWriteWithoutResponse = false
+        pump.submitNavigation([3])
+        clock.advance(by: .seconds(3))
+        pump.tick()
+        #expect(events == [.timedOut(.navigation)] && pump.stalled && pump.nextDeadline == nil)
+    }
+
+    @Test func statusIsNotHeldUpByAnArrowChannelThatIsFull() {
+        let transport = FakeTransport()
+        transport.canSendWriteWithoutResponse = false
+        let pump = ClusterWritePump(transport: transport, clock: ManualClock(), link: ClusterLinkInfo(
+            navigationWriteMode: .withoutResponse, statusWriteMode: .withResponse, maximumWriteLength: 244))
+        pump.submitNavigation([1])
+        pump.submitStatus([9])
+        #expect(transport.writes.map(\.bytes) == [[9]])
+        pump.didCompleteWrite(on: .status, success: true)
+        transport.canSendWriteWithoutResponse = true
+        pump.transportReadyForWriteWithoutResponse()
+        #expect(transport.writes.map(\.bytes) == [[9], [1]])
+    }
 }
 
 @Suite("GATT validation and reconnect policy")
