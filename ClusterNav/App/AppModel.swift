@@ -497,7 +497,7 @@ final class AppModel {
                                         now: { clock.wallNow })
         bike = BikeConnection(coordinator: coordinator, clock: clock, timers: deps.timers, defaults: defaults,
                               startRadio: deps.startBluetooth, waitsForRider: deps.bluetoothWaits, radio: deps.radio)
-        console = BluetoothConsole(bike: bike)
+        console = BluetoothConsole(bike: bike, timers: deps.timers)
         checklist = ManualChecklist(defaults: defaults)
         routeGate = RouteRequestGate(
             policy: configuration.liveRoutePolicy,

@@ -66,10 +66,14 @@ final class BluetoothConsole {
 
     weak var host: AppModel?
     private let bike: any BluetoothConsoleLink
-    @ObservationIgnored private var pollTask: Task<Void, Never>?
+    @ObservationIgnored private let timers: RideTimers
+    @ObservationIgnored private var pollTimer: TimerToken?
+    /// Rounds for which the last read of the button channel has gone unanswered; nil when none is on its way.
+    @ObservationIgnored private var unanswered: Int?
 
-    init(bike: any BluetoothConsoleLink) {
+    init(bike: any BluetoothConsoleLink, timers: RideTimers = SystemRideTimers()) {
         self.bike = bike
+        self.timers = timers
         bike.onConsoleEvent = { [weak self] in self?.handle($0) }
     }
 
@@ -158,23 +162,31 @@ final class BluetoothConsole {
     }
 
     func setPolling(_ on: Bool) {
-        pollTask?.cancel()
+        pollTimer?.cancel()
         polling = on
         guard on else { return }
         controlBytes = []
         changedControlBytes = []
         controlSeeded = false
-        pollTask = Task { [weak self] in
-            while !Task.isCancelled {
-                guard let self else { return }
-                if let problem = bike.rawRead(Self.controlChannel) {
-                    log(.error, Self.controlChannel, problem)
-                    polling = false
-                    return
-                }
-                try? await Task.sleep(for: .milliseconds(700))
-            }
+        unanswered = nil
+        poll()
+    }
+
+    /// One read at a time, or slow answers would pile up in the bike.
+    private func poll() {
+        let problem: String?
+        if let rounds = unanswered {
+            unanswered = rounds + 1
+            problem = rounds >= 5 ? "The bike doesn't answer; stopped watching." : nil
+        } else {
+            problem = bike.rawRead(Self.controlChannel)
+            if problem == nil { unanswered = 0 }
         }
+        if let problem {
+            polling = false
+            return log(.error, Self.controlChannel, problem)
+        }
+        pollTimer = timers.schedule(after: .milliseconds(700)) { [weak self] in self?.poll() }
     }
 
     func stop() {
@@ -214,6 +226,7 @@ final class BluetoothConsole {
         case .submitted(let channel):
             log(.info, channel, "Handed to Bluetooth; this channel gives no acknowledgement")
         case .read(let channel, let bytes, let error):
+            if channel.uppercased() == Self.controlChannel { unanswered = nil }
             if let error { return log(.error, channel, "Read failed: \(error)") }
             let bytes = bytes ?? []
             guard channel.uppercased() == Self.controlChannel else {
