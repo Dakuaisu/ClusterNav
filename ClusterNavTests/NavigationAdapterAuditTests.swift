@@ -89,6 +89,16 @@ struct NavigationAdapterAuditTests {
         #expect(search.completer.queryFragment.isEmpty)
     }
 
+    @Test func clearingTheTextIsNoFailedSearch() {
+        let search = PlaceSearch()
+        search.query = "Cubbon Park"
+        search.completer(search.completer, didFailWithError: URLError(.notConnectedToInternet))
+        #expect(search.errorMessage != nil)
+        search.clear()
+        search.completer(search.completer, didFailWithError: MKError(.directionsNotFound))
+        #expect(search.errorMessage == nil, "as MapKit answers when its text is emptied")
+    }
+
     @Test func aStretchWithoutFuelIsAnAnswerAndALostConnectionIsNot() {
         #expect(MapKitStopFinder.found(nil, MKError(.placemarkNotFound)) == [])
         #expect(MapKitStopFinder.found([mapItem(named: "Pump")], nil)?.map(\.name) == ["Pump"])

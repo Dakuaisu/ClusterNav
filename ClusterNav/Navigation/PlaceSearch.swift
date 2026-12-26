@@ -114,6 +114,7 @@ final class PlaceSearch: NSObject {
     }
 
     private func publishResults() {
+        guard !completer.queryFragment.isEmpty else { return }
         completions = Array(completer.results.prefix(8))
         suggestions = completions.enumerated().map {
             Suggestion(id: $0.offset, title: $0.element.title, subtitle: $0.element.subtitle)
@@ -128,6 +129,8 @@ extension PlaceSearch: MKLocalSearchCompleterDelegate {
 
     nonisolated func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
         MainActor.assumeIsolated {
+            // MapKit calls it a failure when the text is cleared.
+            guard !self.completer.queryFragment.isEmpty else { return }
             suggestions = []
             completions = []
             errorMessage = "Search unavailable. Check your connection."
