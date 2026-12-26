@@ -206,8 +206,7 @@ public struct RouteLine: Sendable, Equatable {
         let i = min(max(firstIndex(atOrPast: along), 1), points.count - 1)
         let span = alongs[i] - alongs[i - 1]
         let t = span > 0 ? min(max((along - alongs[i - 1]) / span, 0), 1) : 0
-        let a = points[i - 1], b = points[i]
-        return Coordinate(latitude: a.latitude + (b.latitude - a.latitude) * t,
-                          longitude: a.longitude + RoutePolyline.turn(from: a.longitude, to: b.longitude) * t) ?? a
+        let a = points[i - 1], b = points[i], longitude = a.longitude + RoutePolyline.turn(from: a.longitude, to: b.longitude) * t
+        return Coordinate(latitude: a.latitude + (b.latitude - a.latitude) * t, longitude: RoutePolyline.turn(from: 0, to: longitude)) ?? a
     }
 }

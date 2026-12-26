@@ -33,6 +33,25 @@ struct RoutePolylineTests {
         #expect(places.recents.count == 1)
     }
 
+    @Test func tinyStepsStillGetSomewhere() throws {
+        for (east, north) in [(1.0, 0.0), (1, 0.4)] {
+            let points = (0...20_000).map { at(Double($0) * 0.005 * east, Double($0) * 0.005 * north) }
+            let line = try #require(RoutePolyline(points)), whole = points[0].distance(to: points[20_000])
+            #expect(abs(line.length - whole) < 1, "\(line.length) m of \(whole)")
+            #expect(try #require(line.project(points[20_000], within: 0, line.length)).offset < 0.1)
+        }
+    }
+
+    @Test func everyPlaceOnALineAcrossTheDateLineIsOnIt() throws {
+        let a = Coordinate(latitude: -16.8, longitude: 179.9)!, b = Coordinate(latitude: -16.8, longitude: -179.99)!
+        for ends in [[a, b], [b, a]] {
+            let line = try #require(RouteLine(points: ends))
+            for share in stride(from: 0.1, through: 1, by: 0.1) {
+                #expect(abs(ends[0].distance(to: line.point(at: line.length * share)) - line.length * share) < 20, "\(share)")
+            }
+        }
+    }
+
     @Test func everyPointKnowsItsPlaceEvenWhereTheyRepeat() throws {
         let line = try #require(RoutePolyline([at(0, 0), at(0, 0), at(0, 100), at(0, 100), at(100, 100)]))
         #expect(line.alongs.map { Int($0.rounded()) } == [0, 0, 100, 100, 200])

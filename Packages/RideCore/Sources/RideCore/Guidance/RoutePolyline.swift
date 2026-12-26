@@ -15,6 +15,7 @@ struct RoutePolyline: Sendable {
         guard let first = coordinates.first else { return nil }
         firstLongitude = first.longitude
         var points = [SIMD2(0, first.latitude)], cumulative = [0.0], alongs = [0.0]
+        var east = 0.0
         for (before, c) in zip(coordinates, coordinates.dropFirst()) {
             let last = points[points.count - 1]
             let p = SIMD2(last.x + Self.turn(from: before.longitude, to: c.longitude), c.latitude)
