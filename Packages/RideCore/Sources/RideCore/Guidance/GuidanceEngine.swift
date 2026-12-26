@@ -134,7 +134,7 @@ public final class GuidanceEngine {
     private let polyline: RoutePolyline
     private var expectedTravelSeconds: Double
     private var configuration: GuidanceEngineConfiguration
-    private(set) lazy var bends = RoadBend.all(on: polyline, junctions: maneuvers.map(\.along))
+    private(set) lazy var bends = RoadBend.all(on: polyline, junctions: maneuvers.map { min($0.countdownAlong, $0.along)...$0.along })
     public private(set) var progressMetres = 0.0
     private var offRouteCount = 0
     private var rerouting = false

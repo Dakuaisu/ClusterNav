@@ -17,8 +17,8 @@ struct RoutePolyline: Sendable {
         var points = [SIMD2(0, first.latitude)], cumulative = [0.0], alongs = [0.0]
         var east = 0.0
         for (before, c) in zip(coordinates, coordinates.dropFirst()) {
-            let last = points[points.count - 1]
-            let p = SIMD2(last.x + Self.turn(from: before.longitude, to: c.longitude), c.latitude)
+            east += Self.turn(from: before.longitude, to: c.longitude)
+            let last = points[points.count - 1], p = SIMD2(east, c.latitude)
             let step = Self.length((p - last) * Self.metresPerDegree(at: (p.y + last.y) / 2))
             if step > 0.01 {
                 points.append(p)
@@ -94,24 +94,57 @@ struct RoutePolyline: Sendable {
         return points[i] + (points[i + 1] - points[i]) * t
     }
 
+    /// Positions every `step` metres from the start, in one pass over the line.
+    func positions(every step: Double) -> [SIMD2<Double>] {
+        var i = 0
+        return stride(from: 0, through: length, by: step).map { along in
+            while i < cumulative.count - 2, cumulative[i + 1] <= along { i += 1 }
+            let t = min(max((along - cumulative[i]) / (cumulative[i + 1] - cumulative[i]), 0), 1)
+            return points[i] + (points[i + 1] - points[i]) * t
+        }
+    }
+
     /// Compass bearing (degrees clockwise from north) from one position to another.
-    func bearing(from a: Double, to b: Double) -> Double? {
-        let start = position(at: a)
-        let v = (position(at: b) - start) * Self.metresPerDegree(at: start.y)
-        guard Self.length(v) > 1 else { return nil }
-        let degrees = atan2(v.x, v.y) * 180 / .pi
+    func bearing(from a: Double, to b: Double) -> Double? { Self.bearing(from: position(at: a), to: position(at: b)) }
+
+    static func bearing(from start: SIMD2<Double>, to end: SIMD2<Double>) -> Double? {
+        let way = (end - start) * metresPerDegree(at: start.y)
+        return length(way) > 1 ? heading(way) : nil
+    }
+
+    private static func heading(_ way: SIMD2<Double>) -> Double {
+        let degrees = atan2(way.x, way.y) * 180 / .pi
         return degrees < 0 ? degrees + 360 : degrees
     }
 
-    /// How many of the line's own points between two places turn it clearly to one side (1 is right, -1 left).
-    func bendingPoints(from start: Double, to end: Double, side: Double) -> Int {
-        var count = 0
+    /// How far the line turns to one side (1 is right, -1 left) between two places, and over how many metres it
+    /// does most of that: a corner or a misplaced point turns it all at once, a bend doesn't.
+    func turning(from start: Double, to end: Double, side: Double) -> (degrees: Double, spread: Double) {
+        var turns: [(along: Double, degrees: Double)] = []
         for i in max(segment(at: start), 1)..<(points.count - 1) where cumulative[i] >= start {
             guard cumulative[i] <= end else { break }
-            if let into = bearing(from: cumulative[i - 1], to: cumulative[i]), let out = bearing(from: cumulative[i], to: cumulative[i + 1]),
-               side * Self.turn(from: into, to: out) > 5 { count += 1 }
+            let scale = Self.metresPerDegree(at: points[i].y)
+            turns.append((cumulative[i], side * Self.turn(from: Self.heading((points[i] - points[i - 1]) * scale),
+                                                          to: Self.heading((points[i + 1] - points[i]) * scale))))
         }
-        return count
+        let degrees = turns.reduce(0) { $0 + $1.degrees }
+        guard degrees > 0 else { return (degrees, 0) }
+        var sum = 0.0, first: Double?, last: Double?
+        for turn in turns {
+            sum += turn.degrees
+            if first == nil, sum >= degrees * 0.1 { first = turn.along }
+            if sum < degrees * 0.9 { last = nil } else if last == nil { last = turn.along }
+        }
+        return (degrees, max((last ?? end) - (first ?? start), 0))
+    }
+
+    /// Whether the line carries on at `end` as if nothing had happened since `start`, as it does past a misplaced point.
+    func isBackOnCourse(from start: Double, to end: Double) -> Bool {
+        guard let into = bearing(from: start - 20, to: start), let out = bearing(from: end, to: end + 20),
+              abs(Self.turn(from: into, to: out)) < 15 else { return false }
+        let before = position(at: start), angle = into * .pi / 180
+        let way = (position(at: end) - before) * Self.metresPerDegree(at: before.y)
+        return abs(way.x * cos(angle) - way.y * sin(angle)) < 5
     }
 
     /// Signed turn from one bearing to another, (-180, 180], positive = right. Also the way

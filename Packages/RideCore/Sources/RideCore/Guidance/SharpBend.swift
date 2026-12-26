@@ -44,28 +44,34 @@ struct RoadBend: Equatable {
 
     static let tightestWorthKeeping = 90.0
     private static let step = 5.0
-    private static let arm = 20.0
+    private static let steps = 4
+    private static let arm = step * Double(steps)
     private static let junctionMetres = 40.0
+    private static let bendMetres = 8.0
 
-    /// Bends tight enough to matter at any legal speed, apart from the turns guidance announces.
-    static func all(on line: RoutePolyline, junctions: [Double]) -> [RoadBend] {
+    /// Bends tight enough to matter at any legal speed, apart from the turns guidance announces. A roundabout
+    /// is one from where the rider enters it.
+    static func all(on line: RoutePolyline, junctions: [ClosedRange<Double>]) -> [RoadBend] {
         var found: [RoadBend] = []
         var run: (first: Double, tightest: Double, turn: Double)?
         func close(at end: Double) {
             defer { run = nil }
-            guard let run else { return }
-            let side = run.turn > 0 ? 1.0 : -1, middle = (run.first + end) / 2
-            // One misplaced point swings out and back, leaving the road's direction as it was. So do the
-            // two bends of an S, but those have several points each.
+            guard let run, !junctions.contains(where: { $0.lowerBound < end + junctionMetres && run.first - junctionMetres < $0.upperBound }) else { return }
+            let side = run.turn > 0 ? 1.0 : -1
+            // A misplaced point swings out and back, leaving the road's direction as it was. So do the two
+            // bends of an S, but those take some metres each and lead to another place.
             var turn = side * line.turn(from: run.first - 30, to: end + 30)
-            if line.bendingPoints(from: run.first - 5, to: end + 5, side: side) >= 3 {
-                turn = max(turn, side * line.turn(from: run.first - 5, to: end + 5, by: 5))
-            }
-            guard turn >= 45, !junctions.contains(where: { abs($0 - middle) < junctionMetres + (end - run.first) / 2 }) else { return }
+            let own = line.turning(from: run.first - 5, to: end + 5, side: side)
+            if own.spread >= bendMetres, !line.isBackOnCourse(from: run.first - 35, to: end + 35) { turn = max(turn, own.degrees) }
+            guard turn >= 45 else { return }
             found.append(RoadBend(along: run.first, radius: run.tightest, turn: side * turn))
         }
-        for at in stride(from: arm, through: line.length - arm, by: step) {
-            let turn = line.turn(at: at, arm: arm) ?? 0
+        let places = line.positions(every: step)
+        for i in stride(from: steps, through: places.count - 1 - steps, by: 1) {
+            let at = Double(i) * step
+            var turn = 0.0
+            if let into = RoutePolyline.bearing(from: places[i - steps], to: places[i]),
+               let out = RoutePolyline.bearing(from: places[i], to: places[i + steps]) { turn = RoutePolyline.turn(from: into, to: out) }
             let radius = abs(turn) > 1 ? arm / (abs(turn) * .pi / 180) : .infinity
             guard radius <= tightestWorthKeeping else {
                 if run != nil { close(at: at - step) }

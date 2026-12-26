@@ -72,6 +72,49 @@ struct SharpBendTests {
         #expect(try #require(engine.sharpBend(speed: 60 / 3.6)).isLeft)
     }
 
+    /// The same S however closely the map draws it: one point for each side of a bend, or one every half metre.
+    @Test(arguments: [0.5, 1, 1.75, 4, 100])
+    func anSCountsHoweverManyPointsItHas(spacing: Double) throws {
+        for (radius, degrees) in [(20.0, 80.0), (15, 100), (12, 120)] {
+            var heading = 0.0, x = 0.0, y = 600.0
+            var points = [at(0, 0), at(0, 300), at(0, 600)]
+            for side in [-1.0, 1] {
+                let length = radius * degrees * .pi / 180, pieces = max(2, Int(length / spacing))
+                // The corners of the outline, each turning by the same share.
+                for _ in 0..<pieces {
+                    let share = side * degrees / Double(pieces), run = length / Double(pieces)
+                    x += run / 2 * sin(heading * .pi / 180)
+                    y += run / 2 * cos(heading * .pi / 180)
+                    points.append(at(x, y))
+                    heading += share
+                    x += run / 2 * sin(heading * .pi / 180)
+                    y += run / 2 * cos(heading * .pi / 180)
+                }
+            }
+            points.append(at(x, y + 600))
+            let bends = engine(points, at: 0).bends
+            #expect(bends.map { $0.turn < 0 } == [true, false], "\(radius) m, \(degrees)°: \(bends)")
+        }
+    }
+
+    /// Its entry bends away from the ring, which the exit announces only much later.
+    @Test(arguments: [(30.0, 270.0), (70, 180), (70, 270)])
+    func aRoundaboutIsNoSharpBend(radius: Double, degrees: Double) throws {
+        // Clockwise from the south, with a short flare in and out.
+        let ring = stride(from: 0.0, through: degrees, by: 6).map { angle -> Coordinate in
+            let a = angle * .pi / 180
+            return at(-radius * sin(a), 500 + radius - radius * cos(a))
+        }
+        let out = degrees * .pi / 180, end = (x: -radius * sin(out), y: 500 + radius - radius * cos(out))
+        let away = (x: -sin(out), y: -cos(out))
+        let engine = try #require(GuidanceEngine(route: PlannedRoute(steps: [
+            PlannedStep(points: [at(0, 0), at(0, 500)] + ring, instructions: "At the roundabout, take the third exit"),
+            PlannedStep(points: [at(end.x, end.y), at(end.x + away.x * 500, end.y + away.y * 500)], instructions: "Arrive"),
+        ], expectedTravelSeconds: 100), session: SessionID(), generation: RouteGeneration(0)))
+        #expect(engine.maneuvers.first?.maneuver == .roundaboutClockwise)
+        #expect(engine.bends.isEmpty, "\(engine.bends) \(engine.maneuvers)")
+    }
+
     @Test func anEasyBendDoesNotHideTheHairpinBehindIt() throws {
         let engine = engine(road((88, 60), (12, -170), apart: 30), at: 600)
         #expect(engine.bends.map { $0.turn < 0 } == [false, true], "\(engine.bends)")
