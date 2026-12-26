@@ -60,6 +60,17 @@ struct RouteLineTests {
         #expect(maneuvers(road.route(from: 0)) == [.roundaboutClockwise, .arrival])
     }
 
+    @Test func theWayToTheVeryEndOfTheLineDoesNotGoBack() throws {
+        let way = PlannedRoute(steps: [PlannedStep(points: [at(1_000, 1_500), at(1_000, 2_000)], instructions: "Arrive", maneuver: .arrival)],
+                               expectedTravelSeconds: 60)
+        let route = line.route(from: line.length, leadIn: way)
+        #expect(route.steps.flatMap(\.points).map { $0.distance(to: at(1_000, 2_000)) }.last ?? 9 < 1)
+        #expect(maneuvers(route) == [.arrival] && abs((RouteLine(route)?.length ?? 0) - 500) < 1)
+        let further = line.route(from: 1_500, leadIn: PlannedRoute(steps: [PlannedStep(points: [at(500, 700), at(500, 1_000)], instructions: "", maneuver: .arrival)],
+                                                                   expectedTravelSeconds: 30))
+        #expect(maneuvers(further) == [.turnRight, .turnLeft, .arrival], "no arrival where the line is met")
+    }
+
     @Test func aStaircaseOfCornersIsNotARoundabout() throws {
         let road = try #require(RouteLine(points: leg((0, 0), (0, 500)) + leg((0, 500), (-70, 500)).dropFirst()
                                           + leg((-70, 500), (-70, 570)).dropFirst() + leg((-70, 570), (-500, 570)).dropFirst()))
