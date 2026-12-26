@@ -64,6 +64,22 @@ struct FollowCameraMapTests {
         #expect(map.camera.pitch == 0)
     }
 
+    /// MapKit stops following by itself when the panels change size as a ride starts.
+    @Test(arguments: [true, false]) func aSlowRiderIsFollowedAgainUnlessTheMapWasMoved(_ zooms: Bool) throws {
+        let window = try host()
+        defer { window.isHidden = true }
+        provider.setZoomsWithSpeed(zooms)
+        provider.startRoaming()
+        map.setUserTrackingMode(.none, animated: false)
+        let here = ride(5, course: 0, seconds: 1)
+        #expect(map.userTrackingMode != .none)
+        let friend = GroupMarker(id: UUID(), name: "Asha", detail: "", slot: 0, coordinate: start.moved(9_000, towards: 90)!, course: nil, stale: false)
+        provider.showGroup([friend], meeting: nil)
+        provider.focusOnRider(friend.id)
+        ride(5, course: 0, seconds: 2, from: here)
+        #expect(map.userTrackingMode == .none, "the rider is looking at a friend")
+    }
+
     @Test func turnedOffItLeavesTheZoomAlone() throws {
         let window = try host()
         defer { window.isHidden = true }

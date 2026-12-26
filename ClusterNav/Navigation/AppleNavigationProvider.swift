@@ -654,7 +654,11 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     }
 
     private func follow(_ sample: LocationSample) {
-        guard zoomsWithSpeed, follows, guiding || roaming, sample.horizontalAccuracy <= FixRequirement.current.maxAccuracy else { return }
+        guard follows, guiding || roaming, sample.horizontalAccuracy <= FixRequirement.current.maxAccuracy else { return }
+        let isSeen = mapView.showsUserLocation && UIApplication.shared.applicationState != .background
+        // MapKit stops following when the panels change size while the map is still on its way to the rider.
+        if camera == nil, isSeen, mapView.userTrackingMode == .none { trackHeading() }
+        guard zoomsWithSpeed else { return }
         let speed = max(sample.speed ?? 0, 0)
         // Standing still, the course means nothing: the last one is kept.
         if speed >= 2.5, let course = sample.course, course >= 0 { cameraCourse = course }
@@ -664,7 +668,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         cameraMovedAt = clock.now
         if camera == nil { camera = FollowCamera() }
         camera?.update(speed: speed, metresToTurn: metresToTurn)
-        guard mapView.showsUserLocation, UIApplication.shared.applicationState != .background else { return }
+        guard isSeen else { return }
         moveCamera(to: sample, animated: followAnimations)
     }
 
