@@ -150,6 +150,7 @@ struct NextFeaturesTests {
         h.model.propose(h.office, label: "Office")
         h.model.confirmDestination(label: "Office", saveAsFavourite: nil)
         h.spy.pendingRoute?(.success(h.spy.options))
+        #expect(RideMap.hint(for: h.model) == "Tap a route, or hold to add a stop")
         h.spy.onLongPress?(h.fuel.coordinate)
         h.wait(1)
         h.model.rideToDroppedPin()
@@ -157,10 +158,17 @@ struct NextFeaturesTests {
         #expect(pending.coordinate == h.fuel.coordinate)
         h.model.cancelDestination()
         h.wait()
-        h.startRide()
+        h.startRide(stop: h.fuel)
         h.spy.onLongPress?(h.fuel.coordinate)
         h.wait(1)
         #expect(h.model.droppedPin == nil && h.model.isRiding)
+        h.emit(.arrived)
+        h.wait()
+        h.model.continueJourney()
+        h.spy.pendingRoute?(.success(h.spy.options))
+        h.spy.onLongPress?(h.fuel.coordinate)
+        h.wait(1)
+        #expect(h.model.droppedPin == nil && RideMap.hint(for: h.model) == "Tap a route to choose it", "nor between two legs")
     }
 
     // MARK: Just ride

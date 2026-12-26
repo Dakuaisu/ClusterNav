@@ -25,7 +25,9 @@ struct RideMap: View {
     static func hint(for model: AppModel) -> String? {
         switch model.stage {
         case .choosing, .confirming: "Long-press to set a destination"
-        case .preview: model.mode == .simulation ? "Simulation: route not drawn on the map" : "Tap a route, or hold to add a stop"
+        case .preview where model.mode == .simulation: "Simulation: route not drawn on the map"
+        case .preview where model.canSuggestStops: "Tap a route, or hold to add a stop"
+        case .preview: model.routeOptions.count > 1 ? "Tap a route to choose it" : nil
         case .navigating: model.mode == .simulation ? "Simulated ride - not drawn on the map" : nil
         case .failed, .requesting, .atStop, .freeRide: nil
         }
