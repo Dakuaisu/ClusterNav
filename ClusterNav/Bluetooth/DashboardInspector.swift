@@ -177,10 +177,15 @@ struct DashboardReport: Encodable {
         self.longestUnansweredWrite = longestUnansweredWrite
     }
 
-    /// Names often end in a serial number. The start is what tells the model.
+    /// Names often end in a serial number. The start is what tells the model, and so do words like "N250" or "390".
     static func withoutSerial(_ name: String) -> String {
-        guard name.contains(where: \.isNumber), name.count > 5 else { return name }
-        return String(name.prefix(5)) + name.dropFirst(5).map { $0.isLetter || $0.isNumber ? "x" : String($0) }.joined()
+        name.replacing(/[\p{L}\p{N}]+/) { match in
+            let word = match.output
+            guard word.contains(where: \.isNumber) else { return String(word) }
+            let kept = word.allSatisfy(\.isNumber) ? (word.count <= 3 ? 3 : 0) : max(5, word.prefix { $0.isLetter }.count)
+            // One character more is part of a name such as "NS400Z".
+            return word.count <= kept + 1 ? String(word) : word.prefix(kept) + String(repeating: "x", count: word.count - kept)
+        }
     }
 
     var text: String {

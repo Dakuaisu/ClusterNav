@@ -93,4 +93,11 @@ struct DashboardInspectorTests {
         inspector.found(id, name: "", services: ["FFF0", "180A"], rssi: -40)
         #expect(inspector.devices == [.init(id: id, name: "Bike", services: ["FFF0", "180A"], rssi: -40)])
     }
+
+    @Test(arguments: [("PULSAR N250", "PULSAR N250"), ("KTM 390 Duke", "KTM 390 Duke"), ("NS400Z", "NS400Z"), ("SBM210000000", "SBM21xxxxxxx"),
+                      ("HONDA BTU 04219", "HONDA BTU xxxxx"), ("TVS_NTORQ125_0042AB", "TVS_NTORQxxx_0042AB"), ("MDL0100001", "MDL01xxxxx"),
+                      ("Café 12345", "Café xxxxx"), ("RE_DISP", "RE_DISP"), ("", "")])
+    func aModelIsKeptAndASerialNumberIsNot(_ name: String, _ shown: String) {
+        #expect(DashboardReport.withoutSerial(name) == shown)
+    }
 }
