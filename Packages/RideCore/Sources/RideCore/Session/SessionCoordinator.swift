@@ -294,8 +294,8 @@ public final class SessionCoordinator {
         linkRelease = (clock.now + .milliseconds(1_000 + 150 * (pump.clearPacketCount - 1)), complete)
         diagnosticFrame = nil
         // The release clear supersedes any pending bench clear; its answer can't
-        // count as evidence for the bench request.
-        if freshClear?.outcome == nil { freshClear?.outcome = .deliveryUncertain }
+        // count as evidence for the bench request. Nothing failed either.
+        if freshClear?.outcome == nil { freshClear?.outcome = .linkDown }
         pump.discardPendingStatus()
         submitClear(on: pump)
         onActivity?()

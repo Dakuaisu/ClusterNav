@@ -15,6 +15,25 @@ struct BenchToolTests {
         return (transport, pump)
     }
 
+    @Test func theAnswerToTheWizardsClearShowsByItself() {
+        let (_, pump) = atClear(), setup = h.model.setup
+        #expect(setup.step == .clear)
+        setup.sendClear()
+        setup.next()
+        #expect(setup.report.clearTransport == .notRun && setup.message == "Waiting for the bike to answer the clear.")
+        pump.didCompleteWrite(on: .navigation, success: true)
+        #expect(setup.report.clearTransport == .pass && setup.message == nil)
+    }
+
+    @Test func aClearCutOffByTheLinkIsAskedForAgain() {
+        _ = atClear()
+        let setup = h.model.setup
+        setup.sendClear()
+        h.model.bike.disconnect()
+        h.timers.advance(by: .seconds(2))
+        #expect(setup.report.clearTransport == .notRun && setup.clearRequest == nil && setup.message?.contains("disconnected") == true)
+    }
+
     @MainActor
     private final class SlowLink: BluetoothConsoleLink {
         let state = BikeLinkState.ready(ClusterLinkInfo(navigationWriteMode: .withResponse, statusWriteMode: nil, maximumWriteLength: 185))

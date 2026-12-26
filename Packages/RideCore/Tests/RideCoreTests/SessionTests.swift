@@ -394,7 +394,7 @@ struct SessionCoordinatorTests {
         c.clearForLinkRelease { c.linkLost() }
         ack(pump)
         ack(pump)
-        #expect(c.clearRequestOutcome(id) == .deliveryUncertain)
+        #expect(c.clearRequestOutcome(id) == .linkDown, "neither accepted nor failed")
     }
 
     @Test func rejectedStatusPacketsDoNotChangeNavigationDeliveryOrTriggerReconnect() {

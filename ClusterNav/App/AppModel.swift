@@ -628,7 +628,10 @@ final class AppModel {
         updateWidgets()
         console.host = self
         setup.host = self
-        bike.onWriteEvent = { [weak self] in self?.record(.write(.init($0))) }
+        bike.onWriteEvent = { [weak self] in
+            self?.record(.write(.init($0)))
+            self?.setup.linkSpoke()
+        }
         bike.onWriteAnswered = { [weak self] milliseconds in
             guard let self else { return }
             diagnostics.recordWrite(milliseconds: milliseconds, at: self.clock.now)
@@ -2908,6 +2911,7 @@ final class AppModel {
                 bikeLeft()
             }
         }
+        setup.linkSpoke()
         updateHealth()
         scheduleWake()
     }

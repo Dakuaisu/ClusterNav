@@ -220,10 +220,18 @@ final class BikeSetupModel {
         refreshClear()
     }
 
+    /// Something was answered, or the link ended: it may be what the rider is waiting for.
+    func linkSpoke() {
+        if step == .clear, clearRequest != nil, report.clearTransport == .notRun { refreshClear() }
+    }
+
     /// Reads the outcome of the wizard's own clear, once the bike has answered it.
     func refreshClear() {
         guard let host, let clearRequest, let outcome = host.clearRequestOutcome(clearRequest) else { return }
         switch outcome {
+        case .linkDown:
+            self.clearRequest = nil
+            message = "The bike disconnected before it answered. Connect it and clear again."
         case .clearTransportAcknowledged:
             report.clearTransport = .pass
             message = nil
