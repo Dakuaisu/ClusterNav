@@ -889,6 +889,8 @@ struct LinkStatusRow: View {
         case .reconnecting: "Bike out of reach - reconnects by itself"
         case .failed(.refused(let reason)): reason
         case .failed(.serviceNotFound): "This isn't a dashboard the app knows"
+        case .failed(.connectTimeout): "Bike not found - turn the ignition on and stay close to it"
+        case .failed(.gaveUp): "The bike didn't answer - tap Connect to try again"
         case .failed(let failure): "Connection failed: \(failure)"
         }
     }

@@ -108,6 +108,10 @@ final class BikeConnection: NSObject {
     /// The old bike is being let go so that another can be connected.
     private(set) var isSwitching = false
     @ObservationIgnored private var bikeAfterRelease: (any BikePeripheral)?
+    /// iOS no longer knows this bike, so it is looked for in the air.
+    @ObservationIgnored private var lookingFor: UUID?
+    @ObservationIgnored private var lookTimer: TimerToken?
+    @ObservationIgnored private var wasNotFound = false
     @ObservationIgnored private var scanTimeout: TimerToken?
     @ObservationIgnored private var retryTimer: TimerToken?
     @ObservationIgnored private var discoveryTimeout: TimerToken?
@@ -197,17 +201,29 @@ final class BikeConnection: NSObject {
 
     func stopScan() {
         scanTimeout?.cancel()
-        if let central, central.isScanning { central.stopScan() }
-        if state == .scanning { state = .idle }
+        if lookingFor == nil, let central, central.isScanning { central.stopScan() }
+        if state == .scanning { state = attempt }
+    }
+
+    /// What the link to the remembered bike is doing, with or without a scan beside it.
+    private var attempt: BikeLinkState {
+        guard wantConnection else { return .idle }
+        return lifecycle.retryAttempt == 0 ? .connecting : .reconnecting(attempt: lifecycle.retryAttempt)
+    }
+
+    private func showAttempt() {
+        if state != .scanning { state = attempt }
     }
 
     func select(_ bike: DiscoveredBike) {
-        if bike.id != rememberedBikeID { setTVSModel(nil) }
+        let isNew = bike.id != rememberedBikeID
+        if isNew { setTVSModel(nil) }
         rememberedBikeID = bike.id
         defaults.set(bike.id.uuidString, forKey: Self.rememberedKey)
-        remember(name: bike.name)
-        remember(bike.kind ?? .bajaj)
-        rememberColourScreen(Self.hasColourScreen(name: bike.name, characteristics: []))
+        remember(name: bike.name == Self.unnamed ? nil : bike.name)
+        if let kind = bike.kind ?? (isNew ? .bajaj : nil) { remember(kind) }
+        rememberColourScreen(!isNew && hasColourScreen || Self.hasColourScreen(name: bike.name, characteristics: []))
+        if isNew { stopLooking() }
         stopScan()
         connectRemembered()
     }
@@ -269,10 +285,11 @@ final class BikeConnection: NSObject {
         }
     }
 
-    func connectRemembered() {
+    /// `automatically`: nobody asked just now, so nobody is told when the bike isn't there.
+    func connectRemembered(automatically: Bool = false) {
         if radioIsWaiting, rememberedBikeID != nil { return turnOnRadio() }
-        guard let id = rememberedBikeID, releasingLink || !lifecycle.isCurrent(id), let central, central.state == .poweredOn,
-              let target = central.known(id) else { return }
+        guard let id = rememberedBikeID, releasingLink || !lifecycle.isCurrent(id), let central, central.state == .poweredOn else { return }
+        guard let target = central.known(id) ?? connectedElsewhere(id) else { return look(for: id, automatically: automatically) }
         lifecycle.resetRetryBudget()
         if releasingLink || (peripheral.map { lifecycle.isCurrent($0.identifier) } ?? false) {
             releaseLink(thenConnect: target)
@@ -282,12 +299,46 @@ final class BikeConnection: NSObject {
         }
     }
 
+    private func connectedElsewhere(_ id: UUID) -> (any BikePeripheral)? {
+        ClusterProfile.all.lazy.compactMap { [central] in
+            central?.connected(offering: CBUUID(string: $0.service)).first { $0.identifier == id }
+        }.first
+    }
+
+    /// iOS forgets devices it isn't paired with after a while, or when Bluetooth is reset. The next
+    /// advertisement brings them back.
+    private func look(for id: UUID, automatically: Bool) {
+        guard !releasingLink, lookingFor == nil, let central else { return }
+        lifecycle.resetRetryBudget()
+        (lookingFor, wantConnection) = (id, true)
+        showAttempt()
+        if !central.isScanning { central.scanForAnything() }
+        lookTimer = timers.schedule(after: Self.connectTimeout) { [weak self] in
+            guard let self else { return }
+            stopLooking()
+            (wantConnection, wasNotFound) = (false, true)
+            if state != .scanning { state = automatically ? .idle : .failed(.connectTimeout) }
+        }
+    }
+
+    private func stopLooking() {
+        wasNotFound = false
+        lookTimer?.cancel()
+        guard lookingFor != nil else { return }
+        lookingFor = nil
+        if state != .scanning, let central, central.isScanning { central.stopScan() }
+    }
+
     /// Another chance after repeated failures, when the rider is back or sets off.
     func resumeIfGivenUp() {
-        if case .failed(.gaveUp) = state { connectRemembered() }
+        if case .failed(.gaveUp) = state { return connectRemembered() }
+        if wasNotFound { connectRemembered(automatically: true) }
     }
 
     func disconnect() {
+        stopLooking()
+        wantConnection = false
+        stopScan()
         releaseLink(thenConnect: nil)
     }
 
@@ -444,6 +495,7 @@ final class BikeConnection: NSObject {
 
     private func connect(_ target: any BikePeripheral) {
         guard !lifecycle.isCurrent(target.identifier) else { return }
+        stopLooking()
         let (epoch, _) = lifecycle.begin(target.identifier)
         peripheral = target
         target.delegate = self
@@ -805,12 +857,10 @@ final class BikeConnection: NSObject {
         switch central?.state {
         case .poweredOn:
             if case .unavailable = state { state = .idle }
-            if scansWhenOn {
-                scansWhenOn = false
-                scan()
-            } else if wantConnection || peripheral == nil {
-                connectRemembered()
-            }
+            let scans = scansWhenOn
+            scansWhenOn = false
+            if wantConnection || peripheral == nil { connectRemembered(automatically: true) }
+            if scans { scan() }
         case .poweredOff: radioLost(.poweredOff)
         case .unauthorized: radioLost(.unauthorized)
         case .unsupported: radioLost(.unsupported)
@@ -822,6 +872,8 @@ final class BikeConnection: NSObject {
 
     private func radioLost(_ reason: BluetoothUnavailableReason) {
         if releasingLink { finishLinkRelease(cancelPeripheral: false) } else { tearDownLink() }
+        stopLooking()
+        stopScan()
         state = .unavailable(reason)
     }
 }
@@ -832,15 +884,19 @@ final class BikeConnection: NSObject {
 extension BikeConnection {
     private func isCurrent(_ id: UUID) -> Bool { peripheral?.identifier == id && lifecycle.isCurrent(id) }
 
-    func restored(_ peripherals: [UUID]) {
-        guard let id = rememberedBikeID, peripherals.contains(id), let target = central?.known(id) else { return }
+    /// Comes before the radio is on, so nothing can be asked of it yet; it only has to be held on to.
+    func restored(_ peripherals: [any BikePeripheral]) {
+        guard let target = peripherals.first(where: { $0.identifier == rememberedBikeID }) else { return }
         wantConnection = true
         peripheral = target
         target.delegate = self
     }
 
-    func found(_ id: UUID, name known: String?, advertised: String?, rssi: Int) {
-        guard let name = advertised ?? known, !name.isEmpty else { return }
+    func found(_ bike: any BikePeripheral, advertised: String?, rssi: Int) {
+        let id = bike.identifier
+        if id == lookingFor { connect(bike) }
+        let advertised = advertised.flatMap { $0.isEmpty ? nil : $0 }
+        guard state == .scanning, let name = advertised ?? bike.name, !name.isEmpty else { return }
         if let index = discovered.firstIndex(where: { $0.id == id }) {
             discovered[index].rssi = rssi
             if let advertised, !advertised.isEmpty { discovered[index].name = advertised }
@@ -996,16 +1052,17 @@ extension BikeConnection: CBCentralManagerDelegate {
         MainActor.assumeIsolated { radioChanged() }
     }
 
+    // `unsafe` below: Bluetooth calls back on the main queue, so these never leave the main actor.
     nonisolated func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
-        let ids = (dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral] ?? []).map(\.identifier)
-        MainActor.assumeIsolated { restored(ids) }
+        nonisolated(unsafe) let peripherals = dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral] ?? []
+        MainActor.assumeIsolated { restored(peripherals) }
     }
 
     nonisolated func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                                     advertisementData: [String: Any], rssi RSSI: NSNumber) {
-        let id = peripheral.identifier, name = peripheral.name, rssi = RSSI.intValue
-        let advertised = advertisementData[CBAdvertisementDataLocalNameKey] as? String
-        MainActor.assumeIsolated { found(id, name: name, advertised: advertised, rssi: rssi) }
+        let rssi = RSSI.intValue, advertised = advertisementData[CBAdvertisementDataLocalNameKey] as? String
+        nonisolated(unsafe) let bike = peripheral
+        MainActor.assumeIsolated { found(bike, advertised: advertised, rssi: rssi) }
     }
 
     nonisolated func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {

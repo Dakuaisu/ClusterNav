@@ -47,6 +47,56 @@ struct BikeLinkTests {
         return LinkHarness(known ? [bike] : [], defaults: first.defaults, state: state)
     }
 
+    @Test func aForgottenBikeIsLookedForInTheAir() {
+        let bike = FakeBike(name: "Pulsar"), h = remembered(bike)
+        h.link.connectRemembered()
+        #expect(h.link.state == .connecting && h.radio.isScanning && h.radio.connects.isEmpty)
+        h.link.found(FakeBike(name: "Headphones"), advertised: nil, rssi: -40)
+        #expect(h.link.discovered.isEmpty && h.radio.connects.isEmpty, "the rider didn't ask for a list")
+        bike.name = nil
+        h.link.found(bike, advertised: nil, rssi: -60)
+        #expect(h.radio.connects == [bike.identifier] && !h.radio.isScanning, "found without a name too")
+        h.open(bike, .bajaj)
+        #expect(h.link.state.isReady)
+    }
+
+    @Test func aBikeThatIsNotThereIsSaidSoOnlyToARiderWhoAsked() {
+        let bike = FakeBike(name: "Pulsar"), h = remembered(bike)
+        h.link.connectRemembered()
+        h.pass(.seconds(15))
+        #expect(h.link.state == .failed(.connectTimeout) && !h.radio.isScanning)
+        h.link.radioChanged()
+        #expect(h.link.state == .connecting && h.radio.isScanning, "after a start or when Bluetooth comes on")
+        h.pass(.seconds(15))
+        #expect(h.link.state == .idle && !h.radio.isScanning)
+        h.link.resumeIfGivenUp()
+        #expect(h.radio.isScanning, "again when the rider opens the app")
+        h.link.disconnect()
+        #expect(h.link.state == .idle && !h.radio.isScanning)
+        h.link.resumeIfGivenUp()
+        #expect(!h.radio.isScanning, "not after Disconnect")
+    }
+
+    @Test func aBikeAnotherAppHoldsIsTakenOver() {
+        let bike = FakeBike(name: "Pulsar"), h = remembered(bike)
+        h.radio.elsewhere = [(ClusterGATT.service, bike)]
+        h.link.connectRemembered()
+        #expect(h.radio.connects == [bike.identifier] && !h.radio.isScanning)
+    }
+
+    @Test(arguments: [CBPeripheralState.connected.rawValue, CBPeripheralState.disconnected.rawValue])
+    func aConnectionIOSGivesBackIsKept(_ state: Int) throws {
+        let bike = FakeBike(name: "Pulsar"), h = remembered(bike, known: true, state: .unknown)
+        bike.state = try #require(CBPeripheralState(rawValue: state))
+        h.link.restored([FakeBike(name: "Other"), bike])
+        #expect(bike.delegate === h.link && h.radio.connects.isEmpty, "iOS hasn't turned the radio on yet")
+        h.radio.state = .poweredOn
+        h.link.radioChanged()
+        #expect(bike.serviceSearches == (bike.state == .connected ? 1 : 0) && h.radio.connects.count == (bike.state == .connected ? 0 : 1))
+        h.open(bike, .bajaj)
+        #expect(h.link.state.isReady)
+    }
+
     // MARK: Scanning
 
     // MARK: Forgetting and starting over
