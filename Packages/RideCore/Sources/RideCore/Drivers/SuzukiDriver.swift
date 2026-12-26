@@ -21,7 +21,7 @@ public struct SuzukiModel: Sendable, Equatable {
     /// Nil for anything not on the list. That includes the colour (TFT) scooters, "SC…": owners
     /// report that they take these packets and draw nothing.
     public init?(name: String?) {
-        guard let name = name?.trimmingCharacters(in: .whitespaces), name.count == 12, name.hasPrefix("S"),
+        guard let name = name?.trimmingCharacters(in: .whitespaces).uppercased(), name.count == 12, name.hasPrefix("S"),
               let model = Self.known.first(where: { name.dropFirst().hasPrefix($0.code) }) else { return nil }
         family = model.code.hasPrefix("A") ? .a : .b
         self.name = model.name
@@ -46,7 +46,7 @@ enum SuzukiFrame {
     }
 
     static func put(_ text: String, at offset: Int, into b: inout [UInt8]) {
-        for (i, byte) in text.utf8.enumerated() { b[offset + i] = byte }
+        for (i, byte) in text.utf8.enumerated() where offset + i < b.count { b[offset + i] = byte }
     }
 
     /// Four characters and a unit: "0350" M, "02.5" K, "12.3" K, "0123" K.
@@ -139,7 +139,7 @@ struct SuzukiDriver: ClusterDriver {
 
     func hello(_ name: String, firstTime: Bool) -> [UInt8] {
         SuzukiFrame.make("6", model.family) { b in
-            SuzukiFrame.put(String(name.prefix(20)), at: 2, into: &b)
+            SuzukiFrame.put(String(decoding: GeneralStatusEncoder.utf8Prefix(name, maxBytes: 20), as: UTF8.self), at: 2, into: &b)
             b.replaceSubrange(22...26, with: [UInt8](repeating: 0xFF, count: 5))
             SuzukiFrame.put(firstTime ? "F" : "R", at: 27, into: &b)
         }

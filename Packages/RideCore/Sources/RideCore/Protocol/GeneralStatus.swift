@@ -62,18 +62,19 @@ public enum GeneralStatusEncoder {
 
     public static func encode(_ profile: GeneralStatusProfile, _ fields: GeneralStatusFields) -> [UInt8] {
         var b = [UInt8](repeating: 0, count: profile.length)
+        let bars = max(fields.batteryBars, 0)
         b[0] = UInt8(fields.volume & 0x0F) | 0xC0
         b[2] = UInt8(fields.signal & 0x07)
         switch profile {
         case .legacy55:
-            b[1] = UInt8((fields.batteryBars & 0x07) << 3) | UInt8(fields.callState.rawValue & 0x0F)
+            b[1] = UInt8((bars & 0x07) << 3) | UInt8(fields.callState.rawValue & 0x0F)
             b[3] = fields.callState == .active ? 1 : 0
             // [4] is "call accept ack" = 1 whenever no call is active.
             b[4] = fields.callState == .active ? 0 : 1
             putCaller(fields, into: &b, flag: 18, length: 20, offset: 21, max: 30)
             b[53] = fields.heartbeat
         case .v2_89:
-            b[1] = UInt8((min(fields.batteryBars & 0xFF, 3) & 3) << 4) | UInt8(fields.callState.rawValue & 0x0F)
+            b[1] = UInt8((min(bars & 0xFF, 3) & 3) << 4) | UInt8(fields.callState.rawValue & 0x0F)
             putCaller(fields, into: &b, flag: 18, length: 19, offset: 20, max: 32)
             b[54] = fields.heartbeat
             let model = utf8Prefix(cleaned(fields.phoneModel), maxBytes: modelMaxBytes)
@@ -141,13 +142,14 @@ public enum GeneralStatusEncoder {
         return String(out).trimmingCharacters(in: " ")
     }
 
-    /// UTF-8 bytes limited to `maxBytes` without splitting a character.
+    /// UTF-8 bytes limited to `maxBytes` without splitting what a reader sees as one character.
     static func utf8Prefix(_ s: String, maxBytes: Int) -> [UInt8] {
-        let all = Array(s.utf8)
-        guard all.count > maxBytes else { return all }
-        var end = maxBytes
-        while end > 0, all[end] & 0xC0 == 0x80 { end -= 1 }
-        return Array(all[..<end])
+        var bytes: [UInt8] = []
+        for character in s {
+            guard bytes.count + character.utf8.count <= maxBytes else { break }
+            bytes += Array(character.utf8)
+        }
+        return bytes
     }
 }
 

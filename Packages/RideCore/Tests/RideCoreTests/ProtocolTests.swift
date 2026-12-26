@@ -233,6 +233,25 @@ struct GeneralStatusTests {
         #expect(tabbed[55] == 6)
     }
 
+    @Test(arguments: [GeneralStatusProfile.legacy55, .v2_89])
+    func aNegativeBatteryIsAnEmptyOne(_ profile: GeneralStatusProfile) {
+        func packet(_ bars: Int) -> [UInt8] { GeneralStatusEncoder.encode(profile, GeneralStatusFields(batteryBars: bars, heartbeat: 1)) }
+        #expect(packet(-1) == packet(0) && packet(Int.min) == packet(0))
+    }
+
+    @Test func textIsCutBetweenWholeCharacters() {
+        #expect(GeneralStatusEncoder.utf8Prefix("Ride", maxBytes: 4) == Array("Ride".utf8))
+        #expect(GeneralStatusEncoder.utf8Prefix("aé", maxBytes: 2) == Array("a".utf8))
+        // One picture made of three, 18 bytes, and a letter with an accent of its own.
+        #expect(GeneralStatusEncoder.utf8Prefix("a\u{1F469}\u{200D}\u{1F469}\u{200D}\u{1F466}", maxBytes: 12) == Array("a".utf8))
+        #expect(GeneralStatusEncoder.utf8Prefix("ae\u{301}", maxBytes: 2) == Array("a".utf8))
+    }
+
+    @Test func bytesAreShownWithoutGroupsToo() {
+        #expect(HexBytes.format([1, 2, 0xFF], grouping: 1) == "01 02 FF")
+        #expect(HexBytes.format([1, 2, 0xFF], grouping: 0) == "01 02 FF")
+    }
+
     @Test func batteryBarsFollowOfficialScale() {
         #expect(GeneralStatusFields.batteryBars(forLevel: 0.1) == 0)
         #expect(GeneralStatusFields.batteryBars(forLevel: 0.5) == 2)

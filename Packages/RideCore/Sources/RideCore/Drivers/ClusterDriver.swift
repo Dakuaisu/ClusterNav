@@ -71,12 +71,13 @@ public struct ClusterClock: Sendable, Equatable {
     public var year: Int
 
     public init(hour24: Int, minute: Int, second: Int, day: Int = 1, month: Int = 1, year: Int = 2026) {
-        self.hour24 = hour24
-        self.minute = minute
-        self.second = second
-        self.day = day
-        self.month = month
-        self.year = year
+        // Every dashboard gets these as single bytes.
+        self.hour24 = min(max(hour24, 0), 23)
+        self.minute = min(max(minute, 0), 59)
+        self.second = min(max(second, 0), 59)
+        self.day = min(max(day, 1), 31)
+        self.month = min(max(month, 1), 12)
+        self.year = min(max(year, 0), 9_999)
     }
 
     public init(_ date: Date, _ calendar: Calendar) {

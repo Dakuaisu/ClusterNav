@@ -21,7 +21,7 @@ public enum HexBytes {
         bytes.enumerated().map { offset, byte in
             let text = String(byte, radix: 16, uppercase: true)
             let padded = text.count == 1 ? "0" + text : text
-            return offset > 0 && offset % grouping == 0 ? " " + padded : padded
+            return offset > 0 && offset % max(grouping, 1) == 0 ? " " + padded : padded
         }.joined()
     }
 }

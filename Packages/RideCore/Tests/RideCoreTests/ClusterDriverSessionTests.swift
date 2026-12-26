@@ -177,6 +177,7 @@ struct ClusterDriverSessionTests {
         answerAll(next)
         #expect(transport.writes.filter { $0 == [1] }.count == 2)
     }
+
     @Test func theOpeningAndWordsSurviveNewerGuidance() {
         let (coordinator, pump) = link(OpeningDriver(), acknowledged: true)
         coordinator.beginSession(session)
@@ -232,4 +233,10 @@ struct ClusterDriverSessionTests {
         #expect(released == 10)
     }
 
+    @Test func aNegativeDistanceIsNotDrawn() {
+        let (coordinator, _) = link(NtorqDriver(), acknowledged: false)
+        coordinator.beginSession(session)
+        _ = coordinator.receive(snapshot(.turnLeft, -1))
+        #expect(coordinator.intent == .clear(.missingProgress))
+    }
 }

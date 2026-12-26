@@ -75,6 +75,7 @@ struct KawasakiDriverTests {
         let answer = session.received([0x1A, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xF0, 0], from: "")
         guard case .refuse? = answer.first else { Issue.record("not refused"); return }
     }
+
     /// It confirms that a question arrived before it answers it.
     @Test func aRefusalCountsEvenAfterTheNextQuestionIsOnItsWay() {
         let no: [UInt8] = [0x1A, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xF0, 0]
@@ -133,6 +134,8 @@ struct MVAgustaDriverTests {
         #expect(MVAgustaDriver.icon(turn(.roundaboutClockwise, 5, exit: 3)) == "roundabout-left-3" && MVAgustaDriver.icon(turn(.merge, 5)) == nil)
         let long = MVAgustaDriver().display(turn(.roundaboutCounterClockwise, 99_999, 9_999_999, exit: 12, road: String(repeating: "W", count: 99)))!
         #expect((long.opening + long.words + long.packets).allSatisfy { $0.count <= ClusterProfile.mvAgusta.minimumWriteLength })
+        let odd = MVAgustaDriver().display(turn(.turnLeft, 5, 3_750, road: "MG\u{7F} Road"))!
+        #expect(odd.packets[0] == MVAgustaDriver.frame("NAVI", "turn-left", "MG Road\n", "MG Road"))
     }
 }
 
@@ -147,6 +150,13 @@ struct HondaDriverTests {
         #expect(HondaSession.assignments.map(dump).prefix(3) == ["01 01 00 05 01 07 80 00", "01 02 00 06 01 07 81 00", "01 03 00 01 02"])
         #expect(HondaSession.assignments.count == 27 && dump(HondaSession.assignments[26]) == "02 1B 00 12 27 27 27")
         #expect(HondaCrypto.crc(Array("123456789".utf8)) == [0x3D, 0xBB])
+    }
+
+    @Test func strangeNumbersAreBounded() {
+        #expect(HondaDriver.distance(-5) == "0 m" && HondaDriver.distance(.max) == "99999.9 km")
+        let long = HondaDriver.screen(39, String(repeating: "é", count: 200))
+        #expect(long[26] == 32 && long.count == 61)
+        for count in [Int.min, -128, -113, -1, 0, 127, .max] { #expect((0x70...0xEF).contains(HondaDriver().numbered([1, 0], count)[1])) }
     }
 
     /// The bike's side of the first pairing, played by the test.

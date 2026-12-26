@@ -485,6 +485,7 @@ public final class SessionCoordinator {
 
     private func display(_ phase: ClusterGuidance.Phase, _ maneuver: Maneuver, step: GuidanceStep? = nil, remaining: Int = 0,
                          arrival: Date? = nil) -> DashboardIntent {
+        guard step?.distanceMetres ?? 0 >= 0, remaining >= 0 else { return .clear(.missingProgress) }
         let date = arrival ?? clock.wallNow, at = ClusterClock(date, calendar)
         let guidance = ClusterGuidance(
             phase: phase, maneuver: maneuver, roundaboutExit: step?.roundaboutExit, roundaboutDirection: step?.roundaboutDirection,

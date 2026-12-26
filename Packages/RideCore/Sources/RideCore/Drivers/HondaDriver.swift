@@ -45,13 +45,14 @@ struct HondaDriver: ClusterDriver {
     }
 
     static func distance(_ metres: Int) -> String {
-        let m = max(metres, 0)
+        let m = min(max(metres, 0), 99_999_999)
         return m < 1_000 ? "\(m) m" : "\(m / 1_000).\(m / 100 % 10) km"
     }
 
     /// The second byte is a number that `numbered` fills in.
     static func screen(_ icon: UInt8, _ text: String) -> [UInt8] {
-        [0x01, 0, 0x05, 0x0A] + Array("Navigating".utf8) + [0, 1, 4, 3, 1, 4, 1, 0, 5, 0, icon, 0, UInt8(text.utf8.count)] + Array(text.utf8) + [0, 0]
+        let text = GeneralStatusEncoder.utf8Prefix(text, maxBytes: 32)
+        return [0x01, 0, 0x05, 0x0A] + Array("Navigating".utf8) + [0, 1, 4, 3, 1, 4, 1, 0, 5, 0, icon, 0, UInt8(text.count)] + text + [0, 0]
     }
 
     func display(_ g: ClusterGuidance) -> ClusterDisplay? {
@@ -72,7 +73,7 @@ struct HondaDriver: ClusterDriver {
     func numbered(_ packet: [UInt8], _ count: Int) -> [UInt8] {
         guard packet.count > 1 else { return packet }
         var b = packet
-        b[1] = UInt8(0x70 + count % 0x80)
+        b[1] = 0x70 + UInt8(count & 0x7F)
         return b
     }
 

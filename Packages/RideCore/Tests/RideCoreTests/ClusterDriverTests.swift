@@ -50,6 +50,15 @@ struct SuzukiDriverTests {
         #expect(SuzukiDriver(SuzukiModel(name: "SBS400000000")!).icon(turn(.rampLeft, 100)) == 38 && gixxer.icon(turn(.rampLeft, 100)) == 44)
     }
 
+    @Test func namesInSmallLettersAndLongNamesAreFine() {
+        #expect(SuzukiModel(name: "sbm210000000") == SuzukiModel(name: "SBM210000000"))
+        for name in [String(repeating: "é", count: 20), "Zoë " + String(repeating: "\u{1F3CD}", count: 9), String(repeating: "A", count: 40)] {
+            let hello = gixxer.hello(name, firstTime: true)
+            #expect(hello.count == 30 && hello[22...27] == [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x46], "\(name)")
+            #expect(String(validatingUTF8: hello[2..<22].prefix { $0 != 0 }.map { CChar(bitPattern: $0) } + [0]) != nil, "no half character")
+        }
+    }
+
     @Test func whatItCannotDrawIsNotShown() {
         #expect(gixxer.display(turn(.unsupported, 100)) == nil && gixxer.display(turn(.merge, 100)) == nil)
         #expect(gixxer.display(turn(.roundaboutClockwise, 100, exit: 2)) == nil, "the direction is unknown")
@@ -154,6 +163,14 @@ struct TripperDriverTests {
 
 @Suite("Choosing a dashboard")
 struct ClusterProfileTests {
+    @Test func aStrangeClockIsBounded() {
+        let odd = ClusterClock(hour24: -3, minute: 400, second: -1, day: 0, month: 99, year: -5)
+        #expect(odd == ClusterClock(hour24: 0, minute: 59, second: 0, day: 1, month: 12, year: 0))
+        for driver in [NtorqDriver(), ApacheDriver(), TripperDriver(), SuzukiDriver(SuzukiModel(name: "SBM210000000")!)] as [any ClusterDriver] {
+            #expect(!driver.keepalive(clock: odd, batteryBars: -4).isEmpty)
+        }
+    }
+
     @Test func onlyADashboardThatFitsIsWrittenTo() {
         #expect(ClusterProfile.suzuki.driver(name: "Smart Scale") == nil, "FFF0 is used by many gadgets")
         #expect(ClusterProfile.suzuki.driver(name: "SBM210000000") != nil)

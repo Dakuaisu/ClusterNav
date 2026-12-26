@@ -31,7 +31,7 @@ struct MVAgustaDriver: ClusterDriver {
     }
 
     private static func plain(_ text: String) -> String {
-        String(text.folding(options: .diacriticInsensitive, locale: nil).filter { $0.isASCII && !$0.isNewline && ($0.asciiValue ?? 0) >= 0x20 }.prefix(35))
+        String(text.folding(options: .diacriticInsensitive, locale: nil).filter { (0x20..<0x7F).contains($0.asciiValue ?? 0) }.prefix(35))
     }
 
     func display(_ g: ClusterGuidance) -> ClusterDisplay? {
@@ -43,10 +43,10 @@ struct MVAgustaDriver: ClusterDriver {
         return ClusterDisplay(
             name: icon,
             // It asks for the destination's position. That stays on the phone: zeros, as in VegaBridge's own tests.
-            opening: [Self.frame("DEST", "", "0.000000", "0.000000"), Self.frame("REM", "", "\(max(g.remainingMetres, 0))", "")],
-            words: [Self.frame("SM1", "\(g.arrivalHour24 * 60 + g.arrivalMinute)", "\(max(g.remainingMinutes, 0))", "")],
+            opening: [Self.frame("DEST", "", "0.000000", "0.000000"), Self.frame("REM", "", left(g.remainingMetres), "")],
+            words: [Self.frame("SM1", "\(g.arrivalHour24 * 60 + g.arrivalMinute)", left(g.remainingMinutes), "")],
             packets: [Self.frame("NAVI", icon, road.isEmpty ? "" : road + "\n", road),
-                      Self.frame("SM", "0", "\(max(g.remainingMetres, 0))", "\(max(g.stepMetres, 0))")])
+                      Self.frame("SM", "0", left(g.remainingMetres), left(g.stepMetres))])
     }
 
     var clear: [[UInt8]] { [Self.frame("FINISH", "", "", "")] }
