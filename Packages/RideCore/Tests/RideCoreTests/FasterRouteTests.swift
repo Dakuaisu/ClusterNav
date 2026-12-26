@@ -40,6 +40,40 @@ struct FasterRouteTests {
         #expect(find([route([at(0, 1_000), at(0, 0), at(2_000, 0), at(0, 10_000)], seconds: 600), same(1_500)]) == nil, "a U-turn")
     }
 
+    /// The road being ridden goes round a block; the other cuts straight across and is never far from it.
+    @Test func aShortcutPastALoopIsAnotherRoad() throws {
+        let loop = RouteLine(points: [at(0, 0), at(0, 4_000), at(700, 4_000), at(700, 4_040), at(0, 4_040), at(0, 10_000)])!
+        func check(_ candidates: [PlannedRoute]) -> FasterRoute.Check {
+            FasterRoute.check(candidates, riding: loop, along: 1_000, secondsLeft: 1_200, speed: 10)
+        }
+        let past = route([at(0, 1_000), at(0, 10_000)], seconds: 900)
+        let along = route([at(0, 1_000), at(0, 4_000), at(700, 4_000), at(700, 4_040), at(0, 4_040), at(0, 10_000)], seconds: 1_300)
+        #expect(check([past]).secondsLeft == nil, "its time is not the time for this road")
+        #expect(check([along]).secondsLeft == 1_300)
+        let found = try #require(check([past, along]).faster)
+        #expect(found.index == 0 && found.savedSeconds == 400 && abs(found.forkMetres - 3_000) <= 100, "\(found)")
+    }
+
+    @Test func aFlyoverBesideTheRoadIsAnotherRoad() throws {
+        let beside = route([at(0, 1_000), at(0, 3_000), at(22, 3_150), at(22, 7_000), at(0, 7_150), at(0, 10_000)], seconds: 1_000)
+        let found = FasterRoute.check([beside, same(1_500)], riding: riding, along: 1_000, secondsLeft: 1_200, speed: 10)
+        #expect(found.secondsLeft == 1_500 && found.faster?.index == 0 && abs((found.faster?.forkMetres ?? 0) - 2_050) <= 100, "\(found)")
+    }
+
+    /// Both lines are simplified in their own way, and a long ride adds up the difference.
+    @Test func theSameLongRoadIsRecognisedDespiteSmallDifferences() {
+        let bends = (0...1_500).map { i in at(18 * sin(Double(i) / 3), Double(i) * 40) }
+        let coarse = bends.enumerated().filter { $0.offset.isMultiple(of: 2) || $0.offset == 1_500 }.map(\.element)
+        let check = FasterRoute.check([route(coarse, seconds: 4_000)], riding: RouteLine(points: bends)!, along: 0, secondsLeft: 3_600, speed: 10)
+        #expect(check.secondsLeft == 4_000 && check.faster == nil, "\(check)")
+    }
+
+    @Test func theRoadBesideTheStartDoesNotHideTheSameRoad() {
+        let check = FasterRoute.check([route([at(20, 1_000), at(20, 1_200), at(0, 1_250), at(0, 10_000)], seconds: 1_500)],
+                                      riding: riding, along: 1_000, secondsLeft: 1_200, speed: 10)
+        #expect(check.secondsLeft == 1_500, "the position may be nearer to the service road")
+    }
+
     @Test func longRidesNeedAtMostFiveMinutes() {
         #expect(find([other(fork: 3_000, 10_500), same(10_800)]) != nil)
         #expect(find([other(fork: 3_000, 10_510), same(10_800)]) == nil)

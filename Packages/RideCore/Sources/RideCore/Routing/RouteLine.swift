@@ -82,6 +82,11 @@ public struct RouteLine: Sendable, Equatable {
         return nil
     }
 
+    /// The place nearest to `position` on one stretch of the line, and how far from it that is.
+    func nearest(to position: Coordinate, from start: Double, to end: Double) -> (along: Double, offset: Double)? {
+        polyline.project(position, within: max(start, 0), min(end, length))
+    }
+
     /// The stretch of line from `along`, at most `metres` long.
     public func ahead(from along: Double, metres: Double) -> [Coordinate] {
         let from = min(max(along, 0), length), to = min(from + metres, length)

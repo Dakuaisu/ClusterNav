@@ -17,6 +17,9 @@ public enum FasterRoute {
     }
 
     static let sameRoadMetres = 50.0
+    /// Further to the side than two drawings of the same road are, for this long: a flyover or a service road.
+    static let besideMetres = 12.0
+    static let besideForMetres = 200.0
     static let leastForkMetres = 300.0
     /// Enough to hear about it, look and tap.
     static let warningSeconds = 30.0
@@ -41,10 +44,24 @@ public enum FasterRoute {
     /// A tenth of the time left, but between two and five minutes.
     static func worthwhile(_ seconds: Double) -> Double { min(max(seconds / 10, 120), 300) }
 
-    /// The last place still on the road, or nil when it is the same one all the way.
+    /// The last place still on the road, or nil when it is the same one all the way. Followed step by step, because a
+    /// way that leaves out a loop is never far from some part of the road.
     private static func fork(of candidate: RouteLine, from rest: RouteLine) -> Double? {
-        stride(from: 0, to: candidate.length, by: sameRoadMetres).first {
-            rest.along(candidate.point(at: $0), near: $0, within: sameRoadMetres) == nil
-        }.map { max($0 - sameRoadMetres, 0) }
+        let step = sameRoadMetres
+        var reached = 0.0, besideSince: Double?
+        for at in stride(from: 0, to: candidate.length, by: step) {
+            guard let place = rest.nearest(to: candidate.point(at: at), from: reached - step, to: reached + 3 * step),
+                  place.offset <= sameRoadMetres else { return max(at - step, 0) }
+            reached = place.along
+            // The position may be nearer to the road beside this one, so the first stretch says nothing.
+            guard at >= leastForkMetres, place.offset > besideMetres else {
+                besideSince = nil
+                continue
+            }
+            let since = besideSince ?? at
+            besideSince = since
+            if at - since >= besideForMetres { return max(since - step, 0) }
+        }
+        return rest.length - reached > 4 * step ? max(candidate.length - step, 0) : nil
     }
 }
