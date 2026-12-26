@@ -58,6 +58,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     /// How far a followed line has been ridden; `along` is nil until the rider reaches it.
     private struct LineProgress {
         let ref: SavedRouteRef
+        /// Met wherever it is nearest: an interrupted ride, or one that isn't to begin at the beginning.
+        let anywhere: Bool
         var along: Double?
     }
 
@@ -209,11 +211,10 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                         })
                     }
                 }
-                let known = request.reason == .initial || self.lineProgress?.ref != follow.ref ? nil : self.lineProgress
+                let known = self.progress(on: follow, for: request.reason)
                 // Past anything blocked that is still ahead on the line.
-                let clear = request.avoiding.compactMap { $0.end(on: follow.line, after: known?.along ?? 0) }.max()
-                switch follow.line.join(from: sample.coordinate, progress: clear ?? known?.along,
-                                        resuming: known == nil && (request.reason != .initial || follow.joinsNearest)) {
+                let clear = request.avoiding.compactMap { $0.end(on: follow.line, after: known.along ?? 0) }.max()
+                switch follow.line.join(from: sample.coordinate, progress: clear ?? known.along, resuming: known.anywhere) {
                 case .onLine(let along):
                     self.finishOperation(operation)
                     completion(self.keep([self.candidate(following: follow, from: along, leadIn: nil)], for: request,
@@ -262,6 +263,11 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
             Self.log.info("directions request started reason=\(request.reason.rawValue, privacy: .public)")
             self.calculate(query, avoiding: request.avoiding, canWait: canWait, completion: answer)
         }
+    }
+
+    private func progress(on follow: FollowedRoute, for reason: RouteReason) -> LineProgress {
+        if reason != .initial, let lineProgress, lineProgress.ref == follow.ref { return lineProgress }
+        return LineProgress(ref: follow.ref, anywhere: reason != .initial || follow.joinsNearest)
     }
 
     private func ask(_ query: DirectionsQuery, canWait: Bool,
@@ -543,9 +549,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         stranded = false
         lastSpeedOnRoute = nil
         nextApproachRetry = clock.now + Self.approachRetryInterval
-        if let follow = p.request.follow, p.request.reason == .initial || lineProgress?.ref != follow.ref {
-            lineProgress = LineProgress(ref: follow.ref, along: follow.joinsNearest ? p.joinAlong : nil)
-        }
+        if let follow = p.request.follow { lineProgress = progress(on: follow, for: p.request.reason) }
         prepared = [:]
         previewing = nil
         drawRoutes()
@@ -845,9 +849,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         guard let current = active, let line = current.follow?.line ?? current.line else { return true }
         let here = fix.sample.coordinate, engine = current.engine
         if fix.sample.horizontalAccuracy <= FixRequirement.current.maxAccuracy {
-            let join = current.follow == nil ? line.join(from: here, progress: nil, resuming: true)
-                : line.join(from: here, progress: lineProgress?.along)
-            switch join {
+            let known = current.follow == nil ? nil : lineProgress
+            switch line.join(from: here, progress: known?.along, resuming: known?.anywhere ?? true) {
             case .onLine(let along):
                 let candidate = current.follow.map { self.candidate(following: $0, from: along, leadIn: nil) }
                     ?? Self.remainder(of: current.candidate, line, from: along)

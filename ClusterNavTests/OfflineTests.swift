@@ -313,6 +313,65 @@ struct OfflineProviderTests {
         #expect((try? result?.get()) == nil, "Apple's reason is shown instead of an older route through a closed road")
     }
 
+    // MARK: Taking a saved route up again after the app was closed
+
+    /// 10 km north, 1 km east of the origin. The rider stands 500 m beside it, half way along.
+    private func halfWay(_ reason: RouteReason, session: SessionID = SessionID(), generation: Int = 0) throws -> NavigationRouteRequest {
+        var wanted = request(reason, session: session, generation: generation)
+        let line = try #require(RouteLine(points: (0...200).map { at(1_000, Double($0) * 50 - 4_000) }))
+        wanted.follow = FollowedRoute(ref: SavedRouteRef(id: Self.loop), name: "Loop", line: line)
+        return wanted
+    }
+
+    private static let loop = UUID()
+
+    @Test(arguments: [RouteReason.recovery, .nextLeg]) func aSavedRouteTakenUpHalfWayIsNotBegunAgainWithoutAConnection(_ reason: RouteReason) throws {
+        provider.isOffline = { true }
+        var result: Result<PreparedRoute, RouteRequestFailure>?
+        location.deliver(at(500, 1_000), clock: timers.clock)
+        provider.prepareRoute(try halfWay(reason)) { result = $0 }
+        if result == nil {
+            timers.advance(by: .seconds(1))
+            location.deliver(at(500, 1_000), clock: timers.clock)
+        }
+        let route = try #require(result).get()
+        #expect(abs((route.approach?.metres ?? 0) - 522) < 10)
+        #expect(provider.commitPreparedRoute(route.handle, option: 0))
+        var last: NavigationSnapshot?
+        provider.onSnapshot = { last = $0 }
+        provider.startGuidance()
+        timers.advance(by: .seconds(5))
+        location.deliver(at(600, 1_000), clock: timers.clock)
+        #expect(last?.state == .rerouting && (provider.approach?.metres ?? .infinity) < 500, "\(String(describing: provider.approach))")
+        timers.advance(by: .seconds(5))
+        location.deliver(at(1_000, 600), clock: timers.clock)
+        #expect(last?.state == .active && provider.approach == nil, "met a little before the place they were sent to")
+        #expect(abs((last?.remainingMetres ?? 0) - 5_400) < 10)
+    }
+
+    @Test(arguments: [RouteReason.recovery, .nextLeg]) func aWrongTurnOnTheWayToItDoesNotLeadToItsBeginning(_ reason: RouteReason) throws {
+        let session = SessionID()
+        var result: Result<PreparedRoute, RouteRequestFailure>?
+        location.deliver(at(500, 1_000), clock: timers.clock)
+        provider.prepareRoute(try halfWay(reason, session: session)) { result = $0 }
+        if !directions.isWaiting {
+            timers.advance(by: .seconds(1))
+            location.deliver(at(500, 1_000), clock: timers.clock)
+        }
+        let join = try #require(directions.queries.last?.destination)
+        #expect(join.distance(to: at(1_000, 1_150)) < 5)
+        directions.answer(.success([PlannedCandidate(
+            route: PlannedRoute(steps: [PlannedStep(points: [at(500, 1_000), join], instructions: "Arrive")], expectedTravelSeconds: 60),
+            line: [at(500, 1_000), join],
+            option: RouteOption(id: 0, name: "", distanceMetres: 520, expectedSeconds: 60, hasTolls: false, hasHighways: false))]))
+        #expect(provider.commitPreparedRoute(try #require(result).get().handle, option: 0))
+        provider.startGuidance()
+        timers.advance(by: .seconds(5))
+        location.deliver(at(500, 800), clock: timers.clock)
+        provider.prepareRoute(try halfWay(.offRoute, session: session, generation: 1)) { _ in }
+        #expect((directions.queries.last?.destination.distance(to: at(1_000, 950)) ?? .infinity) < 5)
+    }
+
     @Test func leavingTheRouteOfflinePointsBackToItAndRejoinsAnywhereAhead() throws {
         let session = SessionID()
         var result: Result<PreparedRoute, RouteRequestFailure>?
