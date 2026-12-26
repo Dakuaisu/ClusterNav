@@ -41,6 +41,23 @@ struct ReroutingTests {
         r.provider.riddenLine?.line.points.contains { point in points.contains { $0.distance(to: point) < 1 } } ?? false
     }
 
+    /// Apple begins a route on the nearest road it knows, which can be out of reach.
+    @Test func roadsThatAreNotOnTheMapDoNotMakeItAskAllTheTime() {
+        let r = AppReplayRunner()
+        _ = r.run([.fix(x: 0, y: 0), .confirm, .routeOK, .start])
+        r.speech.finish()
+        let before = r.directions.queries.count
+        for second in 1...60 {
+            let y = Double(second) * 10
+            _ = r.run([.advance(milliseconds: 1_000), .fix(x: 200, y: y, speed: 10)])
+            if r.directions.isWaiting { _ = r.run([.routeFrom(x: 100, y: y)]) }
+            r.speech.finish()
+            #expect(second < 3 || r.model.guidance?.state == .rerouting, "\(second) s")
+        }
+        #expect(r.directions.queries.count - before == 4)
+        #expect(r.speech.texts.filter { $0 == "Rerouting." }.count == 1)
+    }
+
     @Test func aBlockedRoadIsLeftOutOfEveryLaterRoute() async throws {
         ride([at(0, 0), at(0, 9_000)])
         _ = r.run([.fix(x: 0, y: 100, speed: 5)])

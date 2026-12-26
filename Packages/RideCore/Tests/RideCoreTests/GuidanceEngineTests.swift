@@ -182,6 +182,29 @@ struct GuidanceEngineTests {
         #expect(back.state == .active)
     }
 
+    @Test func routesTheRiderNeverReachedDoNotRestartTheWait() {
+        func isOff(_ update: GuidanceUpdate) -> Bool { update.snapshot.state == .rerouting }
+        var e = engine
+        _ = e.update(fix(0, 200, t: 0))
+        var asked: [Int] = []
+        for t in 1...40 {
+            let update = e.update(fix(200, 250, t: t))
+            #expect(isOff(update) == (t >= 3), "\(t) s")
+            guard update.requestReroute else { continue }
+            asked.append(t)
+            // As on a road that isn't on the map: this one begins just as far away.
+            let next = engine
+            next.takeOver(from: e, at: at(200, 250))
+            e = next
+        }
+        #expect(asked == [3, 18, 33])
+        #expect(e.update(fix(0, 100, t: 41)).snapshot.state == .active)
+        #expect((42...44).map { e.update(fix(200, 250, t: $0)).requestReroute } == [false, false, true], "at once after a route that fitted")
+        let near = engine
+        near.takeOver(from: e, at: at(5, 0))
+        #expect(near.update(fix(60, 0, t: 45)).snapshot.state == .active, "it began where the rider was a moment ago")
+    }
+
     @Test func refreshingOneMeasurementNeverCountsAsLeavingTheRoute() throws {
         let e = engine
         #expect(e.refresh(at: MonotonicInstant(offset: .seconds(1))) == nil, "nothing measured yet")

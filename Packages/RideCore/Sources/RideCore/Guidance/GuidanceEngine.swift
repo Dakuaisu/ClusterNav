@@ -228,6 +228,14 @@ public final class GuidanceEngine {
         expectedTravelSeconds = seconds * totalMetres / (totalMetres - along)
     }
 
+    /// For a route found after leaving another. One that begins out of reach of `place`, where the rider was,
+    /// leaves them off the route, and the next request waits as long as it would have without it.
+    public func takeOver(from old: GuidanceEngine, at place: Coordinate) {
+        guard place.distance(to: steps[0].points[0]) > configuration.offRouteMetres else { return }
+        rerouting = old.rerouting
+        lastRerouteRequest = old.lastRerouteRequest
+    }
+
     public func update(_ fix: LocationFix) -> GuidanceUpdate {
         var update = evaluate(fix)
         if update.snapshot.measurementAt == nil { update.snapshot.measurementAt = fix.observedAt }
@@ -270,6 +278,8 @@ public final class GuidanceEngine {
             return GuidanceUpdate(snapshot: snapshot(.rerouting, at: fix.observedAt), requestReroute: due)
         }
 
+        // The new route fits, so leaving it is not a repetition.
+        if lastOnRoute == nil { lastRerouteRequest = nil }
         offRouteCount = 0
         rerouting = false
         lastOnRoute = fix.observedAt

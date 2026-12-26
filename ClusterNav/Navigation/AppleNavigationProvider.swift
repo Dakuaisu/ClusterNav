@@ -532,6 +532,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         guard let p = prepared[handle], let candidate = p.candidates.first(where: { $0.option.id == option }),
               let engine = GuidanceEngine(route: candidate.route, session: p.request.session,
                                           generation: p.request.generation, configuration: engineConfiguration) else { return false }
+        if p.request.reason.keepsSession, let active { engine.takeOver(from: active.engine, at: p.origin) }
         active = Active(engine: engine, candidate: candidate, follow: p.request.follow, joinAlong: p.joinAlong,
                         line: RouteLine(points: candidate.route.steps.flatMap(\.points)), approaching: p.approaching)
         approach = nil
