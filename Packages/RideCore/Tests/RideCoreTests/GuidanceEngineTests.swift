@@ -296,6 +296,17 @@ struct GuidanceEngineTests {
         #expect(try progress(course: 95) < 200, "still on the way to it")
     }
 
+    /// As in a car park beside the road where the route begins.
+    @Test func noTurnIsShownBeforeTheRiderHasReachedTheRoute() {
+        let e = engine
+        for t in 0...1 {
+            let update = e.update(fix(90, 0, t: t))
+            #expect(update.snapshot.state == .active && update.snapshot.step == nil && !update.requestReroute, "\(t) s")
+            #expect(update.snapshot.measurementAt == MonotonicInstant(offset: .seconds(t)))
+        }
+        #expect(e.update(fix(20, 0, t: 2)).snapshot.step?.maneuver == .turnRight)
+    }
+
     /// No position in the first bend; the next one is nearer to the road after the second.
     @Test(arguments: [1, 12])
     func aStretchBelowIsNotTheOneBeingRidden(secondsWithoutGPS: Int) throws {

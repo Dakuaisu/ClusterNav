@@ -270,6 +270,8 @@ public final class GuidanceEngine {
                 // fitted. After a tunnel that one is old, and so is this distance.
                 var held = guidance(at: fix.observedAt)
                 held.measurementAt = lastOnRoute
+                // Nobody has been on the route yet, so its first turn isn't theirs either.
+                if lastOnRoute == nil { (held.step, held.followingStep) = (nil, nil) }
                 return GuidanceUpdate(snapshot: held, requestReroute: false)
             }
             rerouting = true
