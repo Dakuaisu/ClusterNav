@@ -22,6 +22,12 @@ struct RideContextTests {
         #expect(decoded.itinerary.final.provenance == .searchResult)
     }
 
+    @Test func aLabelCutAtASpaceComesBackTheSame() throws {
+        let place = destination(String(repeating: "x", count: 59) + " and more")
+        #expect(place.label.count == 59)
+        #expect(try JSONDecoder().decode(RideDestination.self, from: JSONEncoder().encode(place)) == place)
+    }
+
     @Test func invalidRecordsAreRejected() {
         #expect(RideContext(itinerary: Itinerary(final: destination("Office")), phase: .atStop) == nil)
         let badCoordinate = #"{"latitude": 95, "longitude": 10}"#.data(using: .utf8)!

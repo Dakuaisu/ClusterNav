@@ -29,7 +29,9 @@ public struct RideDestination: Sendable, Hashable, Codable {
     public init(id: UUID = UUID(), coordinate: Coordinate, label: String, provenance: DestinationProvenance) {
         self.id = id
         self.coordinate = coordinate
+        // Trimmed again, or one cut off after a space would come back from the disk as another label.
         self.label = String(label.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxLabelLength))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         self.provenance = provenance
     }
 
