@@ -243,6 +243,11 @@ struct PhonePacketTests {
         #expect(PhonePackets.missedCall(name: "123", number: "123", epochSeconds: 0)[1] == 0, "name equal to number is omitted")
     }
 
+    @Test func timesThatDoNotFitAreBounded() {
+        #expect(PhonePackets.epochSeconds(Date(timeIntervalSince1970: 1_800_000_000)) == 1_800_000_000)
+        #expect(PhonePackets.epochSeconds(Date(timeIntervalSince1970: -5)) == 0 && PhonePackets.epochSeconds(.distantFuture) == .max)
+    }
+
     @Test func alertLayout() {
         let p = PhonePackets.alert(.whatsApp, sender: "Asha", epochSeconds: 1)
         #expect(p.count == 44 && p[0] == 2 && p[1] == 4 && p[37] == 1)

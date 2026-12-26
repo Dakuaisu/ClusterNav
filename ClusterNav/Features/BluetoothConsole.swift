@@ -278,7 +278,7 @@ final class BluetoothConsole {
     // MARK: Presets
 
     static func presets(statusProfile: GeneralStatusProfile) -> [Preset] {
-        let now = UInt32(Date().timeIntervalSince1970)
+        let now = PhonePackets.epochSeconds(Date())
         let base = TbtFields(frameType: .navigation, icon: ClusterIcon.straight, isAM: true,
                              stepMetres: 300, totalMetres: 4_200, etaHour: 9, etaMinute: 30)
         let frame = (try? TbtFrame.encode(base)) ?? TbtFrame.stop()

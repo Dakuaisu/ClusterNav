@@ -11,6 +11,10 @@ public enum PhonePackets {
         case whatsApp = 2
     }
 
+    public static func epochSeconds(_ date: Date) -> UInt32 {
+        UInt32(min(max(date.timeIntervalSince1970, 0), Double(UInt32.max)))
+    }
+
     /// 63 bytes: [0]=1, [1]=name length, [2..33] name, [34]=number length,
     /// [35..52] number, [53..56] epoch seconds big-endian, rest zero. No checksum.
     public static func missedCall(name: String, number: String, epochSeconds: UInt32) -> [UInt8] {

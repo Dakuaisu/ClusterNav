@@ -2934,7 +2934,7 @@ final class AppModel {
     func sendTestFrame(_ maneuver: Maneuver, stepMetres: Int, roundaboutDirection: RoundaboutDirection? = nil, for hold: Duration? = nil) {
         if coordinator.driver != nil, bike.state.isReady {
             guard !diagnosticsLocked, coordinator.session == nil else { return }
-            let at = ClusterClock(Date().addingTimeInterval(15 * 60), .current)
+            let at = ClusterClock(clock.wallNow.addingTimeInterval(15 * 60), .current)
             coordinator.showTest(ClusterGuidance(phase: maneuver == .arrival ? .arrived : .turn, maneuver: maneuver,
                                                  roundaboutExit: roundaboutDirection == nil ? nil : 2, roundaboutDirection: roundaboutDirection,
                                                  stepMetres: stepMetres, remainingMetres: 4_200, remainingMinutes: 15,
@@ -2943,7 +2943,7 @@ final class AppModel {
         }
         guard let icon = ManeuverMapper.icon(for: maneuver, stepMetres: stepMetres),
               let exit = ManeuverMapper.roundaboutExit(for: maneuver, direction: roundaboutDirection) else { return }
-        let eta = Calendar.current.dateComponents([.hour, .minute], from: Date().addingTimeInterval(15 * 60))
+        let eta = Calendar.current.dateComponents([.hour, .minute], from: clock.wallNow.addingTimeInterval(15 * 60))
         let hour24 = eta.hour ?? 0
         showDiagnostic(TbtFields(
             frameType: .navigation, icon: icon, isAM: hour24 < 12,
