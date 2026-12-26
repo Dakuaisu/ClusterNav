@@ -64,7 +64,7 @@ struct GroupRideTests {
     }
 
     /// Counting on from the largest number there is would end the app.
-    @Test(arguments: [Int64.max, .max / 2, 0, .min])
+    @Test(arguments: [Int64.max, Int64.max / 2, 0, Int64.min])
     func anImpossibleTimeIsIgnoredAndTheRiderCanStillSetTheirOwn(set: Int64) throws {
         var hostile = message(5, meet: .init(at: at(0, 500), by: "Ravi", set: set))
         hostile.plan = .init(places: [.init(at: at(0, 0), label: "Nandi")], by: "Ravi", set: set)
