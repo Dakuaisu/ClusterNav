@@ -57,7 +57,7 @@ public struct AdmittedFix: Sendable, Equatable {
 
     public var fix: LocationFix {
         LocationFix(coordinate: sample.coordinate, horizontalAccuracy: sample.horizontalAccuracy, observedAt: measuredAt,
-                    course: sample.travelCourse)
+                    course: sample.travelCourse, speed: sample.speed)
     }
 }
 

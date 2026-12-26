@@ -296,6 +296,47 @@ struct GuidanceEngineTests {
         #expect(try progress(course: 95) < 200, "still on the way to it")
     }
 
+    /// At walking pace there is no direction of travel, and a poor position alone can't tell the two sides apart.
+    @Test func aSlowHairpinShowsInTheDistanceRidden() throws {
+        let road = PlannedRoute(steps: [PlannedStep(points: [at(0, 0), at(200, 0), at(200, 20), at(0, 20)], instructions: "")], expectedTravelSeconds: 60)
+        func behind(measuresSpeed: Bool) throws -> Double {
+            let e = try #require(GuidanceEngine(route: road, session: session, generation: RouteGeneration(0)))
+            var worst = 0.0
+            for t in 0...180 {
+                let ridden = Double(t) * 2, x = ridden <= 200 ? ridden : ridden < 220 ? 200 : 420 - ridden, y = min(max(ridden - 200, 0), 20)
+                var here = fix(x - 10, y * 0.8 + 2, accuracy: 24, t: t)
+                here.speed = measuresSpeed ? 2 : nil
+                _ = e.update(here)
+                worst = max(worst, ridden - e.progressMetres)
+            }
+            return worst
+        }
+        #expect(try behind(measuresSpeed: false) > 55)
+        #expect(try behind(measuresSpeed: true) < 45)
+    }
+
+    @Test func standingStillGoesNowhereHoweverLongAndWhereverThePositionDrifts() throws {
+        let road = PlannedRoute(steps: [PlannedStep(points: [at(0, 0), at(200, 0), at(200, 20), at(0, 20)], instructions: "")], expectedTravelSeconds: 60)
+        let e = try #require(GuidanceEngine(route: road, session: session, generation: RouteGeneration(0)))
+        for t in 0...300 {
+            var here = fix(150 + 8 * sin(Double(t) / 9), 6 * cos(Double(t) / 7), accuracy: 12, t: t)
+            here.speed = 0
+            _ = e.update(here)
+        }
+        #expect(e.progressMetres < 170)
+    }
+
+    @Test func aCornerSharperThanARightAngleIsBehindAtOnce() throws {
+        let road = PlannedRoute(steps: [PlannedStep(points: [at(0, 0), at(0, 200)], instructions: "Turn sharp right onto A"),
+                                        PlannedStep(points: [at(0, 200), at(306, -57)], instructions: "Arrive")], expectedTravelSeconds: 60)
+        let e = try #require(GuidanceEngine(route: road, session: session, generation: RouteGeneration(0)))
+        for (t, y) in stride(from: 8.0, through: 190, by: 14).enumerated() { _ = e.update(fix(0, y, t: t)) }
+        #expect(abs(e.progressMetres - 190) < 1)
+        var after = fix(10.7, 191, t: 14)
+        after.course = 130
+        #expect(e.update(after).snapshot.step?.maneuver == .arrival, "\(e.progressMetres)")
+    }
+
     /// As in a car park beside the road where the route begins.
     @Test func noTurnIsShownBeforeTheRiderHasReachedTheRoute() {
         let e = engine

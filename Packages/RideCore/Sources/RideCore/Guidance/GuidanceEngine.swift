@@ -33,12 +33,16 @@ public struct LocationFix: Sendable, Equatable {
     public var observedAt: MonotonicInstant
     /// Which way the rider is going, clockwise from north; nil when too slow to say.
     public var course: Double?
+    /// Metres per second, which is known at walking pace too; nil when it wasn't measured.
+    public var speed: Double?
 
-    public init(coordinate: Coordinate, horizontalAccuracy: Double, observedAt: MonotonicInstant, course: Double? = nil) {
+    public init(coordinate: Coordinate, horizontalAccuracy: Double, observedAt: MonotonicInstant, course: Double? = nil,
+                speed: Double? = nil) {
         self.coordinate = coordinate
         self.horizontalAccuracy = horizontalAccuracy
         self.observedAt = observedAt
         self.course = course
+        self.speed = speed
     }
 }
 
@@ -142,6 +146,9 @@ public final class GuidanceEngine {
     private var lastRerouteRequest: MonotonicInstant?
     private var lastOnRoute: MonotonicInstant?
     private var lastSnapshot: NavigationSnapshot?
+    /// How much further the rider has ridden lately than the progress shows.
+    private var missingMetres = 0.0
+    private var lastFixAt: MonotonicInstant?
 
     public init?(route: PlannedRoute, session: SessionID, generation: RouteGeneration,
                  configuration: GuidanceEngineConfiguration = GuidanceEngineConfiguration()) {
@@ -259,10 +266,11 @@ public final class GuidanceEngine {
         }
 
         let tolerance = configuration.offRouteMetres + min(fix.horizontalAccuracy, 25)
-        let gap = lastOnRoute.map { fix.observedAt.duration(since: $0) } ?? .zero
-        let gapSeconds = Double(gap.components.seconds) + Double(gap.components.attoseconds) / 1e18
+        let gapSeconds = lastOnRoute.map { fix.observedAt.duration(since: $0).seconds } ?? 0
+        let ridden = fix.speed.map { $0 * min(max(lastFixAt.map { fix.observedAt.duration(since: $0).seconds } ?? 0, 0), 5) } ?? 0
+        lastFixAt = fix.observedAt
         let projected = snap(fix, tolerance: tolerance,
-                             reach: max(gapSeconds, 0) * configuration.maxSpeedMetresPerSecond)
+                             reach: max(gapSeconds, 0) * configuration.maxSpeedMetresPerSecond, missing: missingMetres + ridden)
         guard let projected, projected.offset <= tolerance else {
             offRouteCount += 1
             guard offRouteCount >= configuration.offRouteFixes else {
@@ -285,7 +293,10 @@ public final class GuidanceEngine {
         offRouteCount = 0
         rerouting = false
         lastOnRoute = fix.observedAt
-        progressMetres = max(progressMetres, projected.along)
+        let advanced = max(projected.along - progressMetres, 0)
+        progressMetres += advanced
+        // Forgotten little by little, because a map's line is always a bit shorter than the road.
+        missingMetres = max(missingMetres * exp(-ridden / Self.forgetMetres) + ridden - advanced, 0)
         if totalMetres - progressMetres <= configuration.arrivalMetres {
             arrived = true
             return GuidanceUpdate(snapshot: snapshot(.arrived, at: fix.observedAt), requestReroute: false)
@@ -297,7 +308,7 @@ public final class GuidanceEngine {
     /// metres nearer. Where that hangs before a bend the rider has already gone round, their
     /// direction shows it, or a point within `reach` nearer by more than the fix's accuracy.
     /// If nothing fits ahead, the nearest point in the window.
-    private func snap(_ fix: LocationFix, tolerance: Double, reach: Double) -> (along: Double, offset: Double)? {
+    private func snap(_ fix: LocationFix, tolerance: Double, reach: Double, missing: Double) -> (along: Double, offset: Double)? {
         /// On a ghat road the stretch below may be nearer, but it runs the other way.
         func nearest(_ lower: Double, _ upper: Double) -> (along: Double, offset: Double)? {
             if let course = fix.course, let onward = polyline.project(fix.coordinate, within: lower, upper, course: course),
@@ -308,12 +319,18 @@ public final class GuidanceEngine {
         }
         let ahead = progressMetres + configuration.searchAheadMetres + reach
         if var fit = polyline.projectForward(fix.coordinate, from: progressMetres, ahead) {
+            if let course = fix.course, polyline.runs(against: course, at: fit.along),
+               let round = polyline.project(fix.coordinate, within: progressMetres, progressMetres + Self.hairpinMetres, course: course),
+               round.offset <= fix.horizontalAccuracy + 10 {
+                return round
+            }
+            // Too slow for a direction, but the distance ridden shows that the bend is behind.
+            if fix.course == nil, missing >= Self.missingMetresToAct,
+               let onward = polyline.project(fix.coordinate, within: progressMetres + missing * 0.6, progressMetres + missing * 1.4 + 10),
+               onward.offset <= fix.horizontalAccuracy + 5, onward.offset < fit.offset {
+                return onward
+            }
             if fit.along - progressMetres < 0.01 {
-                if let course = fix.course, polyline.runs(against: course, at: fit.along),
-                   let round = polyline.project(fix.coordinate, within: progressMetres, progressMetres + Self.hairpinMetres, course: course),
-                   round.offset <= fix.horizontalAccuracy + 10 {
-                    return round
-                }
                 if let reached = nearest(progressMetres, progressMetres + reach), reached.offset + fix.horizontalAccuracy < fit.offset {
                     fit = reached
                 }
@@ -325,6 +342,8 @@ public final class GuidanceEngine {
 
     /// Far enough to be clear of the bend, but not to reach the one after it.
     private static let hairpinMetres = 100.0
+    private static let missingMetresToAct = 25.0
+    private static let forgetMetres = 150.0
 
     private func guidance(at instant: MonotonicInstant) -> NavigationSnapshot {
         if rerouting { return snapshot(.rerouting, at: instant) }
