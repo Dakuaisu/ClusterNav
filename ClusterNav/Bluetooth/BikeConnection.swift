@@ -95,6 +95,10 @@ final class BikeConnection: NSObject {
     @ObservationIgnored private let offerReplies: (() -> Void)?
     /// Packets sent to a Pod before the pump took over, whose answers are still to come.
     @ObservationIgnored private var podAnswersDue = 0
+    /// Packets of the greeting that the bike has yet to confirm.
+    @ObservationIgnored private var greetingsDue = 0
+    /// Keys the keychain wouldn't take yet.
+    @ObservationIgnored private var unsavedKeys: [UUID: [UInt8]] = [:]
     /// Found while the link is checked, before anything is written.
     @ObservationIgnored private var checked: (info: ClusterLinkInfo, write: CBCharacteristic)?
     @ObservationIgnored private var wantConnection = false
@@ -240,6 +244,18 @@ final class BikeConnection: NSObject {
         defaults.set(found, forKey: Self.colourKey)
     }
 
+    private func remember(key: [UInt8]) {
+        guard let id = rememberedBikeID else { return }
+        unsavedKeys[id] = BikeKeys.save(key, for: id) ? nil : key
+    }
+
+    private func loadKey() -> [UInt8]? {
+        guard let id = rememberedBikeID else { return nil }
+        guard let key = unsavedKeys[id] else { return BikeKeys.load(id) }
+        remember(key: key)
+        return key
+    }
+
     private var knowsThisPhone: Bool {
         get { rememberedBikeID.map { (defaults.stringArray(forKey: Self.knownKey) ?? []).contains($0.uuidString) } ?? false }
         set {
@@ -292,6 +308,7 @@ final class BikeConnection: NSObject {
     private func releaseLink(thenConnect target: (any BikePeripheral)?) {
         wantConnection = target != nil
         bikeAfterRelease = target
+        greetingsDue = 0
         retryTimer?.cancel()
         guard !releasingLink else {
             isSwitching = target != nil
@@ -524,6 +541,7 @@ final class BikeConnection: NSObject {
         stepTimer?.cancel()
         answerTimer?.cancel()
         podAnswersDue = 0
+        greetingsDue = 0
         checked = nil
         driver = nil
         if retire { lifecycle.retire() }
@@ -565,7 +583,7 @@ final class BikeConnection: NSObject {
             guard let write else { return }
             self.driver = driver
             checked = (info, write)
-            if let session = driver.session(key: rememberedBikeID.flatMap(BikeKeys.load)) { return begin(session) }
+            if let session = driver.session(key: loadKey()) { return begin(session) }
             // Subscribing comes first: these bikes expect to be listened to before they are spoken to.
             if let notify { current.setNotifyValue(true, for: notify) } else { beginPairing() }
         }
@@ -630,7 +648,7 @@ final class BikeConnection: NSObject {
                 run(session?.timedOut() ?? [])
             }
         case .remember(let key):
-            if let rememberedBikeID { BikeKeys.save(key, for: rememberedBikeID) }
+            remember(key: key)
         case .ready:
             stepTimer?.cancel()
             openLink(greeting: driver?.greeting(firstTime: !knowsThisPhone, clock: podClock) ?? [])
@@ -653,8 +671,10 @@ final class BikeConnection: NSObject {
         lifecycle.resetRetryBudget()
         let transport = transport ?? CoreBluetoothClusterTransport(peripheral: peripheral, navigation: checked.write, status: nil)
         self.transport = transport
+        // It knows this phone once it has confirmed the greeting.
+        greetingsDue = checked.info.navigationWriteMode == .withResponse ? greeting.count : 0
+        if greetingsDue == 0 { knowsThisPhone = true }
         installValidatedLink(transport, info: checked.info, driver: driver, greeting: greeting)
-        knowsThisPhone = true
     }
 
     /// A Tripper Pod. Packets are kept a moment apart: sent too fast, it drops the link.
@@ -729,6 +749,7 @@ final class BikeConnection: NSObject {
     /// The Pod no longer knows this phone: ask for its code again.
     func pairAgain() {
         guard profile.answersOnPhone else { return }
+        greetingsDue = 0
         knowsThisPhone = false
         dropLinkForReconnect()
     }
@@ -919,7 +940,11 @@ extension BikeConnection {
             onConsoleEvent?(.wrote(characteristic: uuid, error: error))
             pump?.channelReleased()
         case .pump(let channel):
-            if let sent = transport?.lastWrite { onWriteAnswered?(Int(sent.duration(to: .now).seconds * 1_000)) }
+            if error == nil, let sent = transport?.lastWrite { onWriteAnswered?(Int(sent.duration(to: .now).seconds * 1_000)) }
+            if greetingsDue > 0 {
+                greetingsDue = error == nil ? greetingsDue - 1 : 0
+                if error == nil, greetingsDue == 0 { knowsThisPhone = true }
+            }
             pump?.didCompleteWrite(on: channel, success: error == nil)
         case .none:
             break

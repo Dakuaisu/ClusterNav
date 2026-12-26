@@ -124,6 +124,22 @@ struct BikeLinkTests {
         #expect(h.link.state.isReady && bike.dropped.isEmpty)
     }
 
+    /// The keychain may refuse, as it does in a test without a signature.
+    @Test func aHondasKeyIsThereForTheNextConnection() throws {
+        let bike = FakeBike(name: "HONDA BTU"), h = LinkHarness([bike])
+        try pair(h, bike, .write)
+        h.lose(bike)
+        h.pass(.seconds(1))
+        bike.appear(to: h.link, hondaServices())
+        hondaIDs.forEach { bike.report($0, to: h.link) }
+        bike.say([1], on: HondaGATT.securityStatus, to: h.link)
+        try agree(h, bike)
+        #expect(h.link.state.isReady)
+        h.link.forgetBike()
+        bike.answerAll(h.link)
+        #expect(BikeKeys.load(bike.identifier) == nil)
+    }
+
     @Test func aChannelThatCannotBeWrittenToEndsTheAttempt() {
         let bike = FakeBike(name: "HONDA BTU"), h = LinkHarness([bike])
         h.pick(bike)
@@ -167,6 +183,34 @@ struct BikeLinkTests {
         #expect(h.link.state.isReady)
         h.pass(.milliseconds(200))
         #expect(h.link.state == .reconnecting(attempt: 1))
+    }
+
+    @Test func aSuzukiThatRefusedItsGreetingIsGreetedAsNewAgain() throws {
+        let bike = FakeBike(name: "SBM210000000"), h = LinkHarness([bike])
+        func greeting() -> [UInt8]? { bike.writes.last { $0.bytes[1] == 0x36 }?.bytes }
+        h.pick(bike)
+        h.open(bike, .suzuki)
+        #expect(greeting()?[27] == UInt8(ascii: "F"))
+        bike.answer(h.link, error: "no")
+        for known in [false, true] {
+            h.lose(bike)
+            h.pass(.seconds(1))
+            h.open(bike, .suzuki)
+            #expect(greeting()?[27] == UInt8(ascii: known ? "R" : "F"))
+            bike.answerAll(h.link)
+        }
+    }
+
+    @Test func howLongTheBikeTakesIsMeasuredOnlyWhenItAnswers() {
+        let bike = FakeBike(name: "Pulsar"), h = LinkHarness([bike])
+        var measured = 0
+        h.link.onWriteAnswered = { _ in measured += 1 }
+        h.pick(bike)
+        h.open(bike, .bajaj)
+        bike.answer(h.link, error: "no")
+        #expect(measured == 0)
+        bike.answer(h.link)
+        #expect(measured == 1)
     }
 
     // MARK: A Tripper Pod
