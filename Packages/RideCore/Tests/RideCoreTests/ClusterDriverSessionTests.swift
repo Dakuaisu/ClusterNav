@@ -16,7 +16,10 @@ private struct OpeningDriver: ClusterDriver {
     var repeatInterval: Duration { .seconds(60) }
     var clear: [[UInt8]] { [[9]] }
     var clearsOnConnect: Bool { false }
-    func display(_ guidance: ClusterGuidance) -> ClusterDisplay? { ClusterDisplay(name: "test", opening: [[1]], packets: [[2]]) }
+    func display(_ guidance: ClusterGuidance) -> ClusterDisplay? {
+        guidance.phase == .rerouting ? ClusterDisplay(name: "lost", packets: [[5]])
+            : ClusterDisplay(name: "test", opening: [[1]], words: [[4]], packets: [[2, UInt8(guidance.stepMetres / 10)]])
+    }
     func keepalive(clock: ClusterClock, batteryBars: Int) -> [UInt8] { [3] }
 }
 
@@ -174,4 +177,42 @@ struct ClusterDriverSessionTests {
         answerAll(next)
         #expect(transport.writes.filter { $0 == [1] }.count == 2)
     }
+    @Test func theOpeningAndWordsSurviveNewerGuidance() {
+        let (coordinator, pump) = link(OpeningDriver(), acknowledged: true)
+        coordinator.beginSession(session)
+        for metres in [300, 290, 280] {
+            clock.advance(by: .milliseconds(100))
+            _ = coordinator.receive(snapshot(.turnLeft, metres))
+        }
+        #expect(transport.writes == [[3]], "the bike hasn't answered the first write yet")
+        answerAll(pump)
+        #expect(transport.writes == [[3], [1], [4], [2, 28]])
+    }
+
+    @Test func aRideThatBeginsOffTheRouteStillGetsItsOpening() {
+        let (coordinator, pump) = link(OpeningDriver(), acknowledged: true)
+        coordinator.beginSession(session)
+        coordinator.beginReroute(id: UUID(), session: session)
+        _ = coordinator.receive(snapshot(.turnLeft, 300, state: .rerouting))
+        answerAll(pump)
+        #expect(transport.writes.last == [5])
+        clock.advance(by: .milliseconds(100))
+        _ = coordinator.receive(snapshot(.turnLeft, 300))
+        answerAll(pump)
+        #expect(transport.writes.suffix(3) == [[1], [4], [2, 30]])
+    }
+
+    @Test func aFailedWriteBringsTheOpeningAndWordsBack() {
+        let (coordinator, pump) = link(OpeningDriver(), acknowledged: true)
+        answerAll(pump)
+        coordinator.beginSession(session)
+        _ = coordinator.receive(snapshot(.turnLeft, 300))
+        #expect(transport.writes.last == [1])
+        pump.didCompleteWrite(on: .navigation, success: false)
+        clock.advance(by: .milliseconds(100))
+        _ = coordinator.receive(snapshot(.turnLeft, 290))
+        answerAll(pump)
+        #expect(transport.writes.suffix(3) == [[1], [4], [2, 29]])
+    }
+
 }

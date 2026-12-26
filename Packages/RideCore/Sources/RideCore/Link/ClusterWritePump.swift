@@ -107,6 +107,11 @@ public final class ClusterWritePump {
         stalled ? nil : [inFlight?.startedAt, blocked?.since].compactMap { $0 }.min().map { $0 + writeTimeout }
     }
 
+    /// The unit handed over last hasn't begun, so a newer one takes its place.
+    public var isNavigationWaiting: Bool { pendingNavigation != nil }
+
+    public var clearPacketCount: Int { clearPackets.count }
+
     public var hasWriteInFlight: Bool { inFlight != nil }
 
     /// The channel whose acknowledged write is outstanding, if any.

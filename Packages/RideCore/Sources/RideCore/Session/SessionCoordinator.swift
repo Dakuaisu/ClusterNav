@@ -140,8 +140,11 @@ public final class SessionCoordinator {
     public var blinksCloseTurns = true
     private var hasOpened = false
     private var lastKeepaliveAt: MonotonicInstant?
+    private typealias Words = (packets: [[UInt8]], sentAt: MonotonicInstant, times: Int)
     /// The words last sent, since when, and how often.
-    private var words: (packets: [[UInt8]], sentAt: MonotonicInstant, times: Int)?
+    private var words: Words?
+    /// Whether the unit handed over last had the opening in it, and what the words were before it.
+    private var lastUnit: (opened: Bool, wordsBefore: Words?)?
     private var reroute: (id: UUID, session: SessionID, generation: RouteGeneration)?
     private var awaitMeasurementAfterReroute: MonotonicInstant?
     private var linkRelease: (deadline: MonotonicInstant, complete: (() -> Void)?)?
@@ -308,7 +311,7 @@ public final class SessionCoordinator {
         self.pump = pump
         self.driver = driver
         lastKeepaliveAt = nil
-        words = nil
+        (words, lastUnit) = (nil, nil)
         hasOpened = false
         linkRelease = nil
         clearAcknowledged = false
@@ -351,6 +354,8 @@ public final class SessionCoordinator {
         case .clearHandedOff: outcome = .clearHandedOffWithoutResponse
         case .failed, .timedOut, .rejectedTooLarge, .unhealthy: outcome = .deliveryUncertain
         }
+        // The rest of that unit is never sent, so its opening and words go along with the next one.
+        if event == .failed(.navigation) { (hasOpened, words, lastUnit) = (false, nil, nil) }
         if event == .clearAcknowledged { clearAcknowledged = true }
         // Newer guidance may already be waiting behind the clear that was answered.
         if outcome == .deliveryUncertain || delivery != .guidanceSubmitted { delivery = outcome }
@@ -368,7 +373,7 @@ public final class SessionCoordinator {
 
     private func submitClear(on pump: ClusterWritePump) {
         clearAcknowledged = false
-        hasOpened = false
+        (hasOpened, lastUnit) = (false, nil)
         delivery = .clearPending
         pump.submitClear()
     }
@@ -488,9 +493,15 @@ public final class SessionCoordinator {
     }
 
     /// Words go along when they are new, once more after that, and every quarter of a minute.
-    private func packets(_ display: ClusterDisplay, _ now: MonotonicInstant) -> [[UInt8]] {
+    private func packets(_ display: ClusterDisplay, _ now: MonotonicInstant, on pump: ClusterWritePump) -> [[UInt8]] {
+        // What is still waiting is about to be replaced, and its opening and words were never sent.
+        if pump.isNavigationWaiting, let lastUnit {
+            if lastUnit.opened { hasOpened = false }
+            words = lastUnit.wordsBefore
+        }
         let opening = hasOpened ? [] : display.opening
-        hasOpened = true
+        if !opening.isEmpty { hasOpened = true }
+        lastUnit = (!opening.isEmpty, words)
         return opening + wordsAndPackets(display, now)
     }
 
@@ -564,7 +575,7 @@ public final class SessionCoordinator {
             if sentIntent != intent || due {
                 switch intent {
                 case .guidance(_, let frame): pump.submitNavigation(frame)
-                case .display(let display): pump.submitNavigation(packets(display, now))
+                case .display(let display): pump.submitNavigation(packets(display, now, on: pump))
                 case .clear: break
                 }
                 lastNavigationSentAt = now
