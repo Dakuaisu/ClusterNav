@@ -37,6 +37,17 @@ struct NavigationStateMachineTests {
         #expect(machine.accept(snapshot(.active, generation: 1, at: 6)) == .failure(.noActiveSession))
     }
 
+    @Test func aStoppedSessionStaysStoppedWhateverRouteComesNext() {
+        var m = NavigationStateMachine()
+        m.begin(session)
+        _ = m.accept(snapshot(.active, at: 1))
+        _ = m.accept(snapshot(.stopped, at: 2))
+        _ = m.advanceGeneration()
+        #expect(m.state == .stopped && m.accept(snapshot(.active, generation: 1, at: 3)) == .failure(.sessionAlreadyStopped))
+        m.begin(session)
+        #expect((try? m.accept(snapshot(.active, at: 4)).get()) != nil)
+    }
+
     @Test func deniedPermissionIsExplicitState() {
         var machine = NavigationStateMachine()
         machine.begin(session)

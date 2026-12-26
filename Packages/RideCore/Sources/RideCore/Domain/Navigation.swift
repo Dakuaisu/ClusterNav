@@ -164,7 +164,7 @@ public struct NavigationStateMachine: Sendable {
     /// Starts a replacement route inside the same session; returns its generation.
     public mutating func advanceGeneration() -> RouteGeneration {
         generation = generation.next
-        latest = nil
+        if latest?.state != .stopped { latest = nil }
         return generation
     }
 
@@ -179,9 +179,7 @@ public struct NavigationStateMachine: Sendable {
         guard snapshot.generation <= generation else { return .failure(.uncommittedGeneration) }
         guard snapshot.generation == generation else { return .failure(.obsoleteGeneration) }
         if let latest {
-            if latest.state == .stopped, snapshot.generation == latest.generation {
-                return .failure(.sessionAlreadyStopped)
-            }
+            if latest.state == .stopped { return .failure(.sessionAlreadyStopped) }
             if snapshot.generation == latest.generation, snapshot.observedAt < latest.observedAt {
                 return .failure(.outOfOrder)
             }
