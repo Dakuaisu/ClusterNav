@@ -50,8 +50,9 @@ public enum ManeuverClassifier {
     public static func cues(_ instructions: String) -> Cues {
         if let spanish = SpanishInstruction.cues(instructions) { return spanish }
         var text = " " + instructions.lowercased() + " "
-        for clause in [" onto ", " toward ", " towards ", " on to "] {
-            if let range = text.range(of: clause) { text = String(text[..<range.lowerBound]) + " " }
+        // What follows is the name of a road or a place, which can contain any of the words looked for.
+        if let name = text.firstMatch(of: /\s(?:onto|towards?|on to|to stay on|via|(?:on|at)(?!\ (?:the|your)\b|\ (?:left|right)\s*$))\s/) {
+            text = String(text[..<name.range.lowerBound]) + " "
         }
         let side: Side? = switch (text.contains(" left"), text.contains(" right")) {
         case (true, false): .left

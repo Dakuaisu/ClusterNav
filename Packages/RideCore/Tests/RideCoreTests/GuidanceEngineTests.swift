@@ -39,6 +39,24 @@ struct ManeuverClassifierTests {
         #expect(ManeuverClassifier.cues("Gire à direita").kind == nil)
     }
 
+    @Test func namesOfRoadsAndPlacesAreNotInstructions() {
+        for (text, cues) in [
+            ("Keep right to stay on Left Fork Road", ManeuverClassifier.Cues(kind: .keep, side: .right)),
+            ("Turn right on Destination Avenue", .init(kind: .turn, side: .right)),
+            ("Turn left at Roundabout Plaza", .init(kind: .turn, side: .left)),
+            ("Turn left via Right Bank Road", .init(kind: .turn, side: .left)),
+            ("Make a U-turn at Left Bank Road", .init(kind: .uTurn)),
+            ("Continue on Exit Road", .init(kind: .straight, continues: true)),
+            ("Arrive at Right Choice Stores", .init(kind: .arrive)),
+            ("Take exit 2 on the left", .init(kind: .ramp, side: .left)),
+            ("The destination is on your right", .init(kind: .arrive, side: .right)),
+            ("At the roundabout, turn left onto Right Street", .init(kind: .roundabout, side: .left)),
+            ("Keep left at the fork", .init(kind: .keep, side: .left)),
+            ("Your destination is on left", .init(kind: .arrive, side: .left)),
+        ] { #expect(ManeuverClassifier.cues(text) == cues, "\(text)") }
+        #expect(GuidanceEngine.road("Keep right to stay on Left Fork Road") == "Left Fork Road")
+    }
+
     @Test func geometryAndTextAgree() {
         #expect(classify("Turn right onto X", near: 88).0 == .turnRight)
         #expect(classify("Turn left onto X", near: -92).0 == .turnLeft)

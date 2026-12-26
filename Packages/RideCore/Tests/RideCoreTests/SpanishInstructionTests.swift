@@ -28,6 +28,12 @@ struct SpanishInstructionTests {
         ("Has llegado cerca de Avenida del Puerto", Cues(kind: .arrive)),
         ("Llegaste al destino", Cues(kind: .arrive)),
         ("Tu destino está a la derecha", Cues(kind: .arrive, side: .right)),
+        ("Prepárate para girar a la derecha por Calle del Molino", Cues(kind: .turn, side: .right)),
+        ("Prepárate para mantenerte a la izquierda", Cues(kind: .keep, side: .left)),
+        ("Prepárate para tomar la salida 12", Cues(kind: .ramp)),
+        ("Usa los dos carriles de la izquierda para girar a la izquierda por Avenida del Puerto", Cues(kind: .turn, side: .left)),
+        ("Dirígete al norte por Calle de la Derecha", Cues(kind: .straight)),
+        ("Entra en Autopista del Valle", Cues(kind: .merge)),
     ])
     func readsTheInstruction(_ text: String, _ expected: Cues) {
         #expect(cues(text) == expected)
@@ -35,12 +41,14 @@ struct SpanishInstructionTests {
 
     @Test func readsRoundabouts() {
         for ring in ["rotonda", "glorieta", "redoma"] {
-            for (word, exit) in [("primera", 1), ("segunda", 2), ("tercera", 3), ("cuarta", 4), ("séptima", 7), ("2ª", 2), ("2.ª", 2)] {
+            for (word, exit) in [("primera", 1), ("segunda", 2), ("tercera", 3), ("cuarta", 4), ("séptima", 7), ("2ª", 2), ("2.ª", 2),
+                                 ("1ra", 1), ("2da", 2), ("3ra", 3), ("4ta", 4), ("7ma", 7), ("8va", 8)] {
                 #expect(cues("En la \(ring), toma la \(word) salida por Calle del Molino") == Cues(kind: .roundabout, exit: exit), "\(ring) \(word)")
                 #expect(cues("En la \(ring), sal por la \(word) salida hacia Montes") == Cues(kind: .roundabout, exit: exit), "\(ring) \(word)")
             }
             #expect(cues("En la \(ring), continúa por Calle del Molino") == Cues(kind: .roundabout, continues: true))
             #expect(cues("Sal de la \(ring) por Calle del Molino").kind == .roundabout)
+            #expect(cues("Entra en la \(ring) y toma la tercera salida") == Cues(kind: .roundabout, exit: 3))
         }
         #expect(cues("En la rotonda, gira a la derecha en dirección a Montes") == Cues(kind: .roundabout, side: .right))
         #expect(cues("En la glorieta, da vuelta a la izquierda hacia Montes") == Cues(kind: .roundabout, side: .left))

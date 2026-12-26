@@ -475,9 +475,9 @@ public final class GuidanceEngine {
         return circulation * RoutePolyline.turn(from: last, to: out) <= -20
     }
 
-    /// Road name after "onto"/"on" or "por" in an instruction, if any.
+    /// Road name after "onto", "to stay on" or "por" in an instruction, if any.
     static func road(_ instructions: String) -> String? {
-        for marker in [" onto ", " on to "] {
+        for marker in [" onto ", " on to ", " to stay on "] {
             if let range = instructions.range(of: marker, options: .caseInsensitive) {
                 let name = instructions[range.upperBound...].trimmingCharacters(in: .whitespaces)
                 return name.isEmpty ? nil : name

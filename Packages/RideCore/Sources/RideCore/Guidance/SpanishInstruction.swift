@@ -5,15 +5,22 @@ import Foundation
 enum SpanishInstruction {
     /// No English instruction begins with one of these.
     private static let openings: Set<String> = [
-        "baja", "cambio", "continua", "da", "dobla", "en", "gira", "giro", "has", "haz", "incorporate", "llegaste", "mantente", "media",
-        "preparate", "realiza", "retorno", "sal", "sigue", "toma", "tu", "vuelta",
+        "baja", "cambio", "continua", "da", "dirigete", "dobla", "en", "entra", "gira", "giro", "has", "haz", "incorporate", "llegaste",
+        "mantente", "media", "realiza", "retorno", "sal", "sigue", "toma", "tu", "vuelta",
     ]
+    /// "Prepárate para girar": the instruction itself follows in another form.
+    private static let infinitives = ["girar": "gira", "doblar": "dobla", "dar": "da", "tomar": "toma", "salir": "sal", "mantenerte": "mantente",
+                                      "continuar": "continua", "seguir": "sigue", "incorporarte": "incorporate", "hacer": "haz",
+                                      "realizar": "realiza", "entrar": "entra"]
     private static let ordinals = ["primera": 1, "segunda": 2, "tercera": 3, "cuarta": 4, "quinta": 5, "sexta": 6,
                                    "septima": 7, "octava": 8]
 
     /// Nil when the instruction isn't Spanish.
     static func cues(_ instructions: String) -> ManeuverClassifier.Cues? {
-        let whole = instructions.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+        var whole = instructions.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+        if let start = whole.prefixMatch(of: /\s*(?:preparate|usa (?:el|los|la|las) .*?) para (\w+)/), let form = infinitives[String(start.1)] {
+            whole = form + whole[start.range.upperBound...]
+        }
         guard let first = whole.prefixMatch(of: /\s*(\w+)/), openings.contains(String(first.1)) else { return nil }
         // Names of roads and places come last and can contain any of the words looked for.
         let text = whole.replacing(/\ ((por|hacia)(?! la (derecha|izquierda|\S+ salida)\b)|para|cerca de|en(?! (u|la (rotonda|glorieta|redoma))\b)) .*/, with: "")
@@ -31,7 +38,7 @@ enum SpanishInstruction {
             .arrive
         } else if text.contains(/\bmantente\b/) {
             .keep
-        } else if whole.contains(/\bincorpora(te|rte) a\b/) {
+        } else if whole.contains(/\bincorpora(te|rte) a\b|^\s*entra (a|en) (?!(u|la (rotonda|glorieta|redoma)))/) {
             .merge
         } else if text.contains(/\bsalida\b|^\s*(sal|baja) del\b/) {
             .ramp
@@ -42,12 +49,12 @@ enum SpanishInstruction {
         } else if text.contains(/\b(gira|dobla|vuelta|curva)\b/) {
             .turn
         } else {
-            onward ? .straight : nil
+            onward || text.contains(/^\s*dirigete\b/) ? .straight : nil
         }
         // "Gira" is Italian and Catalan too, but then the word for the side is another one.
         if cues.side == nil, let kind = cues.kind, [.turn, .slight, .sharp, .keep].contains(kind) { return nil }
         if let exit = text.firstMatch(of: /(\w+|\d\.[aª]) salida\b/)?.1 {
-            cues.exit = ordinals[String(exit)] ?? exit.wholeMatch(of: /(\d)\.?[aª]/).flatMap { Int($0.1) }
+            cues.exit = ordinals[String(exit)] ?? exit.wholeMatch(of: /(\d)\.?(?:[aª]|ra|da|ta|ma|va)/).flatMap { Int($0.1) }
         }
         return cues
     }
