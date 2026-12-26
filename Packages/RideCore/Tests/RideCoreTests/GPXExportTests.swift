@@ -91,6 +91,18 @@ struct GPXExportTests {
         #expect(GPXExport.readPlan(Data(text.replacingOccurrences(of: "</rte>", with: String(repeating: place, count: 9) + "</rte>").utf8)) == nil)
     }
 
+    @Test func aPlanKeepsItsNameUnlessThatIsTaken() {
+        var list = RidePlanList()
+        let place = Favourite(label: "", coordinate: at(0)), long = String(repeating: "Coorg and back ", count: 5)
+        #expect(list.add(RidePlan(name: "2", destination: place)) == "2")
+        #expect(list.add(RidePlan(name: " ", destination: place)) == "Ride plan" && list.add(RidePlan(name: "", destination: place)) == "Ride plan 2")
+        #expect(list.items.count == 3, "the plan called 2 is still there")
+        let whole = String(long.prefix(60)).trimmingCharacters(in: .whitespaces)
+        #expect(list.add(RidePlan(name: long, destination: place)) == whole)
+        let second = list.add(RidePlan(name: long, destination: place)) ?? ""
+        #expect(second.hasSuffix(" 2") && second.count <= 60 && second != whole)
+    }
+
     @Test func aFriendsPlanNeverReplacesMine() {
         var list = RidePlanList()
         let mine = RidePlan(name: "Commute", destination: Favourite(label: "Office", coordinate: at(0)))

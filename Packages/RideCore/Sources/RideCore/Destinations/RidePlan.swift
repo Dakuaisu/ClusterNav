@@ -57,12 +57,18 @@ public struct RidePlanList: Sendable, Equatable, Codable {
         self.items = Array(items.prefix(Self.maxPlans))
     }
 
+    private static func name(of plan: RidePlan, longest: Int = FavouritesList.maxLabelLength) -> String {
+        func cut(_ text: String) -> String {
+            String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(longest)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return [plan.name, plan.destination.label].map(cut).first { !$0.isEmpty } ?? "Ride plan"
+    }
+
     /// Newest first. A plan with the same name (ignoring case) is replaced. False when full.
     @discardableResult
     public mutating func save(_ plan: RidePlan) -> Bool {
         var plan = plan
-        let name = plan.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        plan.name = String((name.isEmpty ? plan.destination.label : name).prefix(FavouritesList.maxLabelLength))
+        plan.name = Self.name(of: plan)
         let replaced = items.contains { $0.name.caseInsensitiveCompare(plan.name) == .orderedSame }
         guard replaced || items.count < Self.maxPlans else { return false }
         items.removeAll { $0.name.caseInsensitiveCompare(plan.name) == .orderedSame }
@@ -73,14 +79,13 @@ public struct RidePlanList: Sendable, Equatable, Codable {
     /// A plan from somebody else never replaces one of the rider's own. Its name here, or nil when full.
     public mutating func add(_ plan: RidePlan) -> String? {
         guard items.count < Self.maxPlans else { return nil }
-        let name = plan.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let base = (name.isEmpty ? plan.destination.label : name).prefix(FavouritesList.maxLabelLength - 3)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        // Room for a number, which only a name already taken needs.
+        let short = Self.name(of: plan, longest: FavouritesList.maxLabelLength - 3)
         var plan = plan
-        plan.name = base
+        plan.name = Self.name(of: plan)
         var number = 2
         while items.contains(where: { $0.name.caseInsensitiveCompare(plan.name) == .orderedSame }) {
-            plan.name = "\(base) \(number)"
+            plan.name = "\(short) \(number)"
             number += 1
         }
         return save(plan) ? plan.name : nil
