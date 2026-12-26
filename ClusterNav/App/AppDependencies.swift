@@ -25,6 +25,8 @@ struct AppDependencies {
     var liveActivities: Bool
     var activitySink: ActivitySink
     var startBluetooth = true
+    /// Nil for the phone's own.
+    var radio: (any BikeCentral)?
     /// The rider hasn't been asked about Bluetooth yet.
     var bluetoothWaits = false
     var parking: ParkingLocator

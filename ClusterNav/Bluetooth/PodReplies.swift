@@ -7,10 +7,10 @@ import RideCore
 final class PodReplies: NSObject, CBPeripheralManagerDelegate {
     private(set) var isReady = false
     private var manager: CBPeripheralManager?
-    private var isOn = false
+    private var radio = CBManagerState.unknown
     private var isAdding = false
     private var whenDone: ((Bool) -> Void)?
-    private let received: ([UInt8]) -> Void
+    let received: ([UInt8]) -> Void
     private let addService: (() -> Void)?
 
     /// Tests supply `addService` to run without the radio.
@@ -21,13 +21,27 @@ final class PodReplies: NSObject, CBPeripheralManagerDelegate {
 
     /// Reports whether the service could be offered. Can be called again after a failure.
     func start(_ whenDone: @escaping (Bool) -> Void) {
+        if isReady { return whenDone(true) }
         self.whenDone = whenDone
         if manager == nil, addService == nil { manager = CBPeripheralManager(delegate: self, queue: .main) }
         add()
     }
 
+    /// For a bike that doesn't need it any more.
+    func stop() {
+        if radio == .poweredOn { manager?.removeAllServices() }
+        (isReady, isAdding, whenDone) = (false, false, nil)
+    }
+
     private func add() {
-        guard isOn, !isReady, !isAdding else { return }
+        switch radio {
+        case .poweredOn: break
+        case .poweredOff, .unauthorized, .unsupported: return report(false)
+        // It hasn't said yet, or is about to.
+        case .unknown, .resetting: return
+        @unknown default: return
+        }
+        guard !isReady, !isAdding else { return }
         isAdding = true
         if let addService { return addService() }
         let service = CBMutableService(type: CBUUID(string: ClusterProfile.tripper.service), primary: true)
@@ -37,8 +51,8 @@ final class PodReplies: NSObject, CBPeripheralManagerDelegate {
         manager?.add(service)
     }
 
-    func radioChanged(isOn: Bool) {
-        self.isOn = isOn
+    func radioChanged(to state: CBManagerState) {
+        radio = state
         isReady = false
         isAdding = false
         add()
@@ -47,13 +61,18 @@ final class PodReplies: NSObject, CBPeripheralManagerDelegate {
     func serviceAdded(_ added: Bool) {
         isAdding = false
         isReady = added
+        report(added)
+    }
+
+    private func report(_ added: Bool) {
         let done = whenDone
         whenDone = nil
         done?(added)
     }
 
     nonisolated func peripheralManagerDidUpdateState(_ peripheral: CBPeripheralManager) {
-        MainActor.assumeIsolated { radioChanged(isOn: manager?.state == .poweredOn) }
+        let state = peripheral.state
+        MainActor.assumeIsolated { radioChanged(to: state) }
     }
 
     nonisolated func peripheralManager(_ peripheral: CBPeripheralManager, didAdd service: CBService, error: Error?) {

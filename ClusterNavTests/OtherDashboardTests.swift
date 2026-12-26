@@ -166,7 +166,9 @@ struct OtherDashboardTests {
         let replies = PodReplies(addService: { adds += 1 }, received: { _ in })
         replies.start { results.append($0) }
         #expect(adds == 0, "waits for the radio")
-        replies.radioChanged(isOn: true)
+        for state in [CBManagerState.unknown, .resetting] { replies.radioChanged(to: state) }
+        #expect(results.isEmpty, "it is only starting")
+        replies.radioChanged(to: .poweredOn)
         replies.serviceAdded(false)
         #expect(adds == 1 && results == [false] && !replies.isReady)
         replies.start { results.append($0) }
@@ -174,11 +176,26 @@ struct OtherDashboardTests {
         #expect(adds == 2, "one request at a time")
         replies.serviceAdded(true)
         #expect(results == [false, true] && replies.isReady)
-        replies.radioChanged(isOn: false)
+        replies.start { results.append($0) }
+        #expect(results == [false, true, true] && adds == 2, "already there")
+        replies.radioChanged(to: .poweredOff)
         #expect(!replies.isReady && adds == 2)
-        replies.radioChanged(isOn: true)
+        replies.radioChanged(to: .poweredOn)
         replies.serviceAdded(true)
-        #expect(adds == 3 && replies.isReady && results.count == 2)
+        #expect(adds == 3 && replies.isReady && results.count == 3)
+        replies.stop()
+        #expect(!replies.isReady)
+    }
+
+    @Test(arguments: [CBManagerState.poweredOff, .unauthorized, .unsupported])
+    func aPhoneThatCannotOfferTheReplyServiceSaysSoAtOnce(_ state: CBManagerState) {
+        var results: [Bool] = []
+        let replies = PodReplies(addService: { Issue.record("offered") }, received: { _ in })
+        replies.start { results.append($0) }
+        replies.radioChanged(to: state)
+        #expect(results == [false])
+        replies.start { results.append($0) }
+        #expect(results == [false, false])
     }
 
     @Test func forgettingABikeRemovesWhatWasLearnedAboutIt() throws {

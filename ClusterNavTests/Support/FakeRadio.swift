@@ -20,25 +20,52 @@ final class FakeBike: @MainActor BikePeripheral {
     var canSendWriteWithoutResponse = true
     var longestWrite = 244
     private(set) var writes: [Write] = []
+    /// Of a kind the characteristic doesn't take. iOS says nothing about these.
+    private(set) var dropped: [Write] = []
+    var unanswered: [Write] = []
     private(set) var reads: [String] = []
     private(set) var listens: [String] = []
     private(set) var serviceSearches = 0
-    /// Services whose characteristics were asked for and haven't been reported yet.
-    private(set) var searched: [String] = []
+    private(set) var characteristicsAsked: [String: [String]] = [:]
 
     init(name: String?) { self.name = name }
 
     func maximumWriteValueLength(for type: CBCharacteristicWriteType) -> Int { longestWrite }
     func discoverServices(_ services: [CBUUID]?) { serviceSearches += 1 }
-    func discoverCharacteristics(_ characteristics: [CBUUID]?, for service: CBService) { searched.append(service.uuid.uuidString) }
+    func discoverCharacteristics(_ characteristics: [CBUUID]?, for service: CBService) {
+        characteristicsAsked[service.uuid.uuidString] = (characteristics ?? []).map(\.uuidString)
+    }
     func setNotifyValue(_ enabled: Bool, for characteristic: CBCharacteristic) { listens.append(characteristic.uuid.uuidString) }
     func readValue(for characteristic: CBCharacteristic) { reads.append(characteristic.uuid.uuidString) }
     func writeValue(_ data: Data, for characteristic: CBCharacteristic, type: CBCharacteristicWriteType) {
-        writes.append(Write(bytes: [UInt8](data), characteristic: characteristic.uuid.uuidString, acknowledged: type == .withResponse))
+        let write = Write(bytes: [UInt8](data), characteristic: characteristic.uuid.uuidString, acknowledged: type == .withResponse)
+        guard characteristic.properties.contains(write.acknowledged ? .write : .writeWithoutResponse) else { return dropped.append(write) }
+        writes.append(write)
+        if write.acknowledged { unanswered.append(write) }
     }
 
-    func forgetSearch(_ service: String) {
-        if let index = searched.firstIndex(of: service) { searched.remove(at: index) }
+    /// Answers the connection and offers these services.
+    func appear(to link: BikeConnection, _ services: [CBMutableService]) {
+        state = .connected
+        link.connected(identifier)
+        self.services = services
+        link.servicesFound(identifier, failed: false)
+    }
+
+    func report(_ service: String, to link: BikeConnection, failed: Bool = false) {
+        link.characteristicsFound(identifier, in: CBUUID(string: service), failed: failed)
+    }
+
+    /// Answers the oldest write that is waiting for it.
+    func answer(_ link: BikeConnection, error: String? = nil) {
+        guard !unanswered.isEmpty else { return }
+        link.wrote(identifier, to: unanswered.removeFirst().characteristic, error: error)
+    }
+
+    func answerAll(_ link: BikeConnection) { while !unanswered.isEmpty { answer(link) } }
+
+    func say(_ bytes: [UInt8], on characteristic: String, to link: BikeConnection) {
+        link.received(identifier, bytes, from: characteristic, error: nil)
     }
 
     static func service(_ id: String, _ characteristics: [(id: String, properties: CBCharacteristicProperties)]?) -> CBMutableService {
@@ -64,14 +91,16 @@ final class FakeRadio: @MainActor BikeCentral {
 
     init(_ bikes: [FakeBike] = []) { self.bikes = bikes }
 
-    func known(_ id: UUID) -> (any BikePeripheral)? { bikes.first { $0.identifier == id } }
+    func known(_ id: UUID) -> (any BikePeripheral)? { state == .poweredOn ? bikes.first { $0.identifier == id } : nil }
     func connected(offering service: CBUUID) -> [any BikePeripheral] { elsewhere.filter { CBUUID(string: $0.service) == service }.map(\.bike) }
     func scanForAnything() { (isScanning, scans) = (true, scans + 1) }
     func stopScan() { isScanning = false }
     func connect(_ peripheral: any BikePeripheral) { connects.append(peripheral.identifier) }
     func cancelConnection(_ peripheral: any BikePeripheral) {
         cancels.append(peripheral.identifier)
-        bikes.first { $0.identifier == peripheral.identifier }?.state = .disconnected
+        let bike = bikes.first { $0.identifier == peripheral.identifier }
+        bike?.state = .disconnected
+        bike?.unanswered = []
     }
 }
 
@@ -84,13 +113,20 @@ final class LinkHarness {
     let radio: FakeRadio
     let link: BikeConnection
     private(set) var states: [BikeLinkState] = []
+    private(set) var console: [ConsoleLinkEvent] = []
+    @MainActor final class Offers { var count = 0 }
+    /// How often the phone was asked to offer the Pod's reply service.
+    let offers = Offers()
 
-    init(_ bikes: [FakeBike] = [], defaults: UserDefaults? = nil) {
+    init(_ bikes: [FakeBike] = [], defaults: UserDefaults? = nil, state: CBManagerState = .poweredOn) {
         self.defaults = defaults ?? UserDefaults(suiteName: "LinkHarness-\(UUID())")!
         coordinator = SessionCoordinator(clock: timers.clock)
         radio = FakeRadio(bikes)
-        link = BikeConnection(coordinator: coordinator, clock: timers.clock, timers: timers, defaults: self.defaults, radio: radio)
+        radio.state = state
+        link = BikeConnection(coordinator: coordinator, clock: timers.clock, timers: timers, defaults: self.defaults, radio: radio,
+                              offerReplies: { [offers] in offers.count += 1 })
         link.onStateChange = { [weak self] in self?.states.append($0) }
+        link.onConsoleEvent = { [weak self] in self?.console.append($0) }
     }
 
     func pass(_ duration: Duration) {
@@ -105,33 +141,27 @@ final class LinkHarness {
 
     func pick(_ bike: FakeBike) { link.select(DiscoveredBike(id: bike.identifier, name: bike.name ?? "", rssi: -50)) }
 
-    /// The bike answers the connection and offers these services, without their characteristics yet.
-    func connect(_ bike: FakeBike, _ services: [CBMutableService]) {
-        bike.state = .connected
-        link.connected(bike.identifier)
-        bike.services = services
-        link.servicesFound(bike.identifier, failed: false)
+    /// Up to the first packet the app has for it.
+    func open(_ bike: FakeBike, _ profile: ClusterProfile, takes: CBCharacteristicProperties = .write,
+              with more: [(id: String, properties: CBCharacteristicProperties)] = []) {
+        let channels = [(id: profile.write, properties: takes)] + [profile.notify].compactMap { $0 }.map { (id: $0, properties: .notify) } + more
+        bike.appear(to: link, [FakeBike.service(profile.service, channels)])
+        bike.report(profile.service, to: link)
+        if let notify = profile.notify { link.listening(bike.identifier, to: notify, true) }
     }
 
-    func report(_ service: String, of bike: FakeBike, failed: Bool = false) {
-        bike.forgetSearch(CBUUID(string: service).uuidString)
-        link.characteristicsFound(bike.identifier, in: CBUUID(string: service), failed: failed)
+    func lose(_ bike: FakeBike) {
+        (bike.state, bike.unanswered) = (.disconnected, [])
+        link.disconnected(bike.identifier)
     }
 
-    /// Answers the last acknowledged write.
-    func answer(_ bike: FakeBike, error: String? = nil) {
-        guard let last = bike.writes.last(where: \.acknowledged) else { return }
-        link.wrote(bike.identifier, to: last.characteristic, error: error)
-    }
-
-    static let bajajService = (ClusterGATT.service, [(ClusterGATT.navigation, CBCharacteristicProperties.write), (ClusterGATT.generalStatus, .write)])
-
-    /// A Bajaj that is connected, cleared and ready.
-    static func bajaj(name: String = "Pulsar") -> (LinkHarness, FakeBike) {
+    /// Connected, cleared and ready.
+    static func ready(_ name: String, _ profile: ClusterProfile = .bajaj, tvs: TVSModel? = nil) -> (LinkHarness, FakeBike) {
         let bike = FakeBike(name: name), h = LinkHarness([bike])
         h.pick(bike)
-        h.connect(bike, [FakeBike.service(bajajService.0, bajajService.1.map { (id: $0.0, properties: $0.1) })])
-        h.report(ClusterGATT.service, of: bike)
+        if let tvs { h.link.chooseTVSModel(tvs) }
+        h.open(bike, profile)
+        bike.answerAll(h.link)
         return (h, bike)
     }
 }

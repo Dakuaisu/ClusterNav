@@ -86,7 +86,11 @@ final class BikeConnection: NSObject {
     @ObservationIgnored private var podTimer: TimerToken?
     @ObservationIgnored private var podPackets: [[UInt8]] = []
     @ObservationIgnored private var podRounds = 0
-    @ObservationIgnored private var replies: PodReplies?
+    /// How often in a row the Pod wasn't ready for the next packet.
+    @ObservationIgnored private var podWaits = 0
+    @ObservationIgnored private(set) var replies: PodReplies?
+    /// Tests offer the reply service themselves.
+    @ObservationIgnored private let offerReplies: (() -> Void)?
     /// Packets sent to a Pod before the pump took over, whose answers are still to come.
     @ObservationIgnored private var podAnswersDue = 0
     /// Found while the link is checked, before anything is written.
@@ -121,12 +125,13 @@ final class BikeConnection: NSObject {
     /// `waitsForRider`: the first use of the radio makes iOS ask for permission, so it is put
     /// off until the rider looks for a bike.
     init(coordinator: SessionCoordinator, clock: RideClock, timers: RideTimers, defaults: UserDefaults = .standard, startRadio: Bool = true,
-         waitsForRider: Bool = false, radio: (any BikeCentral)? = nil) {
+         waitsForRider: Bool = false, radio: (any BikeCentral)? = nil, offerReplies: (() -> Void)? = nil) {
         self.coordinator = coordinator
         self.clock = clock
         self.timers = timers
         self.defaults = defaults
         self.radio = radio
+        self.offerReplies = offerReplies
         rememberedBikeID = defaults.string(forKey: Self.rememberedKey).flatMap(UUID.init(uuidString:))
         rememberedBikeName = defaults.string(forKey: Self.nameKey)
         profile = defaults.string(forKey: Self.profileKey).flatMap(ClusterDriverID.init(rawValue:)).map(ClusterProfile.profile) ?? .bajaj
@@ -419,9 +424,12 @@ final class BikeConnection: NSObject {
         retryTimer?.cancel()
         // The Pod looks for this as soon as it is connected.
         if profile.answersOnPhone {
-            let replies = replies ?? PodReplies { [weak self] in self?.podWrote($0) }
+            let replies = replies ?? PodReplies(addService: offerReplies) { [weak self] in self?.podWrote($0) }
             self.replies = replies
             if !replies.isReady { return prepare(replies, for: target, epoch: epoch) }
+        } else {
+            replies?.stop()
+            replies = nil
         }
         openConnection(to: target, epoch: epoch)
     }
@@ -640,7 +648,7 @@ final class BikeConnection: NSObject {
 
     private func sendToPod(_ packets: [[UInt8]]) {
         podPackets = packets
-        podRounds = 0
+        (podRounds, podWaits) = (0, 0)
         showPairing()
         continuePod(after: .milliseconds(200))
     }
@@ -652,16 +660,18 @@ final class BikeConnection: NSObject {
 
     private func continuePod() {
         guard let step = handshake?.step else { return }
+        // One at a time, and the pump would take an answer still to come for one to its own first packet.
+        guard podAnswersDue == 0, checked?.info.navigationWriteMode == .withResponse || transport?.canSendWriteWithoutResponse == true else {
+            podWaits += 1
+            return podWaits >= 15 ? dropLinkForReconnect() : continuePod(after: .milliseconds(200))
+        }
+        podWaits = 0
         if !podPackets.isEmpty {
             writeToPod(podPackets.removeFirst())
             return continuePod(after: podPackets.isEmpty && step != .done ? .seconds(2) : .milliseconds(200))
         }
+        if step == .done { return openLink(greeting: []) }
         podRounds += 1
-        if step == .done {
-            // The pump would take an answer still to come for one to its own first packet.
-            if podAnswersDue == 0 { return openLink(greeting: []) }
-            return podRounds >= 15 ? dropLinkForReconnect() : continuePod(after: .milliseconds(200))
-        }
         if step == .checkingPIN, podRounds >= 3 {
             handshake?.gaveNoAnswer()
             showPairing()
@@ -874,7 +884,10 @@ extension BikeConnection {
             guard error == nil else { return endFailedLink(.interrupted, cancelPeripheral: true) }
             return finished(step)
         }
-        if pump == nil, podAnswersDue > 0 { return podAnswersDue -= 1 }
+        if pump == nil, podAnswersDue > 0, checked?.write.uuid == CBUUID(string: uuid) {
+            guard error == nil else { return endFailedLink(.interrupted, cancelPeripheral: true) }
+            return podAnswersDue -= 1
+        }
         switch router.complete(uuid) {
         case .raw:
             onConsoleEvent?(.wrote(characteristic: uuid, error: error))

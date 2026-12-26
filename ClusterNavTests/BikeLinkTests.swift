@@ -1,26 +1,30 @@
 import CoreBluetooth
 import Foundation
-import RideCore
+import Security
 import Testing
 @testable import ClusterNav
+@testable import RideCore
 
 /// The link to the bike from the first tap to the first arrow, with a made-up radio.
 @MainActor
 struct BikeLinkTests {
+    // MARK: Connecting
+
     @Test func aBajajIsConnectedClearedAndReady() {
-        let (h, bike) = LinkHarness.bajaj()
+        let bike = FakeBike(name: "Pulsar"), h = LinkHarness([bike])
+        h.pick(bike)
+        h.open(bike, .bajaj)
         #expect(h.link.state.isReady && h.radio.connects == [bike.identifier])
         #expect(h.states.first == .connecting && h.states.contains(.discovering))
         #expect(bike.writes == [.init(bytes: TbtFrame.stop(), characteristic: ClusterGATT.navigation, acknowledged: true)])
         #expect(!h.coordinator.clearAcknowledged)
-        h.answer(bike)
+        bike.answer(h.link)
         #expect(h.coordinator.clearAcknowledged)
     }
 
     @Test func aLostLinkIsTriedAgainAndThenLeftStanding() {
-        let (h, bike) = LinkHarness.bajaj()
-        bike.state = .disconnected
-        h.link.disconnected(bike.identifier)
+        let (h, bike) = LinkHarness.ready("Pulsar")
+        h.lose(bike)
         #expect(h.link.state == .reconnecting(attempt: 1) && h.radio.connects.count == 1)
         h.pass(.seconds(1))
         #expect(h.radio.connects.count == 2)
@@ -34,4 +38,135 @@ struct BikeLinkTests {
         h.pass(.seconds(15))
         #expect(h.link.state == .reconnecting(attempt: 1) && h.radio.cancels == [bike.identifier])
     }
+
+    // MARK: A bike iOS no longer knows
+
+    private func remembered(_ bike: FakeBike, known: Bool = false, state: CBManagerState = .poweredOn) -> LinkHarness {
+        let first = LinkHarness([bike])
+        first.pick(bike)
+        return LinkHarness(known ? [bike] : [], defaults: first.defaults, state: state)
+    }
+
+    // MARK: Scanning
+
+    // MARK: Forgetting and starting over
+
+    // MARK: Several services
+
+    private func hondaServices(_ takes: CBCharacteristicProperties = .write) -> [CBMutableService] {
+        [FakeBike.service(ClusterProfile.honda.service, [(HondaGATT.screen, takes.union(.notify)), (HondaGATT.buttons, .notify)]),
+         FakeBike.service(HondaGATT.security, [(HondaGATT.securityControl, takes), (HondaGATT.securityAnswer, .read), (HondaGATT.securityStatus, .read)]),
+         FakeBike.service(HondaGATT.assignment, [(HondaGATT.assign, takes.union(.notify))])]
+    }
+
+    private let hondaIDs = [ClusterProfile.honda.service, HondaGATT.security, HondaGATT.assignment]
+
+    private let shared = [UInt8](1...16)
+
+    /// The bike's side of the first pairing.
+    private func pair(_ h: LinkHarness, _ bike: FakeBike, _ takes: CBCharacteristicProperties) throws {
+        h.pick(bike)
+        bike.appear(to: h.link, hondaServices(takes))
+        hondaIDs.forEach { bike.report($0, to: h.link) }
+        bike.say([0], on: HondaGATT.securityStatus, to: h.link)
+        let hello = try #require(bike.writes.last)
+        #expect(hello.characteristic == HondaGATT.securityControl && hello.bytes.count == 129)
+        bike.answerAll(h.link)
+        let der: [UInt8] = [0x30, 0x81, 0x89, 0x02, 0x81, 0x81, 0x00] + hello.bytes[1...] + [0x02, 0x03, 0x01, 0x00, 0x01]
+        let kind = [kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeyClass: kSecAttrKeyClassPublic] as CFDictionary
+        let open = try #require(SecKeyCreateWithData(Data(der) as CFData, kind, nil))
+        let block = [UInt8](repeating: 0, count: 110) + shared + HondaCrypto.crc(shared)
+        let answer = try #require(SecKeyCreateEncryptedData(open, .rsaEncryptionRaw, Data(block) as CFData, nil) as Data?)
+        bike.say([UInt8](answer), on: HondaGATT.securityAnswer, to: h.link)
+        try agree(h, bike)
+    }
+
+    private func agree(_ h: LinkHarness, _ bike: FakeBike) throws {
+        #expect(bike.writes.last?.bytes == HondaCrypto.proof(shared))
+        bike.answerAll(h.link)
+        bike.say([0, 0] + (try #require(HondaCrypto.aes(0, shared, [1, 9, 0, 0, 0]))), on: HondaGATT.securityAnswer, to: h.link)
+        for id in [HondaGATT.assign, HondaGATT.buttons, HondaGATT.screen] { h.link.listening(bike.identifier, to: id, true) }
+        for item in HondaSession.assignments {
+            #expect(bike.writes.last?.bytes == item)
+            bike.answerAll(h.link)
+            bike.say(Array(item[0...2]) + [1], on: HondaGATT.assign, to: h.link)
+        }
+        bike.answerAll(h.link)
+        h.pass(.milliseconds(300))
+        #expect(bike.writes.last?.bytes == [0x0A, 0])
+        bike.answerAll(h.link)
+        bike.say([0x0A, 0, 1], on: HondaGATT.screen, to: h.link)
+    }
+
+    // MARK: Answers during and after the setup
+
+    // MARK: A Tripper Pod
+
+    private func pod() throws -> (LinkHarness, FakeBike) {
+        let bike = FakeBike(name: "RE_DISP"), h = LinkHarness([bike])
+        h.pick(bike)
+        #expect(h.link.state == .connecting && h.radio.connects.isEmpty, "the phone's own service comes first")
+        try offerReplies(h)
+        h.open(bike, .tripper)
+        return (h, bike)
+    }
+
+    private func offerReplies(_ h: LinkHarness) throws {
+        let replies = try #require(h.link.replies)
+        replies.radioChanged(to: .poweredOn)
+        replies.serviceAdded(true)
+    }
+
+    @Test func aPodIsPairedWithItsCodeOnePacketAtATime() throws {
+        let (h, bike) = try pod()
+        #expect(h.link.state == .needsCode(wasWrong: false))
+        h.pass(.milliseconds(200))
+        #expect(bike.writes.map(\.bytes) == [TripperFrame.showPIN])
+        h.pass(.milliseconds(2_200))
+        #expect(bike.writes.count == 1, "it hasn't confirmed that one yet")
+        bike.answer(h.link)
+        #expect(h.link.enterCode("123456"))
+        h.pass(.milliseconds(200))
+        #expect(h.link.state == .checkingCode && bike.writes.last?.bytes == TripperFrame.pin("123456"))
+        bike.answer(h.link)
+        h.link.replies?.received(TripperFrame.make([0x20, 0x01]))
+        for _ in 0..<3 {
+            let sent = bike.writes.count
+            h.pass(.milliseconds(400))
+            #expect(bike.writes.count == sent + 1 && !h.link.state.isReady)
+            bike.answer(h.link)
+        }
+        h.pass(.milliseconds(400))
+        #expect(h.link.state.isReady)
+        // Next time it needs no code.
+        h.lose(bike)
+        h.pass(.seconds(1))
+        h.open(bike, .tripper)
+        h.pass(.milliseconds(200))
+        #expect(bike.writes.last?.bytes == TripperFrame.resume)
+    }
+
+    @Test func aPodThatRefusesAPacketIsNotCalledPaired() throws {
+        let (h, bike) = try pod()
+        h.pass(.milliseconds(200))
+        bike.answer(h.link, error: "no")
+        #expect(h.link.state == .reconnecting(attempt: 1))
+        h.pass(.seconds(1))
+        h.open(bike, .tripper)
+        h.pass(.milliseconds(200))
+        #expect(bike.writes.last?.bytes == TripperFrame.showPIN)
+        h.pass(.seconds(5))
+        #expect(h.link.state == .reconnecting(attempt: 2), "nor one that stops answering")
+    }
+
+    @Test func aPhoneWithoutTheReplyServiceSaysSoAtOnce() throws {
+        let bike = FakeBike(name: "RE_DISP"), h = LinkHarness([bike])
+        h.pick(bike)
+        try #require(h.link.replies).radioChanged(to: .unauthorized)
+        #expect(h.link.state == .reconnecting(attempt: 1) && h.offers.count == 0)
+    }
+
+    // MARK: The console
+
+    // MARK: What the rest of the app is told
 }
