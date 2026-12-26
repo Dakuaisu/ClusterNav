@@ -78,6 +78,43 @@ struct VoicePromptTests {
         #expect(planner.prompt(for: state(.arrived)) == nil)
     }
 
+    private func state(_ state: NavigationState, at second: Int) -> NavigationSnapshot {
+        NavigationSnapshot(session: session, generation: RouteGeneration(0), observedAt: MonotonicInstant(offset: .seconds(second)), state: state)
+    }
+
+    /// Its accuracy goes just above and below what counts as a position, once a second.
+    @Test func aPositionThatComesAndGoesIsNotNewsEverySecond() {
+        var planner = VoicePromptPlanner()
+        let offRoute = (0..<120).compactMap { planner.prompt(for: state($0.isMultiple(of: 2) ? .rerouting : .noLocation, at: $0)) }
+        #expect(offRoute == ["Rerouting.", "GPS signal lost."])
+        planner = VoicePromptPlanner()
+        let onRoute = (0..<120).compactMap { second -> String? in
+            var here = active(.turnLeft, 5_000)
+            here.observedAt = MonotonicInstant(offset: .seconds(second))
+            return planner.prompt(for: second.isMultiple(of: 3) ? state(.noLocation, at: second) : here)
+        }
+        #expect(onRoute == ["GPS signal lost."])
+        for second in 120...134 { #expect(planner.prompt(for: state(.rerouting, at: second)) == (second == 120 ? "Rerouting." : nil)) }
+        #expect(planner.prompt(for: state(.noLocation, at: 135)) == "GPS signal lost.", "after a quarter of a minute it is another tunnel")
+    }
+
+    @Test func whatIsAlmostReachedIsNotFiftyMetresAway() {
+        let planner = VoicePromptPlanner()
+        #expect(planner.repeatPrompt(for: active(.turnLeft, 10)) == "Now, turn left onto MG Road.")
+        #expect(planner.repeatPrompt(for: active(.turnLeft, 30)) == "In 50 metres, turn left onto MG Road.")
+        #expect(RouteRehearsal.cue(for: GuidanceStep(maneuver: .turnRight, distanceMetres: 0), style: .detailed) == "Now, turn right.")
+        var spoken = VoicePromptPlanner()
+        #expect(spoken.prompt(for: active(.arrival, 40, road: nil)) == "You are arriving at your destination.")
+    }
+
+    @Test func anotherExitOfTheSameRoundaboutIsAnotherTurn() {
+        var planner = VoicePromptPlanner()
+        var second = active(.roundaboutClockwise, 250, road: nil, direction: .right, sequence: nil), third = second
+        second.step?.roundaboutExit = 2
+        third.step?.roundaboutExit = 3
+        #expect(planner.prompt(for: second)?.contains("second exit") == true && planner.prompt(for: third)?.contains("third exit") == true)
+    }
+
     @Test func straightAndUnsupportedStaySilentNearTheTurn() {
         var planner = VoicePromptPlanner()
         #expect(planner.prompt(for: active(.straight, 2_400, road: nil)) == "Continue straight for 2.4 kilometres.")

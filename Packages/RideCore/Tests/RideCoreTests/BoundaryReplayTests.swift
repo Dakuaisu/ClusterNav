@@ -146,7 +146,7 @@ struct BoundaryReplayTests {
         #expect(runner.snapshots.dropFirst().compactMap { planner.prompt(for: $0) } == [
             "In 1.2 kilometres, you will arrive at your destination.",
             "In 300 metres, you will arrive at your destination.",
-            "Now, you will arrive at your destination.",
+            "You are arriving at your destination.",
         ])
     }
 

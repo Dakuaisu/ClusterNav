@@ -46,6 +46,7 @@ public struct VoicePromptPlanner: Sendable {
         var generation: RouteGeneration
         var maneuver: Maneuver
         var direction: RoundaboutDirection?
+        var exit: Int?
         var road: String?
         var sequence: Int?
     }
@@ -58,6 +59,12 @@ public struct VoicePromptPlanner: Sendable {
     private var step: StepKey?
     private var stage: Stage = .none
     private var lastState: NavigationState?
+    /// Off the route is one episode until the rider is on one again, also while GPS comes and goes.
+    private var saidRerouting = false
+    /// Near the limit of what counts as a position, it is lost and found every second.
+    private var saidLost = false
+    private var foundAt: MonotonicInstant?
+    static let foundFor: Duration = .seconds(15)
     public var style: VoiceStyle
     public var language: SpeechLanguage
 
@@ -85,6 +92,8 @@ public struct VoicePromptPlanner: Sendable {
     public func repeatPrompt(for snapshot: NavigationSnapshot) -> String? {
         guard snapshot.state == .active, let next = snapshot.step, next.maneuver != .unsupported else { return nil }
         if next.maneuver == .straight { return straight(next.distanceMetres) }
+        // Less than what the shortest distance is rounded from.
+        if next.distanceMetres < 25 { return now(snapshot, next) }
         return ahead(next.distanceMetres, phrase(next) + chained(snapshot))
     }
 
@@ -92,34 +101,48 @@ public struct VoicePromptPlanner: Sendable {
     /// final cue when the maneuver is that close, otherwise with the current distance.
     public func resumePrompt(for snapshot: NavigationSnapshot) -> String? {
         guard let text = repeatPrompt(for: snapshot), let next = snapshot.step else { return nil }
-        if next.maneuver != .straight, next.distanceMetres <= Self.nowMetres { return now(phrase(next) + chained(snapshot)) }
+        if next.maneuver != .straight, next.distanceMetres <= Self.nowMetres { return now(snapshot, next) }
         return text
     }
 
     private func straight(_ metres: Int) -> String { say("Continue straight for", "Continúa recto durante") + " \(spoken(metres))." }
     private func ahead(_ metres: Int, _ what: String) -> String { say("In", "En") + " \(spoken(metres)), \(what)." }
-    private func now(_ what: String) -> String { say("Now", "Ahora") + ", \(what)." }
+    private func now(_ snapshot: NavigationSnapshot, _ next: GuidanceStep) -> String {
+        if next.maneuver == .arrival { return say("You are arriving at your destination.", "Estás llegando a tu destino.") }
+        return say("Now", "Ahora") + ", \(phrase(next) + chained(snapshot))."
+    }
 
     private mutating func plan(_ snapshot: NavigationSnapshot) -> String? {
         defer { lastState = snapshot.state }
+        if snapshot.state == .noLocation {
+            foundAt = nil
+        } else if saidLost {
+            let found = foundAt ?? snapshot.observedAt
+            foundAt = found
+            if snapshot.observedAt.duration(since: found) >= Self.foundFor { (saidLost, foundAt) = (false, nil) }
+        }
         switch snapshot.state {
         case .rerouting:
-            return lastState == .rerouting ? nil : say("Rerouting.", "Recalculando la ruta.")
+            defer { saidRerouting = true }
+            return saidRerouting ? nil : say("Rerouting.", "Recalculando la ruta.")
         case .noLocation:
-            return lastState == .noLocation ? nil : say("GPS signal lost.", "Se perdió la señal de GPS.")
+            defer { saidLost = true }
+            return saidLost ? nil : say("GPS signal lost.", "Se perdió la señal de GPS.")
         case .arrived:
+            saidRerouting = false
             return lastState == .arrived ? nil : say("You have arrived.", "Has llegado a tu destino.")
         case .active:
-            break
+            saidRerouting = false
         default:
             step = nil
             stage = .none
+            (saidRerouting, saidLost, foundAt) = (false, false, nil)
             return nil
         }
         guard let next = snapshot.step, next.maneuver != .unsupported else { return nil }
 
         let key = StepKey(session: snapshot.session, generation: snapshot.generation, maneuver: next.maneuver,
-                          direction: next.roundaboutDirection, road: next.roadText, sequence: next.sequence)
+                          direction: next.roundaboutDirection, exit: next.roundaboutExit, road: next.roadText, sequence: next.sequence)
         if key != step {
             step = key
             stage = .none
@@ -135,7 +158,7 @@ public struct VoicePromptPlanner: Sendable {
         if d <= Self.nowMetres {
             guard stage < .now else { return nil }
             stage = .now
-            return now(phrase + chained(snapshot))
+            return now(snapshot, next)
         }
         if d <= Self.midMetres {
             guard stage < .mid else { return nil }
