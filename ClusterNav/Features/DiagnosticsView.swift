@@ -134,7 +134,8 @@ struct DiagnosticsView: View {
                     }
 
                     Section {
-                        Button("Forget paired bike", role: .destructive) { model.forgetBike() }
+                        ForgetBikeButton(title: "Forget paired bike")
+                            .disabled(model.bike.rememberedBikeID == nil || model.diagnosticsLocked)
                     } footer: {
                         Text("To remove the iOS pairing too: Settings > Bluetooth > (bike) > Forget This Device. To return to the official app, stop navigation here first.")
                     }

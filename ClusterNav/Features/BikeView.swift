@@ -155,7 +155,7 @@ struct BikeView: View {
                 if model.bike.rememberedBikeID != nil {
                     Section {
                         Button("Disconnect") { model.bike.disconnect() }
-                        Button("Forget this bike", role: .destructive) { model.forgetBike() }
+                        ForgetBikeButton(title: "Forget this bike")
                     }
                 }
                 }
@@ -255,7 +255,9 @@ struct BikeView: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-        default:
+        case .unavailable(.unsupported), .unavailable(.resetting):
+            EmptyView()
+        case .idle, .failed, .needsCode, .checkingCode, .needsModel:
             if model.bike.rememberedBikeID != nil {
                 Button {
                     model.bike.connectRemembered()
@@ -275,6 +277,24 @@ struct BikeView: View {
                 .accessibilityIdentifier("scanButton")
             }
         }
+    }
+}
+
+/// Asks first: some bikes have to be paired again from their own menu.
+struct ForgetBikeButton: View {
+    @Environment(AppModel.self) private var model
+    @State private var asks = false
+    let title: String
+
+    var body: some View {
+        Button(title, role: .destructive) { asks = true }
+            .accessibilityIdentifier("forgetBikeButton")
+            .alert("Forget this bike?", isPresented: $asks) {
+                Button("Forget", role: .destructive) { model.forgetBike() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("To use it again you scan for it and pair it as on the first day. The results of checking it are deleted.")
+            }
     }
 }
 
