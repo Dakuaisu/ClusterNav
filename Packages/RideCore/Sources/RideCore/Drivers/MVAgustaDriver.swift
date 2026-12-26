@@ -36,8 +36,10 @@ struct MVAgustaDriver: ClusterDriver {
 
     func display(_ g: ClusterGuidance) -> ClusterDisplay? {
         if g.phase == .rerouting { return ClusterDisplay(name: "Finding a new route", packets: [Self.frame("RENAVI", "", "", "")]) }
-        guard let icon = g.phase == .arrived ? "Finish" : Self.icon(g) else { return nil }
-        let road = Self.plain(g.roadText ?? "")
+        let arrived = g.phase == .arrived
+        guard let icon = arrived ? "Finish" : Self.icon(g) else { return nil }
+        let road = arrived ? "" : Self.plain(g.roadText ?? "")
+        func left(_ value: Int) -> String { arrived ? "0" : "\(max(value, 0))" }
         return ClusterDisplay(
             name: icon,
             // It asks for the destination's position. That stays on the phone: zeros, as in VegaBridge's own tests.

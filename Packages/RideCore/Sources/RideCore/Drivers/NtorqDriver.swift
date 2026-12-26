@@ -28,7 +28,7 @@ struct NtorqDriver: ClusterDriver {
         case .rerouting:
             return message("REROUTING", "", arrow: 7, step: 0, remaining: 0, minutes: 0)
         case .arrived:
-            (code, words) = (8, "ARRIVED")
+            return message("ARRIVED", "", arrow: 8, step: 0, remaining: 0, minutes: 0)
         case .turn:
             if g.maneuver == .roundaboutClockwise || g.maneuver == .roundaboutCounterClockwise {
                 // The pictures for these haven't been seen on a bike. The exit in words can't mislead.

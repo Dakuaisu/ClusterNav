@@ -30,9 +30,11 @@ struct ApacheDriver: ClusterDriver {
     }
 
     private func shown(_ arrow: UInt8, _ words: String, _ g: ClusterGuidance) -> ClusterDisplay {
-        ClusterDisplay(name: words, words: [Self.seal(NtorqDriver.text(words, id: 0x4F))],
-                       packets: [Self.seal(Self.control(step: g.stepMetres, minutes: g.remainingMinutes, remaining: g.remainingMetres,
-                                                        arrow: arrow, arrived: g.phase == .arrived))])
+        let left = g.phase == .arrived ? (step: 0, minutes: 0, metres: 0)
+            : (step: g.stepMetres, minutes: g.remainingMinutes, metres: g.remainingMetres)
+        return ClusterDisplay(name: words, words: [Self.seal(NtorqDriver.text(words, id: 0x4F))],
+                              packets: [Self.seal(Self.control(step: left.step, minutes: left.minutes, remaining: left.metres,
+                                                               arrow: arrow, arrived: g.phase == .arrived))])
     }
 
     var clear: [[UInt8]] { [Self.seal([0x5A, 0x4E] + [UInt8](repeating: 0, count: 17) + [0xFF])] }

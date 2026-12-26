@@ -21,6 +21,17 @@ struct ApacheDriverTests {
         #expect(ApacheDriver().clear.map(dump) == ["5A 4E EB EB EB EB EB EB EB EB EB EB EB EB EB EB EB EB BC FF"])
     }
 
+    @Test func arrivingShowsNothingLeft() {
+        let there = turn(.arrival, 4_200, 12_345, road: "MG Road", phase: .arrived)
+        #expect(ApacheDriver().display(there)!.packets == [ApacheDriver.seal(ApacheDriver.control(step: 0, minutes: 0, remaining: 0, arrow: 8, arrived: true))])
+        let ntorq = NtorqDriver().display(there)!
+        #expect(ntorq.packets == [NtorqDriver.control(step: 0, minutes: 0, remaining: 0, arrow: 8, rows: 1, active: true)])
+        #expect(ntorq.words == [NtorqDriver.text("ARRIVED", id: 0x4F)])
+        let vega = MVAgustaDriver().display(there)!
+        #expect(vega.packets == [MVAgustaDriver.frame("NAVI", "Finish", "", ""), MVAgustaDriver.frame("SM", "0", "0", "0")])
+        #expect(vega.opening.last == MVAgustaDriver.frame("REM", "", "0", "") && vega.words == [MVAgustaDriver.frame("SM1", "875", "0", "")])
+    }
+
     @Test func eachTVSGetsItsOwnPacketsAndAnUnknownOneNone() {
         #expect(ClusterProfile.tvs.driver(name: "TVS123") == nil)
         #expect(ClusterProfile.tvs.driver(name: "TVS123", tvsModel: .apache160) is ApacheDriver)
