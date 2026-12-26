@@ -117,7 +117,41 @@ struct BikeLinkTests {
         bike.say([0x0A, 0, 1], on: HondaGATT.screen, to: h.link)
     }
 
+    @Test(arguments: [CBCharacteristicProperties.write, .writeWithoutResponse, [.write, .writeWithoutResponse]].map(\.rawValue))
+    func aHondaIsPairedWhicheverKindOfWriteItTakes(_ takes: UInt) throws {
+        let bike = FakeBike(name: "HONDA BTU"), h = LinkHarness([bike])
+        try pair(h, bike, CBCharacteristicProperties(rawValue: takes))
+        #expect(h.link.state.isReady && bike.dropped.isEmpty)
+    }
+
+    @Test func aChannelThatCannotBeWrittenToEndsTheAttempt() {
+        let bike = FakeBike(name: "HONDA BTU"), h = LinkHarness([bike])
+        h.pick(bike)
+        var services = hondaServices()
+        services[1] = FakeBike.service(HondaGATT.security, [(HondaGATT.securityControl, .read), (HondaGATT.securityAnswer, .read), (HondaGATT.securityStatus, .read)])
+        bike.appear(to: h.link, services)
+        hondaIDs.forEach { bike.report($0, to: h.link) }
+        bike.say([0], on: HondaGATT.securityStatus, to: h.link)
+        #expect(h.link.state == .failed(.characteristicNotWritable(HondaGATT.securityControl)))
+    }
+
     // MARK: Answers during and after the setup
+
+    @Test func aHeroThatStopsAnsweringIsConnectedAgain() {
+        let bike = FakeBike(name: "MDL0100001"), h = LinkHarness([bike])
+        h.pick(bike)
+        h.open(bike, .hero, with: [(HeroSession.data, .notify), (HeroSession.credits, .write), (HeroSession.bikeCredits, .notify)])
+        for id in [HeroSession.bikeCredits, HeroSession.data] { h.link.listening(bike.identifier, to: id, true) }
+        #expect(!h.link.state.isReady, "it hasn't taken the first credits yet")
+        bike.answerAll(h.link)
+        #expect(h.link.state.isReady)
+        bike.say([10, 65, 10], on: HeroSession.data, to: h.link)
+        #expect(bike.writes.last?.characteristic == HeroSession.credits)
+        h.pass(.milliseconds(2_900))
+        #expect(h.link.state.isReady)
+        h.pass(.milliseconds(200))
+        #expect(h.link.state == .reconnecting(attempt: 1))
+    }
 
     // MARK: A Tripper Pod
 

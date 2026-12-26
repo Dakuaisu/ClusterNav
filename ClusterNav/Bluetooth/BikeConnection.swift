@@ -84,6 +84,7 @@ final class BikeConnection: NSObject {
     @ObservationIgnored private var steps: [ClusterStep] = []
     @ObservationIgnored private var waitingFor: ClusterStep?
     @ObservationIgnored private var stepTimer: TimerToken?
+    @ObservationIgnored private var answerTimer: TimerToken?
     @ObservationIgnored private var podTimer: TimerToken?
     @ObservationIgnored private var podPackets: [[UInt8]] = []
     @ObservationIgnored private var podRounds = 0
@@ -117,6 +118,9 @@ final class BikeConnection: NSObject {
     private static let scanDuration: Duration = .seconds(10)
     private static let connectTimeout: Duration = .seconds(15)
     private static let discoveryLimit: Duration = .seconds(15)
+    private static let answerLimit: Duration = .seconds(3)
+    /// Stands in for a name iOS doesn't know.
+    static let unnamed = "Connected device"
 
     private let navigationUUID = CBUUID(string: ClusterGATT.navigation)
     private let statusUUID = CBUUID(string: ClusterGATT.generalStatus)
@@ -381,7 +385,7 @@ final class BikeConnection: NSObject {
     /// holds its channel: after the same 3 s as the app's own writes, the link is retired.
     private func watchRawWrite(_ id: Int, on target: UUID, characteristic: String) {
         let epoch = lifecycle.epoch
-        _ = timers.schedule(after: .seconds(3)) { [weak self] in
+        _ = timers.schedule(after: Self.answerLimit) { [weak self] in
             guard let self, !releasingLink, lifecycle.owns(target, epoch: epoch), router.isPending(id) else { return }
             onConsoleEvent?(.wrote(characteristic: characteristic, error: "No answer from the bike in 3 s; reconnecting."))
             dropLinkForReconnect()
@@ -518,6 +522,7 @@ final class BikeConnection: NSObject {
         steps = []
         waitingFor = nil
         stepTimer?.cancel()
+        answerTimer?.cancel()
         podAnswersDue = 0
         checked = nil
         driver = nil
@@ -586,6 +591,7 @@ final class BikeConnection: NSObject {
     private func finished(_ step: ClusterStep) {
         guard waitingFor == step else { return }
         waitingFor = nil
+        answerTimer?.cancel()
         run([])
     }
 
@@ -601,8 +607,14 @@ final class BikeConnection: NSObject {
             peripheral?.readValue(for: found)
         case .write(let bytes, let id, let response):
             guard let found = characteristic(id) else { return endFailedLink(.incompatible(.characteristicNotFound(id)), cancelPeripheral: true) }
-            if response { waitingFor = step }
-            peripheral?.writeValue(Data(bytes), for: found, type: response ? .withResponse : .withoutResponse)
+            // iOS drops a write of a kind the characteristic doesn't take, without a word.
+            let takes = Self.properties(found.properties)
+            guard let mode = takes.contains(response ? .write : .writeWithoutResponse) ? (response ? .withResponse : .withoutResponse)
+                    : takes.preferredWriteMode else {
+                return endFailedLink(.incompatible(.characteristicNotWritable(id)), cancelPeripheral: true)
+            }
+            if mode == .withResponse { awaitAnswer(to: .write(bytes, to: id, response: true)) }
+            peripheral?.writeValue(Data(bytes), for: found, type: mode == .withResponse ? .withResponse : .withoutResponse)
         case .wait(let milliseconds):
             waitingFor = step
             _ = timers.schedule(after: .milliseconds(milliseconds)) { [weak self] in
@@ -623,6 +635,14 @@ final class BikeConnection: NSObject {
         case .refuse(let reason):
             endFailedLink(.incompatible(.refused(reason)), cancelPeripheral: true)
         }
+    }
+
+    /// While pairing iOS may be asking the rider for a code; once the link is up an answer comes at once or never.
+    private func awaitAnswer(to step: ClusterStep) {
+        waitingFor = step
+        guard state.isReady else { return }
+        answerTimer?.cancel()
+        answerTimer = timers.schedule(after: Self.answerLimit) { [weak self] in self?.dropLinkForReconnect() }
     }
 
     private func openLink(greeting: [[UInt8]]) {
@@ -884,7 +904,7 @@ extension BikeConnection {
     func wrote(_ id: UUID, to characteristic: String, error: String?) {
         guard isCurrent(id) else { return }
         let uuid = characteristic.uppercased()
-        if case .write(_, let written, true) = waitingFor, written == uuid, let step = waitingFor {
+        if case .write(_, let written, true) = waitingFor, written.uppercased() == uuid, let step = waitingFor {
             guard error == nil else { return endFailedLink(.interrupted, cancelPeripheral: true) }
             return finished(step)
         }
