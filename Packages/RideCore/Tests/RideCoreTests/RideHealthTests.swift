@@ -64,6 +64,14 @@ struct RideHealthTests {
         #expect(uncertain.primary.kind == .dashboard && uncertain.primary.severity == .warning)
     }
 
+    @Test func aStrangeAccuracyOrAgeIsNoPosition() {
+        for accuracy in [Double.nan, -1, .infinity, 1e300] {
+            let health = RideHealthEvaluator.evaluate(input(.measured(age: .seconds(1), accuracy: accuracy)))
+            #expect(!health.directionEligible && health.primary.kind == .position, "\(accuracy): \(health.primary)")
+        }
+        #expect(RideHealthEvaluator.evaluate(input(.measured(age: .seconds(Int64.max / 4), accuracy: 5))).primary.kind == .position)
+    }
+
     @Test func theSpeakerIsOfferedOnlyWhereItHelps() {
         #expect(RideHealthEvaluator.evaluate(input(voice: .held("Headset disconnected.", speakerCanHelp: true))).items.last?.action == .allowSpeaker)
         #expect(RideHealthEvaluator.evaluate(input(voice: .held("Voice paused by another app."))).items.last?.action == nil)

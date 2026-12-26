@@ -121,13 +121,14 @@ public enum RideHealthEvaluator {
                 positionOK = false
                 if riding {
                     items.append(.init(kind: .position, severity: .critical,
-                                       message: "GPS lost \(Int(age.seconds)) s ago - directions paused.", action: nil))
+                                       message: "GPS lost \(age.components.seconds) s ago - directions paused.", action: nil))
                 }
-            } else if accuracy > maxGuidanceAccuracy {
+            } else if !(accuracy >= 0 && accuracy <= maxGuidanceAccuracy) {
                 positionOK = false
                 if riding {
+                    let radius = accuracy.isFinite && accuracy >= 0 ? " (±\(Int(min(accuracy, 100_000))) m)" : ""
                     items.append(.init(kind: .position, severity: .warning,
-                                       message: "GPS is imprecise (±\(Int(accuracy)) m) - directions paused.", action: nil))
+                                       message: "GPS is imprecise\(radius) - directions paused.", action: nil))
                 }
             } else {
                 positionOK = true
