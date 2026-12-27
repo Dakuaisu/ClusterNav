@@ -37,7 +37,7 @@ struct ActiveRideView: View {
         .statusBarHidden(showingCockpit)
         #endif
         .sheet(isPresented: $showingDetails) { details }
-        .confirmationDialog("Road blocked ahead?", isPresented: $reportingBlock, titleVisibility: .visible) {
+        .alert("Road blocked ahead?", isPresented: $reportingBlock) {
             Button("Avoid the next 500 m") { model.reportBlockedRoad(metres: 500) }
             Button("Avoid the next 2 km") { model.reportBlockedRoad(metres: 2_000) }
             if !model.blocked.isEmpty { Button("The road is open again") { model.reopenRoads() } }

@@ -151,14 +151,14 @@ struct FreeRideQuestion: ViewModifier {
 
     func body(content: Content) -> some View {
         @Bindable var model = model
-        content.confirmationDialog(model.recordsRides ? "Ride without a destination?" : "Record this ride?",
-                                   isPresented: $model.asksAboutFreeRide, titleVisibility: .visible) {
+        content.alert(model.recordsRides ? "Ride without a destination?" : "Record this ride?", isPresented: $model.asksAboutFreeRide) {
             if model.recordsRides {
                 Button("Start riding") { model.startFreeRide() }
             } else {
                 Button("Record GPS track") { model.startFreeRide(recording: true) }
                 Button("Ride without recording") { model.startFreeRide() }
             }
+            Button("Cancel", role: .cancel) {}
         } message: {
             if !model.recordsRides {
                 Text("Recording saves precise positions, times, speed and altitude on this phone, for this and later rides. Turn it off in History settings.")

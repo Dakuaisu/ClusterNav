@@ -462,30 +462,34 @@ private struct RideHistorySettingsView: View {
             } message: {
                 Text("Future rides can save precise GPS locations, timestamps and accuracy on this phone, along with available speed, altitude, course and navigation and dashboard data, including turn distances, states and reasons for clearing the dashboard. Recording starts with your next new ride. Turning it off stops recording but does not delete saved tracks.")
             }
-            .confirmationDialog("Delete all ride summaries?", isPresented: $confirmingDeleteSummaries, titleVisibility: .visible) {
+            .alert("Delete all ride summaries?", isPresented: $confirmingDeleteSummaries) {
                 Button("Delete all summaries", role: .destructive) {
                     if !model.history.deleteAll() {
                         actionError = model.history.problem ?? "The summaries could not be deleted. Please try again."
                     }
                 }
+                Button("Cancel", role: .cancel) {}
             } message: {
                 Text("This stops the current summary recording. GPS tracks and exported copies are not deleted.")
             }
-            .confirmationDialog("Discard the stored history? It can't be read by this version.",
-                                isPresented: $confirmingDiscard, titleVisibility: .visible) {
+            .alert("Discard the stored history?", isPresented: $confirmingDiscard) {
                 Button("Discard", role: .destructive) {
                     model.history.discardStored()
                     if model.history.isBlocked {
                         actionError = model.history.problem ?? "The stored history could not be discarded. Please try again."
                     }
                 }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("It can't be read by this version.")
             }
-            .confirmationDialog("Delete all GPS tracks?", isPresented: $confirmingDeleteTracks, titleVisibility: .visible) {
+            .alert("Delete all GPS tracks?", isPresented: $confirmingDeleteTracks) {
                 Button("Delete all tracks", role: .destructive) {
                     if !model.tracks.deleteAll() {
                         actionError = model.tracks.problem ?? "The saved tracks could not be deleted. Please try again."
                     }
                 }
+                Button("Cancel", role: .cancel) {}
             } message: {
                 Text("This also discards any unreadable saved tracks and stops the current track. Ride-history summaries and exported copies are not deleted.")
             }

@@ -22,9 +22,11 @@ struct SavedRoutesSection: View {
             }
             if model.routes.isDiscardable {
                 Button("Discard saved routes", role: .destructive) { confirmingDiscard = true }
-                    .confirmationDialog("Discard the saved routes? They can't be read by this version.",
-                                        isPresented: $confirmingDiscard, titleVisibility: .visible) {
+                    .alert("Discard the saved routes?", isPresented: $confirmingDiscard) {
                         Button("Discard", role: .destructive) { model.routes.discardStored() }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("They can't be read by this version.")
                     }
             }
         } header: {

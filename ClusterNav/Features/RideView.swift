@@ -45,13 +45,13 @@ struct RideView: View {
             .navigationTitle("Ride")
             .sheet(isPresented: $showSettings) { RideSettingsView() }
             .modifier(FreeRideQuestion())
-            .confirmationDialog(model.droppedPin.map { $0.label.isEmpty ? "Place on the map" : $0.label } ?? "",
-                                isPresented: Binding(get: { model.droppedPin != nil }, set: { if !$0 { model.droppedPin = nil } }),
-                                titleVisibility: .visible) {
+            .alert(model.droppedPin.map { $0.label.isEmpty ? "Place on the map" : $0.label } ?? "",
+                   isPresented: Binding(get: { model.droppedPin != nil }, set: { if !$0 { model.droppedPin = nil } })) {
                 if model.canSuggestStops {
                     Button("Add as a stop") { model.addDroppedPinAsStop() }
                 }
                 Button("Ride here instead") { model.rideToDroppedPin() }
+                Button("Cancel", role: .cancel) {}
             }
             .onChange(of: model.stage) { _, stage in
                 withAnimation(reduceMotion ? nil : RideTheme.motion) {

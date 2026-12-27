@@ -181,9 +181,11 @@ struct RideSettingsView: View {
                     Button("Done") { dismiss() }
                 }
             }
-            .confirmationDialog("Discard the saved ride? It can't be read by this version.",
-                                isPresented: $confirmingRecoveryDiscard, titleVisibility: .visible) {
+            .alert("Discard the saved ride?", isPresented: $confirmingRecoveryDiscard) {
                 Button("Discard", role: .destructive) { model.discardRecovery() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("It can't be read by this version.")
             }
             .alert("Keep interrupted rides?", isPresented: $showRecoveryDisclosure) {
                 Button("Turn on") { model.setRecoveryEnabled(true) }

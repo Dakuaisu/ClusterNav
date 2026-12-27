@@ -185,6 +185,30 @@ struct BugReportTests {
         #expect(try await settled { $0 == alone } == alone)
     }
 
+    /// Since iOS 26 a confirmation dialog leaves its Cancel button out.
+    @Test(arguments: ["free ride", "recording", "place on the map"])
+    func aQuestionHasAWayBack(_ question: String) async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let h = RideHarness(), window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: RideView().environment(h.model))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(500))
+        if question == "place on the map" {
+            h.model.propose(h.office, label: "Office")
+            h.model.confirmDestination(label: "Office", saveAsFavourite: false)
+            h.spy.pendingRoute?(.success(h.spy.options))
+            h.model.droppedPin = .init(coordinate: h.fuel.coordinate, label: "Fuel")
+        } else {
+            h.model.history.setEnabled(question == "free ride")
+            h.model.askAboutFreeRide()
+        }
+        func shown() -> UIAlertController? { window.rootViewController?.presentedViewController as? UIAlertController }
+        for _ in 0..<100 where shown() == nil { try await Task.sleep(for: .milliseconds(30)) }
+        let alert = try #require(shown())
+        #expect(alert.preferredStyle == .alert && alert.actions.count > 1 && alert.actions.contains { $0.style == .cancel })
+    }
+
     @Test func aRecordingIsReadWholeWhileOthersAreStillBeingSaved() async {
         let directory = TestStorage.directory()
         defer { try? FileManager.default.removeItem(at: directory) }

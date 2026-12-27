@@ -221,8 +221,9 @@ struct GroupSheet: View {
         } footer: {
             Text("Use these only while stopped, or ask a pillion to. Need help reaches only this group, not emergency services.")
         }
-        .confirmationDialog("Tell everyone you need help?", isPresented: $confirmingHelp, titleVisibility: .visible) {
+        .alert("Tell everyone you need help?", isPresented: $confirmingHelp) {
             Button("Send", role: .destructive) { send(.help) }
+            Button("Cancel", role: .cancel) {}
         }
 
         Section("Riders") {

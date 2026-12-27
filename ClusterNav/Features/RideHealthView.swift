@@ -211,9 +211,11 @@ struct WaitingDestinations: View {
                 if model.inbox.isDiscardable {
                     Button("Discard saved destinations", role: .destructive) { confirmingDiscard = true }
                         .accessibilityIdentifier("discardInboxButton")
-                        .confirmationDialog("Discard the saved destinations? They can't be read by this version.",
-                                            isPresented: $confirmingDiscard, titleVisibility: .visible) {
+                        .alert("Discard the saved destinations?", isPresented: $confirmingDiscard) {
                             Button("Discard", role: .destructive) { model.inbox.discardStored() }
+                            Button("Cancel", role: .cancel) {}
+                        } message: {
+                            Text("They can't be read by this version.")
                         }
                 }
             } header: {
@@ -297,13 +299,13 @@ struct QueuedDestinationsView: View {
         }
         .rideListStyle()
         .navigationTitle("Waiting destinations")
-        .confirmationDialog("Replace the current destination?", isPresented: Binding(
-            get: { confirming != nil }, set: { if !$0 { confirming = nil } }), titleVisibility: .visible) {
+        .alert("Replace the current destination?", isPresented: Binding(
+            get: { confirming != nil }, set: { if !$0 { confirming = nil } }), presenting: confirming) { item in
             Button("Replace") {
-                if let confirming { model.replaceDestination(with: confirming.id) }
-                confirming = nil
+                model.replaceDestination(with: item.id)
                 dismiss()
             }
+            Button("Cancel", role: .cancel) {}
         }
     }
 }

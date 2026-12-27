@@ -121,9 +121,10 @@ struct RideRecapDetailView: View {
                         }
                         .disabled(track.endedAt == nil || track.pointCount < 2 || savingRoute)
                         .accessibilityIdentifier("saveTrackAsRouteButton")
-                        .confirmationDialog("Leave out the start and end?", isPresented: $choosingEnds, titleVisibility: .visible) {
+                        .alert("Leave out the start and end?", isPresented: $choosingEnds) {
                             Button("Leave out at least 500 m at each end") { save(track, hidingEnds: true) }
                             Button("Save the whole ride") { save(track, hidingEnds: false) }
+                            Button("Cancel", role: .cancel) {}
                         } message: {
                             Text("Useful when the ride began or ended in a driveway or car park.")
                         }
@@ -225,7 +226,7 @@ struct RideRecapDetailView: View {
                 sharingTrack = nil
             }
         }
-        .confirmationDialog("Delete this GPS track?", isPresented: $confirmingTrackDelete, titleVisibility: .visible) {
+        .alert("Delete this GPS track?", isPresented: $confirmingTrackDelete) {
             Button("Delete GPS track", role: .destructive) {
                 if model.tracks.delete(id) {
                     if !model.history.rides.contains(where: { $0.id == id }) { dismiss() }
@@ -233,10 +234,11 @@ struct RideRecapDetailView: View {
                     actionError = model.tracks.problem ?? "The GPS track could not be deleted. Please try again."
                 }
             }
+            Button("Cancel", role: .cancel) {}
         } message: {
             Text("This stops recording this track if it is still in progress. The ride summary and exported copies are not deleted.")
         }
-        .confirmationDialog("Delete this ride summary?", isPresented: $confirmingSummaryDelete, titleVisibility: .visible) {
+        .alert("Delete this ride summary?", isPresented: $confirmingSummaryDelete) {
             Button("Delete ride summary", role: .destructive) {
                 if model.history.delete(id) {
                     if !model.tracks.tracks.contains(where: { $0.id == id }) { dismiss() }
@@ -244,6 +246,7 @@ struct RideRecapDetailView: View {
                     actionError = model.history.problem ?? "The ride summary could not be deleted. Please try again."
                 }
             }
+            Button("Cancel", role: .cancel) {}
         } message: {
             Text("This stops recording this summary if the ride is still in progress. The GPS track and exported copies are not deleted.")
         }

@@ -55,8 +55,9 @@ struct ManualChecklistView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: model.bike.state.isReady, initial: true) { model.console.appeared() }
         .onDisappear { model.console.stop() }
-        .confirmationDialog("Clear every result?", isPresented: $confirmingReset, titleVisibility: .visible) {
+        .alert("Clear every result?", isPresented: $confirmingReset) {
             Button("Reset", role: .destructive) { model.checklist.reset() }
+            Button("Cancel", role: .cancel) {}
         }
     }
 
