@@ -103,7 +103,7 @@ final class RideHistoryStore {
                 draft.outcome = outcome
                 draft.lastObservedAt = Date(timeIntervalSince1970: ended)
             }
-            upsert(draft)
+            upsert(draft, now: now)
             contents.draft = nil
             changed = true
         }
@@ -254,7 +254,7 @@ final class RideHistoryStore {
 
     func finish(_ outcome: RideSummary.Outcome, now: Date) {
         guard let recording else { return }
-        upsert(summary(recording, outcome: outcome, now: now))
+        upsert(summary(recording, outcome: outcome, now: now), now: now)
         contents.draft = nil
         self.recording = nil
         if !save() {
@@ -336,11 +336,11 @@ final class RideHistoryStore {
                     consentEpoch: r.epoch, about: r.about)
     }
 
-    private func upsert(_ summary: RideSummary) {
+    private func upsert(_ summary: RideSummary, now: Date) {
         guard !contents.deleted.contains(summary.id) else { return }
         contents.rides.removeAll { $0.id == summary.id }
         contents.rides.append(summary)
-        prune(now: summary.lastObservedAt)
+        prune(now: now)
     }
 
     private func publish() {

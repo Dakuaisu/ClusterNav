@@ -157,6 +157,17 @@ struct StorageTests {
         #expect(!reopened.isRecording, "it can still be resumed, but was deleted")
     }
 
+    @Test func aRideWithAWrongDateDoesNotPushOutTheOthers() {
+        let store = history(start)
+        store.setEnabled(true)
+        store.begin(RideID(), startedAt: start, now: start)
+        store.finish(.completed, now: start.addingTimeInterval(600))
+        store.begin(RideID(), startedAt: start.addingTimeInterval(700), now: start.addingTimeInterval(700))
+        store.checkpoint(now: start.addingTimeInterval(400 * 86_400))
+        let reopened = history(start.addingTimeInterval(1_000))
+        #expect(reopened.rides.count == 2 && reopened.archive.rides == 0)
+    }
+
     // MARK: The routes of the ride under way
 
     private func wait(_ h: RideHarness, hours: Int) { h.timers.advance(by: .seconds(hours * 3_600)) }
