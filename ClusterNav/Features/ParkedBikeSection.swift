@@ -63,7 +63,7 @@ struct ParkedBikeSection: View {
     }
 
     private func detail(_ spot: ParkedSpot) -> String {
-        let accuracy = "Accurate to about \(Int(spot.accuracy.rounded(.up))) m"
+        let accuracy = "Accurate to about \(Format.metres(spot.accuracy.rounded(.up)))"
         guard let here = model.provider?.lastFix?.sample, Date().timeIntervalSince(here.timestamp) < 60 else { return accuracy }
         return "\(Format.distance(here.coordinate.distance(to: spot.coordinate))) away · \(accuracy)"
     }

@@ -222,7 +222,7 @@ struct RideHistorySummary: View {
 
     @ViewBuilder private var records: some View {
         if let longest = metrics.longestMetres { RideHistorySummaryStat(title: "Longest ride", value: Format.distance(longest)) }
-        if let highest = metrics.highestMetres { RideHistorySummaryStat(title: "Highest point", value: "\(Int(highest.rounded())) m") }
+        if let highest = metrics.highestMetres { RideHistorySummaryStat(title: "Highest point", value: Format.metres(highest)) }
     }
 
     private var qualification: String {

@@ -463,7 +463,7 @@ private struct ElevationSummary: View {
     private func stat(_ title: String, _ metres: Double, _ symbol: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Label(title, systemImage: symbol).font(.caption).foregroundStyle(.secondary)
-            Text("\(Int(metres)) m").font(.headline).monospacedDigit()
+            Text(Format.metres(metres)).font(.headline).monospacedDigit()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -896,14 +896,30 @@ struct LinkStatusRow: View {
     }
 }
 
+/// "--" for what can't be true, from a damaged file for instance: turning that into a whole number would end the app.
 enum Format {
+    private static let most = 1e9
+
     static func distance(_ metres: Double) -> String {
-        if metres < 995 { return "\(Int((metres / 10).rounded()) * 10) m" }
+        guard abs(metres) < most else { return "--" }
+        if metres < 995 { return "\(Int((max(metres, 0) / 10).rounded()) * 10) m" }
         return String(format: "%.1f km", metres / 1_000)
     }
 
+    /// A height or an accuracy, to the metre.
+    static func metres(_ metres: Double) -> String { abs(metres) < most ? "\(Int(metres.rounded())) m" : "--" }
+
     static func duration(_ seconds: Double) -> String {
+        guard abs(seconds) < most else { return "--" }
         let minutes = max(1, Int((seconds / 60).rounded()))
         return minutes < 60 ? "\(minutes) min" : "\(minutes / 60) h \(minutes % 60) min"
+    }
+
+    /// "4:05" or "1:04:05".
+    static func clock(_ seconds: Double) -> String {
+        guard abs(seconds) < most else { return "--" }
+        let total = max(0, Int(seconds))
+        return total < 3_600 ? String(format: "%d:%02d", total / 60, total % 60)
+            : String(format: "%d:%02d:%02d", total / 3_600, total / 60 % 60, total % 60)
     }
 }

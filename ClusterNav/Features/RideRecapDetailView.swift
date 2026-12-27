@@ -321,7 +321,7 @@ struct RideRecapDetailView: View {
     }
 
     private static func elapsed(_ seconds: TimeInterval) -> String {
-        if seconds < 60 { return "\(Int(seconds.rounded())) sec" }
+        if (0..<60).contains(seconds) { return "\(Int(seconds.rounded())) sec" }
         return Format.duration(seconds)
     }
 

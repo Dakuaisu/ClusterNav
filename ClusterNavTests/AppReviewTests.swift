@@ -51,6 +51,18 @@ struct AppReviewTests {
         #expect([994, 995, 999.9, 1_000].map(Format.distance) == ["990 m", "1.0 km", "1.0 km", "1.0 km"])
     }
 
+    /// Turning any of these into a whole number would end the app.
+    @Test(arguments: [Double.nan, Double.infinity, -Double.infinity, Double.greatestFiniteMagnitude, -1e30])
+    func whatCannotBeTrueIsNotShownAsANumber(_ value: Double) {
+        #expect(Format.distance(value) == "--" && Format.metres(value) == "--" && Format.duration(value) == "--" && Format.clock(value) == "--")
+    }
+
+    @Test func timesAndHeightsAreShortened() {
+        #expect(Format.distance(-20) == "0 m" && Format.metres(-12.4) == "-12 m" && Format.metres(900.6) == "901 m")
+        #expect(Format.duration(20) == "1 min" && Format.duration(5_400) == "1 h 30 min")
+        #expect(Format.clock(65) == "1:05" && Format.clock(3_845) == "1:04:05" && Format.clock(-5) == "0:00")
+    }
+
     @Test func theLicencesComeWithTheApp() {
         let own = LicenceView.paragraphs(of: .own), others = LicenceView.paragraphs(of: .others)
         #expect(own.contains { $0.text.hasPrefix("Required Notice: Copyright 2026 Dakuaisu") })

@@ -75,9 +75,9 @@ struct FreeRideView: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
         return VStack(spacing: 14) {
             layout {
-                metric("Time", model.freeRide.map { Self.clock(date.timeIntervalSince($0.startedAt)) } ?? "--")
+                metric("Time", model.freeRide.map { Format.clock(date.timeIntervalSince($0.startedAt)) } ?? "--")
                 metric("Distance", Format.distance(model.freeRide?.metres ?? 0))
-                metric("Altitude", sample(at: date)?.altitude.map { "\(Int($0.rounded())) m" } ?? "--")
+                metric("Altitude", sample(at: date)?.altitude.map(Format.metres) ?? "--")
             }
             HStack(spacing: 10) {
                 button("gearshape.fill", "Ride settings", .white.opacity(0.16)) { showingSettings = true }
@@ -89,11 +89,6 @@ struct FreeRideView: View {
         .glassSurface(Self.shape, tint: RideTheme.overMap)
     }
 
-    static func clock(_ seconds: TimeInterval) -> String {
-        let total = max(0, Int(seconds))
-        return total < 3_600 ? String(format: "%d:%02d", total / 60, total % 60)
-            : String(format: "%d:%02d:%02d", total / 3_600, total / 60 % 60, total % 60)
-    }
 
     private func metric(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
