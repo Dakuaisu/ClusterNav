@@ -44,7 +44,8 @@ struct ClusterNavApp: App {
                 .environment(model)
                 .onOpenURL { model.handleOpenURL($0) }
         }
-        .onChange(of: scenePhase) { _, phase in
+        // Also at the start: an app can already be active when it is first drawn.
+        .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .background, model.mode == .simulation, model.isRiding { SimulatedRideTime.begin() }
             guard phase == .active else { return }
             SimulatedRideTime.end()
