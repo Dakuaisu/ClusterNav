@@ -111,6 +111,22 @@ struct NavigationAdapterAuditTests {
         for bearing in [Double.nan, .infinity, -.infinity, 1e300] { #expect(!name(bearing).isEmpty) }
     }
 
+    @Test func beingOnlineFromTheStartIsNoNews() {
+        let paths = PathConnectivity(watching: false)
+        var news: [Bool] = []
+        paths.onChange = { news.append($0) }
+        paths.update(true, "en0")
+        #expect(news.isEmpty)
+        paths.update(true, "pdp_ip0")
+        paths.update(true, "pdp_ip0")
+        paths.update(false, nil)
+        #expect(news == [true, false], "another network, then none")
+        let offline = PathConnectivity(watching: false)
+        offline.onChange = { news.append($0) }
+        offline.update(false, nil)
+        #expect(news == [true, false, false] && !offline.isOnline)
+    }
+
     /// As Apple answered for a pass closed in winter, an island and the open sea.
     @Test func aPlaceWithoutRoadsIsNotANetworkProblem() {
         let reason = "Directions are not available between these locations."
