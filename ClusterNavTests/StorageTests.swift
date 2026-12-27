@@ -88,6 +88,38 @@ struct StorageTests {
         #expect(try Data(contentsOf: index) == newer)
     }
 
+    // MARK: Saved routes
+
+    private func hills() throws -> GPXFile {
+        let points = (0...100).map { FakeDirections.point(office, x: 0, y: Double($0) * 50) }
+        return try GPXFile.parse(Data(GPXExport.route(name: "Hills", points: points, gaps: [], waypoints: []).utf8))
+    }
+
+    @Test func routesCanBeDiscardedWhenTheirFolderIsGoneToo() throws {
+        let folder = storage.appendingPathComponent("routes")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(#"{"schemaVersion":99,"payload":[]}"#.utf8).write(to: folder.appendingPathComponent("index.json"))
+        let library = RouteLibrary(directory: storage), file = try hills()
+        #expect(library.isDiscardable && library.add(file, fallbackName: "", now: Date()) == library.problem)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["index.json"], "nothing is written that can't be listed")
+        try FileManager.default.removeItem(at: folder)
+        library.discardStored()
+        #expect(!library.isBlocked && library.problem == nil)
+        #expect(library.add(file, fallbackName: "", now: Date()) == nil)
+    }
+
+    // MARK: Ride history
+
+    private let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func history(_ now: Date) -> RideHistoryStore { RideHistoryStore(directory: storage, now: now, defaults: defaults) }
+
+    // MARK: The routes of the ride under way
+
+    private func wait(_ h: RideHarness, hours: Int) { h.timers.advance(by: .seconds(hours * 3_600)) }
+
+    // MARK: Settings and waiting destinations
+
     /// The names of destinations are to go, but there was no room to save that.
     @Test func forgottenDestinationsAreForgottenAfterAFailedSaveToo() throws {
         let h = try used()

@@ -59,10 +59,10 @@ final class RouteLibrary {
 
     func discardStored() {
         do {
-            try FileManager.default.removeItem(at: directory)
+            if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
             try index.delete()
-            isBlocked = false
-            problem = nil
+            (routes, cached) = ([], nil)
+            (isBlocked, problem) = (false, nil)
         } catch {
             problem = "Couldn't remove the saved routes."
         }
@@ -70,6 +70,7 @@ final class RouteLibrary {
 
     /// Nil on success, otherwise why not.
     func add(_ file: GPXFile, fallbackName: String, now: Date) -> String? {
+        if isBlocked { return problem ?? "Couldn't save the route on this phone." }
         guard routes.count < Self.maxRoutes else {
             return "You already have \(Self.maxRoutes) saved routes. Remove one first."
         }
