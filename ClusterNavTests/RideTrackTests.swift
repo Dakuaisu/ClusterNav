@@ -217,6 +217,7 @@ struct RideTrackTests {
         store.begin(RideID(), startedAt: start.addingTimeInterval(100))
         let closed = try #require(RideTrackStore(directory: directory, defaults: defaults).route(id))
         #expect(closed.endedAt == start.addingTimeInterval(2) && !closed.complete)
+        #expect(store.route(id) == closed, "also in what is shown without reading the file again")
     }
 
     @Test func theLongestRecordingCanBeReadBackAsARoute() throws {

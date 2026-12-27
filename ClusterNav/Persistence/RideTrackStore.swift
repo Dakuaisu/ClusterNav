@@ -478,6 +478,7 @@ final class RideTrackStore {
             track.endedAt = track.segments.reversed().lazy.compactMap(\.last).first?.timestamp ?? track.startedAt
             track.complete = false
             guard write(track, to: file) else { continue }
+            if cached?.id == track.id { cached = track }
             record(track)
             changed = true
         }
