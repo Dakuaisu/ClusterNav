@@ -1327,10 +1327,11 @@ final class AppModel {
         parked.save(sample, manual: false)
     }
 
-    /// The ride ended without the bike's link, so this may be where it is parked.
-    private func parkAtTheEnd(_ last: LocationSample?) {
+    /// The ride, or one leg of it, ended without the bike's link, so this may be where it is parked.
+    private func parkAtTheEnd(_ last: LocationSample?, ridesOn: Bool = false) {
         if parksWhenStopped, rodeOn, parked.automatic { locateParkedBike(manual: false, orUse: last) }
-        parksWhenStopped = false
+        parksWhenStopped = parksWhenStopped && ridesOn
+        rodeOn = false
     }
 
     /// Never asks for permission itself: a disconnection is no moment for a prompt.
@@ -2663,6 +2664,7 @@ final class AppModel {
             fixture = nil
             provider?.stop()
             coordinator.endSession()
+            parkAtTheEnd(provider?.lastFix?.sample, ridesOn: true)
             voice.newRoute()
             history.breakSegment()
             history.checkpoint(now: clock.wallNow)

@@ -65,6 +65,25 @@ struct RoadmapTests {
         #expect(h.parking.requests == 0 && h.model.parked.spot?.coordinate == point(0, 900))
     }
 
+    /// GPS stops there, and the ride may go on without the bike's link.
+    @Test func theBikeCanBeParkedAtAStopOnTheWay() {
+        h.startRide(stop: h.fuel)
+        loseBike(at: point(0, 0), speed: 14)
+        h.wait()
+        h.emit(.arrived)
+        #expect(h.parking.requests == 1)
+        h.parking.pending?(LocationSample(coordinate: point(0, 900), horizontalAccuracy: 5, timestamp: h.clock.wallNow))
+        #expect(h.model.parked.spot?.coordinate == point(0, 900))
+        h.wait()
+        h.model.continueJourney()
+        h.spy.pendingRoute?(.success(h.spy.options))
+        h.model.startNavigation()
+        h.spy.onFix?(fix(point(0, 1_400), speed: 12))
+        h.wait()
+        h.spy.onFix?(fix(point(0, 3_000), speed: 0))
+        #expect(h.model.parked.spot?.coordinate == point(0, 3_000), "not where it stood before")
+    }
+
     @Test func aLinkLostAtSpeedWithAPoorPositionDoesNotParkOnTheHighway() {
         h.startRide()
         let pump = h.attachBike(RecordingTransport())
