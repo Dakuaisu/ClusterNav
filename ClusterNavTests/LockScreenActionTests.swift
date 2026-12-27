@@ -92,6 +92,36 @@ struct LockScreenActionTests {
         #expect(sink.updatedStates.last?.headline == Format.distance(40))
     }
 
+    private func eligible(_ link: RideHealthInput.Link = .ready) -> RideHealth {
+        RideHealthEvaluator.evaluate(RideHealthInput(
+            phase: .navigating, position: .measured(age: .seconds(1), accuracy: 5), navigationState: .active,
+            intent: .clear(.noSession), route: .ok, link: link, delivery: .guidanceSubmitted, voice: .ok))
+    }
+
+    /// The date it goes out of date by is on the wall clock too.
+    @Test func aClockSetBackDoesNotKeepAnOldTurnCurrent() async throws {
+        let timers = ManualRideTimers(clock: ManualClock()), sink = FakeActivitySink()
+        var correction = 0.0
+        let activity = RideLiveActivity(enabled: true, sink: sink, timers: timers, now: { timers.clock.wallNow + correction })
+        let snapshot = NavigationSnapshot(session: SessionID(), generation: RouteGeneration(0), observedAt: timers.clock.now, state: .active,
+                                          step: GuidanceStep(maneuver: .turnLeft, distanceMetres: 300), remainingMetres: 900)
+        func show(until date: Date) {
+            activity.update(snapshot, health: eligible(), linkReady: true, staleDate: date)
+            timers.advance(by: .seconds(3))
+        }
+        activity.start(destination: "Office")
+        show(until: timers.clock.wallNow + 5)
+        correction = -3_600
+        let corrected = timers.clock.wallNow - 3_600 + 5
+        show(until: corrected)
+        await activity.settle()
+        #expect(try #require(sink.staleDates.last) == corrected)
+        let sent = sink.staleDates.count
+        for _ in 0..<5 { show(until: corrected + 0.001) }
+        await activity.settle()
+        #expect(sink.staleDates.count == sent, "the same position isn't sent again and again")
+    }
+
     @Test func aButtonThatWasUsedGoesAwayAtOnce() async throws {
         let sink = FakeActivitySink(), h = RideHarness(activities: sink)
         h.model.energySaving = true

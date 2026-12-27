@@ -165,8 +165,7 @@ final class RideLiveActivity {
         } : nil
         let newManeuver = step != stepIdentity
         stepIdentity = step
-        if let staleDate, latestStaleDate.map({ staleDate > $0 }) ?? true { latestStaleDate = staleDate }
-        if staleDate == nil { latestStaleDate = nil }
+        latestStaleDate = staleDate
         if newManeuver || state.symbol != shown.symbol || state.warning != shown.warning || state.actions != shown.actions {
             flush?.cancel()
             flush = nil
@@ -205,9 +204,11 @@ final class RideLiveActivity {
         await chain?.value
     }
 
+    /// Earlier than what is shown after the clock was set back. The same position gives the same date,
+    /// but for the moment that passes between reading two clocks.
     private var needsRenewal: Bool {
         guard let latestStaleDate else { return false }
-        return shownStaleDate.map { latestStaleDate > $0 } ?? true
+        return shownStaleDate.map { abs(latestStaleDate.timeIntervalSince($0)) > 0.1 } ?? true
     }
 
     /// Submits whatever is due now and schedules one wake for the next due item.
