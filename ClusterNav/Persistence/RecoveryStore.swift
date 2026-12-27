@@ -96,12 +96,8 @@ final class RecoveryStore {
     @discardableResult
     private func pruneExpired(now: Date) -> Bool {
         let before = journal
-        if let intent = journal.lastCommitted, now.timeIntervalSince(intent.checkpointAt) >= RecoveryPolicy.lifetime {
-            journal.lastCommitted = nil
-        }
-        if let pending = journal.pendingStart, now.timeIntervalSince(pending.recordedAt) >= RecoveryPolicy.lifetime {
-            journal.pendingStart = nil
-        }
+        if let intent = journal.lastCommitted, !RecoveryPolicy.isCurrent(intent.checkpointAt, now: now) { journal.lastCommitted = nil }
+        if let pending = journal.pendingStart, !RecoveryPolicy.isCurrent(pending.recordedAt, now: now) { journal.pendingStart = nil }
         return before != journal
     }
 

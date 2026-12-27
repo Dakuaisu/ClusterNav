@@ -74,7 +74,7 @@ public enum RecoveryPolicy {
         return committed.map { .resume($0) }
     }
 
-    static func isCurrent(_ date: Date, now: Date) -> Bool {
+    public static func isCurrent(_ date: Date, now: Date) -> Bool {
         let age = now.timeIntervalSince(date)
         return age < lifetime && age > -futureTolerance
     }

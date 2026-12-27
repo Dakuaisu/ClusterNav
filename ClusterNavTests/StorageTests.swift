@@ -198,6 +198,18 @@ struct StorageTests {
         #expect(h.spy.requests.last?.fallback != nil)
     }
 
+    /// The phone's clock was wrong during that ride.
+    @Test func aRideDatedInTheFutureIsRemoved() throws {
+        let h = harness()
+        h.model.recovery.setEnabled(true)
+        h.startRide()
+        let file = storage.appendingPathComponent("recovery.json")
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        let reopened = RecoveryStore(directory: storage, defaults: defaults)
+        #expect(reopened.offer(now: h.clock.wallNow.addingTimeInterval(-86_400)) == nil)
+        #expect(!FileManager.default.fileExists(atPath: file.path), "its destination isn't kept for longer than a day")
+    }
+
     // MARK: Settings and waiting destinations
 
     /// The names of destinations are to go, but there was no room to save that.
