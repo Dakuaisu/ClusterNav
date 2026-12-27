@@ -75,6 +75,21 @@ struct RoadmapTests {
         #expect(asked.first == 1 && h.parking.requests == 1)
     }
 
+    /// The bike is still running, so it hasn't been parked, and that needs a position.
+    @Test func positionsGoOnUntilTheBikeIsParked() {
+        h.startRide()
+        let pump = h.attachBike(RecordingTransport())
+        h.emit(.arrived)
+        h.wait(30 * 60)
+        #expect(h.spy.rests == 0)
+        h.model.bike.disconnect()
+        while pump.hasWriteInFlight { pump.didCompleteWrite(on: .navigation, success: true) }
+        h.wait(10 * 60)
+        #expect(h.spy.rests == 1)
+        h.wait(30 * 60)
+        #expect(h.spy.rests == 1)
+    }
+
     /// GPS stops there, and the ride may go on without the bike's link.
     @Test func theBikeCanBeParkedAtAStopOnTheWay() {
         h.startRide(stop: h.fuel)

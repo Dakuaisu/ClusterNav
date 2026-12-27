@@ -144,6 +144,8 @@ final class SpyProvider: LiveNavigationProvider {
         started += 1
         onStartGuidance?()
     }
+    var rests = 0
+    func rest() { rests += 1 }
     func stop() { stops += 1; onStop?() }
 }
 

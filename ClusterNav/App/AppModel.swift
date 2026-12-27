@@ -2692,10 +2692,19 @@ final class AppModel {
                 finishRecording(ride.id, .completed, startedAt: rideStartedAt)
                 recovery.finish(ride.id, now: clock.wallNow)
                 dropHeldRoutes()
-                arrivalTimer = timers.schedule(after: Self.guidanceAfterArrival) { [weak self] in self?.provider?.rest() }
+                restOnceParked()
             }
         case .ignored:
             break
+        }
+    }
+
+    private func restOnceParked() {
+        arrivalTimer = timers.schedule(after: Self.guidanceAfterArrival) { [weak self] in
+            guard let self else { return }
+            // Where the bike ends up can only be saved while positions still come.
+            let isOnTheMove = bike.state.isReady || parksWhenStopped && rodeOn
+            if parked.automatic, isOnTheMove { restOnceParked() } else { provider?.rest() }
         }
     }
 
