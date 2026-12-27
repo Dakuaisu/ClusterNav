@@ -168,6 +168,18 @@ struct GroupRideTests {
         #expect(roster.riders[0].hasStopped(at: time(2_500)) && roster.riders[0].stoppedSince == time(2_410))
     }
 
+    @Test func nobodyKnowsHowLongSomebodyWithoutGPSHasStood() {
+        var roster = GroupRoster()
+        for i in 0...6 { _ = roster.receive(message(Int64(i + 1), speed: 0), heldFor: .zero, now: time(Double(i) * 10)) }
+        for i in 7...180 {
+            var indoors = message(Int64(i + 1), speed: 0)
+            indoors.position = nil
+            _ = roster.receive(indoors, heldFor: .zero, now: time(Double(i) * 10))
+        }
+        _ = roster.receive(message(200, speed: 0), heldFor: .zero, now: time(1_810))
+        #expect(!roster.riders[0].hasStopped(at: time(1_810)) && roster.riders[0].stoppedSince == nil)
+    }
+
     @Test func replaysAndOldMessagesChangeNothing() {
         var roster = GroupRoster()
         #expect(roster.receive(message(10), heldFor: .zero, now: time(0)) == [.joined("Ravi")])

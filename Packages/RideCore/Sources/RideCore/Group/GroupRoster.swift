@@ -73,8 +73,8 @@ public struct GroupRoster: Sendable {
         var rider: GroupRider
         if let index {
             rider = riders[index]
-            // Without signal for a while, they may have been somewhere else in between.
-            if heard.duration(since: rider.heardAt) > Self.staleAfter { rider.anchor = nil }
+            // Without signal or GPS for a while, they may have been somewhere else in between.
+            if measured.duration(since: rider.measuredAt) > Self.staleAfter { rider.anchor = nil }
         } else {
             // A group is only half as large, so the others have left without a word.
             if riders.count >= Self.maxRiders, let oldest = riders.min(by: { $0.heardAt < $1.heardAt }) { riders.removeAll { $0.id == oldest.id } }
