@@ -58,6 +58,20 @@ struct VoiceRecoveryTests {
         #expect(speech.texts.last == "Turn left.")
     }
 
+    @Test func aSampleEndsWithItsScreenAndNothingElseDoes() {
+        voice.speakSample("In 300 metres, turn left.")
+        voice.stopSample()
+        #expect(speech.stops == 1 && audio.log.last == "deactivate")
+        voice.announce(help)
+        voice.stopSample()
+        #expect(speech.stops == 1 && speech.texts.last == "Ravi: needs help", "news isn't a sample")
+        voice.speakSample("In 300 metres, turn left.")
+        speech.finish()
+        let stops = speech.stops
+        voice.stopSample()
+        #expect(speech.stops == stops, "it had ended by itself")
+    }
+
     @Test func aRiderWhoAsksForADirectionHearsIt() {
         turn(290)
         audio.onInterruption?(true)

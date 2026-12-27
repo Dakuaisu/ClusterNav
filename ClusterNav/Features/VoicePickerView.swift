@@ -43,6 +43,7 @@ struct VoicePickerView: View {
         .navigationTitle("Voice")
         .navigationBarTitleDisplayMode(.inline)
         .task { voices = await SpokenVoice.load() }
+        .onDisappear { model.voice.stopSample() }
     }
 
     private static func place(_ language: String) -> String {

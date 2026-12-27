@@ -74,6 +74,7 @@ struct RouteRehearsalView: View {
         .rideListStyle()
         .navigationTitle("Rehearse the route")
         .navigationBarTitleDisplayMode(.inline)
+        .onDisappear { model.voice.stopSample() }
     }
 
     private func stepButton(_ symbol: String, label: String, perform: @escaping () -> Void) -> some View {

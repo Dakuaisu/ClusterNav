@@ -109,6 +109,7 @@ final class VoiceGuide {
     @ObservationIgnored private var announcement: Announcement?
     @ObservationIgnored private var latest: NavigationSnapshot?
     @ObservationIgnored private var nextTag = 0
+    @ObservationIgnored private var sampleTag: Int?
     @ObservationIgnored private var eligible = false
     @ObservationIgnored private var callActive = false
 
@@ -231,7 +232,15 @@ final class VoiceGuide {
         pending = nil
         stopSpeaking()
         say(VoicePrompt(text: text, priority: .status, session: SessionID(), generation: RouteGeneration(0)))
+        sampleTag = current?.tag
         report()
+    }
+
+    /// The screen it was for has closed.
+    func stopSample() {
+        guard let sampleTag, current?.tag == sampleTag else { return }
+        stopSpeaking()
+        goOn()
     }
 
     /// News, for instance about the group. Waits for directions to finish and never delays one. What is
