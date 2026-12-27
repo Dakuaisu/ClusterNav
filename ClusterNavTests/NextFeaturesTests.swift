@@ -298,11 +298,11 @@ struct NextFeaturesTests {
         group.offer([.init(at: h.office, label: "Office")])
         group.meet(at: h.fuel.coordinate)
         #expect(group.planIsWaiting && group.meetIsWaiting)
-        h.groupTransport.answersPings = false
+        h.groupTransport.answers = false
         h.groupTransport.reachable = true
         h.connectivity.set(true)
         #expect(group.connection == .online && group.planIsWaiting && group.meetIsWaiting, "sent isn't received")
-        h.groupTransport.answersPings = true
+        h.groupTransport.answers = true
         h.wait(40)
         #expect(!group.planIsWaiting && !group.meetIsWaiting)
         group.leave()

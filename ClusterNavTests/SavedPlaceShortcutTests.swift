@@ -226,10 +226,10 @@ struct SavedPlaceShortcutTests {
         h.groupTransport.onOpen?()
         #expect(await answer == "Sent to your group.", "it was only a moment away")
 
-        h.groupTransport.answersPings = false
+        h.groupTransport.answers = false
         group.say(.help)
         #expect(await h.model.tellGroupByVoice(.wait) == "Your call for help hasn't got out yet, so I didn't send that.")
-        h.groupTransport.answersPings = true
+        h.groupTransport.answers = true
         h.wait(12)
         #expect(!group.noteIsWaiting)
 

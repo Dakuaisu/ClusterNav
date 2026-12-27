@@ -219,8 +219,12 @@ struct RoadmapTests {
         h.model.startGroup()
         h.startRide()
         h.model.sharePlanWithGroup()
+        for metres in [0.0, 20, 40] {
+            h.spy.shareHandler?(LocationSample(coordinate: point(0, metres), horizontalAccuracy: 5, timestamp: h.clock.wallNow, speed: 10))
+            h.wait(2)
+        }
         friend.model.joinGroup(try #require(h.model.group.membership?.invite))
-        #expect(friend.model.group.roster.plan == nil)
+        #expect(friend.model.group.riders.map(\.name) == ["Asha"], "the relay had her last message")
         h.timers.advance(by: .seconds(22))
         #expect(friend.model.group.roster.plan?.places.last?.label == "Office")
     }

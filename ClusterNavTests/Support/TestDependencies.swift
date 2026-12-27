@@ -151,13 +151,46 @@ final class FakeParkingLocator: ParkingLocator {
     func cancel() { pending = nil }
 }
 
-/// The relay's behaviour in memory: every rider in a room hears the others.
+/// What relay/src/index.js does, in memory: every rider in a room hears the others.
 @MainActor
 final class FakeRelay {
+    private typealias Held = (message: String, since: MonotonicInstant)
     var members: [FakeGroupTransport] = []
+    /// Version 1 says nothing itself: it neither confirms messages nor keeps one.
+    var version = 2
+    /// The first rider's, to tell how long a message was held.
+    var clock: RideClock?
+    private var kept: [ObjectIdentifier: Held] = [:]
+    private var last: [ObjectIdentifier: Held] = [:]
+    private var now: MonotonicInstant { clock?.now ?? MonotonicInstant(offset: .zero) }
+
+    func greet(_ rider: FakeGroupTransport) {
+        if version > 1 { rider.onText?("relay \(version)") }
+        for other in members where other !== rider && other.room == rider.room {
+            for held in [kept[ObjectIdentifier(other)], last[ObjectIdentifier(other)]].compactMap({ $0 }) {
+                rider.onText?("\(Int(now.duration(since: held.since).seconds * 1_000)) \(held.message)")
+            }
+        }
+    }
+
+    func forget(_ rider: FakeGroupTransport) {
+        members.removeAll { $0 === rider }
+        kept[ObjectIdentifier(rider)] = nil
+        last[ObjectIdentifier(rider)] = nil
+    }
 
     func forward(_ text: String, from sender: FakeGroupTransport) {
-        for member in members where member !== sender && member.room == sender.room { member.onText?("0 " + text) }
+        guard let room = sender.room, members.contains(where: { $0 === sender }), !sender.isFlooding else { return }
+        let keeps = text.hasPrefix("keep "), message = keeps ? String(text.dropFirst(5)) : text
+        if keeps, version == 1 {
+            sender.drop()
+            sender.onClose?(4_002)
+            return
+        }
+        if keeps { kept[ObjectIdentifier(sender)] = (message, now) }
+        last[ObjectIdentifier(sender)] = keeps ? nil : (message, now)
+        for member in members where member !== sender && member.room == room { member.onText?("0 " + message) }
+        if version > 1, sender.answers { sender.onText?("got \(message.prefix(16))") }
     }
 }
 
@@ -165,14 +198,17 @@ final class FakeRelay {
 final class FakeGroupTransport: GroupTransport {
     var onOpen: (() -> Void)?
     var onText: ((String) -> Void)?
-    var onAlive: (() -> Void)?
+    var onAlive: ((Int) -> Void)?
     var onClose: ((Int?) -> Void)?
     let relay: FakeRelay
     private(set) var room: URL?
     private(set) var connects = 0
     private(set) var sent: [String] = []
     var reachable = true
-    var answersPings = true
+    /// Pings, and messages if the relay confirms those.
+    var answers = true
+    /// Too much at once: the relay drops what comes, while Cloudflare goes on answering pings for it.
+    var isFlooding = false
 
     init(relay: FakeRelay = FakeRelay()) { self.relay = relay }
 
@@ -182,6 +218,7 @@ final class FakeGroupTransport: GroupTransport {
         guard reachable else { return }
         relay.members.append(self)
         onOpen?()
+        relay.greet(self)
     }
 
     func send(_ text: String) {
@@ -189,7 +226,7 @@ final class FakeGroupTransport: GroupTransport {
         relay.forward(text, from: self)
     }
 
-    func ping() { if answersPings { onAlive?() } }
+    func ping(_ number: Int) { if answers { onAlive?(number) } }
 
     func close(after last: String?) {
         if let last { send(last) }
@@ -197,7 +234,7 @@ final class FakeGroupTransport: GroupTransport {
     }
 
     func drop() {
-        relay.members.removeAll { $0 === self }
+        relay.forget(self)
         room = nil
     }
 }

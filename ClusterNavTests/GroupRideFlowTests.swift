@@ -124,7 +124,7 @@ struct GroupRideFlowTests {
 
     @Test func aSilentConnectionIsReplaced() throws {
         me.model.startGroup()
-        me.groupTransport.answersPings = false
+        me.groupTransport.answers = false
         wait(50)
         #expect(me.groupTransport.connects == 2)
     }

@@ -66,7 +66,10 @@ struct BugReportTests {
     @Test func aGroupThatWasFullIsNotOfferedAgain() {
         let h = RideHarness()
         h.model.group.name = "Asha"
+        // The relay opens the connection only to say so, without its greeting.
+        h.groupTransport.reachable = false
         h.model.joinGroup(GroupInvite())
+        h.groupTransport.onOpen?()
         h.groupTransport.onClose?(GroupRide.groupFull)
         #expect(!h.model.group.isActive && h.model.group.rejoinable == nil && h.model.group.problem != nil)
         #expect(RideHarness(storage: h.storage, defaults: h.defaults).model.group.rejoinable == nil)

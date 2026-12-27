@@ -52,6 +52,13 @@ struct GroupRideTests {
         }
     }
 
+    @Test func whatTheRelaySaysItselfIsNotAMessage() throws {
+        let sealed = try message(1).sealed(for: invite)
+        #expect(RelayFrame("relay 2") == .version(2) && RelayFrame("got " + sealed.prefix(16)) == .got(RelayFrame.id(of: sealed)))
+        for frame in ["", "relay", "relay x", "got", "later news", "0 " + sealed] { #expect(RelayFrame(frame) == nil, "\(frame)") }
+        for frame in ["relay 2", "got " + sealed] { #expect(GroupMessage.open(frame: frame, invite: invite) == nil, "older apps ignore it") }
+    }
+
     @Test func hostileValuesAreCleaned() throws {
         var odd = message(1)
         odd.name = "A\nvery long name that goes on and on"

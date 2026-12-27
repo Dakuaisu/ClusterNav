@@ -486,7 +486,7 @@ struct GroupConnectionTests {
         h.connectivity.set(true)
         h.wait(8)
         #expect(h.groupTransport.connects == 1, "it answered")
-        h.groupTransport.answersPings = false
+        h.groupTransport.answers = false
         h.connectivity.set(true)
         h.wait(8)
         #expect(h.groupTransport.connects == 2 && h.model.group.connection == .online)
@@ -494,7 +494,7 @@ struct GroupConnectionTests {
 
     @Test func aFriendsLateMessageDoesNotProveTheConnection() throws {
         let invite = try #require(h.model.group.membership?.invite)
-        h.groupTransport.answersPings = false
+        h.groupTransport.answers = false
         h.connectivity.set(true)
         h.wait(1)
         h.groupTransport.onText?("0 " + (try GroupMessage(rider: UUID(), sent: 1, name: "Ravi").sealed(for: invite)))
@@ -504,18 +504,70 @@ struct GroupConnectionTests {
 
     @Test func aMessageIsCalledSentOnlyOnceTheRelayHasIt() {
         let group = h.model.group
-        h.groupTransport.answersPings = false
+        h.groupTransport.answers = false
         group.say(.help)
         #expect(group.noteIsWaiting && group.banner?.text == "Sending: needs help")
         group.say(.fuel)
         #expect(group.banner?.text == "Still sending: needs help", "nothing takes its place until it is out")
         h.wait(26)
         #expect(group.noteIsWaiting && group.banner?.text == "Will send when you're back online: needs help")
-        h.groupTransport.answersPings = true
+        h.groupTransport.answers = true
         h.wait(4)
         #expect(!group.noteIsWaiting && group.banner?.text == "Sent: needs help" && h.groupTransport.connects == 2)
         group.say(.allGood)
         #expect(group.banner?.text == "Sent: all good")
+    }
+
+    /// Cloudflare answers pings by itself, also while the relay drops what comes too fast.
+    @Test func aMessageTheRelayDroppedIsSentAgainAndNotCalledSent() {
+        let group = h.model.group
+        h.groupTransport.isFlooding = true
+        group.say(.help)
+        group.meet(at: h.office)
+        #expect(group.noteIsWaiting && group.meetIsWaiting && group.banner?.text == "Sending: needs help")
+        h.wait(4)
+        #expect(group.noteIsWaiting)
+        h.groupTransport.isFlooding = false
+        h.wait(2)
+        #expect(!group.noteIsWaiting && !group.meetIsWaiting && group.banner?.text == "Sent: needs help")
+    }
+
+    @Test func anOlderRelayIsAskedWithAPing() {
+        let relay = FakeRelay()
+        relay.version = 1
+        let h = RideHarness(relay: relay), group = h.model.group
+        group.name = "Asha"
+        h.model.startGroup()
+        h.groupTransport.answers = false
+        group.say(.fuel)
+        #expect(group.noteIsWaiting)
+        h.groupTransport.answers = true
+        h.wait(2)
+        #expect(!group.noteIsWaiting && group.banner?.text == "Sent: stopping for fuel" && h.groupTransport.connects == 1)
+    }
+
+    @Test func oneUnansweredPingDoesNotEndTheConnectionLater() {
+        h.groupTransport.answers = false
+        h.wait(12)
+        h.groupTransport.answers = true
+        h.wait(12)
+        h.connectivity.set(true)
+        h.wait(8)
+        #expect(h.groupTransport.connects == 1)
+    }
+
+    /// iOS paused the app on a connection that looked fine but carried nothing any more.
+    @Test(arguments: [900, 7_200]) func aCallForHelpThatNeverGotOutIsNotForgotten(_ seconds: Int) {
+        let group = h.model.group
+        (h.groupTransport.answers, h.groupTransport.isFlooding) = (false, true)
+        group.say(.help)
+        h.wait(2)
+        h.clock.advance(by: .seconds(seconds))
+        h.model.foregroundSafetyCheck()
+        #expect(group.noteIsWaiting)
+        (h.groupTransport.answers, h.groupTransport.isFlooding) = (true, false)
+        h.wait(4)
+        #expect(!group.noteIsWaiting && group.banner?.text == "Sent: needs help")
     }
 
     @Test func aGroupThatRanOutWhileTheAppWasPausedIsNotJoinedAgain() {

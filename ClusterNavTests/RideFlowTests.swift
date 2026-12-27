@@ -26,6 +26,7 @@ final class RideHarness {
     init(storage: URL = TestStorage.directory(), defaults: UserDefaults? = nil, activities: FakeActivitySink? = nil,
          relay: FakeRelay = FakeRelay()) {
         groupTransport = FakeGroupTransport(relay: relay)
+        relay.clock = relay.clock ?? timers.clock
         self.storage = storage
         self.defaults = defaults ?? UserDefaults(suiteName: "RideHarness-\(UUID())")!
         model = AppModel(configuration: AppConfiguration(navigationProvider: .apple, googleAPIKey: nil,

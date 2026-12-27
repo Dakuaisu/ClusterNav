@@ -67,10 +67,11 @@ final class GroupRide {
     private(set) var planIsWaiting = false
     private(set) var meetIsWaiting = false
     private(set) var noteIsWaiting = false
-    /// A ping sent after a message is answered only once the relay has that message too.
-    @ObservationIgnored private var pings = (sent: 0, answered: 0)
-    @ObservationIgnored private var planPing: Int?
-    @ObservationIgnored private var meetPing: Int?
+    /// This relay confirms the messages it has passed on. An older one doesn't.
+    @ObservationIgnored private var confirms = false
+    /// Sent on this connection while something in them was still waiting for the relay.
+    @ObservationIgnored private var unproven: [SentMessage] = []
+    @ObservationIgnored private var pings = 0
 
     /// Location sharing should start or stop.
     @ObservationIgnored var onSharingChange: ((Bool) -> Void)?
@@ -107,17 +108,24 @@ final class GroupRide {
     @ObservationIgnored private var apartSince: [UUID: MonotonicInstant] = [:]
     @ObservationIgnored private var planSentAt: MonotonicInstant?
 
+    private struct SentMessage {
+        let id: String
+        /// Sent right after it to a relay that doesn't confirm: answered only once the connection has carried both.
+        let ping: Int?
+        let note: UUID?
+        let meet: Int64?
+        let plan: Int64?
+    }
+
     private struct OutgoingNote {
         let sent: GroupMessage.SentNote
         let kind: GroupMessage.Note
         let written: MonotonicInstant
-        /// It is repeated for a while from here on. Nil while there is no connection.
-        var firstSent: MonotonicInstant?
-        /// The ping whose answer means that the relay has it.
-        var ping: Int?
+        /// The relay has it since then. It is repeated for a while longer, for friends who were without signal.
+        var provenAt: MonotonicInstant?
 
         @MainActor func isOver(at now: MonotonicInstant) -> Bool {
-            if let firstSent { return now.duration(since: firstSent) >= (kind == .help ? GroupRoster.helpLifetime : GroupRide.noteLifetime) }
+            if let provenAt { return now.duration(since: provenAt) >= (kind == .help ? GroupRoster.helpLifetime : GroupRide.noteLifetime) }
             // Old news isn't worth sending, except that someone needs help.
             let limit = GroupRide.unsentNoteLifetime
             return kind != .help && now.duration(since: written) >= limit
@@ -136,6 +144,7 @@ final class GroupRide {
     static let noteLifetime: Duration = .seconds(45)
     static let silenceLimit: Duration = .seconds(25)
     static let connectLimit: Duration = .seconds(12)
+    private static let maxUnproven = 30
     static let groupFull = 4_001
     private static let nameKey = "groupRiderName"
     private static let warnKey = "groupWarnMetres"
@@ -156,7 +165,7 @@ final class GroupRide {
         }
         transport.onOpen = { [weak self] in self?.opened() }
         transport.onText = { [weak self] in self?.received($0) }
-        transport.onAlive = { [weak self] in self?.answered() }
+        transport.onAlive = { [weak self] in self?.answered($0) }
         transport.onClose = { [weak self] in self?.closed($0) }
     }
 
@@ -272,7 +281,6 @@ final class GroupRide {
     func meet(at place: Coordinate?) {
         guard isActive else { return }
         meetIsWaiting = true
-        meetPing = nil
         roster.setMeet(GroupMessage.Meet(at: place, by: GroupMessage.cleaned(name), set: stamp()))
         send()
         onMapChange?()
@@ -283,7 +291,6 @@ final class GroupRide {
         offeredPlan = roster.offer(.init(places: places, by: GroupMessage.cleaned(name), set: stamp()))
         planSentAt = nil
         planIsWaiting = true
-        planPing = nil
         send()
         show(connection == .online ? "Shared your route with the group" : "Will share your route when you're back online")
     }
@@ -313,11 +320,13 @@ final class GroupRide {
 
     private func sendIfDue() {
         let moving = position.map { ($0.speed ?? 2) > 1 } ?? false
-        let interval: Duration = moving ? (savesEnergy() ? .seconds(5) : .seconds(2)) : .seconds(10)
+        let interval: Duration = isWaiting ? Self.tickInterval : moving ? (savesEnergy() ? .seconds(5) : .seconds(2)) : .seconds(10)
         // Half a tick of slack, or every other tick would be skipped.
         if let lastSent, clock.now.duration(since: lastSent) + .seconds(1) <= interval { return }
         send()
     }
+
+    private var isWaiting: Bool { noteIsWaiting || meetIsWaiting || planIsWaiting }
 
     private func send() {
         guard connection == .online, let membership else { return }
@@ -335,16 +344,29 @@ final class GroupRide {
         // Where the rider is and whether they need help matter more than a plan that won't fit.
         guard let sealed = withPlan ?? seal(message) else { return }
         lastSent = clock.now
+        let asks = isWaiting && !confirms
+        if isWaiting {
+            unproven.append(SentMessage(id: RelayFrame.id(of: sealed), ping: asks ? pings + 1 : nil, note: message.note?.id,
+                                        meet: message.meet?.set, plan: withPlan == nil ? nil : offeredPlan?.set))
+            // Of a relay that never answers, the newest are enough.
+            if unproven.count > Self.maxUnproven { unproven.removeFirst() }
+        }
         transport.send(sealed)
-        let isNewNote = note != nil && note?.firstSent == nil
-        if planIsWaiting && planPing == nil && withPlan != nil || meetIsWaiting && meetPing == nil || isNewNote {
-            if withPlan != nil { planPing = pings.sent + 1 }
-            if meetPing == nil { meetPing = pings.sent + 1 }
-            if isNewNote {
-                note?.firstSent = clock.now
-                note?.ping = pings.sent + 1
-            }
-            ping()
+        if asks { ping() }
+    }
+
+    /// The relay has these messages, so nothing in them has to wait any longer.
+    private func prove(_ isProven: (SentMessage) -> Bool) {
+        guard let last = unproven.lastIndex(where: isProven) else { return }
+        let proven = unproven[...last].filter(isProven)
+        // The ones before it were proven earlier, or dropped by the relay.
+        unproven.removeFirst(last + 1)
+        if let plan = offeredPlan?.set, proven.contains(where: { $0.plan == plan }) { planIsWaiting = false }
+        if let meet = roster.meet?.set, proven.contains(where: { $0.meet == meet }) { meetIsWaiting = false }
+        if noteIsWaiting, let note, proven.contains(where: { $0.note == note.sent.id }) {
+            self.note?.provenAt = clock.now
+            noteIsWaiting = false
+            show("Sent: \(Self.label(note.kind))")
         }
     }
 
@@ -357,7 +379,7 @@ final class GroupRide {
         switch connection {
         case .online:
             // A friend's message may still have been on its way, so only the answer to this ping counts.
-            if probe == nil { probe = (pings.sent + 1, clock.now + Self.probeLimit) }
+            if probe == nil { probe = (pings + 1, clock.now + Self.probeLimit) }
             ping()
         case .connecting, .offline:
             guard online else { return }
@@ -380,13 +402,8 @@ final class GroupRide {
         connection = .connecting
         probe = nil
         // Whatever the old connection didn't answer for is sent again on this one.
-        pings = (0, 0)
-        planPing = nil
-        meetPing = nil
-        if noteIsWaiting {
-            note?.firstSent = nil
-            note?.ping = nil
-        }
+        unproven = []
+        confirms = false
         lastHeard = clock.now
         transport.connect(to: url)
     }
@@ -400,18 +417,14 @@ final class GroupRide {
     }
 
     private func ping() {
-        pings.sent += 1
-        transport.ping()
+        pings += 1
+        transport.ping(pings)
     }
 
-    private func answered() {
-        pings.answered += 1
-        if let planPing, pings.answered >= planPing { planIsWaiting = false }
-        if let meetPing, pings.answered >= meetPing { meetIsWaiting = false }
-        if noteIsWaiting, let note, let ping = note.ping, pings.answered >= ping {
-            noteIsWaiting = false
-            show("Sent: \(Self.label(note.kind))")
-        }
+    private func answered(_ number: Int) {
+        if let probe, number >= probe.ping { self.probe = nil }
+        // Cloudflare answers for the relay, also when that has just dropped a message.
+        if !confirms { prove { $0.ping.map { $0 <= number } ?? false } }
         heard()
     }
 
@@ -433,7 +446,8 @@ final class GroupRide {
         }
         connection = .offline
         probe = nil
-        if noteIsWaiting, let note, note.firstSent != nil { show(Self.later(note.kind)) }
+        if noteIsWaiting, let note, unproven.contains(where: { $0.note == note.sent.id }) { show(Self.later(note.kind)) }
+        unproven = []
         let delay = min(1 << min(attempts, 5), 30)
         attempts += 1
         retry?.cancel()
@@ -459,7 +473,7 @@ final class GroupRide {
         forgetOldNote()
         if let probe, now >= probe.until {
             self.probe = nil
-            if connection == .online, pings.answered < probe.ping {
+            if connection == .online {
                 attempts = 0
                 transport.close(after: nil)
                 closed(nil)
@@ -480,6 +494,15 @@ final class GroupRide {
     }
 
     private func received(_ frame: String) {
+        switch RelayFrame(frame) {
+        case .version(let version):
+            confirms = version >= 2
+            return heard()
+        case .got(let id):
+            prove { $0.id == id }
+            return heard()
+        case nil: break
+        }
         guard let membership, let (message, held) = GroupMessage.open(frame: frame, invite: membership.invite),
               message.rider != membership.rider else { return }
         heard()
