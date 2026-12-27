@@ -508,8 +508,11 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         guard !guiding, let p = prepared[handle], p.candidates.contains(where: { $0.option.id == option }) else {
             return false
         }
+        let drawn = overlays.count
         previewing = (handle, option)
         drawRoutes()
+        // One found since the map was framed may lie outside it.
+        if overlays.count != drawn, !riderMovedMap { showWholeRoute() }
         return true
     }
 
@@ -641,9 +644,12 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     private func beginFollowing() {
         follows = true
         metresToTurn = nil
-        guard camera != nil, let lastFix else { return trackHeading() }
-        moveCamera(to: lastFix.sample, animated: followAnimations)
+        guard camera != nil, let currentFix else { return trackHeading() }
+        moveCamera(to: currentFix.sample, animated: followAnimations)
     }
+
+    /// The last position, while it still says where the rider is.
+    private var currentFix: AdmittedFix? { lastFix.flatMap { clock.now < $0.expiresAt ? $0 : nil } }
 
     /// MapKit turns the position on with it, which a map out of sight has to do without.
     private func trackHeading() {
@@ -664,9 +670,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
 
     private func follow(_ sample: LocationSample) {
         guard follows, guiding || roaming, sample.horizontalAccuracy <= FixRequirement.current.maxAccuracy else { return }
-        let isSeen = mapView.showsUserLocation && UIApplication.shared.applicationState != .background
         // MapKit stops following when the panels change size while the map is still on its way to the rider.
-        if camera == nil, isSeen, mapView.userTrackingMode == .none { trackHeading() }
+        if camera == nil, isMapSeen, mapView.userTrackingMode == .none { trackHeading() }
         guard zoomsWithSpeed else { return }
         let speed = max(sample.speed ?? 0, 0)
         // Standing still, the course means nothing: the last one is kept.
@@ -677,7 +682,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         cameraMovedAt = clock.now
         if camera == nil { camera = FollowCamera() }
         camera?.update(speed: speed, metresToTurn: metresToTurn)
-        guard isSeen else { return }
+        guard isMapSeen else { return }
         moveCamera(to: sample, animated: followAnimations)
     }
 
@@ -713,7 +718,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
             mapView.setUserTrackingMode(hiddenTrackingMode, animated: false)
         }
         if visible { hiddenTrackingMode = nil }
-        if visible, follows, camera != nil, let lastFix { moveCamera(to: lastFix.sample, animated: false) }
+        if visible, follows, camera != nil, let currentFix { moveCamera(to: currentFix.sample, animated: false) }
+        if visible, showsGroup { fitGroup(animated: false) }
         if visible { acquire(.map) } else { release(.map) }
         if visible, !centredOnce, !guiding, !roaming, overlays.isEmpty {
             centredOnce = true
@@ -751,28 +757,32 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
 
     func showGroup(_ markers: [GroupMarker], meeting: Coordinate?) {
         groupLayer.show(markers, meeting: meeting, animated: followAnimations)
-        if markers.isEmpty { showsGroup = false } else if showsGroup { fitGroup() }
+        guard !markers.isEmpty else { return showsGroup = false }
+        // Every two seconds is a lot of work for a map nobody sees.
+        if showsGroup, isMapSeen { fitGroup(animated: followAnimations) }
     }
 
     func focusOnRider(_ id: UUID) {
         guard let place = groupLayer.coordinate(of: id) else { return }
         showsGroup = false
-        frame([place], minimumMetres: 600)
+        frame([place], minimumMetres: 600, animated: followAnimations)
     }
 
     func showWholeGroup() {
         showsGroup = true
-        fitGroup()
+        fitGroup(animated: followAnimations)
     }
 
-    private func fitGroup() {
-        let me = lastFix.map { CLLocationCoordinate2D(latitude: $0.sample.coordinate.latitude,
-                                                      longitude: $0.sample.coordinate.longitude) }
-        frame(groupLayer.coordinates + [me].compactMap { $0 }, minimumMetres: 600)
+    private var isMapSeen: Bool { mapView.showsUserLocation && UIApplication.shared.applicationState != .background }
+
+    private func fitGroup(animated: Bool) {
+        let me = currentFix.map { CLLocationCoordinate2D(latitude: $0.sample.coordinate.latitude,
+                                                         longitude: $0.sample.coordinate.longitude) }
+        frame(groupLayer.coordinates + [me].compactMap { $0 }, minimumMetres: 600, animated: animated)
     }
 
     /// Stops following the rider until the re-centre button is tapped.
-    private func frame(_ places: [CLLocationCoordinate2D], minimumMetres: Double) {
+    private func frame(_ places: [CLLocationCoordinate2D], minimumMetres: Double, animated: Bool) {
         guard let first = places.first else { return }
         var rect = MKMapRect(origin: MKMapPoint(first), size: MKMapSize(width: 0, height: 0))
         for place in places { rect = rect.union(MKMapRect(origin: MKMapPoint(place), size: MKMapSize(width: 0, height: 0))) }
@@ -780,9 +790,10 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         rect = rect.insetBy(dx: min(0, (rect.width - least) / 2), dy: min(0, (rect.height - least) / 2))
         riderMovedMap = true
         follows = false
+        hiddenTrackingMode = nil
         mapView.setUserTrackingMode(.none, animated: false)
         mapView.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 56, left: 40, bottom: GroupMapLayer.bottomControls, right: 40),
-                                  animated: true)
+                                  animated: animated)
     }
 
     var riddenLine: (line: RouteLine, along: Double)? {
@@ -1027,7 +1038,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         let rect = overlays.dropFirst().reduce(first.boundingMapRect) { $0.union($1.boundingMapRect) }
         // MapKit adds this to the layout margins, which already cover the panels. The
         // extra room at the top is for the time label standing on the route.
-        mapView.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 56, left: 28, bottom: 20, right: 28), animated: true)
+        mapView.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 56, left: 28, bottom: 20, right: 28), animated: followAnimations)
     }
 
     nonisolated static let selectedTitle = "selected"

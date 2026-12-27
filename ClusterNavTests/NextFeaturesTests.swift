@@ -54,6 +54,7 @@ struct NextFeaturesTests {
         let map = try #require(provider.mapHostView as? MKMapView)
         map.frame = CGRect(x: 0, y: 0, width: 390, height: 800)
         provider.setFollowAnimations(false)
+        provider.setMapVisible(true)
         var shows: [Bool] = []
         provider.onGroupViewChange = { shows.append($0) }
         provider.sharePositions { _ in }
