@@ -224,6 +224,16 @@ struct NextFeaturesTests {
         #expect(h.model.isRiding && h.model.freeRide == nil)
     }
 
+    @Test func recordingStaysOffWhenTheRideCannotStart() {
+        h.model.askAboutFreeRide()
+        h.model.locationAuthorization = { .denied }
+        h.model.startFreeRide(recording: true)
+        #expect(h.model.freeRide == nil && !h.model.tracks.enabled)
+        h.model.locationAuthorization = { .authorizedWhenInUse }
+        h.model.startFreeRide(recording: true)
+        #expect(h.model.freeRide != nil && h.model.tracks.isRecording)
+    }
+
     @Test func nothingIsAskedOrRecordedWhenARideCannotStart() {
         h.model.setSimulationMode(true)
         h.model.askAboutFreeRide()

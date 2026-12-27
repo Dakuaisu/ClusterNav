@@ -2444,10 +2444,12 @@ final class AppModel {
     }
 
     /// Out without a destination: recording, the map and the group, but no directions.
-    func startFreeRide() {
+    /// `recording` turns GPS tracks on, for later rides too.
+    func startFreeRide(recording: Bool = false) {
         guard stage == .choosing || isFailed else { return }
         freeRideMessage = freeRideBlocker
         guard freeRideMessage == nil, let provider else { return }
+        if recording { tracks.setEnabled(true) }
         let now = clock.wallNow
         let ride = FreeRide(id: RideID(), startedAt: now)
         freeRide = ride

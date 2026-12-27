@@ -157,10 +157,7 @@ struct FreeRideQuestion: ViewModifier {
             if model.recordsRides {
                 Button("Start riding") { model.startFreeRide() }
             } else {
-                Button("Record GPS track") {
-                    model.tracks.setEnabled(true)
-                    model.startFreeRide()
-                }
+                Button("Record GPS track") { model.startFreeRide(recording: true) }
                 Button("Ride without recording") { model.startFreeRide() }
             }
         } message: {
