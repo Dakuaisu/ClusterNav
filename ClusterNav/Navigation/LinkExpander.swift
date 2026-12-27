@@ -36,11 +36,13 @@ enum LinkExpander {
     static func end(of response: URLResponse) -> URL? {
         guard let response = response as? HTTPURLResponse, !(300..<400).contains(response.statusCode),
               let final = response.url, mayFollow(final) else { return nil }
-        guard final.host?.lowercased().hasPrefix("consent.") == true else { return final }
+        guard isConsentPage(final) else { return final }
         // The page about cookies is no place itself, only what it leads on to.
         return URLComponents(url: final, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "continue" }?.value
-            .flatMap(URL.init(string:)).flatMap { mayFollow($0) ? $0 : nil }
+            .flatMap(URL.init(string:)).flatMap { mayFollow($0) && !isConsentPage($0) ? $0 : nil }
     }
+
+    private static func isConsentPage(_ url: URL) -> Bool { url.host?.lowercased().hasPrefix("consent.") == true }
 }
 
 private final class RedirectGuard: NSObject, URLSessionTaskDelegate, @unchecked Sendable {

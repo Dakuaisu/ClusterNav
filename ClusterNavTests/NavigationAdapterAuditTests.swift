@@ -227,7 +227,8 @@ struct NavigationAdapterAuditTests {
 
     /// The page that asks about cookies carries the address it came from, which may be anybody's.
     @Test(arguments: ["https://consent.google.com/m?continue=https://elsewhere.example/@12.97,77.59", "https://consent.google.com/m?hl=en&q=12.97,77.59",
-                      "https://CONSENT.google.com/m?continue=http://www.google.com/maps/@12.97,77.59,15z"])
+                      "https://CONSENT.google.com/m?continue=http://www.google.com/maps/@12.97,77.59,15z",
+                      "https://consent.google.com/m?continue=https://consent.google.com/m?continue=https://elsewhere.example/@12.97,77.59"])
     func aConsentPageIsNeverThePlace(_ link: String) throws {
         let url = try #require(URL(string: link))
         let answer = try #require(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
