@@ -266,7 +266,11 @@ final class SimulationUITests: XCTestCase {
         XCTAssertFalse(raw.isEnabled)
         XCTAssertTrue(reveal(toggle, up: false))
         toggle.switches.firstMatch.tap()
-        XCTAssertTrue(waitForSwitch(toggle, on: true))
+        // While the list still moves, a tap only stops it.
+        if !waitForSwitch(toggle, on: true) {
+            toggle.switches.firstMatch.tap()
+            XCTAssertTrue(waitForSwitch(toggle, on: true))
+        }
         XCTAssertTrue(reveal(raw))
         let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: raw)
         XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
