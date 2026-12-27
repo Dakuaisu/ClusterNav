@@ -456,6 +456,18 @@ struct BikeLinkTests {
         #expect(h.link.state == .reconnecting(attempt: 2), "nor one that stops answering")
     }
 
+    @Test func aPodThatConnectsBeforeThePhoneIsReadyWaitsForIt() throws {
+        let bike = FakeBike(name: "RE_DISP"), h = LinkHarness([bike])
+        h.pick(bike)
+        bike.state = .connected
+        h.link.connected(bike.identifier)
+        #expect(h.link.state == .connecting && bike.serviceSearches == 0)
+        try offerReplies(h)
+        #expect(h.link.state == .discovering && bike.serviceSearches == 1)
+        h.open(bike, .tripper)
+        #expect(h.link.state == .needsCode(wasWrong: false) && bike.serviceSearches == 1)
+    }
+
     @Test func aPhoneWithoutTheReplyServiceSaysSoAtOnce() throws {
         let bike = FakeBike(name: "RE_DISP"), h = LinkHarness([bike])
         h.pick(bike)

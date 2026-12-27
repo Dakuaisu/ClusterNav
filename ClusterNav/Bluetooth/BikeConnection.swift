@@ -951,6 +951,10 @@ extension BikeConnection {
 
     func connected(_ id: UUID) {
         guard isCurrent(id), let peripheral, state != .discovering, !state.isReady else { return }
+        // A connection iOS had kept can come up before the phone is ready for a Pod's answers.
+        if profile.answersOnPhone, let replies, !replies.isReady {
+            return prepare(replies, for: peripheral, epoch: lifecycle.epoch)
+        }
         discoverLink(peripheral)
     }
 
