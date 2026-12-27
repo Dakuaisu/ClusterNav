@@ -22,10 +22,13 @@ final class WebSocketGroupTransport: NSObject, GroupTransport, URLSessionWebSock
     var onText: ((String) -> Void)?
     var onAlive: ((Int) -> Void)?
     var onClose: ((Int?) -> Void)?
-    private var session: URLSession?
+    private(set) var session: URLSession?
     private var task: URLSessionWebSocketTask?
+    private let goodbyeLimit: Duration
 
     static let tooLarge = 8_192
+
+    init(goodbyeLimit: Duration = .seconds(5)) { self.goodbyeLimit = goodbyeLimit }
 
     func connect(to url: URL) {
         close(after: nil)
@@ -59,6 +62,11 @@ final class WebSocketGroupTransport: NSObject, GroupTransport, URLSessionWebSock
         self.task = nil
         guard let last else { return task.cancel(with: .normalClosure, reason: nil) }
         task.send(.string(last)) { _ in task.cancel(with: .normalClosure, reason: nil) }
+        // Without signal it is never sent, and the connection would stay for good.
+        Task { [goodbyeLimit] in
+            try? await Task.sleep(for: goodbyeLimit)
+            task.cancel()
+        }
     }
 
     private func receive(on task: URLSessionWebSocketTask) {
