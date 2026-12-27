@@ -299,6 +299,36 @@ struct GroupRideFlowTests {
         #expect(!me.model.group.isActive && me.model.group.problem != nil, "twelve hours after joining, by any clock")
     }
 
+    @Test func comingBackKeepsThePlaceInTheGroup() throws {
+        try joinBoth()
+        me.model.group.role = .lead
+        wait(3)
+        #expect(friend.model.group.riders.first?.role == .lead)
+        let restarted = RideHarness(storage: me.storage, defaults: me.defaults, relay: relay)
+        me.groupTransport.drop()
+        restarted.model.rejoinGroup()
+        #expect(restarted.model.group.role == .lead && friend.model.group.riders.count == 1)
+        restarted.model.group.leave()
+        #expect(restarted.model.group.role == nil)
+        restarted.model.rejoinGroup()
+        #expect(restarted.model.group.role == .lead)
+        restarted.model.startGroup()
+        #expect(restarted.model.group.role == nil, "another group")
+    }
+
+    /// Joined without signal, so the relay never had this rider.
+    @Test func aRiderWhoWasNeverLetInHasNoPlaceToComeBackTo() throws {
+        me.groupTransport.reachable = false
+        let invite = GroupInvite()
+        me.model.joinGroup(invite)
+        me.model.group.leave()
+        me.model.rejoinGroup()
+        #expect(me.model.group.membership?.invite == invite)
+        me.groupTransport.onOpen?()
+        me.groupTransport.onClose?(GroupRide.groupFull)
+        #expect(!me.model.group.isActive && me.model.group.rejoinable == nil && me.model.group.problem != nil)
+    }
+
     @Test func aClockSetBackALittleDoesNotEndTheGroup() throws {
         for (seconds, isCurrent) in [(60.0, true), (3_600, false)] {
             let storage = TestStorage.directory()

@@ -34,6 +34,9 @@ final class GroupRide {
         let invite: GroupInvite
         let rider: UUID
         let joinedAt: Date
+        var role: GroupMessage.Role?
+        /// The relay has let this rider in. Older versions didn't write that down.
+        var wasAdmitted: Bool?
     }
 
     private(set) var membership: Membership?
@@ -57,9 +60,14 @@ final class GroupRide {
     var warnMetres: Double {
         didSet { defaults.set(warnMetres, forKey: Self.warnKey) }
     }
-    /// This rider's place in the group, until they leave it.
+    /// This rider's place in the group, also when they come back to it.
     var role: GroupMessage.Role? {
-        didSet { if role != oldValue { send() } }
+        get { membership?.role }
+        set {
+            guard newValue != role else { return }
+            change { $0.role = newValue }
+            send()
+        }
     }
     /// What this rider offered the group to follow.
     private(set) var offeredPlan: GroupMessage.Plan?
@@ -193,7 +201,7 @@ final class GroupRide {
 
     // MARK: Joining and leaving
 
-    func start() { join(Membership(invite: GroupInvite(), rider: UUID(), joinedAt: clock.wallNow)) }
+    func start() { join(Membership(invite: GroupInvite(), rider: UUID(), joinedAt: clock.wallNow, wasAdmitted: false)) }
 
     func join(_ invite: GroupInvite) {
         if invite == membership?.invite {
@@ -202,7 +210,7 @@ final class GroupRide {
         }
         // The same rider coming back, not a second one beside their own ghost.
         if let rejoinable, rejoinable.invite == invite { return rejoin() }
-        join(Membership(invite: invite, rider: UUID(), joinedAt: clock.wallNow))
+        join(Membership(invite: invite, rider: UUID(), joinedAt: clock.wallNow, wasAdmitted: false))
     }
 
     func rejoin() {
@@ -210,7 +218,14 @@ final class GroupRide {
             forget()
             return
         }
-        join(rejoinable, returning: true)
+        join(rejoinable, returning: rejoinable.wasAdmitted ?? true)
+    }
+
+    private func change(_ edit: (inout Membership) -> Void) {
+        guard var changed = membership else { return }
+        edit(&changed)
+        membership = changed
+        try? file.save(changed)
     }
 
     private func join(_ new: Membership, returning: Bool = false) {
@@ -242,7 +257,8 @@ final class GroupRide {
         let left = endsAt.duration(since: clock.now).seconds
         // Dated by the phone's clock as it is now, which may have been corrected since.
         rejoinable = left <= 0 ? nil : Membership(invite: membership.invite, rider: membership.rider,
-                                                  joinedAt: clock.wallNow.addingTimeInterval(left - Self.lifetime))
+                                                  joinedAt: clock.wallNow.addingTimeInterval(left - Self.lifetime),
+                                                  role: membership.role, wasAdmitted: membership.wasAdmitted)
         if let rejoinable { try? file.save(rejoinable) }
         tick?.cancel()
         retry?.cancel()
@@ -254,7 +270,6 @@ final class GroupRide {
         lastSent = nil
         warned = []
         apartSince = [:]
-        role = nil
         offeredPlan = nil
         planIsWaiting = false
         meetIsWaiting = false
@@ -455,6 +470,7 @@ final class GroupRide {
         lastHeard = clock.now
         attempts = 0
         admitted = true
+        if membership?.wasAdmitted != true { change { $0.wasAdmitted = true } }
     }
 
     private func closed(_ code: Int?) {
