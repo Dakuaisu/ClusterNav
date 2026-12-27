@@ -181,6 +181,8 @@ protocol LiveNavigationProvider: AnyObject {
     /// Follows the rider without a route: every accepted position reaches `onFix`, with the
     /// phone locked too, until `stop()`.
     func startRoaming()
+    /// The ride has arrived: positions stop, but for what the map on screen and the group still need.
+    func rest()
     func stop()
     /// Every accepted position goes to `handler`, riding or not and with the phone locked,
     /// until this is called with nil.
@@ -227,6 +229,7 @@ extension LiveNavigationProvider {
 extension LiveNavigationProvider {
     func guideFromLastFix() {}
     func startRoaming() {}
+    func rest() {}
     func setZoomsWithSpeed(_ on: Bool) {}
     func setDrivingSide(_ side: DrivingSide) {}
     func sharePositions(with handler: ((LocationSample) -> Void)?) {}

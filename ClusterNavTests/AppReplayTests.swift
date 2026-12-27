@@ -63,6 +63,22 @@ struct AppReplayTests {
         #expect(runner.model.routeOperation == .failed(.manual, RouteRequestFailure.network.message))
     }
 
+    /// Long enough to park, but not until somebody remembers to end the ride.
+    @Test(arguments: [false, true]) func positionsStopAWhileAfterArriving(_ inGroup: Bool) {
+        let runner = AppReplayRunner()
+        _ = runner.run([.fix(x: 0, y: 0), .confirm, .routeOK, .start] + (inGroup ? [.joinGroup] : []))
+        for y in stride(from: 50.0, through: 500, by: 50) { _ = runner.run([.advance(milliseconds: 5_000), .fix(x: 0, y: y)]) }
+        for x in stride(from: -50.0, through: -400, by: -50) { _ = runner.run([.advance(milliseconds: 5_000), .fix(x: x, y: 500)]) }
+        #expect(runner.model.guidance?.state == .arrived && runner.location.isRunning)
+        _ = runner.run([.advance(milliseconds: 5 * 60_000)])
+        #expect(runner.location.isRunning)
+        let log = runner.run([.advance(milliseconds: 5 * 60_000)])
+        #expect(runner.location.isRunning == inGroup, "friends still see where the rider is")
+        #expect(log.last?.contains("navigating health=go") == true && runner.model.guidance?.state == .arrived)
+        runner.model.stopNavigation()
+        #expect(!runner.location.isRunning)
+    }
+
     @Test func replayIsDeterministic() {
         let first = AppReplayRunner().run(Self.ride)
         for _ in 0..<100 { #expect(AppReplayRunner().run(Self.ride) == first) }

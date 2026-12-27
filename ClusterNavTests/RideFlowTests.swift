@@ -274,6 +274,17 @@ struct RouteTransactionTests {
         h.timers.advance(by: .seconds(60))
         #expect(h.model.counters.wakes == wakes, "and stops after the ride")
     }
+
+    @Test func aSimulatedRideRestsOnceItHasArrived() {
+        h.model.setSimulationMode(true)
+        h.startRide()
+        h.timers.advance(by: .seconds(300))
+        #expect(h.model.guidance?.state == .arrived)
+        let wakes = h.model.counters.wakes
+        h.timers.advance(by: .seconds(60))
+        #expect(h.model.counters.wakes - wakes <= 2)
+        #expect(h.model.health.directionEligible && h.model.health.items.isEmpty, "\(h.model.health.primary.message)")
+    }
 }
 
 @MainActor

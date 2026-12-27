@@ -393,6 +393,7 @@ final class AppModel {
     @ObservationIgnored private var wakeAt: MonotonicInstant?
     @ObservationIgnored private var rideStartedAt: Date?
     @ObservationIgnored private var arrivalFinalized = false
+    @ObservationIgnored private var arrivalTimer: TimerToken?
     private struct PendingTrackFix {
         let measuredAt: MonotonicInstant
         let expiresAt: MonotonicInstant
@@ -452,6 +453,8 @@ final class AppModel {
 
     static let operationDeadline: Duration = .seconds(30)
     static let previewLifetime: Duration = .seconds(120)
+    /// Long enough to find somewhere to park.
+    static let guidanceAfterArrival: Duration = .seconds(600)
     static let routeCheckInterval: Duration = .seconds(300)
     /// After an offer that wasn't taken.
     static let fasterPause: Duration = .seconds(900)
@@ -2515,6 +2518,7 @@ final class AppModel {
         endRouteChecks()
         cancelStopSearch()
         signalRetry?.cancel()
+        arrivalTimer?.cancel()
         if let op = operation {
             finishOperation(op)
             restoreReplacementInbox(op)
@@ -2674,6 +2678,7 @@ final class AppModel {
                 finishRecording(ride.id, .completed, startedAt: rideStartedAt)
                 recovery.finish(ride.id, now: clock.wallNow)
                 dropHeldRoutes()
+                arrivalTimer = timers.schedule(after: Self.guidanceAfterArrival) { [weak self] in self?.provider?.rest() }
             }
         case .ignored:
             break
@@ -2913,7 +2918,7 @@ final class AppModel {
     private func scheduleWake() {
         var deadlines: [MonotonicInstant] = []
         if let due = coordinator.nextDeadline { deadlines.append(due) }
-        if fixture != nil, isRiding { deadlines.append(clock.now + Self.fixtureTick) }
+        if fixture != nil, isRiding, !arrivalFinalized { deadlines.append(clock.now + Self.fixtureTick) }
         if isRiding, let measured = guidance?.measurementAt {
             let expiry = measured + RideHealthEvaluator.maxMeasurementAge
             if expiry > clock.now { deadlines.append(expiry) }

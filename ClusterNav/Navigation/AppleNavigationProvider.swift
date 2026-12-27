@@ -609,6 +609,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         if let lastFix, clock.now < lastFix.expiresAt { handle(lastFix) }
     }
 
+    func rest() { release(.guidance) }
+
     func stop() {
         if let pendingOperation { cancelPreparation(pendingOperation) }
         let pending = waiters
@@ -945,7 +947,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         if owners.isEmpty && waiters.isEmpty {
             location.stop()
         } else {
-            location.start(background: guiding || roaming || shareHandler != nil)
+            location.start(background: owners.contains(.guidance) || shareHandler != nil)
         }
     }
 

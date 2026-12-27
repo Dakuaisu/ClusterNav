@@ -103,6 +103,8 @@ public enum RideHealthEvaluator {
     public static func evaluate(_ input: RideHealthInput) -> RideHealth {
         var items: [RideHealth.Item] = []
         let riding = input.phase == .navigating
+        // It stays true indoors and with the ignition off.
+        let arrived = riding && input.navigationState == .arrived
 
         let positionOK: Bool
         switch input.position {
@@ -110,6 +112,8 @@ public enum RideHealthEvaluator {
             positionOK = false
             items.append(.init(kind: .position, severity: .critical,
                                message: "Location access is off - directions stopped.", action: .openSettings))
+        case .none where arrived, .measured where arrived:
+            positionOK = true
         case .none:
             positionOK = false
             if riding {
@@ -170,7 +174,7 @@ public enum RideHealthEvaluator {
             break
         }
 
-        if riding {
+        if riding, !arrived {
             switch input.link {
             case .ready:
                 switch input.delivery {
