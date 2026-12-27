@@ -55,7 +55,8 @@ struct RidePanel<Content: View, Footer: View>: View {
                 Capsule()
                     .fill(.secondary.opacity(0.45))
                     .frame(width: 40, height: 5)
-                    .frame(maxWidth: .infinity, minHeight: 28)
+                    .padding(.top, 11)
+                    .frame(maxWidth: .infinity, minHeight: Self.handleHeight, alignment: .top)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -99,13 +100,15 @@ struct RidePanel<Content: View, Footer: View>: View {
     private var maximumHeight: CGFloat {
         let preferredMapSpace = min(120, availableHeight * 0.18)
         let minimumMapSpace = min(80, availableHeight * 0.15)
-        let spaceForControls = min(availableHeight - minimumMapSpace, 28 + footerHeight + 72)
+        let spaceForControls = min(availableHeight - minimumMapSpace, Self.handleHeight + footerHeight + 72)
         return max(0, min(availableHeight - preferredMapSpace, limit), spaceForControls)
     }
 
     private var minimumHeight: CGFloat {
-        min(max(168, 28 + footerHeight + 72), maximumHeight)
+        min(max(168, Self.handleHeight + footerHeight + 72), maximumHeight)
     }
+
+    private static var handleHeight: CGFloat { 44 }
 
     private func height(for size: RidePanelSize) -> CGFloat {
         min(max(minimumHeight, availableHeight * size.fraction), maximumHeight)

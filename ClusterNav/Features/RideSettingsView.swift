@@ -199,10 +199,15 @@ struct RideSettingsView: View {
     @ViewBuilder
     private func shortcutRow(_ title: String, place: Favourite?, shortcut: AppModel.Shortcut) -> some View {
         if let place {
-            LabeledContent(title, value: place.label)
-                .swipeActions {
-                    Button("Clear", role: .destructive) { model.clearShortcut(shortcut) }
+            HStack {
+                LabeledContent(title, value: place.label)
+                RowMenu(name: title) {
+                    Button("Clear \(title)", systemImage: "trash", role: .destructive) { model.clearShortcut(shortcut) }
                 }
+            }
+            .swipeActions {
+                Button("Clear", role: .destructive) { model.clearShortcut(shortcut) }
+            }
         } else {
             LabeledContent(title, value: "Not set")
         }

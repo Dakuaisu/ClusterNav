@@ -18,7 +18,7 @@ struct RideHealthView: View {
                         .foregroundStyle(Self.tint(item.severity))
                         .font(index == 0 ? .body.weight(.semibold) : .subheadline)
                     Spacer(minLength: 8)
-                    if let action = item.action { actionButton(action) }
+                    if let action = item.action { actionButton(action).controlSize(.large) }
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier(index == 0 ? "rideHealth" : "rideHealth-\(index)")
@@ -89,6 +89,7 @@ struct RouteOperationRow: View {
                 Button("Cancel") { model.cancelRouteOperation() }.buttonStyle(.bordered)
                     .accessibilityIdentifier("cancelRerouteButton")
             }
+            .controlSize(.large)
         case .failed(let reason, let message):
             VStack(alignment: .leading, spacing: 8) {
                 Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
@@ -101,6 +102,7 @@ struct RouteOperationRow: View {
                     }
                     Button("Dismiss") { model.dismissRouteError() }.buttonStyle(.bordered)
                 }
+                .controlSize(.large)
             }
         }
     }

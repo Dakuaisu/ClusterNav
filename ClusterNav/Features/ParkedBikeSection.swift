@@ -20,6 +20,8 @@ struct ParkedBikeSection: View {
                 .id(spot.savedAt)
                 .frame(height: 180)
                 .listRowInsets(EdgeInsets())
+                // A finger on it scrolls the list. Walk to my bike has a map to look around on.
+                .allowsHitTesting(false)
                 .accessibilityLabel("Map showing where your bike was left")
                 VStack(alignment: .leading, spacing: 2) {
                     TimelineView(.everyMinute) { _ in

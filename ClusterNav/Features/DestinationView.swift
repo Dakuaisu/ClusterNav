@@ -415,10 +415,13 @@ private struct ShortcutSetup: View {
                         if search.isResolving {
                             ProgressView()
                         } else if !search.query.isEmpty {
-                            Button("Clear search", systemImage: "xmark.circle.fill") { search.clear() }
-                                .labelStyle(.iconOnly)
-                                .buttonStyle(.plain)
-                                .foregroundStyle(.secondary)
+                            Button { search.clear() } label: {
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                                    .frame(width: 44, height: 44, alignment: .trailing)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Clear search")
                         }
                     }
                     ForEach(search.suggestions) { suggestion in
