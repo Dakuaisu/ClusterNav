@@ -315,6 +315,24 @@ struct BugReportTests {
         #expect(map.subviews.contains { $0.gestureRecognizers?.isEmpty == false })
     }
 
+    @Test func aPlaceHeldAgainWaitsForItsNameAnew() {
+        let h = RideHarness()
+        h.model.namePlace = { _ in nil }
+        func preview() {
+            h.model.propose(h.office, label: "Office")
+            h.model.confirmDestination(label: "Office", saveAsFavourite: nil)
+            h.spy.pendingRoute?(.success(h.spy.options))
+        }
+        preview()
+        h.spy.onLongPress?(h.fuel.coordinate)
+        h.timers.advance(by: .milliseconds(600))
+        h.spy.onLongPress?(h.fuel.coordinate)
+        h.timers.advance(by: .milliseconds(600))
+        #expect(h.model.droppedPin == nil, "the first wait is over, not the second")
+        h.timers.advance(by: .milliseconds(400))
+        #expect(h.model.droppedPin != nil)
+    }
+
     @Test func aHeldPlaceIsForgottenWhenThePreviewGoesAway() {
         let h = RideHarness()
         h.model.propose(h.office, label: "Office")

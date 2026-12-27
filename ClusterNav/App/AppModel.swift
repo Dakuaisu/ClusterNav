@@ -335,6 +335,7 @@ final class AppModel {
     /// Asked for by voice: ride as soon as the route is there.
     @ObservationIgnored var startsWhenReady = false
     @ObservationIgnored private var heldPlace: Coordinate?
+    @ObservationIgnored private var heldPlaceTimer: TimerToken?
     var showingGroup = false
     /// The map is keeping everyone in the group in view.
     private(set) var mapShowsGroup = false
@@ -755,7 +756,8 @@ final class AppModel {
         case .preview where mode == .simulation || proposal?.reason == .initial:
             // The question can't change its title once it is up, so the name gets a moment to arrive.
             heldPlace = place
-            _ = timers.schedule(after: .seconds(1)) { [weak self] in self?.askAboutHeldPlace(place) }
+            heldPlaceTimer?.cancel()
+            heldPlaceTimer = timers.schedule(after: .seconds(1)) { [weak self] in self?.askAboutHeldPlace(place) }
         default:
             return
         }
