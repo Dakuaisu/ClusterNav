@@ -108,7 +108,8 @@ final class AppReplayRunner {
             model.startGroup()
             guard let invite = model.group.membership?.invite, let room = mine.room else { return }
             friend.onText = { [weak self] frame in
-                if let message = GroupMessage.open(frame: frame, invite: invite)?.message { self?.friendHeard.append(message) }
+                guard let self, let heard = GroupMessage.open(frame: frame, invite: invite, now: timers.clock.wallNow) else { return }
+                friendHeard.append(heard.message)
             }
             friend.connect(to: room)
         case .say(let note):

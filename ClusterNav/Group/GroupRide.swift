@@ -517,7 +517,7 @@ final class GroupRide {
             return heard()
         case nil: break
         }
-        guard let membership, let (message, held) = GroupMessage.open(frame: frame, invite: membership.invite),
+        guard let membership, let (message, held) = GroupMessage.open(frame: frame, invite: membership.invite, now: clock.wallNow),
               message.rider != membership.rider else { return }
         heard()
         now = clock.now

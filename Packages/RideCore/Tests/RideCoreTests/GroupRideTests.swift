@@ -8,6 +8,7 @@ private func time(_ seconds: Double) -> MonotonicInstant { MonotonicInstant(offs
 struct GroupRideTests {
     let invite = GroupInvite()
     let ravi = UUID()
+    let today = Date(timeIntervalSince1970: 1_800_000_000)
 
     func message(_ sent: Int64, at place: Coordinate = at(0, 0), speed: Double? = 10, note: GroupMessage.SentNote? = nil,
                  meet: GroupMessage.Meet? = nil, leaving: Bool? = nil) -> GroupMessage {
@@ -41,14 +42,14 @@ struct GroupRideTests {
         let sent = message(5)
         let sealed = try sent.sealed(for: invite)
         #expect(sealed.count < 2_048 && !sealed.contains("Ravi"))
-        let opened = try #require(GroupMessage.open(frame: "1500 " + sealed, invite: invite))
+        let opened = try #require(GroupMessage.open(frame: "1500 " + sealed, invite: invite, now: today))
         #expect(opened.message == sent && opened.heldFor == .milliseconds(1_500))
-        #expect(GroupMessage.open(frame: "0 " + sealed, invite: GroupInvite()) == nil)
+        #expect(GroupMessage.open(frame: "0 " + sealed, invite: GroupInvite(), now: today) == nil)
         var bytes = try #require(Data(base64Encoded: sealed))
         bytes[20] ^= 1
-        #expect(GroupMessage.open(frame: "0 " + bytes.base64EncodedString(), invite: invite) == nil)
+        #expect(GroupMessage.open(frame: "0 " + bytes.base64EncodedString(), invite: invite, now: today) == nil)
         for frame in ["", sealed, "-5 " + sealed, "x " + sealed, "0 !!"] {
-            #expect(GroupMessage.open(frame: frame, invite: invite) == nil)
+            #expect(GroupMessage.open(frame: frame, invite: invite, now: today) == nil)
         }
     }
 
@@ -56,7 +57,7 @@ struct GroupRideTests {
         let sealed = try message(1).sealed(for: invite)
         #expect(RelayFrame("relay 2") == .version(2) && RelayFrame("got " + sealed.prefix(16)) == .got(RelayFrame.id(of: sealed)))
         for frame in ["", "relay", "relay x", "got", "later news", "0 " + sealed] { #expect(RelayFrame(frame) == nil, "\(frame)") }
-        for frame in ["relay 2", "got " + sealed] { #expect(GroupMessage.open(frame: frame, invite: invite) == nil, "older apps ignore it") }
+        for frame in ["relay 2", "got " + sealed] { #expect(GroupMessage.open(frame: frame, invite: invite, now: today) == nil, "older apps ignore it") }
     }
 
     @Test func hostileValuesAreCleaned() throws {
@@ -64,11 +65,22 @@ struct GroupRideTests {
         odd.name = "A\nvery long name that goes on and on"
         odd.position?.speed = 9_000
         odd.position?.course = 720
-        let opened = try #require(GroupMessage.open(frame: "0 " + odd.sealed(for: invite), invite: invite)).message
+        let opened = try #require(GroupMessage.open(frame: "0 " + odd.sealed(for: invite), invite: invite, now: today)).message
         #expect(opened.name.count <= GroupMessage.maxNameLength && !opened.name.contains("\n"))
         #expect(opened.position?.speed == nil && opened.position?.course == nil)
         odd.position?.accuracy = -1
-        #expect(GroupMessage.open(frame: "0 " + (try odd.sealed(for: invite)), invite: invite) == nil)
+        #expect(GroupMessage.open(frame: "0 " + (try odd.sealed(for: invite)), invite: invite, now: today) == nil)
+    }
+
+    /// The newest wins, so one from the far future would win for good.
+    @Test func aPhoneCanBeADayAheadButNotAYear() throws {
+        let hour: Int64 = 3_600_000, now: Int64 = 1_800_000_000_000
+        for (ahead, counts) in [(-9_000 * hour, true), (14 * hour, true), (25 * hour, false), (9_000 * hour, false)] {
+            var sent = message(now + ahead, meet: .init(at: at(0, 500), by: "Ravi", set: now + ahead))
+            sent.plan = .init(places: [.init(at: at(0, 0), label: "Nandi")], by: "Ravi", set: now + ahead)
+            let opened = try #require(GroupMessage.open(frame: "0 " + sent.sealed(for: invite), invite: invite, now: today)).message
+            #expect((opened.meet != nil) == counts && (opened.plan != nil) == counts && opened.position != nil, "\(ahead / hour) h")
+        }
     }
 
     /// Counting on from the largest number there is would end the app.
@@ -76,7 +88,7 @@ struct GroupRideTests {
     func anImpossibleTimeIsIgnoredAndTheRiderCanStillSetTheirOwn(set: Int64) throws {
         var hostile = message(5, meet: .init(at: at(0, 500), by: "Ravi", set: set))
         hostile.plan = .init(places: [.init(at: at(0, 0), label: "Nandi")], by: "Ravi", set: set)
-        let opened = try #require(GroupMessage.open(frame: "0 " + hostile.sealed(for: invite), invite: invite)).message
+        let opened = try #require(GroupMessage.open(frame: "0 " + hostile.sealed(for: invite), invite: invite, now: today)).message
         #expect(opened.meet == nil && opened.plan == nil && opened.position != nil, "the rest of the message counts")
         var roster = GroupRoster()
         #expect(roster.receive(opened, heldFor: .zero, now: time(0)) == [.joined("Ravi")])
@@ -191,7 +203,7 @@ struct GroupRideTests {
                           by: GroupMessage.cleaned(label), set: 1_800_000_000_000)
         let sealed = try full.sealed(for: invite)
         #expect(sealed.count <= GroupMessage.maxSealedLength, "\(sealed.count)")
-        let opened = try #require(GroupMessage.open(frame: "0 " + sealed, invite: invite)).message
+        let opened = try #require(GroupMessage.open(frame: "0 " + sealed, invite: invite, now: today)).message
         #expect(opened.plan == full.plan && opened.plan!.places[0].at.distance(to: place) < 2)
     }
 

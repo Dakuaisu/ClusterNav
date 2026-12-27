@@ -161,9 +161,16 @@ public struct GroupMessage: Sendable, Equatable, Codable {
     /// Leaves room to count on from it.
     private static func isTime(_ milliseconds: Int64) -> Bool { milliseconds > 0 && milliseconds < Int64.max / 2 }
 
+    /// More than any wrong time zone puts a clock ahead.
+    static let furthestAhead: TimeInterval = 86_400
+
     /// One relay frame: `<milliseconds the relay held it> <base64 of nonce, ciphertext and tag>`.
     /// Nil for anything not sealed with this group's key or not sensible.
-    public static func open(frame: String, invite: GroupInvite) -> (message: GroupMessage, heldFor: Duration)? {
+    public static func open(frame: String, invite: GroupInvite, now: Date) -> (message: GroupMessage, heldFor: Duration)? {
+        /// The newest meeting point and route win, so none may come from the far future.
+        func isNow(_ milliseconds: Int64) -> Bool {
+            isTime(milliseconds) && Double(milliseconds) / 1_000 < now.timeIntervalSince1970 + furthestAhead
+        }
         let parts = frame.split(separator: " ", maxSplits: 1)
         guard parts.count == 2, let held = Int64(parts[0]), held >= 0, held < 86_400_000,
               let data = Data(base64Encoded: String(parts[1])), let box = try? AES.GCM.SealedBox(combined: data),
@@ -171,10 +178,10 @@ public struct GroupMessage: Sendable, Equatable, Codable {
               var message = try? JSONDecoder().decode(GroupMessage.self, from: plain),
               message.v == version, isTime(message.sent) else { return nil }
         message.name = cleaned(message.name)
-        if let meet = message.meet { message.meet = isTime(meet.set) ? Meet(at: meet.at, by: cleaned(meet.by), set: meet.set) : nil }
+        if let meet = message.meet { message.meet = isNow(meet.set) ? Meet(at: meet.at, by: cleaned(meet.by), set: meet.set) : nil }
         if let plan = message.plan {
             message.plan?.by = cleaned(plan.by)
-            if plan.places.isEmpty || plan.places.count > Itinerary.maxStops + 1 || !isTime(plan.set) { message.plan = nil }
+            if plan.places.isEmpty || plan.places.count > Itinerary.maxStops + 1 || !isNow(plan.set) { message.plan = nil }
         }
         if let p = message.position {
             guard p.accuracy.isFinite, (0...10_000).contains(p.accuracy), p.age.isFinite, (0...86_400).contains(p.age)
