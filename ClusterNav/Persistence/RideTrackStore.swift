@@ -374,7 +374,8 @@ final class RideTrackStore {
                                course: sensor.course, courseAccuracy: sensor.courseAccuracy))
         }
         if let active { record(active, calculatingMetrics: false) }
-        publish()
+        // Every time would draw History again once a second for hours, though it shows none of this.
+        if recorded < 60 || recorded.isMultiple(of: 60) { publish() }
         // With the last point too, because no other comes to save it.
         if now.timeIntervalSince(lastFlush ?? now) >= 20 || recorded + 1 == Self.maxPoints {
             lastFlush = now
