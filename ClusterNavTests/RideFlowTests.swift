@@ -368,15 +368,17 @@ struct StopFlowTests {
         #expect(h.spy.routeRequests == 2 && h.spy.requests.last?.target == h.fuel.coordinate && h.spy.started == 0)
     }
 
-    @Test func debouncedContinueStaysAtTheStopAndKeepsTheSameRide() {
+    @Test func continuingAtOnceWaitsForItsTurnAndKeepsTheSameRide() {
         h.startRide(stop: h.fuel)
         let ride = h.model.ride?.id
         h.emit(.arrived)
         h.model.continueJourney()
-        guard case .atStop = h.model.stage else { Issue.record("expected the stop"); return }
-        #expect(h.model.routeOperation == .failed(.nextLeg, AppModel.message(for: .tooSoon)))
+        guard case .requesting = h.model.stage else { Issue.record("\(h.model.stage)"); return }
         #expect(h.spy.requests.count == 1 && h.model.ride?.id == ride)
+        h.model.cancelRouteOperation()
+        guard case .atStop = h.model.stage else { Issue.record("expected the stop"); return }
         h.wait()
+        #expect(h.spy.requests.count == 1, "cancelled before it was made")
         h.model.continueJourney()
         h.spy.pendingRoute?(.success(h.spy.options))
         h.model.startNavigation()
@@ -401,8 +403,9 @@ struct StopFlowTests {
 
     enum BusyChange: CaseIterable, Sendable { case skip, add, replace }
 
+    /// The way back to the old route is of no use to a rider who wants to go somewhere else.
     @Test(arguments: BusyChange.allCases)
-    func replacementWhileOffRouteCalculationIsHeldFailsVisiblyWithoutAcceptingTheInbox(_ action: BusyChange) throws {
+    func aChangeOfPlanTakesThePlaceOfARerouteStillRunning(_ action: BusyChange) throws {
         let h = RideHarness()
         h.startRide(stop: action == .skip ? h.fuel : nil)
         h.model.handleIncoming("geo:13.01,77.58")
@@ -416,15 +419,49 @@ struct StopFlowTests {
         case .add: h.model.addStop(RideDestination(coordinate: coordinate, label: "Stop", provenance: .shared), inboxItem: item.id)
         case .replace: h.model.replaceDestination(with: item.id)
         }
-        guard case .failed(.replacement, let message) = h.model.routeOperation else {
-            Issue.record("expected a visible replacement failure")
-            return
-        }
-        #expect(message.contains("route calculation is in progress"))
-        #expect(h.spy.requests.map(\.reason) == [.initial, .offRoute])
+        #expect(h.model.routeOperation == .preparing(.replacement) && h.spy.cancelled.count == 1)
+        #expect(h.spy.requests.map(\.reason) == [.initial, .offRoute], "two seconds apart")
         #expect(h.model.inbox.item(item.id)?.status == .pending)
+        h.spy.onRerouteNeeded?()
         h.spy.pendingReroute?(.success(()))
-        #expect(h.model.routeOperation == .failed(.replacement, message), "the reroute answer doesn't erase the refusal")
+        #expect(h.spy.committed.count == 1 && h.spy.discarded.count == 1, "the late way back changes nothing")
+        h.wait()
+        #expect(h.spy.requests.map(\.reason) == [.initial, .offRoute, .replacement])
+        #expect(h.model.inbox.item(item.id)?.status == (action == .skip ? .pending : .accepted))
+        h.spy.pendingRoute?(.success(h.spy.options))
+        #expect(h.spy.committed.count == 2 && h.model.routeOperation == .idle)
+    }
+
+    @Test func aSecondChangeOfPlanIsRefusedWhileTheFirstOneRuns() {
+        h.startRide(stop: h.fuel)
+        h.model.skipStop()
+        h.model.addStop(RideDestination(coordinate: h.office, label: "ATM", provenance: .manual))
+        guard case .failed(.replacement, let message) = h.model.routeOperation else { Issue.record("\(h.model.routeOperation)"); return }
+        #expect(message.contains("route calculation is in progress"))
+        h.wait()
+        #expect(h.spy.requests.map(\.target) == [h.fuel.coordinate, h.office], "the first one goes on")
+    }
+
+    @Test func stopsChangedAtOnceDoNotLoseThePreview() {
+        h.model.propose(h.office, label: "Office")
+        h.model.confirmDestination(label: "Office", saveAsFavourite: nil)
+        h.spy.pendingRoute?(.success(h.spy.options))
+        h.model.changeStops([RideDestination(coordinate: h.fuel.coordinate, label: "Fuel", provenance: .saved)])
+        guard case .requesting(let pending) = h.model.stage else { Issue.record("\(h.model.stage)"); return }
+        #expect(pending.stops.count == 1 && h.spy.routeRequests == 1)
+        h.wait(2)
+        #expect(h.spy.routeRequests == 2 && h.spy.requests.last?.target == h.fuel.coordinate)
+    }
+
+    @Test(arguments: [true, false]) func aRequestStillWaitingEndsWithTheLeg(_ arrives: Bool) {
+        let h = RideHarness()
+        h.startRide(stop: h.fuel)
+        h.model.requestReroute()
+        #expect(h.model.routeOperation == .preparing(.manual) && h.spy.requests.count == 1)
+        if arrives { h.emit(.arrived) } else { h.model.stopNavigation() }
+        #expect(h.model.routeOperation == .idle)
+        h.wait(10)
+        #expect(h.spy.requests.count == 1)
     }
 }
 

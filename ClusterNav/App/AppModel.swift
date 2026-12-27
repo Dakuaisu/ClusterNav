@@ -328,7 +328,6 @@ final class AppModel {
     @ObservationIgnored private var failedForBlock = false
     /// Roads the rider said can't be ridden, until the ride ends.
     private(set) var blocked: [BlockedRoad] = []
-    @ObservationIgnored private var rerouteRetry: TimerToken?
     @ObservationIgnored private var blockedFromLockScreenAt: MonotonicInstant?
     /// A place held on the map while a route is open; the rider says what to do with it.
     var droppedPin: DroppedPin?
@@ -404,11 +403,15 @@ final class AppModel {
     /// while the screen shows the next leg's calculation or preview.
     @ObservationIgnored private var journeyStarted = false
 
+    private struct Refusal: Error { let message: String }
+
     /// The one calculation in flight. Its gate ticket is released exactly once,
     /// whichever comes first: the answer, the 30-second deadline, Cancel or Stop.
     private struct Operation {
         let id: UUID
-        let ticket: RouteTicket
+        /// Nil while it waits for its turn, which comes with `turn`.
+        var ticket: RouteTicket?
+        var turn: TimerToken?
         let reason: RouteReason
         let context: RideContext
         let session: SessionID
@@ -1160,7 +1163,7 @@ final class AppModel {
         if case .preview = stage, proposal?.context.savedRoute != nil {
             recalculate(after: routeGate.cooldown)
         } else if canReportBlockedRoad, let ride, ride.savedRoute != nil, ride.isFinalLeg {
-            rerouteWhenAllowed()
+            rerouteAfresh()
         }
     }
 
@@ -1692,35 +1695,31 @@ final class AppModel {
             refuseRoute(reason, pending: pending, message: "This navigation provider can't change the route during a ride.")
             return
         }
-        if operation != nil {
-            // A reroute can join another reroute. A different destination cannot.
-            if reason == .replacement {
+        if let running = operation {
+            // A reroute can join another reroute, and a change of plan makes one needless.
+            guard reason == .replacement else { return }
+            guard running.reason.keepsSession else {
                 refuseRoute(reason, pending: pending, message: "Another route calculation is in progress. Try your route change again after it finishes.")
+                return
             }
-            return
+            retireOperation()
         }
 
-        let ticket: RouteTicket
-        switch routeGate.authorize(destinationCount: 1) {
-        case .success(let granted):
-            ticket = granted
-            record(.routeRequest(.authorized))
-        case .failure(let denial):
-            record(.routeRequest(.init(denial)))
-            refuseRoute(reason, pending: pending, message: Self.message(for: denial))
-            return
-        }
-        if reason == .replacement, let item = pending.inboxItem, !inbox.setStatus(item, .accepted) {
-            routeGate.finish(ticket)
-            refuseRoute(reason, pending: pending, message: "Couldn't save the destination's status, so no route was requested.")
-            return
+        // What the rider asks for waits for its turn. A reroute that nobody asked for comes round again by itself.
+        let wait = reason == .offRoute ? .zero : routeGate.cooldown
+        var ticket: RouteTicket?
+        if wait == .zero {
+            switch authorize(reason, pending) {
+            case .success(let granted): ticket = granted
+            case .failure(let refusal): return refuseRoute(reason, pending: pending, message: refusal.message)
+            }
         }
 
         let id = UUID()
         let keeps = reason.keepsSession
         let session = keeps ? (coordinator.session ?? SessionID()) : SessionID()
         let generation = keeps ? coordinator.generation.next : RouteGeneration(0)
-        let deadline = timers.schedule(after: Self.operationDeadline) { [weak self] in self?.operationTimedOut(id) }
+        let deadline = timers.schedule(after: wait + Self.operationDeadline) { [weak self] in self?.operationTimedOut(id) }
         operation = Operation(id: id, ticket: ticket, reason: reason, context: context, session: session,
                               sourceSession: coordinator.session,
                               generation: generation, pending: pending, deadline: deadline)
@@ -1742,7 +1741,32 @@ final class AppModel {
             reason: reason, alternatives: opensPreview,
             fix: fix ?? (reason == .initial ? .initial : .current), follow: follow,
             fallback: follow == nil ? earlierRoute(for: context, reason: reason) : nil, avoiding: blocked)
-        provider.prepareRoute(request) { [weak self] result in self?.prepared(id, result) }
+        let send = { [weak self] in provider.prepareRoute(request) { self?.prepared(id, $0) } }
+        guard wait > .zero else { return send() }
+        operation?.turn = timers.schedule(after: wait) { [weak self] in
+            guard let self, let op = operation, op.id == id else { return }
+            switch authorize(reason, pending) {
+            case .success(let granted):
+                operation?.ticket = granted
+                send()
+            case .failure(let refusal):
+                finishOperation(op)
+                refuseRoute(reason, pending: pending, message: refusal.message)
+            }
+        }
+    }
+
+    private func authorize(_ reason: RouteReason, _ pending: PendingDestination) -> Result<RouteTicket, Refusal> {
+        switch routeGate.authorize(destinationCount: 1) {
+        case .success(let ticket):
+            record(.routeRequest(.authorized))
+            guard reason == .replacement, let item = pending.inboxItem, !inbox.setStatus(item, .accepted) else { return .success(ticket) }
+            routeGate.finish(ticket)
+            return .failure(Refusal(message: "Couldn't save the destination's status, so no route was requested."))
+        case .failure(let denial):
+            record(.routeRequest(.init(denial)))
+            return .failure(Refusal(message: Self.message(for: denial)))
+        }
     }
 
     // MARK: Without a connection
@@ -1794,14 +1818,13 @@ final class AppModel {
         guard canReportBlockedRoad, let (line, along) = provider?.riddenLine,
               let road = BlockedRoad(on: line, from: along, metres: metres, speed: provider?.lastFix?.sample.speed ?? 0) else { return }
         blocked.append(road)
-        rerouteWhenAllowed()
+        rerouteAfresh()
     }
 
-    private func rerouteWhenAllowed() {
+    /// In place of any calculation still running, which knows nothing of what has changed.
+    private func rerouteAfresh() {
         retireOperation()
-        rerouteRetry?.cancel()
-        guard routeGate.cooldown > .zero else { return requestReroute(.manual) }
-        rerouteRetry = timers.schedule(after: routeGate.cooldown) { [weak self] in self?.requestReroute(.manual) }
+        requestReroute(.manual)
     }
 
     /// What the Lock Screen may offer right now.
@@ -1993,7 +2016,6 @@ final class AppModel {
         legTimer?.cancel()
         legRequest = nil
         heldRoutes.clear()
-        rerouteRetry?.cancel()
         blocked = []
     }
 
@@ -2073,7 +2095,8 @@ final class AppModel {
 
     private func finishOperation(_ op: Operation) {
         op.deadline.cancel()
-        routeGate.finish(op.ticket)
+        op.turn?.cancel()
+        if let ticket = op.ticket { routeGate.finish(ticket) }
         operation = nil
         coordinator.endReroute(id: op.id)
     }
@@ -2325,7 +2348,7 @@ final class AppModel {
     }
 
     /// Recalculate from where the rider is now. Automatic triggers and repeated taps
-    /// share the one in-flight calculation; the gate's cooldown still applies.
+    /// share the one in-flight calculation.
     func requestReroute(_ reason: RouteReason = .manual) {
         guard case .navigating(let pending) = stage, let ride, coordinator.session != nil, !arrivalFinalized else { return }
         if operation != nil { return }

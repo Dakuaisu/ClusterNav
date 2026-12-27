@@ -115,6 +115,7 @@ struct NextFeaturesTests {
         h.emit(.arrived)
         #expect(h.model.routeBack == SavedRouteRef(id: ref.id, reversed: true))
         h.model.rideBack()
+        h.wait()
         #expect(h.spy.requests.last?.follow?.ref.reversed == true && !h.model.isRiding && h.model.group.isActive)
         h.spy.pendingRoute?(.success(h.spy.options))
         #expect(h.spy.started == 1, "Start stays a separate tap")

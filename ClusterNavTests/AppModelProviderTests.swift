@@ -217,10 +217,11 @@ struct AppModelProviderTests {
         let session = try #require(spy.requests.first?.session)
         spy.onSnapshot?(snapshot(.active, session: session))
         model.requestReroute()
-        #expect(spy.rerouteRequests.isEmpty, "refused inside the route gate's debounce")
-        #expect(guidanceIcon() == ClusterIcon.turnLeft, "a refused request shows no reroute signal")
-        model.dismissRouteError()
+        #expect(spy.rerouteRequests.isEmpty, "two seconds after the last request at the earliest")
+        #expect(guidanceIcon() == ClusterIcon.turnLeft, "on the route the turn stays")
+        model.cancelRouteOperation()
         timers.advance(by: .milliseconds(2_100))
+        #expect(spy.rerouteRequests.isEmpty)
         spy.onSnapshot?(snapshot(.rerouting, session: session))
         if end == "failure" { spy.onRerouteNeeded?() } else { model.requestReroute() }
         guard case .guidance(let fields, let frame) = model.intent else {
