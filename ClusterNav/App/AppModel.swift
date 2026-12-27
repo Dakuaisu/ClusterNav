@@ -369,7 +369,7 @@ final class AppModel {
     @ObservationIgnored private var approachAnnounced = false
     /// The previewed route is about to be replaced, so it can't be started any more.
     private(set) var recalculation: TimerToken?
-    private(set) var locatingParkedBike = false
+    var locatingParkedBike: Bool { parker.isLocating }
 
     @ObservationIgnored let clock: RideClock
     @ObservationIgnored private let timers: RideTimers
@@ -393,14 +393,8 @@ final class AppModel {
     @ObservationIgnored private var lastLinkSummary: DiagnosticsLog.LinkSummary?
     @ObservationIgnored let liveActivity: RideLiveActivity
     @ObservationIgnored private let calls: CallStateSource
-    @ObservationIgnored private let parking: ParkingLocator
+    @ObservationIgnored private let parker: ParkedBikeCoordinator
     @ObservationIgnored private var bikeWasReady = false
-    /// The bike's link was lost on the move, so it isn't parked yet.
-    @ObservationIgnored private var parksWhenStopped = false
-    /// The rider has been riding since the last stop that was kept.
-    @ObservationIgnored private var rodeOn = false
-    /// The position being looked for is one the rider asked to keep.
-    @ObservationIgnored private var locatesForRider = false
     @ObservationIgnored private var callInProgress = false
     @ObservationIgnored private var consoleHoldsStatus = false
     /// The call stays on the dashboard at least this long after it starts ringing.
@@ -540,7 +534,7 @@ final class AppModel {
         tracks = RideTrackStore(directory: deps.storage, defaults: defaults)
         routes = RouteLibrary(directory: deps.storage)
         parked = ParkedBikeStore(directory: deps.storage, defaults: defaults)
-        parking = deps.parking
+        parker = ParkedBikeCoordinator(store: parked, locator: deps.parking, clock: clock)
         connectivity = deps.connectivity
         publishWidgets = deps.publishWidgets
         heldRoutes = HeldRoutes(directory: deps.storage, clock: clock)
@@ -612,7 +606,7 @@ final class AppModel {
             pendingTrackFix = nil
             noteGap(before: fix)
             lastFixTime = fix.sample.timestamp
-            parkIfStopped(fix.sample)
+            parker.moved(to: fix.sample)
             history.add(fix.fix, now: clock.wallNow)
             let now = clock.wallNow
             if freeRide != nil {
@@ -681,6 +675,7 @@ final class AppModel {
         callChanged(calls.callInProgress, anotherBegan: false)
         applyEnergyMode()
         liveActivity.endOrphans()
+        parker.authorization = { [weak self] in self?.locationAuthorization() ?? .notDetermined }
         recovery.onDiscard = { [weak self] in self?.heldRoutes.deleteFile() }
         connectivity.onChange = { [weak self] in self?.connectivityChanged(online: $0) }
         (provider as? AppleNavigationProvider)?.isOffline = { [connectivity] in !connectivity.isOnline }
@@ -1321,69 +1316,7 @@ final class AppModel {
 
     // MARK: Parked bike
 
-    func saveParkedBike() {
-        locateParkedBike(manual: true, orUse: nil)
-    }
-
-    static let ridingMetresPerSecond = 3.0
-    /// Faster than anyone walks away from a parked bike.
-    static let walkingMetresPerSecond = 2.2
-
-    private func bikeLeft() {
-        guard parked.automatic else { return }
-        let now = clock.wallNow
-        let recent = provider?.lastFix?.sample
-        // A link lost at speed is only a bad link; the ride goes on to where it really ends.
-        if isRiding || freeRide != nil, let recent, (recent.speed ?? 0) > Self.ridingMetresPerSecond,
-           FixRequirement(maxAge: 15, maxAccuracy: 100).accepts(recent, now: now) {
-            parksWhenStopped = true
-            rodeOn = true
-            return
-        }
-        parksWhenStopped = false
-        if let recent, FixRequirement(maxAge: 15, maxAccuracy: 30).accepts(recent, now: now) {
-            return parked.save(recent, manual: false)
-        }
-        locateParkedBike(manual: false, orUse: recent.flatMap {
-            FixRequirement(maxAge: 60, maxAccuracy: 100).accepts($0, now: now) ? $0 : nil
-        })
-    }
-
-    /// After losing the link on the move: every stop from then on may be the last one.
-    private func parkIfStopped(_ sample: LocationSample) {
-        guard parksWhenStopped, let speed = sample.speed else { return }
-        if speed > Self.walkingMetresPerSecond { rodeOn = true }
-        guard rodeOn, speed < 1, parked.automatic, (0...30).contains(sample.horizontalAccuracy) else { return }
-        rodeOn = false
-        parked.save(sample, manual: false)
-    }
-
-    /// The ride, or one leg of it, ends without the bike's link, so this may be where it is parked. Called before
-    /// positions stop: with the phone locked, iOS lets an app go on with them but not begin.
-    private func parkAtTheEnd(_ last: LocationSample?, ridesOn: Bool = false) {
-        if parksWhenStopped, rodeOn, parked.automatic { locateParkedBike(manual: false, orUse: last) }
-        parksWhenStopped = parksWhenStopped && ridesOn
-        rodeOn = false
-    }
-
-    /// Never asks for permission itself: a disconnection is no moment for a prompt.
-    private func locateParkedBike(manual: Bool, orUse fallback: LocationSample?) {
-        // The ignition is often turned off right after asking for it.
-        if !manual, locatesForRider { return }
-        switch locationAuthorization() {
-        case .authorizedAlways, .authorizedWhenInUse: break
-        default:
-            parked.missed(manual: manual)
-            return
-        }
-        locatingParkedBike = true
-        locatesForRider = manual
-        parking.locate { [weak self] sample in
-            guard let self else { return }
-            (locatingParkedBike, locatesForRider) = (false, false)
-            if let sample = sample ?? fallback { parked.save(sample, manual: manual) } else { parked.missed(manual: manual) }
-        }
-    }
+    func saveParkedBike() { parker.saveHere() }
 
     @MainActor
     private final class StopTiming {
@@ -2514,7 +2447,7 @@ final class AppModel {
 
     private func endFreeRide() {
         guard let ride = freeRide else { return }
-        parkAtTheEnd(provider?.lastFix?.sample)
+        parker.rideEnds(at: provider?.lastFix?.sample)
         provider?.stop()
         finishRecording(ride.id, .completed, startedAt: ride.startedAt)
         freeRide = nil
@@ -2575,7 +2508,7 @@ final class AppModel {
         if case .preview(let pending) = stage, let item = pending.inboxItem { inbox.setStatus(item, .pending) }
         fixture?.stop()
         fixture = nil
-        parkAtTheEnd(provider?.lastFix?.sample)
+        parker.rideEnds(at: provider?.lastFix?.sample)
         provider?.stop()
         coordinator.endSession()
         updateNavigationState()
@@ -2702,7 +2635,7 @@ final class AppModel {
             liveActivity.end()
             fixture?.stop()
             fixture = nil
-            parkAtTheEnd(provider?.lastFix?.sample, ridesOn: true)
+            parker.rideEnds(at: provider?.lastFix?.sample, ridesOn: true)
             provider?.stop()
             coordinator.endSession()
             voice.newRoute()
@@ -2736,7 +2669,7 @@ final class AppModel {
         arrivalTimer = timers.schedule(after: Self.guidanceAfterArrival) { [weak self] in
             guard let self else { return }
             // Where the bike ends up can only be saved while positions still come.
-            let isOnTheMove = bike.state.isReady || parksWhenStopped && rodeOn
+            let isOnTheMove = bike.state.isReady || parker.isOnTheMove
             if parked.automatic, isOnTheMove { restOnceParked() } else { provider?.rest() }
         }
     }
@@ -3072,14 +3005,9 @@ final class AppModel {
         if bike.state.isReady != bikeWasReady {
             bikeWasReady = bike.state.isReady
             if bikeWasReady {
-                parksWhenStopped = false
-                if !locatesForRider {
-                    parking.cancel()
-                    locatingParkedBike = false
-                }
-                parked.bikeConnected()
+                parker.bikeConnected()
             } else {
-                bikeLeft()
+                parker.bikeLeft(at: provider?.lastFix?.sample, duringRide: isRiding || freeRide != nil)
             }
         }
         setup.linkSpoke()
