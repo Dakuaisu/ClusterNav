@@ -329,6 +329,21 @@ struct GroupRideFlowTests {
         #expect(!me.model.group.isActive && me.model.group.rejoinable == nil && me.model.group.problem != nil)
     }
 
+    @Test func slowTrafficDoesNotHideThatAFriendIsFarBehind() throws {
+        try joinBoth()
+        for speed in [12.0, 1, 12, 0.5, 12, 1] {
+            move(me, to: start, speed: speed)
+            move(friend, to: north(-2_600))
+            wait(4)
+        }
+        #expect(me.speech.texts == ["Ravi is 3 kilometres behind"])
+        me.speech.finish()
+        me.model.group.warnMetres = 5_000
+        me.model.group.warnMetres = 1_000
+        for _ in 0..<3 { move(me, to: start); move(friend, to: north(-2_600)); wait(8) }
+        #expect(me.speech.texts.count == 2, "asked anew")
+    }
+
     @Test func aClockSetBackALittleDoesNotEndTheGroup() throws {
         for (seconds, isCurrent) in [(60.0, true), (3_600, false)] {
             let storage = TestStorage.directory()

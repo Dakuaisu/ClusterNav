@@ -58,7 +58,11 @@ final class GroupRide {
     }
     /// How far apart is worth a warning; 0 turns it off.
     var warnMetres: Double {
-        didSet { defaults.set(warnMetres, forKey: Self.warnKey) }
+        didSet {
+            defaults.set(warnMetres, forKey: Self.warnKey)
+            // Who was near enough before may be too far away now, and the other way round.
+            if warnMetres != oldValue { (warned, apartSince) = ([], [:]) }
+        }
     }
     /// This rider's place in the group, also when they come back to it.
     var role: GroupMessage.Role? {
@@ -613,9 +617,10 @@ final class GroupRide {
                 continue
             }
             if gap.metres < warnMetres / 2 { warned.remove(rider.id) }
-            let apart = warnMetres > 0 && gap.metres > warnMetres
-                && (gap.side == .behind || gap.side == .ahead && rider.role == .lead)
-            guard apart else {
+            let isFar = warnMetres > 0 && gap.metres > warnMetres
+            // In slow traffic it can't be told who is ahead. That neither starts nor ends a separation.
+            if isFar, gap.side == nil { continue }
+            guard isFar, gap.side == .behind || rider.role == .lead else {
                 apartSince[rider.id] = nil
                 continue
             }
