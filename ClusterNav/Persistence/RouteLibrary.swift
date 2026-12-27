@@ -17,6 +17,10 @@ struct SavedRoute: Codable, Identifiable, Equatable, Sendable {
     var ends: [Coordinate]?
     /// Pins from the file; nil in older records.
     var waypoints: [RouteWaypoint]?
+    /// Something is left to share without its ends; nil in older records.
+    var hasMiddle: Bool?
+
+    var canShareWithoutEnds: Bool { hasMiddle ?? (distanceMetres >= 2_500) }
 }
 
 /// Routes imported from GPX files: a small index, and one file per line so listing them
@@ -76,11 +80,13 @@ final class RouteLibrary {
             return "You already have \(Self.maxRoutes) saved routes. Remove one first."
         }
         let fallback = fallbackName.isEmpty ? "GPX route" : String(fallbackName.prefix(FavouritesList.maxLabelLength))
-        let route = SavedRoute(id: UUID(), name: file.name ?? fallback, distanceMetres: file.distanceMetres,
+        let id = UUID()
+        let route = SavedRoute(id: id, name: file.name ?? fallback, distanceMetres: file.distanceMetres,
                                longestGapMetres: file.longestGapMetres, recordedSeconds: file.recordedSeconds, importedAt: now,
                                gaps: file.gaps, elevation: file.elevation,
                                ends: [file.points[0], file.points[file.points.count - 1]],
-                               waypoints: file.waypoints.isEmpty ? nil : file.waypoints)
+                               waypoints: file.waypoints.isEmpty ? nil : file.waypoints,
+                               hasMiddle: GPXExport.withoutEnds(file.points, gaps: file.gaps, waypoints: [], of: id) != nil)
         let line = lineFile(route.id)
         do {
             try line.save(file.points.flatMap { [$0.latitude, $0.longitude] })

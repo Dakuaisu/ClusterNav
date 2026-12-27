@@ -21,6 +21,19 @@ struct SharingTests {
         #expect(RideHarness(storage: h.storage, defaults: h.defaults).model.plans.items.count == 1)
     }
 
+    /// Round the block until it is long enough: nothing is left once the start is hidden.
+    @Test func aLoopNearHomeIsNotOfferedWithoutItsEnds() async throws {
+        let h = RideHarness()
+        let points = (0...160).map { i in
+            FakeDirections.point(h.office, x: 200 * cos(Double(i) * .pi / 20), y: 200 * sin(Double(i) * .pi / 20))
+        }
+        await h.model.importRoute(from: try file(GPXExport.route(name: "Block", points: points, gaps: [], waypoints: [])))
+        let route = try #require(h.model.routes.routes.first)
+        #expect(route.distanceMetres > 4_500 && !route.canShareWithoutEnds)
+        #expect(h.model.routes.gpx(route.id, withoutEnds: true) == nil)
+        #expect(RideHarness(storage: h.storage, defaults: h.defaults).model.routes.routes.first?.canShareWithoutEnds == false)
+    }
+
     @Test func aFileThatCannotBeOpenedIsReported() async {
         let h = RideHarness()
         await h.model.importRoute(from: .failure(CocoaError(.fileReadNoPermission)))
@@ -36,6 +49,7 @@ struct SharingTests {
         let cut = try GPXFile.parse(Data(try #require(h.model.routes.gpx(route.id, withoutEnds: true)).utf8))
         #expect(whole.name == "Hills" && whole.points.count == 101 && cut.points[0].distance(to: points[0]) >= 499)
         #expect(h.model.routes.gpx(UUID(), withoutEnds: false) == nil)
+        #expect(route.canShareWithoutEnds)
         #expect(SharedGPX(name: "A/B: \"x\"\n", make: { nil }).fileName == "A B   x.gpx" && SharedGPX(name: "..", make: { nil }).fileName == "Route.gpx")
     }
 }

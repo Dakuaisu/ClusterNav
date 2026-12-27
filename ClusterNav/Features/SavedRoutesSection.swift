@@ -79,7 +79,7 @@ private struct SavedRouteRow: View {
                 Button("Ride it in reverse", systemImage: "arrow.uturn.backward") {
                     model.rideRoute(SavedRouteRef(id: route.id, reversed: true))
                 }
-                if route.distanceMetres >= 2_500 {
+                if route.canShareWithoutEnds {
                     let file = SharedGPX(name: route.name) { [model] in model.routeFile(route.id, withoutEnds: true) }
                     ShareLink(item: file, preview: file.preview) {
                         Label("Share without at least 500 m at each end", systemImage: "square.and.arrow.up")
