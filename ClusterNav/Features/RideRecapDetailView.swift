@@ -58,7 +58,7 @@ struct RideRecapDetailView: View {
                             Text("No recorded GPS points are available to show on the map.")
                                 .foregroundStyle(.secondary)
                         } else {
-                            RideRecapMap(track: track, geometry: geometry)
+                            RideRecapMap(geometry: geometry)
                                 .recapMapInset()
                         }
                         if geometry.segments.count > 1 {
@@ -223,8 +223,14 @@ struct RideRecapDetailView: View {
         // The file picker opens only once this sheet has gone: two can't be presented at once.
         .sheet(item: $sharingTrack, onDismiss: { showingExporter = exportDocument != nil }) { track in
             RideRecapExportSheet(track: track) { previewed in
-                exportDocument = RideRecapGPXDocument(track: previewed)
-                sharingTrack = nil
+                Task {
+                    // A long ride is megabytes of text.
+                    let document = await Task.detached(priority: .userInitiated) { RideRecapGPXDocument(track: previewed) }.value
+                    // The sheet may have been closed meanwhile.
+                    guard sharingTrack != nil else { return }
+                    exportDocument = document
+                    sharingTrack = nil
+                }
             }
         }
         .alert("Delete this GPS track?", isPresented: $confirmingTrackDelete) {
@@ -490,7 +496,7 @@ private struct RideRecapExportSheet: View {
                                  : "No recorded GPS points are available to share.")
                                 .foregroundStyle(.secondary)
                         } else {
-                            RideRecapMap(track: preview.track, geometry: preview.geometry)
+                            RideRecapMap(geometry: preview.geometry)
                                 .recapMapInset()
                         }
                         LabeledContent("Points in the file", value: "\(preview.track.pointCount) of \(track.pointCount)")

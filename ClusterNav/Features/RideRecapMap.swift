@@ -46,7 +46,6 @@ struct RideRecapGeometry: Equatable {
 }
 
 struct RideRecapMap: View {
-    let track: RideTrack
     let geometry: RideRecapGeometry
     @State private var position: MapCameraPosition = .automatic
 
