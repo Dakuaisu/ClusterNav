@@ -58,6 +58,17 @@ struct RidePlanTests {
         #expect(plan.destination.coordinate == h.office && plan.stops.map(\.label) == ["Tea"], "\(plan.summary)")
     }
 
+    /// The distance and the arrival time are those of the stop.
+    @Test(arguments: [false, true]) func aRideIsNamedAfterWhereItGoesFirst(_ simulated: Bool) async {
+        let sink = FakeActivitySink(), h = RideHarness(activities: sink)
+        if simulated { h.model.setSimulationMode(true) }
+        h.startRide(stop: h.fuel)
+        guard case .navigating(let leg) = h.model.stage else { Issue.record("\(h.model.stage)"); return }
+        #expect(leg.label == "Fuel" && leg.coordinate == h.fuel.coordinate)
+        await h.model.liveActivity.settle()
+        #expect(sink.calls.contains(.start("Fuel")) && !sink.calls.contains(.start("Office")))
+    }
+
     @Test func aPlanCannotReplaceARideInProgress() throws {
         let h = RideHarness()
         h.model.propose(h.office, label: "Office")

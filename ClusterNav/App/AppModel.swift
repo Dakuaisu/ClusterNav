@@ -2211,10 +2211,11 @@ final class AppModel {
     func startNavigation() {
         guard case .preview(let pending) = stage else { return }
         if mode == .simulation {
-            stage = .navigating(pending)
+            let leg = ride.map(Self.pending) ?? pending
+            stage = .navigating(leg)
             arrivalFinalized = false
             voice.reset()
-            liveActivity.start(destination: RideView.title(pending))
+            liveActivity.start(destination: RideView.title(leg))
             fixture?.start()
             scheduleWake()
             return
@@ -2257,14 +2258,16 @@ final class AppModel {
         self.proposal = nil
         let resumed = proposal.reason == .recovery || proposal.reason == .nextLeg
         ride = proposal.context
-        stage = .navigating(pending)
+        // Every figure from here on is about the way to the next stop, not to where the ride ends.
+        let leg = Self.pending(for: proposal.context)
+        stage = .navigating(leg)
         startStatus = .idle
         arrivalFinalized = false
         approachAnnounced = false
         recoveryOffer = nil
         voice.newRoute()
         voice.retry()
-        liveActivity.start(destination: RideView.title(pending))
+        liveActivity.start(destination: RideView.title(leg))
         // Everything the ride records is set up before guidance starts: the first fix
         // can arrive synchronously inside startGuidance() and may already be an arrival.
         if !resumed || rideStartedAt == nil { rideStartedAt = now }

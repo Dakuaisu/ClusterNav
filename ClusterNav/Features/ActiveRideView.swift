@@ -403,7 +403,7 @@ struct ActiveRideView: View {
                         Text("To \(destinationTitle)")
                         RideHealthView(health: model.health)
                         dashboardStatus
-                        if let ride = model.ride, ride.itinerary.stops.count > 1 {
+                        if let ride = model.ride, ride.phase == .toStop {
                             Text("Then \((ride.itinerary.stops.dropFirst() + [ride.itinerary.final]).map { $0.label.isEmpty ? "unnamed place" : $0.label }.joined(separator: ", "))")
                         }
                     }
