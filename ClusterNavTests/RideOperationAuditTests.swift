@@ -229,6 +229,9 @@ struct RideOperationAuditTests {
         let id = try #require(h.model.inbox.items.first?.id)
         for _ in 0..<100 where continuation == nil { await Task.yield() }
         h.startRide()
+        h.model.handleIncoming("nothing in here")
+        h.wait(10)
+        #expect(h.model.linkMessage == nil, "news of something else goes away, also while the link is still being read")
         continuation?.resume(returning: URL(string: "https://maps.apple.com/?ll=12.95,77.58&q=Fuel"))
         for _ in 0..<100 where h.model.inbox.item(id)?.coordinate == nil { await Task.yield() }
         #expect(h.model.linkMessage == nil)

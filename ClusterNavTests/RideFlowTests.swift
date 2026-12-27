@@ -494,6 +494,24 @@ struct InboxFlowTests {
         #expect(pending.label == "Fuel" && pending.provenance == .shared)
     }
 
+    @Test func newsOfASharedPlaceGoesAwayDuringARide() {
+        h.model.handleIncoming("nothing in here")
+        h.wait(60)
+        #expect(h.model.linkMessage == "No location found in what was shared.", "the list of destinations keeps it")
+        h.startRide()
+        #expect(h.model.linkMessage == nil, "it had nothing to do with this ride")
+        h.model.handleIncoming("geo:13.01,77.58")
+        #expect(h.model.linkMessage == "Destination saved. It's waiting in the ride details.")
+        h.wait(9)
+        #expect(h.model.linkMessage != nil)
+        h.wait(1)
+        #expect(h.model.linkMessage == nil)
+        h.model.handleIncoming("nothing in here")
+        h.model.stopNavigation()
+        h.wait(10)
+        #expect(h.model.linkMessage == nil, "nor is it left over for the next ride")
+    }
+
     @Test func aSimulatedRideUsesUpWhatItWasStartedWith() {
         h.model.setSimulationMode(true)
         h.model.handleIncoming("geo:12.95,77.58")

@@ -150,6 +150,7 @@ struct ActiveRideView: View {
                     fasterRouteCard
                     trafficCard
                     GroupStrip()
+                    LinkNotice()
                     metrics(font: .title2)
                     statusRow
                 }

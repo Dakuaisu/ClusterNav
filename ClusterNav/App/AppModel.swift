@@ -104,12 +104,23 @@ final class AppModel {
             case .confirming, .requesting, .preview: break
             default: startsWhenReady = false
             }
+            if Self.showsDestinations(oldValue), !showsDestinations, linkMessage != nil { linkMessage = nil }
             if case .preview = stage { return }
             // Its question was about a route that is no longer open.
             heldPlace = nil
             if droppedPin != nil { droppedPin = nil }
         }
     }
+    /// The list of places to go to is open, also behind the question about one of them.
+    var showsDestinations: Bool { Self.showsDestinations(stage) }
+
+    private static func showsDestinations(_ stage: RideStage) -> Bool {
+        switch stage {
+        case .choosing, .confirming: true
+        default: false
+        }
+    }
+
     private(set) var intent: DashboardIntent = .clear(.noSession)
     private(set) var navigationState: NavigationState = .idle
     private(set) var recentFrames: [SentFrame] = []
@@ -160,8 +171,16 @@ final class AppModel {
     private(set) var twistySearch: TwistySearch = .idle
     @ObservationIgnored var stopFinder: StopFinderClient = MapKitStopFinder()
     @ObservationIgnored private var stopSearchToken: UUID?
-    /// Shown when a shared or pasted link has no usable location.
-    var linkMessage: String?
+    /// What became of a shared or pasted link. The list of destinations keeps it on screen; over a route or a
+    /// ride it goes away by itself.
+    var linkMessage: String? {
+        didSet {
+            linkMessageTimer?.cancel()
+            guard let linkMessage, linkMessage != Self.openingLinkMessage, !showsDestinations else { return }
+            linkMessageTimer = timers.schedule(after: Self.linkMessageLifetime) { [weak self] in self?.linkMessage = nil }
+        }
+    }
+    @ObservationIgnored private var linkMessageTimer: TimerToken?
     var voiceEnabled: Bool {
         didSet {
             defaults.set(voiceEnabled, forKey: Self.voiceKey)
@@ -463,6 +482,8 @@ final class AppModel {
     /// A ghat road has a bend every few seconds; the screen shows them all.
     static let bendVoicePause: Duration = .seconds(20)
     static let trafficDelayLifetime: Duration = .seconds(60)
+    static let linkMessageLifetime: Duration = .seconds(10)
+    private static let openingLinkMessage = "Opening shared link…"
     static let fasterOfferLifetime: Duration = .seconds(60)
     /// Time to cancel before an unanswered offer is taken.
     static let fasterSwitchDelay: Duration = .seconds(30)
@@ -1500,11 +1521,7 @@ final class AppModel {
         }
         switch added {
         case .added(let id), .duplicate(let id):
-            if stage == .choosing || isFailed {
-                openInboxItem(id)
-            } else {
-                linkMessage = "Destination saved. Open it from the Ride screen when you're ready."
-            }
+            openOrKeep(id)
             return true
         case .full:
             linkMessage = "Ten destinations are already waiting. Remove one first."
@@ -1514,6 +1531,12 @@ final class AppModel {
             linkMessage = "Couldn't save that destination on this phone."
         }
         return false
+    }
+
+    private func openOrKeep(_ id: UUID) {
+        if stage == .choosing || isFailed { return openInboxItem(id) }
+        linkMessage = isRiding ? "Destination saved. It's waiting in the ride details."
+            : "Destination saved. Open it from the Ride screen when you're ready."
     }
 
     /// Opens a waiting destination in the confirmation screen, resolving a short link first.
@@ -1532,12 +1555,12 @@ final class AppModel {
         }
         guard expandingLinks.insert(id).inserted else { return }
         openingLink = id
-        linkMessage = "Opening shared link…"
+        linkMessage = Self.openingLinkMessage
         Task { [weak self] in
             let expanded = await self?.expandLink(link)
             guard let self else { return }
             expandingLinks.remove(id)
-            let ownsMessage = openingLink == id && linkMessage == "Opening shared link…"
+            let ownsMessage = openingLink == id && linkMessage == Self.openingLinkMessage
             if openingLink == id { openingLink = nil }
             if ownsMessage { linkMessage = nil }
             guard inbox.item(id) != nil else { return }
@@ -1576,12 +1599,7 @@ final class AppModel {
         } else if let ll = value("ll"), let coordinate = MapLinkParser.coordinateText(ll) {
             let result = inbox.add(coordinate: coordinate, label: value("name") ?? "", link: nil, now: clock.wallNow)
             switch result {
-            case .added(let id), .duplicate(let id):
-                if stage == .choosing || isFailed {
-                    openInboxItem(id)
-                } else {
-                    linkMessage = "Destination saved. Open it from the Ride screen when you're ready."
-                }
+            case .added(let id), .duplicate(let id): openOrKeep(id)
             default:
                 linkMessage = "Couldn't save that destination on this phone."
             }

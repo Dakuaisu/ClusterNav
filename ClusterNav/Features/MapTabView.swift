@@ -34,6 +34,26 @@ struct RideMap: View {
     }
 }
 
+/// What became of a shared place, while the list of destinations that says so isn't on screen.
+struct LinkNotice: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if !model.showsDestinations, let message = model.linkMessage {
+            Label(message, systemImage: "tray.and.arrow.down.fill")
+                .font(.headline)
+                .foregroundStyle(RideTheme.onCobalt)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .background(RideTheme.cobalt, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .accessibilityIdentifier("linkMessage")
+                // It doesn't stay long enough to be found by touch.
+                .onAppear { AccessibilityNotification.Announcement(message).post() }
+        }
+    }
+}
+
 /// Hint and re-centre button, resting on whichever panel is below them.
 struct MapControls: View {
     @Environment(AppModel.self) private var model
@@ -44,6 +64,7 @@ struct MapControls: View {
         if let provider = model.provider {
             VStack(spacing: 10) {
                 GroupStrip()
+                LinkNotice()
                 HStack(spacing: 12) {
                     if !model.group.isActive, let hint = RideMap.hint(for: model) {
                         Text(hint)
