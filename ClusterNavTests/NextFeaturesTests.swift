@@ -340,6 +340,8 @@ struct NextFeaturesTests {
         #expect(AppGroup.names(in: profile) == ["group.com.n250ride.app.ABCDE12345"])
         let two = Data(String(decoding: Data(list.utf8), as: UTF8.self).replacingOccurrences(of: "<array>", with: "<array><string>group.com.sidestore</string>").utf8)
         #expect(AppGroup.names(in: two, like: "group.com.n250ride.app") == ["group.com.n250ride.app.ABCDE12345", "group.com.sidestore"])
+        #expect(AppGroup.belongs("group.com.n250ride.app", to: "group.com.n250ride.app"))
+        #expect(!AppGroup.belongs("group.com.n250ride.apple", to: "group.com.n250ride.app") && !AppGroup.belongs("group.com.sidestore", to: ""))
         #expect(AppGroup.names(in: profile.prefix(120)).isEmpty && AppGroup.names(in: Data()).isEmpty)
     }
 

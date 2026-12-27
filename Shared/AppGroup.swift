@@ -13,13 +13,16 @@ enum AppGroup {
         func folder(_ group: String) -> (name: String, folder: URL)? {
             FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group).map { (group, $0) }
         }
-        if let known = folder(own) { return known }
+        if !own.isEmpty, let known = folder(own) { return known }
         // AltStore and similar tools sign the app again and rename the group.
         let profile = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision").flatMap { try? Data(contentsOf: $0) }
         return profile.map { names(in: $0, like: own) }?.lazy.compactMap(folder).first
     }()
 
-    private static func isOwn(_ name: String) -> Bool { !own.isEmpty && name.hasPrefix(own) }
+    private static func isOwn(_ name: String) -> Bool { belongs(name, to: own) }
+
+    /// The group itself, or as a signing tool renames it, with something of its own at the end.
+    static func belongs(_ name: String, to own: String) -> Bool { !own.isEmpty && (name == own || name.hasPrefix(own + ".")) }
 
     /// The App Groups in a provisioning profile, which is a property list inside a signature. The app's own come first,
     /// so that the app and its extensions choose the same one.
@@ -29,7 +32,7 @@ enum AppGroup {
               let plist = try? PropertyListSerialization.propertyList(from: profile[start.lowerBound..<end.upperBound], format: nil) as? [String: Any],
               let entitlements = plist["Entitlements"] as? [String: Any] else { return [] }
         let all = entitlements["com.apple.security.application-groups"] as? [String] ?? []
-        return all.filter { $0.hasPrefix(own) } + all.filter { !$0.hasPrefix(own) }
+        return all.filter { belongs($0, to: own) } + all.filter { !belongs($0, to: own) }
     }
 
     /// Readable once the phone has been unlocked after a restart, and left out of backups.
