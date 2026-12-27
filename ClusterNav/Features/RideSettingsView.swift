@@ -121,7 +121,7 @@ struct RideSettingsView: View {
                         if let problem = model.recovery.problem {
                             Text(problem).font(.footnote).foregroundStyle(.orange)
                         }
-                        if model.recovery.isBlocked {
+                        if model.recovery.isBlocked, !model.recovery.isUnavailable {
                             Button("Discard saved ride", role: .destructive) { confirmingRecoveryDiscard = true }
                                 .accessibilityIdentifier("discardRecoveryFileButton")
                         }

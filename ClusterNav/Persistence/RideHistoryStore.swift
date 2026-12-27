@@ -54,6 +54,8 @@ final class RideHistoryStore {
     private(set) var problem: String?
     /// Stored history couldn't be read; it is kept untouched until discarded.
     private(set) var isBlocked = false
+    /// Nothing is wrong with what merely couldn't be opened.
+    var isDiscardable: Bool { isBlocked && !file.isUnavailable }
     var enabled: Bool { contents.consentEpoch != nil }
 
     @ObservationIgnored private var contents = Contents()
@@ -70,11 +72,20 @@ final class RideHistoryStore {
     init(directory: URL, now: Date, defaults: UserDefaults = .standard, io: RecordIO = .real) {
         self.defaults = defaults
         file = RecordFile(directory: directory, name: "history.json", schemaVersion: 1, maxBytes: 512 * 1_024, io: io)
+        open(now: now)
+    }
+
+    /// Reads the stored history after all, if it couldn't be opened before.
+    func reopen(now: Date) { if file.isUnavailable { open(now: now) } }
+
+    private func open(now: Date) {
         do {
             contents = try file.load() ?? Contents()
+            (isBlocked, problem) = (false, nil)
         } catch {
             isBlocked = true
-            problem = "Stored ride history can't be read (it may be from a newer version). Discard it to record again."
+            problem = file.isUnavailable ? "Stored ride history can't be opened right now. \(StoreError.triedAgain)"
+                : "Stored ride history can't be read (it may be from a newer version). Discard it to record again."
         }
         var changed = false
         if defaults.bool(forKey: Self.optOutPendingKey) {

@@ -47,18 +47,29 @@ final class IncomingInbox {
     private(set) var problem: String?
     /// The stored list couldn't be read and is kept untouched until discarded.
     private(set) var isBlocked = false
+    /// Nothing is wrong with what merely couldn't be opened.
+    var isDiscardable: Bool { isBlocked && !file.isUnavailable }
     @ObservationIgnored private let file: RecordFile<[IncomingDestination]>
 
     init(directory: URL, now: Date, io: RecordIO = .real) {
         file = RecordFile(directory: directory, name: "inbox.json", schemaVersion: 1, maxBytes: 64 * 1_024, io: io)
+        open(now: now)
+    }
+
+    /// Reads the stored list after all, if it couldn't be opened before.
+    func reopen(now: Date) { if file.isUnavailable { open(now: now) } }
+
+    private func open(now: Date) {
         do {
             items = try file.load() ?? []
-        } catch .unknownSchema {
-            isBlocked = true
-            problem = "Saved destinations are from a newer version of the app. Discard them to save new ones."
+            (isBlocked, problem) = (false, nil)
         } catch {
             isBlocked = true
-            problem = "Saved destinations couldn't be read. Discard them to save new ones."
+            problem = switch error {
+            case .unavailable: "Saved destinations can't be opened right now. \(StoreError.triedAgain)"
+            case .unknownSchema: "Saved destinations are from a newer version of the app. Discard them to save new ones."
+            case .tooLarge, .corrupt: "Saved destinations couldn't be read. Discard them to save new ones."
+            }
         }
         for index in items.indices where items[index].status == .reserved { items[index].status = .pending }
         prune(now: now)

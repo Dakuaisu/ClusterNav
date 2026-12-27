@@ -2775,7 +2775,7 @@ final class AppModel {
 
     private func lookForInterruptedRide() {
         recoveryOffer = recovery.offer(now: clock.wallNow).flatMap { history.isFinished($0.rideID) ? nil : $0 }
-        if recoveryOffer == nil { heldRoutes.clear() }
+        if recoveryOffer == nil, !recovery.isUnavailable { heldRoutes.clear() }
     }
 
     func setRecoveryEnabled(_ on: Bool) {
@@ -3015,8 +3015,9 @@ final class AppModel {
 
     func foregroundSafetyCheck() {
         catchUp()
+        openStoresAgain()
         // It can only be resumed for a day, and the app may have been waiting for longer.
-        if recoveryOffer != nil {
+        if recoveryOffer != nil || recovery.isUnavailable && ride == nil {
             lookForInterruptedRide()
             updateHealth()
         }
@@ -3025,6 +3026,16 @@ final class AppModel {
         voice.retry()
         bike.resumeIfGivenUp()
         group.checkConnection()
+    }
+
+    /// Whatever couldn't be opened when the app started.
+    private func openStoresAgain() {
+        history.reopen(now: clock.wallNow)
+        inbox.reopen(now: clock.wallNow)
+        tracks.reopen()
+        routes.reopen()
+        parked.reopen()
+        heldRoutes.reopen(now: clock.wallNow)
     }
 
     private func matchStatusProfile() {

@@ -37,6 +37,9 @@ final class ParkedBikeStore {
         spot = (try? file.load()) ?? nil
     }
 
+    /// Reads the spot after all, if it couldn't be opened before.
+    func reopen() { if file.isUnavailable { spot = (try? file.load()) ?? nil } }
+
     static let sameStopMetres = 150.0
 
     /// The rider's own pin is kept when the bike disconnects at that same stop.

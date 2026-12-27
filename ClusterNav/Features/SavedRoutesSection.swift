@@ -20,7 +20,7 @@ struct SavedRoutesSection: View {
                 Text(message).font(.footnote).foregroundStyle(.secondary)
                     .accessibilityIdentifier("routeMessage")
             }
-            if model.routes.isBlocked {
+            if model.routes.isDiscardable {
                 Button("Discard saved routes", role: .destructive) { confirmingDiscard = true }
                     .confirmationDialog("Discard the saved routes? They can't be read by this version.",
                                         isPresented: $confirmingDiscard, titleVisibility: .visible) {

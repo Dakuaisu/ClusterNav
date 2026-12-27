@@ -208,7 +208,7 @@ struct WaitingDestinations: View {
                 if let problem = model.inbox.problem {
                     Text(problem).font(.footnote).foregroundStyle(.orange)
                 }
-                if model.inbox.isBlocked {
+                if model.inbox.isDiscardable {
                     Button("Discard saved destinations", role: .destructive) { confirmingDiscard = true }
                         .accessibilityIdentifier("discardInboxButton")
                         .confirmationDialog("Discard the saved destinations? They can't be read by this version.",

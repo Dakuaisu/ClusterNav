@@ -7,6 +7,9 @@ enum StoreError: Error, Equatable {
     /// Written by a newer app version; never overwritten without an explicit discard.
     case unknownSchema(Int)
     case corrupt
+
+    /// What the rider is told about data that is only unavailable.
+    static let triedAgain = "The app tries again each time you open it."
 }
 
 /// File operations a record needs, replaceable in tests to inject failures.
@@ -49,6 +52,10 @@ final class RecordFile<Payload: Codable> {
     private let io: RecordIO
     /// Why the existing file must be kept as it is; nil when it was read or is absent.
     private(set) var blocked: StoreError?
+    /// It couldn't be opened, which says nothing about what is in it and may be over by now.
+    var isUnavailable: Bool {
+        if case .unavailable = blocked { true } else { false }
+    }
     /// The last save replaced the file but could not exclude it from backups.
     private(set) var backupExclusionFailed = false
     private var checked = false

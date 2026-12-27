@@ -1,0 +1,67 @@
+import Foundation
+import RideCore
+import Testing
+@testable import ClusterNav
+
+/// Files that can't be opened for a while, that are damaged, or that a newer version wrote.
+@MainActor
+struct StorageTests {
+    let storage = TestStorage.directory()
+    let defaults = UserDefaults(suiteName: "storage-\(UUID())")!
+    let office = Coordinate(latitude: 12.9716, longitude: 77.5946)!
+
+    private func harness() -> RideHarness { RideHarness(storage: storage, defaults: defaults) }
+
+    private func lock(_ isLocked: Bool) throws {
+        let files = FileManager.default
+        for path in try files.subpathsOfDirectory(atPath: storage.path) where path.hasSuffix(".json") {
+            try files.setAttributes([.posixPermissions: isLocked ? 0o000 : 0o600], ofItemAtPath: storage.appendingPathComponent(path).path)
+        }
+    }
+
+    private func sample(_ h: RideHarness, _ place: Coordinate) -> LocationSample {
+        LocationSample(coordinate: place, horizontalAccuracy: 5, timestamp: h.clock.wallNow)
+    }
+
+    /// One of everything the app keeps, and a ride that was interrupted.
+    private func used() throws -> RideHarness {
+        let h = harness()
+        h.model.recovery.setEnabled(true)
+        h.model.history.setEnabled(true)
+        h.model.tracks.setEnabled(true)
+        h.model.parked.save(sample(h, office), manual: true)
+        _ = h.model.inbox.add(coordinate: office, label: "Tea", link: nil, now: h.clock.wallNow)
+        let points = (0...100).map { FakeDirections.point(office, x: 0, y: Double($0) * 50) }
+        let hills = try GPXFile.parse(Data(GPXExport.route(name: "Hills", points: points, gaps: [], waypoints: []).utf8))
+        #expect(h.model.routes.add(hills, fallbackName: "", now: h.clock.wallNow) == nil)
+        h.spy.heldRoute = FakeDirections.route(from: office)
+        h.startRide()
+        h.model.tracks.add(sample(h, office), now: h.clock.wallNow)
+        h.model.tracks.flush()
+        h.model.heldRoutes.settle()
+        return h
+    }
+
+    @Test func whatCouldNotBeOpenedIsReadLaterAndNeverOfferedForDiscarding() throws {
+        let before = try used()
+        try lock(true)
+        let h = harness(), model = h.model
+        #expect(model.history.rides.isEmpty && model.tracks.tracks.isEmpty && model.routes.routes.isEmpty && model.inbox.items.isEmpty)
+        #expect(model.parked.spot == nil && model.recoveryOffer == nil)
+        for problem in [model.history.problem, model.tracks.problem, model.routes.problem, model.inbox.problem, model.recovery.problem] {
+            #expect(problem?.contains("can't be opened right now") == true)
+        }
+        #expect(!model.history.isDiscardable && !model.routes.isDiscardable && !model.inbox.isDiscardable && model.recovery.isUnavailable)
+        model.foregroundSafetyCheck()
+        #expect(model.history.isBlocked && model.inbox.isBlocked, "still locked")
+        try lock(false)
+        model.foregroundSafetyCheck()
+        #expect(model.history.enabled && model.history.rides.map(\.id) == before.model.history.rides.map(\.id) + [before.model.ride!.id])
+        #expect(model.tracks.tracks.map(\.id) == [before.model.ride!.id] && model.tracks.tracks.first?.about?.title == "Office")
+        #expect(model.routes.routes.map(\.name) == ["Hills"] && model.inbox.items.map(\.label) == ["Tea"])
+        #expect(model.parked.spot?.coordinate == office)
+        #expect([model.history.problem, model.tracks.problem, model.routes.problem, model.inbox.problem, model.recovery.problem].allSatisfy { $0 == nil })
+        model.resumeRecovery()
+        #expect(h.spy.requests.last?.fallback?.route == before.spy.heldRoute?.route)
+    }
+}

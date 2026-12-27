@@ -30,8 +30,16 @@ final class HeldRoutes {
 
     init(directory: URL, now: Date) {
         file = RecordFile(directory: directory, name: "held-routes.json", schemaVersion: 1, maxBytes: 16_000_000)
+        read(now: now)
+    }
+
+    /// Reads the routes after all, if they couldn't be opened before.
+    func reopen(now: Date) { if file.isUnavailable, record == nil { read(now: now) } }
+
+    private func read(now: Date) {
         guard FileManager.default.fileExists(atPath: file.url.path) else { return }
         record = (try? file.load()) ?? nil
+        guard !file.isUnavailable else { return }
         if record == nil { try? file.delete() }
         // The clock may have been set back a little since.
         if record.map({ !(-300..<Self.lifetime).contains(now.timeIntervalSince($0.savedAt)) }) ?? true { clear() }

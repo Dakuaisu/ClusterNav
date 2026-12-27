@@ -47,7 +47,7 @@ final class RecoveryStore {
             problem = "A saved ride from a newer version can't be read. Discard it to continue."
             return nil
         } catch .unavailable {
-            problem = "Saved ride unavailable until the phone is unlocked."
+            problem = "The saved ride can't be opened right now. \(StoreError.triedAgain)"
             return nil
         } catch {
             problem = "The saved ride was damaged. Discard it to continue."
@@ -107,6 +107,8 @@ final class RecoveryStore {
 
     /// A saved ride exists but can't be read; it is preserved until an explicit discard.
     var isBlocked: Bool { file.blocked != nil }
+    /// It couldn't be opened, and may be all right.
+    var isUnavailable: Bool { file.isUnavailable }
 
     func discard() {
         journal = RecoveryJournal()
@@ -120,6 +122,7 @@ final class RecoveryStore {
     }
 
     private func write() {
+        if file.isUnavailable { _ = try? file.load() }
         do {
             try file.save(journal)
             problem = file.backupExclusionFailed ? "The saved ride may be included in phone backups." : nil

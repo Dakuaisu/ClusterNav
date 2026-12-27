@@ -396,7 +396,7 @@ private struct RideHistorySettingsView: View {
                         if let problem = model.history.problem {
                             Text(problem).font(.footnote).foregroundStyle(.orange)
                         }
-                        if model.history.isBlocked {
+                        if model.history.isDiscardable {
                             Button("Discard stored history", role: .destructive) { confirmingDiscard = true }
                                 .accessibilityIdentifier("discardHistoryButton")
                         }

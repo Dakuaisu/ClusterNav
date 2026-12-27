@@ -154,6 +154,8 @@ final class RideTrackStore {
     @ObservationIgnored private var pendingNavigationFlush: UUID?
     /// Said again after every recording, because only deleting all tracks gets rid of those files.
     @ObservationIgnored private var unreadableTracks: String?
+    /// Something couldn't be opened, which says nothing about what is in it.
+    @ObservationIgnored private var isUnavailable = false
     /// Checkpoints are encoded and written here: a long ride takes long enough to drop
     /// frames. Everything else that touches a track file waits for it first, so an old
     /// checkpoint can neither replace a newer save nor bring back a deleted track.
@@ -165,6 +167,7 @@ final class RideTrackStore {
     /// Allow space for sensor readings and navigation metadata on every point.
     nonisolated private static let maxTrackBytes = 32 * 1_024 * 1_024
     private static let unreadable = "Some saved tracks couldn't be read. Delete all GPS tracks to discard them."
+    private static let unavailable = "Some saved tracks can't be opened right now. \(StoreError.triedAgain)"
     private static let saveFailed = "Tracks couldn't be saved; the recording may be incomplete."
     private static let incomplete = "This track is incomplete."
 
@@ -176,44 +179,60 @@ final class RideTrackStore {
         singleFileURLs = [parent, directory].map { $0.appendingPathComponent("ride-tracks.json") }
         indexFile = RecordFile(directory: directory, name: "index.json", schemaVersion: 1,
                                maxBytes: 1_024 * 1_024, io: io)
+        open()
+    }
+
+    /// Reads the tracks after all, if something couldn't be opened before.
+    func reopen() { if isUnavailable, active == nil { open() } }
+
+    private func open() {
+        isUnavailable = false
         var unreadable = !splitSingleFiles()
         do {
-            index = try indexFile.load() ?? []
+            for entry in try indexFile.load() ?? [] {
+                // One made from the track itself since then knows everything but what kind of ride it was.
+                if let position = index.firstIndex(where: { $0.id == entry.id }) { index[position].about = index[position].about ?? entry.about }
+                else { index.append(entry) }
+            }
         } catch {
             // The index is derived data: a damaged one is rebuilt from the track files.
-            if case .unavailable = error {} else { try? indexFile.delete() }
+            if case .unavailable = error { isUnavailable = true } else { try? indexFile.delete() }
         }
         let files = try? FileManager.default.contentsOfDirectory(atPath: directory.path)
         let stored = Set((files ?? [])
             .compactMap { UUID(uuidString: ($0 as NSString).deletingPathExtension) }.map { RideID($0) })
         let known = index.count
         if files != nil { index.removeAll { !stored.contains($0.id) } }
-        else if !index.isEmpty { unreadable = true }
+        else if !index.isEmpty { isUnavailable = true }
         var changed = index.count != known
         for position in index.indices where stored.contains(index[position].id) && index[position].needsMetricsBackfill {
             do {
                 guard let track = try trackFile(index[position].id).load() else { continue }
                 index[position].updateMetrics(from: track)
                 changed = true
+            } catch .unavailable {
+                isUnavailable = true
             } catch {
                 unreadable = true
-                // Retry access failures, but do not repeatedly read payloads we cannot decode.
-                if case .unavailable = error { continue }
+                // Do not repeatedly read payloads we cannot decode.
                 index[position].metricsVersion = RideTrackMetadata.currentMetricsVersion
                 changed = true
             }
         }
         for id in stored where !index.contains(where: { $0.id == id }) {
-            if let track = (try? trackFile(id).load()) ?? nil {
+            do {
+                guard let track = try trackFile(id).load() else { continue }
                 index.append(RideTrackMetadata(track))
                 changed = true
-            } else {
+            } catch .unavailable {
+                isUnavailable = true
+            } catch {
                 unreadable = true
             }
         }
         index.sort { $0.startedAt < $1.startedAt }
         if changed { saveIndex() }
-        if unreadable { unreadableTracks = Self.unreadable }
+        unreadableTracks = unreadable ? Self.unreadable : isUnavailable ? Self.unavailable : nil
         problem = unreadableTracks
         publish()
     }
@@ -525,6 +544,7 @@ final class RideTrackStore {
         cached = nil
         legStartedAt = nil
         unreadableTracks = nil
+        isUnavailable = false
         problem = nil
         publish()
         return true
@@ -596,7 +616,7 @@ final class RideTrackStore {
             let old = RecordFile<[RideTrack]>(directory: url.deletingLastPathComponent(), name: url.lastPathComponent,
                                               schemaVersion: 1, maxBytes: 8 * 1_024 * 1_024, io: io)
             guard let stored = (try? old.load()) ?? nil else {
-                readable = false
+                if old.isUnavailable { isUnavailable = true } else { readable = false }
                 continue
             }
             let moved = stored.allSatisfy { track in

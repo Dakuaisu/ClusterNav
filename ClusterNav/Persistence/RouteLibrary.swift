@@ -31,6 +31,8 @@ final class RouteLibrary {
     private(set) var problem: String?
     /// The stored list couldn't be read and is kept untouched until discarded.
     private(set) var isBlocked = false
+    /// Nothing is wrong with what merely couldn't be opened.
+    var isDiscardable: Bool { isBlocked && !index.isUnavailable }
     @ObservationIgnored private let directory: URL
     @ObservationIgnored private let index: RecordFile<[SavedRoute]>
     @ObservationIgnored private var cached: (id: UUID, line: RouteLine)?
@@ -38,11 +40,20 @@ final class RouteLibrary {
     init(directory: URL) {
         self.directory = directory.appendingPathComponent("routes", isDirectory: true)
         index = RecordFile(directory: self.directory, name: "index.json", schemaVersion: 1, maxBytes: 2_000_000)
+        open()
+    }
+
+    /// Reads the stored list after all, if it couldn't be opened before.
+    func reopen() { if index.isUnavailable { open() } }
+
+    private func open() {
         do {
             routes = try index.load() ?? []
+            (isBlocked, problem) = (false, nil)
         } catch {
             isBlocked = true
-            problem = "Saved routes can't be read. Discard them to save new ones."
+            problem = index.isUnavailable ? "Saved routes can't be opened right now. \(StoreError.triedAgain)"
+                : "Saved routes can't be read. Discard them to save new ones."
         }
     }
 
