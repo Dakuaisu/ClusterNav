@@ -55,7 +55,7 @@ struct SuzukiDriverTests {
         for name in [String(repeating: "é", count: 20), "Zoë " + String(repeating: "\u{1F3CD}", count: 9), String(repeating: "A", count: 40)] {
             let hello = gixxer.hello(name, firstTime: true)
             #expect(hello.count == 30 && hello[22...27] == [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x46], "\(name)")
-            #expect(String(validatingUTF8: hello[2..<22].prefix { $0 != 0 }.map { CChar(bitPattern: $0) } + [0]) != nil, "no half character")
+            #expect(String(bytes: hello[2..<22].prefix { $0 != 0 }, encoding: .utf8) != nil, "no half character")
         }
     }
 
