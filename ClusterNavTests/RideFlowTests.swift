@@ -494,6 +494,19 @@ struct InboxFlowTests {
         #expect(pending.label == "Fuel" && pending.provenance == .shared)
     }
 
+    @Test func aSimulatedRideUsesUpWhatItWasStartedWith() {
+        h.model.setSimulationMode(true)
+        h.model.handleIncoming("geo:12.95,77.58")
+        h.model.confirmDestination(label: "Fuel", saveAsFavourite: nil)
+        #expect(h.model.inbox.items.count == 1)
+        h.model.startNavigation()
+        #expect(h.model.isRiding && h.model.inbox.items.isEmpty)
+        h.model.handleIncoming("geo:13.01,77.58")
+        let item = h.model.inbox.items[0]
+        h.model.addStop(RideDestination(coordinate: item.coordinate!, label: "Tea", provenance: .shared), inboxItem: item.id)
+        #expect(h.model.ride?.itinerary.stop?.label == "Tea" && h.model.inbox.items.isEmpty)
+    }
+
     @Test func bothSharesAreCopiedBeforeTheHandOffIsCleared() {
         let name = "ClusterNavTests.share.\(UUID())"
         let handoff = ShareInbox(name: name)

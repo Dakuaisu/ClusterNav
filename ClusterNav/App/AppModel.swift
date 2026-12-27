@@ -2237,6 +2237,7 @@ final class AppModel {
             arrivalFinalized = false
             voice.reset()
             liveActivity.start(destination: RideView.title(leg))
+            if let item = pending.inboxItem { inbox.consume(item) }
             fixture?.start()
             scheduleWake()
             return
@@ -2605,7 +2606,10 @@ final class AppModel {
         }
         switch ItineraryPolicy.addStop(stop, to: ride) {
         case .success(let next):
-            if mode == .simulation { return restartSimulation(next) }
+            if mode == .simulation {
+                if let inboxItem { inbox.consume(inboxItem) }
+                return restartSimulation(next)
+            }
             var pending = Self.pending(for: next)
             pending.inboxItem = inboxItem
             requestRoute(.replacement, context: next, pending: pending)
