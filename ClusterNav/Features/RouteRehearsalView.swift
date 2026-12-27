@@ -64,6 +64,7 @@ struct RouteRehearsalView: View {
                                     }
                                 }
                             }
+                            .accessibilityAddTraits(index == current ? .isSelected : [])
                             .accessibilityIdentifier("rehearsalStep-\(index)")
                         }
                     }

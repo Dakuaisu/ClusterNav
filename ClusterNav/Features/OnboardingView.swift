@@ -5,6 +5,7 @@ struct OnboardingView: View {
     let finish: () -> Void
     @State private var explainsPermissions = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AccessibilityFocusState private var isAtTitle: Bool
 
     var body: some View {
         ScrollView {
@@ -18,6 +19,9 @@ struct OnboardingView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollBounceBehavior(.basedOnSize)
+        // Each page begins at its top, for the eye and for VoiceOver.
+        .id(explainsPermissions)
+        .onChange(of: explainsPermissions) { _, _ in isAtTitle = true }
         .safeAreaInset(edge: .bottom) {
             Button {
                 if explainsPermissions { return finish() }
@@ -57,7 +61,7 @@ struct OnboardingView: View {
     }
 
     private func title(_ text: String) -> some View {
-        Text(text).font(.largeTitle.weight(.bold)).accessibilityAddTraits(.isHeader)
+        Text(text).font(.largeTitle.weight(.bold)).accessibilityAddTraits(.isHeader).accessibilityFocused($isAtTitle)
     }
 
     private func card(_ symbol: String, _ heading: String, _ text: String) -> some View {

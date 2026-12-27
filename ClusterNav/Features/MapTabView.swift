@@ -11,7 +11,7 @@ struct RideMap: View {
     var body: some View {
         if let provider = model.provider {
             ProviderMapHost(view: provider.mapHostView)
-                .accessibilityLabel("Map. \(Self.hint(for: model) ?? "")")
+                .accessibilityLabel(["Map", Self.hint(for: model)].compactMap { $0 }.joined(separator: ". "))
                 .onAppear { provider.setMapVisible(true) }
                 .onDisappear { provider.setMapVisible(false) }
                 .onChange(of: insets, initial: true) { _, insets in provider.setMapInsets(insets) }
@@ -192,7 +192,8 @@ final class RoutePreviewAnnotationView: MKAnnotationView {
         button.setTitleColor(route.selected ? .white : .label, for: .normal)
         button.titleLabel?.font = .preferredFont(forTextStyle: .subheadline)
         button.titleLabel?.adjustsFontForContentSizeCategory = true
-        button.accessibilityLabel = "\(route.option.name), \(Format.duration(route.option.expectedSeconds)), \(Format.distance(route.option.distanceMetres))"
+        button.accessibilityLabel = [route.option.name.isEmpty ? "Route" : route.option.name, Format.duration(route.option.expectedSeconds),
+                                     Format.distance(route.option.distanceMetres)].joined(separator: ", ")
         button.accessibilityValue = route.selected ? "Selected" : "Not selected"
         button.accessibilityHint = "Select this route"
         button.accessibilityTraits = route.selected ? [.button, .selected] : .button

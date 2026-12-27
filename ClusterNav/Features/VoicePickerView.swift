@@ -66,6 +66,6 @@ struct VoicePickerView: View {
             .contentShape(Rectangle())
         }
         .accessibilityAddTraits(model.voiceIdentifier == id ? .isSelected : [])
-        .accessibilityIdentifier("voice-\(name)")
+        .accessibilityIdentifier("voice-\(id ?? "automatic")")
     }
 }
