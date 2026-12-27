@@ -186,6 +186,33 @@ struct OfflineRideTests {
         #expect(again.spy.requests.last?.fallback?.route == h.spy.heldRoute?.route)
     }
 
+    /// What can't be read is left over from an earlier ride, not from the one going on.
+    @Test func discardingAnUnreadableRecordLeavesTheCurrentRideAlone() throws {
+        try FileManager.default.createDirectory(at: h.storage, withIntermediateDirectories: true)
+        try Data(#"{"schemaVersion":99}"#.utf8).write(to: h.storage.appendingPathComponent("recovery.json"))
+        h.defaults.set(true, forKey: "recoveryEnabled")
+        let h = RideHarness(storage: h.storage, defaults: h.defaults)
+        #expect(h.model.recovery.isBlocked)
+        h.startRide(stop: h.fuel)
+        h.spy.legs[0].answer(route(h.fuel.coordinate))
+        h.spy.riddenLine = (RouteLine(points: [h.office, FakeDirections.point(h.office, x: 0, y: 9_000)])!, 0)
+        h.emit()
+        h.wait()
+        h.model.reportBlockedRoad(metres: 500)
+        h.spy.pendingReroute?(.success(()))
+        h.model.discardRecovery()
+        #expect(h.model.blocked.count == 1 && !h.model.recovery.isBlocked)
+        h.model.heldRoutes.settle()
+        let again = RideHarness(storage: h.storage, defaults: h.defaults)
+        #expect(again.model.recoveryOffer?.rideID == h.model.ride?.id, "and it can be resumed from now on")
+        again.model.resumeRecovery()
+        #expect(again.spy.requests.last?.avoiding.count == 1)
+        h.emit(.arrived, generation: 1)
+        h.wait()
+        h.model.continueJourney()
+        #expect(h.spy.requests.last?.reason == .nextLeg && h.spy.requests.last?.fallback != nil)
+    }
+
     @Test func aBlockedRoadOutlivesAnInterruptionButNotTheRide() {
         h.model.recovery.setEnabled(true)
         h.startRide()

@@ -2741,8 +2741,14 @@ final class AppModel {
 
     func discardRecovery() {
         recovery.discard()
-        dropHeldRoutes()
         recoveryOffer = nil
+        if let ride, journeyStarted, mode == .live, !arrivalFinalized {
+            // What couldn't be read was left by an earlier ride. From now on this one can be kept.
+            recovery.commit(ride, startedAt: rideStartedAt ?? clock.wallNow, now: clock.wallNow)
+            saveHeldRoutes()
+        } else {
+            dropHeldRoutes()
+        }
         tracks.closeAbandonedDrafts()
         updateHealth()
     }
