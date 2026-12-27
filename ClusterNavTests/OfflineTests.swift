@@ -442,6 +442,36 @@ struct OfflineProviderTests {
         #expect(abs((last?.remainingMetres ?? 0) - 5_400) < 10)
     }
 
+    @Test func aSavedRouteRiddenBeforeIsTakenUpAnewAfterAStop() throws {
+        var result: Result<PreparedRoute, RouteRequestFailure>?
+        location.deliver(at(1_000, 5_000), clock: timers.clock)
+        var earlier = try halfWay(.initial)
+        earlier.follow?.joinsNearest = true
+        provider.prepareRoute(earlier) { result = $0 }
+        #expect(provider.commitPreparedRoute(try #require(result).get().handle, option: 0))
+        provider.startGuidance()
+        for y in [5_000.0, 5_050] {
+            timers.advance(by: .seconds(5))
+            location.deliver(at(1_000, y), clock: timers.clock)
+        }
+        provider.stop()
+        result = nil
+        timers.advance(by: .seconds(60))
+        location.deliver(origin, clock: timers.clock)
+        provider.prepareRoute(request(.initial)) { result = $0 }
+        directions.answer(.success([FakeDirections.route(from: origin)]))
+        #expect(provider.commitPreparedRoute(try #require(result).get().handle, option: 0))
+        provider.stop()
+        timers.advance(by: .seconds(60))
+        location.deliver(at(500, 1_000), clock: timers.clock)
+        provider.prepareRoute(try halfWay(.nextLeg)) { _ in }
+        if !directions.isWaiting {
+            timers.advance(by: .seconds(1))
+            location.deliver(at(500, 1_000), clock: timers.clock)
+        }
+        #expect((directions.queries.last?.destination.distance(to: at(1_000, 1_150)) ?? .infinity) < 5)
+    }
+
     @Test(arguments: [RouteReason.recovery, .nextLeg]) func aWrongTurnOnTheWayToItDoesNotLeadToItsBeginning(_ reason: RouteReason) throws {
         let session = SessionID()
         var result: Result<PreparedRoute, RouteRequestFailure>?

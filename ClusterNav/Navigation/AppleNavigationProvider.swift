@@ -553,7 +553,12 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         stranded = false
         lastSpeedOnRoute = nil
         nextApproachRetry = clock.now + Self.approachRetryInterval
-        if let follow = p.request.follow { lineProgress = progress(on: follow, for: p.request.reason) }
+        if let follow = p.request.follow {
+            lineProgress = progress(on: follow, for: p.request.reason)
+        } else if p.request.reason == .initial {
+            // A new ride by way of a stop: how far an earlier one got along the same line says nothing about this one.
+            lineProgress = nil
+        }
         prepared = [:]
         previewing = nil
         drawRoutes()
