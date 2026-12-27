@@ -298,6 +298,7 @@ final class AppModel {
     let parked: ParkedBikeStore
     let group: GroupRide
     @ObservationIgnored private let connectivity: Connectivity
+    @ObservationIgnored private var heatChanged: NotificationToken?
     @ObservationIgnored private let publishWidgets: @MainActor (WidgetSnapshot) -> Void
     @ObservationIgnored private var published: WidgetSnapshot?
     /// A widget asked for a ride without a destination; the rider still has to say yes.
@@ -618,8 +619,7 @@ final class AppModel {
             voice.announce(line)
         }
         if dependencies == nil {
-            NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil,
-                                                   queue: .main) { [weak self] _ in
+            heatChanged = NotificationToken(ProcessInfo.thermalStateDidChangeNotification) { [weak self] _ in
                 MainActor.assumeIsolated { self?.thermalStateChanged(ProcessInfo.processInfo.thermalState) }
             }
             isHot = [.serious, .critical].contains(ProcessInfo.processInfo.thermalState)

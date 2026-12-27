@@ -379,15 +379,14 @@ final class SystemSpeechClient: NSObject, SpeechClient, AVSpeechSynthesizerDeleg
     }
     /// Looking through the installed voices takes a moment, so the answer is kept until they change.
     private var voice: AVSpeechSynthesisVoice?
-    private var observer: NSObjectProtocol?
+    private var voicesChanged: NotificationToken?
     private lazy var tone = try? AVAudioPlayer(data: HeadsetChime.wave)
 
     init(synthesizer: AVSpeechSynthesizer = AVSpeechSynthesizer()) {
         self.synthesizer = synthesizer
         super.init()
         synthesizer.delegate = self
-        observer = NotificationCenter.default.addObserver(forName: AVSpeechSynthesizer.availableVoicesDidChangeNotification,
-                                                          object: nil, queue: .main) { [weak self] _ in
+        voicesChanged = NotificationToken(AVSpeechSynthesizer.availableVoicesDidChangeNotification) { [weak self] _ in
             MainActor.assumeIsolated { self?.voice = nil }
         }
         Task.detached(priority: .utility) { [weak self] in
@@ -457,28 +456,26 @@ final class SystemAudioSessionClient: AudioSessionClient {
     var onInterruption: ((Bool) -> Void)?
     var onRouteChange: ((AudioRouteChange) -> Void)?
     private let session = AVAudioSession.sharedInstance()
-    private var observers: [NSObjectProtocol] = []
+    private var observers: [NotificationToken] = []
     private var active = false
 
     init() {
-        let center = NotificationCenter.default
-        observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil,
-                                            queue: .main) { [weak self] note in
-            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
-            let began = raw.flatMap(AVAudioSession.InterruptionType.init(rawValue:)) == .began
-            MainActor.assumeIsolated { self?.onInterruption?(began) }
-        })
-        observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil,
-                                            queue: .main) { [weak self] note in
-            let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
-            let reason = raw.flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
-            let change: AudioRouteChange = switch reason {
-            case .oldDeviceUnavailable: .outputLost
-            case .newDeviceAvailable: .outputAdded
-            default: .other
-            }
-            MainActor.assumeIsolated { self?.onRouteChange?(change) }
-        })
+        observers = [
+            NotificationToken(AVAudioSession.interruptionNotification) { [weak self] note in
+                let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+                let began = raw.flatMap(AVAudioSession.InterruptionType.init(rawValue:)) == .began
+                MainActor.assumeIsolated { self?.onInterruption?(began) }
+            },
+            NotificationToken(AVAudioSession.routeChangeNotification) { [weak self] note in
+                let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+                let change: AudioRouteChange = switch raw.flatMap(AVAudioSession.RouteChangeReason.init(rawValue:)) {
+                case .oldDeviceUnavailable: .outputLost
+                case .newDeviceAvailable: .outputAdded
+                default: .other
+                }
+                MainActor.assumeIsolated { self?.onRouteChange?(change) }
+            },
+        ]
     }
 
     var outputName: String {

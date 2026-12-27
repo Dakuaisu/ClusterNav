@@ -16,6 +16,17 @@ final class TimerToken {
     }
 }
 
+/// Listens on the main queue until it goes away.
+final class NotificationToken {
+    private let token: NSObjectProtocol
+
+    init(_ name: Notification.Name, _ received: @escaping @Sendable (Notification) -> Void) {
+        token = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main, using: received)
+    }
+
+    deinit { NotificationCenter.default.removeObserver(token) }
+}
+
 /// Every delayed action in the app goes through this, so tests can run the same
 /// production code on virtual time instead of sleeping.
 @MainActor
