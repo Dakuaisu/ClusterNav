@@ -136,7 +136,7 @@ struct RoadmapTests {
 
     @Test func stopsAheadAreFoundOnARideAndComeNext() throws {
         let finder = FakeStopFinder()
-        h.model.stopFinder = finder
+        h.model.stopSearcher.finder = finder
         h.startRide()
         h.emit()
         let line = try #require(RouteLine(points: [point(0, 0), point(0, 50_000)]))

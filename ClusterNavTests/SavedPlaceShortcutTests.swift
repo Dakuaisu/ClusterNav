@@ -188,7 +188,7 @@ struct SavedPlaceShortcutTests {
         let h = RideHarness(), finder = FakeStopFinder()
         h.startRide()
         h.spy.riddenLine = (RouteLine(points: [h.office, FakeDirections.point(h.office, x: 0, y: 9_000)])!, 0)
-        h.model.stopFinder = finder
+        h.model.stopSearcher.finder = finder
         h.emit()
         finder.holdPlaces = true
         async let answer = h.model.findFuelByVoice()
@@ -265,7 +265,7 @@ struct SavedPlaceShortcutTests {
         #expect(h.model.blockRoadByVoice().english.hasPrefix("I can't"))
         h.spy.riddenLine = (RouteLine(points: [h.office, FakeDirections.point(h.office, x: 0, y: 9_000)])!, 0)
         let finder = FakeStopFinder()
-        h.model.stopFinder = finder
+        h.model.stopSearcher.finder = finder
         h.emit()
         finder.found = [StopCandidate(name: "Indian Oil", coordinate: FakeDirections.point(h.office, x: 0, y: 3_000))]
         finder.seconds = finder.found!.reduce(into: [:]) { $0["\($1.coordinate.latitude),\($1.coordinate.longitude)"] = 700 }

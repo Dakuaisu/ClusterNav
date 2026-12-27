@@ -46,7 +46,7 @@ struct StopSuggestionTests {
     let far = Coordinate(latitude: 12.9650, longitude: 77.5990)!
 
     init() {
-        h.model.stopFinder = finder
+        h.model.stopSearcher.finder = finder
         h.spy.line = [Coordinate(latitude: 12.95, longitude: 77.5946)!, h.office]
         finder.found = [StopCandidate(name: "Near pump", coordinate: near), StopCandidate(name: "Far pump", coordinate: far)]
         finder.seconds = ["\(near.latitude),\(near.longitude)": 900, "\(far.latitude),\(far.longitude)": 250]

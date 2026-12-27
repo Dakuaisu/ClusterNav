@@ -20,7 +20,7 @@ struct PlanningTests {
 
     @Test func aShorterOrderShowsWhatItSavesByRoad() async {
         var asked = 0
-        h.model.legTravel = { from, to, _ in
+        h.model.stopSearcher.legTravel = { from, to, _ in
             asked += 1
             return LegTravel(seconds: from.distance(to: to) / 10, metres: from.distance(to: to))
         }
@@ -35,10 +35,10 @@ struct PlanningTests {
 
     @Test func anOrderThatIsOnlyShorterOnTheMapIsNotSuggested() async {
         locate()
-        h.model.legTravel = { _, _, _ in LegTravel(seconds: 600, metres: 5_000) }
+        h.model.stopSearcher.legTravel = { _, _, _ in LegTravel(seconds: 600, metres: 5_000) }
         let stops = [stop("B", 4_000), stop("A", 2_000)]
         #expect(await h.model.shorterOrder(of: stops, to: at(0, 9_000)) == .alreadyBest)
-        h.model.legTravel = { _, _, _ in nil }
+        h.model.stopSearcher.legTravel = { _, _, _ in nil }
         guard case .unknown = await h.model.shorterOrder(of: stops, to: at(0, 9_000)) else { Issue.record("offline"); return }
     }
 

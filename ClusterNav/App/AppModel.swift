@@ -163,14 +163,13 @@ final class AppModel {
     let search = PlaceSearch()
     private(set) var places: SavedPlaces
     private(set) var plans: RidePlanList
-    private(set) var stopSearch: StopSearch = .idle
+    var stopSearch: StopSearch { stopSearcher.state }
     /// The saved route being previewed is joined at its nearest point.
     private(set) var joinsNearest = false
     /// Metres left out that way; nil when it makes no difference.
     private(set) var nearestSkips: Double?
     private(set) var twistySearch: TwistySearch = .idle
-    @ObservationIgnored var stopFinder: StopFinderClient = MapKitStopFinder()
-    @ObservationIgnored private var stopSearchToken: UUID?
+    @ObservationIgnored let stopSearcher = StopSearchCoordinator()
     /// What became of a shared or pasted link. The list of destinations keeps it on screen; over a route or a
     /// ride it goes away by itself.
     var linkMessage: String? {
@@ -383,8 +382,6 @@ final class AppModel {
     @ObservationIgnored var expandLink: (URL) async -> URL? = { await LinkExpander.expand($0) }
     /// Injectable for tests; the first place Apple Maps finds by this name.
     @ObservationIgnored var lookUpPlace: (String) async -> Favourite? = { await PlaceSearch.first($0) }
-    /// Injectable for tests; asks Apple how far one place is from another by road.
-    @ObservationIgnored var legTravel: (Coordinate, Coordinate, RoutePreferences) async -> LegTravel? = { await LegTravel.ask(from: $0, to: $1, $2) }
     /// Injectable for tests; asks Apple what is at a point.
     @ObservationIgnored var namePlace: (Coordinate) async -> String? = { await PlaceNamer.name($0) }
     @ObservationIgnored private var expandingLinks: Set<UUID> = []
@@ -944,111 +941,34 @@ final class AppModel {
         return canEditStops && proposal?.context.itinerary.isFull == false
     }
 
-    private struct StopSearchBasis {
-        let line: [Coordinate]
-        let legEnd: Coordinate
-        /// No route service can time the rest of such a ride.
-        let followsLine: Bool
-        let preferences: RoutePreferences
-        let ridden: (line: RouteLine, along: Double)?
-        let isCurrent: () -> Bool
-    }
-
     /// Far enough ahead to plan for, near enough that the search stays detailed.
     static let stopSearchAheadMetres = 30_000.0
 
-    private func stopSearchBasis() -> StopSearchBasis? {
+    private func stopSearchBasis() -> StopSearchCoordinator.Basis? {
         guard canSuggestStops else { return nil }
         if isRiding {
             guard let ride, let session = coordinator.session, let ridden = provider?.riddenLine else { return nil }
-            return StopSearchBasis(line: ridden.line.ahead(from: ridden.along, metres: Self.stopSearchAheadMetres),
+            return StopSearchCoordinator.Basis(line: ridden.line.ahead(from: ridden.along, metres: Self.stopSearchAheadMetres),
                                    legEnd: ride.activeTarget.coordinate, followsLine: ride.savedRoute != nil && ride.isFinalLeg,
                                    preferences: ride.preferences, ridden: ridden) { [weak self] in
                 self?.isRiding == true && self?.coordinator.session == session
             }
         }
         guard let proposal, let selectedRouteID, let line = provider?.routeLine(proposal.handle, option: selectedRouteID) else { return nil }
-        return StopSearchBasis(line: line, legEnd: proposal.context.activeTarget.coordinate, followsLine: false,
+        return StopSearchCoordinator.Basis(line: line, legEnd: proposal.context.activeTarget.coordinate, followsLine: false,
                                preferences: proposal.context.preferences, ridden: nil) { [weak self] in
             self?.proposal?.handle == proposal.handle
         }
     }
 
-    /// Searches Apple Maps around the previewed route, or the road ahead on a ride, and ranks what it finds by the
-    /// minutes each stop adds. Explicit rider action only; one search at a time.
-    func findStops(_ kind: StopKind) {
-        stopFinder.cancel()
-        guard let basis = stopSearchBasis(), let origin = basis.line.first, basis.line.count >= 2 else {
-            stopSearch = .failed("Stops can be suggested only for an open route with room for another stop.")
-            return
-        }
-        let token = UUID()
-        stopSearchToken = token
-        stopSearch = .searching(kind)
-        let line = basis.line
-        func show(_ stops: [StopSuggestion]) {
-            stopSearch = .results(kind, stops.map { stop in
-                var stop = stop
-                if let ridden = basis.ridden {
-                    stop.aheadMetres = ridden.line.along(stop.coordinate, near: ridden.along, within: StopPlanner.maxOffRouteMetres)
-                        .map { max($0 - ridden.along, 0) }
-                }
-                return stop
-            })
-        }
-        stopFinder.places(kind, near: StopPlanner.searchPoints(along: line),
-                          radius: StopPlanner.searchRadius(along: line)) { [weak self] found in
-            guard let self, stopSearchToken == token, basis.isCurrent() else { return }
-            guard let found else {
-                stopSearch = .failed("Couldn't search Apple Maps. Check your connection and try again.")
-                return
-            }
-            let shortlist = StopPlanner.shortlist(found, along: line)
-            guard !shortlist.isEmpty else {
-                stopSearch = .results(kind, [])
-                return
-            }
-            guard !basis.followsLine else {
-                show(shortlist.map {
-                    StopSuggestion(name: $0.candidate.name, coordinate: $0.candidate.coordinate,
-                                   addedSeconds: StopPlanner.estimatedDetourSeconds(offRouteMetres: $0.offRouteMetres),
-                                   offRouteMetres: $0.offRouteMetres)
-                })
-                return
-            }
-            // The way without a stop by the same measure: the route itself may be a slower one, chosen on purpose.
-            let ways = [[origin, basis.legEnd]] + shortlist.flatMap { [[origin, $0.candidate.coordinate], [$0.candidate.coordinate, basis.legEnd]] }
-            let timing = StopTiming(outstanding: ways.count)
-            for way in ways {
-                stopFinder.travelSeconds(from: way[0], to: way[1], preferences: basis.preferences) { [weak self] seconds in
-                    guard let self, stopSearchToken == token, basis.isCurrent() else { return }
-                    timing.seconds[way] = seconds
-                    timing.outstanding -= 1
-                    guard timing.outstanding == 0 else { return }
-                    let timed = shortlist.compactMap { item in
-                        timing.seconds[[origin, item.candidate.coordinate]].flatMap { there in
-                            timing.seconds[[item.candidate.coordinate, basis.legEnd]].map { (item.candidate, item.offRouteMetres, there + $0) }
-                        }
-                    }
-                    if let direct = timing.seconds[[origin, basis.legEnd]], !timed.isEmpty {
-                        show(StopPlanner.ranked(timed, baseSeconds: direct))
-                    } else {
-                        stopSearch = .failed("Apple Maps couldn't time the detours. Try again in a moment.")
-                    }
-                }
-            }
-        }
-    }
+    /// Explicit rider action only.
+    func findStops(_ kind: StopKind) { stopSearcher.find(kind, along: stopSearchBasis()) }
+
+    func cancelStopSearch() { stopSearcher.cancel() }
 
     /// What was asked for goes on along the new route.
     private func followStopSearch() {
         if case .searching(let kind) = stopSearch, isRiding { findStops(kind) }
-    }
-
-    func cancelStopSearch() {
-        stopFinder.cancel()
-        stopSearchToken = nil
-        stopSearch = .idle
     }
 
     /// Adds the suggested stop to the ride. It lies on the leg being shown, so it comes first.
@@ -1079,28 +999,7 @@ final class AppModel {
 
     /// A shorter order for these stops, with the saving measured on real roads. The rider applies it.
     func shorterOrder(of stops: [RideDestination], to destination: Coordinate) async -> StopOrder {
-        guard let start = provider?.lastFix?.sample.coordinate else { return .unknown("Your position isn't known yet. Try again in a moment.") }
-        let places = stops.map(\.coordinate)
-        let best = StopPlanner.bestOrder(of: places, from: start, to: destination).map { stops[$0] }
-        guard best != stops else { return .alreadyBest }
-        var known: [[Coordinate]: LegTravel] = [:]
-        func travel(_ order: [RideDestination]) async -> LegTravel? {
-            let way = [start] + order.map(\.coordinate) + [destination]
-            var total = LegTravel(seconds: 0, metres: 0)
-            for leg in zip(way, way.dropFirst()).map({ [$0, $1] }) {
-                // One at a time: Apple limits how fast these may be asked for.
-                if known[leg] == nil { known[leg] = await legTravel(leg[0], leg[1], routePreferences) }
-                guard let part = known[leg], !Task.isCancelled else { return nil }
-                total.seconds += part.seconds
-                total.metres += part.metres
-            }
-            return total
-        }
-        guard let now = await travel(stops), let then = await travel(best) else {
-            return .unknown("Couldn't compare the two orders. Check the connection and try again.")
-        }
-        guard now.seconds - then.seconds >= 60 else { return .alreadyBest }
-        return .better(best, saved: LegTravel(seconds: now.seconds - then.seconds, metres: now.metres - then.metres))
+        await stopSearcher.shorterOrder(of: stops, from: provider?.lastFix?.sample.coordinate, to: destination, routePreferences)
     }
 
     // MARK: Saved routes
@@ -1317,17 +1216,6 @@ final class AppModel {
     // MARK: Parked bike
 
     func saveParkedBike() { parker.saveHere() }
-
-    @MainActor
-    private final class StopTiming {
-        var outstanding: Int
-        /// By where from and where to.
-        var seconds: [[Coordinate]: Double] = [:]
-
-        init(outstanding: Int) {
-            self.outstanding = outstanding
-        }
-    }
 
     // MARK: Route rehearsal
 
