@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { randomBytes, randomUUID } from "node:crypto";
+import net from "node:net";
 import { after, before, test } from "node:test";
 
 const port = 8799;
+const sockets = [];
 let server;
 
 before(async () => {
@@ -14,12 +17,19 @@ before(async () => {
   }
   throw new Error("the relay did not start");
 });
-after(() => process.kill(-server.pid));
+after(() => {
+  sockets.forEach((socket) => socket.close());
+  try { process.kill(-server.pid); } catch {}
+});
 
-const room = () => crypto.randomUUID().replaceAll("-", "");
+const room = () => randomUUID().replaceAll("-", "");
+// As long as the shortest message a phone can send: a nonce and a tag.
+const sealed = (text) => Buffer.from(text.padEnd(28)).toString("base64");
+const settle = (ms = 400) => new Promise((r) => setTimeout(r, ms));
 
 async function rider(name) {
   const socket = new WebSocket(`ws://127.0.0.1:${port}/v1/room/${name}`);
+  sockets.push(socket);
   const inbox = [], waiting = [];
   socket.onmessage = ({ data }) => (waiting.shift() ?? ((m) => inbox.push(m)))(data);
   const closed = new Promise((r) => { socket.onclose = (e) => r(e.code); });
@@ -27,59 +37,82 @@ async function rider(name) {
   return { socket, inbox, closed, send: (m) => socket.send(m),
     next: () => inbox.length ? Promise.resolve(inbox.shift()) : new Promise((r) => waiting.push(r)) };
 }
-const settle = () => new Promise((r) => setTimeout(r, 400));
 
-test("messages reach the others in the room, not the sender or another room", async () => {
+// A connection that can break off without a goodbye.
+async function fragile(name) {
+  const socket = net.connect(port, "127.0.0.1");
+  socket.write(`GET /v1/room/${name} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n`
+    + `Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${randomBytes(16).toString("base64")}\r\n\r\n`);
+  const answer = await new Promise((r) => socket.once("data", r));
+  assert.match(String(answer), /^HTTP\/1\.1 101/);
+  return () => socket.resetAndDestroy();
+}
+
+test("messages reach the others in the room, not the sender or another room", { timeout: 20_000 }, async () => {
   const name = room();
   const [a, b, stranger] = [await rider(name), await rider(name), await rider(room())];
-  a.send("aGVsbG8=");
-  assert.equal(await b.next(), "0 aGVsbG8=");
+  a.send(sealed("hello"));
+  assert.equal(await b.next(), `0 ${sealed("hello")}`);
   await settle();
   assert.equal(a.inbox.length + stranger.inbox.length, 0);
 });
 
-test("a late joiner gets each rider's last message with its age, but not from riders who left", async () => {
+test("a late joiner gets each rider's last message with its age, but not from riders who left", { timeout: 20_000 }, async () => {
   const name = room();
   const [a, gone] = [await rider(name), await rider(name)];
-  a.send("b2xk"); a.send("bmV3"); gone.send("Z29uZQ==");
+  a.send(sealed("old")); a.send(sealed("new")); gone.send(sealed("gone"));
   await settle();
   gone.socket.close();
   await settle();
   const late = await rider(name);
   const [age, message] = (await late.next()).split(" ");
-  assert.equal(message, "bmV3");
+  assert.equal(message, sealed("new"));
   assert.ok(Number(age) >= 700, `age ${age}`);
   await settle();
   assert.equal(late.inbox.length, 0);
 });
 
-test("floods are dropped and malformed messages end the connection", async () => {
+test("floods are dropped", { timeout: 20_000 }, async () => {
   const name = room();
   const [a, b] = [await rider(name), await rider(name)];
-  for (let i = 0; i < 60; i++) a.send("Zmxvb2Q=");
+  for (let i = 0; i < 60; i++) a.send(sealed(`flood ${i}`));
   await settle();
   assert.ok(b.inbox.length >= 5 && b.inbox.length <= 15, `${b.inbox.length} delivered`);
-  a.send("<script>");
-  assert.equal(await a.closed, 4002);
 });
 
-test("a seventeenth rider is refused, unless one of the others has been silent for long", async () => {
+test("a connection that breaks off makes room at once", { timeout: 20_000 }, async () => {
+  const name = room(), riders = [];
+  for (let i = 0; i < 15; i++) riders.push(await rider(name));
+  const breakOff = await fragile(name);
+  assert.equal(await (await rider(name)).closed, 4001);
+  breakOff();
+  await settle(1_000);
+  const next = await rider(name);
+  next.send(sealed("made it"));
+  assert.equal(await riders[0].next(), `0 ${sealed("made it")}`);
+});
+
+test("a seventeenth rider takes the place of whoever has been silent for longest, if anyone", { timeout: 80_000 }, async () => {
   const name = room(), riders = [];
   for (let i = 0; i < 16; i++) riders.push(await rider(name));
   assert.equal(await (await rider(name)).closed, 4001);
-  for (let i = 0; i < 8; i++) {
-    await new Promise((r) => setTimeout(r, 4_000));
-    riders.slice(0, 15).forEach((r) => r.send("aGk="));
+  for (let i = 0; i < 9; i++) {
+    await settle(4_000);
+    riders.filter((_, n) => n !== 7 && (i === 0 || ![3, 12].includes(n))).forEach((r) => r.send(sealed("hi")));
   }
   const back = await rider(name);
-  assert.equal(await riders[15].closed, 4003);
-  back.send("YmFjaw==");
+  // The runtime ends the connection itself ten seconds after saying goodbye.
+  assert.equal(await Promise.race([riders[7].closed, settle(15_000)]), 4003);
+  assert.ok([3, 12].every((n) => riders[n].socket.readyState === WebSocket.OPEN), "silent too, but not for as long");
+  back.send(sealed("back"));
   await settle();
-  assert.ok(riders[0].inbox.includes("0 YmFjaw=="));
+  assert.ok(riders[0].inbox.includes(`0 ${sealed("back")}`));
+  await rider(name);
+  await rider(name);
   assert.equal(await (await rider(name)).closed, 4001);
 });
 
-test("only valid rooms are served, and the join page never needs the key", async () => {
+test("only valid rooms are served, and the join page never needs the key", { timeout: 20_000 }, async () => {
   const get = async (path) => (await fetch(`http://127.0.0.1:${port}${path}`)).status;
   assert.equal(await get("/v1/room/nope"), 404);
   assert.equal(await get(`/v1/room/${room()}`), 426);

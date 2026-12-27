@@ -5,9 +5,29 @@ const MAX_MESSAGE = 2048;
 const MAX_PER_SECOND = 5;
 // Phones send at least every 10 seconds.
 const SILENT_MS = 30_000;
+// Phones forget a rider they haven't heard for that long.
+const FORGET_MS = 3_600_000;
+
+function send(socket, text) {
+  try {
+    socket.send(text);
+  } catch {
+    // That connection is closing; webSocketClose follows.
+  }
+}
+
+// Forgets the rider's messages too.
+function close(socket, code, reason) {
+  try {
+    socket.serializeAttachment(null);
+    socket.close(code, reason);
+  } catch {
+    // It has closed already.
+  }
+}
 
 // Passes sealed messages between the riders of one group. It can't read them, writes
-// nothing to storage, and forgets a rider's last message when their connection closes.
+// nothing to storage, and forgets a rider's messages when their connection closes.
 export class Room extends DurableObject {
   async fetch() {
     const { 0: client, 1: server } = new WebSocketPair();
@@ -15,53 +35,48 @@ export class Room extends DurableObject {
     let others = this.ctx.getWebSockets().filter((other) => other.readyState === WebSocket.OPEN);
     if (others.length >= MAX_RIDERS) {
       // A connection that was lost without a goodbye may still hold the place of the rider who is coming back.
-      const silent = others.find((other) => now - (other.deserializeAttachment()?.at ?? now) > SILENT_MS);
-      if (!silent) {
+      const heard = (other) => other.deserializeAttachment()?.at ?? 0;
+      const quietest = others.reduce((a, b) => (heard(b) < heard(a) ? b : a));
+      if (now - heard(quietest) <= SILENT_MS) {
         server.accept();
         server.close(4001, "group full");
         return new Response(null, { status: 101, webSocket: client });
       }
-      silent.close(4003, "silent");
-      others = others.filter((other) => other !== silent);
+      close(quietest, 4003, "silent");
+      others = others.filter((other) => other !== quietest);
     }
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ at: now });
-    // Clamped: after hibernating elsewhere the clock may be slightly behind.
     for (const other of others) {
-      const state = other.deserializeAttachment();
-      if (state?.last) server.send(`${Math.max(0, now - state.at)} ${state.last}`);
+      const { last, at } = other.deserializeAttachment() ?? {};
+      // Clamped: after hibernating elsewhere the clock may be slightly behind.
+      const held = Math.max(0, now - at);
+      if (last && held < FORGET_MS) send(server, `${held} ${last}`);
     }
     return new Response(null, { status: 101, webSocket: client });
   }
 
   webSocketMessage(socket, message) {
     if (typeof message !== "string" || message.length > MAX_MESSAGE || !/^[A-Za-z0-9+/=]+$/.test(message)) {
-      socket.close(4002, "bad message");
-      return;
+      return close(socket, 4002, "bad message");
     }
     const now = Date.now();
     const second = Math.floor(now / 1000);
-    const before = socket.deserializeAttachment();
-    const count = before?.second === second ? before.count + 1 : 1;
+    const before = socket.deserializeAttachment() ?? {};
+    const count = before.second === second ? before.count + 1 : 1;
     if (count > MAX_PER_SECOND) return;
     socket.serializeAttachment({ last: message, at: now, second, count });
     for (const other of this.ctx.getWebSockets()) {
-      if (other === socket) continue;
-      try {
-        other.send(`0 ${message}`);
-      } catch {
-        // That rider's connection is closing; webSocketClose follows.
-      }
+      if (other !== socket) send(other, `0 ${message}`);
     }
   }
 
   webSocketClose(socket) {
-    socket.serializeAttachment(null);
-    socket.close();
+    close(socket);
   }
 
   webSocketError(socket) {
-    socket.serializeAttachment(null);
+    close(socket, 1011, "error");
   }
 }
 
