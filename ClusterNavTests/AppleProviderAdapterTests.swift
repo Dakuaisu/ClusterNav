@@ -53,6 +53,28 @@ struct AppleProviderAdapterTests {
         #expect(!location.isRunning, "a failed initial request does not leave GPS running")
     }
 
+    @Test func theMapAloneDoesNotNeedPrecisePositions() throws {
+        provider.setMapVisible(true)
+        #expect(location.isRunning && !location.isPrecise)
+        var handle: PreparedRouteHandle?
+        provider.prepareRoute(request()) { handle = try? $0.get().handle }
+        #expect(location.isPrecise, "for where the route begins")
+        location.deliver(origin, clock: timers.clock)
+        directions.answer(.success([FakeDirections.route(from: origin)]))
+        #expect(location.isPrecise, "Start may come at any moment")
+        provider.discardPrepared(try #require(handle))
+        #expect(location.isRunning && !location.isPrecise)
+        provider.sharePositions { _ in }
+        #expect(location.isPrecise, "friends see where the rider is")
+        provider.sharePositions(with: nil)
+        provider.startRoaming()
+        #expect(location.isPrecise)
+        provider.stop()
+        #expect(location.isRunning && !location.isPrecise)
+        provider.setMapVisible(false)
+        #expect(!location.isRunning)
+    }
+
     @Test func oldTimeoutCannotDrainANewerWait() {
         var first: [Result<PreparedRoute, RouteRequestFailure>] = []
         var second: [Result<PreparedRoute, RouteRequestFailure>] = []

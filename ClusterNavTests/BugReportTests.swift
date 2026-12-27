@@ -15,7 +15,7 @@ private final class InstantLocation: LocationClient {
     var sample: LocationSample?
     var waits = false
 
-    func start(background: Bool) {
+    func start(background: Bool, precise: Bool) {
         (isRunning, inBackground) = (true, background)
         guard !waits else { return }
         if let sample { onSamples?([sample]) } else { onAuthorizationDenied?() }

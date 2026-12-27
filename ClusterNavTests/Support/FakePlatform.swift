@@ -7,11 +7,12 @@ final class FakeLocation: LocationClient {
     var onSamples: (([LocationSample]) -> Void)?
     var onAuthorizationDenied: (() -> Void)?
     private(set) var isRunning = false
+    private(set) var isPrecise = false
     private(set) var starts = 0
 
-    func start(background: Bool) {
+    func start(background: Bool, precise: Bool) {
         if !isRunning { starts += 1 }
-        isRunning = true
+        (isRunning, isPrecise) = (true, precise)
     }
 
     func stop() { isRunning = false }

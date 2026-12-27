@@ -9,7 +9,8 @@ protocol LocationClient: AnyObject {
     var onSamples: (([LocationSample]) -> Void)? { get set }
     var onAuthorizationDenied: (() -> Void)? { get set }
     var isRunning: Bool { get }
-    func start(background: Bool)
+    /// Also while it runs, to change how. `precise` costs more battery.
+    func start(background: Bool, precise: Bool)
     func stop()
 }
 
@@ -47,13 +48,13 @@ final class CoreLocationClient: NSObject, LocationClient, CLLocationManagerDeleg
     override init() {
         super.init()
         manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
         manager.activityType = .automotiveNavigation
         manager.distanceFilter = kCLDistanceFilterNone
         manager.pausesLocationUpdatesAutomatically = false
     }
 
-    func start(background: Bool) {
+    func start(background: Bool, precise: Bool) {
+        manager.desiredAccuracy = precise ? kCLLocationAccuracyBestForNavigation : kCLLocationAccuracyNearestTenMeters
         manager.allowsBackgroundLocationUpdates = background
         manager.showsBackgroundLocationIndicator = background
         guard !isRunning else { return }

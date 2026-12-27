@@ -122,7 +122,7 @@ final class CoreLocationParkingLocator: ParkingLocator {
             if !Task.isCancelled { self?.finish() }
         }
         letSleep = stayAwake { [weak self] in self?.finish() }
-        client.start(background: true)
+        client.start(background: true, precise: true)
     }
 
     func cancel() {

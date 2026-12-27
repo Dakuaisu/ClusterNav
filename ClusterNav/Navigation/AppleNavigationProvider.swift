@@ -106,7 +106,9 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     /// Weak fixes often come without a speed, but one older than this says little.
     private static let speedLifetime: Duration = .seconds(10)
     private var prepared: [PreparedRouteHandle: Prepared] = [:]
-    private var previewing: (handle: PreparedRouteHandle, option: RouteOption.ID)?
+    private var previewing: (handle: PreparedRouteHandle, option: RouteOption.ID)? {
+        didSet { if (previewing == nil) != (oldValue == nil) { updateLocationRunning() } }
+    }
     private var pendingOperation: UUID?
     private var askedAt: MonotonicInstant?
     private var patience: TimerToken?
@@ -947,7 +949,9 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         if owners.isEmpty && waiters.isEmpty {
             location.stop()
         } else {
-            location.start(background: owners.contains(.guidance) || shareHandler != nil)
+            // The map alone needs no more than the street. With a route open, Start is only a tap away.
+            let precise = owners != [.map] || !waiters.isEmpty || previewing != nil
+            location.start(background: owners.contains(.guidance) || shareHandler != nil, precise: precise)
         }
     }
 
