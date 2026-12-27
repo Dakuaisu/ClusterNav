@@ -18,7 +18,8 @@ struct RideCard: Sendable, Equatable {
     init(_ track: RideTrack, hidingEnds: Bool) {
         date = track.startedAt
         distance = RideRecapGeometry(track: track).distance.map { Format.distance($0) } ?? "--"
-        time = track.endedAt.map { Format.duration($0.timeIntervalSince(track.startedAt)) } ?? "--"
+        // The phone's clock may have been set back during the ride.
+        time = track.endedAt.flatMap { $0 > track.startedAt ? Format.duration($0.timeIntervalSince(track.startedAt)) : nil } ?? "--"
         average = track.speedSummary.averageKmh.map { String(format: "%.0f km/h", $0) }
         let heights = track.segments.flatMap { $0 }.map { (coordinate: $0.coordinate, elevation: $0.reliableAltitude) }
         climb = ElevationProfile(heights, noiseMetres: 10).map { "\(Int($0.ascent)) m" }
@@ -29,7 +30,9 @@ struct RideCard: Sendable, Equatable {
         let all = segments.flatMap { $0 }
         guard all.count > 1, let first = all.first else { return [] }
         let shrink = cos(first.latitude * .pi / 180)
-        let xs = all.map { $0.longitude * shrink }, ys = all.map(\.latitude)
+        // From the first point, because longitudes jump from 180 to -180 at the date line.
+        func x(_ place: Coordinate) -> Double { (place.longitude - first.longitude).remainder(dividingBy: 360) * shrink }
+        let xs = all.map(x), ys = all.map(\.latitude)
         let west = xs.min()!, north = ys.max()!
         let width = xs.max()! - west, height = north - ys.min()!
         let size = max(width, height)
@@ -38,7 +41,7 @@ struct RideCard: Sendable, Equatable {
         return segments.compactMap { segment in
             guard segment.count > 1 else { return nil }
             return segment.indices.filter { $0 % step == 0 || $0 == segment.count - 1 }.map { i in
-                CGPoint(x: (segment[i].longitude * shrink - west) / size + (1 - width / size) / 2,
+                CGPoint(x: (x(segment[i]) - west) / size + (1 - width / size) / 2,
                         y: (north - segment[i].latitude) / size + (1 - height / size) / 2)
             }
         }

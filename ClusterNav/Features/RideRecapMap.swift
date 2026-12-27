@@ -28,15 +28,18 @@ struct RideRecapGeometry: Equatable {
     var region: MKCoordinateRegion? {
         let coordinates = segments.flatMap { $0 }
         guard let first = coordinates.first else { return nil }
-        var south = first.latitude, north = first.latitude, west = first.longitude, east = first.longitude
+        // East and west of the first point, because longitudes jump from 180 to -180 at the date line.
+        var south = first.latitude, north = first.latitude, west = 0.0, east = 0.0
         for coordinate in coordinates {
+            let across = (coordinate.longitude - first.longitude).remainder(dividingBy: 360)
             south = min(south, coordinate.latitude)
             north = max(north, coordinate.latitude)
-            west = min(west, coordinate.longitude)
-            east = max(east, coordinate.longitude)
+            west = min(west, across)
+            east = max(east, across)
         }
         return MKCoordinateRegion(
-            center: CLLocationCoordinate2D(latitude: (south + north) / 2, longitude: (west + east) / 2),
+            center: CLLocationCoordinate2D(latitude: (south + north) / 2,
+                                           longitude: (first.longitude + (west + east) / 2).remainder(dividingBy: 360)),
             span: MKCoordinateSpan(latitudeDelta: min(180, max(0.01, (north - south) * 1.4)),
                                    longitudeDelta: min(360, max(0.01, (east - west) * 1.4))))
     }

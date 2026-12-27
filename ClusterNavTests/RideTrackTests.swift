@@ -731,6 +731,21 @@ struct RideTrackTests {
                                                    complete: false, segments: [[]])).region == nil)
     }
 
+    /// Fiji lies on it.
+    @Test func aRideAcrossTheDateLineIsShownInOnePiece() throws {
+        let places = [Coordinate(latitude: -16.8, longitude: 179.98)!, Coordinate(latitude: -16.8, longitude: 179.99)!,
+                      Coordinate(latitude: -16.79, longitude: -179.99)!]
+        let points = places.enumerated().map { second, place in
+            RideTrackPoint(coordinate: place, timestamp: start.addingTimeInterval(Double(second)), horizontalAccuracy: 5)
+        }
+        let track = RideTrack(id: RideID(), startedAt: start, consentEpoch: "e", endedAt: start.addingTimeInterval(-60), complete: true, segments: [points])
+        let region = try #require(RideRecapGeometry(track: track).region)
+        #expect(region.span.longitudeDelta < 0.1 && abs(abs(region.center.longitude) - 179.995) < 1e-6)
+        let card = RideCard(track, hidingEnds: false), across = try #require(card.shape.first).map(\.x)
+        #expect(abs(across[1] - across[0] - 1.0 / 3) < 0.01 && abs(across[2] - across[0] - 1) < 0.01, "in proportion")
+        #expect(card.time == "--", "the phone's clock was set back during it")
+    }
+
     @Test func modelOnlyRecordsAfterLiveStart() throws {
         let spy = SpyProvider()
         let timers = ManualRideTimers(clock: ManualClock())
