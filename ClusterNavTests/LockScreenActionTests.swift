@@ -164,6 +164,20 @@ struct LockScreenActionTests {
         #expect(sink.calls == [.start("Just ride")] && sink.startedUntil == timers.clock.wallNow + RideLiveActivity.freeLifetime)
     }
 
+    /// Swiped away, or ended by iOS after eight hours.
+    @Test func aCardThatIsGoneIsReplacedWithTheNextDestination() async {
+        let timers = ManualRideTimers(clock: ManualClock()), sink = FakeActivitySink()
+        let activity = RideLiveActivity(enabled: true, sink: sink, timers: timers, now: { timers.clock.wallNow })
+        activity.start(destination: "Office")
+        activity.start(destination: "Fuel")
+        await activity.settle()
+        #expect(!sink.calls.contains(.start("Fuel")) && sink.updatedStates.last?.destination == "Fuel")
+        sink.isGone = true
+        activity.start(destination: "Tea")
+        await activity.settle()
+        #expect(sink.calls.last == .start("Tea"))
+    }
+
     @Test func aButtonThatWasUsedGoesAwayAtOnce() async throws {
         let sink = FakeActivitySink(), h = RideHarness(activities: sink)
         h.model.energySaving = true

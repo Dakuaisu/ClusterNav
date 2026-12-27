@@ -6,6 +6,8 @@ import RideCore
 @MainActor
 protocol ActivitySink: AnyObject {
     func start(destination: String, state: RideActivityAttributes.ContentState, staleDate: Date?) -> String?
+    /// False once the rider has swiped it away or iOS has ended it.
+    func isShowing(_ id: String) -> Bool
     func update(_ id: String, state: RideActivityAttributes.ContentState, staleDate: Date?) async
     func end(_ id: String) async
     /// Every activity but the current one, asked for last: a ride may have started meanwhile.
@@ -23,6 +25,10 @@ final class ActivityKitSink: ActivitySink {
                                       content: ActivityContent(state: state, staleDate: staleDate)))?.id
     }
 
+    func isShowing(_ id: String) -> Bool {
+        Activity<RideActivityAttributes>.activities.contains { $0.id == id && [.active, .stale].contains($0.activityState) }
+    }
+
     func update(_ id: String, state: RideActivityAttributes.ContentState, staleDate: Date?) async {
         await Self.update(id, state: state, staleDate: staleDate)
     }
@@ -35,7 +41,7 @@ final class ActivityKitSink: ActivitySink {
         for id in await Self.ids() where id != current() { await Self.end(id) }
     }
 
-    // ActivityKit objects are not Sendable: they are found and used off the main actor only.
+    // ActivityKit objects are not Sendable: each is used only where it was found.
     nonisolated private static func update(_ id: String, state: RideActivityAttributes.ContentState,
                                            staleDate: Date?) async {
         await Activity<RideActivityAttributes>.activities.first { $0.id == id }?
@@ -107,11 +113,12 @@ final class RideLiveActivity {
         pendingText = nil
         stepIdentity = nil
         latestStaleDate = nil
-        if activityID != nil {
+        if let activityID, sink.isShowing(activityID) {
             changedDestination = destination
             initial.destination = destination
             return submit(initial, at: now())
         }
+        changedDestination = nil
         activityID = sink.start(destination: destination, state: initial, staleDate: nil)
         shownState = initial
         shownStaleDate = nil

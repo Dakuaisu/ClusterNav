@@ -80,12 +80,16 @@ final class FakeActivitySink: ActivitySink {
     var updateDelay: Duration = .zero
 
     private(set) var startedUntil: Date?
+    var isGone = false
 
     func start(destination: String, state: RideActivityAttributes.ContentState, staleDate: Date?) -> String? {
         calls.append(.start(destination))
         startedUntil = staleDate
+        isGone = false
         return "activity"
     }
+
+    func isShowing(_ id: String) -> Bool { !isGone }
 
     func update(_ id: String, state: RideActivityAttributes.ContentState, staleDate: Date?) async {
         if updateDelay > .zero { try? await Task.sleep(for: updateDelay) }
