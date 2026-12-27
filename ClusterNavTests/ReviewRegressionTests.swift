@@ -256,6 +256,8 @@ struct ReviewRegressionTests {
         #expect(!StorageLocation.isReadable(in: storage))
         try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: storage.path)
         #expect(StorageLocation.isReadable(in: storage), "a damaged file alone must not keep the rider out")
+        try files.setAttributes([.posixPermissions: 0o000], ofItemAtPath: probe)
+        #expect(!StorageLocation.isReadable(in: storage, io: Self.failingIO()), "locked, whatever else keeps it from being replaced")
         // After an update from a version that didn't write this file yet.
         try files.removeItem(atPath: probe)
         try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: storage.path)
