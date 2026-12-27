@@ -165,6 +165,8 @@ struct QuickRideWidgetView: View {
                 Image(systemName: target.symbol).font(.title3)
                 Text(target.title).font(.caption2).minimumScaleFactor(0.6).lineLimit(1)
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(spoken(target))
             .widgetURL(target.url)
         default:
             VStack(alignment: .leading, spacing: 4) {
@@ -178,6 +180,10 @@ struct QuickRideWidgetView: View {
         }
     }
 
+    private func spoken(_ item: QuickTarget) -> String {
+        item.isSet(in: snapshot) ? item.title : "\(item.title), not set yet"
+    }
+
     private func tile(_ item: QuickTarget) -> some View {
         VStack(spacing: 8) {
             Image(systemName: item.symbol).font(.title2).foregroundStyle(.blue)
@@ -187,5 +193,7 @@ struct QuickRideWidgetView: View {
         }
         .frame(maxWidth: .infinity)
         .opacity(item.isSet(in: snapshot) ? 1 : 0.45)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken(item))
     }
 }
