@@ -281,6 +281,24 @@ struct GroupRideFlowTests {
         #expect(me.model.group.membership?.invite == other && me.model.group.offered == nil && friend.model.group.riders.isEmpty)
     }
 
+    /// The phone's clock is corrected in the middle of the ride.
+    @Test(arguments: [-3_600.0, 50_400.0]) func aCorrectedClockDoesNotEndTheGroup(_ correction: Double) throws {
+        try joinBoth()
+        me.clock.correct(by: correction)
+        wait(12)
+        #expect(me.model.group.isActive && friend.model.group.isActive)
+        move(me, to: north(900))
+        wait(3)
+        #expect(friend.spy.markers.first?.coordinate == north(900), "friends go on hearing from this phone")
+        me.model.group.leave()
+        me.model.rejoinGroup()
+        #expect(me.model.group.isActive)
+        me.timers.advance(by: .seconds(12 * 3_600 - 60))
+        #expect(me.model.group.isActive)
+        me.timers.advance(by: .seconds(60))
+        #expect(!me.model.group.isActive && me.model.group.problem != nil, "twelve hours after joining, by any clock")
+    }
+
     @Test func aClockSetBackALittleDoesNotEndTheGroup() throws {
         for (seconds, isCurrent) in [(60.0, true), (3_600, false)] {
             let storage = TestStorage.directory()

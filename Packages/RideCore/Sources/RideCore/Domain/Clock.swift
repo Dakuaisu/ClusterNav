@@ -41,6 +41,9 @@ public final class ManualClock: RideClock {
         self.wallNow = wallNow
     }
 
+    /// Somebody sets the phone's clock.
+    public func correct(by seconds: TimeInterval) { wallNow += seconds }
+
     public func advance(by duration: Duration) {
         now = now + duration
         let c = duration.components

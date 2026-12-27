@@ -94,10 +94,13 @@ final class GroupRide {
     /// The network changed; the connection has until then to prove it still works.
     @ObservationIgnored private var probe: (ping: Int, until: MonotonicInstant)?
     @ObservationIgnored private var lastStamp: Int64 = 0
+    @ObservationIgnored private var lastRider: UUID?
     @ObservationIgnored private var lastSent: MonotonicInstant?
     @ObservationIgnored private var lastHeard = MonotonicInstant(offset: .zero)
     @ObservationIgnored private var lastPing = MonotonicInstant(offset: .zero)
     @ObservationIgnored private var attempts = 0
+    /// Not a date: the phone's clock may be corrected in the middle of a ride.
+    @ObservationIgnored private var endsAt = MonotonicInstant(offset: .zero)
     /// The relay has let this rider in since they joined.
     @ObservationIgnored private var admitted = false
     @ObservationIgnored private var returning = false
@@ -215,6 +218,10 @@ final class GroupRide {
         leave()
         self.returning = returning
         admitted = false
+        endsAt = clock.now + .seconds(Self.lifetime - max(clock.wallNow.timeIntervalSince(new.joinedAt), 0))
+        // Friends have heard nothing from a new rider yet, so a clock that was ahead before doesn't matter any more.
+        if new.rider != lastRider { lastStamp = 0 }
+        lastRider = new.rider
         offered = nil
         rejoinable = nil
         problem = nil
@@ -232,7 +239,11 @@ final class GroupRide {
         let goodbye = try? message(leaving: true).sealed(for: membership.invite)
         transport.close(after: connection == .online ? goodbye : nil)
         self.membership = nil
-        rejoinable = Self.isCurrent(membership, at: clock.wallNow) ? membership : nil
+        let left = endsAt.duration(since: clock.now).seconds
+        // Dated by the phone's clock as it is now, which may have been corrected since.
+        rejoinable = left <= 0 ? nil : Membership(invite: membership.invite, rider: membership.rider,
+                                                  joinedAt: clock.wallNow.addingTimeInterval(left - Self.lifetime))
+        if let rejoinable { try? file.save(rejoinable) }
         tick?.cancel()
         retry?.cancel()
         dismissBanner()
@@ -472,9 +483,9 @@ final class GroupRide {
     }
 
     private func ticked() {
-        guard let membership else { return }
+        guard isActive else { return }
         now = clock.now
-        guard Self.isCurrent(membership, at: clock.wallNow) else {
+        guard now < endsAt else {
             leave()
             forget()
             problem = "The group ride ended after 12 hours."
