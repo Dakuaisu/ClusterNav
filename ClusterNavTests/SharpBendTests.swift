@@ -44,6 +44,17 @@ struct SharpBendWarningTests {
         #expect(h.speech.texts.last == "Hairpin left.")
     }
 
+    @Test func aBendOfTheOldRouteIsNotShownOnTheNewOne() {
+        h.startRide()
+        meet(500)
+        #expect(h.model.bend != nil)
+        h.wait()
+        h.spy.sharpBend = nil
+        h.spy.onRerouteNeeded?()
+        h.spy.pendingReroute?(.success(()))
+        #expect(h.model.bend == nil)
+    }
+
     @Test func aTurnBeforeTheBendComesFirstAndTheSettingIsRespected() {
         h.startRide()
         meet(500, 100, turnIn: 60)

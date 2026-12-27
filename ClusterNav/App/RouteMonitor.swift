@@ -84,6 +84,7 @@ final class RouteMonitor {
         if let option { _ = traffic.update(secondsLeft: option.expectedSeconds, metresLeft: option.distanceMetres, at: clock.now) }
         dismissTrafficDelay()
         withdrawOffer()
+        bend = nil
     }
 
     /// The ride, or this leg of it, is over.
@@ -91,7 +92,6 @@ final class RouteMonitor {
         schedule(false)
         pausedUntil = nil
         routeChanged(to: nil)
-        bend = nil
         bendSpoken = nil
     }
 
