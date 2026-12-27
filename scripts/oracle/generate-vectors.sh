@@ -16,15 +16,17 @@ ORACLE="$ROOT/scripts/oracle"
 OUT="$ROOT/Packages/RideCore/Tests/RideCoreTests/Resources/golden-vectors.json"
 UPSTREAM="${RIDE_RELAY_DIR:-$ORACLE/.upstream}"
 
-if [[ -z "${JAVA_HOME:-}" && -x /opt/homebrew/opt/openjdk/bin/java ]]; then
-  JAVA_HOME=/opt/homebrew/opt/openjdk
-fi
+for home in /opt/homebrew/opt/openjdk /usr/local/opt/openjdk; do
+  if [[ -z "${JAVA_HOME:-}" && -x "$home/bin/java" ]]; then JAVA_HOME="$home"; fi
+done
 JAVA="${JAVA_HOME:+$JAVA_HOME/bin/}java"
 JAVAC="${JAVA_HOME:+$JAVA_HOME/bin/}javac"
 
 if [[ ! -d "$UPSTREAM/.git" ]]; then
   git clone --quiet "$REPO_URL" "$UPSTREAM"
 fi
+# A newer pin isn't in an older copy yet.
+git -C "$UPSTREAM" cat-file -e "$PIN^{commit}" 2> /dev/null || git -C "$UPSTREAM" fetch --quiet origin
 git -C "$UPSTREAM" checkout --quiet "$PIN"
 HEAD="$(git -C "$UPSTREAM" rev-parse HEAD)"
 if [[ "$HEAD" != "$PIN" ]]; then

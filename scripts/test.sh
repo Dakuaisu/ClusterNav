@@ -4,9 +4,10 @@
 #   scripts/test.sh core   # RideCore package tests (works with Command Line Tools only)
 #   scripts/test.sh app    # iOS app tests on a simulator (needs full Xcode)
 #   scripts/test.sh smoke  # one short simulator flow; separates runner failures from app failures
-#   scripts/test.sh all
+#   scripts/test.sh relay  # the group ride relay (needs Node.js 22 or later)
+#   scripts/test.sh all    # core, relay and app
 #
-# Env for `app`: SIMULATOR_UDID (default: first available iPhone simulator),
+# Env for `app`: SIMULATOR_UDID (default: a running iPhone simulator, or else one with the newest iOS),
 #                RESULT_BUNDLE (default: fresh path under the evidence root).
 set -euo pipefail
 
@@ -38,6 +39,12 @@ core() {
   fi
 }
 
+relay() {
+  command -v npm > /dev/null || { echo "BLOCKED: npm missing (brew install node)" >&2; exit 2; }
+  [[ -d "$ROOT/relay/node_modules" ]] || npm --prefix "$ROOT/relay" ci
+  npm --prefix "$ROOT/relay" test
+}
+
 simulator_udid() {
   if [[ -n "${SIMULATOR_UDID:-}" ]]; then
     printf '%s\n' "$SIMULATOR_UDID"
@@ -45,9 +52,16 @@ simulator_udid() {
   fi
   local udid
   if ! udid="$(xcrun simctl list devices available -j 2>/dev/null \
-    | /usr/bin/python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next((x["udid"] for group in devices.values() for x in group if x["name"].startswith("iPhone")), ""))' 2>/dev/null)" \
+    | /usr/bin/python3 -c '
+import json, re, sys
+found = []
+for runtime, group in json.load(sys.stdin)["devices"].items():
+    version = re.search(r"iOS-(\d+)-(\d+)", runtime)
+    if version and int(version[1]) >= 17:
+        found += [(x["state"] == "Booted", int(version[1]), int(version[2]), x["udid"]) for x in group if x["name"].startswith("iPhone")]
+print(max(found)[3] if found else "")' 2>/dev/null)" \
     || [[ -z "$udid" ]]; then
-    echo "BLOCKED: no available iPhone simulator; select full Xcode and install an iOS simulator runtime." >&2
+    echo "BLOCKED: no available iPhone simulator with iOS 17 or later; select full Xcode and install an iOS simulator runtime." >&2
     return 2
   fi
   printf '%s\n' "$udid"
@@ -129,6 +143,7 @@ case "${1:-core}" in
   core) core ;;
   app) app ;;
   smoke) smoke ;;
-  all) core && app ;;
-  *) echo "usage: $0 [core|app|smoke|all]" >&2; exit 64 ;;
+  relay) relay ;;
+  all) core; relay; app ;;
+  *) echo "usage: $0 [core|app|smoke|relay|all]" >&2; exit 64 ;;
 esac

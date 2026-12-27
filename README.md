@@ -197,7 +197,8 @@ The project builds with Swift 6 and complete strict-concurrency checking. RideCo
 scripts/test.sh core   # RideCore package tests; works with Command Line Tools alone
 scripts/test.sh app    # app unit tests and UI tests on an iPhone simulator
 scripts/test.sh smoke  # one short simulator flow; reports a runner failure separately from an app failure
-scripts/test.sh all
+scripts/test.sh relay  # the group ride relay; needs Node.js
+scripts/test.sh all    # core, relay and app
 ```
 
 | Suite | Covers |

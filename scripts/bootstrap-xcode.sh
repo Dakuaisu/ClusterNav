@@ -21,7 +21,7 @@ command -v xcodegen > /dev/null || { echo "xcodegen is missing. Run: brew instal
 
 xcodebuild -version
 # Not `| grep -q`: with pipefail, simctl losing its pipe after a match would look like "no match".
-if [[ "$(xcrun simctl list runtimes)" != *iOS* ]]; then
+if [[ "$(xcrun simctl list runtimes available)" != *iOS* ]]; then
   echo "Installing iOS simulator platform..."
   xcodebuild -downloadPlatform iOS
 fi
