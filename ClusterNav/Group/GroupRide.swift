@@ -109,6 +109,8 @@ final class GroupRide {
     @ObservationIgnored private var warned: Set<UUID> = []
     @ObservationIgnored private var apartSince: [UUID: MonotonicInstant] = [:]
     @ObservationIgnored private var planSentAt: MonotonicInstant?
+    /// The relay has a message with this rider's plan for whoever joins later.
+    @ObservationIgnored private var planIsKept = false
 
     private struct SentMessage {
         let id: String
@@ -358,7 +360,10 @@ final class GroupRide {
             // Of a relay that never answers, the newest are enough.
             if unproven.count > Self.maxUnproven { unproven.removeFirst() }
         }
-        transport.send(sealed)
+        // Without a plan it takes the place of the one that is no longer offered.
+        let keeps = confirms && (withPlan != nil || planIsKept && offeredPlan == nil)
+        if keeps { planIsKept = withPlan != nil }
+        transport.send(keeps ? RelayFrame.keep(sealed) : sealed)
         if asks { ping() }
     }
 
@@ -410,7 +415,7 @@ final class GroupRide {
         probe = nil
         // Whatever the old connection didn't answer for is sent again on this one.
         unproven = []
-        confirms = false
+        (confirms, planIsKept) = (false, false)
         lastHeard = clock.now
         transport.connect(to: url)
     }
@@ -504,6 +509,8 @@ final class GroupRide {
         switch RelayFrame(frame) {
         case .version(let version):
             confirms = version >= 2
+            // The one just sent couldn't ask for that yet.
+            planSentAt = nil
             return heard()
         case .got(let id):
             prove { $0.id == id }

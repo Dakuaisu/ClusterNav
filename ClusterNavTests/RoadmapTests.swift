@@ -215,7 +215,9 @@ struct RoadmapTests {
         #expect(friend.model.isRiding && friend.model.ride?.itinerary.final.label == "Office")
     }
 
-    @Test func someoneJoiningLaterStillGetsThePlan() throws {
+    /// The relay keeps it for them, or the next one that is sent has it: an older relay keeps nothing.
+    @Test(arguments: [2, 1]) func someoneJoiningLaterStillGetsThePlan(_ version: Int) throws {
+        relay.version = version
         h.model.startGroup()
         h.startRide()
         h.model.sharePlanWithGroup()
@@ -225,8 +227,29 @@ struct RoadmapTests {
         }
         friend.model.joinGroup(try #require(h.model.group.membership?.invite))
         #expect(friend.model.group.riders.map(\.name) == ["Asha"], "the relay had her last message")
+        #expect((friend.model.group.roster.plan != nil) == (version == 2))
         h.timers.advance(by: .seconds(22))
         #expect(friend.model.group.roster.plan?.places.last?.label == "Office")
+        #expect(h.groupTransport.connects == 1 && friend.model.group.riders.count == 1)
+    }
+
+    @Test func aRouteThatWasReplacedIsNotKeptForLaterRiders() throws {
+        try joinBoth()
+        h.startRide()
+        h.model.sharePlanWithGroup()
+        h.wait(4)
+        friend.model.propose(point(9_000, 0), label: "Elsewhere")
+        friend.model.confirmDestination(label: "Elsewhere", saveAsFavourite: nil)
+        friend.spy.pendingRoute?(.success(friend.spy.options))
+        friend.clock.advance(by: .seconds(10))
+        friend.model.sharePlanWithGroup()
+        #expect(h.model.group.offeredPlan == nil)
+        h.wait(12)
+        let later = RideHarness(relay: relay)
+        later.model.group.name = "Meera"
+        later.model.joinGroup(try #require(h.model.group.membership?.invite))
+        #expect(later.model.group.roster.plan?.places.last?.label == "Elsewhere")
+        #expect(later.speech.texts.filter { $0.contains("shared a route") } == ["Ravi shared a route to follow"])
     }
 
     @Test func fallingBehindTheLeadIsSaidOnce() throws {
