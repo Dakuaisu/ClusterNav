@@ -5,6 +5,7 @@ import SwiftUI
 /// News from the group and how far each friend is. Sits above the map buttons and in the cockpit.
 struct GroupStrip: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let group = model.group
@@ -44,13 +45,13 @@ struct GroupStrip: View {
                             }
                             .buttonStyle(PressStyle())
                             .accessibilityHint("Shows them on the map")
-                            .accessibilityIdentifier("groupRider-\(rider.name)")
+                            .accessibilityIdentifier("groupRider-\(rider.slot)")
                         }
                     }
                 }
                 .scrollClipDisabled()
             }
-            .animation(.snappy, value: group.banner)
+            .animation(reduceMotion ? nil : .snappy, value: group.banner)
         }
     }
 
@@ -333,6 +334,8 @@ struct GroupSheet: View {
 /// Its own view, so it is drawn once per invite and not each time a friend moves.
 private struct InviteCode: View {
     let text: String
+    /// Slow to make.
+    private static let context = CIContext()
 
     var body: some View {
         if let code = Self.qrCode(text) {
@@ -351,7 +354,7 @@ private struct InviteCode: View {
     private static func qrCode(_ text: String) -> UIImage? {
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(text.utf8)
-        guard let image = filter.outputImage, let drawn = CIContext().createCGImage(image, from: image.extent) else { return nil }
+        guard let image = filter.outputImage, let drawn = context.createCGImage(image, from: image.extent) else { return nil }
         return UIImage(cgImage: drawn)
     }
 }
