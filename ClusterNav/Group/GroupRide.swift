@@ -250,7 +250,7 @@ final class GroupRide {
         guard var changed = membership else { return }
         edit(&changed)
         membership = changed
-        try? file.save(changed)
+        try? file.replace(with: changed)
     }
 
     private func join(_ new: Membership, returning: Bool = false) {
@@ -267,7 +267,7 @@ final class GroupRide {
         problem = nil
         roster = GroupRoster()
         membership = new
-        try? file.save(new)
+        try? file.replace(with: new)
         attempts = 0
         onSharingChange?(true)
         connect()
@@ -284,7 +284,7 @@ final class GroupRide {
         rejoinable = left <= 0 ? nil : Membership(invite: membership.invite, rider: membership.rider,
                                                   joinedAt: clock.wallNow.addingTimeInterval(left - Self.lifetime),
                                                   role: membership.role, wasAdmitted: membership.wasAdmitted)
-        if let rejoinable { try? file.save(rejoinable) }
+        if let rejoinable { try? file.replace(with: rejoinable) }
         tick?.cancel()
         retry?.cancel()
         dismissBanner()

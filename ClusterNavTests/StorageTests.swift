@@ -64,4 +64,17 @@ struct StorageTests {
         model.resumeRecovery()
         #expect(h.spy.requests.last?.fallback?.route == before.spy.heldRoute?.route)
     }
+
+    @Test func aDamagedGroupOrBikeReportMakesRoomForTheNext() throws {
+        try FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
+        for name in ["group.json", "bike-reports.json"] { try Data("not json".utf8).write(to: storage.appendingPathComponent(name)) }
+        let h = harness()
+        h.model.group.name = "Asha"
+        h.model.startGroup()
+        let invite = try #require(h.model.group.membership?.invite)
+        #expect(harness().model.group.rejoinable?.invite == invite)
+        h.model.setup.forget(UUID())
+        let reports = RecordFile<[String: BikeCapabilityReport]>(directory: storage, name: "bike-reports.json", schemaVersion: 1, maxBytes: 64 * 1_024)
+        #expect(try reports.load() == [:])
+    }
 }

@@ -109,6 +109,12 @@ final class RecordFile<Payload: Codable> {
         backupExclusionFailed = try Self.write(payload, to: url, schemaVersion: schemaVersion, maxBytes: maxBytes, io: io)
     }
 
+    /// For a record of which only the latest matters: one that can't be read makes room for it.
+    func replace(with payload: Payload) throws(StoreError) {
+        if blocked != nil { try delete() }
+        try save(payload)
+    }
+
     /// The save as a job for another queue, once the existing file is known to be ours
     /// to replace. The caller keeps its jobs in order.
     func backgroundSave() throws(StoreError) -> @Sendable (Payload) throws(StoreError) -> Void where Payload: Sendable {

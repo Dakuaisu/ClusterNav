@@ -83,6 +83,8 @@ final class HeldRoutes {
     func save(now: Date) {
         guard record != nil else { return }
         record?.savedAt = now
+        // What an earlier ride left behind has no use any more.
+        if file.blocked != nil { try? file.delete() }
         guard let record, let save = try? file.backgroundSave() else { return }
         writes.async { try? save(record) }
     }

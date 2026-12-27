@@ -294,8 +294,14 @@ final class BikeSetupModel {
     }
 
     func forget(_ bike: UUID) {
+        readAgain()
         saved[bike.uuidString] = nil
-        try? file.save(saved)
+        try? file.replace(with: saved)
+    }
+
+    /// If the reports couldn't be opened at the start, or those of other bikes would be lost.
+    private func readAgain() {
+        if file.isUnavailable { saved = (try? file.load()) ?? saved }
     }
 
     private func allowed(_ host: AppModel) -> Bool {
@@ -313,10 +319,11 @@ final class BikeSetupModel {
     private func save() {
         guard let bike = host?.bike.rememberedBikeID else { return }
         report.date = Date()
+        readAgain()
         var updated = saved
         updated[bike.uuidString] = report
         do {
-            try file.save(updated)
+            try file.replace(with: updated)
             saved = updated
         } catch {
             message = "The report couldn't be saved on this phone."
