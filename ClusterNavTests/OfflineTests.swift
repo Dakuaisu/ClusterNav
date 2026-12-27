@@ -213,6 +213,24 @@ struct OfflineRideTests {
         #expect(h.spy.requests.last?.reason == .nextLeg && h.spy.requests.last?.fallback != nil)
     }
 
+    @Test func aBlockedRoadOfAnInterruptedRideIsNotPartOfASimulation() {
+        h.model.recovery.setEnabled(true)
+        h.startRide()
+        h.spy.riddenLine = (RouteLine(points: [h.office, FakeDirections.point(h.office, x: 0, y: 9_000)])!, 0)
+        h.emit()
+        h.wait()
+        h.model.reportBlockedRoad(metres: 500)
+        h.spy.pendingReroute?(.success(()))
+        h.model.heldRoutes.settle()
+        let again = RideHarness(storage: h.storage, defaults: h.defaults)
+        again.model.resumeRecovery()
+        again.spy.pendingRoute?(.success(again.spy.options))
+        again.model.cancelPreview()
+        again.model.setSimulationMode(true)
+        again.startRide()
+        #expect(again.model.isRiding && again.model.blocked.isEmpty)
+    }
+
     @Test func aBlockedRoadOutlivesAnInterruptionButNotTheRide() {
         h.model.recovery.setEnabled(true)
         h.startRide()

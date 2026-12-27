@@ -1610,6 +1610,7 @@ final class AppModel {
         let session = SessionID()
         coordinator.beginSession(session)
         ride = context
+        blocked = []
         arrivalFinalized = false
         let route = FixtureRoute.demo(activeDrivingSide)
         let source = FixtureNavigationSource(route: route, clock: clock)
