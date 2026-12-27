@@ -153,6 +153,41 @@ struct OfflineRideTests {
         #expect(again.spy.legs.map(\.to) == [Coordinate(latitude: 12.99, longitude: 77.61)!, h.office])
     }
 
+    @Test(arguments: [false, true]) func aRideResumedWhileInAGroupIsAGroupRide(_ atStop: Bool) {
+        h.model.history.setEnabled(true)
+        let again: RideHarness
+        if atStop {
+            again = interruptedAtAStop()
+        } else {
+            h.model.recovery.setEnabled(true)
+            h.startRide()
+            again = RideHarness(storage: h.storage, defaults: h.defaults)
+        }
+        #expect(again.model.history.rides.first?.about == RideAbout(title: "Office"))
+        again.model.group.name = "Asha"
+        again.model.startGroup()
+        again.model.resumeRecovery()
+        if !atStop {
+            again.spy.pendingRoute?(.success(again.spy.options))
+            again.model.startNavigation()
+        }
+        #expect(again.model.history.rides.first?.about == RideAbout(title: "Office", inGroup: true))
+    }
+
+    @Test func aGroupRideStaysOneWhenItIsResumedAlone() {
+        h.model.history.setEnabled(true)
+        h.model.recovery.setEnabled(true)
+        h.startRide()
+        h.model.group.name = "Asha"
+        h.model.startGroup()
+        h.model.group.leave()
+        let again = RideHarness(storage: h.storage, defaults: h.defaults)
+        again.model.resumeRecovery()
+        again.spy.pendingRoute?(.success(again.spy.options))
+        again.model.startNavigation()
+        #expect(again.model.history.rides.first?.about == RideAbout(title: "Office", inGroup: true))
+    }
+
     @Test func anInterruptedRideIsNotResumedAsASimulation() {
         let again = interruptedAtAStop()
         again.model.setSimulationMode(true)

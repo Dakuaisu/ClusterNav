@@ -1998,6 +1998,7 @@ final class AppModel {
         case .recovery:
             history.resume(proposal.context.id, now: now)
             tracks.resume(proposal.context.id, at: now)
+            describeResumedRide()
         default:
             history.begin(proposal.context.id, startedAt: rideStartedAt ?? now, now: now)
             tracks.begin(proposal.context.id, startedAt: now)
@@ -2186,6 +2187,12 @@ final class AppModel {
             selectedTab = .history
         }
         updateHealth()
+    }
+
+    /// Once ridden with a group it stays a group ride.
+    private func describeResumedRide() {
+        let known = history.recordedAbout ?? tracks.tracks.first { $0.id == ride?.id }?.about
+        describeRide(inGroup: group.isActive || known?.inGroup == true)
     }
 
     /// Tells the recordings what kind of ride this is.
@@ -2433,6 +2440,7 @@ final class AppModel {
             tracks.resume(context.id, at: clock.wallNow)
             tracks.pause()
             journeyStarted = true
+            describeResumedRide()
             recoveryOffer = nil
             stage = .atStop(Self.pending(for: context))
             fetchNextLeg()

@@ -206,13 +206,20 @@ final class RideHistoryStore {
     }
 
     var isRecording: Bool { recording != nil }
+    var recordedAbout: RideAbout? { recording?.about }
 
     func describe(_ id: RideID, _ about: RideAbout) {
         guard recording?.id == id, recording?.about != about else { return }
         recording?.about = about
         // Not with the next draft: until then an interrupted ride would be of no known kind.
-        guard contents.draft?.id == id else { return }
-        contents.draft?.about = about
+        if contents.draft?.id == id {
+            contents.draft?.about = about
+        } else if let index = contents.rides.firstIndex(where: { $0.id == id }) {
+            // Resumed after a restart, which had turned the draft into an interrupted ride.
+            contents.rides[index].about = about
+        } else {
+            return
+        }
         save()
     }
 

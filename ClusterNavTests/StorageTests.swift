@@ -142,6 +142,18 @@ struct StorageTests {
         #expect(history(start.addingTimeInterval(30)).rides.first?.about == RideAbout(title: "Ooty", inGroup: true))
     }
 
+    @Test func aRideCutOffRightAfterItWasResumedKeepsItsNewKind() {
+        let store = history(start), id = RideID()
+        store.setEnabled(true)
+        store.begin(id, startedAt: start, now: start)
+        store.describe(id, RideAbout(title: "Ooty"))
+        let resumed = history(start.addingTimeInterval(30))
+        resumed.resume(id, now: start.addingTimeInterval(40))
+        resumed.describe(id, RideAbout(title: "Coonoor", inGroup: true))
+        let rides = history(start.addingTimeInterval(50)).rides
+        #expect(rides.map(\.about) == [RideAbout(title: "Coonoor", inGroup: true)])
+    }
+
     @Test func deletingEverythingRemembersTheLatestRides() {
         let store = history(start)
         store.setEnabled(true)
