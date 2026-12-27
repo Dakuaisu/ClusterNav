@@ -503,6 +503,19 @@ struct BikeLinkTests {
         #expect(h.link.state == .needsCode(wasWrong: false) && bike.serviceSearches == 1)
     }
 
+    @Test func theReplyServiceIsOfferedAgainAfterItNeverCame() throws {
+        let bike = FakeBike(name: "RE_DISP"), h = LinkHarness([bike])
+        h.pick(bike)
+        try #require(h.link.replies).radioChanged(to: .poweredOn)
+        #expect(h.offers.count == 1)
+        h.pass(.seconds(15))
+        #expect(h.link.state == .reconnecting(attempt: 1))
+        h.pass(.seconds(1))
+        #expect(h.offers.count == 2)
+        try #require(h.link.replies).serviceAdded(true)
+        #expect(h.radio.connects == [bike.identifier])
+    }
+
     @Test func aPhoneWithoutTheReplyServiceSaysSoAtOnce() throws {
         let bike = FakeBike(name: "RE_DISP"), h = LinkHarness([bike])
         h.pick(bike)

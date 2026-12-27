@@ -59,6 +59,8 @@ final class PodReplies: NSObject, CBPeripheralManagerDelegate {
     }
 
     func serviceAdded(_ added: Bool) {
+        // Given up meanwhile.
+        guard isAdding else { return }
         isAdding = false
         isReady = added
         report(added)

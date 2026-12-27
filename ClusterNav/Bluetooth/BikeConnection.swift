@@ -564,6 +564,7 @@ final class BikeConnection: NSObject {
         showAttempt()
         retryTimer = timers.schedule(after: Self.connectTimeout) { [weak self] in
             guard let self, lifecycle.owns(target.identifier, epoch: epoch) else { return }
+            replies.stop()
             endFailedLink(.interrupted, cancelPeripheral: true)
         }
         replies.start { [weak self] isReady in
