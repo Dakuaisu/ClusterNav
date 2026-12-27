@@ -27,7 +27,8 @@ public struct LocationSample: Sendable, Equatable {
             return value
         }
         self.verticalAccuracy = nonnegative(verticalAccuracy)
-        self.altitude = self.verticalAccuracy != nil && altitude?.isFinite == true ? altitude : nil
+        // Apple: with an accuracy of 0 or less the altitude is invalid.
+        self.altitude = (self.verticalAccuracy ?? 0) > 0 && altitude?.isFinite == true ? altitude : nil
         self.speed = nonnegative(speed)
         self.speedAccuracy = self.speed == nil ? nil : nonnegative(speedAccuracy)
         self.course = nonnegative(course).flatMap { $0 < 360 ? $0 : nil }

@@ -117,11 +117,16 @@ enum RideGPX {
         private var maxElevation: Double?
         private var elevationGain: Double?
         private var elevationLoss: Double?
+        /// Where the climb or descent going on in this segment is measured from.
+        private var level: Double?
+        /// Readings wander by a few metres. Counted second by second that would add up to a mountain.
+        private static let noiseMetres = 5.0
 
         init(segments: [[RideTrackPoint]]) {
             for segment in segments where !segment.isEmpty {
                 pointCount += segment.count
                 segmentCount += 1
+                level = nil
                 var previous: RideTrackPoint?
                 for point in segment {
                     add(point, after: previous)
@@ -143,16 +148,15 @@ enum RideGPX {
                 distanceMetres += previous.coordinate.distance(to: point.coordinate)
             }
             speeds.add(point.speed)
-            if let altitude = point.altitude, altitude.isFinite {
+            if let altitude = point.reliableAltitude {
                 minElevation = min(minElevation ?? altitude, altitude)
                 maxElevation = max(maxElevation ?? altitude, altitude)
-                if let priorAltitude = previous?.altitude, priorAltitude.isFinite {
-                    let change = altitude - priorAltitude
-                    if change.isFinite {
-                        elevationGain = (elevationGain ?? 0) + max(0, change)
-                        elevationLoss = (elevationLoss ?? 0) + max(0, -change)
-                    }
+                let change = altitude - (level ?? altitude), counts = abs(change) >= Self.noiseMetres
+                if level != nil {
+                    elevationGain = (elevationGain ?? 0) + (counts ? max(0, change) : 0)
+                    elevationLoss = (elevationLoss ?? 0) + (counts ? max(0, -change) : 0)
                 }
+                if level == nil || counts { level = altitude }
             }
         }
 

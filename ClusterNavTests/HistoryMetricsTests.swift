@@ -136,6 +136,15 @@ struct HistoryMetricsTests {
         #expect(Set(series.plotPoints.map(\.segment)).count == series.plotPoints.count)
     }
 
+    @Test func aVagueHeightIsNotDrawn() {
+        let coordinate = Coordinate(latitude: 12.97, longitude: 77.59)!
+        let points = [4.0, 0, 80, 30].enumerated().map { second, accuracy in
+            RideTrackPoint(coordinate: coordinate, timestamp: Date(timeIntervalSince1970: 1_710_000_000 + Double(second)), horizontalAccuracy: 5,
+                           altitude: 900, verticalAccuracy: accuracy)
+        }
+        #expect(RideChartSeries(segments: [points], metric: .elevation).samples.map(\.id) == [0, 3])
+    }
+
     @Test func cancelledChartPreparationStopsBeforeProcessingPoints() async {
         let coordinate = Coordinate(latitude: 12.97, longitude: 77.59)!
         let point = RideTrackPoint(coordinate: coordinate, timestamp: Date(), horizontalAccuracy: 5, speed: 1)

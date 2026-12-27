@@ -80,6 +80,8 @@ struct LocationAdmissionTests {
                                      course: 360, courseAccuracy: 2)
         #expect(invalid.altitude == nil && invalid.verticalAccuracy == nil)
         #expect(invalid.speed == nil && invalid.speedAccuracy == nil && invalid.course == nil && invalid.courseAccuracy == nil)
+        let unknown = LocationSample(coordinate: place, horizontalAccuracy: 5, timestamp: receipt, altitude: 900, verticalAccuracy: 0)
+        #expect(unknown.altitude == nil, "Apple: the altitude is valid only with an accuracy above 0")
     }
 
     @Test func acceptsCurrentSamplesAtTheirMeasurementTime() throws {

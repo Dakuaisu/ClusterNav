@@ -13,6 +13,12 @@ struct RideTrackPoint: Codable, Equatable, Sendable {
     var course: Double? = nil
     var courseAccuracy: Double? = nil
     var navigation: TrackNavigation? = nil
+
+    /// Nil where the phone wasn't sure enough. With an accuracy of 0 or less the altitude means nothing.
+    var reliableAltitude: Double? {
+        guard let altitude, altitude.isFinite, let verticalAccuracy, verticalAccuracy > 0, verticalAccuracy <= 30 else { return nil }
+        return altitude
+    }
 }
 
 struct RideTrack: Codable, Identifiable, Equatable, Sendable {
@@ -104,8 +110,7 @@ struct RideTrackMetadata: Codable, Identifiable, Equatable {
     }
 
     fileprivate mutating func updateHighest(from track: RideTrack) {
-        highestMetres = track.segments.joined().lazy.filter { ($0.verticalAccuracy ?? -1) > 0 && $0.verticalAccuracy! <= 30 }
-            .compactMap(\.altitude).filter(\.isFinite).max()
+        highestMetres = track.segments.joined().lazy.compactMap(\.reliableAltitude).max()
         knowsHighest = true
     }
 

@@ -14,10 +14,7 @@ enum RideChartMetric: Sendable {
             guard let speed = point.speed, speed.isFinite, speed >= 0 else { return nil }
             let kmh = speed * 3.6
             return kmh.isFinite ? kmh : nil
-        case .elevation:
-            guard let altitude = point.altitude, altitude.isFinite,
-                  let accuracy = point.verticalAccuracy, accuracy.isFinite, accuracy >= 0 else { return nil }
-            return altitude
+        case .elevation: return point.reliableAltitude
         }
     }
 

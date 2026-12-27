@@ -20,9 +20,7 @@ struct RideCard: Sendable, Equatable {
         distance = RideRecapGeometry(track: track).distance.map { Format.distance($0) } ?? "--"
         time = track.endedAt.map { Format.duration($0.timeIntervalSince(track.startedAt)) } ?? "--"
         average = track.speedSummary.averageKmh.map { String(format: "%.0f km/h", $0) }
-        let heights = track.segments.flatMap { $0 }.map { point in
-            (coordinate: point.coordinate, elevation: (point.verticalAccuracy ?? .infinity) <= 20 ? point.altitude : nil)
-        }
+        let heights = track.segments.flatMap { $0 }.map { (coordinate: $0.coordinate, elevation: $0.reliableAltitude) }
         climb = ElevationProfile(heights, noiseMetres: 10).map { "\(Int($0.ascent)) m" }
         shape = Self.shape((hidingEnds ? track.hidingEnds() : track).segments.map { $0.map(\.coordinate) })
     }

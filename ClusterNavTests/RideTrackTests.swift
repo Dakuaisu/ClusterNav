@@ -671,6 +671,22 @@ struct RideTrackTests {
         #expect(vague.hidingEnds().segments.flatMap { $0 }.filter { $0.horizontalAccuracy == 400 } == [north(2_000, accuracy: 400)])
     }
 
+    /// Readings wander by a metre or two each second.
+    @Test func standingStillIsNoClimb() throws {
+        func reading(_ second: Int, height: Int, accuracy: Double = 4) -> RideTrackPoint {
+            RideTrackPoint(coordinate: point, timestamp: start.addingTimeInterval(TimeInterval(second)), horizontalAccuracy: 5,
+                           altitude: Double(height), verticalAccuracy: accuracy)
+        }
+        var points: [RideTrackPoint] = (0..<600).map { reading($0, height: 900 + $0 % 3) }
+        points[300] = reading(300, height: 1_300, accuracy: 80)
+        let climbing: [RideTrackPoint] = (0..<100).map { reading(1_000 + $0, height: 900 + $0) }
+        func summary(_ segments: [[RideTrackPoint]]) throws -> GPXElement {
+            try trackSummary(parsedTrack(RideTrack(id: RideID(), startedAt: start, consentEpoch: "e", endedAt: start, complete: true, segments: segments).gpx))
+        }
+        expectNumbers(["elevationGainMetres": 0, "elevationLossMetres": 0, "maxElevationMetres": 902], in: try summary([points]))
+        expectNumbers(["elevationGainMetres": 95, "elevationLossMetres": 0], in: try summary([points, climbing]))
+    }
+
     @Test func theGPXDocumentExportsThePreviewSnapshotWhileTheRecordingChanges() throws {
         let store = RideTrackStore(directory: directory, defaults: defaults)
         let id = plain
