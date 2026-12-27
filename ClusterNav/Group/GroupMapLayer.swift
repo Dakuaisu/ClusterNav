@@ -97,11 +97,9 @@ final class GroupMapLayer: UIView {
     private var meeting: MeetingPointAnnotation?
     private var edges: [UUID: UIButton] = [:]
 
-    /// Room for the strip of riders and the map buttons above the bottom panel.
-    static let bottomControls: CGFloat = 124
     static let edgeSize: CGFloat = 46
-    /// With less map than this the arrows would cover it; the strip has the distances.
-    static let minimumHeight: CGFloat = 200
+    /// With less map than this the arrows would cover it; the row of friends has the distances.
+    static let minimumHeight: CGFloat = 160
     static let jumpMetres = 1_000.0
 
     init(map: MKMapView) {
@@ -185,9 +183,7 @@ final class GroupMapLayer: UIView {
 
     func layoutEdges() {
         guard let map, bounds.width > 0 else { return }
-        var free = map.bounds.inset(by: map.layoutMargins)
-        free.size.height -= Self.bottomControls
-        free = free.insetBy(dx: 4, dy: 4)
+        let free = map.bounds.inset(by: map.layoutMargins).insetBy(dx: 4, dy: 4)
         var wanted: [(marker: GroupMarker, angle: Double, centre: CGPoint)] = []
         if free.width > Self.edgeSize * 2, free.height >= Self.minimumHeight {
             let middle = map.convert(CGPoint(x: free.midX, y: free.midY), toCoordinateFrom: map)
@@ -219,7 +215,8 @@ final class GroupMapLayer: UIView {
     /// Where a line from the middle at `angle` (clockwise from up) meets the edge, moved along
     /// it when another arrow is already there.
     static func edgePoint(_ angle: Double, in rect: CGRect, avoiding taken: [CGPoint]) -> CGPoint {
-        let inner = rect.insetBy(dx: edgeSize / 2, dy: edgeSize / 2 + 6)
+        // The name hangs out below the arrow.
+        let inner = rect.inset(by: UIEdgeInsets(top: edgeSize / 2 + 6, left: edgeSize / 2, bottom: edgeSize / 2 + 12, right: edgeSize / 2))
         for step in 0..<24 {
             let shifted = angle + Double((step + 1) / 2) * (step.isMultiple(of: 2) ? 0.2 : -0.2)
             let dx = sin(shifted), dy = -cos(shifted)

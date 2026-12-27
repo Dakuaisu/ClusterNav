@@ -8,7 +8,7 @@ struct FreeRideView: View {
     @State private var confirmingEnd = false
     @State private var showingSettings = false
     @State private var cardHeight: CGFloat = 0
-    @State private var controlsRow: CGFloat = 48
+    @State private var steadyControls: CGFloat = 48
     @Binding var coveredTop: CGFloat
     @Binding var coveredBottom: CGFloat
 
@@ -21,10 +21,10 @@ struct FreeRideView: View {
                 speed(at: context.date)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { coveredTop = $0 }
                 Spacer(minLength: 0)
-                MapControls(rowHeight: $controlsRow)
+                MapControls(steadyHeight: $steadyControls)
                 card(at: context.date)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
-                    .onChange(of: cardHeight + controlsRow + 10, initial: true) { _, covered in coveredBottom = covered }
+                    .onChange(of: cardHeight + steadyControls + 10, initial: true) { _, covered in coveredBottom = covered }
             }
         }
         .foregroundStyle(.white)

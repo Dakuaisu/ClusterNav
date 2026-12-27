@@ -12,7 +12,7 @@ struct RideView: View {
     @State private var coveredBottom: CGFloat = 0
     @State private var panelHeight: CGFloat = 0
     @State private var controlsHeight: CGFloat = 48
-    @State private var controlsRow: CGFloat = 48
+    @State private var steadyControls: CGFloat = 48
 
     var body: some View {
         NavigationStack {
@@ -87,7 +87,7 @@ struct RideView: View {
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { coveredTop = $0 }
             Spacer(minLength: 0)
-            MapControls(rowHeight: $controlsRow)
+            MapControls(steadyHeight: $steadyControls)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
             RidePanel(size: $panelSize, availableHeight: height - 60, limit: height - coveredTop - controlsHeight - 38,
                       onSettle: { panelHeight = $0 }) {
@@ -95,7 +95,7 @@ struct RideView: View {
             } footer: {
                 if case .preview = model.stage { PreviewActions() }
             }
-            .onChange(of: panelHeight + controlsRow + 10, initial: true) { _, covered in coveredBottom = covered }
+            .onChange(of: panelHeight + steadyControls + 10, initial: true) { _, covered in coveredBottom = covered }
         }
         .padding(.horizontal, 10)
         .padding(.bottom, 8)

@@ -14,7 +14,7 @@ struct ActiveRideView: View {
     /// The controls slide in as the planning panel leaves, so the map is never left bare.
     @State private var arrived = false
     @State private var hudHeight: CGFloat = 0
-    @State private var controlsRow: CGFloat = 48
+    @State private var steadyControls: CGFloat = 48
 
     let pending: AppModel.PendingDestination
     @Binding var showingCockpit: Bool
@@ -58,7 +58,7 @@ struct ActiveRideView: View {
                 .offset(y: arrived || reduceMotion ? 0 : -(coveredTop + 90))
                 .layoutPriority(1)
             Spacer(minLength: 0)
-            MapControls(rowHeight: $controlsRow)
+            MapControls(steadyHeight: $steadyControls)
             VStack(spacing: 12) {
                 ScrollView {
                     hud
@@ -70,7 +70,7 @@ struct ActiveRideView: View {
             .padding(14)
             .glassSurface(Self.cardShape, tint: Self.glassTint)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { hudHeight = $0 }
-            .onChange(of: hudHeight + controlsRow + 10, initial: true) { _, covered in coveredBottom = covered }
+            .onChange(of: hudHeight + steadyControls + 10, initial: true) { _, covered in coveredBottom = covered }
             .offset(y: arrived || reduceMotion ? 0 : coveredBottom + 90)
         }
         .foregroundStyle(.white)

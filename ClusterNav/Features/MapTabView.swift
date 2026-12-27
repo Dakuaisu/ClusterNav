@@ -54,44 +54,53 @@ struct LinkNotice: View {
     }
 }
 
-/// Hint and re-centre button, resting on whichever panel is below them.
+/// Friends, hint and map buttons, resting on whichever panel is below them.
 struct MapControls: View {
     @Environment(AppModel.self) private var model
-    /// Without the group's news above it, which comes and goes.
-    @Binding var rowHeight: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Without the news above, which comes and goes.
+    @Binding var steadyHeight: CGFloat
 
     var body: some View {
         if let provider = model.provider {
             VStack(spacing: 10) {
-                GroupStrip()
+                GroupNews()
                 LinkNotice()
-                HStack(spacing: 12) {
-                    if !model.group.isActive, let hint = RideMap.hint(for: model) {
-                        Text(hint)
-                            .font(.footnote.weight(.medium))
-                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 9)
-                            .glassSurface(Capsule())
-                    }
-                    Spacer(minLength: 0)
-                    if !model.group.riders.isEmpty {
-                        GlassCircleButton(systemImage: model.mapShowsGroup ? "arrow.down.right.and.arrow.up.left"
-                                          : "arrow.up.left.and.arrow.down.right") {
-                            if model.mapShowsGroup { provider.recenter() } else { provider.showWholeGroup() }
-                        }
-                            .accessibilityLabel(model.mapShowsGroup ? "Back to me" : "Show everyone")
-                            .accessibilityIdentifier("showGroupButton")
-                    }
-                    GlassCircleButton(systemImage: model.group.isActive ? "person.2.fill" : "person.2") { model.showingGroup = true }
-                        .accessibilityLabel("Group ride")
-                        .accessibilityIdentifier("groupButton")
-                    GlassCircleButton(systemImage: "location.fill") { provider.recenter() }
-                        .accessibilityLabel("Re-centre map")
-                        .accessibilityIdentifier("recenterMapButton")
+                VStack(spacing: 10) {
+                    GroupFriends()
+                    buttons(provider)
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowHeight = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { steadyHeight = $0 }
             }
+            .animation(reduceMotion ? nil : .snappy, value: model.group.banner)
+        }
+    }
+
+    private func buttons(_ provider: LiveNavigationProvider) -> some View {
+        HStack(spacing: 12) {
+            if !model.group.isActive, let hint = RideMap.hint(for: model) {
+                Text(hint)
+                    .font(.footnote.weight(.medium))
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .glassSurface(Capsule())
+            }
+            Spacer(minLength: 0)
+            if !model.group.riders.isEmpty {
+                GlassCircleButton(systemImage: model.mapShowsGroup ? "arrow.down.right.and.arrow.up.left"
+                                  : "arrow.up.left.and.arrow.down.right") {
+                    if model.mapShowsGroup { provider.recenter() } else { provider.showWholeGroup() }
+                }
+                    .accessibilityLabel(model.mapShowsGroup ? "Back to me" : "Show everyone")
+                    .accessibilityIdentifier("showGroupButton")
+            }
+            GlassCircleButton(systemImage: model.group.isActive ? "person.2.fill" : "person.2") { model.showingGroup = true }
+                .accessibilityLabel("Group ride")
+                .accessibilityIdentifier("groupButton")
+            GlassCircleButton(systemImage: "location.fill") { provider.recenter() }
+                .accessibilityLabel("Re-centre map")
+                .accessibilityIdentifier("recenterMapButton")
         }
     }
 }

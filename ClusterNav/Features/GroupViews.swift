@@ -2,56 +2,76 @@ import CoreImage.CIFilterBuiltins
 import RideCore
 import SwiftUI
 
-/// News from the group and how far each friend is. Sits above the map buttons and in the cockpit.
+/// News from the group and how far each friend is, in the cockpit.
 struct GroupStrip: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        if model.group.isActive {
+            VStack(alignment: .leading, spacing: 8) {
+                GroupNews()
+                GroupFriends()
+            }
+            .animation(reduceMotion ? nil : .snappy, value: model.group.banner)
+        }
+    }
+}
+
+struct GroupNews: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let group = model.group
+        if group.isActive, let banner = group.banner {
+            HStack(spacing: 10) {
+                Image(systemName: banner.urgent ? "exclamationmark.triangle.fill" : "person.2.wave.2.fill")
+                Text(banner.text).font(.headline).lineLimit(banner.urgent ? 5 : 2)
+                Spacer(minLength: 0)
+                if banner.urgent {
+                    Button { group.dismissBanner() } label: {
+                        Image(systemName: "xmark").frame(width: 48, height: 48).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Dismiss")
+                }
+            }
+            .foregroundStyle(banner.urgent ? Color.white : RideTheme.onCobalt)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 48)
+            .background(banner.urgent ? RideTheme.red : RideTheme.cobalt, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .accessibilityIdentifier("groupBanner")
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+}
+
+/// How far each friend is, on screen for as long as the rider is in a group.
+struct GroupFriends: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
         let group = model.group
         if group.isActive {
-            VStack(alignment: .leading, spacing: 8) {
-                if let banner = group.banner {
-                    HStack(spacing: 10) {
-                        Image(systemName: banner.urgent ? "exclamationmark.triangle.fill" : "person.2.wave.2.fill")
-                        Text(banner.text).font(.headline).lineLimit(banner.urgent ? 5 : 2)
-                        Spacer(minLength: 0)
-                        if banner.urgent {
-                            Button { group.dismissBanner() } label: {
-                                Image(systemName: "xmark").frame(width: 48, height: 48).contentShape(Rectangle())
-                            }
-                            .accessibilityLabel("Dismiss")
-                        }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    if group.connection != .online {
+                        chip(name: group.connection == .connecting ? "Connecting…" : "No connection", detail: "Friends may have moved",
+                             color: .orange)
+                    } else if group.riders.isEmpty {
+                        chip(name: "Just you so far", detail: "Share the invite", color: .gray)
                     }
-                    .foregroundStyle(banner.urgent ? Color.white : RideTheme.onCobalt)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 48)
-                    .background(banner.urgent ? RideTheme.red : RideTheme.cobalt, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .accessibilityIdentifier("groupBanner")
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        if group.connection != .online {
-                            chip(name: group.connection == .connecting ? "Connecting…" : "No connection", detail: "Friends may have moved",
-                                 color: .orange)
-                        } else if group.riders.isEmpty {
-                            chip(name: "Just you so far", detail: "Share the invite", color: .gray)
+                    ForEach(group.riders) { rider in
+                        Button { model.provider?.focusOnRider(rider.id) } label: {
+                            chip(name: GroupRide.titled(rider), detail: group.detail(rider),
+                                 color: rider.isStale(at: group.now) ? .gray : GroupPalette.color(rider.slot))
                         }
-                        ForEach(group.riders) { rider in
-                            Button { model.provider?.focusOnRider(rider.id) } label: {
-                                chip(name: GroupRide.titled(rider), detail: group.detail(rider),
-                                     color: rider.isStale(at: group.now) ? .gray : GroupPalette.color(rider.slot))
-                            }
-                            .buttonStyle(PressStyle())
-                            .accessibilityHint("Shows them on the map")
-                            .accessibilityIdentifier("groupRider-\(rider.slot)")
-                        }
+                        .buttonStyle(PressStyle())
+                        .accessibilityHint("Shows them on the map")
+                        .accessibilityIdentifier("groupRider-\(rider.slot)")
                     }
                 }
-                .scrollClipDisabled()
             }
-            .animation(reduceMotion ? nil : .snappy, value: group.banner)
+            .scrollClipDisabled()
         }
     }
 

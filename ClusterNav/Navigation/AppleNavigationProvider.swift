@@ -799,8 +799,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         follows = false
         hiddenTrackingMode = nil
         mapView.setUserTrackingMode(.none, animated: false)
-        mapView.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 56, left: 40, bottom: GroupMapLayer.bottomControls, right: 40),
-                                  animated: animated)
+        // At the bottom for the name under a friend. The layout margins, which MapKit adds, cover the panels.
+        mapView.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 56, left: 40, bottom: 48, right: 40), animated: animated)
     }
 
     var riddenLine: (line: RouteLine, along: Double)? {

@@ -138,6 +138,53 @@ struct BugReportTests {
         #expect(try #require(arrow()).center.y < before - 100)
     }
 
+    /// What planning leaves of the map on a 6.1-inch phone, in a group.
+    @Test func thereIsRoomForArrowsWhilePlanning() throws {
+        let provider = provider()
+        let map = try #require(provider.mapHostView as? MKMapView)
+        map.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        map.setRegion(MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: 12.97, longitude: 77.59),
+                                         latitudinalMeters: 1_000, longitudinalMeters: 1_000), animated: false)
+        let margins = UIEdgeInsets(top: 114, left: 8, bottom: 544, right: 8)
+        provider.setMapInsets(margins)
+        let places = [(12.80, 77.59), (13.10, 77.59), (12.97, 77.40), (12.97, 77.80)]
+        provider.showGroup(places.enumerated().map { slot, place in
+            GroupMarker(id: UUID(), name: "Ravi", detail: "", slot: slot, coordinate: Coordinate(latitude: place.0, longitude: place.1)!, course: 0, stale: false)
+        }, meeting: nil)
+        let layer = try #require(map.subviews.compactMap { $0 as? GroupMapLayer }.first)
+        #expect(layer.edgeCount == 4)
+        for arrow in layer.subviews {
+            let name = try #require(arrow.viewWithTag(1))
+            #expect(map.bounds.inset(by: margins).contains(layer.convert(name.bounds, from: name).union(arrow.frame).insetBy(dx: 12, dy: 0)))
+        }
+    }
+
+    /// Arrows and routes keep clear of what stays on screen, not of news that comes and goes.
+    @Test func theRowOfFriendsCoversTheMapWhileThereIsAGroup() async throws {
+        final class Covered { var heights: [CGFloat] = [] }
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let h = RideHarness(), covered = Covered(), window = UIWindow(windowScene: scene)
+        h.model.group.name = "Asha"
+        window.rootViewController = UIHostingController(rootView: MapControls(steadyHeight: Binding(get: { covered.heights.last ?? 0 },
+                                                                                                    set: { covered.heights.append($0) }))
+            .environment(h.model))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func settled(_ isDone: (CGFloat) -> Bool) async throws -> CGFloat {
+            for _ in 0..<100 where !isDone(covered.heights.last ?? 0) { try await Task.sleep(for: .milliseconds(30)) }
+            return covered.heights.last ?? 0
+        }
+        let alone = try await settled { $0 > 0 }
+        h.model.startGroup()
+        let together = try await settled { $0 > alone }
+        #expect(together >= alone + 58)
+        h.model.group.say(.fuel)
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(h.model.group.banner != nil && covered.heights.last == together)
+        h.model.group.leave()
+        #expect(try await settled { $0 == alone } == alone)
+    }
+
     @Test func aRecordingIsReadWholeWhileOthersAreStillBeingSaved() async {
         let directory = TestStorage.directory()
         defer { try? FileManager.default.removeItem(at: directory) }
