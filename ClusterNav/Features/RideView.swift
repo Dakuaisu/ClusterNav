@@ -239,7 +239,7 @@ struct Chip: View {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .padding(.horizontal, 14)
         .frame(minHeight: 44)
-        .glassSurface(Capsule())
+        .mapGlassSurface(Capsule())
     }
 }
 

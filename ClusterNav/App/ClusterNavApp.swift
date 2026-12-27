@@ -11,6 +11,8 @@ enum RideTheme {
     static let onCobalt = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .black : .white })
     /// Dark enough for white text.
     static let red = Color(red: 0.78, green: 0.13, blue: 0.16)
+    /// Behind white text on glass, whatever the map below looks like.
+    static let overMap = Color.black.opacity(0.64)
     /// Translucent card on a glass panel or the app backdrop.
     static let card = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.08) : UIColor(white: 1, alpha: 0.62)

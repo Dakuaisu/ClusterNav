@@ -21,7 +21,6 @@ struct ActiveRideView: View {
     @Binding var coveredTop: CGFloat
     @Binding var coveredBottom: CGFloat
 
-    private static let glassTint = Color.black.opacity(0.64)
     private static let cardShape = RoundedRectangle(cornerRadius: 30, style: .continuous)
 
     var body: some View {
@@ -68,7 +67,7 @@ struct ActiveRideView: View {
                 actions
             }
             .padding(14)
-            .glassSurface(Self.cardShape, tint: Self.glassTint)
+            .glassSurface(Self.cardShape, tint: RideTheme.overMap)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { hudHeight = $0 }
             .onChange(of: hudHeight + steadyControls + 10, initial: true) { _, covered in coveredBottom = covered }
             .offset(y: arrived || reduceMotion ? 0 : coveredBottom + 90)
@@ -110,7 +109,7 @@ struct ActiveRideView: View {
         .overlay(alignment: .topTrailing) { simulationLabel }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
-        .glassSurface(Self.cardShape, tint: Self.glassTint)
+        .glassSurface(Self.cardShape, tint: RideTheme.overMap)
     }
 
     // MARK: Cockpit

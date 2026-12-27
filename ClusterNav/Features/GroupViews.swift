@@ -86,7 +86,7 @@ struct GroupFriends: View {
         .lineLimit(1)
         .padding(.horizontal, 12)
         .frame(minHeight: 48)
-        .glassSurface(Capsule())
+        .mapGlassSurface(Capsule())
         .contentShape(Capsule())
     }
 }

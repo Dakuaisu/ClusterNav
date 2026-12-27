@@ -84,7 +84,7 @@ struct MapControls: View {
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)
-                    .glassSurface(Capsule())
+                    .mapGlassSurface(Capsule())
             }
             Spacer(minLength: 0)
             if !model.group.riders.isEmpty {

@@ -20,9 +20,24 @@ extension View {
         }
     }
 
+    /// For what floats over the map. While riding it is always light on dark, also over a bright map by day.
+    func mapGlassSurface(_ shape: some InsettableShape, interactive: Bool = false) -> some View {
+        modifier(MapGlass(shape: shape, interactive: interactive))
+    }
+
     /// Bike and History: a calm backdrop with translucent cards on it.
     func rideListStyle() -> some View {
         scrollContentBackground(.hidden).background(RideBackdrop())
+    }
+}
+
+private struct MapGlass<S: InsettableShape>: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+    let shape: S
+    let interactive: Bool
+
+    func body(content: Content) -> some View {
+        content.glassSurface(shape, tint: colorScheme == .dark ? RideTheme.overMap : nil, interactive: interactive)
     }
 }
 
@@ -72,7 +87,7 @@ struct GlassCircleButton: View {
                 .contentShape(Circle())
         }
         .buttonStyle(PressStyle())
-        .glassSurface(Circle(), interactive: true)
+        .mapGlassSurface(Circle(), interactive: true)
     }
 }
 

@@ -12,7 +12,6 @@ struct FreeRideView: View {
     @Binding var coveredTop: CGFloat
     @Binding var coveredBottom: CGFloat
 
-    private static let tint = Color.black.opacity(0.64)
     private static let shape = RoundedRectangle(cornerRadius: 30, style: .continuous)
 
     var body: some View {
@@ -66,7 +65,7 @@ struct FreeRideView: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 10)
-        .glassSurface(Self.shape, tint: Self.tint)
+        .glassSurface(Self.shape, tint: RideTheme.overMap)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("freeRideSpeed")
     }
@@ -87,7 +86,7 @@ struct FreeRideView: View {
             }
         }
         .padding(14)
-        .glassSurface(Self.shape, tint: Self.tint)
+        .glassSurface(Self.shape, tint: RideTheme.overMap)
     }
 
     static func clock(_ seconds: TimeInterval) -> String {
