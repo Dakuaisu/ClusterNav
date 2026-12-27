@@ -172,6 +172,32 @@ struct StorageTests {
 
     private func wait(_ h: RideHarness, hours: Int) { h.timers.advance(by: .seconds(hours * 3_600)) }
 
+    @Test func aRouteForTheWayOnIsNotUsedTheNextDay() {
+        let h = harness(), later = FakeDirections.route(from: h.fuel.coordinate)
+        h.startRide(stop: h.fuel)
+        h.spy.legs[0].answer(later)
+        h.emit(.arrived)
+        wait(h, hours: 25)
+        h.model.continueJourney()
+        #expect(h.spy.requests.last?.reason == .nextLeg && h.spy.requests.last?.fallback == nil)
+    }
+
+    @Test func theWayOnIsAskedForAgainAfterANightAtAStop() {
+        let h = harness(), later = FakeDirections.route(from: h.fuel.coordinate)
+        h.startRide(stop: h.fuel)
+        h.spy.legs[0].answer(later)
+        h.emit(.arrived)
+        h.wait(60)
+        h.model.foregroundSafetyCheck()
+        #expect(h.spy.legs.count == 1, "that one is still good")
+        wait(h, hours: 25)
+        h.model.foregroundSafetyCheck()
+        #expect(h.spy.legs.count == 2)
+        h.spy.legs.last?.answer(later)
+        h.model.continueJourney()
+        #expect(h.spy.requests.last?.fallback != nil)
+    }
+
     // MARK: Settings and waiting destinations
 
     /// The names of destinations are to go, but there was no room to save that.

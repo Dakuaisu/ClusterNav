@@ -543,7 +543,7 @@ final class AppModel {
         parking = deps.parking
         connectivity = deps.connectivity
         publishWidgets = deps.publishWidgets
-        heldRoutes = HeldRoutes(directory: deps.storage, now: now)
+        heldRoutes = HeldRoutes(directory: deps.storage, clock: clock)
         group = GroupRide(relayHost: configuration.groupRelayHost, transport: deps.groupTransport(), clock: clock,
                           timers: deps.timers, storage: deps.storage, defaults: defaults)
         let info = Bundle.main.infoDictionary ?? [:]
@@ -2037,7 +2037,7 @@ final class AppModel {
 
     /// On disk only for a rider who asked for interrupted rides to be resumed.
     private func saveHeldRoutes() {
-        if recovery.enabled { heldRoutes.save(now: clock.wallNow) }
+        if recovery.enabled { heldRoutes.save() }
     }
 
     /// Calculates later legs one at a time while there is a connection. Never for a provider
@@ -3018,6 +3018,8 @@ final class AppModel {
             lookForInterruptedRide()
             updateHealth()
         }
+        // Those for the way on from a stop are too old after a night there.
+        if case .atStop = stage { fetchNextLeg() }
         // The phone's region may have been changed meanwhile.
         provider?.setDrivingSide(activeDrivingSide)
         voice.retry()
@@ -3032,7 +3034,7 @@ final class AppModel {
         tracks.reopen()
         routes.reopen()
         parked.reopen()
-        heldRoutes.reopen(now: clock.wallNow)
+        heldRoutes.reopen()
         if !keepsDestinations { forgetDestinations() }
     }
 

@@ -11,6 +11,8 @@ final class HeldRoutes {
         let to: Coordinate
         let preferences: RoutePreferences
         let route: PlannedCandidate
+        /// Nil in files from older versions.
+        var madeAt: Date?
     }
 
     private struct Record: Codable {
@@ -26,27 +28,31 @@ final class HeldRoutes {
 
     private var record: Record?
     private let file: RecordFile<Record>
+    private let clock: RideClock
     private let writes = DispatchQueue(label: "com.n250ride.held-routes", qos: .utility)
 
-    init(directory: URL, now: Date) {
+    init(directory: URL, clock: RideClock) {
+        self.clock = clock
         file = RecordFile(directory: directory, name: "held-routes.json", schemaVersion: 1, maxBytes: 16_000_000)
-        read(now: now)
+        read()
     }
 
     /// Reads the routes after all, if they couldn't be opened before.
-    func reopen(now: Date) { if file.isUnavailable, record == nil { read(now: now) } }
+    func reopen() { if file.isUnavailable, record == nil { read() } }
 
-    private func read(now: Date) {
+    private func read() {
         guard FileManager.default.fileExists(atPath: file.url.path) else { return }
         record = (try? file.load()) ?? nil
         guard !file.isUnavailable else { return }
         if record == nil { try? file.delete() }
-        // The clock may have been set back a little since.
-        if record.map({ !(-300..<Self.lifetime).contains(now.timeIntervalSince($0.savedAt)) }) ?? true { clear() }
+        if record.map({ !isCurrent($0.savedAt) }) ?? true { clear() }
     }
 
+    /// The clock may have been set back a little since.
+    private func isCurrent(_ date: Date) -> Bool { (-300..<Self.lifetime).contains(clock.wallNow.timeIntervalSince(date)) }
+
     private func open(_ ride: RideID) {
-        if record?.ride != ride { record = Record(ride: ride, savedAt: Date()) }
+        if record?.ride != ride { record = Record(ride: ride, savedAt: clock.wallNow) }
     }
 
     func setActive(_ route: PlannedCandidate?, to target: Coordinate, ride: RideID) {
@@ -66,23 +72,27 @@ final class HeldRoutes {
 
     func add(_ leg: Leg, ride: RideID) {
         open(ride)
+        var leg = leg
+        leg.madeAt = clock.wallNow
         record?.legs.removeAll { $0.from == leg.from && $0.to == leg.to }
         record?.legs.append(leg)
     }
 
     func active(to target: Coordinate, ride: RideID) -> PlannedCandidate? {
-        record.flatMap { $0.ride == ride && $0.target == target ? $0.active : nil }
+        record.flatMap { $0.ride == ride && $0.target == target && isCurrent($0.savedAt) ? $0.active : nil }
     }
 
     func leg(from: Coordinate, to: Coordinate, preferences: RoutePreferences, ride: RideID) -> PlannedCandidate? {
         guard let record, record.ride == ride else { return nil }
-        return record.legs.first { $0.from == from && $0.to == to && $0.preferences == preferences }?.route
+        return record.legs.first {
+            $0.from == from && $0.to == to && $0.preferences == preferences && isCurrent($0.madeAt ?? record.savedAt)
+        }?.route
     }
 
     /// Off the main thread: a long ride's routes are megabytes.
-    func save(now: Date) {
+    func save() {
         guard record != nil else { return }
-        record?.savedAt = now
+        record?.savedAt = clock.wallNow
         // What an earlier ride left behind has no use any more.
         if file.blocked != nil { try? file.delete() }
         guard let record, let save = try? file.backgroundSave() else { return }
