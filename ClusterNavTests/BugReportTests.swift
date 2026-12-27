@@ -213,6 +213,29 @@ struct BugReportTests {
         #expect(card.frame.height < 260, "\(card.frame.height) points tall")
     }
 
+    /// Whether a sheet is drawn again for the same place with a new name differs between versions of iOS.
+    @Test func aNameThatArrivesLaterIsPutIntoTheOpenSheet() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let h = RideHarness()
+        var found: CheckedContinuation<String?, Never>?
+        h.model.namePlace = { _ in await withCheckedContinuation { found = $0 } }
+        h.spy.onLongPress?(h.office)
+        guard case .confirming(let pending) = h.model.stage else { Issue.record("\(h.model.stage)"); return }
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: DestinationConfirmation(pending: pending).environment(h.model))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func fields(in view: UIView) -> [UITextField] {
+            view.subviews.flatMap { ($0 as? UITextField).map { [$0] } ?? fields(in: $0) }
+        }
+        try await Task.sleep(for: .milliseconds(800))
+        let field = try #require(fields(in: window).first)
+        #expect(pending.label.isEmpty && field.text?.isEmpty != false)
+        found?.resume(returning: "Lalbagh")
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(field.text == "Lalbagh")
+    }
+
     @Test func mapGesturesAreWhereTheProviderLooks() throws {
         let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
         #expect(map.subviews.contains { $0.gestureRecognizers?.isEmpty == false })

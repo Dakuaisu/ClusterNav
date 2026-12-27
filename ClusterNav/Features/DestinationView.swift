@@ -581,7 +581,7 @@ struct DestinationConfirmation: View {
                 wasFavourite = true
                 saveAsFavourite = true
             }
-            .onChange(of: pending.label) { _, found in
+            .onChange(of: foundLabel) { _, found in
                 // The name of a place held on the map arrives a moment later.
                 if label.isEmpty { label = found }
             }
@@ -600,6 +600,10 @@ struct DestinationConfirmation: View {
                 Text("Your current \(shortcutTitle) shortcut will be replaced with this destination.")
             }
         }
+    }
+
+    private var foundLabel: String {
+        if case .confirming(let current) = model.stage { current.label } else { pending.label }
     }
 
     private var shortcutAlreadySet: Bool {
