@@ -601,6 +601,27 @@ struct RecoveryFlowTests {
         #expect(restarted.model.ride?.id == intent.context.id && restarted.model.recoveryOffer == nil)
     }
 
+    @Test(arguments: [false, true]) func tryingAgainGoesOnWithTheSameRide(_ discarded: Bool) {
+        let first = RideHarness()
+        first.model.recovery.setEnabled(true)
+        first.startRide(stop: first.fuel)
+        let restarted = RideHarness(storage: first.storage, defaults: first.defaults)
+        restarted.model.resumeRecovery()
+        restarted.spy.pendingRoute?(.failure(.network))
+        guard case .failed = restarted.model.stage else { Issue.record("\(restarted.model.stage)"); return }
+        restarted.wait()
+        if discarded { restarted.model.discardRecovery() }
+        restarted.model.retry()
+        guard !discarded else {
+            #expect(restarted.model.stage == .choosing && restarted.spy.requests.count == 1)
+            return
+        }
+        #expect(restarted.spy.requests.map(\.reason) == [.recovery, .recovery] && restarted.spy.requests.last?.target == first.fuel.coordinate)
+        restarted.spy.pendingRoute?(.success(restarted.spy.options))
+        restarted.model.startNavigation()
+        #expect(restarted.model.ride?.id == first.model.ride?.id && restarted.model.ride?.itinerary.final.label == "Office")
+    }
+
     @Test(arguments: [true, false]) func anOfferEndsAfterADayOrWithTheSetting(_ waits: Bool) {
         let storage = TestStorage.directory()
         let defaults = UserDefaults(suiteName: "Recovery-\(UUID())")!

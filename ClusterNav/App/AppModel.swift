@@ -31,6 +31,8 @@ final class AppModel {
         var savedRoute: SavedRouteRef?
         /// The inbox item this destination came from, consumed once its ride starts.
         var inboxItem: UUID?
+        /// Set when an interrupted ride is being resumed: with the change of plan that hadn't started yet, or without it.
+        var resumesWithChange: Bool?
 
         var stop: RideDestination? { stops.first }
     }
@@ -846,6 +848,10 @@ final class AppModel {
     /// Retrying is always an explicit rider action; nothing retries automatically.
     func retry() {
         guard case .failed(let pending, _) = stage else { return }
+        if let change = pending.resumesWithChange {
+            stage = .choosing
+            return resumeRecovery(usePending: change)
+        }
         if let ref = pending.savedRoute { return rideRoute(ref) }
         stage = .confirming(pending)
     }
@@ -2700,7 +2706,9 @@ final class AppModel {
             updateHealth()
             return
         }
-        requestRoute(.recovery, context: context, pending: Self.pending(for: context),
+        var pending = Self.pending(for: context)
+        pending.resumesWithChange = usePending
+        requestRoute(.recovery, context: context, pending: pending,
                      fix: FixRequirement(maxAge: 5, maxAccuracy: 50, measuredAfter: clock.wallNow))
     }
 
