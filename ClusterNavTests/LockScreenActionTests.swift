@@ -30,6 +30,17 @@ struct LockScreenActionTests {
         #expect(h.spy.routeRequests == before + 1 && h.model.ride?.itinerary.stop?.label == "Tea", "a late tap leaves the next stop alone")
     }
 
+    @Test func theBikeConnectingIsShownWithoutWaitingForThePosition() async {
+        let sink = FakeActivitySink(), h = RideHarness(activities: sink)
+        h.startRide()
+        h.emit(metres: 300)
+        await h.model.liveActivity.settle()
+        #expect(sink.updatedStates.last?.bikeConnected == false)
+        _ = h.attachBike(RecordingTransport())
+        await h.model.liveActivity.settle()
+        #expect(sink.updatedStates.last?.bikeConnected == true)
+    }
+
     /// Out of date, the card says "Guidance paused. Open ClusterNav".
     @Test func onlyADirectionGoesOutOfDate() async throws {
         let sink = FakeActivitySink(), h = RideHarness(activities: sink)

@@ -2742,6 +2742,7 @@ final class AppModel {
         }
         setup.linkSpoke()
         updateHealth()
+        if isRiding, let guidance { updateLiveActivity(guidance) }
         scheduleWake()
     }
 
