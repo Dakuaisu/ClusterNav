@@ -258,6 +258,7 @@ struct BugReportTests {
         let toggle = Toggle(), view = UIView()
         window.rootViewController = UIHostingController(rootView: Host(toggle: toggle, view: view))
         window.isHidden = false
+        defer { window.isHidden = true }
         try await Task.sleep(for: .milliseconds(200))
         for on in [false, true, false, true] {
             toggle.on = on
@@ -265,7 +266,6 @@ struct BugReportTests {
         }
         try await Task.sleep(for: .milliseconds(800))
         #expect(view.window === window && view.frame.width > 0 && view.alpha == 1 && toggle.log.last == true, "\(toggle.log)")
-        window.isHidden = true
     }
 
     /// On iOS 27 a list's labels claim only their icon's width. Held to that, the name and the status
@@ -302,11 +302,11 @@ struct BugReportTests {
         func fields(in view: UIView) -> [UITextField] {
             view.subviews.flatMap { ($0 as? UITextField).map { [$0] } ?? fields(in: $0) }
         }
-        try await Task.sleep(for: .milliseconds(800))
+        for _ in 0..<200 where fields(in: window).isEmpty || found == nil { try await Task.sleep(for: .milliseconds(50)) }
         let field = try #require(fields(in: window).first)
         #expect(pending.label.isEmpty && field.text?.isEmpty != false)
         found?.resume(returning: "Lalbagh")
-        try await Task.sleep(for: .milliseconds(500))
+        for _ in 0..<200 where field.text != "Lalbagh" { try await Task.sleep(for: .milliseconds(50)) }
         #expect(field.text == "Lalbagh")
     }
 

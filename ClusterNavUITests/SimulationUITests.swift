@@ -455,7 +455,8 @@ final class RideTabUITests: XCTestCase {
         XCTAssertTrue(next.isHittable, "the introduction stays")
         next.tap()
         next.tap()
-        let refuse = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons.element(boundBy: 2)
+        let refuse = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons
+            .matching(NSPredicate(format: "label BEGINSWITH 'Don'")).firstMatch
         if refuse.waitForExistence(timeout: 20) { refuse.tap() }
         XCTAssertTrue(join.waitForExistence(timeout: 20), "then the invitation")
         app.resetAuthorizationStatus(for: .location)
