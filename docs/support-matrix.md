@@ -35,7 +35,7 @@ Kept as recorded at the time. Where the parked bench above differs, the bench is
 | --- | --- |
 | Suzuki Ride Connect (Gixxer, V-Strom SX, Avenis, Access, Burgman; not the colour TFT ones) | **Experimental, never tried on a bike.** Packets compared with a published project |
 | TVS Ntorq 125, Jupiter 125, Raider 125, Apache RTR 160 2V 2025 (not models that ask for TVS's own key) | **Experimental, never tried on a bike.** Packets compared with a published project |
-| Royal Enfield Tripper Pod (not the Tripper Dash) | **Experimental, never tried on a bike.** Packets compared with a published project; pairing tested with a scripted Pod only |
+| Royal Enfield Tripper Pod (not the Tripper Dash) | **Experimental, never tried on a bike.** Packets compared with a published project; pairing tested with a scripted Pod only. Its answers with the phone locked rely on Apple's description of the peripheral background mode |
 | Kawasaki with Rideology turn-by-turn (Z900 2025+, Z1100, ZX-10R 2026) | **Experimental, never tried on a bike with this app.** Others report it on a Z900, one from an iPhone |
 | Hero Xpulse 210 | **Experimental, never tried on a bike with this app.** Two riders report it working, a third bike shows no navigation even from Hero's app. Keeps its last arrow if the link stops. No roundabouts |
 | Honda RoadSync (reported by others on ADV350 and PCX) | **Experimental, never tried on a bike with this app.** Replaces the RoadSync pairing. No roundabouts |

@@ -29,6 +29,11 @@ struct AppReviewTests {
         }
     }
 
+    /// Each one has its reason in docs/app-review-notes.md, which Apple asks for.
+    @Test func theAppDeclaresTheBackgroundWorkItDoes() {
+        #expect(Bundle.main.infoDictionary?["UIBackgroundModes"] as? [String] == ["bluetooth-central", "bluetooth-peripheral", "location", "audio"])
+    }
+
     /// Without it, a shared place could only be handed over on a pasteboard.
     @Test func theExtensionsShareAFolderWithTheApp() throws {
         let group = try #require(Bundle.main.infoDictionary?["N250AppGroup"] as? String)

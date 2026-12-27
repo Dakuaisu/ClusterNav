@@ -22,7 +22,8 @@ With Simulation mode off, allow location, search for a place, tap Get routes, ac
 BACKGROUND MODES
 - Location: directions continue with the phone locked during a ride the user has started.
 - Audio: spoken directions.
-- Bluetooth: keeps the motorcycle's dashboard up to date during the ride.
+- Bluetooth (central): keeps the motorcycle's dashboard up to date during the ride.
+- Bluetooth (peripheral): one kind of dashboard, Royal Enfield's Tripper Pod, answers by writing to a service on the iPhone over the connection the app has made. iOS refuses those answers while the phone is locked unless this mode is declared. The service is offered only once the user has chosen such a motorcycle, and the app never advertises.
 
 BLUETOOTH
 iOS asks for it only when the user looks for a motorcycle on the Bike tab. Without one there is nothing to connect to, and no other feature depends on it.
