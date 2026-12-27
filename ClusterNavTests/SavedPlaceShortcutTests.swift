@@ -240,6 +240,17 @@ struct SavedPlaceShortcutTests {
         #expect(ContinuousClock.now - asked < .milliseconds(500), "nothing to wait for")
     }
 
+    @Test func siriSaysThatTheBikeMayHaveBeenMoved() {
+        let h = RideHarness()
+        h.model.parked.save(LocationSample(coordinate: h.office, horizontalAccuracy: 5, timestamp: h.clock.wallNow), manual: true)
+        #expect(!h.model.showParkedBike().contains("moved"))
+        h.spy.lastFix = AdmittedFix(sample: LocationSample(coordinate: h.fuel.coordinate, horizontalAccuracy: 5, timestamp: h.clock.wallNow),
+                                    measuredAt: h.clock.now, expiresAt: h.clock.now + .seconds(5))
+        #expect(h.model.showParkedBike().hasPrefix("Your bike is 2.5 km to the north"))
+        h.model.parked.bikeConnected()
+        #expect(h.model.showParkedBike().hasSuffix("The bike has connected since then, so it may have moved."))
+    }
+
     @Test func justRidingAndEndingByVoice() {
         let h = RideHarness()
         #expect(h.model.endRideByVoice() == AppModel.notRiding && h.model.blockRoadByVoice().english == AppModel.notRiding)

@@ -280,11 +280,12 @@ extension AppModel {
         selectedTab = .bike
         guard let spot = parked.spot else { return "No parked spot is saved." }
         let left = spot.savedAt.formatted(.relative(presentation: .named))
-        guard let here = provider?.lastFix?.sample, Date().timeIntervalSince(here.timestamp) < 60 else {
-            return "You left your bike \(left). It's on the map."
+        let moved = spot.connectedSince ? " The bike has connected since then, so it may have moved." : ""
+        guard let here = provider?.lastFix?.sample, clock.wallNow.timeIntervalSince(here.timestamp) < 60 else {
+            return "You left your bike \(left). It's on the map.\(moved)"
         }
         let way = RouteApproach(metres: here.coordinate.distance(to: spot.coordinate),
                                 bearing: here.coordinate.bearing(to: spot.coordinate))
-        return "Your bike is \(Format.distance(way.metres)) to the \(way.compass). You left it \(left)."
+        return "Your bike is \(Format.distance(way.metres)) to the \(way.compass). You left it \(left).\(moved)"
     }
 }
