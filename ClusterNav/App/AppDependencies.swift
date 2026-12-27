@@ -40,8 +40,7 @@ struct AppDependencies {
                         liveActivities: true, activitySink: ActivityKitSink(),
                         bluetoothWaits: CBManager.authorization == .notDetermined,
                         parking: CoreLocationParkingLocator(), connectivity: PathConnectivity(), publishWidgets: { snapshot in
-                            snapshot.save()
-                            WidgetCenter.shared.reloadAllTimelines()
+                            if snapshot.save() { WidgetCenter.shared.reloadAllTimelines() }
                         })
     }
 }

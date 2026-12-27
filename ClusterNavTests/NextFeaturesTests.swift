@@ -336,10 +336,24 @@ struct NextFeaturesTests {
         let list = "<plist version=\"1.0\"><dict><key>Entitlements</key><dict><key>com.apple.security.application-groups</key>"
             + "<array><string>group.com.n250ride.app.ABCDE12345</string></array></dict></dict></plist>"
         let profile = Data([0x30, 0x82, 0xFF]) + Data("<?xml version=\"1.0\"?>\(list)".utf8) + Data([0xA0, 0x82, 0x00])
-        #expect(WidgetSnapshot.groups(in: profile) == ["group.com.n250ride.app.ABCDE12345"])
+        #expect(AppGroup.names(in: profile) == ["group.com.n250ride.app.ABCDE12345"])
         let two = Data(String(decoding: Data(list.utf8), as: UTF8.self).replacingOccurrences(of: "<array>", with: "<array><string>group.com.sidestore</string>").utf8)
-        #expect(WidgetSnapshot.groups(in: two, like: "group.com.n250ride.app") == ["group.com.n250ride.app.ABCDE12345", "group.com.sidestore"])
-        #expect(WidgetSnapshot.groups(in: profile.prefix(120)).isEmpty && WidgetSnapshot.groups(in: Data()).isEmpty)
+        #expect(AppGroup.names(in: two, like: "group.com.n250ride.app") == ["group.com.n250ride.app.ABCDE12345", "group.com.sidestore"])
+        #expect(AppGroup.names(in: profile.prefix(120)).isEmpty && AppGroup.names(in: Data()).isEmpty)
+    }
+
+    /// Each time they are told, iOS draws them all again.
+    @Test func theWidgetsAreToldOnlyWhatTheyDoNotKnowYet() throws {
+        let folder = TestStorage.directory()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let snapshot = WidgetSnapshot(parkedAt: Date(timeIntervalSince1970: 1_800_000_000.25), hasHome: true)
+        #expect(!WidgetSnapshot().save(in: folder), "that is what they show without a file")
+        #expect(snapshot.save(in: folder) && WidgetSnapshot.load(from: folder) == snapshot && !snapshot.save(in: folder))
+        let file = folder.appendingPathComponent("widgets.json")
+        #expect(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+        #expect(WidgetSnapshot().save(in: folder) && WidgetSnapshot.load(from: folder) == WidgetSnapshot())
+        #expect(!snapshot.save(in: nil))
     }
 
     @Test func widgetsHearOnlyAboutChangesTheyShow() {
