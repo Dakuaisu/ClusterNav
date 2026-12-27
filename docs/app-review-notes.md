@@ -29,7 +29,7 @@ BLUETOOTH
 iOS asks for it only when the user looks for a motorcycle on the Bike tab. Without one there is nothing to connect to, and no other feature depends on it.
 
 GROUP RIDES
-These need two phones with the app. One starts a group with the people button on the map, the other opens the invitation. Messages are end-to-end encrypted and pass through our own relay, which stores nothing.
+These need two phones with the app. One starts a group with the people button on the map, the other opens the invitation. Messages are end-to-end encrypted and pass through our own relay. It keeps each rider's latest messages in memory, still encrypted, only while that rider is connected, and writes nothing to disk. The key is in the part of the invitation after the #, which is never sent to the relay.
 ```
 
 The text and answers for all the other fields are in [App Store listing](app-store/README.md).
