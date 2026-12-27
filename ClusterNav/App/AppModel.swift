@@ -1140,6 +1140,11 @@ final class AppModel {
 
     private func recalculate(after delay: Duration) {
         dropRecalculation()
+        // A Start still waiting for a position would begin the ride on the old route.
+        if startStatus == .checking, let proposal {
+            provider?.cancelStartCheck(proposal.handle)
+            startStatus = .idle
+        }
         guard delay > .zero else { return recalculatePreview() }
         recalculation = timers.schedule(after: delay) { [weak self] in self?.recalculatePreview() }
     }
@@ -2190,7 +2195,7 @@ final class AppModel {
         startStatus = .checking
         provider.checkStart(proposal.handle) { [weak self] check in
             guard let self, self.proposal?.handle == proposal.handle, case .preview = self.stage,
-                  !self.previewExpired else { return }
+                  startStatus == .checking, !self.previewExpired else { return }
             switch check {
             case .ready:
                 commitStart(proposal, pending: pending)

@@ -118,6 +118,24 @@ struct RouteTransactionTests {
         #expect(h.model.isRiding)
     }
 
+    /// Start waits for a position, which can take a while indoors.
+    @Test func aStartStillWaitingForAPositionEndsWithNewChoices() {
+        h.spy.holdStartChecks = true
+        h.model.propose(h.office, label: "Office")
+        h.model.confirmDestination(label: "Office", saveAsFavourite: false)
+        h.spy.pendingRoute?(.success(h.spy.options))
+        h.wait()
+        h.model.startNavigation()
+        let answer = h.spy.heldStartCheck
+        #expect(h.model.startStatus == .checking && answer != nil)
+        h.model.routePreferences.avoidTolls = true
+        #expect(h.model.startStatus == .idle && h.spy.cancelledStartChecks.count == 1)
+        answer?(.ready)
+        #expect(!h.model.isRiding && h.spy.committed.isEmpty, "that route may have tolls")
+        h.wait()
+        #expect(h.spy.requests.last?.preferences.avoidTolls == true)
+    }
+
     @Test func newStopsTakeTheNewChoicesAlong() {
         h.model.propose(h.office, label: "Office")
         h.model.confirmDestination(label: "Office", saveAsFavourite: false)
