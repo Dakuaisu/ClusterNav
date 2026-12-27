@@ -21,6 +21,12 @@ struct SharingTests {
         #expect(RideHarness(storage: h.storage, defaults: h.defaults).model.plans.items.count == 1)
     }
 
+    @Test func aFileThatCannotBeOpenedIsReported() async {
+        let h = RideHarness()
+        await h.model.importRoute(from: .failure(CocoaError(.fileReadNoPermission)))
+        #expect(h.model.routeMessage == "That file couldn't be opened.")
+    }
+
     @Test func aSavedRouteCanBeHandedOnWithOrWithoutItsEnds() async throws {
         let h = RideHarness()
         let points = (0...100).map { Coordinate(latitude: 12.97 + Double($0) * 0.00045, longitude: 77.59)! }

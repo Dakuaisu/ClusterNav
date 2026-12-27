@@ -14,11 +14,15 @@ struct SavedRoutesSection: View {
             Button("Import a GPX file", systemImage: "square.and.arrow.down") { importing = true }
                 .accessibilityIdentifier("importGPXButton")
                 .fileImporter(isPresented: $importing, allowedContentTypes: [SharedGPX.type, .xml]) { result in
-                    if case .success(let url) = result { Task { await model.importRoute(from: url) } }
+                    Task { await model.importRoute(from: result) }
                 }
-            if let message = model.routeMessage ?? model.routes.problem {
+            if let message = model.routeMessage, message != model.routes.problem {
                 Text(message).font(.footnote).foregroundStyle(.secondary)
                     .accessibilityIdentifier("routeMessage")
+            }
+            if let problem = model.routes.problem {
+                Text(problem).font(.footnote).foregroundStyle(.orange)
+                    .accessibilityIdentifier("routesProblem")
             }
             if model.routes.isDiscardable {
                 Button("Discard saved routes", role: .destructive) { confirmingDiscard = true }

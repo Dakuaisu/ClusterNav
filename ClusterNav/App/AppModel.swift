@@ -1110,6 +1110,14 @@ final class AppModel {
 
     // MARK: Saved routes
 
+    /// What the file picker came back with.
+    func importRoute(from picked: Result<URL, any Error>) async {
+        switch picked {
+        case .success(let url): await importRoute(from: url)
+        case .failure: routeMessage = "That file couldn't be opened."
+        }
+    }
+
     /// Reads a GPX file into the library. Nothing is ridden until the rider picks it.
     func importRoute(from url: URL) async {
         routeMessage = "Reading \(url.lastPathComponent)…"
