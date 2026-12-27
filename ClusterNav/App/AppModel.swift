@@ -353,7 +353,7 @@ final class AppModel {
     private(set) var recalculation: TimerToken?
     private(set) var locatingParkedBike = false
 
-    @ObservationIgnored private let clock: RideClock
+    @ObservationIgnored let clock: RideClock
     @ObservationIgnored private let timers: RideTimers
     @ObservationIgnored private let coordinator: SessionCoordinator
     @ObservationIgnored private let defaults: UserDefaults
@@ -2918,12 +2918,14 @@ final class AppModel {
         scheduleWake()
     }
 
-    /// After a suspension: run every overdue deadline now, before new output.
-    func foregroundSafetyCheck() {
+    /// iOS may have paused the app: whatever was due meanwhile has to run before anything is shown or said.
+    func catchUp() {
         wake?.cancel()
-        wake = nil
-        wakeAt = nil
         wakeUp()
+    }
+
+    func foregroundSafetyCheck() {
+        catchUp()
         // It can only be resumed for a day, and the app may have been waiting for longer.
         if recoveryOffer != nil {
             lookForInterruptedRide()

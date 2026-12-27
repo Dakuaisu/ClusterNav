@@ -199,6 +199,21 @@ struct SavedPlaceShortcutTests {
         #expect(await answer == "The search for fuel was stopped.")
     }
 
+    /// iOS may have paused the app meanwhile, and nothing that was due has run.
+    @Test func theStatusIsWorkedOutWhenSiriAsks() {
+        let h = RideHarness()
+        h.startRide()
+        h.emit()
+        let arrival = h.clock.wallNow.addingTimeInterval(600).formatted(date: .omitted, time: .shortened)
+        #expect(h.model.spokenRideStatus() == "4.0 km to Office, arriving at \(arrival). In 300 metres, turn left.")
+        h.clock.advance(by: .seconds(60))
+        #expect(h.model.spokenRideStatus() == h.model.health.primary.message && !h.model.health.directionEligible)
+        h.model.stopNavigation()
+        h.model.startFreeRide()
+        h.clock.advance(by: .seconds(600))
+        #expect(h.model.spokenRideStatus() == "You've ridden 0 m in 10 min.")
+    }
+
     @Test func justRidingAndEndingByVoice() {
         let h = RideHarness()
         #expect(h.model.endRideByVoice() == AppModel.notRiding && h.model.blockRoadByVoice().english == AppModel.notRiding)

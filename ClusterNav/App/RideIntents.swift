@@ -192,9 +192,10 @@ extension AppModel {
     static let shared = AppModel()
 
     func spokenRideStatus() -> String {
+        catchUp()
         if case .atStop = stage { return "You're at your stop. Continue in the app when you're ready." }
         if let freeRide {
-            let time = Format.duration(Date().timeIntervalSince(freeRide.startedAt))
+            let time = Format.duration(clock.wallNow.timeIntervalSince(freeRide.startedAt))
             return "You've ridden \(Format.distance(freeRide.metres)) in \(time)."
         }
         guard isRiding else { return Self.notRiding }
@@ -205,7 +206,7 @@ extension AppModel {
         guard health.directionEligible, let guidance, let metres = guidance.remainingMetres,
               let seconds = guidance.remainingSeconds else { return health.primary.message }
         let label = ride?.activeTarget.label ?? ""
-        let arrival = Date().addingTimeInterval(Double(seconds)).formatted(date: .omitted, time: .shortened)
+        let arrival = clock.wallNow.addingTimeInterval(Double(seconds)).formatted(date: .omitted, time: .shortened)
         var text = "\(Format.distance(Double(metres))) to \(label.isEmpty ? "your destination" : label), arriving at \(arrival)."
         if let step = guidance.step, step.maneuver != .unsupported, step.maneuver != .arrival {
             text += " In \(VoicePromptPlanner.spoken(step.distanceMetres)), \(VoicePromptPlanner.phrase(step))."
@@ -241,7 +242,7 @@ extension AppModel {
         findStops(.fuel)
         // Siri gives up on an answer that takes much longer than this.
         for _ in 0..<40 {
-            guard case .searching(.fuel) = stopSearch else { break }
+            guard case .searching(.fuel) = stopSearch, !Task.isCancelled else { break }
             try? await Task.sleep(for: .milliseconds(200))
         }
         switch stopSearch {
