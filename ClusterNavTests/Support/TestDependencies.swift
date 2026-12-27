@@ -56,12 +56,13 @@ final class FakeAudio: AudioSessionClient {
 
 @MainActor
 final class FakeCalls: CallStateSource {
-    var onChange: ((Bool) -> Void)?
+    var onChange: ((Bool, Bool) -> Void)?
     var callInProgress = false
 
-    func set(_ active: Bool) {
+    func set(_ active: Bool, another: Bool? = nil) {
+        let isNew = another ?? (active && !callInProgress)
         callInProgress = active
-        onChange?(active)
+        onChange?(active, isNew)
     }
 }
 

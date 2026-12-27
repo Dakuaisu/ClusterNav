@@ -6,7 +6,7 @@ import WidgetKit
 /// Whether a phone call is ringing, dialling or connected.
 @MainActor
 protocol CallStateSource: AnyObject {
-    var onChange: ((Bool) -> Void)? { get set }
+    var onChange: ((_ active: Bool, _ anotherBegan: Bool) -> Void)? { get set }
     var callInProgress: Bool { get }
 }
 

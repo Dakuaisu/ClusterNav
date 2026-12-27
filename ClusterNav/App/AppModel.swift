@@ -657,10 +657,10 @@ final class AppModel {
         }
         bike.onStateChange = { [weak self] _ in self?.linkChanged() }
         bike.beforeOpening = { [weak self] in self?.matchStatusProfile() }
-        calls.onChange = { [weak self] active in self?.callChanged(active) }
+        calls.onChange = { [weak self] in self?.callChanged($0, anotherBegan: $1) }
         voice.setEnabled(voiceEnabled)
         voice.onHoldChange = { [weak self] in self?.updateHealth() }
-        callChanged(calls.callInProgress)
+        callChanged(calls.callInProgress, anotherBegan: false)
         applyEnergyMode()
         liveActivity.endOrphans()
         recovery.onDiscard = { [weak self] in self?.heldRoutes.deleteFile() }
@@ -3151,10 +3151,10 @@ final class AppModel {
     /// A call never stops navigation: guidance, dashboard arrows and voice carry on.
     /// Only the app's phone-status packets (which say "no call") pause, for the whole
     /// call and at least 15 s from the first ring, so the dashboard keeps showing it.
-    private func callChanged(_ active: Bool) {
+    private func callChanged(_ active: Bool, anotherBegan: Bool) {
         voice.callChanged(active)
         updateHealth()
-        guard active != callInProgress else { return }
+        guard active != callInProgress || active && anotherBegan else { return }
         callInProgress = active
         if active {
             callHoldUntil = clock.now + Self.callHoldMinimum

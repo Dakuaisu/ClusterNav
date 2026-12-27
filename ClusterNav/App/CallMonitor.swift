@@ -4,17 +4,24 @@ import CallKit
 /// call's state, never the caller's name or number.
 @MainActor
 final class CallMonitor: NSObject, CXCallObserverDelegate {
-    var onChange: ((Bool) -> Void)?
+    var onChange: ((_ active: Bool, _ anotherBegan: Bool) -> Void)?
     private let observer = CXCallObserver()
+    private var known: Set<UUID> = []
 
     override init() {
         super.init()
+        known = Set(observer.calls.filter { !$0.hasEnded }.map(\.uuid))
         observer.setDelegate(self, queue: .main)
     }
 
     var callInProgress: Bool { observer.calls.contains { !$0.hasEnded } }
 
     nonisolated func callObserver(_ callObserver: CXCallObserver, callChanged call: CXCall) {
-        MainActor.assumeIsolated { onChange?(callInProgress) }
+        let id = call.uuid, hasEnded = call.hasEnded
+        MainActor.assumeIsolated {
+            let began = !hasEnded && known.insert(id).inserted
+            if hasEnded { known.remove(id) }
+            onChange?(callInProgress, began)
+        }
     }
 }

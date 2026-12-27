@@ -957,6 +957,18 @@ struct CallFlowTests {
         #expect(!h.model.statusPaused, "released 15 s after it started")
     }
 
+    @Test func aSecondCallStaysOnTheDashboardToo() {
+        let h = RideHarness()
+        h.calls.set(true)
+        h.timers.advance(by: .seconds(20))
+        h.calls.set(true, another: true)
+        h.timers.advance(by: .seconds(3))
+        h.calls.set(false)
+        #expect(h.model.statusPaused, "it began to ring only three seconds ago")
+        h.timers.advance(by: .seconds(12))
+        #expect(!h.model.statusPaused)
+    }
+
     @Test func longCallHoldsUntilItEnds() {
         let h = RideHarness()
         h.calls.set(true)
