@@ -47,7 +47,7 @@ Kept as recorded at the time. Where the parked bench above differs, the bench is
 
 Unit tests, simulator runs, and route replays do not establish real-device background reliability or road safety.
 
-Latest test run (2026-12-27): all 428 core tests passed, and all 637 app unit tests and 24 UI tests, the smoke flow among them, on an iPhone 18 Pro simulator with iOS 27.2. The live Apple Maps test is skipped in normal runs; run on its own, with a position moving through Bengaluru, it passed too. So did the relay's ten tests. GitHub's Xcode 26.3 last built the app and passed the core tests on 2026-12-26.
+Latest test run (2026-12-28): all 430 core tests, all 656 app unit tests and the relay's ten tests passed. Of the 24 UI tests, the smoke flow among them, 22 passed on an iPhone 18 Pro simulator with iOS 27.2 and the other two on an iPhone 17 simulator with iOS 26: a second copy of the app on the first one had opened their links. The live Apple Maps test is skipped in normal runs; it last passed on its own on 2026-12-27, with a position moving through Bengaluru. GitHub's Xcode 26.3 last built the app and passed the core tests on 2026-12-27.
 
 | Area | Status | Evidence |
 | --- | --- | --- |
