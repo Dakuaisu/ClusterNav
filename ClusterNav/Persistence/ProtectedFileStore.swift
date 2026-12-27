@@ -80,14 +80,16 @@ final class RecordFile<Payload: Codable> {
     }
 
     nonisolated static func read(_ url: URL, schemaVersion: Int, maxBytes: Int) throws(StoreError) -> Payload? {
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int ?? 0
+        guard size <= maxBytes else { throw .tooLarge(bytes: size, limit: maxBytes) }
         let data: Data
         do {
             data = try Data(contentsOf: url)
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
         } catch {
             throw .unavailable((error as NSError).domain)
         }
-        guard data.count <= maxBytes else { throw .tooLarge(bytes: data.count, limit: maxBytes) }
         guard let header = try? JSONDecoder().decode(Header.self, from: data) else { throw .corrupt }
         guard header.schemaVersion == schemaVersion else { throw .unknownSchema(header.schemaVersion) }
         guard let envelope = try? JSONDecoder().decode(Envelope.self, from: data) else { throw .corrupt }
