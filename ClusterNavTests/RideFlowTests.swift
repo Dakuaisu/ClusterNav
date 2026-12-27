@@ -338,6 +338,16 @@ struct StopFlowTests {
         #expect(h.model.guidance == nil, "the old session is gone")
     }
 
+    @Test func tappingTwiceDuringARideIsNoMistake() throws {
+        h.startRide(stop: h.fuel)
+        h.wait()
+        for _ in 0..<2 { h.model.skipStop() }
+        #expect(h.spy.requests.count == 2 && h.model.routeOperation == .preparing(.replacement))
+        h.model.addStop(RideDestination(coordinate: Coordinate(latitude: 12.96, longitude: 77.61)!, label: "ATM", provenance: .manual))
+        guard case .failed(.replacement, let message) = h.model.routeOperation else { Issue.record("another change has to wait"); return }
+        #expect(message.contains("in progress"))
+    }
+
     @Test func aStopAddedWhileRidingComesNextAndTheRestFollow() {
         h.startRide(stop: h.fuel)
         let atm = Coordinate(latitude: 12.96, longitude: 77.61)!

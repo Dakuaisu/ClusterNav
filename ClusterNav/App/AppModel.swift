@@ -1742,6 +1742,8 @@ final class AppModel {
             // A reroute can join another reroute, and a change of plan makes one needless.
             guard reason == .replacement else { return }
             guard running.reason.keepsSession else {
+                // Gloves tap twice, and the first tap is being dealt with.
+                if running.reason == reason, Self.places(of: running.context) == Self.places(of: context) { return }
                 refuseRoute(reason, pending: pending, message: "Another route calculation is in progress. Try your route change again after it finishes.")
                 return
             }
@@ -2664,6 +2666,10 @@ final class AppModel {
         var pending = Self.pending(for: context)
         pending.inboxItem = itemID
         requestRoute(.replacement, context: context, pending: pending)
+    }
+
+    private static func places(of context: RideContext) -> [Coordinate] {
+        context.itinerary.stops.map(\.coordinate) + [context.itinerary.final.coordinate]
     }
 
     static func pending(for context: RideContext) -> PendingDestination {
