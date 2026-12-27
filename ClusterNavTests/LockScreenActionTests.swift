@@ -122,6 +122,25 @@ struct LockScreenActionTests {
         #expect(sink.staleDates.count == sent, "the same position isn't sent again and again")
     }
 
+    @Test func theRoadIsNamedWithoutABikeToo() async throws {
+        let timers = ManualRideTimers(clock: ManualClock()), sink = FakeActivitySink()
+        let activity = RideLiveActivity(enabled: true, sink: sink, timers: timers, now: { timers.clock.wallNow })
+        activity.minimumInterval = 10
+        activity.start(destination: "Office")
+        let session = SessionID()
+        for connected in [false, true, false] {
+            timers.advance(by: .seconds(1))
+            activity.update(NavigationSnapshot(session: session, generation: RouteGeneration(0), observedAt: timers.clock.now, state: .active,
+                                               step: GuidanceStep(maneuver: .turnLeft, distanceMetres: 300, roadText: "MG Road")),
+                            health: eligible(connected ? .ready : .down), linkReady: connected, staleDate: nil)
+            await activity.settle()
+            let shown = try #require(sink.updatedStates.last)
+            #expect(shown.detail == "MG Road" && !shown.warning && shown.bikeConnected == connected, "at once, also when saving energy")
+        }
+        let old = Data(#"{"symbol":"arrow.up","headline":"300 m","detail":"","remaining":"","warning":false}"#.utf8)
+        #expect(try JSONDecoder().decode(RideActivityAttributes.ContentState.self, from: old).bikeConnected == nil, "left by an older version")
+    }
+
     @Test func aButtonThatWasUsedGoesAwayAtOnce() async throws {
         let sink = FakeActivitySink(), h = RideHarness(activities: sink)
         h.model.energySaving = true

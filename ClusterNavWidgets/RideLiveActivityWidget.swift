@@ -117,8 +117,7 @@ struct LockScreenRideView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(state.headline).font(.title.weight(.bold)).monospacedDigit().lineLimit(1)
                     .minimumScaleFactor(0.7)
-                if !state.detail.isEmpty, state.detail != destination,
-                   !(state.warning && state.detail == "Bike not connected") {
+                if !state.detail.isEmpty, state.detail != destination {
                     Text(state.detail).font(.subheadline).lineLimit(1).privacySensitive()
                 }
                 if state.arrival != nil || !state.remaining.isEmpty {
@@ -263,12 +262,7 @@ private struct RideActivityPresentation {
     }
 
     func bikeStatus(isStale: Bool) -> (short: String, spoken: String) {
-        let unknown = ("Unknown", "Bike status unavailable")
-        guard !isStale else { return unknown }
-        if state.detail == "Bike not connected" {
-            return state.warning ? ("Disconnected", "Bike: last reported disconnected") : unknown
-        }
-        guard !state.warning, compactDistance != nil || state.headline == "Follow the route" else { return unknown }
-        return ("Connected", "Bike: last reported connected")
+        guard !isStale, let connected = state.bikeConnected else { return ("Unknown", "Bike status unavailable") }
+        return connected ? ("Connected", "Bike: last reported connected") : ("Disconnected", "Bike: last reported disconnected")
     }
 }

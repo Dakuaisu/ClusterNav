@@ -157,16 +157,18 @@ final class RideLiveActivity {
                 actions: RideActivityAttributes.Actions? = nil) {
         guard activityID != nil, let shown = shownState else { return }
         let time = now()
-        var state = Self.state(for: snapshot, health: health, linkReady: linkReady, now: time)
+        var state = Self.state(for: snapshot, health: health, now: time)
         state.actions = actions
         state.destination = changedDestination
+        state.bikeConnected = linkReady
         let step = snapshot.state == .active ? snapshot.step.map {
             StepIdentity(session: snapshot.session, generation: snapshot.generation, sequence: $0.sequence)
         } : nil
         let newManeuver = step != stepIdentity
         stepIdentity = step
         latestStaleDate = staleDate
-        if newManeuver || state.symbol != shown.symbol || state.warning != shown.warning || state.actions != shown.actions {
+        if newManeuver || state.symbol != shown.symbol || state.warning != shown.warning || state.actions != shown.actions
+            || state.bikeConnected != shown.bikeConnected {
             flush?.cancel()
             flush = nil
             pendingText = nil
@@ -258,7 +260,7 @@ final class RideLiveActivity {
     }
 
     static func state(for snapshot: NavigationSnapshot, health: RideHealth,
-                      linkReady: Bool, now: Date) -> RideActivityAttributes.ContentState {
+                      now: Date) -> RideActivityAttributes.ContentState {
         if snapshot.state == .arrived {
             return .init(symbol: "flag.checkered", headline: "Arrived", detail: "", arrival: nil, remaining: "", warning: false)
         }
@@ -279,8 +281,7 @@ final class RideLiveActivity {
         let step = snapshot.step
         return .init(symbol: TurnCard.symbol(for: step?.maneuver),
                      headline: step.map { Format.distance(Double($0.distanceMetres)) } ?? "Follow the route",
-                     detail: linkReady ? (step?.roadText ?? "") : "Bike not connected",
-                     arrival: arrival, remaining: remaining, warning: !linkReady)
+                     detail: step?.roadText ?? "", arrival: arrival, remaining: remaining, warning: false)
     }
 
     /// Arrival to the minute, so a moving ETA does not produce an update every second.
