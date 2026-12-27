@@ -29,10 +29,13 @@ public struct RideDestination: Sendable, Hashable, Codable {
     public init(id: UUID = UUID(), coordinate: Coordinate, label: String, provenance: DestinationProvenance) {
         self.id = id
         self.coordinate = coordinate
-        // Trimmed again, or one cut off after a space would come back from the disk as another label.
-        self.label = String(label.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxLabelLength))
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        self.label = Self.cleaned(label)
         self.provenance = provenance
+    }
+
+    public static func cleaned(_ label: String) -> String {
+        // Trimmed again, or one cut off after a space would come back from the disk as another label.
+        String(label.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxLabelLength)).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private enum CodingKeys: String, CodingKey { case id, coordinate, label, provenance }

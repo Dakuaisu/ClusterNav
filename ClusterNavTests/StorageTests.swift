@@ -227,6 +227,19 @@ struct StorageTests {
         #expect(inbox.item(id)?.status == .pending)
     }
 
+    @Test func aLongNameCutAfterASpaceIsTheSamePlace() throws {
+        let h = harness(), inbox = h.model.inbox, name = String(repeating: "x", count: 59) + " and more"
+        for share in 0..<2 {
+            _ = inbox.add(coordinate: nil, label: "", link: "https://maps.app.goo.gl/\(share)", now: h.clock.wallNow)
+            #expect(inbox.resolve(try #require(inbox.items.last?.id), coordinate: office, label: name))
+        }
+        #expect(inbox.items.map(\.label) == [String(repeating: "x", count: 59)])
+        guard case .duplicate = inbox.add(coordinate: office, label: name, link: nil, now: h.clock.wallNow) else {
+            Issue.record("waits twice")
+            return
+        }
+    }
+
     /// The names of destinations are to go, but there was no room to save that.
     @Test func forgottenDestinationsAreForgottenAfterAFailedSaveToo() throws {
         let h = try used()

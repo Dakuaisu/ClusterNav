@@ -92,7 +92,7 @@ final class IncomingInbox {
     func add(coordinate: Coordinate?, label: String, link: String?, now: Date) -> AddResult {
         prune(now: now)
         if let link, link.utf8.count > Self.maxInputBytes { return .tooLarge }
-        let label = String(label.trimmingCharacters(in: .whitespacesAndNewlines).prefix(RideDestination.maxLabelLength))
+        let label = RideDestination.cleaned(label)
         if let same = items.first(where: { $0.coordinate == coordinate && $0.link == link && $0.label == label }) {
             _ = update(same.id) {
                 $0.receivedAt = now
@@ -119,7 +119,7 @@ final class IncomingInbox {
             $0.coordinate = coordinate
             $0.link = nil
             $0.status = .pending
-            if let label, $0.label.isEmpty { $0.label = String(label.prefix(RideDestination.maxLabelLength)) }
+            if let label, $0.label.isEmpty { $0.label = RideDestination.cleaned(label) }
         }), let found = item(id) else { return false }
         // Google Maps makes a new short link each time, so only now is it known to be the same place.
         for earlier in items where earlier.id != id && earlier.status == .pending
