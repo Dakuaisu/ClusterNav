@@ -252,7 +252,7 @@ private struct RideHistorySummaryStat: View {
                 .font(.system(.title2, design: .rounded).weight(.bold))
                 .monospacedDigit()
                 .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
+                .minimumScaleFactor(0.6)
             Text(title).font(.caption.weight(.medium)).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

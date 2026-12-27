@@ -272,20 +272,12 @@ struct QueuedDestinationsView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(item.label.isEmpty ? "Shared place" : item.label).font(.headline)
                             if item.isResolved {
-                                HStack {
-                                    if model.ride?.itinerary.isFull == false {
-                                        Button("Add as next stop") {
-                                            if let coordinate = item.coordinate {
-                                                model.addStop(RideDestination(coordinate: coordinate, label: item.label,
-                                                                              provenance: .shared), inboxItem: item.id)
-                                                dismiss()
-                                            }
-                                        }
-                                        .buttonStyle(.bordered)
-                                    }
-                                    Button("Replace destination") { confirming = item }
-                                        .buttonStyle(.bordered)
+                                ViewThatFits(in: .horizontal) {
+                                    HStack { choices(for: item) }
+                                    VStack(alignment: .leading, spacing: 8) { choices(for: item) }
                                 }
+                                .buttonStyle(.bordered)
+                                .controlSize(.large)
                             } else {
                                 Text("Open it after the ride to read the link.").font(.caption).foregroundStyle(.secondary)
                             }
@@ -307,5 +299,17 @@ struct QueuedDestinationsView: View {
             }
             Button("Cancel", role: .cancel) {}
         }
+    }
+
+    @ViewBuilder private func choices(for item: IncomingDestination) -> some View {
+        if model.ride?.itinerary.isFull == false {
+            Button("Add as next stop") {
+                if let coordinate = item.coordinate {
+                    model.addStop(RideDestination(coordinate: coordinate, label: item.label, provenance: .shared), inboxItem: item.id)
+                    dismiss()
+                }
+            }
+        }
+        Button("Replace destination") { confirming = item }
     }
 }

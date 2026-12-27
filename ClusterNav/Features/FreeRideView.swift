@@ -44,16 +44,21 @@ struct FreeRideView: View {
     private func speed(at date: Date) -> some View {
         let sample = sample(at: date)
         let speed = sample?.speed.map { String(format: "%.0f", $0 * 3.6) }
-        return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(speed ?? "--")
-                .font(.system(size: 64, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .contentTransition(.numericText())
-                .accessibilityLabel(speed.map { "\($0) km/h" } ?? "Speed unavailable")
-            Text("km/h").font(.title3.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
-                .accessibilityHidden(true)
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 6) {
+        let isLarge = dynamicTypeSize >= .xxxLarge
+        let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+        return layout {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(speed ?? "--")
+                    .font(.system(size: 64, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                    .accessibilityLabel(speed.map { "\($0) km/h" } ?? "Speed unavailable")
+                Text("km/h").font(.title3.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
+                    .accessibilityHidden(true)
+                Spacer(minLength: 8)
+            }
+            VStack(alignment: isLarge ? .leading : .trailing, spacing: 6) {
                 if sample == nil { Label("No GPS", systemImage: "location.slash").foregroundStyle(.orange) }
                 Label(model.isRecording ? "Recording" : "Not recording",
                       systemImage: model.isRecording ? "record.circle" : "circle.slash")
