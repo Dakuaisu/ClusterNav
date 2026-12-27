@@ -287,6 +287,17 @@ struct GroupRideFlowTests {
         #expect(!me.model.openGroupLink("https://maps.apple.com/?ll=12.95,77.58") && !me.model.openGroupLink("n250ride://group"))
     }
 
+    /// The sheet is open while the first position comes, and nobody else is in the group yet.
+    @Test func meetingWhereIAmIsOfferedAsSoonAsThatIsKnown() async {
+        me.model.startGroup()
+        var changes = 0
+        #expect(withObservationTracking { me.model.group.knowsPosition } onChange: { MainActor.assumeIsolated { changes += 1 } } == false)
+        move(me, to: start)
+        #expect(changes == 1 && me.model.group.knowsPosition && me.model.group.here == start)
+        me.model.group.leave()
+        #expect(!me.model.group.knowsPosition)
+    }
+
     /// Gloves tap twice, and the sheet takes a moment to close.
     @Test func aSecondTapDoesNotUndoTheFirst() throws {
         try joinBoth()

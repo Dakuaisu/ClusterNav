@@ -259,7 +259,7 @@ struct GroupSheet: View {
                 Button("Call it off", systemImage: "flag.slash", role: .destructive) { group.meet(at: nil) }
             }
             Button("Meet where I am", systemImage: "mappin.and.ellipse") { group.meet(at: group.here) }
-                .disabled(group.here == nil)
+                .disabled(!group.knowsPosition)
                 .accessibilityIdentifier("meetHereButton")
             if let target = model.ride?.activeTarget {
                 Button("Meet at \(target.label.isEmpty ? "my destination" : target.label)", systemImage: "flag.checkered") {

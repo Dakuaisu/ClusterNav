@@ -53,6 +53,8 @@ final class GroupRide {
     private(set) var now: MonotonicInstant
     /// A link that was opened; joining still needs a tap.
     private(set) var offered: GroupInvite?
+    /// There is a position to share or to meet at.
+    private(set) var knowsPosition = false
     var name: String {
         didSet { defaults.set(GroupMessage.cleaned(name), forKey: Self.nameKey) }
     }
@@ -99,7 +101,9 @@ final class GroupRide {
     @ObservationIgnored private let timers: RideTimers
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let file: RecordFile<Membership>
-    @ObservationIgnored private var position: LocationSample?
+    @ObservationIgnored private var position: LocationSample? {
+        didSet { if knowsPosition != (position != nil) { knowsPosition = position != nil } }
+    }
     @ObservationIgnored private var note: OutgoingNote?
     /// A call for help, or its taking back, that goes on once the newer message is over.
     @ObservationIgnored private var interrupted: OutgoingNote?
