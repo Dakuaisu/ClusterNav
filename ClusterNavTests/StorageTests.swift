@@ -134,6 +134,14 @@ struct StorageTests {
 
     private func history(_ now: Date) -> RideHistoryStore { RideHistoryStore(directory: storage, now: now, defaults: defaults) }
 
+    @Test func aRideCutOffInItsFirstMinuteKeepsItsKind() {
+        let store = history(start), id = RideID()
+        store.setEnabled(true)
+        store.begin(id, startedAt: start, now: start)
+        store.describe(id, RideAbout(title: "Ooty", inGroup: true))
+        #expect(history(start.addingTimeInterval(30)).rides.first?.about == RideAbout(title: "Ooty", inGroup: true))
+    }
+
     // MARK: The routes of the ride under way
 
     private func wait(_ h: RideHarness, hours: Int) { h.timers.advance(by: .seconds(hours * 3_600)) }

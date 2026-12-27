@@ -210,6 +210,10 @@ final class RideHistoryStore {
     func describe(_ id: RideID, _ about: RideAbout) {
         guard recording?.id == id, recording?.about != about else { return }
         recording?.about = about
+        // Not with the next draft: until then an interrupted ride would be of no known kind.
+        guard contents.draft?.id == id else { return }
+        contents.draft?.about = about
+        save()
     }
 
     /// The rider no longer wants destinations kept.
