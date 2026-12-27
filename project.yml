@@ -118,7 +118,11 @@ targets:
   ClusterNavShare:
     type: app-extension
     platform: iOS
-    sources: [ClusterNavShare, Shared/ShareInbox.swift]
+    entitlements:
+      path: ClusterNavShare/ClusterNavShare.entitlements
+      properties:
+        com.apple.security.application-groups: [group.$(N250_BUNDLE_ID)]
+    sources: [ClusterNavShare, Shared/ShareInbox.swift, Shared/AppGroup.swift]
     dependencies:
       - package: RideCore
     info:
@@ -127,6 +131,7 @@ targets:
         CFBundleDisplayName: ClusterNav
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        N250AppGroup: group.$(N250_BUNDLE_ID)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController

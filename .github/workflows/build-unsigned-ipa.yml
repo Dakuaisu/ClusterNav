@@ -73,7 +73,7 @@ jobs:
         run: |
           id="$(plutil -extract CFBundleIdentifier raw "$APP/Info.plist")"
           sed "s/\$(N250_BUNDLE_ID)/$id/" ClusterNav/ClusterNav.entitlements > build/app.entitlements
-          codesign --force --sign - "$APP/PlugIns/ClusterNavShare.appex"
+          codesign --force --sign - --entitlements build/app.entitlements "$APP/PlugIns/ClusterNavShare.appex"
           codesign --force --sign - --entitlements build/app.entitlements "$APP/PlugIns/ClusterNavWidgets.appex"
           codesign --force --sign - --entitlements build/app.entitlements "$APP"
 

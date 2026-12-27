@@ -48,7 +48,11 @@ final class ShareViewController: UIViewController {
     }
 
     private func deliver(_ text: String) {
-        status.result = ShareInbox().put(text) ? .sent : .failed
+        status.result = switch ShareInbox().put(text) {
+        case .kept: .sent
+        case .onlyForNow: .sentForNow
+        case nil: .failed
+        }
     }
 
     /// Not with `loadObject`, which fails on a plain string from the share sheet.
@@ -75,7 +79,7 @@ final class ShareViewController: UIViewController {
 @MainActor
 @Observable
 final class ShareStatus {
-    enum Result { case working, sent, noLocation, failed }
+    enum Result { case working, sent, sentForNow, noLocation, failed }
     var result = Result.working
 }
 
@@ -88,10 +92,11 @@ struct ShareView: View {
             switch status.result {
             case .working:
                 ProgressView("Reading location…")
-            case .sent:
+            case .sent, .sentForNow:
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 56)).foregroundStyle(.green)
                 Text("Sent to ClusterNav").font(.title2.weight(.semibold))
-                Text("Open ClusterNav soon to keep it: until the app opens, a phone restart can lose it.")
+                Text(status.result == .sent ? "You'll see it when you open ClusterNav."
+                     : "Open ClusterNav soon to keep it: until the app opens, a phone restart can lose it.")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
             case .failed:

@@ -525,16 +525,44 @@ struct InboxFlowTests {
         #expect(h.model.ride?.itinerary.stop?.label == "Tea" && h.model.inbox.items.isEmpty)
     }
 
-    @Test func bothSharesAreCopiedBeforeTheHandOffIsCleared() {
-        let name = "ClusterNavTests.share.\(UUID())"
-        let handoff = ShareInbox(name: name)
-        defer { UIPasteboard.remove(withName: UIPasteboard.Name(name)) }
+    /// Without the folder, as when the app was signed again by a tool that left the App Group out.
+    @Test(arguments: [true, false]) func bothSharesAreCopiedBeforeTheHandOffIsCleared(_ hasFolder: Bool) {
+        let name = "ClusterNavTests.share.\(UUID())", folder = hasFolder ? TestStorage.directory() : nil
+        let handoff = ShareInbox(folder: folder, board: name)
+        defer {
+            UIPasteboard.remove(withName: UIPasteboard.Name(name))
+            if let folder { try? FileManager.default.removeItem(at: folder) }
+        }
         h.startRide()
-        #expect(handoff.put("geo:13.01,77.58"))
-        #expect(handoff.put("geo:13.02,77.61"))
-        h.model.checkShareInbox(handoff)
+        let delivery: ShareInbox.Delivery = hasFolder ? .kept : .onlyForNow
+        #expect(handoff.put("geo:13.01,77.58") == delivery && handoff.put("geo:13.02,77.61") == delivery)
+        #expect(handoff.put("geo:13.01,77.58") == delivery && handoff.peek().count == 2, "once is enough")
+        #expect((UIPasteboard(name: UIPasteboard.Name(name), create: false)?.items.isEmpty ?? true) == hasFolder)
+        h.model.checkShareInbox(ShareInbox(folder: folder, board: name))
         #expect(h.model.inbox.items.compactMap { $0.coordinate?.latitude }.sorted() == [13.01, 13.02])
         #expect(handoff.peek().isEmpty)
+    }
+
+    @Test func whatTheAppCannotTakeYetStaysForNextTime() throws {
+        var now = Date(timeIntervalSince1970: 1_800_000_000)
+        let folder = TestStorage.directory(), name = "ClusterNavTests.share.\(UUID())"
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let handoff = ShareInbox(folder: folder, board: name, now: { now })
+        h.startRide()
+        for place in 0..<10 {
+            #expect(handoff.put("geo:13.0\(place),77.58") == .kept)
+            now += 1
+        }
+        #expect(handoff.put("geo:12.5,77.58") == nil, "ten are enough")
+        #expect(handoff.peek().first == "geo:13.00,77.58" && handoff.peek().last == "geo:13.09,77.58", "in the order they came")
+        h.model.handleIncoming("geo:12.1,77.58")
+        h.model.checkShareInbox(handoff)
+        #expect(h.model.inbox.items.count == 10 && handoff.peek() == ["geo:13.09,77.58"])
+        try Data("half".utf8).write(to: folder.appendingPathComponent("shared/.something-else"))
+        #expect(handoff.peek().count == 1)
+        now += 7 * 24 * 3_600
+        #expect(handoff.peek().isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.appendingPathComponent("shared").path) == [".something-else"])
     }
 
     @Test func failedReplacementKeepsTheCurrentRide() {

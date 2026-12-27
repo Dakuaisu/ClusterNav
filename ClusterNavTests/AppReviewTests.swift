@@ -29,6 +29,15 @@ struct AppReviewTests {
         }
     }
 
+    /// Without it, a shared place could only be handed over on a pasteboard.
+    @Test func theExtensionsShareAFolderWithTheApp() throws {
+        let group = try #require(Bundle.main.infoDictionary?["N250AppGroup"] as? String)
+        #expect(group.hasPrefix("group.") && AppGroup.folder != nil && AppGroup.ownFolder == AppGroup.folder)
+        let extensions = try FileManager.default.contentsOfDirectory(at: #require(Bundle.main.builtInPlugInsURL), includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "appex" }.compactMap(Bundle.init(url:))
+        #expect(extensions.count == 2 && extensions.allSatisfy { $0.infoDictionary?["N250AppGroup"] as? String == group })
+    }
+
     @Test func theBikeIconExists() {
         for name in [BikeSymbol.filled, BikeSymbol.outline, "bicycle"] { #expect(UIImage(systemName: name) != nil, "\(name)") }
     }
