@@ -2,6 +2,7 @@ import CoreLocation
 import Foundation
 import Observation
 import RideCore
+import UIKit
 
 struct ParkedSpot: Codable, Equatable, Sendable {
     let coordinate: Coordinate
@@ -93,9 +94,18 @@ final class CoreLocationParkingLocator: ParkingLocator {
     private var best: LocationSample?
     private var completion: (@MainActor (LocationSample?) -> Void)?
     private var timeout: Task<Void, Never>?
+    /// Asks iOS not to pause the app yet, and returns how to end that. It says when the time runs out.
+    typealias StayAwake = @MainActor (_ expired: @escaping @MainActor () -> Void) -> () -> Void
+    private let stayAwake: StayAwake
+    private var letSleep: (() -> Void)?
 
-    init(makeClient: @escaping @MainActor () -> LocationClient = { CoreLocationClient() }) {
+    init(makeClient: @escaping @MainActor () -> LocationClient = { CoreLocationClient() },
+         stayAwake: @escaping StayAwake = { expired in
+             let time = BackgroundTime(expired)
+             return { time.end() }
+         }) {
         self.makeClient = makeClient
+        self.stayAwake = stayAwake
     }
 
     static let goodAccuracy = 30.0
@@ -111,7 +121,8 @@ final class CoreLocationParkingLocator: ParkingLocator {
             try? await Task.sleep(for: .seconds(10))
             if !Task.isCancelled { self?.finish() }
         }
-        client.start(background: false)
+        letSleep = stayAwake { [weak self] in self?.finish() }
+        client.start(background: true)
     }
 
     func cancel() {
@@ -132,9 +143,23 @@ final class CoreLocationParkingLocator: ParkingLocator {
         timeout?.cancel()
         timeout = nil
         client.stop()
-        let answer = (completion, best)
-        completion = nil
-        best = nil
+        let answer = (completion, best, letSleep)
+        (completion, best, letSleep) = (nil, nil, nil)
         answer.0?(answer.1)
+        answer.2?()
+    }
+}
+
+@MainActor
+private final class BackgroundTime {
+    private var task = UIBackgroundTaskIdentifier.invalid
+
+    init(_ expired: @escaping @MainActor () -> Void) {
+        task = UIApplication.shared.beginBackgroundTask(withName: "Parked bike") { expired() }
+    }
+
+    func end() {
+        UIApplication.shared.endBackgroundTask(task)
+        task = .invalid
     }
 }

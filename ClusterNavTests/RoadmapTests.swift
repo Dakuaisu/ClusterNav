@@ -65,6 +65,16 @@ struct RoadmapTests {
         #expect(h.parking.requests == 0 && h.model.parked.spot?.coordinate == point(0, 900))
     }
 
+    /// With the phone locked, iOS gives no position to an app that has just stopped using them.
+    @Test(arguments: ["ride", "stop", "free"]) func theBikeIsLookedForBeforeTheRidesPositionsStop(_ kind: String) {
+        if kind == "free" { h.model.startFreeRide() } else { h.startRide(stop: kind == "stop" ? h.fuel : nil) }
+        loseBike(at: point(0, 0), speed: 14)
+        var asked: [Int] = []
+        h.spy.onStop = { [h] in asked.append(h.parking.requests) }
+        if kind == "stop" { h.emit(.arrived) } else { h.model.stopNavigation() }
+        #expect(asked.first == 1 && h.parking.requests == 1)
+    }
+
     /// GPS stops there, and the ride may go on without the bike's link.
     @Test func theBikeCanBeParkedAtAStopOnTheWay() {
         h.startRide(stop: h.fuel)

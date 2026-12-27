@@ -11,10 +11,13 @@ private final class InstantLocation: LocationClient {
     var onSamples: (([LocationSample]) -> Void)?
     var onAuthorizationDenied: (() -> Void)?
     private(set) var isRunning = false
+    private(set) var inBackground = false
     var sample: LocationSample?
+    var waits = false
 
     func start(background: Bool) {
-        isRunning = true
+        (isRunning, inBackground) = (true, background)
+        guard !waits else { return }
         if let sample { onSamples?([sample]) } else { onAuthorizationDenied?() }
     }
 
@@ -34,6 +37,30 @@ struct BugReportTests {
         locator.locate { answers.append($0) }
         #expect(answers.count == 1 && (answers.first.flatMap { $0 } != nil) == hasFix)
         #expect(!client.isRunning)
+    }
+
+    /// Paused by iOS half-way, it would take the place where the app is opened next for the bike's.
+    @Test(arguments: ["found", "expired", "cancelled"]) func theAppStaysAwakeWhileItLooksForTheBike(_ ending: String) {
+        let client = InstantLocation()
+        client.waits = true
+        var expire: (() -> Void)?, ended = 0
+        let locator = CoreLocationParkingLocator(makeClient: { client }, stayAwake: { expired in
+            expire = expired
+            return { ended += 1 }
+        })
+        var answers: [LocationSample?] = []
+        locator.locate { answers.append($0) }
+        #expect(client.isRunning && client.inBackground && expire != nil && ended == 0 && answers.isEmpty)
+        let here = LocationSample(coordinate: place, horizontalAccuracy: 5, timestamp: Date())
+        switch ending {
+        case "found": client.onSamples?([here])
+        case "expired": expire?()
+        default: locator.cancel()
+        }
+        #expect(!client.isRunning && ended == 1)
+        client.onSamples?([here])
+        #expect(answers.count == (ending == "cancelled" ? 0 : 1) && ended == 1)
+        #expect(ending == "found" || answers.compactMap { $0 }.isEmpty, "nothing found later counts")
     }
 
     @Test func aGroupThatWasFullIsNotOfferedAgain() {

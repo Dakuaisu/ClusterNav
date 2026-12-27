@@ -1329,7 +1329,8 @@ final class AppModel {
         parked.save(sample, manual: false)
     }
 
-    /// The ride, or one leg of it, ended without the bike's link, so this may be where it is parked.
+    /// The ride, or one leg of it, ends without the bike's link, so this may be where it is parked. Called before
+    /// positions stop: with the phone locked, iOS lets an app go on with them but not begin.
     private func parkAtTheEnd(_ last: LocationSample?, ridesOn: Bool = false) {
         if parksWhenStopped, rodeOn, parked.automatic { locateParkedBike(manual: false, orUse: last) }
         parksWhenStopped = parksWhenStopped && ridesOn
@@ -2484,14 +2485,13 @@ final class AppModel {
 
     private func endFreeRide() {
         guard let ride = freeRide else { return }
-        let last = provider?.lastFix?.sample
+        parkAtTheEnd(provider?.lastFix?.sample)
         provider?.stop()
         finishRecording(ride.id, .completed, startedAt: ride.startedAt)
         freeRide = nil
         liveActivity.end()
         stage = .choosing
         group.leave()
-        parkAtTheEnd(last)
         // Straight to what was recorded, if anything was.
         if history.rides.contains(where: { $0.id == ride.id }) || tracks.tracks.contains(where: { $0.id == ride.id }) {
             selectedTab = .history
@@ -2546,6 +2546,7 @@ final class AppModel {
         if case .preview(let pending) = stage, let item = pending.inboxItem { inbox.setStatus(item, .pending) }
         fixture?.stop()
         fixture = nil
+        parkAtTheEnd(provider?.lastFix?.sample)
         provider?.stop()
         coordinator.endSession()
         updateNavigationState()
@@ -2569,7 +2570,6 @@ final class AppModel {
         routeOperation = .idle
         startStatus = .idle
         previewExpired = false
-        parkAtTheEnd(provider?.lastFix?.sample)
         updateHealth()
         scheduleWake()
     }
@@ -2669,9 +2669,9 @@ final class AppModel {
             liveActivity.end()
             fixture?.stop()
             fixture = nil
+            parkAtTheEnd(provider?.lastFix?.sample, ridesOn: true)
             provider?.stop()
             coordinator.endSession()
-            parkAtTheEnd(provider?.lastFix?.sample, ridesOn: true)
             voice.newRoute()
             history.breakSegment()
             history.checkpoint(now: clock.wallNow)
