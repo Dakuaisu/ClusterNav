@@ -364,7 +364,10 @@ public final class SessionCoordinator {
         case .failed, .timedOut, .rejectedTooLarge, .unhealthy: outcome = .deliveryUncertain
         }
         // The rest of that unit is never sent, so its opening and words go along with the next one.
-        if event == .failed(.navigation) { (hasOpened, words, lastUnit) = (false, nil, nil) }
+        switch event {
+        case .failed(.navigation), .rejectedTooLarge(.navigation, _, _): (hasOpened, words, lastUnit) = (false, nil, nil)
+        default: break
+        }
         if event == .clearAcknowledged { clearAcknowledged = true }
         // Newer guidance may already be waiting behind the clear that was answered.
         if outcome == .deliveryUncertain || delivery != .guidanceSubmitted { delivery = outcome }

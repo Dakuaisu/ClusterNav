@@ -216,6 +216,21 @@ struct ClusterDriverSessionTests {
         #expect(transport.writes.suffix(3) == [[1], [4], [2, 29]])
     }
 
+    @Test func aPacketTooLongForTheLinkBringsTheOpeningAndWordsBack() {
+        let (coordinator, pump) = link(OpeningDriver(), acknowledged: true)
+        answerAll(pump)
+        coordinator.beginSession(session)
+        transport.limit = 1
+        _ = coordinator.receive(snapshot(.turnLeft, 300))
+        answerAll(pump)
+        #expect(!transport.writes.contains([1]), "none of it is sent")
+        transport.limit = 244
+        clock.advance(by: .milliseconds(100))
+        _ = coordinator.receive(snapshot(.turnLeft, 290))
+        answerAll(pump)
+        #expect(transport.writes.suffix(3) == [[1], [4], [2, 29]])
+    }
+
     @Test func disconnectingWaitsLongEnoughForALongClear() throws {
         let driver = SuzukiDriver(try #require(SuzukiModel(name: "SBM210000000")))
         let (coordinator, pump) = link(driver, acknowledged: true)
