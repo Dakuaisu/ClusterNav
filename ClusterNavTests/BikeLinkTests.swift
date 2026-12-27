@@ -342,6 +342,21 @@ struct BikeLinkTests {
         #expect(h.link.state == .reconnecting(attempt: 1))
     }
 
+    @Test func aBikeThatRefusesAPacketWhileItIsForgottenIsStillForgotten() {
+        let bike = FakeBike(name: "MDL0100001"), h = LinkHarness([bike])
+        h.pick(bike)
+        h.open(bike, .hero, with: [(HeroSession.data, .notify), (HeroSession.credits, .write), (HeroSession.bikeCredits, .notify)])
+        for id in [HeroSession.bikeCredits, HeroSession.data] { h.link.listening(bike.identifier, to: id, true) }
+        bike.answerAll(h.link)
+        bike.say([10, 65, 10], on: HeroSession.data, to: h.link)
+        h.link.forgetBike()
+        #expect(h.link.state.isReady, "its last clear is still on the way")
+        h.link.wrote(bike.identifier, to: HeroSession.credits, error: "no")
+        #expect(h.link.state == .idle && h.link.rememberedBikeID == nil && h.radio.cancels == [bike.identifier])
+        h.link.scan()
+        #expect(h.link.state == .scanning)
+    }
+
     @Test func aSuzukiThatRefusedItsGreetingIsGreetedAsNewAgain() throws {
         let bike = FakeBike(name: "SBM210000000"), h = LinkHarness([bike])
         func greeting() -> [UInt8]? { bike.writes.last { $0.bytes[1] == 0x36 }?.bytes }

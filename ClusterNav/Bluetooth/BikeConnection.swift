@@ -593,6 +593,8 @@ final class BikeConnection: NSObject {
     }
 
     private func endFailedLink(_ reason: BikeLinkLifecycle.EndReason, cancelPeripheral: Bool) {
+        // The link was being given up anyway. What was to follow, such as another bike, still has to.
+        if releasingLink { return finishLinkRelease(cancelPeripheral: cancelPeripheral) }
         guard let target = peripheral,
               let action = lifecycle.end(target.identifier, reason: reason, retryWith: wantConnection ? policy : nil)
         else { return }
