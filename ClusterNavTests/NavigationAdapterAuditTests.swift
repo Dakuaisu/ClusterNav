@@ -89,6 +89,37 @@ struct NavigationAdapterAuditTests {
         #expect(search.completer.queryFragment.isEmpty)
     }
 
+    /// Two petrol stations of one chain can have the same name and the same town under it.
+    @Test func theTappedOneOfTwoEqualNamesIsOpened() {
+        let shown = [("Shell", "Bengaluru"), ("Shell", "Bengaluru"), ("Café", "")].enumerated().map {
+            PlaceSearch.Suggestion(id: $0.offset, title: $0.element.0, subtitle: $0.element.1)
+        }
+        func index(_ tapped: Int, of now: [(String, String)]) -> Int? { PlaceSearch.index(of: shown[tapped], in: now) }
+        let same = [("Shell", "Bengaluru"), ("Shell", "Bengaluru"), ("Café", "")]
+        #expect(index(0, of: same) == 0 && index(1, of: same) == 1 && index(2, of: same) == 2)
+        #expect(index(2, of: [("Café", "")]) == 0, "newer results may have moved it")
+        #expect(index(1, of: [("Shell", "Mysuru")]) == nil)
+    }
+
+    @Test func nothingFoundIsNotCalledALostConnection() {
+        #expect(PlaceSearch.message(for: MKError(.placemarkNotFound))?.contains("Nothing") == true)
+        #expect(PlaceSearch.message(for: MKError(.loadingThrottled))?.contains("connection") == false)
+        #expect(PlaceSearch.message(for: URLError(.cancelled)) == nil, "the next text is being searched for already")
+        #expect(PlaceSearch.message(for: URLError(.notConnectedToInternet))?.contains("connection") == true)
+        #expect(PlaceSearch.message(for: MKError(.serverFailure))?.contains("connection") == true)
+    }
+
+    @Test func anOldOrInvalidPositionDoesNotNarrowTheSearch() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func at(_ age: TimeInterval, accuracy: Double = 20, _ latitude: Double = 12.97) -> CLLocation {
+            CLLocation(coordinate: .init(latitude: latitude, longitude: 77.59), altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: -1,
+                       timestamp: now.addingTimeInterval(-age))
+        }
+        #expect(PlaceSearch.region(around: at(60), now: now) != nil && PlaceSearch.region(around: at(6 * 3_600 + 1), now: now) == nil)
+        #expect(PlaceSearch.region(around: at(60, accuracy: -1), now: now) == nil && PlaceSearch.region(around: at(60, accuracy: 200_000), now: now) == nil)
+        #expect(PlaceSearch.region(around: at(60, 200), now: now) == nil && PlaceSearch.region(around: nil, now: now) == nil)
+    }
+
     @Test func clearingTheTextIsNoFailedSearch() {
         let search = PlaceSearch()
         search.query = "Cubbon Park"

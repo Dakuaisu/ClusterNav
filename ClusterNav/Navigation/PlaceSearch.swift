@@ -41,15 +41,21 @@ final class PlaceSearch: NSObject {
 
     /// Resolves a suggestion to a named coordinate.
     func resolve(_ suggestion: Suggestion, whenFound: @escaping @MainActor (Coordinate, String) -> Void) {
-        // Newer results may have moved it since it was drawn.
-        guard let completion = completions.first(where: { $0.title == suggestion.title && $0.subtitle == suggestion.subtitle }) else { return }
-        let search = MKLocalSearch(request: MKLocalSearch.Request(completion: completion))
+        guard let index = Self.index(of: suggestion, in: completions.map { ($0.title, $0.subtitle) }) else { return }
+        let search = MKLocalSearch(request: MKLocalSearch.Request(completion: completions[index]))
         resolve(title: suggestion.title, start: { reply in
             search.start { response, _ in
                 // MapKit guarantees this callback on the main queue.
                 MainActor.assumeIsolated { reply(response?.mapItems.first) }
             }
         }, cancel: search.cancel, completion: whenFound)
+    }
+
+    /// Its own place in the list first, because the branches of a chain can look the same. Newer results may
+    /// have moved it since it was drawn.
+    static func index(of suggestion: Suggestion, in results: [(title: String, subtitle: String)]) -> Int? {
+        func fits(_ index: Int) -> Bool { results[index] == (suggestion.title, suggestion.subtitle) }
+        return results.indices.contains(suggestion.id) && fits(suggestion.id) ? suggestion.id : results.indices.first(where: fits)
     }
 
     func resolve(title: String, start: (@escaping @MainActor (MKMapItem?) -> Void) -> Void,
@@ -75,9 +81,7 @@ final class PlaceSearch: NSObject {
     static func first(_ name: String) async -> Favourite? {
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = name
-        if let here = CLLocationManager().location?.coordinate {
-            request.region = MKCoordinateRegion(center: here, latitudinalMeters: 50_000, longitudinalMeters: 50_000)
-        }
+        if let region = region(around: CLLocationManager().location) { request.region = region }
         guard let item = try? await MKLocalSearch(request: request).start().mapItems.first else { return nil }
         let point = coordinate(item)
         return Coordinate(latitude: point.latitude, longitude: point.longitude).map { Favourite(label: item.name ?? name, coordinate: $0) }
@@ -107,10 +111,25 @@ final class PlaceSearch: NSObject {
             completions = []
             return
         }
-        if let here = locationManager.location?.coordinate {
-            completer.region = MKCoordinateRegion(center: here, latitudinalMeters: 50_000, longitudinalMeters: 50_000)
-        }
+        if let region = Self.region(around: locationManager.location) { completer.region = region }
         completer.queryFragment = trimmed
+    }
+
+    /// Nil for a position that says nothing about where the rider is now.
+    static func region(around here: CLLocation?, now: Date = Date()) -> MKCoordinateRegion? {
+        guard let here, CLLocationCoordinate2DIsValid(here.coordinate), (0...50_000).contains(here.horizontalAccuracy),
+              now.timeIntervalSince(here.timestamp) <= 6 * 3_600 else { return nil }
+        return MKCoordinateRegion(center: here.coordinate, latitudinalMeters: 50_000, longitudinalMeters: 50_000)
+    }
+
+    /// Nil when the search was only replaced by the next one.
+    nonisolated static func message(for error: Error) -> String? {
+        if (error as? URLError)?.code == .cancelled { return nil }
+        return switch (error as? MKError)?.code {
+        case .placemarkNotFound: "Nothing was found. Try another name."
+        case .loadingThrottled: "Too many searches in a short time. Wait a minute and try again."
+        default: "Search unavailable. Check your connection."
+        }
     }
 
     private func publishResults() {
@@ -128,12 +147,13 @@ extension PlaceSearch: MKLocalSearchCompleterDelegate {
     }
 
     nonisolated func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
+        let message = Self.message(for: error)
         MainActor.assumeIsolated {
             // MapKit calls it a failure when the text is cleared.
-            guard !self.completer.queryFragment.isEmpty else { return }
+            guard !self.completer.queryFragment.isEmpty, let message else { return }
             suggestions = []
             completions = []
-            errorMessage = "Search unavailable. Check your connection."
+            errorMessage = message
         }
     }
 }
