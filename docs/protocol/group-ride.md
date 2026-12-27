@@ -34,7 +34,7 @@ For the secret `000102…0f` (`AAECAwQFBgcICQoLDA0ODw`), the room is `df27bf2661
 
 **Age.** Work out how old a position is from the relay's hold time plus `position.age`, not from `sent`: phone clocks differ. The app stops showing a rider as live after 25 s.
 
-**Rate.** Every 2 s while moving, every 10 s otherwise. The relay drops more than 5 messages a second from one rider.
+**Rate.** Every 2 s while moving, or 6 s to save energy, and every 10 s otherwise. Every 2 s also while something in it still has to be confirmed. The relay drops more than 5 messages a second from one rider.
 
 **Delivery.** A relay that begins with the frame `relay 2` confirms each message it has passed on with `got <the first 16 characters of its base64>`. A message it dropped isn't confirmed and has to be sent again. An older relay says nothing at first and confirms nothing. With one of those the app sends a WebSocket ping right after a message and takes the answer for a confirmation, although Cloudflare answers pings itself, so it only shows that the connection carried both. Neither means that a friend has read it.
 

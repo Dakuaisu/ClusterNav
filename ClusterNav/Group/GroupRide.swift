@@ -359,7 +359,7 @@ final class GroupRide {
 
     private func sendIfDue() {
         let moving = position.map { ($0.speed ?? 2) > 1 } ?? false
-        let interval: Duration = isWaiting ? Self.tickInterval : moving ? (savesEnergy() ? .seconds(5) : .seconds(2)) : .seconds(10)
+        let interval: Duration = isWaiting ? Self.tickInterval : moving ? (savesEnergy() ? .seconds(6) : .seconds(2)) : .seconds(10)
         // Half a tick of slack, or every other tick would be skipped.
         if let lastSent, clock.now.duration(since: lastSent) + .seconds(1) <= interval { return }
         send()
