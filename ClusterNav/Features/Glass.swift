@@ -121,6 +121,19 @@ struct PillStyle: ButtonStyle {
     }
 }
 
+extension View {
+    /// On a button with the system's prominent style, which turns grey while it can't be used.
+    func prominentLabel() -> some View { modifier(ProminentLabel()) }
+}
+
+private struct ProminentLabel: ViewModifier {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func body(content: Content) -> some View {
+        content.foregroundStyle(isEnabled ? AnyShapeStyle(RideTheme.onCobalt) : AnyShapeStyle(.secondary))
+    }
+}
+
 /// The one main action on a screen.
 struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled

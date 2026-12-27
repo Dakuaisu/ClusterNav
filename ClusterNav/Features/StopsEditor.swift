@@ -112,7 +112,7 @@ struct StopsEditor: View {
                     .accessibilityIdentifier("orderSaving")
                 Text(best.map { $0.label.isEmpty ? "Unnamed place" : $0.label }.joined(separator: ", "))
                     .font(.subheadline).foregroundStyle(.secondary)
-                Button { stops = best } label: { Text("Use this order").foregroundStyle(RideTheme.onCobalt) }
+                Button { stops = best } label: { Text("Use this order").prominentLabel() }
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("useOrderButton")
             }
