@@ -28,7 +28,7 @@ enum RouteRequestFailure: Error, Equatable {
         case .quotaExceeded: "Google quota exceeded. Navigation stays off to avoid charges."
         case .keyNotAuthorized: "The Google API key is not authorised for the Navigation SDK."
         case .locationUnavailable: "Current location unavailable. Check Location permission and GPS signal."
-        case .cancelled: "Route request cancelled."
+        case .cancelled: "Finding a route was interrupted. Try again."
         case .timedOut: "Finding a route took too long. Try again."
         case .blocked: "No way round the blocked road was found from here. If you turn back, another route is looked for."
         case .other(let detail): "Route failed (\(detail))."

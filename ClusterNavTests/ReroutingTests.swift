@@ -144,7 +144,7 @@ struct ReroutingTests {
         #expect(onto([at(400, 9_000)]) && r.model.routeOperation == .idle)
     }
 
-    @Test(arguments: [RouteRequestFailure.network, .throttled]) func aSearchThatBreaksOffDoesNotSayThereIsNoWay(_ failure: RouteRequestFailure) {
+    @Test(arguments: [RouteRequestFailure.network, .throttled, .cancelled]) func aSearchThatBreaksOffDoesNotSayThereIsNoWay(_ failure: RouteRequestFailure) {
         ride([at(0, 0), at(0, 9_000)])
         _ = r.run([.fix(x: 0, y: 100, speed: 5)])
         r.model.reportBlockedRoad(metres: 500)

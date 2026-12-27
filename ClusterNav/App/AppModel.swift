@@ -2102,7 +2102,7 @@ final class AppModel {
             restoreReplacementInbox(op)
             record(.routeRequest(Self.summary(for: failure)))
             let isUnreachable = if case .unreachable = failure { true } else { false }
-            failedForNow = failure == .network || failure == .timedOut || failure == .throttled || isUnreachable
+            failedForNow = [.network, .timedOut, .throttled, .cancelled].contains(failure) || isUnreachable
             failedForBlock = failure == .blocked
             switch op.reason {
             case .initial, .recovery:

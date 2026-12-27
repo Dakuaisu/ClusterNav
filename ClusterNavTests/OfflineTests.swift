@@ -83,6 +83,19 @@ struct OfflineRideTests {
         #expect(h.spy.requests.count == 3)
     }
 
+    /// iOS ends requests by itself, for instance when it pauses the app. The rider cancelled nothing.
+    @Test func aRequestIOSBrokeOffIsMadeAgain() {
+        h.startRide()
+        h.emit()
+        h.wait()
+        h.spy.onRerouteNeeded?()
+        h.spy.pendingReroute?(.failure(.cancelled))
+        #expect(h.model.routeOperation == .idle)
+        h.wait()
+        h.spy.onRerouteNeeded?()
+        #expect(h.spy.requests.count == 3)
+    }
+
     @Test func afterAFailedRerouteTheNextTimeOffTheRouteCounts() {
         h.startRide()
         h.emit()

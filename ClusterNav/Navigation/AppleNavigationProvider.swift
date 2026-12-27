@@ -308,7 +308,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         }
         /// A lost connection says nothing about the roads, so it ends the search.
         func isAnswer(_ result: Result<[PlannedCandidate], RouteRequestFailure>) -> Bool {
-            guard case .failure(let failure) = result, failure == .network || failure == .throttled else { return true }
+            guard case .failure(let failure) = result, [.network, .throttled, .cancelled].contains(failure) else { return true }
             completion(best.map { .success([$0]) } ?? .failure(failure))
             return false
         }
