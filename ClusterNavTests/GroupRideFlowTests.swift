@@ -272,6 +272,21 @@ struct GroupRideFlowTests {
         #expect(me.model.group.banner?.text == "Ravi K: all good")
     }
 
+    @Test func whatIsWrongWithAnInvitationIsSaid() throws {
+        let group = me.model.group, invite = GroupInvite()
+        me.model.handleOpenURL(try #require(URL(string: "n250ride://group?relay=relay.test#AAECAwQFBgcI")))
+        #expect(me.model.showingGroup && group.offered == nil && group.problem?.contains("incomplete") == true)
+        me.model.handleIncoming("Join us: \(invite.link(relayHost: "relay.test")).")
+        #expect(group.offered == invite && group.problem == nil)
+        group.dismissOffer()
+        #expect(group.offered == nil && !group.isActive)
+        me.model.handleIncoming(invite.link(relayHost: "other.test"))
+        #expect(group.offered == invite && group.problem?.contains("another relay (other.test)") == true, "their own relay may have two names")
+        me.model.joinGroup(invite)
+        #expect(group.isActive && group.offered == nil && group.problem == nil)
+        #expect(!me.model.openGroupLink("https://maps.apple.com/?ll=12.95,77.58") && !me.model.openGroupLink("n250ride://group"))
+    }
+
     @Test func anInvitationToAnotherGroupCanBeTakenInstead() throws {
         try joinBoth()
         let other = GroupInvite()

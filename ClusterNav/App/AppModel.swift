@@ -1230,10 +1230,10 @@ final class AppModel {
     }
 
     /// Offers the group a link belongs to; joining is a separate tap.
-    private func openGroupLink(_ text: String) -> Bool {
-        guard let invite = GroupInvite(message: text) else { return false }
+    func openGroupLink(_ text: String) -> Bool {
+        guard let link = GroupLink(message: text, ownRelay: group.relayHost) else { return false }
         selectedTab = .ride
-        if group.membership?.invite != invite { group.offered = invite }
+        group.open(link)
         showingGroup = true
         return true
     }

@@ -52,7 +52,7 @@ final class GroupRide {
     /// Ticks while in a group, so ages on screen keep counting.
     private(set) var now: MonotonicInstant
     /// A link that was opened; joining still needs a tap.
-    var offered: GroupInvite?
+    private(set) var offered: GroupInvite?
     var name: String {
         didSet { defaults.set(GroupMessage.cleaned(name), forKey: Self.nameKey) }
     }
@@ -204,6 +204,23 @@ final class GroupRide {
     }
 
     // MARK: Joining and leaving
+
+    /// From a link somebody sent.
+    func open(_ link: GroupLink) {
+        (offered, problem) = (nil, nil)
+        switch link {
+        case .invitation(let invite, let relay):
+            if invite != membership?.invite { offered = invite }
+            if let relay, let relayHost, relay != relayHost.lowercased() {
+                problem = "Your friends' app uses another relay (\(relay)). You see each other only if yours uses the same one."
+            }
+        case .incomplete:
+            problem = "That invitation is incomplete. Ask for it to be sent again."
+        }
+    }
+
+    /// It was turned down, or the sheet that showed it was closed.
+    func dismissOffer() { (offered, problem) = (nil, nil) }
 
     func start() { join(Membership(invite: GroupInvite(), rider: UUID(), joinedAt: clock.wallNow, wasAdmitted: false)) }
 

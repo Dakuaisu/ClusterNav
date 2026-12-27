@@ -95,7 +95,7 @@ struct GroupSheet: View {
             }
         }
         .tint(RideTheme.cobalt)
-        .onDisappear { group.offered = nil }
+        .onDisappear { group.dismissOffer() }
     }
 
     // MARK: Not in a group
@@ -142,8 +142,8 @@ struct GroupSheet: View {
                         .textInputAutocapitalization(.never)
                         .accessibilityIdentifier("groupLinkField")
                     Button("Open") {
-                        group.offered = GroupInvite(message: pasted)
-                        pasteFailed = group.offered == nil
+                        pasteFailed = !model.openGroupLink(pasted)
+                        if !pasteFailed { pasted = "" }
                     }
                     .disabled(pasted.isEmpty)
                 }

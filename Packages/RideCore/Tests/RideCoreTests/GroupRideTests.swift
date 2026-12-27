@@ -18,22 +18,40 @@ struct GroupRideTests {
 
     @Test func inviteLinksRoundTripInBothForms() throws {
         let link = invite.link(relayHost: "relay.example.dev")
-        #expect(GroupInvite(link: link) == invite)
+        #expect(GroupInvite(message: link) == invite)
         let app = "n250ride://group#" + (try #require(link.split(separator: "#").last))
-        #expect(GroupInvite(link: " \(app)\n") == invite)
-        #expect(GroupInvite(link: "H" + link.dropFirst()) == invite, "a keyboard's capital letter")
-        #expect(GroupInvite(link: app.replacingOccurrences(of: "n250ride://group", with: "N250RIDE://GROUP")) == invite)
+        #expect(GroupInvite(message: " \(app)\n") == invite)
+        #expect(GroupInvite(message: "H" + link.dropFirst()) == invite, "a keyboard's capital letter")
+        #expect(GroupInvite(message: app.replacingOccurrences(of: "n250ride://group", with: "N250RIDE://GROUP")) == invite)
         #expect(GroupInvite(message: "Ride with us on Sunday!\n\(link) see you") == invite && GroupInvite(message: "See you on Sunday") == nil)
         #expect(invite.room.wholeMatch(of: /[0-9a-f]{32}/) != nil && invite.room != GroupInvite().room)
         for bad in ["", "https://relay.example.dev/join", "https://relay.example.dev/join#short",
                     "http://relay.example.dev/join#\(link.suffix(22))", "https://maps.apple.com/#\(link.suffix(22))"] {
-            #expect(GroupInvite(link: bad) == nil, "\(bad)")
+            #expect(GroupInvite(message: bad) == nil, "\(bad)")
+        }
+    }
+
+    @Test func aLinkIsFoundInWhateverIsWrittenAroundIt() throws {
+        let link = invite.link(relayHost: "Relay.example.dev"), secret = String(link.suffix(22))
+        for text in ["Join us: \(link).", "(\(link))", "<\(link)>, see you", "Sunday:\(link)!", "\"\(link)\"", "https://maps.apple.com/join \(link)"] {
+            #expect(GroupLink(message: text) == .invitation(invite, relay: "relay.example.dev"), "\(text)")
+        }
+        #expect(GroupLink(message: "n250ride://group?relay=relay.example.dev#\(secret)") == .invitation(invite, relay: "relay.example.dev"))
+        #expect(GroupLink(message: "N250RIDE://group/?x=1&relay=Relay.example.dev#\(secret).") == .invitation(invite, relay: "relay.example.dev"))
+        #expect(GroupLink(message: "n250ride://group#\(secret)") == .invitation(invite, relay: nil))
+        for text in ["n250ride://group#\(secret.dropLast())", "n250ride://group?relay=x#\(secret)A", "https://relay.example.dev/join#\(secret.prefix(9))…",
+                     "https://relay.example.dev/join#", "https://relay.example.dev/join"] {
+            #expect(GroupLink(message: text, ownRelay: "Relay.example.dev") == .incomplete, "\(text)")
+            #expect(GroupLink(message: "\(text) or \(link)", ownRelay: "relay.example.dev") == .invitation(invite, relay: "relay.example.dev"))
+        }
+        for text in ["", "n250ride://group", "n250ride://group#", "https://example.com/join", "https://example.com/join#us", "n250ride://ride"] {
+            #expect(GroupLink(message: text, ownRelay: "relay.example.dev") == nil, "\(text)")
         }
     }
 
     /// Fixed values for an implementation on another platform to check itself against.
     @Test func derivationIsFixed() throws {
-        let known = try #require(GroupInvite(link: "n250ride://group#AAECAwQFBgcICQoLDA0ODw"))
+        let known = try #require(GroupInvite(message: "n250ride://group#AAECAwQFBgcICQoLDA0ODw"))
         #expect(known.secret == Data(0...15))
         #expect(known.room == "df27bf26618d21c341257263449820a9")
     }
