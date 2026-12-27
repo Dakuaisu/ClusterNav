@@ -79,9 +79,10 @@ scripts/oracle/generate-vectors.sh --check
 ```sh
 U=<simulator udid>
 xcrun simctl privacy $U grant location-always <bundle id>
-xcrun simctl location $U start --speed=2 --interval=1 12.9757,77.6050 12.9762,77.6030 12.9770,77.6000
+xcrun simctl location $U start --speed=2 --interval=1 12.9757,77.6050 12.9762,77.6030 12.9770,77.6000 12.9790,77.5960 12.9830,77.5930 12.9900,77.5900
 TEST_RUNNER_N250_LIVE=1 xcodebuild test -project ClusterNav.xcodeproj -scheme ClusterNav \
   -destination "platform=iOS Simulator,id=$U" -only-testing:ClusterNavUITests/LiveAppleRouteUITests
 ```
 Normal test runs skip this test, so they never contact Apple. The position has to move: `location $U set` sends it
-only once, and **Start** refuses a position that is more than a few seconds old.
+only once, and **Start** refuses a position that is more than a few seconds old. If the app says that the location is
+unavailable, grant the permission again and start the movement anew.

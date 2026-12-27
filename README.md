@@ -203,8 +203,8 @@ scripts/test.sh all    # core, relay and app
 
 | Suite | Covers |
 | --- | --- |
-| RideCore (356 tests) | Frame encoding against golden vectors from the upstream protocol, write scheduling, route matching, rerouting, roundabouts, ride health, and deterministic replays of route fixtures. |
-| App unit tests (464 tests) | The app model on virtual time: route transactions, stops, recovery, history, GPS recaps, voice, and the Apple provider adapter with scripted locations and directions. |
+| RideCore (428 tests) | Frame encoding against golden vectors from the upstream protocol, write scheduling, route matching, rerouting, roundabouts, ride health, and deterministic replays of route fixtures. |
+| App unit tests (637 tests) | The app model on virtual time: route transactions, stops, recovery, history, GPS recaps, voice, and the Apple provider adapter with scripted locations and directions. |
 | Smoke test | One independent flow: enter a destination, check the pin, start a simulated ride, see a turn, end the ride. |
 | UI tests | Destination entry, favourites, stops, start and stop in simulation mode, the first launch, the largest text size, settings, the bench tools and the Pre-Ride Ready panel. One uses live Apple Maps and is skipped unless you [ask for it](docs/setup.md#live-apple-test-in-the-simulator-optional-uses-the-network). |
 
