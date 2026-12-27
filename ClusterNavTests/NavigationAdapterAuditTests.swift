@@ -3,8 +3,51 @@ import MapKit
 import Testing
 @testable import ClusterNav
 
+private final class ScriptedManager: CLLocationManager {
+    nonisolated(unsafe) var status = CLAuthorizationStatus.authorizedWhenInUse
+    nonisolated(unsafe) private(set) var starts = 0
+    nonisolated(unsafe) private(set) var stops = 0
+    override var authorizationStatus: CLAuthorizationStatus { status }
+    override func startUpdatingLocation() { starts += 1 }
+    override func stopUpdatingLocation() { stops += 1 }
+}
+
 @MainActor
 struct NavigationAdapterAuditTests {
+    @Test func stoppingTurnsEverythingOff() {
+        let manager = ScriptedManager(), client = CoreLocationClient(manager: manager)
+        client.start(background: true, precise: true)
+        #expect(manager.allowsBackgroundLocationUpdates && manager.showsBackgroundLocationIndicator)
+        #expect(manager.desiredAccuracy == kCLLocationAccuracyBestForNavigation && manager.starts == 1)
+        client.start(background: false, precise: false)
+        #expect(!manager.allowsBackgroundLocationUpdates && manager.desiredAccuracy == kCLLocationAccuracyNearestTenMeters)
+        #expect(manager.starts == 1, "it was running already")
+        client.start(background: true, precise: true)
+        client.stop()
+        #expect(!manager.allowsBackgroundLocationUpdates && !manager.showsBackgroundLocationIndicator && manager.stops == 1)
+    }
+
+    @Test func onlyARefusalEndsTheWait() {
+        let manager = ScriptedManager(), client = CoreLocationClient(manager: manager)
+        var refusals = 0
+        client.onAuthorizationDenied = { refusals += 1 }
+        client.start(background: false, precise: true)
+        for code in [CLError.locationUnknown, .network] { client.locationManager(manager, didFailWithError: CLError(code)) }
+        manager.status = .notDetermined
+        client.locationManager(manager, didFailWithError: CLError(.denied))
+        #expect(refusals == 0, "nobody has been asked yet")
+        manager.status = .denied
+        client.locationManager(manager, didFailWithError: CLError(.denied))
+        client.locationManagerDidChangeAuthorization(manager)
+        #expect(refusals == 2)
+        manager.status = .authorizedWhenInUse
+        client.locationManagerDidChangeAuthorization(manager)
+        #expect(manager.starts == 2 && refusals == 2, "allowed again in the middle of a ride")
+        client.stop()
+        client.locationManagerDidChangeAuthorization(manager)
+        #expect(manager.starts == 2)
+    }
+
     @Test(arguments: [false, true])
     func replacedSelectionCannotDeliverOrEndTheLatestSearch(staleSuccess: Bool) {
         let search = PlaceSearch()

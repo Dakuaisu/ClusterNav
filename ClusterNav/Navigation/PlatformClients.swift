@@ -43,9 +43,10 @@ final class CoreLocationClient: NSObject, LocationClient, CLLocationManagerDeleg
     var onSamples: (([LocationSample]) -> Void)?
     var onAuthorizationDenied: (() -> Void)?
     private(set) var isRunning = false
-    private let manager = CLLocationManager()
+    private let manager: CLLocationManager
 
-    override init() {
+    init(manager: CLLocationManager = CLLocationManager()) {
+        self.manager = manager
         super.init()
         manager.delegate = self
         manager.activityType = .automotiveNavigation
@@ -64,6 +65,7 @@ final class CoreLocationClient: NSObject, LocationClient, CLLocationManagerDeleg
 
     func stop() {
         manager.allowsBackgroundLocationUpdates = false
+        manager.showsBackgroundLocationIndicator = false
         guard isRunning else { return }
         isRunning = false
         manager.stopUpdatingLocation()
@@ -84,8 +86,19 @@ final class CoreLocationClient: NSObject, LocationClient, CLLocationManagerDeleg
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         let status = manager.authorizationStatus
         MainActor.assumeIsolated {
-            if status == .denied || status == .restricted { onAuthorizationDenied?() }
+            switch status {
+            case .denied, .restricted: onAuthorizationDenied?()
+            // Allowed again in Settings, perhaps in the middle of a ride.
+            case .authorizedAlways, .authorizedWhenInUse: if isRunning { self.manager.startUpdatingLocation() }
+            default: break
+            }
         }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        // After any other error iOS keeps trying by itself.
+        guard (error as? CLError)?.code == .denied, [.denied, .restricted].contains(manager.authorizationStatus) else { return }
+        MainActor.assumeIsolated { onAuthorizationDenied?() }
     }
 }
 
