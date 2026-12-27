@@ -6,25 +6,33 @@ import Testing
 @MainActor
 final class FakeStopFinder: StopFinderClient {
     var found: [StopCandidate]? = []
+    /// By way of each stop; `direct` is without one.
     var seconds: [String: Double] = [:]
+    var direct: Double?
     var placeSearches = 0
     var timings = 0
     var cancels = 0
     var holdPlaces = false
     var heldPlaces: (@MainActor ([StopCandidate]?) -> Void)?
     var lastPreferences: RoutePreferences?
+    var searchedAround: [Coordinate] = []
+
+    static func key(_ place: Coordinate) -> String { "\(place.latitude),\(place.longitude)" }
 
     func places(_ kind: StopKind, near points: [Coordinate], radius: Double,
                 completion: @escaping @MainActor ([StopCandidate]?) -> Void) {
         placeSearches += 1
+        searchedAround = points
         if holdPlaces { heldPlaces = completion } else { completion(found) }
     }
 
-    func travelSeconds(from origin: Coordinate, via stop: Coordinate, to destination: Coordinate,
-                       preferences: RoutePreferences, completion: @escaping @MainActor (Double?) -> Void) {
+    func travelSeconds(from origin: Coordinate, to destination: Coordinate, preferences: RoutePreferences,
+                       completion: @escaping @MainActor (Double?) -> Void) {
         timings += 1
         lastPreferences = preferences
-        completion(seconds.first { $0.key == "\(stop.latitude),\(stop.longitude)" }?.value)
+        let stops = Set((found ?? []).map { Self.key($0.coordinate) })
+        if stops.contains(Self.key(origin)) { return completion(0) }
+        completion(stops.contains(Self.key(destination)) ? seconds[Self.key(destination)] : direct)
     }
 
     func cancel() { cancels += 1 }
@@ -57,7 +65,9 @@ struct StopSuggestionTests {
         h.model.routePreferences.avoidHighways = true
         preview()
         #expect(h.model.canSuggestStops)
-        let base = try #require(h.model.routeOptions.first?.expectedSeconds)
+        // A slower route may be the one chosen, so what counts is the quickest way without the stop.
+        let base = 900.0
+        finder.direct = base
         finder.seconds["\(far.latitude),\(far.longitude)"] = base + 120
         finder.seconds["\(near.latitude),\(near.longitude)"] = base + 600
         h.model.findStops(.fuel)
@@ -115,6 +125,36 @@ struct StopSuggestionTests {
         finder.heldPlaces?(finder.found)
         #expect(h.model.stopSearch != .results(.fuel, []) && finder.timings == 0)
         if case .results = h.model.stopSearch { Issue.record("results appeared for a preview that is gone") }
+    }
+
+    @Test func withoutATimeForTheDirectWayNoDetourIsMadeUp() {
+        preview()
+        finder.direct = nil
+        h.model.findStops(.fuel)
+        guard case .failed = h.model.stopSearch else { Issue.record("\(h.model.stopSearch)"); return }
+    }
+
+    /// Apple refuses requests that come too fast.
+    @Test func onlyAFewRequestsRunAtOnce() {
+        let line = RequestLine(atOnce: 3)
+        var started: [Int] = [], ended: [Int: () -> Void] = [:], cancelled: [Int] = []
+        for number in 0..<7 {
+            line.add { done in
+                started.append(number)
+                ended[number] = done
+                return { cancelled.append(number) }
+            }
+        }
+        #expect(started == [0, 1, 2])
+        ended[1]?()
+        ended[1]?()
+        #expect(started == [0, 1, 2, 3], "one place became free, not two")
+        line.cancel()
+        #expect(cancelled.sorted() == [0, 2, 3])
+        ended[0]?()
+        #expect(started.count == 4, "nothing that waited comes after that")
+        line.add { _ in started.append(9); return {} }
+        #expect(started.last == 9)
     }
 
     @Test func aFullTripIsNotOfferedAnotherStop() {

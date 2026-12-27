@@ -100,6 +100,7 @@ struct RoadmapTests {
         let pump = point(200, 14_000), behind = point(0, 2_000)
         finder.found = [StopCandidate(name: "Pump", coordinate: pump), StopCandidate(name: "Behind", coordinate: behind)]
         finder.seconds = ["\(pump.latitude),\(pump.longitude)": 720]
+        finder.direct = 600
         h.model.findStops(.fuel)
         guard case .results(.fuel, let stops) = h.model.stopSearch else {
             Issue.record("expected results, got \(h.model.stopSearch)")

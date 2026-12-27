@@ -9,18 +9,52 @@ protocol StopFinderClient: AnyObject {
     /// Places of this kind around each point. Nil when no search could be completed.
     func places(_ kind: StopKind, near points: [Coordinate], radius: Double,
                 completion: @escaping @MainActor ([StopCandidate]?) -> Void)
-    /// Travel time from `origin` through `stop` to `destination`. Nil when unknown.
-    func travelSeconds(from origin: Coordinate, via stop: Coordinate, to destination: Coordinate,
-                       preferences: RoutePreferences, completion: @escaping @MainActor (Double?) -> Void)
+    /// Travel time with the traffic of this moment. Nil when unknown.
+    func travelSeconds(from origin: Coordinate, to destination: Coordinate, preferences: RoutePreferences,
+                       completion: @escaping @MainActor (Double?) -> Void)
     /// Abandons everything in flight; none of it answers afterwards.
     func cancel()
+}
+
+/// Starts requests in order, only a few at once: Apple refuses those that come too fast.
+@MainActor
+final class RequestLine {
+    /// Begins the request and returns how to cancel it. `done` has to be called when it has ended.
+    typealias Request = (_ done: @escaping @MainActor () -> Void) -> () -> Void
+    private let atOnce: Int
+    private var waiting: [Request] = []
+    private var running: [UUID: () -> Void] = [:]
+
+    init(atOnce: Int) { self.atOnce = atOnce }
+
+    func add(_ request: @escaping Request) {
+        waiting.append(request)
+        startNext()
+    }
+
+    func cancel() {
+        let stopped = running.values
+        (waiting, running) = ([], [:])
+        stopped.forEach { $0() }
+    }
+
+    private func startNext() {
+        while running.count < atOnce, !waiting.isEmpty {
+            let id = UUID(), request = waiting.removeFirst()
+            running[id] = {}
+            let stop = request { [weak self] in
+                guard let self, running.removeValue(forKey: id) != nil else { return }
+                startNext()
+            }
+            if running[id] != nil { running[id] = stop }
+        }
+    }
 }
 
 @MainActor
 final class MapKitStopFinder: StopFinderClient {
     private var generation = 0
-    private var searches: [MKLocalSearch] = []
-    private var estimates: [MKDirections] = []
+    private let line = RequestLine(atOnce: 4)
 
     func places(_ kind: StopKind, near points: [Coordinate], radius: Double,
                 completion: @escaping @MainActor ([StopCandidate]?) -> Void) {
@@ -28,57 +62,53 @@ final class MapKitStopFinder: StopFinderClient {
         guard !points.isEmpty else { return completion([]) }
         let tally = Tally(outstanding: points.count)
         for point in points {
-            let request = MKLocalPointsOfInterestRequest(center: Self.location(point), radius: radius)
-            request.pointOfInterestFilter = MKPointOfInterestFilter(including: Self.categories(kind))
-            let search = MKLocalSearch(request: request)
-            searches.append(search)
-            search.start { response, error in
-                let found = Self.found(response?.mapItems, error)
-                MainActor.assumeIsolated {
-                    guard mine == self.generation else { return }
-                    if let found {
-                        tally.succeeded = true
-                        tally.candidates += found
+            line.add { done in
+                let request = MKLocalPointsOfInterestRequest(center: Self.location(point), radius: radius)
+                request.pointOfInterestFilter = MKPointOfInterestFilter(including: Self.categories(kind))
+                let search = MKLocalSearch(request: request)
+                search.start { response, error in
+                    let found = Self.found(response?.mapItems, error)
+                    MainActor.assumeIsolated {
+                        done()
+                        guard mine == self.generation else { return }
+                        if let found {
+                            tally.succeeded = true
+                            tally.candidates += found
+                        }
+                        tally.outstanding -= 1
+                        if tally.outstanding == 0 { completion(tally.succeeded ? tally.candidates : nil) }
                     }
-                    tally.outstanding -= 1
-                    if tally.outstanding == 0 { completion(tally.succeeded ? tally.candidates : nil) }
                 }
+                return search.cancel
             }
         }
     }
 
-    func travelSeconds(from origin: Coordinate, via stop: Coordinate, to destination: Coordinate,
-                       preferences: RoutePreferences, completion: @escaping @MainActor (Double?) -> Void) {
+    func travelSeconds(from origin: Coordinate, to destination: Coordinate, preferences: RoutePreferences,
+                       completion: @escaping @MainActor (Double?) -> Void) {
         let mine = generation
-        let tally = Tally(outstanding: 2)
-        tally.succeeded = true
-        for (start, end) in [(origin, stop), (stop, destination)] {
+        line.add { done in
             let request = MKDirections.Request()
-            request.source = MKMapItem(placemark: MKPlacemark(coordinate: Self.location(start)))
-            request.destination = MKMapItem(placemark: MKPlacemark(coordinate: Self.location(end)))
+            request.source = MKMapItem(placemark: MKPlacemark(coordinate: Self.location(origin)))
+            request.destination = MKMapItem(placemark: MKPlacemark(coordinate: Self.location(destination)))
             request.transportType = .automobile
             request.tollPreference = preferences.avoidTolls ? .avoid : .any
             request.highwayPreference = preferences.avoidHighways ? .avoid : .any
             let directions = MKDirections(request: request)
-            estimates.append(directions)
             directions.calculateETA { response, _ in
                 let seconds = response?.expectedTravelTime
                 MainActor.assumeIsolated {
-                    guard mine == self.generation else { return }
-                    if let seconds { tally.seconds += seconds } else { tally.succeeded = false }
-                    tally.outstanding -= 1
-                    if tally.outstanding == 0 { completion(tally.succeeded ? tally.seconds : nil) }
+                    done()
+                    if mine == self.generation { completion(seconds) }
                 }
             }
+            return directions.cancel
         }
     }
 
     func cancel() {
         generation += 1
-        searches.forEach { $0.cancel() }
-        estimates.forEach { $0.cancel() }
-        searches = []
-        estimates = []
+        line.cancel()
     }
 
     @MainActor
@@ -86,7 +116,6 @@ final class MapKitStopFinder: StopFinderClient {
         var outstanding: Int
         var succeeded = false
         var candidates: [StopCandidate] = []
-        var seconds = 0.0
 
         init(outstanding: Int) {
             self.outstanding = outstanding

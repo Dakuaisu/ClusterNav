@@ -923,8 +923,8 @@ final class AppModel {
     private struct StopSearchBasis {
         let line: [Coordinate]
         let legEnd: Coordinate
-        /// Nil when no route service can time the rest of the ride: it follows a saved line.
-        let seconds: Double?
+        /// No route service can time the rest of such a ride.
+        let followsLine: Bool
         let preferences: RoutePreferences
         let ridden: (line: RouteLine, along: Double)?
         let isCurrent: () -> Bool
@@ -937,18 +937,14 @@ final class AppModel {
         guard canSuggestStops else { return nil }
         if isRiding {
             guard let ride, let session = coordinator.session, let ridden = provider?.riddenLine else { return nil }
-            let followsLine = ride.savedRoute != nil && ride.isFinalLeg
             return StopSearchBasis(line: ridden.line.ahead(from: ridden.along, metres: Self.stopSearchAheadMetres),
-                                   legEnd: ride.activeTarget.coordinate,
-                                   seconds: followsLine ? nil : guidance?.remainingSeconds.map(Double.init),
+                                   legEnd: ride.activeTarget.coordinate, followsLine: ride.savedRoute != nil && ride.isFinalLeg,
                                    preferences: ride.preferences, ridden: ridden) { [weak self] in
                 self?.isRiding == true && self?.coordinator.session == session
             }
         }
-        guard let proposal, let selectedRouteID,
-              let line = provider?.routeLine(proposal.handle, option: selectedRouteID),
-              let seconds = routeOptions.first(where: { $0.id == selectedRouteID })?.expectedSeconds else { return nil }
-        return StopSearchBasis(line: line, legEnd: proposal.context.activeTarget.coordinate, seconds: seconds,
+        guard let proposal, let selectedRouteID, let line = provider?.routeLine(proposal.handle, option: selectedRouteID) else { return nil }
+        return StopSearchBasis(line: line, legEnd: proposal.context.activeTarget.coordinate, followsLine: false,
                                preferences: proposal.context.preferences, ridden: nil) { [weak self] in
             self?.proposal?.handle == proposal.handle
         }
@@ -988,7 +984,7 @@ final class AppModel {
                 stopSearch = .results(kind, [])
                 return
             }
-            guard let base = basis.seconds else {
+            guard !basis.followsLine else {
                 show(shortlist.map {
                     StopSuggestion(name: $0.candidate.name, coordinate: $0.candidate.coordinate,
                                    addedSeconds: StopPlanner.estimatedDetourSeconds(offRouteMetres: $0.offRouteMetres),
@@ -996,18 +992,24 @@ final class AppModel {
                 })
                 return
             }
-            let timing = StopTiming(outstanding: shortlist.count)
-            for item in shortlist {
-                stopFinder.travelSeconds(from: origin, via: item.candidate.coordinate, to: basis.legEnd,
-                                         preferences: basis.preferences) { [weak self] seconds in
+            // The way without a stop by the same measure: the route itself may be a slower one, chosen on purpose.
+            let ways = [[origin, basis.legEnd]] + shortlist.flatMap { [[origin, $0.candidate.coordinate], [$0.candidate.coordinate, basis.legEnd]] }
+            let timing = StopTiming(outstanding: ways.count)
+            for way in ways {
+                stopFinder.travelSeconds(from: way[0], to: way[1], preferences: basis.preferences) { [weak self] seconds in
                     guard let self, stopSearchToken == token, basis.isCurrent() else { return }
-                    if let seconds { timing.timed.append((item.candidate, item.offRouteMetres, seconds)) }
+                    timing.seconds[way] = seconds
                     timing.outstanding -= 1
                     guard timing.outstanding == 0 else { return }
-                    if timing.timed.isEmpty {
-                        stopSearch = .failed("Apple Maps couldn't time the detours. Try again in a moment.")
+                    let timed = shortlist.compactMap { item in
+                        timing.seconds[[origin, item.candidate.coordinate]].flatMap { there in
+                            timing.seconds[[item.candidate.coordinate, basis.legEnd]].map { (item.candidate, item.offRouteMetres, there + $0) }
+                        }
+                    }
+                    if let direct = timing.seconds[[origin, basis.legEnd]], !timed.isEmpty {
+                        show(StopPlanner.ranked(timed, baseSeconds: direct))
                     } else {
-                        show(StopPlanner.ranked(timing.timed, baseSeconds: base))
+                        stopSearch = .failed("Apple Maps couldn't time the detours. Try again in a moment.")
                     }
                 }
             }
@@ -1336,7 +1338,8 @@ final class AppModel {
     @MainActor
     private final class StopTiming {
         var outstanding: Int
-        var timed: [(candidate: StopCandidate, offRouteMetres: Double, viaSeconds: Double)] = []
+        /// By where from and where to.
+        var seconds: [[Coordinate]: Double] = [:]
 
         init(outstanding: Int) {
             self.outstanding = outstanding
