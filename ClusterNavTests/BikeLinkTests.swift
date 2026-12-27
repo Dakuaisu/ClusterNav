@@ -145,6 +145,24 @@ struct BikeLinkTests {
         #expect(h.radio.connects.last == other.identifier && !h.radio.isScanning)
     }
 
+    @Test func theOldBikeFailingDoesNotEndTheScanForAnother() {
+        let bike = FakeBike(name: "Pulsar"), h = LinkHarness([bike])
+        h.pick(bike)
+        for _ in 0..<100 {
+            h.link.failedToConnect(bike.identifier)
+            h.pass(.seconds(15))
+        }
+        #expect(h.link.state == .reconnecting(attempt: 100))
+        h.link.scan()
+        h.link.failedToConnect(bike.identifier)
+        #expect(h.link.state == .scanning && h.radio.isScanning)
+        h.pass(.seconds(10))
+        #expect(h.link.state == .idle && !h.radio.isScanning)
+        let connects = h.radio.connects.count
+        h.link.resumeIfGivenUp()
+        #expect(h.radio.connects.count == connects + 1, "the rider picked no other")
+    }
+
     @Test func theOldBikeComingBackEndsTheScan() {
         let (h, bike) = LinkHarness.ready("Pulsar")
         h.lose(bike)

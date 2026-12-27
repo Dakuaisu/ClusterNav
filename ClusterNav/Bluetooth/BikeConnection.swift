@@ -620,6 +620,8 @@ final class BikeConnection: NSObject {
         switch action {
         case .fail(let failure):
             wantConnection = false
+            // The rider is looking for another bike by now. Without one, this gets another chance later.
+            guard state != .scanning else { return wasNotFound = true }
             stopScan()
             state = .failed(failure)
         case .retry(_, let delay):
