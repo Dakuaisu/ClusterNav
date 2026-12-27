@@ -438,7 +438,7 @@ private struct RideHistorySettingsView: View {
                             Text(problem).font(.footnote).foregroundStyle(.orange)
                         }
                         Button("Delete all GPS tracks", role: .destructive) { confirmingDeleteTracks = true }
-                            .disabled(model.tracks.tracks.isEmpty && model.tracks.problem == nil)
+                            .disabled(model.tracks.isUnavailable || model.tracks.tracks.isEmpty && model.tracks.problem == nil)
                             .accessibilityIdentifier("deleteAllTracksButton")
                     } header: {
                         Text("GPS tracks")

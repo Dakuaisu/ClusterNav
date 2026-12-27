@@ -123,8 +123,8 @@ final class RecoveryStore {
             try file.save(journal)
             problem = file.backupExclusionFailed ? "The saved ride may be included in phone backups." : nil
         } catch {
-            problem = file.blocked == nil
-                ? "Ride recovery unavailable: the ride couldn't be saved."
+            problem = file.blocked == nil ? "Ride recovery unavailable: the ride couldn't be saved."
+                : file.isUnavailable ? "The saved ride can't be opened right now, so nothing new is saved. \(StoreError.triedAgain)"
                 : "A saved ride can't be read, so nothing new is saved. Discard it to use recovery."
         }
     }

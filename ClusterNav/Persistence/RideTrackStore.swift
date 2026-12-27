@@ -160,7 +160,7 @@ final class RideTrackStore {
     /// Said again after every recording, because only deleting all tracks gets rid of those files.
     @ObservationIgnored private var unreadableTracks: String?
     /// Something couldn't be opened, which says nothing about what is in it.
-    @ObservationIgnored private var isUnavailable = false
+    private(set) var isUnavailable = false
     /// Checkpoints are encoded and written here: a long ride takes long enough to drop
     /// frames. Everything else that touches a track file waits for it first, so an old
     /// checkpoint can neither replace a newer save nor bring back a deleted track.

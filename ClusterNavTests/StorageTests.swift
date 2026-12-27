@@ -52,6 +52,9 @@ struct StorageTests {
             #expect(problem?.contains("can't be opened right now") == true)
         }
         #expect(!model.history.isDiscardable && !model.routes.isDiscardable && !model.inbox.isDiscardable && model.recovery.isUnavailable)
+        #expect(model.tracks.isUnavailable)
+        model.recovery.commit(before.model.ride!, startedAt: before.clock.wallNow, now: before.clock.wallNow)
+        #expect(model.recovery.problem?.contains("can't be opened right now") == true, "nor is discarding suggested")
         model.foregroundSafetyCheck()
         #expect(model.history.isBlocked && model.inbox.isBlocked, "still locked")
         try lock(false)
