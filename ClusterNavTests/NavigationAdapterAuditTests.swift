@@ -105,6 +105,12 @@ struct NavigationAdapterAuditTests {
         #expect(MapKitStopFinder.found(nil, URLError(.notConnectedToInternet)) == nil && MapKitStopFinder.found(nil, MKError(.loadingThrottled)) == nil)
     }
 
+    @Test func aDirectionIsNamedWhateverTheBearing() {
+        func name(_ bearing: Double) -> String { RouteApproach(metres: 1, bearing: bearing).compass }
+        #expect(name(-90) == "west" && name(-1) == "north" && name(359) == "north" && name(765) == "north-east")
+        for bearing in [Double.nan, .infinity, -.infinity, 1e300] { #expect(!name(bearing).isEmpty) }
+    }
+
     /// As Apple answered for a pass closed in winter, an island and the open sea.
     @Test func aPlaceWithoutRoadsIsNotANetworkProblem() {
         let reason = "Directions are not available between these locations."

@@ -44,7 +44,9 @@ struct RouteApproach: Sendable, Equatable {
     func compass(in language: SpeechLanguage) -> String {
         let names = language == .spanish ? ["norte", "noreste", "este", "sureste", "sur", "suroeste", "oeste", "noroeste"]
             : ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"]
-        return names[Int((bearing / 45).rounded()) % 8]
+        guard bearing.isFinite else { return names[0] }
+        let eighth = Int((bearing.truncatingRemainder(dividingBy: 360) / 45).rounded())
+        return names[(eighth + 8) % 8]
     }
 }
 
