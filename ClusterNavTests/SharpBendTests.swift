@@ -34,6 +34,16 @@ struct SharpBendWarningTests {
         #expect(h.model.bend == nil)
     }
 
+    /// Directions cut news, so a warning said first would be lost.
+    @Test func aWarningThatComesWithADirectionIsHeardAfterIt() {
+        h.startRide()
+        h.spy.sharpBend = SharpBend(isLeft: true, isHairpin: true, distanceMetres: 100, isHeavy: true, along: 500)
+        h.emit(metres: 290)
+        #expect(h.speech.texts == ["In 300 metres, turn left."] && h.speech.stops == 0)
+        h.speech.finish()
+        #expect(h.speech.texts.last == "Hairpin left.")
+    }
+
     @Test func aTurnBeforeTheBendComesFirstAndTheSettingIsRespected() {
         h.startRide()
         meet(500, 100, turnIn: 60)

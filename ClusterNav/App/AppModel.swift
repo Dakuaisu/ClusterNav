@@ -2703,7 +2703,6 @@ final class AppModel {
             }
             if snapshot.state == .arrived, isRiding { handleArrival() }
             updateHealth()
-            updateBend(snapshot)
             if isRiding {
                 if let routeApproach {
                     announceApproach(routeApproach)
@@ -2712,6 +2711,8 @@ final class AppModel {
                 }
                 liveActivity.update(snapshot, health: health, linkReady: bike.state.isReady, staleDate: staleDate, actions: lockScreenActions)
             }
+            // After the directions, which would cut it.
+            updateBend(snapshot)
         }
         updateNavigationState()
     }
