@@ -1016,6 +1016,11 @@ final class AppModel {
         }
     }
 
+    /// What was asked for goes on along the new route.
+    private func followStopSearch() {
+        if case .searching(let kind) = stopSearch, isRiding { findStops(kind) }
+    }
+
     func cancelStopSearch() {
         stopFinder.cancel()
         stopSearchToken = nil
@@ -1808,6 +1813,7 @@ final class AppModel {
         dismissTrafficDelay()
         withdrawFasterRoute()
         scheduleRouteCheck()
+        followStopSearch()
     }
 
     // MARK: A blocked road
@@ -2337,6 +2343,7 @@ final class AppModel {
         startStatus = .idle
         routeApproach = nil
         dropRecalculation()
+        cancelStopSearch()
         routeOptions = []
         selectedRouteID = nil
         switch old.reason {
@@ -2485,6 +2492,7 @@ final class AppModel {
     func stopNavigation(keepingGroup: Bool = false) {
         if freeRide != nil { return endFreeRide() }
         endRouteChecks()
+        cancelStopSearch()
         signalRetry?.cancel()
         if let op = operation {
             finishOperation(op)
@@ -2611,6 +2619,7 @@ final class AppModel {
     private func handleArrival() {
         guard !arrivalFinalized, let ride else { return }
         endRouteChecks()
+        cancelStopSearch()
         switch ItineraryPolicy.arrival(ride) {
         case .reachedStop(let next):
             // End leg one completely: no calculation, no session, cleared dashboard,

@@ -24,7 +24,11 @@ struct StopSuggestionsView: View {
                 }
 
                 switch model.stopSearch {
-                case .idle, .searching:
+                case .idle:
+                    Section {
+                        Button("Search again") { model.findStops(kind) }
+                    }
+                case .searching:
                     Section {
                         HStack(spacing: 12) {
                             ProgressView()

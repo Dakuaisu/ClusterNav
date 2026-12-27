@@ -123,8 +123,42 @@ struct StopSuggestionTests {
         #expect(h.model.stopSearch == .searching(.fuel))
         h.model.cancelPreview()
         finder.heldPlaces?(finder.found)
-        #expect(h.model.stopSearch != .results(.fuel, []) && finder.timings == 0)
-        if case .results = h.model.stopSearch { Issue.record("results appeared for a preview that is gone") }
+        #expect(h.model.stopSearch == .idle && finder.timings == 0, "nothing for a preview that is gone")
+    }
+
+    private func ride(stop: Favourite? = nil) throws {
+        h.startRide(stop: stop)
+        h.spy.riddenLine = (try #require(RouteLine(points: h.spy.line)), 0)
+        h.emit()
+    }
+
+    /// Siri can start a search too, so nobody may be looking when the route changes.
+    @Test func aSearchGoesOnAlongANewRoute() throws {
+        try ride()
+        finder.holdPlaces = true
+        h.model.findStops(.fuel)
+        let old = try #require(finder.heldPlaces), before = finder.searchedAround
+        h.wait()
+        h.model.requestReroute()
+        h.spy.riddenLine = (try #require(RouteLine(points: [FakeDirections.point(h.office, x: 9_000, y: 0), h.office])), 0)
+        h.spy.pendingReroute?(.success(()))
+        #expect(h.model.stopSearch == .searching(.fuel) && finder.placeSearches == 2 && finder.searchedAround != before)
+        old(finder.found)
+        #expect(h.model.stopSearch == .searching(.fuel), "what lies along the old route is not shown")
+        finder.found = []
+        finder.heldPlaces?([])
+        #expect(h.model.stopSearch == .results(.fuel, []))
+    }
+
+    @Test(arguments: ["stop", "arrival", "end"]) func aSearchEndsWithItsLeg(_ ending: String) throws {
+        try ride(stop: ending == "stop" ? h.fuel : nil)
+        finder.holdPlaces = true
+        h.model.findStops(.fuel)
+        #expect(h.model.stopSearch == .searching(.fuel))
+        if ending == "end" { h.model.stopNavigation() } else { h.emit(.arrived) }
+        #expect(h.model.stopSearch == .idle)
+        finder.heldPlaces?(finder.found)
+        #expect(h.model.stopSearch == .idle && finder.timings == 0)
     }
 
     @Test func withoutATimeForTheDirectWayNoDetourIsMadeUp() {
