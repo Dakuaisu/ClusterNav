@@ -126,6 +126,7 @@ struct GroupSheet: View {
                 if group.rejoinable != nil {
                     Button("Rejoin your last group", systemImage: "arrow.uturn.forward") { model.rejoinGroup() }
                         .accessibilityIdentifier("rejoinGroupButton")
+                        .swipeActions { Button("Forget it", role: .destructive) { group.forget() } }
                 }
                 Button("Start a group", systemImage: "plus.circle.fill") { model.startGroup() }
                     .accessibilityIdentifier("startGroupButton")
@@ -134,7 +135,11 @@ struct GroupSheet: View {
             Text("Everyone with the link sees your live position, speed and direction until you leave, end your ride, or 12 hours pass. Messages are encrypted; the relay can't read them.")
         }
         .disabled(!group.hasName || model.groupBlocker != nil)
-        if group.offered == nil {
+        if group.offered != nil {
+            Section {
+                Button("Don't join", role: .cancel) { group.dismissOffer() }.accessibilityIdentifier("declineGroupButton")
+            }
+        } else {
             Section("Have an invite?") {
                 HStack {
                     TextField("Paste the link", text: $pasted)
@@ -161,6 +166,7 @@ struct GroupSheet: View {
             Section {
                 Button("Leave this group and join the other", systemImage: "arrow.left.arrow.right") { model.joinGroup(offered) }
                     .accessibilityIdentifier("switchGroupButton")
+                Button("Stay in this one", role: .cancel) { group.dismissOffer() }.accessibilityIdentifier("declineGroupButton")
             } header: {
                 Text("Another invitation")
             } footer: {
