@@ -50,6 +50,7 @@ final class RouteLibrary {
         do {
             routes = try index.load() ?? []
             (isBlocked, problem) = (false, nil)
+            removeForgottenLines()
         } catch {
             isBlocked = true
             problem = index.isUnavailable ? "Saved routes can't be opened right now. \(StoreError.triedAgain)"
@@ -151,6 +152,15 @@ final class RouteLibrary {
         let points = stride(from: 0, to: values.count, by: 2).compactMap { Coordinate(latitude: values[$0], longitude: values[$0 + 1]) }
         // Gaps are counted in points, so with one left out they would all be somewhere else.
         return points.count == values.count / 2 ? points : nil
+    }
+
+    /// Of a route that was removed, or never got into the list, because the app stopped or the phone was full.
+    private func removeForgottenLines() {
+        let known = Set(routes.map(\.id))
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [] {
+            guard let id = UUID(uuidString: (name as NSString).deletingPathExtension), !known.contains(id) else { continue }
+            try? lineFile(id).delete()
+        }
     }
 
     /// To hand to somebody else. Nil when it can't be read, or is too short to leave its ends out.

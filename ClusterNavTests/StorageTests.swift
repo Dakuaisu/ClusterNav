@@ -108,6 +108,16 @@ struct StorageTests {
         #expect(library.add(file, fallbackName: "", now: Date()) == nil)
     }
 
+    @Test func linesOfRoutesNoLongerInTheListAreRemoved() throws {
+        let library = RouteLibrary(directory: storage), folder = storage.appendingPathComponent("routes")
+        #expect(library.add(try hills(), fallbackName: "", now: Date()) == nil)
+        let kept = try #require(library.routes.first?.id), line = folder.appendingPathComponent("\(kept.uuidString).json")
+        try FileManager.default.copyItem(at: line, to: folder.appendingPathComponent("\(UUID().uuidString).json"))
+        let reopened = RouteLibrary(directory: storage)
+        #expect(Set(try FileManager.default.contentsOfDirectory(atPath: folder.path)) == ["index.json", line.lastPathComponent])
+        #expect(reopened.followed(SavedRouteRef(id: kept)) != nil)
+    }
+
     /// With one left out, the places where the line is interrupted would all be wrong.
     @Test(arguments: ["[12.97,77.59,12.98]", "[12.97,77.59,99.0,77.59,12.99,77.59]"])
     func aDamagedLineIsNotRidden(_ values: String) throws {
