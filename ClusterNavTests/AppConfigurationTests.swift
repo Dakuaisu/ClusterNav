@@ -26,6 +26,13 @@ struct AppConfigurationTests {
             == .metered(RouteRequestLimits(perDay: 20, perMonth: 600)))
     }
 
+    @Test func onlyAHostNameIsTakenForARelay() {
+        #expect(AppConfiguration.relayHost(" relay.name.workers.dev\n") == "relay.name.workers.dev")
+        for text in ["", " ", "$(N250_GROUP_RELAY_HOST)", "https://relay.example.dev", "relay.example.dev/join", "relay..dev", ".", "-relay.dev", "relay"] {
+            #expect(AppConfiguration.relayHost(text) == nil, "\(text)")
+        }
+    }
+
     @Test func defaultBuildIsAppleWithNoGoogleKey() {
         let loaded = AppConfiguration.load(bundle: .main)
         #expect(loaded.navigationProvider == .apple)

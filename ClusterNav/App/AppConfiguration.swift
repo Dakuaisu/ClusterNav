@@ -35,13 +35,18 @@ struct AppConfiguration {
     static func load(bundle: Bundle = .main) -> AppConfiguration {
         let info = bundle.infoDictionary ?? [:]
         let key = (info["N250GoogleAPIKey"] as? String) ?? ""
-        let relay = (info["N250GroupRelayHost"] as? String) ?? ""
         return AppConfiguration(
             navigationProvider: (info["N250NavigationProvider"] as? String).flatMap(NavigationProviderKind.init) ?? .apple,
             googleAPIKey: key.isEmpty || key.hasPrefix("$(") ? nil : key,
             liveNavigationAuthorized: (info["N250LiveNavigationAuthorized"] as? String) == "YES",
             provenStatusProfile: (info["N250StatusProfile"] as? String).flatMap(GeneralStatusProfile.init(rawValue:)),
-            groupRelayHost: relay.wholeMatch(of: /[A-Za-z0-9.-]+/) == nil ? nil : relay
+            groupRelayHost: (info["N250GroupRelayHost"] as? String).flatMap(relayHost)
         )
+    }
+
+    /// Nil for anything that isn't a host name, such as a setting left empty or a whole address.
+    static func relayHost(_ text: String) -> String? {
+        let host = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return host.wholeMatch(of: /(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}/) == nil ? nil : host
     }
 }
