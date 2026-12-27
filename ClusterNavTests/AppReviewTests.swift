@@ -63,6 +63,11 @@ struct AppReviewTests {
         #expect(Format.clock(65) == "1:05" && Format.clock(3_845) == "1:04:05" && Format.clock(-5) == "0:00")
     }
 
+    @Test func aPlaceWithoutANameIsCalledByWhereItIs() {
+        let place = Coordinate(latitude: 12.97, longitude: 77.59)!
+        #expect(RideView.title("Ooty", at: place) == "Ooty" && RideView.title("", at: place) == "12.97000, 77.59000")
+    }
+
     @Test func theLicencesComeWithTheApp() {
         let own = LicenceView.paragraphs(of: .own), others = LicenceView.paragraphs(of: .others)
         #expect(own.contains { $0.text.hasPrefix("Required Notice: Copyright 2026 Dakuaisu") })

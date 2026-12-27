@@ -180,10 +180,10 @@ struct RideView: View {
         }
     }
 
-    static func title(_ pending: AppModel.PendingDestination) -> String {
-        pending.label.isEmpty
-            ? String(format: "%.5f, %.5f", pending.coordinate.latitude, pending.coordinate.longitude)
-            : pending.label
+    static func title(_ pending: AppModel.PendingDestination) -> String { title(pending.label, at: pending.coordinate) }
+
+    static func title(_ label: String, at place: Coordinate) -> String {
+        label.isEmpty ? String(format: "%.5f, %.5f", place.latitude, place.longitude) : label
     }
 
     private var routeUsageText: String {
@@ -411,7 +411,7 @@ private struct RouteChoice: View {
             .accessibilityIdentifier("rehearseRouteLink")
             if pending.savedRoute == nil {
                 Button {
-                    planName = model.laterDestination?.label ?? RideView.title(pending)
+                    planName = model.laterDestination.map { RideView.title($0.label, at: $0.coordinate) } ?? RideView.title(pending)
                     namingPlan = true
                 } label: {
                     Label("Save as a ride plan", systemImage: "bookmark")
