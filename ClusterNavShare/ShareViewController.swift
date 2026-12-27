@@ -88,7 +88,7 @@ struct ShareView: View {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 56)).foregroundStyle(.green)
                 Text("Sent to ClusterNav").font(.title2.weight(.semibold))
                 Text(status.result == .sent ? "You'll see it when you open ClusterNav."
-                     : "Open ClusterNav soon to keep it: until the app opens, a phone restart can lose it.")
+                     : "Open ClusterNav now to keep it. Until then, iOS can lose it at any time.")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
             case .failed:
