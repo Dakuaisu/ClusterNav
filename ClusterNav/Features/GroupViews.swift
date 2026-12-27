@@ -228,7 +228,6 @@ struct GroupSheet: View {
                     }
                     Button("Follow \(GroupRide.called(plan.by))'s route", systemImage: "arrow.triangle.turn.up.right.diamond.fill") {
                         model.followGroupPlan()
-                        dismiss()
                     }
                     .disabled(!model.canOpenGroupPlace)
                     .accessibilityIdentifier("followPlanButton")
@@ -254,12 +253,9 @@ struct GroupSheet: View {
             if group.meetIsWaiting { waiting }
             if let meet = group.meetingPoint, let place = meet.at {
                 Label("Set by \(GroupRide.called(meet.by))", systemImage: "flag.fill")
-                Button("Ride there", systemImage: "location.north.fill") {
-                    model.rideToMeetingPoint(place)
-                    dismiss()
-                }
-                .disabled(!model.canOpenGroupPlace)
-                .accessibilityIdentifier("rideToMeetingButton")
+                Button("Ride there", systemImage: "location.north.fill") { model.rideToMeetingPoint(place) }
+                    .disabled(!model.canOpenGroupPlace)
+                    .accessibilityIdentifier("rideToMeetingButton")
                 Button("Call it off", systemImage: "flag.slash", role: .destructive) { group.meet(at: nil) }
             }
             Button("Meet where I am", systemImage: "mappin.and.ellipse") { group.meet(at: group.here) }

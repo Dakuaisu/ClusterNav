@@ -287,6 +287,24 @@ struct GroupRideFlowTests {
         #expect(!me.model.openGroupLink("https://maps.apple.com/?ll=12.95,77.58") && !me.model.openGroupLink("n250ride://group"))
     }
 
+    /// Gloves tap twice, and the sheet takes a moment to close.
+    @Test func aSecondTapDoesNotUndoTheFirst() throws {
+        try joinBoth()
+        friend.model.group.meet(at: friend.model.group.here)
+        let place = try #require(me.model.group.meetingPoint?.at)
+        me.model.showingGroup = true
+        for _ in 0..<2 { me.model.rideToMeetingPoint(place) }
+        #expect(me.model.stage == .choosing && !me.model.showingGroup, "waits for the sheet to close")
+        me.model.groupSheetClosed()
+        guard case .confirming(let pending) = me.model.stage else { Issue.record("\(me.model.stage)"); return }
+        #expect(pending.coordinate == place)
+        me.model.cancelDestination()
+        me.model.showingGroup = true
+        me.startRide()
+        me.model.rideToMeetingPoint(place)
+        #expect(!me.model.showingGroup && me.model.isRiding)
+    }
+
     @Test func anInvitationToAnotherGroupCanBeTakenInstead() throws {
         try joinBoth()
         let other = GroupInvite()

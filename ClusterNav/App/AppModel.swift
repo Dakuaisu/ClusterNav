@@ -1241,6 +1241,7 @@ final class AppModel {
     /// During a ride the meeting point becomes the next stop.
     func rideToMeetingPoint(_ place: Coordinate) {
         if isRiding {
+            showingGroup = false
             addStop(RideDestination(coordinate: place, label: "Meeting point", provenance: .shared))
         } else {
             proposeFromGroup(PendingDestination(coordinate: place, label: "Meeting point", provenance: .shared))
@@ -1257,7 +1258,8 @@ final class AppModel {
     }
 
     private func proposeFromGroup(_ pending: PendingDestination) {
-        guard canOpenGroupPlace else { return }
+        // Gloves tap twice, and the sheet takes a moment to close.
+        guard canOpenGroupPlace, afterGroupSheet == nil else { return }
         let open = { [weak self] in
             guard let self else { return }
             if case .preview = stage { cancelPreview() }
@@ -1307,6 +1309,7 @@ final class AppModel {
         }
         guard let context = RideContext(itinerary: Itinerary(final: final, stops: stops),
                                         preferences: routePreferences) else { return }
+        showingGroup = false
         if mode == .simulation { return restartSimulation(context) }
         requestRoute(.replacement, context: context, pending: Self.pending(for: context))
     }
