@@ -7,6 +7,8 @@ const MAX_PER_SECOND = 5;
 const SILENT_MS = 30_000;
 // Phones forget a rider they haven't heard for that long.
 const FORGET_MS = 3_600_000;
+// Base64 of a nonce, a tag and whatever is between them.
+const SEALED = /^(?:[A-Za-z0-9+/]{4}){9,}(?:[A-Za-z0-9+/]{4}|[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{2}==)$/;
 
 function send(socket, text) {
   try {
@@ -57,7 +59,7 @@ export class Room extends DurableObject {
   }
 
   webSocketMessage(socket, message) {
-    if (typeof message !== "string" || message.length > MAX_MESSAGE || !/^[A-Za-z0-9+/=]+$/.test(message)) {
+    if (typeof message !== "string" || message.length > MAX_MESSAGE || !SEALED.test(message)) {
       return close(socket, 4002, "bad message");
     }
     const now = Date.now();
@@ -85,25 +87,36 @@ const joinPage = `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Join a ClusterNav ride</title>
 <style>body{font:17px system-ui;margin:0;min-height:100vh;display:grid;place-items:center;text-align:center;background:#0d1424;color:#fff}
-main{padding:24px;max-width:22em}a{display:block;margin:24px 0;padding:16px;border-radius:99px;background:#5e94eb;color:#000;font-weight:700;text-decoration:none}</style>
-<main><h1>Join the group ride</h1><a id="open">Open ClusterNav</a>
+main{padding:24px;max-width:22em}a{display:block;margin:24px 0;padding:16px;border-radius:99px;background:#5e94eb;color:#000;font-weight:700;text-decoration:none}
+[hidden]{display:none}</style>
+<main><h1>Join the group ride</h1><a id="open" hidden>Open ClusterNav</a>
+<p id="incomplete" hidden><strong>This invitation is incomplete.</strong> Ask your friend to send it again.</p>
+<noscript><p>Turn on JavaScript to open the invitation.</p></noscript>
 <p>You need the ClusterNav app. It asks before sharing your position.</p></main>
-<script>document.getElementById("open").href="n250ride://group"+location.hash</script></html>`;
+<script>const secret = location.hash.match(/^#([A-Za-z0-9_-]{22})(?![A-Za-z0-9_-])/);
+const shown = document.getElementById(secret ? "open" : "incomplete");
+if (secret) shown.href = "n250ride://group?relay=" + location.host + "#" + secret[1];
+shown.hidden = false;</script></html>`;
 
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
-    if (pathname === "/join") {
+    const room = pathname.match(/^\/v1\/room\/([0-9a-f]{32})$/)?.[1];
+    if (!room && pathname !== "/join") return new Response("Not found", { status: 404 });
+    if (!["GET", "HEAD"].includes(request.method)) {
+      return new Response("Method not allowed", { status: 405, headers: { allow: "GET, HEAD" } });
+    }
+    if (!room) {
       return new Response(joinPage, {
         headers: {
           "content-type": "text/html; charset=utf-8",
           "referrer-policy": "no-referrer",
-          "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'",
+          "x-content-type-options": "nosniff",
+          "content-security-policy":
+            "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
         },
       });
     }
-    const room = pathname.match(/^\/v1\/room\/([0-9a-f]{32})$/)?.[1];
-    if (!room) return new Response("Not found", { status: 404 });
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return new Response("Expected a WebSocket", { status: 426 });
     }
