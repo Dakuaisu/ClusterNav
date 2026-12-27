@@ -5,7 +5,7 @@ import RideCore
 /// Where Live Activity requests go: ActivityKit in the app, a recorder in tests.
 @MainActor
 protocol ActivitySink: AnyObject {
-    func start(destination: String, state: RideActivityAttributes.ContentState) -> String?
+    func start(destination: String, state: RideActivityAttributes.ContentState, staleDate: Date?) -> String?
     func update(_ id: String, state: RideActivityAttributes.ContentState, staleDate: Date?) async
     func end(_ id: String) async
     /// Every activity but the current one, asked for last: a ride may have started meanwhile.
@@ -14,13 +14,13 @@ protocol ActivitySink: AnyObject {
 
 @MainActor
 final class ActivityKitSink: ActivitySink {
-    func start(destination: String, state: RideActivityAttributes.ContentState) -> String? {
+    func start(destination: String, state: RideActivityAttributes.ContentState, staleDate: Date?) -> String? {
         // UI tests pass -disableLiveActivity YES: the simulator's activity renderer is
         // too heavy for repeated automated rides.
         guard ActivityAuthorizationInfo().areActivitiesEnabled,
               !UserDefaults.standard.bool(forKey: "disableLiveActivity") else { return nil }
         return (try? Activity.request(attributes: RideActivityAttributes(destination: destination),
-                                      content: ActivityContent(state: state, staleDate: nil)))?.id
+                                      content: ActivityContent(state: state, staleDate: staleDate)))?.id
     }
 
     func update(_ id: String, state: RideActivityAttributes.ContentState, staleDate: Date?) async {
@@ -112,7 +112,7 @@ final class RideLiveActivity {
             initial.destination = destination
             return submit(initial, at: now())
         }
-        activityID = sink.start(destination: destination, state: initial)
+        activityID = sink.start(destination: destination, state: initial, staleDate: nil)
         shownState = initial
         shownStaleDate = nil
         lastSubmit = now()
@@ -130,10 +130,11 @@ final class RideLiveActivity {
         end()
         guard enabled else { return }
         let state = Self.freeState(since: since, metres: 0, recording: recording)
-        activityID = sink.start(destination: "Just ride", state: state)
+        lastSubmit = now()
+        latestStaleDate = lastSubmit.addingTimeInterval(Self.freeLifetime)
+        activityID = sink.start(destination: "Just ride", state: state, staleDate: latestStaleDate)
         shownState = state
-        latestStaleDate = now().addingTimeInterval(Self.freeLifetime)
-        submit(state, at: now())
+        shownStaleDate = latestStaleDate
     }
 
     func updateFree(metres: Double, recording: Bool) {

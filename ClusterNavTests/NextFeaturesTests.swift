@@ -453,6 +453,6 @@ struct NextFeaturesTests {
             h.timers.advance(by: .seconds(1))
         }
         await h.model.liveActivity.settle()
-        #expect(sink.updatedStates.count == 3 && sink.staleDates.last! ?? .distantPast > h.clock.wallNow)
+        #expect(sink.updatedStates.count == 2 && sink.staleDates.last! ?? .distantPast > h.clock.wallNow)
     }
 }

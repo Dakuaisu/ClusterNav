@@ -156,6 +156,14 @@ struct LockScreenActionTests {
         #expect(sink.updatedStates.last?.detail.hasPrefix("GPS lost") == true && expired == nil)
     }
 
+    @Test func aRideWithoutADestinationIsShownInOneGo() async {
+        let timers = ManualRideTimers(clock: ManualClock()), sink = FakeActivitySink()
+        let activity = RideLiveActivity(enabled: true, sink: sink, timers: timers, now: { timers.clock.wallNow })
+        activity.startFree(since: timers.clock.wallNow, recording: false)
+        await activity.settle()
+        #expect(sink.calls == [.start("Just ride")] && sink.startedUntil == timers.clock.wallNow + RideLiveActivity.freeLifetime)
+    }
+
     @Test func aButtonThatWasUsedGoesAwayAtOnce() async throws {
         let sink = FakeActivitySink(), h = RideHarness(activities: sink)
         h.model.energySaving = true

@@ -79,8 +79,11 @@ final class FakeActivitySink: ActivitySink {
     /// Simulates a slow ActivityKit: each update waits this long before recording.
     var updateDelay: Duration = .zero
 
-    func start(destination: String, state: RideActivityAttributes.ContentState) -> String? {
+    private(set) var startedUntil: Date?
+
+    func start(destination: String, state: RideActivityAttributes.ContentState, staleDate: Date?) -> String? {
         calls.append(.start(destination))
+        startedUntil = staleDate
         return "activity"
     }
 

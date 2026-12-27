@@ -79,7 +79,7 @@ struct LockScreenRideView: View {
         .padding()
     }
 
-    /// "14.2 km · 0:24:10 · Recording", for a ride without a destination.
+    /// "14.2 km · Recording · 24:10", for a ride without a destination.
     private func freeRide(_ since: Date) -> some View {
         HStack(spacing: 16) {
             RideManeuverSymbol(state: state)
@@ -91,10 +91,11 @@ struct LockScreenRideView: View {
                     if state.warning {
                         Text(state.detail)
                     } else {
-                        RideClock(since: since)
-                        Text("·")
                         Label(state.detail, systemImage: state.detail == "Recording" ? "record.circle" : "circle.slash")
                             .labelStyle(.titleAndIcon)
+                        Text("·")
+                        // Last, because it keeps room for the hours before there are any.
+                        RideClock(since: since)
                     }
                 }
                 .font(.subheadline)
