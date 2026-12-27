@@ -53,17 +53,19 @@ public struct GroupRoster: Sendable {
     /// Offered by another rider; nil once this rider offers their own.
     public private(set) var plan: GroupMessage.Plan?
     private var lastPlanSet: Int64 = 0
-    private var departed: [UUID: Int64] = [:]
+    /// Whose older messages may still be on their way. The last ones are enough.
+    private(set) var departed: [(rider: UUID, sent: Int64)] = []
 
     public init() {}
 
     public mutating func receive(_ message: GroupMessage, heldFor: Duration, now: MonotonicInstant) -> [Event] {
-        if let left = departed[message.rider], message.sent <= left { return [] }
+        guard heldFor < Self.forgetAfter else { return [] }
+        if let left = departed.last(where: { $0.rider == message.rider }), message.sent <= left.sent { return [] }
         let index = riders.firstIndex { $0.id == message.rider }
         if let index, message.sent <= riders[index].sent { return [] }
         if message.leaving == true {
-            departed[message.rider] = message.sent
             guard let index else { return [] }
+            departed = (departed + [(message.rider, message.sent)]).suffix(Self.maxRiders)
             return [.left(riders.remove(at: index).name)]
         }
         var events: [Event] = []
@@ -71,8 +73,11 @@ public struct GroupRoster: Sendable {
         var rider: GroupRider
         if let index {
             rider = riders[index]
+            // Without signal for a while, they may have been somewhere else in between.
+            if heard.duration(since: rider.heardAt) > Self.staleAfter { rider.anchor = nil }
         } else {
-            guard riders.count < Self.maxRiders else { return [] }
+            // A group is only half as large, so the others have left without a word.
+            if riders.count >= Self.maxRiders, let oldest = riders.min(by: { $0.heardAt < $1.heardAt }) { riders.removeAll { $0.id == oldest.id } }
             let slot = (0...).first { slot in !riders.contains { $0.slot == slot } } ?? 0
             rider = GroupRider(id: message.rider, name: message.name, measuredAt: measured, slot: slot, sent: 0, heardAt: heard)
             events.append(.joined(message.name))
@@ -132,7 +137,7 @@ public struct GroupRoster: Sendable {
     }
 
     public mutating func prune(now: MonotonicInstant) {
-        riders.removeAll { now.duration(since: $0.heardAt) > Self.forgetAfter }
+        riders.removeAll { now.duration(since: $0.heardAt) >= Self.forgetAfter }
     }
 }
 

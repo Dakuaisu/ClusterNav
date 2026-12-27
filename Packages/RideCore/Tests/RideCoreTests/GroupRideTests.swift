@@ -110,6 +110,46 @@ struct GroupRideTests {
         #expect(roster.riders.isEmpty, "nothing heard for an hour")
     }
 
+    @Test func aMessageHeldForAnHourBringsNobodyBack() {
+        var roster = GroupRoster()
+        #expect(roster.receive(message(1), heldFor: .seconds(3_600), now: time(9_000)).isEmpty && roster.riders.isEmpty)
+        #expect(roster.receive(message(2), heldFor: .seconds(3_500), now: time(9_000)) == [.joined("Ravi")])
+    }
+
+    /// Ghosts of riders who left without a word must not keep a new one out.
+    @Test func aFullListForgetsWhoeverWasHeardLongestAgo() {
+        var roster = GroupRoster()
+        func other(_ sent: Int64, leaving: Bool? = nil) -> (UUID, GroupMessage) {
+            let id = UUID()
+            return (id, GroupMessage(rider: id, sent: sent, name: "Rider \(sent)", leaving: leaving))
+        }
+        var ids: [UUID] = []
+        for n in 0..<GroupRoster.maxRiders {
+            let (id, message) = other(Int64(n + 1))
+            ids.append(id)
+            _ = roster.receive(message, heldFor: .zero, now: time(n == 5 ? 0 : Double(n) + 100))
+        }
+        #expect(roster.receive(message(99), heldFor: .zero, now: time(200)) == [.joined("Ravi")])
+        #expect(roster.riders.count == GroupRoster.maxRiders && !roster.riders.contains { $0.id == ids[5] })
+        for n in 0..<500 { _ = roster.receive(other(Int64(n + 1), leaving: true).1, heldFor: .zero, now: time(300)) }
+        #expect(roster.departed.count <= GroupRoster.maxRiders)
+        #expect(roster.receive(message(100, leaving: true), heldFor: .zero, now: time(301)) == [.left("Ravi")])
+        #expect(roster.receive(message(98), heldFor: .zero, now: time(302)).isEmpty, "still remembered")
+    }
+
+    @Test func nobodyKnowsHowLongSomebodyWithoutSignalHasStood() {
+        var roster = GroupRoster()
+        for i in 0...12 { _ = roster.receive(message(Int64(i + 1), speed: 0), heldFor: .zero, now: time(Double(i) * 10)) }
+        #expect(roster.riders[0].hasStopped(at: time(120)))
+        _ = roster.receive(message(50, speed: 0), heldFor: .zero, now: time(2_400))
+        _ = roster.receive(message(51, speed: 0), heldFor: .zero, now: time(2_410))
+        #expect(!roster.riders[0].hasStopped(at: time(2_410)), "they may have been somewhere else in between")
+        _ = roster.receive(message(52, speed: 0), heldFor: .zero, now: time(2_420))
+        _ = roster.receive(message(53, speed: 0), heldFor: .zero, now: time(2_440))
+        for i in 0...6 { _ = roster.receive(message(Int64(60 + i), speed: 0), heldFor: .zero, now: time(2_440 + Double(i) * 10)) }
+        #expect(roster.riders[0].hasStopped(at: time(2_500)) && roster.riders[0].stoppedSince == time(2_410))
+    }
+
     @Test func replaysAndOldMessagesChangeNothing() {
         var roster = GroupRoster()
         #expect(roster.receive(message(10), heldFor: .zero, now: time(0)) == [.joined("Ravi")])
