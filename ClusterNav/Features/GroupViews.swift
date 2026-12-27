@@ -98,17 +98,25 @@ struct GroupSheet: View {
         .onDisappear { group.dismissOffer() }
     }
 
+    /// Why nothing can be done about a group now, or what is wrong with an invitation.
+    @ViewBuilder
+    private func notices(_ group: GroupRide) -> some View {
+        if !group.isActive || group.offered != nil, let reason = model.groupBlocker {
+            Section { Label(reason, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+        }
+        if let problem = group.problem {
+            Section {
+                Text(problem).foregroundStyle(.orange).accessibilityIdentifier("groupProblem")
+            }
+        }
+    }
+
     // MARK: Not in a group
 
     @ViewBuilder
     private func joining(_ group: GroupRide) -> some View {
         @Bindable var group = group
-        if let reason = model.groupBlocker {
-            Section { Label(reason, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
-        }
-        if let problem = group.problem {
-            Section { Text(problem).foregroundStyle(.orange) }
-        }
+        notices(group)
         Section {
             TextField("Your name", text: $group.name)
                 .textContentType(.givenName)
@@ -162,9 +170,11 @@ struct GroupSheet: View {
     @ViewBuilder
     private func active(_ group: GroupRide) -> some View {
         @Bindable var group = group
+        notices(group)
         if let offered = group.offered {
             Section {
                 Button("Leave this group and join the other", systemImage: "arrow.left.arrow.right") { model.joinGroup(offered) }
+                    .disabled(model.groupBlocker != nil)
                     .accessibilityIdentifier("switchGroupButton")
                 Button("Stay in this one", role: .cancel) { group.dismissOffer() }.accessibilityIdentifier("declineGroupButton")
             } header: {
