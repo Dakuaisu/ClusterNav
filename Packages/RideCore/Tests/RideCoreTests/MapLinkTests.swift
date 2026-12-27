@@ -139,6 +139,31 @@ struct MapLinkTests {
         }
     }
 
+    @Test func aPlaceIsPickedBeforeALinkThatHasToBeLookedUp() throws {
+        let short = "https://maps.app.goo.gl/AbCdEf123", place = "https://maps.apple.com/?ll=12.97,77.59&q=Lalbagh"
+        let invitation = GroupInvite().link(relayHost: "relay.example.dev")
+        #expect(SharedText.pick(from: [short, place]) == place && SharedText.pick(from: [short, invitation]) == invitation)
+        #expect(SharedText.pick(from: ["Look at this!", short, "https://example.com"]) == short)
+        #expect(SharedText.pick(from: ["12.9716,", "77.5946"]) == "12.9716, 77.5946", "in two parts")
+        #expect(SharedText.pick(from: ["Look at this!", "https://example.com"]) == nil && SharedText.pick(from: []) == nil)
+        let long = place + " " + String(repeating: "ಕ", count: 5_000)
+        #expect(try #require(SharedText.pick(from: [long])).utf8.count <= MapLinkParser.maxInputBytes)
+    }
+
+    @Test func aSharedTextFileIsRead() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).txt")
+        defer { try? FileManager.default.removeItem(at: file) }
+        for padding in ["", " ", "  ", "   "] {
+            try Data(("geo:12.97,77.59 " + padding + String(repeating: "ಕ", count: 50_000)).utf8).write(to: file)
+            let text = try #require(SharedText.read(file))
+            #expect(SharedText.pick(from: [text]) == text && !text.contains("\u{FFFD}") && text.utf8.count <= MapLinkParser.maxInputBytes)
+        }
+        try Data("geo:12.97,77.59".utf8).write(to: file)
+        #expect(SharedText.read(file) == "geo:12.97,77.59" && SharedText.read(file.appendingPathComponent("none")) == nil)
+        try Data().write(to: file)
+        #expect(SharedText.read(file).flatMap { SharedText.pick(from: [$0]) } == nil)
+    }
+
     @Test func rejectsNonLocations() {
         #expect(MapLinkParser.parse("") == nil)
         #expect(MapLinkParser.parse("hello there") == nil)

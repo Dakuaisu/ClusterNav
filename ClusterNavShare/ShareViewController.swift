@@ -9,10 +9,13 @@ import UniformTypeIdentifiers
 /// rider to open ClusterNav (iOS does not let share extensions open their app).
 final class ShareViewController: UIViewController {
     private let status = ShareStatus()
+    private var reading: Task<Void, Never>?
 
     override func viewDidLoad() {
         super.viewDidLoad()
         let host = UIHostingController(rootView: ShareView(status: status) { [weak self] in
+            // Done before there was anything to see means that it isn't wanted any more.
+            self?.reading?.cancel()
             self?.extensionContext?.completeRequest(returningItems: nil)
         })
         addChild(host)
@@ -21,33 +24,21 @@ final class ShareViewController: UIViewController {
         view.addSubview(host.view)
         host.didMove(toParent: self)
         let providers = (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
-        Task { await collect(providers) }
+        reading = Task { await collect(providers) }
     }
 
-    /// At most this many attachments are read; each is cut to the parser's size limit.
+    /// At most this many attachments are read. Info.plist allows as many links.
     static let maxProviders = 8
 
     private func collect(_ providers: [NSItemProvider]) async {
         var texts: [String] = []
         for provider in providers.prefix(Self.maxProviders) {
-            guard let text = await Self.text(from: provider) else { continue }
-            let bounded = MapLinkParser.boundedShareText(text)
-            if Self.isForTheApp(bounded) { return deliver(bounded) }
-            texts.append(bounded)
+            let text = await Self.text(from: provider)
+            guard !Task.isCancelled else { return }
+            if let text { texts.append(MapLinkParser.boundedShareText(text)) }
+            if let last = texts.last, SharedText.isPlaceOrInvitation(last) { break }
         }
-        let joined = MapLinkParser.boundedShareText(texts.joined(separator: " "))
-        if Self.isForTheApp(joined) {
-            deliver(joined)
-        } else {
-            status.result = .noLocation
-        }
-    }
-
-    private static func isForTheApp(_ text: String) -> Bool {
-        MapLinkParser.parse(text) != nil || GroupInvite(message: text) != nil
-    }
-
-    private func deliver(_ text: String) {
+        guard let text = SharedText.pick(from: texts) else { return status.result = .noLocation }
         status.result = switch ShareInbox().put(text) {
         case .kept: .sent
         case .onlyForNow: .sentForNow
@@ -61,8 +52,9 @@ final class ShareViewController: UIViewController {
             let text: String? = await withCheckedContinuation { continuation in
                 provider.loadItem(forTypeIdentifier: type.identifier) { item, _ in
                     let text: String? = switch item {
-                    // A file is worth reading only as text.
-                    case let url as URL: url.isFileURL ? nil : url.absoluteString
+                    // A file is worth reading only as text, and may be gone after this.
+                    case let url as URL where url.isFileURL: type == .plainText ? SharedText.read(url) : nil
+                    case let url as URL: url.absoluteString
                     case let text as String: text
                     case let data as Data: String(data: data, encoding: .utf8)
                     default: nil

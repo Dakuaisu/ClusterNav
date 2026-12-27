@@ -31,7 +31,7 @@
 				<key>NSExtensionActivationSupportsText</key>
 				<true/>
 				<key>NSExtensionActivationSupportsWebURLWithMaxCount</key>
-				<integer>1</integer>
+				<integer>8</integer>
 			</dict>
 		</dict>
 		<key>NSExtensionPointIdentifier</key>
