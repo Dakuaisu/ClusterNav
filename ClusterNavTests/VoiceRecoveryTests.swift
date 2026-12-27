@@ -30,7 +30,101 @@ struct VoiceRecoveryTests {
 
     // MARK: Interruptions
 
+    /// iOS promises no word about the end of an interruption.
+    @Test func anInterruptionWithoutAnEndIsOverAfterAWhile() {
+        turn(290)
+        audio.onInterruption?(true)
+        watch.now += .seconds(19)
+        turn(200)
+        #expect(speech.texts.count == 1 && voice.holdReason != nil)
+        watch.now += .seconds(1)
+        turn(190)
+        #expect(speech.texts == ["In 300 metres, turn left.", "In 200 metres, turn left."] && voice.holdReason == nil)
+        speech.finish()
+        #expect(speech.texts.count == 2, "said once")
+    }
+
+    @Test func newsAndSamplesDoNotWaitForeverEither() {
+        audio.onInterruption?(true)
+        voice.announce(help)
+        #expect(speech.texts.isEmpty)
+        watch.now += .seconds(20)
+        voice.announce(help)
+        #expect(speech.texts == ["Ravi: needs help"])
+        speech.finish()
+        audio.onInterruption?(true)
+        watch.now += .seconds(20)
+        voice.speakSample("Turn left.")
+        #expect(speech.texts.last == "Turn left.")
+    }
+
+    @Test func aRiderWhoAsksForADirectionHearsIt() {
+        turn(290)
+        audio.onInterruption?(true)
+        voice.repeatCurrent(eligible: true)
+        #expect(speech.texts.count == 2 && voice.holdReason == nil)
+        audio.headsetRemoved()
+        voice.repeatCurrent(eligible: true)
+        #expect(speech.texts.count == 2, "not out loud on the phone, though")
+    }
+
+    @Test func openingTheAppTriesAgain() {
+        let h = RideHarness()
+        h.startRide()
+        h.emit(metres: 290)
+        h.audio.onInterruption?(true)
+        #expect(h.model.voice.holdReason != nil)
+        h.model.foregroundSafetyCheck()
+        #expect(h.model.voice.holdReason == nil && h.speech.texts.count == 2)
+    }
+
+    @Test func theNextRideBeginsWithoutThePauseOfTheLastOne() {
+        let h = RideHarness()
+        h.startRide()
+        h.emit(metres: 290)
+        h.audio.onInterruption?(true)
+        h.model.stopNavigation()
+        #expect(h.model.voice.holds.isEmpty)
+    }
+
+    @Test func theRideScreenKnowsAtOnceWithoutAPosition() {
+        let h = RideHarness()
+        h.startRide()
+        h.emit(metres: 5_000)
+        func said() -> RideHealth.Item? { h.model.health.items.first { $0.kind == .voice } }
+        #expect(said() == nil)
+        h.audio.headsetRemoved()
+        #expect(said()?.action == .allowSpeaker)
+        h.audio.headsetConnected()
+        #expect(said() == nil)
+        h.audio.onInterruption?(true)
+        #expect(said() != nil)
+        h.audio.onInterruption?(false)
+        #expect(said() == nil)
+    }
+
     // MARK: Calls
+
+    /// The interruption comes first, then the call; while it rings no other sound may start.
+    @Test func aDirectionLostToTheRingtoneIsSaidAfterTheCall() {
+        turn(290)
+        audio.onInterruption?(true)
+        audio.activationSucceeds = false
+        voice.callChanged(true)
+        #expect(voice.activationFailed && speech.texts.count == 1)
+        audio.activationSucceeds = true
+        voice.callChanged(false)
+        #expect(!voice.activationFailed && speech.texts.count == 2 && voice.holdReason == nil)
+    }
+
+    @Test func aFailureThatIsOverIsNotReportedForLonger() {
+        audio.activationSucceeds = false
+        voice.callChanged(true)
+        voice.announce(help)
+        #expect(voice.holdReason != nil)
+        voice.callChanged(false)
+        #expect(voice.holdReason == nil, "nothing is due, so nothing would have cleared it")
+    }
 
     // MARK: Changing routes
 
@@ -99,6 +193,33 @@ struct VoiceRecoveryTests {
     }
 
     // MARK: The audio system
+
+    @Test func aRestartedAudioSystemIsSetUpAgain() {
+        turn(290)
+        audio.onInterruption?(true)
+        audio.onReset?()
+        #expect(speech.rebuilds == 1 && voice.holds.isEmpty && speech.texts.count == 2, "the direction it swallowed is said again")
+    }
+
+    @Test func onlyWhatIOSSaysIsBelieved() {
+        let client = SystemAudioSessionClient()
+        var heard: [Bool] = [], resets = 0
+        client.onInterruption = { heard.append($0) }
+        client.onReset = { resets += 1 }
+        func post(_ info: [String: Any]) {
+            NotificationCenter.default.post(name: AVAudioSession.interruptionNotification, object: nil, userInfo: info)
+        }
+        post([:])
+        post([AVAudioSessionInterruptionTypeKey: UInt(77)])
+        #expect(heard.isEmpty, "neither a beginning nor an end")
+        post([AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue,
+              AVAudioSessionInterruptionReasonKey: AVAudioSession.InterruptionReason.routeDisconnected.rawValue])
+        #expect(heard.isEmpty, "that the headset went is known already, and no end would follow")
+        for type in [AVAudioSession.InterruptionType.began, .ended] { post([AVAudioSessionInterruptionTypeKey: type.rawValue]) }
+        #expect(heard == [true, false])
+        NotificationCenter.default.post(name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
+        #expect(resets == 1)
+    }
 
     @Test func aListenerEndsWithItsOwner() {
         final class Count: @unchecked Sendable { var value = 0 }

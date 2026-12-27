@@ -649,6 +649,7 @@ final class AppModel {
         bike.beforeOpening = { [weak self] in self?.matchStatusProfile() }
         calls.onChange = { [weak self] active in self?.callChanged(active) }
         voice.setEnabled(voiceEnabled)
+        voice.onHoldChange = { [weak self] in self?.updateHealth() }
         callChanged(calls.callInProgress)
         applyEnergyMode()
         liveActivity.endOrphans()
@@ -2225,6 +2226,7 @@ final class AppModel {
         approachAnnounced = false
         recoveryOffer = nil
         voice.newRoute()
+        voice.retry()
         liveActivity.start(destination: RideView.title(pending))
         // Everything the ride records is set up before guidance starts: the first fix
         // can arrive synchronously inside startGuidance() and may already be an arrival.
@@ -2889,6 +2891,7 @@ final class AppModel {
         }
         // The phone's region may have been changed meanwhile.
         provider?.setDrivingSide(activeDrivingSide)
+        voice.retry()
         bike.resumeIfGivenUp()
         group.checkConnection()
     }

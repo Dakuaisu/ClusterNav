@@ -14,6 +14,8 @@ protocol SpeechClient: AnyObject {
     /// With `chime`, a soft tone first and a moment for a headset to wake up.
     func speak(_ text: String, tag: Int, chime: Bool)
     func stop()
+    /// After the audio system was restarted: nothing made before that makes a sound any more.
+    func rebuild()
 }
 
 extension SpeechClient {
@@ -33,6 +35,8 @@ enum AudioRouteChange: Equatable {
 protocol AudioSessionClient: AnyObject {
     var onInterruption: ((Bool) -> Void)? { get set }
     var onRouteChange: ((AudioRouteChange) -> Void)? { get set }
+    /// The audio system was restarted.
+    var onReset: (() -> Void)? { get set }
     var outputName: String { get }
     var isExternalOutput: Bool { get }
     /// Configures for spoken prompts and activates; false when the system refused.
@@ -45,7 +49,8 @@ protocol AudioSessionClient: AnyObject {
 /// pending prompt; anything for another route or after a hold is dropped, never
 /// replayed. Interruptions and a lost headset each hold speech independently.
 /// Phone calls do not: directions keep speaking while a call rings or is connected,
-/// and the audio interruption a call causes is not treated as a hold.
+/// and the audio interruption a call causes is not treated as a hold. iOS doesn't always
+/// say that an interruption is over, so after a while speech is simply tried again.
 ///
 /// A turn prompt starts only while it is still true: same route and maneuver, and
 /// guidance eligible (a current GPS position). Once started it is allowed to finish
@@ -72,6 +77,12 @@ final class VoiceGuide {
         didSet { planner.style = style }
     }
     var language: SpeechLanguage { speech.language }
+
+    /// Speech was paused, or may go on again.
+    @ObservationIgnored var onHoldChange: (() -> Void)?
+    @ObservationIgnored private var reportedReason: String?
+    static let interruptionLimit: Duration = .seconds(20)
+    @ObservationIgnored private var interruptedAt: ContinuousClock.Instant?
 
     /// Helmet headsets sleep between directions and swallow the first words.
     @ObservationIgnored var chimes = true
@@ -113,6 +124,7 @@ final class VoiceGuide {
         speech.onFinish = { [weak self] in self?.finished($0) }
         audio.onInterruption = { [weak self] began in self?.interruption(began) }
         audio.onRouteChange = { [weak self] in self?.routeChanged($0) }
+        audio.onReset = { [weak self] in self?.audioWasReset() }
     }
 
     /// Why speech is paused, for ride health; nil when it isn't.
@@ -142,6 +154,20 @@ final class VoiceGuide {
     func reset() {
         newRoute()
         silence()
+        retry()
+    }
+
+    /// Whatever kept speech from being heard may be over: the next prompt tries.
+    func retry() {
+        activationFailed = false
+        setHold(.interruption, false)
+        report()
+    }
+
+    private func report() {
+        guard holdReason != reportedReason else { return }
+        reportedReason = holdReason
+        onHoldChange?()
     }
 
     /// Ride health's verdict, updated whenever it changes (including measurement expiry
@@ -149,14 +175,17 @@ final class VoiceGuide {
     func setEligible(_ on: Bool) {
         eligible = on
         dropObsoleteTurns()
+        report()
     }
 
     /// `eligible` is ride health's verdict: turns are spoken only on current guidance.
     func handle(_ snapshot: NavigationSnapshot, eligible: Bool) {
+        defer { report() }
         if let latest, latest.session != snapshot.session || latest.generation != snapshot.generation { cutRoute() }
         latest = snapshot
         self.eligible = eligible
         dropObsoleteTurns()
+        endOldInterruption()
         // Held or stale turns are not planned at all, so a stage that was never
         // spoken can still be spoken once it is current and allowed again.
         guard enabled, holds.isEmpty else { return }
@@ -179,36 +208,41 @@ final class VoiceGuide {
                         step: prompt.step))
     }
 
-    /// The current instruction again; refused while held or not current.
+    /// The current instruction again; refused when it isn't current or the headset is gone. The rider
+    /// asked for it, so an interruption is taken to be over.
     func repeatCurrent(eligible: Bool) {
         planner.language = language
-        guard enabled, holds.isEmpty, eligible, let latest, let text = planner.repeatPrompt(for: latest) else { return }
+        guard enabled, !holds.contains(.speakerFallback), eligible, let latest,
+              let text = planner.repeatPrompt(for: latest) else { return }
         self.eligible = eligible
-        pending = nil
-        if current != nil { speech.stop() }
-        current = nil
-        let prompt = VoicePrompt(text: text, priority: .turn, session: latest.session, generation: latest.generation,
-                                 step: latest.step?.sequence)
-        guard isCurrent(prompt, speaking: false) else { return }
-        say(prompt)
+        endInterruption()
+        (pending, lost) = (nil, nil)
+        stopSpeaking()
+        say(VoicePrompt(text: text, priority: .turn, session: latest.session, generation: latest.generation,
+                        step: latest.step?.sequence))
+        report()
     }
 
     /// A sample outside a ride (the parked rehearsal), on whatever output is selected.
     /// It replaces a sample still playing and is refused while audio is held.
     func speakSample(_ text: String) {
+        endOldInterruption()
         guard holds.isEmpty else { return }
         pending = nil
         stopSpeaking()
         say(VoicePrompt(text: text, priority: .status, session: SessionID(), generation: RouteGeneration(0)))
+        report()
     }
 
     /// News, for instance about the group. Waits for directions to finish and never delays one. What is
     /// about the route being ridden is dropped with it.
     func announce(_ line: SpokenLine, aboutRoute: Bool = false) {
         announce(Announcement(line: line, isAboutRoute: aboutRoute))
+        report()
     }
 
     private func announce(_ news: Announcement) {
+        endOldInterruption()
         guard enabled, holds.isEmpty else { return }
         guard current == nil else {
             announcement = news
@@ -222,12 +256,16 @@ final class VoiceGuide {
     /// A call never silences directions. The interruption it causes (in either order) is ignored.
     func callChanged(_ active: Bool) {
         callActive = active
-        if active { setHold(.interruption, false) }
+        // The ringtone may have kept a direction from being heard.
+        if !active { activationFailed = false }
+        setHold(.interruption, false)
+        report()
     }
 
     /// Explicit permission to use the phone speaker after the headset went away.
     func allowSpeaker() {
         setHold(.speakerFallback, false)
+        report()
     }
 
     // MARK: Scheduling
@@ -267,6 +305,7 @@ final class VoiceGuide {
         let next = pending
         pending = nil
         if let next, holds.isEmpty, isCurrent(next, speaking: false) { say(next) } else { goOn() }
+        report()
     }
 
     /// Nothing is being said any more: news that waited, or quiet.
@@ -322,7 +361,17 @@ final class VoiceGuide {
         audio.deactivate()
     }
 
+    private func endInterruption() {
+        holds.remove(.interruption)
+        interruptedAt = nil
+    }
+
+    private func endOldInterruption() {
+        if let interruptedAt, now() - interruptedAt >= Self.interruptionLimit { endInterruption() }
+    }
+
     private func setHold(_ hold: Hold, _ on: Bool) {
+        if hold == .interruption { interruptedAt = on ? now() : nil }
         if on {
             holds.insert(hold)
             cutOff()
@@ -335,7 +384,15 @@ final class VoiceGuide {
     private func interruption(_ began: Bool) {
         // The call cut what was being said, and nothing reports that it ended.
         if began, callActive { return cutOff() }
+        if !began { activationFailed = false }
         setHold(.interruption, began)
+        report()
+    }
+
+    private func audioWasReset() {
+        cutOff()
+        speech.rebuild()
+        retry()
     }
 
     private func routeChanged(_ change: AudioRouteChange) {
@@ -352,6 +409,7 @@ final class VoiceGuide {
         default:
             break
         }
+        report()
     }
 }
 
@@ -388,7 +446,8 @@ final class SystemSpeechClient: NSObject, SpeechClient, AVSpeechSynthesizerDeleg
     }
 
     var onFinish: ((Int) -> Void)?
-    private let synthesizer: AVSpeechSynthesizer
+    private let make: () -> AVSpeechSynthesizer
+    private var synthesizer: AVSpeechSynthesizer
     private var tags: [UUID: Int] = [:]
     var voiceIdentifier: String? {
         didSet { if voiceIdentifier != oldValue { voice = nil } }
@@ -398,8 +457,9 @@ final class SystemSpeechClient: NSObject, SpeechClient, AVSpeechSynthesizerDeleg
     private var voicesChanged: NotificationToken?
     private lazy var tone = try? AVAudioPlayer(data: HeadsetChime.wave)
 
-    init(synthesizer: AVSpeechSynthesizer = AVSpeechSynthesizer()) {
-        self.synthesizer = synthesizer
+    init(_ make: @escaping () -> AVSpeechSynthesizer = { AVSpeechSynthesizer() }) {
+        self.make = make
+        synthesizer = make()
         super.init()
         synthesizer.delegate = self
         voicesChanged = NotificationToken(AVSpeechSynthesizer.availableVoicesDidChangeNotification) { [weak self] _ in
@@ -448,6 +508,14 @@ final class SystemSpeechClient: NSObject, SpeechClient, AVSpeechSynthesizerDeleg
         synthesizer.stopSpeaking(at: .immediate)
     }
 
+    func rebuild() {
+        tags.removeAll()
+        synthesizer.delegate = nil
+        synthesizer = make()
+        synthesizer.delegate = self
+        tone = try? AVAudioPlayer(data: HeadsetChime.wave)
+    }
+
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         enqueueCompletion(of: utterance)
     }
@@ -471,6 +539,7 @@ final class SystemSpeechClient: NSObject, SpeechClient, AVSpeechSynthesizerDeleg
 final class SystemAudioSessionClient: AudioSessionClient {
     var onInterruption: ((Bool) -> Void)?
     var onRouteChange: ((AudioRouteChange) -> Void)?
+    var onReset: (() -> Void)?
     private let session = AVAudioSession.sharedInstance()
     private var observers: [NotificationToken] = []
     private var active = false
@@ -478,9 +547,11 @@ final class SystemAudioSessionClient: AudioSessionClient {
     init() {
         observers = [
             NotificationToken(AVAudioSession.interruptionNotification) { [weak self] note in
-                let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
-                let began = raw.flatMap(AVAudioSession.InterruptionType.init(rawValue:)) == .began
-                MainActor.assumeIsolated { self?.onInterruption?(began) }
+                let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init(rawValue:))
+                let reason = (note.userInfo?[AVAudioSessionInterruptionReasonKey] as? UInt).flatMap(AVAudioSession.InterruptionReason.init(rawValue:))
+                // A headset that went away is a route change, and nothing would report the end of this.
+                guard type == .began || type == .ended, reason != .routeDisconnected else { return }
+                MainActor.assumeIsolated { self?.onInterruption?(type == .began) }
             },
             NotificationToken(AVAudioSession.routeChangeNotification) { [weak self] note in
                 let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
@@ -491,17 +562,21 @@ final class SystemAudioSessionClient: AudioSessionClient {
                 }
                 MainActor.assumeIsolated { self?.onRouteChange?(change) }
             },
+            NotificationToken(AVAudioSession.mediaServicesWereResetNotification) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.active = false
+                    self?.onReset?()
+                }
+            },
         ]
     }
 
-    var outputName: String {
-        let output = session.currentRoute.outputs.first
-        return output?.portType == .builtInSpeaker || output == nil ? "iPhone" : output?.portName ?? "iPhone"
+    private var externalOutput: AVAudioSessionPortDescription? {
+        session.currentRoute.outputs.first { ![.builtInSpeaker, .builtInReceiver].contains($0.portType) }
     }
 
-    var isExternalOutput: Bool {
-        session.currentRoute.outputs.contains { ![.builtInSpeaker, .builtInReceiver].contains($0.portType) }
-    }
+    var outputName: String { externalOutput?.portName ?? "iPhone" }
+    var isExternalOutput: Bool { externalOutput != nil }
 
     func activate() -> Bool {
         do {

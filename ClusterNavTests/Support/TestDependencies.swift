@@ -16,6 +16,8 @@ final class FakeSpeech: SpeechClient {
         if chime { chimes += 1 }
     }
     func stop() { stops += 1 }
+    private(set) var rebuilds = 0
+    func rebuild() { rebuilds += 1 }
 
     /// The synthesizer finished the utterance with this tag.
     func finish(_ tag: Int? = nil) { onFinish?(tag ?? spoken.last?.tag ?? 0) }
@@ -26,6 +28,7 @@ final class FakeSpeech: SpeechClient {
 final class FakeAudio: AudioSessionClient {
     var onInterruption: ((Bool) -> Void)?
     var onRouteChange: ((AudioRouteChange) -> Void)?
+    var onReset: (() -> Void)?
     var outputName = "Helmet"
     var isExternalOutput = true
     var activationSucceeds = true

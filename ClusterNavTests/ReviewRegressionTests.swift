@@ -1064,7 +1064,7 @@ struct SpeechDelegateTests {
 
     @Test func finishAndCancelReachTheMainActorOncePerUtterance() async throws {
         let synthesizer = RecordingSynthesizer()
-        let speech = SystemSpeechClient(synthesizer: synthesizer)
+        let speech = SystemSpeechClient { synthesizer }
         var finished: [Int] = []
         speech.onFinish = {
             MainActor.preconditionIsolated()
@@ -1085,7 +1085,7 @@ struct SpeechDelegateTests {
 
     @Test func aQueuedOrLateCancellationCannotFinishAReplacementWithTheSameTag() async throws {
         let synthesizer = RecordingSynthesizer()
-        let speech = SystemSpeechClient(synthesizer: synthesizer)
+        let speech = SystemSpeechClient { synthesizer }
         var finished: [Int] = []
         speech.onFinish = { finished.append($0) }
         speech.speak("Turn left.", tag: 1)
@@ -1100,6 +1100,24 @@ struct SpeechDelegateTests {
         speech.speechSynthesizer(synthesizer, didFinish: replacement)
         await drainCallbacks()
         #expect(finished == [1])
+    }
+
+    @Test func aRebuiltVoiceSpeaksAndReportsAgain() async throws {
+        var made: [RecordingSynthesizer] = []
+        let speech = SystemSpeechClient {
+            made.append(RecordingSynthesizer())
+            return made[made.count - 1]
+        }
+        var finished: [Int] = []
+        speech.onFinish = { finished.append($0) }
+        speech.speak("Turn left.", tag: 1)
+        speech.rebuild()
+        speech.speak("Turn right.", tag: 2)
+        #expect(made.map(\.utterances.count) == [1, 1] && made[0].delegate == nil)
+        speech.speechSynthesizer(made[0], didCancel: made[0].utterances[0])
+        made[1].delegate?.speechSynthesizer?(made[1], didFinish: made[1].utterances[0])
+        await drainCallbacks()
+        #expect(finished == [2], "what the old one says no longer counts")
     }
 
     private func drainCallbacks() async {
