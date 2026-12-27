@@ -170,16 +170,11 @@ final class AppModel {
     private(set) var nearestSkips: Double?
     private(set) var twistySearch: TwistySearch = .idle
     @ObservationIgnored let stopSearcher = StopSearchCoordinator()
-    /// What became of a shared or pasted link. The list of destinations keeps it on screen; over a route or a
-    /// ride it goes away by itself.
     var linkMessage: String? {
-        didSet {
-            linkMessageTimer?.cancel()
-            guard let linkMessage, linkMessage != Self.openingLinkMessage, !showsDestinations else { return }
-            linkMessageTimer = timers.schedule(after: Self.linkMessageLifetime) { [weak self] in self?.linkMessage = nil }
-        }
+        get { links.message }
+        set { links.message = newValue }
     }
-    @ObservationIgnored private var linkMessageTimer: TimerToken?
+    @ObservationIgnored let links: IncomingLinkRouter
     var voiceEnabled: Bool {
         didSet {
             defaults.set(voiceEnabled, forKey: Self.voiceKey)
@@ -367,14 +362,10 @@ final class AppModel {
     /// Injectable for tests; reads the app's Core Location authorisation.
     @ObservationIgnored var locationAuthorization: () -> CLAuthorizationStatus = { CLLocationManager().authorizationStatus }
     @ObservationIgnored lazy var askForLocation: () -> Void = { [locationManager] in locationManager.requestWhenInUseAuthorization() }
-    /// Injectable for tests; follows a short link's redirects.
-    @ObservationIgnored var expandLink: (URL) async -> URL? = { await LinkExpander.expand($0) }
     /// Injectable for tests; the first place Apple Maps finds by this name.
     @ObservationIgnored var lookUpPlace: (String) async -> Favourite? = { await PlaceSearch.first($0) }
     /// Injectable for tests; asks Apple what is at a point.
     @ObservationIgnored var namePlace: (Coordinate) async -> String? = { await PlaceNamer.name($0) }
-    @ObservationIgnored private var expandingLinks: Set<UUID> = []
-    @ObservationIgnored private var openingLink: UUID?
     @ObservationIgnored private var fixture: FixtureNavigationSource?
     @ObservationIgnored private var lastLinkSummary: DiagnosticsLog.LinkSummary?
     @ObservationIgnored let liveActivity: RideLiveActivity
@@ -459,8 +450,6 @@ final class AppModel {
     /// A ghat road has a bend every few seconds; the screen shows them all.
     static let bendVoicePause: Duration = .seconds(20)
     static let trafficDelayLifetime: Duration = .seconds(60)
-    static let linkMessageLifetime: Duration = .seconds(10)
-    private static let openingLinkMessage = "Opening shared link…"
     static let fasterOfferLifetime: Duration = .seconds(60)
     /// Time to cancel before an unanswered offer is taken.
     static let fasterSwitchDelay: Duration = .seconds(30)
@@ -516,6 +505,7 @@ final class AppModel {
         let now = clock.wallNow
         recovery = RecoveryStore(directory: deps.storage, defaults: defaults)
         inbox = IncomingInbox(directory: deps.storage, now: now)
+        links = IncomingLinkRouter(inbox: inbox, clock: clock, timers: deps.timers)
         history = RideHistoryStore(directory: deps.storage, now: now, defaults: defaults)
         tracks = RideTrackStore(directory: deps.storage, defaults: defaults)
         routes = RouteLibrary(directory: deps.storage)
@@ -665,6 +655,14 @@ final class AppModel {
         monitor.onCheckDue = { [weak self] in self?.checkRoute() }
         monitor.onOfferUnanswered = { [weak self] in self?.fasterOfferUnanswered() }
         monitor.onDiscard = { [weak self] in self?.provider?.discardPrepared($0) }
+        links.staysOnScreen = { [weak self] in self?.showsDestinations ?? true }
+        links.canOpen = { [weak self] in self.map { $0.stage == .choosing || $0.isFailed } ?? false }
+        links.isRiding = { [weak self] in self?.isRiding ?? false }
+        links.opensGroup = { [weak self] in self?.openGroupLink($0) ?? false }
+        links.onOpen = { [weak self] item, coordinate in
+            self?.selectedTab = .ride
+            self?.propose(coordinate, label: item.label, provenance: .shared, inboxItem: item.id)
+        }
         parker.authorization = { [weak self] in self?.locationAuthorization() ?? .notDetermined }
         recovery.onDiscard = { [weak self] in self?.heldRoutes.deleteFile() }
         connectivity.onChange = { [weak self] in self?.connectivityChanged(online: $0) }
@@ -1322,83 +1320,9 @@ final class AppModel {
 
     // MARK: Shared and pasted links
 
-    /// Text or a link from the Share extension, the clipboard or an n250ride:// URL.
-    /// It is saved to the inbox first; it opens straight away only between rides.
-    func handleIncoming(_ text: String) {
-        _ = receiveIncoming(text)
-    }
+    func handleIncoming(_ text: String) { links.receive(text) }
 
-    @discardableResult
-    private func receiveIncoming(_ text: String) -> Bool {
-        if openGroupLink(text) { return true }
-        let added: IncomingInbox.AddResult
-        switch MapLinkParser.parse(text) {
-        case .place(let coordinate, let name):
-            added = inbox.add(coordinate: coordinate, label: name ?? "", link: nil, now: clock.wallNow)
-        case .needsExpansion(let url):
-            added = inbox.add(coordinate: nil, label: "", link: url.absoluteString, now: clock.wallNow)
-        case nil:
-            linkMessage = "No location found in what was shared."
-            return false
-        }
-        switch added {
-        case .added(let id), .duplicate(let id):
-            openOrKeep(id)
-            return true
-        case .full:
-            linkMessage = "Ten destinations are already waiting. Remove one first."
-        case .tooLarge:
-            linkMessage = "That link is too long to keep."
-        case .storageFailed:
-            linkMessage = "Couldn't save that destination on this phone."
-        }
-        return false
-    }
-
-    private func openOrKeep(_ id: UUID) {
-        if stage == .choosing || isFailed { return openInboxItem(id) }
-        linkMessage = isRiding ? "Destination saved. It's waiting in the ride details."
-            : "Destination saved. Open it from the Ride screen when you're ready."
-    }
-
-    /// Opens a waiting destination in the confirmation screen, resolving a short link first.
-    func openInboxItem(_ id: UUID) {
-        guard stage == .choosing || isFailed, let item = inbox.item(id) else { return }
-        if let coordinate = item.coordinate {
-            linkMessage = nil
-            selectedTab = .ride
-            inbox.setStatus(id, .reserved)
-            propose(coordinate, label: item.label, provenance: .shared, inboxItem: id)
-            return
-        }
-        guard let link = item.link.flatMap(URL.init(string:)) else {
-            inbox.setStatus(id, .failed("No location in this link."))
-            return
-        }
-        guard expandingLinks.insert(id).inserted else { return }
-        openingLink = id
-        linkMessage = Self.openingLinkMessage
-        Task { [weak self] in
-            let expanded = await self?.expandLink(link)
-            guard let self else { return }
-            expandingLinks.remove(id)
-            let ownsMessage = openingLink == id && linkMessage == Self.openingLinkMessage
-            if openingLink == id { openingLink = nil }
-            if ownsMessage { linkMessage = nil }
-            guard inbox.item(id) != nil else { return }
-            if let expanded, case .place(let coordinate, let name) = MapLinkParser.parse(url: expanded) {
-                // Reopen only once the resolved place is stored; otherwise the link would be expanded again.
-                guard inbox.resolve(id, coordinate: coordinate, label: name) else {
-                    if ownsMessage { linkMessage = "Found the place, but couldn't save it on this phone. Try again later." }
-                    return
-                }
-                if ownsMessage && (stage == .choosing || isFailed) { openInboxItem(id) }
-            } else {
-                inbox.setStatus(id, .failed("Couldn't read a location from that link."))
-                if ownsMessage { linkMessage = "Couldn't read a location from that link." }
-            }
-        }
-    }
+    func openInboxItem(_ id: UUID) { links.open(id) }
 
     func discardInboxItem(_ id: UUID) {
         inbox.discard(id)
@@ -1419,23 +1343,11 @@ final class AppModel {
         if let link = value("link") {
             handleIncoming(link)
         } else if let ll = value("ll"), let coordinate = MapLinkParser.coordinateText(ll) {
-            let result = inbox.add(coordinate: coordinate, label: value("name") ?? "", link: nil, now: clock.wallNow)
-            switch result {
-            case .added(let id), .duplicate(let id): openOrKeep(id)
-            default:
-                linkMessage = "Couldn't save that destination on this phone."
-            }
+            links.receive(coordinate, label: value("name") ?? "")
         }
     }
 
-    /// Copies the Share extension's hand-off into the inbox, then clears it.
-    func checkShareInbox(_ handoff: ShareInbox = ShareInbox()) {
-        var handled: Set<String> = []
-        for text in handoff.peek() where !handled.contains(text) {
-            if receiveIncoming(text) || MapLinkParser.parse(text) == nil { handled.insert(text) }
-        }
-        handoff.discard(handled)
-    }
+    func checkShareInbox(_ handoff: ShareInbox = ShareInbox()) { links.collect(from: handoff) }
 
     // MARK: Ride lifecycle
 

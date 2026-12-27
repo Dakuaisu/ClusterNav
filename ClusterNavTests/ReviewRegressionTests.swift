@@ -486,7 +486,7 @@ struct SecondReviewRegressionTests {
         let storage = TestStorage.directory()
         let h = RideHarness(storage: storage)
         var expansions = 0
-        h.model.expandLink = { _ in
+        h.model.links.expand = { _ in
             expansions += 1
             let file = storage.appendingPathComponent("inbox.json")
             try? FileManager.default.removeItem(at: file)

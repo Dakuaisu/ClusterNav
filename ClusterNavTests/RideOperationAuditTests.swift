@@ -204,7 +204,7 @@ struct RideOperationAuditTests {
         let h = RideHarness()
         var calls = 0
         var continuation: CheckedContinuation<URL?, Never>?
-        h.model.expandLink = { _ in
+        h.model.links.expand = { _ in
             calls += 1
             return await withCheckedContinuation { continuation = $0 }
         }
@@ -224,7 +224,7 @@ struct RideOperationAuditTests {
     @Test func linkCompletingDuringRideClearsOpeningMessage() async throws {
         let h = RideHarness()
         var continuation: CheckedContinuation<URL?, Never>?
-        h.model.expandLink = { _ in await withCheckedContinuation { continuation = $0 } }
+        h.model.links.expand = { _ in await withCheckedContinuation { continuation = $0 } }
         h.model.handleIncoming("https://maps.app.goo.gl/abc")
         let id = try #require(h.model.inbox.items.first?.id)
         for _ in 0..<100 where continuation == nil { await Task.yield() }
