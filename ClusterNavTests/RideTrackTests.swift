@@ -233,6 +233,22 @@ struct RideTrackTests {
         #expect(store.problem?.contains("limit") == true, "the reason isn't replaced by a vaguer one")
     }
 
+    @Test func aRideCutOffDoesNotAddToTheMostThatIsKept() throws {
+        let store = RideTrackStore(directory: directory, defaults: defaults)
+        store.setEnabled(true)
+        for ride in 0..<RideTrackStore.maxTracks {
+            let began = start.addingTimeInterval(Double(ride) * 60), id = RideID()
+            store.begin(id, startedAt: began)
+            store.finish(id, now: began.addingTimeInterval(30))
+        }
+        let interrupted = RideID()
+        store.begin(interrupted, startedAt: start.addingTimeInterval(100_000))
+        let reopened = RideTrackStore(directory: directory, defaults: defaults)
+        #expect(reopened.tracks.count == RideTrackStore.maxTracks + 1, "it may still be resumed")
+        reopened.closeAbandonedDrafts()
+        #expect(reopened.tracks.count == RideTrackStore.maxTracks && reopened.tracks.first?.id == interrupted)
+    }
+
     @Test func theLongestRecordingCanBeReadBackAsARoute() throws {
         let long = 1.0 / 3
         let navigation = TrackNavigation(state: "active", sequence: 1_000, generation: 100, maneuver: "roundaboutCounterClockwise", stepMetres: 100_000,
