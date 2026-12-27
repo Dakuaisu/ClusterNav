@@ -132,7 +132,7 @@ struct RideSettingsView: View {
                     }
 
                     Section {
-                        ShareLink(item: DiagnosticFile(text: model.diagnosticsExport()), preview: SharePreview("ClusterNav log")) {
+                        ShareLink(item: DiagnosticFile { [model] in model.diagnosticsExport() }, preview: SharePreview("ClusterNav log")) {
                             Label("Share diagnostic log", systemImage: "stethoscope")
                         }
                         .accessibilityIdentifier("shareLogButton")

@@ -404,7 +404,7 @@ private struct RideHistorySettingsView: View {
                                                                       set: { model.keepsDestinations = $0 }))
                             .accessibilityIdentifier("destinationsToggle")
                         if !model.history.rides.isEmpty {
-                            ShareLink(item: model.history.exportJSON()) {
+                            ShareLink(item: SummariesFile { [model] in model.history.exportJSON() }, preview: SharePreview("Ride summaries")) {
                                 Label("Export summaries (JSON)", systemImage: "square.and.arrow.up")
                             }
                         }
