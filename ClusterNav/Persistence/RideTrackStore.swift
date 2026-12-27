@@ -315,12 +315,21 @@ final class RideTrackStore {
     func findHighestPoints() async {
         for id in index.filter({ $0.knowsHighest != true && $0.endedAt != nil }).map(\.id) {
             let url = trackFile(id).url
-            let track = await Task.detached(priority: .utility) {
-                (try? RecordFile<RideTrack>.read(url, schemaVersion: 1, maxBytes: Self.maxTrackBytes)) ?? nil
+            let read = await Task.detached(priority: .utility) { () -> Result<RideTrack?, StoreError> in
+                do throws(StoreError) {
+                    return .success(try RecordFile<RideTrack>.read(url, schemaVersion: 1, maxBytes: Self.maxTrackBytes))
+                } catch {
+                    return .failure(error)
+                }
             }.value
             guard !Task.isCancelled else { return }
-            guard let track, let position = index.firstIndex(where: { $0.id == id }) else { continue }
-            index[position].updateHighest(from: track)
+            guard let position = index.firstIndex(where: { $0.id == id }) else { continue }
+            switch read {
+            case .success(let track?): index[position].updateHighest(from: track)
+            case .success(nil), .failure(.unavailable): continue
+            // It won't be readable the next time either.
+            case .failure: index[position].knowsHighest = true
+            }
             saveIndex()
             publish()
         }

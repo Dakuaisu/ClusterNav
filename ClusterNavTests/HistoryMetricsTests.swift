@@ -242,5 +242,10 @@ struct HistoryMetricsTests {
         #expect(older.tracks.count == 1 && older.tracks.first?.highestMetres == nil)
         await older.findHighestPoints()
         #expect(older.tracks.first?.highestMetres == 1_478)
+        // One that can't be read is looked at once, not each time History is opened.
+        try stripped.write(to: file, atomically: true, encoding: .utf8)
+        try Data("not json".utf8).write(to: directory.appendingPathComponent("PrivateRideTracks/\(id).json"))
+        await RideTrackStore(directory: directory, defaults: defaults).findHighestPoints()
+        #expect(try String(contentsOf: file, encoding: .utf8).contains(#""knowsHighest":true"#))
     }
 }
