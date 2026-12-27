@@ -12,6 +12,8 @@ struct RideRecapDetailView: View {
     @State private var confirmingSummaryDelete = false
     @State private var showingExporter = false
     @State private var exportDocument: RideRecapGPXDocument?
+    @State private var preparingExport = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var actionError: String?
     @State private var savedRoute: (isSaved: Bool, message: String)?
     @State private var savingRoute = false
@@ -212,7 +214,7 @@ struct RideRecapDetailView: View {
                 track.map { Recap(track: $0, geometry: RideRecapGeometry(track: $0), speeds: $0.speedSummary) }
             }.value
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.2)) {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
                 self.recap = loaded
                 loading = false
             }
@@ -222,8 +224,11 @@ struct RideRecapDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         // The file picker opens only once this sheet has gone: two can't be presented at once.
         .sheet(item: $sharingTrack, onDismiss: { showingExporter = exportDocument != nil }) { track in
-            RideRecapExportSheet(track: track) { previewed in
+            RideRecapExportSheet(track: track, isPreparing: preparingExport) { previewed in
+                guard !preparingExport else { return }
+                preparingExport = true
                 Task {
+                    defer { preparingExport = false }
                     // A long ride is megabytes of text.
                     let document = await Task.detached(priority: .userInitiated) { RideRecapGPXDocument(track: previewed) }.value
                     // The sheet may have been closed meanwhile.
@@ -459,6 +464,7 @@ private struct RideRecapStat: View {
 private struct RideRecapExportSheet: View {
     @Environment(\.dismiss) private var dismiss
     let track: RideTrack
+    let isPreparing: Bool
     let export: (RideTrack) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hideEnds = true
@@ -526,7 +532,7 @@ private struct RideRecapExportSheet: View {
                         Label("Choose where to save", systemImage: "square.and.arrow.down")
                     }
                     .buttonStyle(PrimaryButtonStyle())
-                    .disabled(preview?.hidesEnds != hideEnds || preview?.track.pointCount == 0)
+                    .disabled(isPreparing || preview?.hidesEnds != hideEnds || preview?.track.pointCount == 0)
                     .accessibilityIdentifier("confirmExportButton")
                 }
                 .frame(maxWidth: RideRecapStyle.contentWidth, alignment: .leading)
