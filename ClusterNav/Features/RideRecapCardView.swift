@@ -118,9 +118,12 @@ struct RideRecapCardSheet: View {
     @Environment(\.dismiss) private var dismiss
     let track: RideTrack
     @State private var hideEnds = true
-    @State private var ready: (hidesEnds: Bool, card: RideCard, picture: Data)?
+    @State private var ready: (hidesEnds: Bool, card: RideCard, picture: Data?)?
+    @State private var width = RideRecapCardView.size.width
 
     var body: some View {
+        let scale = min(width / RideRecapCardView.size.width, 1)
+        let height = RideRecapCardView.size.height * scale
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
@@ -128,6 +131,10 @@ struct RideRecapCardSheet: View {
                         RideRecapCardView(card: ready.card)
                             .environment(\.dynamicTypeSize, .large)
                             .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                            .scaleEffect(scale)
+                            .frame(width: RideRecapCardView.size.width * scale, height: height)
+                            .opacity(ready.hidesEnds == hideEnds ? 1 : 0.4)
+                            .overlay { if ready.hidesEnds != hideEnds { ProgressView() } }
                             .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("rideCard")
                         if ready.card.shape.isEmpty {
@@ -135,30 +142,36 @@ struct RideRecapCardSheet: View {
                                  : "There is no route to show.").font(.footnote).foregroundStyle(.secondary)
                         }
                     } else {
-                        ProgressView().frame(height: RideRecapCardView.size.height)
+                        ProgressView().frame(height: height)
                     }
                     Toggle("Hide the start and end", isOn: $hideEnds)
                         .accessibilityIdentifier("hideCardEndsToggle")
                     Text("The picture has the date, the totals and the shape of the route, without a map or place names. Someone who knows the area may still recognise the roads.")
                         .font(.footnote).foregroundStyle(.secondary)
                     if let ready, ready.hidesEnds == hideEnds {
-                        ShareLink(item: RideCardPicture(data: ready.picture),
-                                  preview: SharePreview("Ride", image: Image(uiImage: UIImage(data: ready.picture) ?? UIImage()))) {
-                            Label("Share picture", systemImage: "square.and.arrow.up")
+                        if let picture = ready.picture {
+                            ShareLink(item: RideCardPicture(data: picture),
+                                      preview: SharePreview("Ride", image: Image(uiImage: UIImage(data: picture) ?? UIImage()))) {
+                                Label("Share picture", systemImage: "square.and.arrow.up")
+                            }
+                            .buttonStyle(PrimaryButtonStyle())
+                            .accessibilityIdentifier("shareCardButton")
+                        } else {
+                            Label("The picture couldn't be made. Close this and try again.", systemImage: "exclamationmark.triangle")
+                                .font(.footnote).foregroundStyle(.orange)
                         }
-                        .buttonStyle(PrimaryButtonStyle())
-                        .accessibilityIdentifier("shareCardButton")
                     }
                 }
-                .padding(20)
                 .frame(maxWidth: .infinity)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+                .padding(20)
             }
             .background(RideBackdrop())
             .task(id: hideEnds) {
                 let hidesEnds = hideEnds
                 let card = await Task.detached(priority: .userInitiated) { [track] in RideCard(track, hidingEnds: hidesEnds) }.value
-                guard !Task.isCancelled, let picture = RideRecapCardView.picture(card) else { return }
-                ready = (hidesEnds, card, picture)
+                guard !Task.isCancelled else { return }
+                ready = (hidesEnds, card, RideRecapCardView.picture(card))
             }
             .navigationTitle("Share as a picture")
             .navigationBarTitleDisplayMode(.inline)
