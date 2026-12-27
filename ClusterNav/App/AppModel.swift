@@ -216,8 +216,8 @@ final class AppModel {
             defaults.store(routePreferences, forKey: Self.routePreferencesKey)
             guard routePreferences != oldValue else { return }
             // A faster route on offer, and later legs already calculated, were for the old choices.
-            checkRequest = nil
-            withdrawFasterRoute()
+            monitor.dropCheck()
+            monitor.withdrawOffer()
             if journeyStarted { fetchNextLeg() }
             // The route on screen is planned again once the rider has stopped tapping.
             if mode == .live, case .preview = stage { recalculate(after: max(.seconds(1), routeGate.cooldown)) }
@@ -226,14 +226,14 @@ final class AppModel {
     var looksForFasterRoutes: Bool {
         didSet {
             defaults.set(looksForFasterRoutes, forKey: Self.fasterKey)
-            if !looksForFasterRoutes { withdrawFasterRoute() }
+            if !looksForFasterRoutes { monitor.withdrawOffer() }
             scheduleRouteCheck()
         }
     }
     var warnsOfBends: Bool {
         didSet {
             defaults.set(warnsOfBends, forKey: Self.bendsKey)
-            if !warnsOfBends { bend = nil }
+            if !warnsOfBends { monitor.hideBend() }
         }
     }
     /// Says when the way ahead has become slower, whether or not there is a way around it.
@@ -324,21 +324,10 @@ final class AppModel {
     @ObservationIgnored private var legRequest: UUID?
     @ObservationIgnored private var legTimer: TimerToken?
     @ObservationIgnored private var signalRetry: TimerToken?
-    /// A quicker way found during the ride, waiting for the rider's answer.
-    private(set) var fasterRoute: FasterRouteOffer?
-    /// A bend close ahead that calls for slowing down. Only on the phone: the dashboard has no sign for it.
-    private(set) var bend: SharpBend?
-    @ObservationIgnored private var bendSpoken: (along: Double, at: MonotonicInstant)?
-    /// Minutes the way ahead has just become slower, for the rider to see.
-    private(set) var trafficDelay: Int?
-    @ObservationIgnored private var traffic = TrafficWatch()
-    @ObservationIgnored private var trafficTimer: TimerToken?
-    @ObservationIgnored private var checkRequest: UUID?
-    @ObservationIgnored private var checkTimer: TimerToken?
-    /// How much slower than the quickest the rider chose to go, by picking another route.
-    @ObservationIgnored private var acceptedSeconds = 0.0
-    @ObservationIgnored private var fasterPausedUntil: MonotonicInstant?
-    @ObservationIgnored private var fasterTimer: TimerToken?
+    var fasterRoute: FasterRouteOffer? { monitor.fasterRoute }
+    var bend: SharpBend? { monitor.bend }
+    var trafficDelay: Int? { monitor.trafficDelay }
+    @ObservationIgnored private let monitor: RouteMonitor
     /// The last route failure was only a missing connection, Apple's limit, or no road from there, so it may be tried again.
     @ObservationIgnored private var failedForNow = false
     /// Nothing got round a blocked road; from somewhere else something may.
@@ -553,6 +542,7 @@ final class AppModel {
         let style = defaults.string(forKey: Self.voiceStyleKey).flatMap(VoiceStyle.init(rawValue:)) ?? .detailed
         voiceStyle = style
         voice = VoiceGuide(speech: deps.speech, audio: deps.audio, style: style)
+        monitor = RouteMonitor(clock: clock, timers: deps.timers, voice: voice)
         let chosenVoice = defaults.string(forKey: Self.voiceIdentifierKey)
         voiceIdentifier = chosenVoice
         voice.voiceIdentifier = chosenVoice
@@ -672,6 +662,9 @@ final class AppModel {
         callChanged(calls.callInProgress, anotherBegan: false)
         applyEnergyMode()
         liveActivity.endOrphans()
+        monitor.onCheckDue = { [weak self] in self?.checkRoute() }
+        monitor.onOfferUnanswered = { [weak self] in self?.fasterOfferUnanswered() }
+        monitor.onDiscard = { [weak self] in self?.provider?.discardPrepared($0) }
         parker.authorization = { [weak self] in self?.locationAuthorization() ?? .notDetermined }
         recovery.onDiscard = { [weak self] in self?.heldRoutes.deleteFile() }
         connectivity.onChange = { [weak self] in self?.connectivityChanged(online: $0) }
@@ -1597,8 +1590,8 @@ final class AppModel {
         operation = Operation(id: id, ticket: ticket, reason: reason, context: context, session: session,
                               sourceSession: coordinator.session,
                               generation: generation, pending: pending, deadline: deadline)
-        withdrawFasterRoute()
-        checkRequest = nil
+        monitor.withdrawOffer()
+        monitor.dropCheck()
         if reason == .manual || reason == .offRoute, isRiding, coordinator.session == session {
             coordinator.beginReroute(id: id, session: session)
         }
@@ -1672,12 +1665,7 @@ final class AppModel {
         heldRoutes.setBlocked(blocked, ride: ride.id)
         saveHeldRoutes()
         fetchNextLeg()
-        traffic = TrafficWatch()
-        if let option = provider?.heldRoute?.option {
-            _ = traffic.update(secondsLeft: option.expectedSeconds, metresLeft: option.distanceMetres, at: clock.now)
-        }
-        dismissTrafficDelay()
-        withdrawFasterRoute()
+        monitor.routeChanged(to: provider?.heldRoute?.option)
         scheduleRouteCheck()
         followStopSearch()
     }
@@ -1732,29 +1720,9 @@ final class AppModel {
 
     /// Only for a provider that neither charges for requests nor counts them.
     private func scheduleRouteCheck() {
-        checkTimer?.cancel()
-        checkRequest = nil
         guard looksForFasterRoutes || warnsOfTraffic, mode == .live, case .unmetered = routeGate.policy, isRiding,
-              !arrivalFinalized, let ride, ride.savedRoute == nil else { return }
-        checkTimer = timers.schedule(after: Self.routeCheckInterval) { [weak self] in self?.checkRoute() }
-    }
-
-    private func endRouteChecks() {
-        checkTimer?.cancel()
-        checkRequest = nil
-        fasterPausedUntil = nil
-        traffic = TrafficWatch()
-        dismissTrafficDelay()
-        withdrawFasterRoute()
-        bend = nil
-        bendSpoken = nil
-    }
-
-    private func withdrawFasterRoute() {
-        fasterTimer?.cancel()
-        guard let offer = fasterRoute else { return }
-        fasterRoute = nil
-        provider?.discardPrepared(offer.handle)
+              !arrivalFinalized, let ride, ride.savedRoute == nil else { return monitor.schedule(false) }
+        monitor.schedule(true)
     }
 
     private func checkRoute() {
@@ -1762,8 +1730,7 @@ final class AppModel {
         guard connectivity.isOnline, operation == nil, health.directionEligible,
               let guidance, guidance.state == .active, let secondsLeft = guidance.remainingSeconds, secondsLeft >= 600,
               let ride, let session = coordinator.session else { return }
-        let id = UUID(), generation = coordinator.generation.next
-        checkRequest = id
+        let id = monitor.beginCheck(), generation = coordinator.generation.next
         let target = ride.activeTarget
         let request = NavigationRouteRequest(operationID: id, session: session, generation: generation,
                                              target: target.coordinate, title: target.label, preferences: routePreferences,
@@ -1771,59 +1738,21 @@ final class AppModel {
                                              avoiding: blocked)
         provider?.checkRoute(request, secondsLeft: Double(secondsLeft)) { [weak self] check in
             guard let self else { return }
-            guard checkRequest == id, operation == nil, isRiding else {
-                if let offer = check.offer { provider?.discardPrepared(offer.handle) }
-                return
-            }
-            checkRequest = nil
-            let delay = check.left.flatMap { traffic.update(secondsLeft: $0.seconds, metresLeft: $0.metres, at: self.clock.now) }
-            if let offer = check.offer {
-                if looksForFasterRoutes, offer.savedSeconds >= acceptedSeconds + 120, fasterPausedUntil.map({ self.clock.now >= $0 }) ?? true { return offerFasterRoute(offer) }
-                provider?.discardPrepared(offer.handle)
-            }
-            if warnsOfTraffic, let delay { showTrafficDelay(minutes: Int((delay / 60).rounded())) }
+            monitor.answered(id, check, isWanted: operation == nil && isRiding,
+                             .init(fasterRoutes: looksForFasterRoutes, switches: switchesToFasterRoutes, traffic: warnsOfTraffic))
         }
     }
 
-    private func showTrafficDelay(minutes: Int) {
-        trafficTimer?.cancel()
-        trafficDelay = minutes
-        trafficTimer = timers.schedule(after: Self.trafficDelayLifetime) { [weak self] in self?.trafficDelay = nil }
-        voice.announce(SpokenLine("Traffic ahead. About \(minutes) minutes more.", "Hay tráfico más adelante. Unos \(minutes) minutos más."),
-                       aboutRoute: true)
-    }
-
-    func dismissTrafficDelay() {
-        trafficTimer?.cancel()
-        trafficDelay = nil
-    }
-
-    private func offerFasterRoute(_ offer: FasterRouteOffer) {
-        dismissTrafficDelay()
-        fasterRoute = offer
-        let wait = switchesToFasterRoutes ? Self.fasterSwitchDelay : Self.fasterOfferLifetime
-        fasterTimer?.cancel()
-        fasterTimer = timers.schedule(after: wait) { [weak self] in self?.fasterOfferUnanswered() }
-        voice.announce(SpokenLine("There's a faster route. It saves about \(offer.minutes) minutes."
-                                  + (offer.option.hasTolls ? " It has tolls." : "")
-                                  + (switchesToFasterRoutes ? " Switching soon, unless you cancel." : ""),
-                                  "Hay una ruta más rápida. Ahorra unos \(offer.minutes) minutos."
-                                  + (offer.option.hasTolls ? " Tiene peajes." : "")
-                                  + (switchesToFasterRoutes ? " Cambiaremos pronto, a menos que canceles." : "")),
-                       aboutRoute: true)
-    }
+    func dismissTrafficDelay() { monitor.dismissTrafficDelay() }
 
     private func fasterOfferUnanswered() {
         guard switchesToFasterRoutes else { return declineFasterRoute() }
         // Without a current position the turn-off may already be behind the rider.
-        guard health.directionEligible else { return withdrawFasterRoute() }
+        guard health.directionEligible else { return monitor.withdrawOffer() }
         if takeFasterRoute() { voice.announce(SpokenLine("Switched to the faster route.", "Ahora vas por la ruta más rápida.")) }
     }
 
-    func declineFasterRoute() {
-        fasterPausedUntil = clock.now + Self.fasterPause
-        withdrawFasterRoute()
-    }
+    func declineFasterRoute() { monitor.declineOffer() }
 
     @discardableResult
     func takeFasterRoute() -> Bool {
@@ -1831,12 +1760,10 @@ final class AppModel {
         guard health.directionEligible else { return false }
         guard let offer = fasterRoute, operation == nil, isRiding, !arrivalFinalized, var context = ride,
               provider?.commitFasterRoute(offer) == true else {
-            withdrawFasterRoute()
+            monitor.withdrawOffer()
             return false
         }
-        fasterTimer?.cancel()
-        fasterRoute = nil
-        acceptedSeconds = 0
+        monitor.offerTaken()
         coordinator.replaceRoute()
         voice.newRoute()
         context.preferences = routePreferences
@@ -1860,7 +1787,7 @@ final class AppModel {
     private func checkFasterRoute(_ snapshot: NavigationSnapshot) {
         guard let offer = fasterRoute else { return }
         let left = provider?.riddenLine.map { offer.forkAlong - $0.along } ?? .infinity
-        if left < 100 || snapshot.state == .rerouting { return withdrawFasterRoute() }
+        if left < 100 || snapshot.state == .rerouting { return monitor.withdrawOffer() }
         // The new turn has to show early enough to be ridden calmly.
         let notice = max(200, (provider?.lastFix?.sample.speed ?? 0) * 15)
         if switchesToFasterRoutes, left < notice { fasterOfferUnanswered() }
@@ -2063,7 +1990,7 @@ final class AppModel {
                     break
                 }
                 coordinator.replaceRoute()
-                acceptedSeconds = 0
+                monitor.acceptedSeconds = 0
                 ride = op.context
                 recovery.commit(op.context, startedAt: rideStartedAt ?? clock.wallNow, now: clock.wallNow)
                 history.breakSegment()
@@ -2130,7 +2057,7 @@ final class AppModel {
             return
         }
         let chosen = routeOptions.first { $0.id == selected }?.expectedSeconds ?? 0
-        acceptedSeconds = max(0, chosen - (routeOptions.map(\.expectedSeconds).min() ?? chosen))
+        monitor.acceptedSeconds = max(0, chosen - (routeOptions.map(\.expectedSeconds).min() ?? chosen))
         // No snapshot can have arrived yet: the provider emits only on later fixes.
         coordinator.beginSession(proposal.session)
         proposal.expiry.cancel()
@@ -2190,7 +2117,7 @@ final class AppModel {
         } else {
             history.breakSegment()
         }
-        acceptedSeconds = 0
+        monitor.acceptedSeconds = 0
         ride = op.context
         if newJourney { describeRide(inGroup: group.isActive) }
         stage = .navigating(op.pending)
@@ -2375,7 +2302,7 @@ final class AppModel {
 
     func stopNavigation(keepingGroup: Bool = false) {
         if freeRide != nil { return endFreeRide() }
-        endRouteChecks()
+        monitor.end()
         cancelStopSearch()
         signalRetry?.cancel()
         arrivalTimer?.cancel()
@@ -2510,7 +2437,7 @@ final class AppModel {
 
     private func handleArrival() {
         guard !arrivalFinalized, let ride else { return }
-        endRouteChecks()
+        monitor.end()
         cancelStopSearch()
         switch ItineraryPolicy.arrival(ride) {
         case .reachedStop(let next):
@@ -2679,12 +2606,7 @@ final class AppModel {
             ? provider?.sharpBend : nil
         // The rider slows down for a turn that comes first.
         if let found = next, let turn = snapshot.step, turn.maneuver != .straight, turn.distanceMetres < found.distanceMetres { next = nil }
-        if next != bend { bend = next }
-        guard let next, next.isHeavy, next.along != bendSpoken?.along,
-              bendSpoken.map({ clock.now.duration(since: $0.at) >= Self.bendVoicePause }) ?? true else { return }
-        bendSpoken = (next.along, clock.now)
-        voice.announce(SpokenLine("\(next.isHairpin ? "Hairpin" : "Sharp bend") \(next.isLeft ? "left" : "right").",
-                                  "Curva \(next.isHairpin ? "muy cerrada" : "cerrada") a la \(next.isLeft ? "izquierda" : "derecha")."), aboutRoute: true)
+        monitor.showBend(next)
     }
 
     private func announceApproach(_ approach: RouteApproach) {
