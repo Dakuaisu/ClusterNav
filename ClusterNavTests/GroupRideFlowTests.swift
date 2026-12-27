@@ -210,6 +210,21 @@ struct GroupRideFlowTests {
         #expect(me.model.group.banner?.text == "Meera: all good")
     }
 
+    @Test func ridersWithTheSameNameAreToldApart() throws {
+        try joinBoth()
+        let other = RideHarness(relay: relay)
+        other.model.group.name = "Ravi"
+        other.model.joinGroup(try #require(me.model.group.membership?.invite))
+        friend.model.group.say(.help)
+        other.model.group.say(.help)
+        #expect(me.model.group.banner?.text == "Ravi: needs help\nRavi: needs help")
+        other.model.group.say(.allGood)
+        #expect(me.model.group.banner?.text == "Ravi: needs help" && me.model.group.banner?.urgent == true, "the first one still does")
+        friend.model.group.name = "Ravi K"
+        friend.model.group.say(.allGood)
+        #expect(me.model.group.banner?.text == "Ravi K: all good")
+    }
+
     @Test func anInvitationToAnotherGroupCanBeTakenInstead() throws {
         try joinBoth()
         let other = GroupInvite()

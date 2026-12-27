@@ -101,6 +101,8 @@ final class GroupRide {
     @ObservationIgnored private var tick: TimerToken?
     @ObservationIgnored private var retry: TimerToken?
     @ObservationIgnored private var bannerTimer: TimerToken?
+    /// Who needs help, in the order they asked. By rider, because two can have the same name and one can change it.
+    @ObservationIgnored private var calls: [(rider: UUID, text: String)] = []
     @ObservationIgnored private var warned: Set<UUID> = []
     @ObservationIgnored private var apartSince: [UUID: MonotonicInstant] = [:]
     @ObservationIgnored private var planSentAt: MonotonicInstant?
@@ -490,15 +492,19 @@ final class GroupRide {
 
     private func announce(_ event: GroupRoster.Event) {
         let line: SpokenLine
-        var urgent = false
         switch event {
         case .joined(let rider): return show("\(Self.called(rider)) joined")
         case .left(let rider): return show("\(Self.called(rider)) left the group")
-        case .note(let rider, let kind):
+        case .note(let id, let rider, let kind):
             line = SpokenLine("\(Self.called(rider)): \(Self.label(kind))",
                               "\(Self.called(rider, in: .spanish)): \(Self.label(kind, in: .spanish))")
-            urgent = kind == .help
-            if kind == .allGood { withdrawHelp(rider) }
+            if kind == .help {
+                if let index = calls.firstIndex(where: { $0.rider == id }) { calls[index].text = line.english } else { calls.append((id, line.english)) }
+                showCalls()
+            } else if kind == .allGood, calls.contains(where: { $0.rider == id }) {
+                calls.removeAll { $0.rider == id }
+                showCalls()
+            }
         case .meet(let rider):
             meetIsWaiting = false
             line = SpokenLine("\(Self.called(rider)) set a meeting point", "\(Self.called(rider, in: .spanish)) puso un punto de encuentro")
@@ -512,32 +518,26 @@ final class GroupRide {
             planIsWaiting = false
             line = SpokenLine("\(Self.called(rider)) shared a route to follow", "\(Self.called(rider, in: .spanish)) compartió una ruta para seguir")
         }
-        show(line.english, urgent: urgent)
+        show(line.english)
         speak?(line)
     }
 
-    private func show(_ text: String, urgent: Bool = false) {
-        // A call for help stays until it is dismissed, also when somebody else needs help too.
-        if let banner, banner.urgent {
-            guard urgent, !banner.text.components(separatedBy: "\n").contains(text) else { return }
-            self.banner = Banner(text: banner.text + "\n" + text, urgent: true)
-            return
-        }
+    private func show(_ text: String) {
+        // A call for help stays until it is dismissed or taken back.
+        guard calls.isEmpty else { return }
         bannerTimer?.cancel()
-        banner = Banner(text: text, urgent: urgent)
-        guard !urgent else { return }
+        banner = Banner(text: text, urgent: false)
         bannerTimer = timers.schedule(after: .seconds(8)) { [weak self] in self?.banner = nil }
     }
 
-    private func withdrawHelp(_ rider: String) {
-        guard let banner, banner.urgent else { return }
-        let others = banner.text.components(separatedBy: "\n").filter { $0 != "\(Self.called(rider)): \(Self.label(.help))" }
-        if others.isEmpty { dismissBanner() } else { self.banner = Banner(text: others.joined(separator: "\n"), urgent: true) }
+    private func showCalls() {
+        bannerTimer?.cancel()
+        banner = calls.isEmpty ? nil : Banner(text: calls.map(\.text).joined(separator: "\n"), urgent: true)
     }
 
     func dismissBanner() {
-        bannerTimer?.cancel()
-        banner = nil
+        calls = []
+        showCalls()
     }
 
     /// Once per separation: a friend far behind, or the lead far ahead.

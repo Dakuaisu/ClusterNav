@@ -29,7 +29,7 @@ public struct GroupRoster: Sendable {
     public enum Event: Sendable, Equatable {
         case joined(String)
         case left(String)
-        case note(String, GroupMessage.Note)
+        case note(UUID, String, GroupMessage.Note)
         case meet(String)
         case meetCleared(String)
         case plan(String)
@@ -92,7 +92,7 @@ public struct GroupRoster: Sendable {
         if let note = message.note, note.id != rider.lastNote {
             rider.lastNote = note.id
             if let kind = GroupMessage.Note(rawValue: note.kind), heldFor < (kind == .help ? Self.helpLifetime : Self.noteLifetime) {
-                events.append(.note(message.name, kind))
+                events.append(.note(message.rider, message.name, kind))
             }
         }
         if let index { riders[index] = rider } else { riders.append(rider) }

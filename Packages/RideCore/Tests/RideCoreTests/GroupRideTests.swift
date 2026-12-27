@@ -123,10 +123,10 @@ struct GroupRideTests {
     @Test func notesAreAnnouncedOnceAndOnlyWhenFresh() {
         var roster = GroupRoster()
         let fuel = GroupMessage.SentNote(kind: .fuel)
-        #expect(roster.receive(message(1, note: fuel), heldFor: .zero, now: time(0)) == [.joined("Ravi"), .note("Ravi", .fuel)])
+        #expect(roster.receive(message(1, note: fuel), heldFor: .zero, now: time(0)) == [.joined("Ravi"), .note(ravi, "Ravi", .fuel)])
         #expect(roster.receive(message(2, note: fuel), heldFor: .zero, now: time(2)).isEmpty)
         #expect(roster.receive(message(3, note: .init(kind: .wait)), heldFor: .seconds(90), now: time(4)).isEmpty)
-        #expect(roster.receive(message(4, note: .init(kind: .help)), heldFor: .seconds(90), now: time(5)) == [.note("Ravi", .help)])
+        #expect(roster.receive(message(4, note: .init(kind: .help)), heldFor: .seconds(90), now: time(5)) == [.note(ravi, "Ravi", .help)])
         #expect(roster.receive(message(5, note: .init(kind: .help)), heldFor: .seconds(601), now: time(5)).isEmpty)
         var future = GroupMessage.SentNote(kind: .help)
         future.kind = "somethingNew"
