@@ -531,8 +531,11 @@ struct DestinationConfirmation: View {
                         TextField("Name (optional)", text: $label)
                             .font(.headline)
                             .accessibilityIdentifier("labelField")
-                        Toggle(wasFavourite ? "Saved as favourite" : "Save as favourite", isOn: $saveAsFavourite)
-                            .accessibilityIdentifier("saveFavouriteToggle")
+                        Toggle(isOn: $saveAsFavourite) {
+                            Text(wasFavourite && saveAsFavourite ? "Saved as favourite" : "Save as favourite")
+                            if wasFavourite, !saveAsFavourite { Text("It will be removed from your favourites.") }
+                        }
+                        .accessibilityIdentifier("saveFavouriteToggle")
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Set as a one-tap shortcut")
                             Picker("Shortcut", selection: $shortcut) {
