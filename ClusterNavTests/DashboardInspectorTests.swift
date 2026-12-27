@@ -36,6 +36,15 @@ struct DashboardInspectorTests {
         #expect(radio.cancels == [bike.identifier] && bike.delegate == nil && bike.writes.isEmpty && bike.listens.isEmpty)
     }
 
+    @Test func bluetoothThatIsOffIsNotTakenForADistantBike() throws {
+        let bike = FakeBike(name: "Bike"), (inspector, radio) = inspector([bike])
+        inspector.scan()
+        inspector.found(bike.identifier, name: "Bike", services: [], rssi: -50)
+        radio.state = .poweredOff
+        inspector.read(try #require(inspector.devices.first))
+        #expect(inspector.step == .failed("Turn Bluetooth on and allow it for ClusterNav first."))
+    }
+
     @Test func anotherDevicesAnswersDoNotCount() throws {
         let first = FakeBike(name: "First"), second = FakeBike(name: "Second"), (inspector, _) = inspector([first, second])
         inspector.scan()

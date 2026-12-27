@@ -31,6 +31,7 @@ final class DashboardInspector: NSObject {
     @ObservationIgnored private var unread: Set<CBUUID> = []
     @ObservationIgnored private var timeout: TimerToken?
 
+    private static let radioOff = "Turn Bluetooth on and allow it for ClusterNav first."
     static let scanLimit: Duration = .seconds(30)
     static let readLimit: Duration = .seconds(20)
 
@@ -50,6 +51,7 @@ final class DashboardInspector: NSObject {
     func read(_ device: Device) {
         guard step == .scanning || step == .idle, let central else { return }
         stop()
+        guard central.state == .poweredOn else { return step = .failed(Self.radioOff) }
         guard let peripheral = central.known(device.id) else { return step = .failed("It's out of reach now. Look for it again.") }
         target = peripheral
         peripheral.delegate = self
@@ -95,7 +97,7 @@ final class DashboardInspector: NSObject {
         case .resetting where step == .scanning: break
         default:
             stop()
-            step = .failed("Turn Bluetooth on and allow it for ClusterNav first.")
+            step = .failed(Self.radioOff)
         }
     }
 
