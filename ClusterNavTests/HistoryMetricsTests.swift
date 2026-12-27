@@ -136,6 +136,22 @@ struct HistoryMetricsTests {
         #expect(Set(series.plotPoints.map(\.segment)).count == series.plotPoints.count)
     }
 
+    @Test func shortStretchesAreDrawnFromEndToEndInALongChart() {
+        let start = Date(timeIntervalSince1970: 1_710_000_000)
+        let coordinate = Coordinate(latitude: 12.97, longitude: 77.59)!
+        // A recording of five hours with a break every twenty minutes, and a few seconds between two of them.
+        let points = (0..<18_000).filter { $0 % 1_200 > 60 || (20..<25).contains($0 % 1_200) }.map { second in
+            RideTrackPoint(coordinate: coordinate, timestamp: start.addingTimeInterval(Double(second)), horizontalAccuracy: 5, speed: 10)
+        }
+        let series = RideChartSeries(segments: [points], metric: .speed)
+        #expect(series.plotPoints.count <= RideChartSeries.maximumPlotPoints)
+        let recorded = Dictionary(grouping: series.samples, by: \.segment), drawn = Dictionary(grouping: series.plotPoints, by: \.segment)
+        #expect(recorded.count == 30 && drawn.count == 30)
+        for (segment, samples) in recorded {
+            #expect(drawn[segment]?.first?.id == samples.first?.id && drawn[segment]?.last?.id == samples.last?.id)
+        }
+    }
+
     @Test func aVagueHeightIsNotDrawn() {
         let coordinate = Coordinate(latitude: 12.97, longitude: 77.59)!
         let points = [4.0, 0, 80, 30].enumerated().map { second, accuracy in

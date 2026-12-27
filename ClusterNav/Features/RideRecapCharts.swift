@@ -103,10 +103,13 @@ struct RideChartSeries: Sendable {
 
     private static func downsample(_ readings: [RideChartPoint]) -> [RideChartPoint] {
         guard readings.count > maximumPlotPoints else { return readings }
-        let buckets = maximumPlotPoints / 4
+        // Where each line begins and ends, or short ones would be missing. Not when there are too many to draw.
+        var kept = Set(readings.indices.filter { i in
+            i == 0 || i == readings.count - 1 || readings[i - 1].segment != readings[i].segment || readings[i + 1].segment != readings[i].segment
+        })
+        if kept.count > maximumPlotPoints / 2 { kept = [] }
+        let buckets = (maximumPlotPoints - kept.count) / 4
         let size = (readings.count + buckets - 1) / buckets
-        var result: [RideChartPoint] = []
-        result.reserveCapacity(maximumPlotPoints)
         for start in stride(from: 0, to: readings.count, by: size) {
             if Task.isCancelled { return [] }
             let end = min(start + size, readings.count)
@@ -115,11 +118,9 @@ struct RideChartSeries: Sendable {
                 if readings[index].value < readings[minimum].value { minimum = index }
                 if readings[index].value > readings[maximum].value { maximum = index }
             }
-            for index in Set([start, minimum, maximum, end - 1]).sorted() {
-                result.append(readings[index])
-            }
+            kept.formUnion([start, minimum, maximum, end - 1])
         }
-        return result
+        return kept.sorted().map { readings[$0] }
     }
 }
 
