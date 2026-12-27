@@ -266,6 +266,17 @@ struct ReviewRegressionTests {
         #expect(try storage.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
     }
 
+    /// The size of a link is its own, not that of the file it leads to.
+    @Test func aFileThatTurnsOutTooLargeIsNotRead() throws {
+        let storage = TestStorage.directory(), target = storage.appendingPathComponent("target.json")
+        try FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
+        let bytes = Data("{\"schemaVersion\":1,\"payload\":\"\(String(repeating: "x", count: 5_000))\"}".utf8)
+        try bytes.write(to: target)
+        try FileManager.default.createSymbolicLink(at: storage.appendingPathComponent("record.json"), withDestinationURL: target)
+        let file = RecordFile<String>(directory: storage, name: "record.json", schemaVersion: 1, maxBytes: 4_000)
+        #expect(throws: StoreError.tooLarge(bytes: bytes.count, limit: 4_000)) { try file.load() }
+    }
+
     @Test func m4RecoveryWithUnreadableJournalDoesNotOverwrite() throws {
         let storage = TestStorage.directory()
         try FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)

@@ -97,6 +97,8 @@ final class RecordFile<Payload: Codable> {
         } catch {
             throw .unavailable((error as NSError).domain)
         }
+        // It may have grown since, or its size couldn't be told.
+        guard data.count <= maxBytes else { throw .tooLarge(bytes: data.count, limit: maxBytes) }
         guard let header = try? JSONDecoder().decode(Header.self, from: data) else { throw .corrupt }
         guard header.schemaVersion == schemaVersion else { throw .unknownSchema(header.schemaVersion) }
         guard let envelope = try? JSONDecoder().decode(Envelope.self, from: data) else { throw .corrupt }
