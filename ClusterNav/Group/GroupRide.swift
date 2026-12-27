@@ -89,6 +89,8 @@ final class GroupRide {
     @ObservationIgnored private let file: RecordFile<Membership>
     @ObservationIgnored private var position: LocationSample?
     @ObservationIgnored private var note: OutgoingNote?
+    /// A call for help, or its taking back, that goes on once the newer message is over.
+    @ObservationIgnored private var interrupted: OutgoingNote?
     /// The network changed; the connection has until then to prove it still works.
     @ObservationIgnored private var probe: (ping: Int, until: MonotonicInstant)?
     @ObservationIgnored private var lastStamp: Int64 = 0
@@ -120,15 +122,16 @@ final class GroupRide {
     private struct OutgoingNote {
         let sent: GroupMessage.SentNote
         let kind: GroupMessage.Note
+        /// Somebody needs help, or no longer does.
+        let isAboutHelp: Bool
         let written: MonotonicInstant
         /// The relay has it since then. It is repeated for a while longer, for friends who were without signal.
         var provenAt: MonotonicInstant?
 
         @MainActor func isOver(at now: MonotonicInstant) -> Bool {
-            if let provenAt { return now.duration(since: provenAt) >= (kind == .help ? GroupRoster.helpLifetime : GroupRide.noteLifetime) }
-            // Old news isn't worth sending, except that someone needs help.
-            let limit = GroupRide.unsentNoteLifetime
-            return kind != .help && now.duration(since: written) >= limit
+            if let provenAt { return now.duration(since: provenAt) >= (isAboutHelp ? GroupRoster.helpLifetime : GroupRide.noteLifetime) }
+            // Other old news isn't worth sending.
+            return !isAboutHelp && now.duration(since: written) >= GroupRide.unsentNoteLifetime
         }
     }
 
@@ -234,7 +237,7 @@ final class GroupRide {
         connection = .offline
         roster = GroupRoster()
         position = nil
-        note = nil
+        (note, interrupted) = (nil, nil)
         lastSent = nil
         warned = []
         apartSince = [:]
@@ -268,7 +271,10 @@ final class GroupRide {
             show("Still sending: \(Self.label(.help))")
             return false
         }
-        note = OutgoingNote(sent: GroupMessage.SentNote(kind: kind), kind: kind, written: clock.now)
+        forgetOldNote()
+        let isAboutHelp = kind == .help || kind == .allGood && (note?.isAboutHelp == true || interrupted != nil)
+        interrupted = isAboutHelp ? nil : note?.isAboutHelp == true ? note : interrupted
+        note = OutgoingNote(sent: GroupMessage.SentNote(kind: kind), kind: kind, isAboutHelp: isAboutHelp, written: clock.now)
         noteIsWaiting = true
         show(connection == .online ? "Sending: \(Self.label(kind))" : Self.later(kind))
         send()
@@ -313,9 +319,10 @@ final class GroupRide {
     }
 
     private func forgetOldNote() {
-        guard let note, note.isOver(at: clock.now) else { return }
-        self.note = nil
-        noteIsWaiting = false
+        if interrupted?.isOver(at: clock.now) == true { interrupted = nil }
+        guard let old = note, old.isOver(at: clock.now) else { return }
+        (note, interrupted) = (interrupted, nil)
+        noteIsWaiting = note.map { $0.provenAt == nil } ?? false
     }
 
     private func sendIfDue() {

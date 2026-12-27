@@ -14,7 +14,9 @@ public struct GroupRider: Sendable, Equatable, Identifiable {
     var sent: Int64
     var heardAt: MonotonicInstant
     var anchor: Coordinate?
-    var lastNote: UUID?
+    /// The last few, because a call for help goes on after another message.
+    var notes: [UUID] = []
+    var needsHelp = false
 
     public func age(at now: MonotonicInstant) -> Duration { max(now.duration(since: measuredAt), .zero) }
     /// Older than this and they are shown where they were last seen, not where they are.
@@ -43,6 +45,7 @@ public struct GroupRoster: Sendable {
     /// Except a call for help: long enough for a friend to come out of a stretch without signal.
     public static let helpLifetime: Duration = .seconds(600)
     static let maxRiders = 32
+    static let maxNotes = 10
     static let movedMetres = 30.0
 
     public private(set) var riders: [GroupRider] = []
@@ -89,10 +92,14 @@ public struct GroupRoster: Sendable {
                 rider.stoppedSince = measured
             }
         }
-        if let note = message.note, note.id != rider.lastNote {
-            rider.lastNote = note.id
-            if let kind = GroupMessage.Note(rawValue: note.kind), heldFor < (kind == .help ? Self.helpLifetime : Self.noteLifetime) {
-                events.append(.note(message.rider, message.name, kind))
+        if let note = message.note, !rider.notes.contains(note.id) {
+            rider.notes = (rider.notes + [note.id]).suffix(Self.maxNotes)
+            if let kind = GroupMessage.Note(rawValue: note.kind) {
+                let isAboutHelp = kind == .help || kind == .allGood && rider.needsHelp
+                if heldFor < (isAboutHelp ? Self.helpLifetime : Self.noteLifetime) {
+                    if isAboutHelp { rider.needsHelp = kind == .help }
+                    events.append(.note(message.rider, message.name, kind))
+                }
             }
         }
         if let index { riders[index] = rider } else { riders.append(rider) }

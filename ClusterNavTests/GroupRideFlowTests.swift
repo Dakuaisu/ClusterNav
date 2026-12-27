@@ -210,6 +210,53 @@ struct GroupRideFlowTests {
         #expect(me.model.group.banner?.text == "Meera: all good")
     }
 
+    /// Somebody may come out of a stretch without signal minutes later.
+    @Test func aCallForHelpGoesOnAfterAnotherMessage() throws {
+        try joinBoth()
+        func newcomerSees() throws -> String? {
+            let newcomer = RideHarness(relay: relay)
+            newcomer.model.group.name = "Meera"
+            newcomer.model.joinGroup(try #require(me.model.group.membership?.invite))
+            defer { newcomer.model.group.leave() }
+            return newcomer.model.group.banner.flatMap { $0.urgent ? $0.text : nil }
+        }
+        me.model.group.say(.help)
+        wait(4)
+        friend.model.group.dismissBanner()
+        me.model.group.say(.pullOver)
+        #expect(friend.model.group.banner?.text == "Asha: pulling over")
+        wait(60)
+        #expect(try newcomerSees() == "Asha: needs help" && friend.model.group.banner?.urgent != true, "once is enough for the others")
+        me.model.group.say(.wait)
+        me.model.group.say(.allGood)
+        wait(60)
+        #expect(try newcomerSees() == nil)
+        me.model.group.say(.help)
+        wait(4)
+        me.model.group.say(.wait)
+        wait(11 * 60)
+        #expect(try newcomerSees() == nil, "ten minutes, as without the other message")
+    }
+
+    /// Or the friend goes looking for somebody who has long been fine.
+    @Test func takingBackACallForHelpReachesAFriendWhoHadNoSignal() throws {
+        try joinBoth()
+        me.model.group.say(.help)
+        #expect(friend.model.group.banner?.urgent == true)
+        friend.groupTransport.reachable = false
+        friend.groupTransport.drop()
+        friend.groupTransport.onClose?(nil)
+        me.model.group.say(.wait)
+        me.model.group.say(.allGood)
+        wait(4)
+        me.model.group.say(.fuel)
+        wait(180)
+        friend.groupTransport.reachable = true
+        friend.connectivity.set(true)
+        wait(3)
+        #expect(friend.model.group.banner?.text == "Asha: all good" && friend.model.group.banner?.urgent == false)
+    }
+
     @Test func ridersWithTheSameNameAreToldApart() throws {
         try joinBoth()
         let other = RideHarness(relay: relay)

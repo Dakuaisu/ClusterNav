@@ -140,6 +140,20 @@ struct GroupRideTests {
         #expect(roster.receive(message(6, note: future), heldFor: .zero, now: time(6)).isEmpty)
     }
 
+    @Test func aCallForHelpThatGoesOnIsAnnouncedOnce() {
+        var roster = GroupRoster()
+        let help = GroupMessage.SentNote(kind: .help), fuel = GroupMessage.SentNote(kind: .fuel)
+        _ = roster.receive(message(1), heldFor: .zero, now: time(0))
+        var heard: [GroupRoster.Event] = []
+        for (sent, note) in [help, help, fuel, fuel, help].enumerated() {
+            heard += roster.receive(message(Int64(sent + 2), note: note), heldFor: .zero, now: time(Double(sent)))
+        }
+        #expect(heard == [.note(ravi, "Ravi", .help), .note(ravi, "Ravi", .fuel)])
+        #expect(roster.receive(message(9, note: .init(kind: .allGood)), heldFor: .seconds(300), now: time(9)) == [.note(ravi, "Ravi", .allGood)],
+                "old news, but not of a call that is still on screen")
+        #expect(roster.receive(message(10, note: .init(kind: .allGood)), heldFor: .seconds(300), now: time(10)).isEmpty)
+    }
+
     @Test func theNewestMeetingPointWins() {
         var roster = GroupRoster()
         _ = roster.receive(message(1), heldFor: .zero, now: time(0))
