@@ -459,7 +459,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     }
 
     func commitFasterRoute(_ offer: FasterRouteOffer) -> Bool {
-        guard guiding, let fix = lastFix, let candidate = prepared[offer.handle]?.candidates.first,
+        guard guiding, let fix = lastFix, clock.now < fix.expiresAt, let candidate = prepared[offer.handle]?.candidates.first,
               let line = RouteLine(candidate.route),
               case .onLine(let along) = line.join(from: fix.sample.coordinate, progress: 0) else { return false }
         prepared[offer.handle]?.candidates = [Self.remainder(of: candidate, line, from: along)]

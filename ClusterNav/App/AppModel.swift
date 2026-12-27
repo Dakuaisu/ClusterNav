@@ -1967,6 +1967,8 @@ final class AppModel {
 
     @discardableResult
     func takeFasterRoute() -> Bool {
+        // Without a current position the turn-off may already be behind the rider. The next one tells.
+        guard health.directionEligible else { return false }
         guard let offer = fasterRoute, operation == nil, isRiding, !arrivalFinalized, var context = ride,
               provider?.commitFasterRoute(offer) == true else {
             withdrawFasterRoute()

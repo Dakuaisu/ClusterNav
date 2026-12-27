@@ -109,6 +109,17 @@ struct FasterRouteTests {
         #expect(h.spy.fasterCommitted.isEmpty && h.model.fasterRoute == nil)
     }
 
+    /// The turn-off may already be behind the rider, for instance in a tunnel.
+    @Test func aTapWithoutACurrentPositionWaitsForOne() throws {
+        h.model.switchesToFasterRoutes = false
+        let offer = try offered()
+        h.wait(6)
+        #expect(!h.model.health.directionEligible)
+        #expect(!h.model.takeFasterRoute() && h.spy.fasterCommitted.isEmpty && h.model.fasterRoute == offer)
+        h.emit()
+        #expect(h.model.takeFasterRoute() && h.spy.fasterCommitted == [offer.handle])
+    }
+
     @Test func aTurnOnTheOldRouteIsNotSpokenOverTheSwitch() throws {
         _ = try offered()
         h.speech.finish()

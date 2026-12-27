@@ -195,6 +195,7 @@ struct ActiveRideView: View {
                     fasterRouteButton(model.switchesToFasterRoutes ? "Cancel" : "Keep mine", fill: .white.opacity(0.16)) { model.declineFasterRoute() }
                         .accessibilityIdentifier("keepRouteButton")
                     fasterRouteButton(model.switchesToFasterRoutes ? "Switch now" : "Switch", fill: RideTheme.cobalt, text: RideTheme.onCobalt) { model.takeFasterRoute() }
+                        .disabled(!model.health.directionEligible)
                         .accessibilityIdentifier("switchRouteButton")
                 }
                 .buttonStyle(PressStyle())
