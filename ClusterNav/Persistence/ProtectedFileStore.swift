@@ -162,20 +162,21 @@ enum StorageLocation {
     }
 
     /// False until the phone has been unlocked once after a restart, told by a file protected like all the others.
-    static func isReadable(in directory: URL = standard) -> Bool {
+    static func isReadable(in directory: URL = standard, io: RecordIO = .real) -> Bool {
         let probe = directory.appendingPathComponent("unlocked")
-        func write() -> Bool {
-            (try? Data([1]).write(to: probe, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
+        if (try? Data(contentsOf: probe)) == nil {
+            do {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                // Once unlocked it can be replaced, so a damaged one doesn't keep the rider out.
+                try io.write(Data([1]), probe)
+            } catch CocoaError.fileWriteNoPermission {
+                return false
+            } catch {
+                // A phone without any room left says nothing about its lock.
+            }
         }
-        do {
-            _ = try Data(contentsOf: probe)
-        } catch CocoaError.fileReadNoPermission {
-            // Once unlocked it could be replaced, so a damaged one can't keep the rider out.
-            return write()
-        } catch {
-            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            _ = write()
-        }
+        // Every file is left out by itself too, but only a moment after it was written.
+        try? io.excludeFromBackup(directory)
         return true
     }
 }

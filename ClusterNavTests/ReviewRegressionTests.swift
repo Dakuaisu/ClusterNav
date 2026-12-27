@@ -256,6 +256,14 @@ struct ReviewRegressionTests {
         #expect(!StorageLocation.isReadable(in: storage))
         try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: storage.path)
         #expect(StorageLocation.isReadable(in: storage), "a damaged file alone must not keep the rider out")
+        // After an update from a version that didn't write this file yet.
+        try files.removeItem(atPath: probe)
+        try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: storage.path)
+        #expect(!StorageLocation.isReadable(in: storage))
+        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: storage.path)
+        #expect(StorageLocation.isReadable(in: storage, io: Self.failingIO()), "no room left says nothing about the lock")
+        #expect(StorageLocation.isReadable(in: storage))
+        #expect(try storage.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
     }
 
     @Test func m4RecoveryWithUnreadableJournalDoesNotOverwrite() throws {
