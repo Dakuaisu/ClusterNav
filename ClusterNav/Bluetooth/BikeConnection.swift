@@ -307,7 +307,9 @@ final class BikeConnection: NSObject {
     func connectRemembered(automatically: Bool = false) {
         if radioIsWaiting, rememberedBikeID != nil { return turnOnRadio() }
         guard let id = rememberedBikeID, releasingLink || !lifecycle.isCurrent(id), let central, central.state == .poweredOn else { return }
-        guard let target = central.known(id) ?? connectedElsewhere(id) else { return look(for: id, automatically: automatically) }
+        // One that iOS gave back at the start may be in neither list.
+        let held = peripheral.flatMap { $0.identifier == id ? $0 : nil }
+        guard let target = held ?? central.known(id) ?? connectedElsewhere(id) else { return look(for: id, automatically: automatically) }
         lifecycle.resetRetryBudget()
         if releasingLink || (peripheral.map { lifecycle.isCurrent($0.identifier) } ?? false) {
             releaseLink(thenConnect: target)

@@ -97,6 +97,18 @@ struct BikeLinkTests {
         #expect(h.link.state.isReady)
     }
 
+    @Test(arguments: [CBPeripheralState.connected.rawValue, CBPeripheralState.disconnected.rawValue])
+    func aConnectionIOSGivesBackIsKeptWhenItIsInNoList(_ state: Int) throws {
+        let bike = FakeBike(name: "Pulsar"), h = remembered(bike, state: .unknown)
+        bike.state = try #require(CBPeripheralState(rawValue: state))
+        h.link.restored([bike])
+        h.radio.state = .poweredOn
+        h.link.radioChanged()
+        #expect(h.radio.scans == 0, "a connected bike doesn't advertise, so a scan would never find it")
+        h.open(bike, .bajaj)
+        #expect(h.link.state.isReady)
+    }
+
     // MARK: Scanning
 
     @Test func anotherBikeCanBeLookedForWhileTheOldOneIsAway() {
