@@ -1885,7 +1885,8 @@ final class AppModel {
         trafficTimer?.cancel()
         trafficDelay = minutes
         trafficTimer = timers.schedule(after: Self.trafficDelayLifetime) { [weak self] in self?.trafficDelay = nil }
-        voice.announce(SpokenLine("Traffic ahead. About \(minutes) minutes more.", "Hay tráfico más adelante. Unos \(minutes) minutos más."))
+        voice.announce(SpokenLine("Traffic ahead. About \(minutes) minutes more.", "Hay tráfico más adelante. Unos \(minutes) minutos más."),
+                       aboutRoute: true)
     }
 
     func dismissTrafficDelay() {
@@ -1904,7 +1905,8 @@ final class AppModel {
                                   + (switchesToFasterRoutes ? " Switching soon, unless you cancel." : ""),
                                   "Hay una ruta más rápida. Ahorra unos \(offer.minutes) minutos."
                                   + (offer.option.hasTolls ? " Tiene peajes." : "")
-                                  + (switchesToFasterRoutes ? " Cambiaremos pronto, a menos que canceles." : "")))
+                                  + (switchesToFasterRoutes ? " Cambiaremos pronto, a menos que canceles." : "")),
+                       aboutRoute: true)
     }
 
     private func fasterOfferUnanswered() {
@@ -1930,7 +1932,7 @@ final class AppModel {
         fasterRoute = nil
         acceptedSeconds = 0
         coordinator.replaceRoute()
-        voice.reset()
+        voice.newRoute()
         context.preferences = routePreferences
         ride = context
         recovery.commit(context, startedAt: rideStartedAt ?? clock.wallNow, now: clock.wallNow)
@@ -2222,7 +2224,7 @@ final class AppModel {
         arrivalFinalized = false
         approachAnnounced = false
         recoveryOffer = nil
-        voice.reset()
+        voice.newRoute()
         liveActivity.start(destination: RideView.title(pending))
         // Everything the ride records is set up before guidance starts: the first fix
         // can arrive synchronously inside startGuidance() and may already be an arrival.
@@ -2272,7 +2274,7 @@ final class AppModel {
         if newJourney { describeRide(inGroup: group.isActive) }
         stage = .navigating(op.pending)
         arrivalFinalized = false
-        voice.reset()
+        voice.newRoute()
         if newJourney || targetChanged { liveActivity.start(destination: RideView.title(op.pending)) }
         recovery.commit(op.context, startedAt: rideStartedAt ?? now, now: now)
         if let item = op.pending.inboxItem { inbox.consume(item) }
@@ -2589,7 +2591,7 @@ final class AppModel {
             fixture = nil
             provider?.stop()
             coordinator.endSession()
-            voice.reset()
+            voice.newRoute()
             history.breakSegment()
             history.checkpoint(now: clock.wallNow)
             tracks.pause()
@@ -2727,7 +2729,7 @@ final class AppModel {
               bendSpoken.map({ clock.now.duration(since: $0.at) >= Self.bendVoicePause }) ?? true else { return }
         bendSpoken = (next.along, clock.now)
         voice.announce(SpokenLine("\(next.isHairpin ? "Hairpin" : "Sharp bend") \(next.isLeft ? "left" : "right").",
-                                  "Curva \(next.isHairpin ? "muy cerrada" : "cerrada") a la \(next.isLeft ? "izquierda" : "derecha")."))
+                                  "Curva \(next.isHairpin ? "muy cerrada" : "cerrada") a la \(next.isLeft ? "izquierda" : "derecha")."), aboutRoute: true)
     }
 
     private func announceApproach(_ approach: RouteApproach) {
@@ -2736,7 +2738,8 @@ final class AppModel {
         let metres = Int(approach.metres)
         voice.announce(SpokenLine(
             "No directions from here. Your route is \(VoicePromptPlanner.spoken(metres)) to the \(approach.compass).",
-            "Sin indicaciones desde aquí. Tu ruta está a \(VoicePromptPlanner.spoken(metres, in: .spanish)), hacia el \(approach.compass(in: .spanish))."))
+            "Sin indicaciones desde aquí. Tu ruta está a \(VoicePromptPlanner.spoken(metres, in: .spanish)), hacia el \(approach.compass(in: .spanish))."),
+            aboutRoute: true)
     }
 
     func repeatInstruction() {
@@ -2816,14 +2819,14 @@ final class AppModel {
         guard let new else {
             let hasFix = provider?.lastFix.map { clock.now < $0.expiresAt } ?? false
             if had, isRiding, !arrivalFinalized, health.estimating, !hasFix, guidance.map({ !isCurrent($0) }) ?? true {
-                voice.announce(SpokenLine("Directions are paused until GPS is back.", "Indicaciones en pausa hasta que vuelva el GPS."))
+                voice.announce(SpokenLine("Directions are paused until GPS is back.", "Indicaciones en pausa hasta que vuelva el GPS."), aboutRoute: true)
             }
             estimateWarned = nil
             return
         }
         guard new.isNear || new.step.distanceMetres <= 500, estimateWarned != new.step.sequence else { return }
         estimateWarned = new.step.sequence
-        voice.announce(new.spokenWarning)
+        voice.announce(new.spokenWarning, aboutRoute: true)
     }
 
     private func isCurrent(_ snapshot: NavigationSnapshot) -> Bool {

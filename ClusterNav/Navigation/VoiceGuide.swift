@@ -88,9 +88,14 @@ final class VoiceGuide {
     /// hold cut it. Its maneuver is spoken again, with the current distance, as soon as
     /// audio is back and it is still the next maneuver.
     @ObservationIgnored private var lost: VoicePrompt?
-    /// News about the group being spoken; any direction cuts it.
-    @ObservationIgnored private var announcing = false
-    @ObservationIgnored private var announcement: SpokenLine?
+    private struct Announcement {
+        let line: SpokenLine
+        /// Wrong once the rider is on another route.
+        let isAboutRoute: Bool
+    }
+    /// News being spoken, which any direction cuts, and news waiting for directions to finish.
+    @ObservationIgnored private var announcing: Announcement?
+    @ObservationIgnored private var announcement: Announcement?
     @ObservationIgnored private var latest: NavigationSnapshot?
     @ObservationIgnored private var nextTag = 0
     @ObservationIgnored private var eligible = false
@@ -126,11 +131,16 @@ final class VoiceGuide {
         }
     }
 
-    /// A new ride or leg: forget every stage spoken so far.
-    func reset() {
+    /// Another route or leg: forget every stage spoken so far, and cut what is about the old one.
+    func newRoute() {
         planner = VoicePromptPlanner(style: style)
         latest = nil
-        lost = nil
+        cutRoute()
+    }
+
+    /// The ride is over.
+    func reset() {
+        newRoute()
         silence()
     }
 
@@ -143,10 +153,7 @@ final class VoiceGuide {
 
     /// `eligible` is ride health's verdict: turns are spoken only on current guidance.
     func handle(_ snapshot: NavigationSnapshot, eligible: Bool) {
-        if let latest, latest.session != snapshot.session || latest.generation != snapshot.generation {
-            lost = nil
-            silence()
-        }
+        if let latest, latest.session != snapshot.session || latest.generation != snapshot.generation { cutRoute() }
         latest = snapshot
         self.eligible = eligible
         dropObsoleteTurns()
@@ -191,23 +198,25 @@ final class VoiceGuide {
     func speakSample(_ text: String) {
         guard holds.isEmpty else { return }
         pending = nil
-        if current != nil {
-            current = nil
-            speech.stop()
-        }
+        stopSpeaking()
         say(VoicePrompt(text: text, priority: .status, session: SessionID(), generation: RouteGeneration(0)))
     }
 
-    /// News about the group. Waits for directions to finish and never delays one.
-    func announce(_ line: SpokenLine) {
+    /// News, for instance about the group. Waits for directions to finish and never delays one. What is
+    /// about the route being ridden is dropped with it.
+    func announce(_ line: SpokenLine, aboutRoute: Bool = false) {
+        announce(Announcement(line: line, isAboutRoute: aboutRoute))
+    }
+
+    private func announce(_ news: Announcement) {
         guard enabled, holds.isEmpty else { return }
         guard current == nil else {
-            announcement = line
+            announcement = news
             return
         }
         announcement = nil
-        say(VoicePrompt(text: line.text(in: language), priority: .status, session: SessionID(), generation: RouteGeneration(0)))
-        announcing = current != nil
+        say(VoicePrompt(text: news.line.text(in: language), priority: .status, session: SessionID(), generation: RouteGeneration(0)))
+        announcing = current == nil ? nil : news
     }
 
     /// A call never silences directions. The interruption it causes (in either order) is ignored.
@@ -228,10 +237,9 @@ final class VoiceGuide {
         // A turn for another maneuver replaces one still being spoken: the rider has moved on.
         let supersedes = prompt.priority == .turn && current.prompt.priority == .turn
             && prompt.step != current.prompt.step
-        if prompt.priority > current.prompt.priority || supersedes || announcing {
+        if prompt.priority > current.prompt.priority || supersedes || announcing != nil {
             pending = nil
-            speech.stop()
-            self.current = nil
+            stopSpeaking()
             say(prompt)
         } else if pending == nil || prompt.priority >= pending!.priority {
             pending = prompt
@@ -245,7 +253,6 @@ final class VoiceGuide {
             return
         }
         activationFailed = false
-        announcing = false
         nextTag += 1
         current = (nextTag, prompt)
         let asleep = lastSound.map { now() - $0 > Self.headsetSleepsAfter } ?? true
@@ -255,17 +262,24 @@ final class VoiceGuide {
 
     private func finished(_ tag: Int) {
         guard current?.tag == tag else { return }
-        current = nil
+        (current, announcing) = (nil, nil)
         lastSound = now()
         let next = pending
         pending = nil
-        if let next, holds.isEmpty, isCurrent(next, speaking: false) {
-            say(next)
-        } else if let announcement {
-            announce(announcement)
-        } else {
-            audio.deactivate()
-        }
+        if let next, holds.isEmpty, isCurrent(next, speaking: false) { say(next) } else { goOn() }
+    }
+
+    /// Nothing is being said any more: news that waited, or quiet.
+    private func goOn() {
+        if let announcement { announce(announcement) } else { audio.deactivate() }
+    }
+
+    /// The headset that played this is awake.
+    private func stopSpeaking() {
+        guard current != nil else { return }
+        lastSound = now()
+        (current, announcing) = (nil, nil)
+        speech.stop()
     }
 
     /// Whether a turn prompt may be (or keep being) spoken. Status prompts always may.
@@ -283,10 +297,16 @@ final class VoiceGuide {
         if let pending, !isCurrent(pending, speaking: false) { self.pending = nil }
         if let lost, !isCurrent(lost, speaking: false) { self.lost = nil }
         if let current, !isCurrent(current.prompt, speaking: true) {
-            self.current = nil
-            speech.stop()
-            if let announcement { announce(announcement) } else { audio.deactivate() }
+            stopSpeaking()
+            goOn()
         }
+    }
+
+    private func cutRoute() {
+        (lost, pending) = (nil, nil)
+        if announcement?.isAboutRoute == true { announcement = nil }
+        if announcing?.isAboutRoute ?? true { stopSpeaking() }
+        if current == nil { goOn() }
     }
 
     /// Stops talking. A turn cut that way is said again when it can be.
@@ -298,11 +318,7 @@ final class VoiceGuide {
     private func silence() {
         pending = nil
         announcement = nil
-        if current != nil {
-            lastSound = now()
-            current = nil
-            speech.stop()
-        }
+        stopSpeaking()
         audio.deactivate()
     }
 

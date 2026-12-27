@@ -34,7 +34,69 @@ struct VoiceRecoveryTests {
 
     // MARK: Changing routes
 
+    @Test func newsIsNotCutByANewRoute() {
+        voice.announce(help)
+        voice.newRoute()
+        turn(5_000, generation: 1)
+        #expect(speech.texts == ["Ravi: needs help"] && speech.stops == 0)
+        turn(290, generation: 1)
+        #expect(speech.stops == 1 && speech.texts.count == 2, "a direction still comes first")
+    }
+
+    @Test func newsThatWaitedForAnOldDirectionIsSaidInItsPlace() {
+        turn(290)
+        voice.announce(help)
+        turn(5_000, generation: 1)
+        #expect(speech.texts == ["In 300 metres, turn left.", "Ravi: needs help"] && speech.stops == 1)
+    }
+
+    @Test func whatIsAboutTheOldRouteGoesWithIt() {
+        let traffic = SpokenLine("Traffic ahead.", "")
+        turn(290)
+        voice.announce(traffic, aboutRoute: true)
+        turn(5_000, generation: 1)
+        #expect(speech.texts.count == 1 && audio.log.last == "deactivate")
+        voice.announce(traffic, aboutRoute: true)
+        #expect(speech.texts.count == 2)
+        voice.newRoute()
+        #expect(speech.stops == 2 && audio.log.last == "deactivate")
+    }
+
+    @Test func theEndOfARideIsQuiet() {
+        voice.announce(help)
+        voice.reset()
+        #expect(speech.stops == 1 && audio.log.last == "deactivate")
+    }
+
+    @Test func theAnswerToALockScreenButtonIsHeardToItsEnd() {
+        let h = RideHarness()
+        h.startRide(stop: h.fuel)
+        h.spy.riddenLine = (RouteLine(points: [h.office, FakeDirections.point(h.office, x: 0, y: 9_000)])!, 0)
+        h.emit(metres: 5_000)
+        h.wait()
+        h.model.blockRoadFromLockScreen()
+        #expect(h.speech.texts == ["Looking for a way round the next 500 metres."])
+        h.spy.pendingReroute?(.success(()))
+        h.emit(metres: 5_000, generation: 1)
+        #expect(h.speech.stops == 0)
+        h.speech.finish()
+        h.wait()
+        h.model.skipFromLockScreen(stop: h.model.ride!.itinerary.stop!.id.uuidString)
+        #expect(h.speech.texts.last == "Skipping Fuel. Finding a route to Office.")
+        h.spy.pendingRoute?(.success(h.spy.options))
+        h.emit(metres: 5_000)
+        #expect(h.model.ride?.itinerary.stops.isEmpty == true && h.speech.stops == 0)
+    }
+
     // MARK: The headset
+
+    @Test func aHeadsetThatJustPlayedSomethingGetsNoSecondChime() {
+        turn(290)
+        watch.now += .seconds(5)
+        voice.announce(SpokenLine("No GPS.", ""))
+        voice.setEligible(false)
+        #expect(speech.texts.last == "No GPS." && speech.chimes == 1)
+    }
 
     // MARK: The audio system
 
