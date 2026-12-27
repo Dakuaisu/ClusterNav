@@ -215,6 +215,7 @@ final class RideHistoryStore {
     /// The rider no longer wants destinations kept.
     func forgetNames() {
         recording?.about?.title = nil
+        guard contents.draft?.about?.title != nil || contents.rides.contains(where: { $0.about?.title != nil }) else { return }
         contents.draft?.about?.title = nil
         for index in contents.rides.indices { contents.rides[index].about?.title = nil }
         save()

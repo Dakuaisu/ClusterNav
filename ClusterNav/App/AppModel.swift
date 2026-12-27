@@ -266,10 +266,7 @@ final class AppModel {
     var keepsDestinations: Bool {
         didSet {
             defaults.set(keepsDestinations, forKey: Self.destinationsKey)
-            if !keepsDestinations {
-                history.forgetNames()
-                tracks.forgetNames()
-            }
+            if !keepsDestinations { forgetDestinations() }
         }
     }
     /// Fewer Live Activity updates and no map animations. Never changes GPS quality,
@@ -3036,6 +3033,12 @@ final class AppModel {
         routes.reopen()
         parked.reopen()
         heldRoutes.reopen(now: clock.wallNow)
+        if !keepsDestinations { forgetDestinations() }
+    }
+
+    private func forgetDestinations() {
+        history.forgetNames()
+        tracks.forgetNames()
     }
 
     private func matchStatusProfile() {

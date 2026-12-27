@@ -87,4 +87,21 @@ struct StorageTests {
         reopened.closeAbandonedDrafts()
         #expect(try Data(contentsOf: index) == newer)
     }
+
+    /// The names of destinations are to go, but there was no room to save that.
+    @Test func forgottenDestinationsAreForgottenAfterAFailedSaveToo() throws {
+        let h = try used()
+        h.model.stopNavigation()
+        h.wait(61)
+        h.startRide()
+        h.wait(61)
+        h.model.stopNavigation()
+        #expect(h.model.history.rides.first?.about?.title == "Office" && h.model.tracks.tracks.first?.about?.title == "Office")
+        defaults.set(false, forKey: "keepsDestinations")
+        let again = harness()
+        again.model.foregroundSafetyCheck()
+        #expect(!again.model.history.rides.isEmpty && again.model.history.rides.allSatisfy { $0.about?.title == nil })
+        #expect(!again.model.tracks.tracks.isEmpty && again.model.tracks.tracks.allSatisfy { $0.about?.title == nil })
+        #expect(harness().model.history.rides.allSatisfy { $0.about?.title == nil })
+    }
 }

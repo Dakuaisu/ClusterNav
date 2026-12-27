@@ -304,6 +304,7 @@ final class RideTrackStore {
     }
 
     func forgetNames() {
+        guard index.contains(where: { $0.about?.title != nil }) else { return }
         for position in index.indices { index[position].about?.title = nil }
         saveIndex()
         publish()
