@@ -108,6 +108,8 @@ final class BikeConnection: NSObject {
     /// The old bike is being let go so that another can be connected.
     private(set) var isSwitching = false
     @ObservationIgnored private var bikeAfterRelease: (any BikePeripheral)?
+    /// The next bike has yet to be found.
+    @ObservationIgnored private var looksAfterRelease = false
     /// The bike's name stays on the screen until its last clear is out.
     @ObservationIgnored private var forgetsAfterRelease = false
     /// iOS no longer knows this bike, so it is looked for in the air.
@@ -328,6 +330,11 @@ final class BikeConnection: NSObject {
     /// iOS forgets devices it isn't paired with after a while, or when Bluetooth is reset. The next
     /// advertisement brings them back.
     private func look(for id: UUID, automatically: Bool) {
+        if let peripheral, peripheral.identifier != id, lifecycle.isCurrent(peripheral.identifier) {
+            releaseLink(thenConnect: nil)
+            looksAfterRelease = releasingLink
+            isSwitching = releasingLink
+        }
         guard !releasingLink, lookingFor == nil, let central else { return }
         lifecycle.resetRetryBudget()
         (lookingFor, wantConnection) = (id, true)
@@ -394,6 +401,7 @@ final class BikeConnection: NSObject {
     private func releaseLink(thenConnect target: (any BikePeripheral)?) {
         wantConnection = target != nil
         bikeAfterRelease = target
+        looksAfterRelease = false
         greetingsDue = 0
         retryTimer?.cancel()
         let switches = target.map { $0.identifier != peripheral?.identifier } ?? false
@@ -407,14 +415,18 @@ final class BikeConnection: NSObject {
     private func finishLinkRelease(cancelPeripheral: Bool = true) {
         releasingLink = false
         isSwitching = false
-        let next = bikeAfterRelease
-        bikeAfterRelease = nil
+        let (next, looks) = (bikeAfterRelease, looksAfterRelease)
+        (bikeAfterRelease, looksAfterRelease) = (nil, false)
         let old = peripheral.flatMap { lifecycle.isCurrent($0.identifier) ? $0 : nil }
         if old != nil || pump != nil { tearDownLink() }
         old?.delegate = nil
         if let old, cancelPeripheral { central?.cancelConnection(old) }
         if forgetsAfterRelease { forgetIdentity() }
-        guard let next, central?.state == .poweredOn else { return state = .idle }
+        guard let next, central?.state == .poweredOn else {
+            state = .idle
+            if looks { connectRemembered() }
+            return
+        }
         guard cancelPeripheral, next.identifier == old?.identifier else { return connect(next) }
         // iOS reports the end of the old link a little later, and it would pass for the end of the new one.
         state = attempt

@@ -128,6 +128,23 @@ struct BikeLinkTests {
         #expect(h.radio.connects.last == other.identifier)
     }
 
+    @Test(arguments: [false, true]) func theOldBikeIsLetGoBeforeAnUnknownOneIsLookedFor(_ isReady: Bool) {
+        let old = FakeBike(name: "Pulsar"), other = FakeBike(name: "Dominar"), h = LinkHarness([old])
+        h.pick(old)
+        if isReady {
+            h.open(old, .bajaj)
+            old.answerAll(h.link)
+        }
+        h.pick(other)
+        #expect(h.link.isSwitching == isReady && h.radio.isScanning != isReady)
+        old.answerAll(h.link)
+        #expect(h.radio.cancels == [old.identifier] && h.radio.isScanning && h.link.state == .connecting)
+        h.link.connected(old.identifier)
+        #expect(h.link.state == .connecting, "the old one no longer counts")
+        h.link.found(other, advertised: "Dominar", rssi: -50)
+        #expect(h.radio.connects.last == other.identifier && !h.radio.isScanning)
+    }
+
     @Test func theOldBikeComingBackEndsTheScan() {
         let (h, bike) = LinkHarness.ready("Pulsar")
         h.lose(bike)
