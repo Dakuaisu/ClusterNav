@@ -959,6 +959,17 @@ struct BikeSetupTests {
         #expect(transport.writes.count == 2 && transport.writes.last != TbtFrame.stop())
     }
 
+    @Test func aTestArrivalLooksLikeARealOne() throws {
+        let h = RideHarness(), transport = RecordingTransport()
+        let pump = h.attachBike(transport)
+        pump.didCompleteWrite(on: .navigation, success: true)
+        h.model.sendTestFrame(.arrival, stepMetres: 40)
+        let now = Calendar.current.dateComponents([.hour, .minute], from: h.clock.wallNow), hour = try #require(now.hour)
+        #expect(transport.writes.last == (try TbtFrame.encode(TbtFields(
+            frameType: .navigation, icon: ClusterIcon.destinationReached, isAM: hour < 12, stepMetres: 0, totalMetres: 0,
+            etaHour: hour % 12 == 0 ? 12 : hour % 12, etaMinute: try #require(now.minute)))))
+    }
+
     @Test func visualStepsNeedTheRidersAnswer() {
         let h = RideHarness()
         let setup = h.model.setup

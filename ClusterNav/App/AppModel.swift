@@ -2761,24 +2761,28 @@ final class AppModel {
     /// Shows one synthetic frame for a few seconds, or as long as asked, without starting a navigation
     /// session, so the panel never locks itself. Refused while navigating.
     func sendTestFrame(_ maneuver: Maneuver, stepMetres: Int, roundaboutDirection: RoundaboutDirection? = nil, for hold: Duration? = nil) {
+        // As on a ride: at the destination nothing is left of the way.
+        let arrived = maneuver == .arrival
+        let stepMetres = arrived ? 0 : stepMetres, remainingMetres = arrived ? 0 : 4_200, minutes = arrived ? 0 : 15
+        let arrival = clock.wallNow.addingTimeInterval(TimeInterval(minutes * 60))
         if coordinator.driver != nil, bike.state.isReady {
             guard !diagnosticsLocked, coordinator.session == nil else { return }
-            let at = ClusterClock(clock.wallNow.addingTimeInterval(15 * 60), .current)
-            coordinator.showTest(ClusterGuidance(phase: maneuver == .arrival ? .arrived : .turn, maneuver: maneuver,
+            let at = ClusterClock(arrival, .current)
+            coordinator.showTest(ClusterGuidance(phase: arrived ? .arrived : .turn, maneuver: maneuver,
                                                  roundaboutExit: roundaboutDirection == nil ? nil : 2, roundaboutDirection: roundaboutDirection,
-                                                 stepMetres: stepMetres, remainingMetres: 4_200, remainingMinutes: 15,
-                                                 arrivalHour24: at.hour24, arrivalMinute: at.minute, roadText: "TEST"), for: hold)
+                                                 stepMetres: stepMetres, remainingMetres: remainingMetres, remainingMinutes: minutes,
+                                                 arrivalHour24: at.hour24, arrivalMinute: at.minute, roadText: arrived ? nil : "TEST"), for: hold)
             return
         }
         guard let icon = ManeuverMapper.icon(for: maneuver, stepMetres: stepMetres),
               let exit = ManeuverMapper.roundaboutExit(for: maneuver, direction: roundaboutDirection) else { return }
-        let eta = Calendar.current.dateComponents([.hour, .minute], from: clock.wallNow.addingTimeInterval(15 * 60))
+        let eta = Calendar.current.dateComponents([.hour, .minute], from: arrival)
         let hour24 = eta.hour ?? 0
         showDiagnostic(TbtFields(
             frameType: .navigation, icon: icon, isAM: hour24 < 12,
-            stepMetres: stepMetres, totalMetres: 4_200,
+            stepMetres: stepMetres, totalMetres: remainingMetres,
             etaHour: hour24 % 12 == 0 ? 12 : hour24 % 12, etaMinute: eta.minute ?? 0,
-            roundaboutExit: exit, text: "TEST"), for: hold)
+            roundaboutExit: exit, text: arrived ? nil : "TEST"), for: hold)
     }
 
     /// A raw navigation frame from the Bluetooth console, held like a test frame.
