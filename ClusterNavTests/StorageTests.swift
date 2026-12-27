@@ -212,6 +212,12 @@ struct StorageTests {
 
     // MARK: Settings and waiting destinations
 
+    @Test func aSettingThatCannotBeEncodedLeavesTheOldOne() {
+        defaults.store([1.5], forKey: "numbers")
+        defaults.store([Double.nan], forKey: "numbers")
+        #expect(defaults.data(forKey: "numbers") == Data("[1.5]".utf8))
+    }
+
     /// The names of destinations are to go, but there was no room to save that.
     @Test func forgottenDestinationsAreForgottenAfterAFailedSaveToo() throws {
         let h = try used()

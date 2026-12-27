@@ -168,6 +168,14 @@ final class RecordFile<Payload: Codable> {
     }
 }
 
+extension UserDefaults {
+    /// What was stored before stays when the new value can't be encoded.
+    func store(_ value: some Encodable, forKey key: String) {
+        guard let data = try? JSONEncoder().encode(value) else { return }
+        set(data, forKey: key)
+    }
+}
+
 enum StorageLocation {
     /// Application Support/ClusterNav, created on demand.
     static var standard: URL {

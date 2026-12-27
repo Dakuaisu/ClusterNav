@@ -84,7 +84,7 @@ final class RecoveryStore {
         guard enabled else { return }
         var list = finishedList(now: now)
         list.append(FinishedRide(id: ride.raw, at: now))
-        defaults.set(try? JSONEncoder().encode(list), forKey: Self.finishedKey)
+        defaults.store(list, forKey: Self.finishedKey)
         journal = RecoveryJournal()
         // Look at the file itself before deleting: an unreadable journal is kept until
         // the rider explicitly discards it, even if it was never checked this session.

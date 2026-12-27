@@ -71,7 +71,7 @@ final class ManualChecklist {
     }
 
     private func persist() {
-        defaults.set(try? JSONEncoder().encode(results), forKey: Self.key)
+        defaults.store(results, forKey: Self.key)
     }
 
     func tested(in sections: [Section]) -> Int {

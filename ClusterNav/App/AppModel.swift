@@ -214,7 +214,7 @@ final class AppModel {
     /// Applies to the next calculation of any kind, including reroutes of the current ride.
     var routePreferences: RoutePreferences {
         didSet {
-            defaults.set(try? JSONEncoder().encode(routePreferences), forKey: Self.routePreferencesKey)
+            defaults.store(routePreferences, forKey: Self.routePreferencesKey)
             guard routePreferences != oldValue else { return }
             // A faster route on offer, and later legs already calculated, were for the old choices.
             checkRequest = nil
@@ -1465,11 +1465,11 @@ final class AppModel {
     }
 
     private func persistPlans() {
-        defaults.set(try? JSONEncoder().encode(plans), forKey: Self.plansKey)
+        defaults.store(plans, forKey: Self.plansKey)
     }
 
     private func persistPlaces() {
-        defaults.set(try? JSONEncoder().encode(places), forKey: Self.placesKey)
+        defaults.store(places, forKey: Self.placesKey)
         updateWidgets()
     }
 
@@ -3272,7 +3272,7 @@ final class AppModel {
     }
 
     private func persistFavourites() {
-        defaults.set(try? JSONEncoder().encode(favourites), forKey: Self.favouritesKey)
+        defaults.store(favourites, forKey: Self.favouritesKey)
     }
 
     /// Real battery bars and media volume for the status packet; defaults when unknown (simulator).
@@ -3324,6 +3324,6 @@ final class UserDefaultsUsageCounterStore: UsageCounterStore {
     }
 
     func save(_ counters: UsageCounters) {
-        defaults.set(try? JSONEncoder().encode(counters), forKey: key)
+        defaults.store(counters, forKey: key)
     }
 }
