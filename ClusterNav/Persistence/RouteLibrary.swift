@@ -147,8 +147,10 @@ final class RouteLibrary {
     }
 
     private func points(_ id: UUID) -> [Coordinate]? {
-        guard let values = try? lineFile(id).load() else { return nil }
-        return stride(from: 0, to: values.count - 1, by: 2).compactMap { Coordinate(latitude: values[$0], longitude: values[$0 + 1]) }
+        guard let values = try? lineFile(id).load(), values.count.isMultiple(of: 2) else { return nil }
+        let points = stride(from: 0, to: values.count, by: 2).compactMap { Coordinate(latitude: values[$0], longitude: values[$0 + 1]) }
+        // Gaps are counted in points, so with one left out they would all be somewhere else.
+        return points.count == values.count / 2 ? points : nil
     }
 
     /// To hand to somebody else. Nil when it can't be read, or is too short to leave its ends out.

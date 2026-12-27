@@ -108,6 +108,16 @@ struct StorageTests {
         #expect(library.add(file, fallbackName: "", now: Date()) == nil)
     }
 
+    /// With one left out, the places where the line is interrupted would all be wrong.
+    @Test(arguments: ["[12.97,77.59,12.98]", "[12.97,77.59,99.0,77.59,12.99,77.59]"])
+    func aDamagedLineIsNotRidden(_ values: String) throws {
+        let library = RouteLibrary(directory: storage)
+        #expect(library.add(try hills(), fallbackName: "", now: Date()) == nil)
+        let id = try #require(library.routes.first?.id)
+        try Data("{\"schemaVersion\":1,\"payload\":\(values)}".utf8).write(to: storage.appendingPathComponent("routes/\(id.uuidString).json"))
+        #expect(library.followed(SavedRouteRef(id: id)) == nil && library.gpx(id, withoutEnds: false) == nil)
+    }
+
     // MARK: Ride history
 
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
