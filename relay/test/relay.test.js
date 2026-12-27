@@ -25,16 +25,20 @@ after(() => {
 const room = () => randomUUID().replaceAll("-", "");
 // As long as the shortest message a phone can send: a nonce and a tag.
 const sealed = (text) => Buffer.from(text.padEnd(28)).toString("base64");
+const confirmation = (message) => `got ${message.slice(0, 16)}`;
 const settle = (ms = 400) => new Promise((r) => setTimeout(r, ms));
 
+// `inbox` has what other riders sent, `news` what the relay says itself.
 async function rider(name) {
   const socket = new WebSocket(`ws://127.0.0.1:${port}/v1/room/${name}`);
   sockets.push(socket);
-  const inbox = [], waiting = [];
-  socket.onmessage = ({ data }) => (waiting.shift() ?? ((m) => inbox.push(m)))(data);
+  const inbox = [], waiting = [], news = [];
+  socket.onmessage = ({ data }) => {
+    if (/^\d/.test(data)) (waiting.shift() ?? ((m) => inbox.push(m)))(data); else news.push(data);
+  };
   const closed = new Promise((r) => { socket.onclose = (e) => r(e.code); });
   await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
-  return { socket, inbox, closed, send: (m) => socket.send(m),
+  return { socket, inbox, news, closed, send: (m) => socket.send(m),
     next: () => inbox.length ? Promise.resolve(inbox.shift()) : new Promise((r) => waiting.push(r)) };
 }
 
@@ -57,6 +61,16 @@ test("messages reach the others in the room, not the sender or another room", { 
   assert.equal(a.inbox.length + stranger.inbox.length, 0);
 });
 
+test("a message is confirmed to its sender once it has been passed on", { timeout: 20_000 }, async () => {
+  const name = room();
+  const [a, b] = [await rider(name), await rider(name)];
+  a.send(sealed("one"));
+  a.send(sealed("two"));
+  await settle();
+  assert.deepEqual(a.news, ["relay 2", confirmation(sealed("one")), confirmation(sealed("two"))]);
+  assert.deepEqual(b.news, ["relay 2"]);
+});
+
 test("a late joiner gets each rider's last message with its age, but not from riders who left", { timeout: 20_000 }, async () => {
   const name = room();
   const [a, gone] = [await rider(name), await rider(name)];
@@ -72,23 +86,43 @@ test("a late joiner gets each rider's last message with its age, but not from ri
   assert.equal(late.inbox.length, 0);
 });
 
-test("floods are dropped", { timeout: 20_000 }, async () => {
+test("a message to keep outlives the ones after it", { timeout: 20_000 }, async () => {
+  const name = room();
+  const [a, b] = [await rider(name), await rider(name)];
+  a.send(`keep ${sealed("route")}`);
+  assert.equal(await b.next(), `0 ${sealed("route")}`);
+  a.send(sealed("position"));
+  await settle();
+  assert.deepEqual(a.news, ["relay 2", confirmation(sealed("route")), confirmation(sealed("position"))]);
+  const late = await rider(name);
+  const replayed = [await late.next(), await late.next()].map((frame) => frame.split(" ")[1]);
+  assert.deepEqual(replayed, [sealed("route"), sealed("position")], "the newer one last");
+  a.send(`keep ${sealed("other route")}`);
+  await settle();
+  const later = await rider(name);
+  assert.equal((await later.next()).split(" ")[1], sealed("other route"));
+  await settle();
+  assert.equal(later.inbox.length, 0, "once is enough");
+});
+
+test("floods are dropped without a confirmation", { timeout: 20_000 }, async () => {
   const name = room();
   const [a, b] = [await rider(name), await rider(name)];
   for (let i = 0; i < 60; i++) a.send(sealed(`flood ${i}`));
   await settle();
   assert.ok(b.inbox.length >= 5 && b.inbox.length <= 15, `${b.inbox.length} delivered`);
+  assert.deepEqual(a.news.slice(1), b.inbox.map((frame) => confirmation(frame.split(" ")[1])));
 });
 
 test("malformed messages end the connection and are not kept", { timeout: 20_000 }, async () => {
-  for (const bad of ["<script>", "aGVsbG8=", `${sealed("x")}A`, `=${sealed("x")}`, "A".repeat(2_052)]) {
+  for (const bad of ["<script>", "aGVsbG8=", `${sealed("x")}A`, `=${sealed("x")}`, "keep ", `keep  ${sealed("x")}`, "A".repeat(2_052)]) {
     const name = room(), a = await rider(name), b = await rider(name);
     a.send(bad);
     assert.equal(await Promise.race([a.closed, settle(1_500)]), 4002, bad.slice(0, 50));
     assert.equal(b.inbox.length, 0);
   }
   const name = room(), a = await rider(name), b = await rider(name);
-  a.send("A".repeat(2_048));
+  a.send(`keep ${"A".repeat(2_048)}`);
   assert.equal(await b.next(), `0 ${"A".repeat(2_048)}`);
 });
 

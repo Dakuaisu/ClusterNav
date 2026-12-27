@@ -1,5 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 
+// Told to every phone that connects. A relay that says nothing is version 1, which neither confirms nor keeps.
+const VERSION = 2;
 const MAX_RIDERS = 16;
 const MAX_MESSAGE = 2048;
 const MAX_PER_SECOND = 5;
@@ -49,16 +51,21 @@ export class Room extends DurableObject {
     }
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ at: now });
+    send(server, `relay ${VERSION}`);
     for (const other of others) {
-      const { last, at } = other.deserializeAttachment() ?? {};
-      // Clamped: after hibernating elsewhere the clock may be slightly behind.
-      const held = Math.max(0, now - at);
-      if (last && held < FORGET_MS) send(server, `${held} ${last}`);
+      const { kept, keptAt, last, at } = other.deserializeAttachment() ?? {};
+      for (const [message, since] of [[kept, keptAt], [last, at]]) {
+        // Clamped: after hibernating elsewhere the clock may be slightly behind.
+        const held = Math.max(0, now - since);
+        if (message && held < FORGET_MS) send(server, `${held} ${message}`);
+      }
     }
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  webSocketMessage(socket, message) {
+  webSocketMessage(socket, data) {
+    const keep = typeof data === "string" && data.startsWith("keep ");
+    const message = keep ? data.slice("keep ".length) : data;
     if (typeof message !== "string" || message.length > MAX_MESSAGE || !SEALED.test(message)) {
       return close(socket, 4002, "bad message");
     }
@@ -66,11 +73,14 @@ export class Room extends DurableObject {
     const second = Math.floor(now / 1000);
     const before = socket.deserializeAttachment() ?? {};
     const count = before.second === second ? before.count + 1 : 1;
+    // Nor is it confirmed, so the phone sends it again.
     if (count > MAX_PER_SECOND) return;
-    socket.serializeAttachment({ last: message, at: now, second, count });
+    const messages = keep ? { kept: message, keptAt: now } : { kept: before.kept, keptAt: before.keptAt, last: message };
+    socket.serializeAttachment({ at: now, second, count, ...messages });
     for (const other of this.ctx.getWebSockets()) {
       if (other !== socket) send(other, `0 ${message}`);
     }
+    send(socket, `got ${message.slice(0, 16)}`);
   }
 
   webSocketClose(socket) {
