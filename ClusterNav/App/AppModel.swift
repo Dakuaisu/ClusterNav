@@ -1561,7 +1561,7 @@ final class AppModel {
             return
         }
         guard url.scheme?.lowercased() == "n250ride" else { return }
-        if openGroupLink(url.absoluteString) || openWidgetLink(url.host()) { return }
+        if openGroupLink(url.absoluteString) || openWidgetLink(url.host()?.lowercased()) { return }
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let value = { (name: String) in items.first { $0.name == name }?.value }
         if let link = value("link") {

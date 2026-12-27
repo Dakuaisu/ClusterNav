@@ -348,9 +348,9 @@ struct NextFeaturesTests {
 
     @Test func widgetLinksOpenThingsButStartNothing() throws {
         func open(_ host: String) { h.model.handleOpenURL(URL(string: "n250ride://\(host)")!) }
-        open("home")
+        open("HOME")
         #expect(h.model.linkMessage?.contains("Set Home") == true && h.spy.routeRequests == 0)
-        open("bike")
+        open("Bike")
         #expect(h.model.selectedTab == .bike)
         open("group")
         #expect(h.model.showingGroup && h.model.selectedTab == .ride && !h.model.group.isActive)
