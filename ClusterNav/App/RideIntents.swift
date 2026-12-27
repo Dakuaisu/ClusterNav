@@ -267,8 +267,12 @@ extension AppModel {
 
     func tellGroupByVoice(_ note: GroupMessage.Note) async -> String {
         guard group.isActive else { return "You're not in a group ride." }
-        group.say(note)
-        for _ in 0..<15 where group.noteIsWaiting && group.connection == .online { try? await Task.sleep(for: .milliseconds(200)) }
+        guard group.say(note) else { return "Your call for help hasn't got out yet, so I didn't send that." }
+        for _ in 0..<15 {
+            guard group.noteIsWaiting, group.connection != .offline, !Task.isCancelled else { break }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        guard group.isActive else { return "You've left the group ride." }
         return group.noteIsWaiting ? "No connection. It will be sent if you're back online soon." : "Sent to your group."
     }
 

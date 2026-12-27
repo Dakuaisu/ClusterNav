@@ -214,6 +214,32 @@ struct SavedPlaceShortcutTests {
         #expect(h.model.spokenRideStatus() == "You've ridden 0 m in 10 min.")
     }
 
+    @Test func siriSaysSentOnlyWhenTheGroupHasIt() async throws {
+        let h = RideHarness(), group = h.model.group
+        group.name = "Asha"
+        h.groupTransport.reachable = false
+        h.model.startGroup()
+        #expect(group.connection == .connecting)
+        async let answer = h.model.tellGroupByVoice(.fuel)
+        while !group.noteIsWaiting { await Task.yield() }
+        h.groupTransport.reachable = true
+        h.groupTransport.onOpen?()
+        #expect(await answer == "Sent to your group.", "it was only a moment away")
+
+        h.groupTransport.answersPings = false
+        group.say(.help)
+        #expect(await h.model.tellGroupByVoice(.wait) == "Your call for help hasn't got out yet, so I didn't send that.")
+        h.groupTransport.answersPings = true
+        h.wait(12)
+        #expect(!group.noteIsWaiting)
+
+        h.groupTransport.reachable = false
+        h.groupTransport.onClose?(nil)
+        let asked = ContinuousClock.now
+        #expect(await h.model.tellGroupByVoice(.wait) == "No connection. It will be sent if you're back online soon.")
+        #expect(ContinuousClock.now - asked < .milliseconds(500), "nothing to wait for")
+    }
+
     @Test func justRidingAndEndingByVoice() {
         let h = RideHarness()
         #expect(h.model.endRideByVoice() == AppModel.notRiding && h.model.blockRoadByVoice().english == AppModel.notRiding)

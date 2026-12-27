@@ -249,14 +249,19 @@ final class GroupRide {
         if lastSent == nil { sendIfDue() }
     }
 
-    func say(_ kind: GroupMessage.Note) {
-        guard isActive else { return }
-        // Nothing but "all good" takes the place of a call for help that hasn't got out.
-        if noteIsWaiting, note?.kind == .help, kind != .help, kind != .allGood { return show("Still sending: \(Self.label(.help))") }
+    /// False when it isn't taken: nothing but "all good" takes the place of a call for help that hasn't got out.
+    @discardableResult
+    func say(_ kind: GroupMessage.Note) -> Bool {
+        guard isActive else { return false }
+        if noteIsWaiting, note?.kind == .help, kind != .help, kind != .allGood {
+            show("Still sending: \(Self.label(.help))")
+            return false
+        }
         note = OutgoingNote(sent: GroupMessage.SentNote(kind: kind), kind: kind, written: clock.now)
         noteIsWaiting = true
         show(connection == .online ? "Sending: \(Self.label(kind))" : Self.later(kind))
         send()
+        return true
     }
 
     private static func later(_ kind: GroupMessage.Note) -> String { "Will send when you're back online: \(label(kind))" }
