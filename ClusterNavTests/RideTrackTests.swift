@@ -665,6 +665,10 @@ struct RideTrackTests {
         var untrusted = track
         untrusted.segments = [[before, after]]
         #expect(untrusted.hidingEnds().pointCount == 0)
+        // Somewhere within 400 m of 850 m from the start, so perhaps too near to it.
+        var vague = track
+        vague.segments = [accurate.prefix(20) + [north(850, accuracy: 400), north(2_000, accuracy: 400)] + accurate.dropFirst(20)]
+        #expect(vague.hidingEnds().segments.flatMap { $0 }.filter { $0.horizontalAccuracy == 400 } == [north(2_000, accuracy: 400)])
     }
 
     @Test func theGPXDocumentExportsThePreviewSnapshotWhileTheRecordingChanges() throws {

@@ -52,7 +52,7 @@ struct RideTrack: Codable, Identifiable, Equatable, Sendable {
             defer { offset += segment.count }
             return segment.enumerated().split { index, point in
                 !(first...last).contains(offset + index) || anchors.contains { anchor, metres in
-                    point.coordinate.distance(to: anchor.coordinate) <= metres + anchor.horizontalAccuracy
+                    point.coordinate.distance(to: anchor.coordinate) <= metres + anchor.horizontalAccuracy + max(point.horizontalAccuracy, 0)
                 }
             }.map { part in
                 part.map { _, point in
