@@ -282,7 +282,8 @@ final class RideHistoryStore {
     @discardableResult
     func deleteAll() -> Bool {
         let before = contents
-        contents.deleted.append(contentsOf: contents.rides.map(\.id))
+        // The newest last, because only a recent ride can still be resumed.
+        contents.deleted.append(contentsOf: contents.rides.reversed().map(\.id))
         if let id = recording?.id { contents.deleted.append(id) }
         contents.deleted = Array(contents.deleted.suffix(50))
         contents.rides = []

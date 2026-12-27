@@ -142,6 +142,21 @@ struct StorageTests {
         #expect(history(start.addingTimeInterval(30)).rides.first?.about == RideAbout(title: "Ooty", inGroup: true))
     }
 
+    @Test func deletingEverythingRemembersTheLatestRides() {
+        let store = history(start)
+        store.setEnabled(true)
+        let ids = (0..<60).map { _ in RideID() }
+        for (day, id) in ids.enumerated() {
+            let began = start.addingTimeInterval(Double(day) * 3_600)
+            store.begin(id, startedAt: began, now: began)
+            store.finish(.interrupted, now: began.addingTimeInterval(600))
+        }
+        #expect(store.rides.count == 60 && store.deleteAll())
+        let now = start.addingTimeInterval(61 * 3_600), reopened = history(now)
+        reopened.begin(ids[59], startedAt: now, now: now)
+        #expect(!reopened.isRecording, "it can still be resumed, but was deleted")
+    }
+
     // MARK: The routes of the ride under way
 
     private func wait(_ h: RideHarness, hours: Int) { h.timers.advance(by: .seconds(hours * 3_600)) }
