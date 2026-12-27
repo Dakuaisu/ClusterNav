@@ -537,13 +537,14 @@ private struct PreviewActions: View {
 
 private struct PreRideReady: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded = false
 
     var body: some View {
         Section {
             VStack(alignment: .leading, spacing: 8) {
                 Button {
-                    withAnimation(.snappy(duration: 0.25)) { expanded.toggle() }
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { expanded.toggle() }
                 } label: {
                     HStack {
                         Label("Pre-Ride Ready", systemImage: "checklist").font(.headline)

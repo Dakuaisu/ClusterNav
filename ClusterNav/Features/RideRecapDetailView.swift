@@ -454,6 +454,7 @@ private struct RideRecapExportSheet: View {
     @Environment(\.dismiss) private var dismiss
     let track: RideTrack
     let export: (RideTrack) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hideEnds = true
     @State private var preview: Preview?
 
@@ -532,7 +533,7 @@ private struct RideRecapExportSheet: View {
                 let hidingEnds = hideEnds
                 let next = await Task.detached(priority: .userInitiated) { [track] in Preview(track, hidingEnds: hidingEnds) }.value
                 guard !Task.isCancelled else { return }
-                withAnimation(.snappy) { preview = next }
+                withAnimation(reduceMotion ? nil : .snappy) { preview = next }
             }
             .navigationTitle("Export GPX")
             .navigationBarTitleDisplayMode(.inline)

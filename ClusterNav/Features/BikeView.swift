@@ -3,6 +3,7 @@ import SwiftUI
 
 struct BikeView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var selectedBike: DiscoveredBike? {
         model.bike.discovered.first { $0.id == model.bike.rememberedBikeID }
@@ -162,7 +163,7 @@ struct BikeView: View {
                 .listRowBackground(RideTheme.card)
             }
             .rideListStyle()
-            .animation(.snappy, value: model.bike.state)
+            .animation(reduceMotion ? nil : .snappy, value: model.bike.state)
             .navigationTitle("Bike")
         }
         .sensoryFeedback(.success, trigger: model.bike.state.isReady) { wasReady, isReady in

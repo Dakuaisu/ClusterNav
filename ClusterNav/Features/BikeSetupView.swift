@@ -5,6 +5,7 @@ import SwiftUI
 /// a Bluetooth acknowledgement is reported separately and never counts as "seen".
 struct BikeSetupView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var confirmingRestart = false
 
     private var setup: BikeSetupModel { model.setup }
@@ -43,7 +44,7 @@ struct BikeSetupView: View {
             .listRowBackground(RideTheme.card)
         }
         .rideListStyle()
-        .animation(.snappy, value: setup.step)
+        .animation(reduceMotion ? nil : .snappy, value: setup.step)
         .navigationTitle("Check this bike")
         .navigationBarTitleDisplayMode(.inline)
         .alert("Start over?", isPresented: $confirmingRestart) {

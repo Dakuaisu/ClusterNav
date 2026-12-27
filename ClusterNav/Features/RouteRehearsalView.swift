@@ -5,6 +5,7 @@ import SwiftUI
 /// cue the rider will hear, played on the audio output selected now.
 struct RouteRehearsalView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var current = 0
 
     var body: some View {
@@ -48,7 +49,7 @@ struct RouteRehearsalView: View {
                     Section("Whole route") {
                         ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
                             Button {
-                                withAnimation(.snappy) { current = index }
+                                withAnimation(reduceMotion ? nil : .snappy) { current = index }
                                 model.hearRehearsalCue(step)
                             } label: {
                                 HStack(spacing: 12) {
@@ -92,7 +93,9 @@ struct RouteRehearsalView: View {
     }
 
     private func move(_ by: Int, in steps: [GuidanceStep]) {
-        withAnimation(.snappy) { current = min(max(current + by, 0), steps.count - 1) }
+        // The route may have become shorter since.
+        let shown = min(current, steps.count - 1)
+        withAnimation(reduceMotion ? nil : .snappy) { current = min(max(shown + by, 0), steps.count - 1) }
         model.hearRehearsalCue(steps[current])
     }
 

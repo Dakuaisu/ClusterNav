@@ -4,6 +4,7 @@ import SwiftUI
 /// The stops of one trip in riding order: search or pick a saved place, reorder, remove.
 struct StopsEditor: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var stops: [RideDestination]
     let destination: Coordinate
     @State private var search = PlaceSearch()
@@ -82,7 +83,7 @@ struct StopsEditor: View {
             .listRowBackground(RideTheme.card)
         }
         .rideListStyle()
-        .animation(.snappy, value: stops)
+        .animation(reduceMotion ? nil : .snappy, value: stops)
         .navigationTitle("Stops")
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear { search.clear() }

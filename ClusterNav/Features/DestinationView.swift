@@ -10,6 +10,7 @@ struct DestinationPicker: View {
     @State private var shortcutSetup: ShortcutTarget?
     @FocusState private var searchFocused: Bool
     @FocusState private var pasteFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var expandPanel: () -> Void = {}
     var collapsePanel: () -> Void = {}
@@ -75,7 +76,7 @@ struct DestinationPicker: View {
                     Button {
                         expandPanel()
                         searchFocused = false
-                        withAnimation(.snappy) { showCoordinates.toggle() }
+                        withAnimation(reduceMotion ? nil : .snappy) { showCoordinates.toggle() }
                     } label: {
                         HStack {
                             Image(systemName: "number")
