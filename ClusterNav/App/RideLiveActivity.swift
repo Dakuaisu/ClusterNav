@@ -154,10 +154,10 @@ final class RideLiveActivity {
 
     /// `staleDate` is when the current position stops being evidence.
     func update(_ snapshot: NavigationSnapshot, health: RideHealth, linkReady: Bool, staleDate: Date?,
-                actions: RideActivityAttributes.Actions? = nil) {
+                approach: RouteApproach? = nil, actions: RideActivityAttributes.Actions? = nil) {
         guard activityID != nil, let shown = shownState else { return }
         let time = now()
-        var state = Self.state(for: snapshot, health: health, now: time)
+        var state = Self.state(for: snapshot, health: health, approach: approach, now: time)
         state.actions = actions
         state.destination = changedDestination
         state.bikeConnected = linkReady
@@ -260,7 +260,7 @@ final class RideLiveActivity {
     }
 
     static func state(for snapshot: NavigationSnapshot, health: RideHealth,
-                      now: Date) -> RideActivityAttributes.ContentState {
+                      approach: RouteApproach?, now: Date) -> RideActivityAttributes.ContentState {
         if snapshot.state == .arrived {
             return .init(symbol: "flag.checkered", headline: "Arrived", detail: "", arrival: nil, remaining: "", warning: false)
         }
@@ -270,8 +270,10 @@ final class RideLiveActivity {
             case .noLocation: "No GPS"
             default: "Paused"
             }
+            let detail = health.estimating ? "No GPS signal"
+                : approach.map { "\(Format.distance($0.metres)) to the \($0.compass)" } ?? health.primary.message
             return .init(symbol: snapshot.state == .rerouting ? "arrow.triangle.branch" : "exclamationmark.triangle",
-                         headline: headline, detail: health.estimating ? "No GPS signal" : health.primary.message, arrival: nil, remaining: "", warning: true)
+                         headline: headline, detail: detail, arrival: nil, remaining: "", warning: true)
         }
         let eta = snapshot.destinationETA ?? snapshot.remainingSeconds.map { now + TimeInterval($0) }
         let arrival = eta.map(minute)

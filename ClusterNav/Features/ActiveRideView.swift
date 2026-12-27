@@ -515,10 +515,7 @@ struct ActiveRideView: View {
         return step
     }
 
-    /// The way to a saved route without directions; hidden like any direction when GPS isn't current.
-    private var approach: RouteApproach? {
-        model.health.items.contains { $0.kind == .position } ? nil : model.routeApproach
-    }
+    private var approach: RouteApproach? { model.currentApproach }
 
     private var turnSymbol: String? {
         if let estimate = model.estimate { return TurnCard.symbol(for: estimate.step.maneuver) }

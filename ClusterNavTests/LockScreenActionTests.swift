@@ -141,6 +141,21 @@ struct LockScreenActionTests {
         #expect(try JSONDecoder().decode(RideActivityAttributes.ContentState.self, from: old).bikeConnected == nil, "left by an older version")
     }
 
+    /// One line has no room for the whole explanation.
+    @Test func theWayToTheRouteFitsOnTheLockScreen() async throws {
+        let sink = FakeActivitySink(), h = RideHarness(activities: sink)
+        h.startRide()
+        h.spy.approach = RouteApproach(metres: 3_000, bearing: 44)
+        h.emit(.rerouting)
+        await h.model.liveActivity.settle()
+        #expect(sink.updatedStates.last?.headline == "Ride to route" && sink.updatedStates.last?.detail == "3.0 km to the north-east")
+        #expect(try #require(sink.staleDates.last) == h.clock.wallNow + 5, "a direction like any other")
+        h.wait(6)
+        await h.model.liveActivity.settle()
+        let expired = try #require(sink.staleDates.last)
+        #expect(sink.updatedStates.last?.detail.hasPrefix("GPS lost") == true && expired == nil)
+    }
+
     @Test func aButtonThatWasUsedGoesAwayAtOnce() async throws {
         let sink = FakeActivitySink(), h = RideHarness(activities: sink)
         h.model.energySaving = true

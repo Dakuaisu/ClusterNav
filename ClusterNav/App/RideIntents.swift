@@ -199,8 +199,8 @@ extension AppModel {
             return "You've ridden \(Format.distance(freeRide.metres)) in \(time)."
         }
         guard isRiding else { return Self.notRiding }
-        if let routeApproach, !health.items.contains(where: { $0.kind == .position }) {
-            return "Your route is \(VoicePromptPlanner.spoken(Int(routeApproach.metres))) to the \(routeApproach.compass)."
+        if let approach = currentApproach {
+            return "Your route is \(VoicePromptPlanner.spoken(Int(approach.metres))) to the \(approach.compass)."
         }
         if guidance?.state == .arrived { return "You have arrived." }
         guard health.directionEligible, let guidance, let metres = guidance.remainingMetres,

@@ -2776,10 +2776,12 @@ final class AppModel {
                 } else {
                     voice.handle(snapshot, eligible: health.directionEligible)
                 }
-                liveActivity.update(snapshot, health: health, linkReady: bike.state.isReady, staleDate: staleDate, actions: lockScreenActions)
+                updateLiveActivity(snapshot)
             }
             // After the directions, which would cut it.
             updateBend(snapshot)
+            // This may be the last position for a while, and something has to notice when it is too old.
+            scheduleWake()
         }
         updateNavigationState()
     }
@@ -2820,8 +2822,14 @@ final class AppModel {
     /// When the position behind the direction on the Lock Screen stops being evidence, on the wall clock.
     /// "Arrived" or "No GPS" stay true, and iOS would put its own notice over them.
     private var staleDate: Date? {
-        guard health.directionEligible, let guidance, guidance.state != .arrived, let measured = guidance.measurementAt else { return nil }
+        guard health.directionEligible || currentApproach != nil, let guidance, guidance.state != .arrived,
+              let measured = guidance.measurementAt else { return nil }
         return clock.wallNow.addingTimeInterval((measured + RideHealthEvaluator.maxMeasurementAge).duration(since: clock.now).seconds)
+    }
+
+    /// The way to a route without directions to it; hidden like any direction when GPS isn't current.
+    var currentApproach: RouteApproach? {
+        health.items.contains { $0.kind == .position } ? nil : routeApproach
     }
 
     private func updateHealth() {
@@ -2935,10 +2943,13 @@ final class AppModel {
         coordinator.tick()
         updateNavigationState()
         updateHealth()
-        if isRiding, let guidance {
-            liveActivity.update(guidance, health: health, linkReady: bike.state.isReady, staleDate: staleDate, actions: lockScreenActions)
-        }
+        if isRiding, let guidance { updateLiveActivity(guidance) }
         scheduleWake()
+    }
+
+    private func updateLiveActivity(_ snapshot: NavigationSnapshot) {
+        liveActivity.update(snapshot, health: health, linkReady: bike.state.isReady, staleDate: staleDate,
+                            approach: currentApproach, actions: lockScreenActions)
     }
 
     /// iOS may have paused the app: whatever was due meanwhile has to run before anything is shown or said.
