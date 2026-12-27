@@ -77,4 +77,14 @@ struct StorageTests {
         let reports = RecordFile<[String: BikeCapabilityReport]>(directory: storage, name: "bike-reports.json", schemaVersion: 1, maxBytes: 64 * 1_024)
         #expect(try reports.load() == [:])
     }
+
+    @Test func aTrackListFromANewerVersionIsKept() throws {
+        let h = try used(), id = try #require(h.model.ride?.id)
+        let index = storage.appendingPathComponent("PrivateRideTracks/index.json"), newer = Data(#"{"schemaVersion":99,"payload":[]}"#.utf8)
+        try newer.write(to: index)
+        let reopened = RideTrackStore(directory: storage, defaults: defaults)
+        #expect(reopened.tracks.map(\.id) == [id] && reopened.problem == nil)
+        reopened.closeAbandonedDrafts()
+        #expect(try Data(contentsOf: index) == newer)
+    }
 }

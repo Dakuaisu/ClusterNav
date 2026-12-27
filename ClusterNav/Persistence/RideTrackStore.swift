@@ -195,8 +195,12 @@ final class RideTrackStore {
                 else { index.append(entry) }
             }
         } catch {
-            // The index is derived data: a damaged one is rebuilt from the track files.
-            if case .unavailable = error { isUnavailable = true } else { try? indexFile.delete() }
+            // The index is derived data, rebuilt from the track files. One from a newer version may hold more than that.
+            switch error {
+            case .unavailable: isUnavailable = true
+            case .unknownSchema: break
+            case .corrupt, .tooLarge: try? indexFile.delete()
+            }
         }
         let files = try? FileManager.default.contentsOfDirectory(atPath: directory.path)
         let stored = Set((files ?? [])
