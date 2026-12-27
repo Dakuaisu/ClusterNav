@@ -286,7 +286,7 @@ struct OfflineRideTests {
         }
         let track = RideTrack(id: RideID(), startedAt: start, consentEpoch: "x", endedAt: start.addingTimeInterval(120),
                               complete: true, segments: [points])
-        #expect(await h.model.saveAsRoute(track).hasPrefix("Saved."))
+        #expect(await h.model.saveAsRoute(track).isSaved)
         h.model.propose(h.office, label: "Office")
         h.model.confirmDestination(label: "Office", saveAsFavourite: nil)
         h.spy.pendingRoute?(.failure(.network))

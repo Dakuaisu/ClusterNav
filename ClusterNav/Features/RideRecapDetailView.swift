@@ -13,7 +13,7 @@ struct RideRecapDetailView: View {
     @State private var showingExporter = false
     @State private var exportDocument: RideRecapGPXDocument?
     @State private var actionError: String?
-    @State private var routeMessage: String?
+    @State private var savedRoute: (isSaved: Bool, message: String)?
     @State private var savingRoute = false
     @State private var choosingEnds = false
     @State private var pictureTrack: RideTrack?
@@ -29,6 +29,7 @@ struct RideRecapDetailView: View {
 
     /// A ride still being recorded refreshes now and then, not on every fix.
     private struct LoadKey: Equatable {
+        let id: RideID
         let endedAt: Date?
         let batch: Int?
     }
@@ -128,9 +129,9 @@ struct RideRecapDetailView: View {
                         } message: {
                             Text("Useful when the ride began or ended in a driveway or car park.")
                         }
-                        Text(routeMessage ?? "Your own rides work as routes without any connection.")
+                        Text(savedRoute?.message ?? "Your own rides work as routes without any connection.")
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(savedRoute?.isSaved == false ? Color.orange : Color.secondary)
                         Text("Exported copies can be shared and remain wherever you save them, even after this recap is deleted.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
@@ -164,7 +165,7 @@ struct RideRecapDetailView: View {
                         Text(metadata.startedAt.formatted(date: .abbreviated, time: .shortened))
                             .font(.title2.weight(.semibold))
                         Label("The recorded GPS track couldn't be read.", systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.orange)
                     }
                 } else {
                     Text("This ride is no longer available.").foregroundStyle(.secondary)
@@ -205,7 +206,7 @@ struct RideRecapDetailView: View {
             .padding(.vertical, RideRecapStyle.sectionSpacing)
         }
         .background(RideBackdrop())
-        .task(id: LoadKey(endedAt: metadata?.endedAt, batch: metadata.map { $0.pointCount / 60 })) {
+        .task(id: LoadKey(id: id, endedAt: metadata?.endedAt, batch: metadata.map { $0.pointCount / 60 })) {
             let track = await model.tracks.loadRoute(id)
             let loaded = await Task.detached(priority: .userInitiated) {
                 track.map { Recap(track: $0, geometry: RideRecapGeometry(track: $0), speeds: $0.speedSummary) }
@@ -274,7 +275,7 @@ struct RideRecapDetailView: View {
     private func save(_ track: RideTrack, hidingEnds: Bool) {
         savingRoute = true
         Task {
-            routeMessage = await model.saveAsRoute(track, hidingEnds: hidingEnds)
+            savedRoute = await model.saveAsRoute(track, hidingEnds: hidingEnds)
             savingRoute = false
         }
     }
@@ -301,7 +302,7 @@ struct RideRecapDetailView: View {
 
             Label(unreadableTrack ? "The recorded GPS track couldn't be read."
                   : "No GPS track is available for this ride.", systemImage: "location.slash")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(unreadableTrack ? Color.orange : Color.secondary)
         }
     }
 

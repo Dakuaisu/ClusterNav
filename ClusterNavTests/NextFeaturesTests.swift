@@ -92,13 +92,14 @@ struct NextFeaturesTests {
     }
 
     @Test func aRouteCanBeSavedWithoutItsEnds() async throws {
-        #expect(await h.model.saveAsRoute(recording(metres: 4_000), hidingEnds: true).hasPrefix("Saved."))
+        #expect(await h.model.saveAsRoute(recording(metres: 4_000), hidingEnds: true).isSaved)
         let route = try #require(h.model.routes.routes.first)
         #expect((2_900...3_000).contains(route.distanceMetres))
         #expect(try #require(route.ends).allSatisfy { $0.distance(to: h.office) > 500 })
         let home = AppModel.PendingDestination(coordinate: h.office, label: "Home")
         #expect(h.model.savedRoutes(to: home).first?.reversed == true, "still offered for the place it began at")
-        #expect(await h.model.saveAsRoute(recording(metres: 900), hidingEnds: true).hasPrefix("Too little"))
+        let short = await h.model.saveAsRoute(recording(metres: 900), hidingEnds: true)
+        #expect(!short.isSaved && short.message.hasPrefix("Too little"))
     }
 
     @Test func theSameRouteIsOfferedBackOnArrival() async throws {

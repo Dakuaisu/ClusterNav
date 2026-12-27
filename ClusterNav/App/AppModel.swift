@@ -2120,14 +2120,15 @@ final class AppModel {
 
     /// Keeps a recorded ride as a route. It is the rider's own GPS track, so unlike Apple's
     /// routes it can be ridden again at any time without a connection.
-    func saveAsRoute(_ track: RideTrack, hidingEnds: Bool = false) async -> String {
+    func saveAsRoute(_ track: RideTrack, hidingEnds: Bool = false) async -> (isSaved: Bool, message: String) {
         let name = "Ride on \(track.startedAt.formatted(date: .abbreviated, time: .omitted))"
         let parsed = await Task.detached(priority: .userInitiated) {
             try? GPXFile.parse(Data((hidingEnds ? track.hidingEnds() : track).gpx.utf8))
         }.value
-        guard let parsed else { return hidingEnds ? "Too little is left to follow without the start and end."
-            : "This recording is too short or has too many gaps to follow." }
-        return routes.add(parsed, fallbackName: name, now: clock.wallNow) ?? "Saved. Find it under GPX routes on the Ride tab."
+        guard let parsed else { return (false, hidingEnds ? "Too little is left to follow without the start and end."
+            : "This recording is too short or has too many gaps to follow.") }
+        if let problem = routes.add(parsed, fallbackName: name, now: clock.wallNow) { return (false, problem) }
+        return (true, "Saved. Find it under GPX routes on the Ride tab.")
     }
 
     private func refuseRoute(_ reason: RouteReason, pending: PendingDestination, message: String) {
