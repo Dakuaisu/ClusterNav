@@ -170,6 +170,7 @@ final class RideTrackStore {
     private static let unavailable = "Some saved tracks can't be opened right now. \(StoreError.triedAgain)"
     private static let saveFailed = "Tracks couldn't be saved; the recording may be incomplete."
     private static let incomplete = "This track is incomplete."
+    private static let full = "Track point limit reached; this recording is incomplete."
 
     init(directory parent: URL, defaults: UserDefaults, io: RecordIO = .real) {
         self.defaults = defaults
@@ -335,7 +336,7 @@ final class RideTrackStore {
         if let lastPoint, sample.timestamp <= lastPoint.timestamp { return false }
         guard recorded < Self.maxPoints else {
             hasGap = true
-            problem = "Track point limit reached; this recording is incomplete."
+            problem = Self.full
             return false
         }
         // Mutated in place: a copy here would duplicate the whole recording on every fix.
@@ -360,7 +361,8 @@ final class RideTrackStore {
         }
         if let active { record(active, calculatingMetrics: false) }
         publish()
-        if now.timeIntervalSince(lastFlush ?? now) >= 20 {
+        // With the last point too, because no other comes to save it.
+        if now.timeIntervalSince(lastFlush ?? now) >= 20 || recorded + 1 == Self.maxPoints {
             lastFlush = now
             if awaitingNavigation {
                 let token = UUID()
@@ -446,7 +448,7 @@ final class RideTrackStore {
 
     private func checkpointed(_ metadata: RideTrackMetadata, saved: Bool) {
         if saved {
-            problem = hasGap ? Self.incomplete : unreadableTracks
+            problem = !hasGap ? unreadableTracks : metadata.pointCount < Self.maxPoints ? Self.incomplete : Self.full
         } else {
             hasGap = true
             problem = Self.saveFailed

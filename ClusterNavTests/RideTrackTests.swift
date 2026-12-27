@@ -220,6 +220,19 @@ struct RideTrackTests {
         #expect(store.route(id) == closed, "also in what is shown without reading the file again")
     }
 
+    @Test func theLastPointThatFitsIsSavedAtOnce() async throws {
+        let store = RideTrackStore(directory: directory, defaults: defaults)
+        let id = RideID()
+        store.setEnabled(true)
+        store.begin(id, startedAt: start)
+        for second in 0..<RideTrackStore.maxPoints { store.add(sample(Double(second)), now: start) }
+        await store.settle()
+        #expect(RideTrackStore(directory: directory, defaults: defaults).route(id)?.pointCount == RideTrackStore.maxPoints)
+        store.add(sample(Double(RideTrackStore.maxPoints)), now: start)
+        store.flush()
+        #expect(store.problem?.contains("limit") == true, "the reason isn't replaced by a vaguer one")
+    }
+
     @Test func theLongestRecordingCanBeReadBackAsARoute() throws {
         let long = 1.0 / 3
         let navigation = TrackNavigation(state: "active", sequence: 1_000, generation: 100, maneuver: "roundaboutCounterClockwise", stepMetres: 100_000,
