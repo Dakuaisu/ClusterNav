@@ -94,7 +94,10 @@ final class IncomingInbox {
         if let link, link.utf8.count > Self.maxInputBytes { return .tooLarge }
         let label = String(label.trimmingCharacters(in: .whitespacesAndNewlines).prefix(RideDestination.maxLabelLength))
         if let same = items.first(where: { $0.coordinate == coordinate && $0.link == link && $0.label == label }) {
-            _ = update(same.id) { $0.receivedAt = now }
+            _ = update(same.id) {
+                $0.receivedAt = now
+                if case .failed = $0.status { $0.status = .pending }
+            }
             return .duplicate(same.id)
         }
         guard items.count < Self.capacity else { return .full }

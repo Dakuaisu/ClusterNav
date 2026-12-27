@@ -218,6 +218,15 @@ struct StorageTests {
         #expect(defaults.data(forKey: "numbers") == Data("[1.5]".utf8))
     }
 
+    @Test func sharingAPlaceAgainMakesItReadyToOpen() throws {
+        let h = harness(), inbox = h.model.inbox, link = "https://maps.app.goo.gl/abc"
+        _ = inbox.add(coordinate: nil, label: "", link: link, now: h.clock.wallNow)
+        let id = try #require(inbox.items.first?.id)
+        inbox.setStatus(id, .failed("Couldn't read a location from that link."))
+        #expect(inbox.add(coordinate: nil, label: "", link: link, now: h.clock.wallNow) == .duplicate(id))
+        #expect(inbox.item(id)?.status == .pending)
+    }
+
     /// The names of destinations are to go, but there was no room to save that.
     @Test func forgottenDestinationsAreForgottenAfterAFailedSaveToo() throws {
         let h = try used()
