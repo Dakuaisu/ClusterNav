@@ -175,6 +175,9 @@ protocol LiveNavigationProvider: AnyObject {
     /// Applies to the route being ridden too.
     func setDrivingSide(_ side: DrivingSide)
     func startGuidance()
+    /// After a route was committed during a ride: works out the direction on it from the position
+    /// already known, if that one is still current.
+    func guideFromLastFix()
     /// Follows the rider without a route: every accepted position reaches `onFix`, with the
     /// phone locked too, until `stop()`.
     func startRoaming()
@@ -222,6 +225,7 @@ extension LiveNavigationProvider {
 }
 
 extension LiveNavigationProvider {
+    func guideFromLastFix() {}
     func startRoaming() {}
     func setZoomsWithSpeed(_ on: Bool) {}
     func setDrivingSide(_ side: DrivingSide) {}

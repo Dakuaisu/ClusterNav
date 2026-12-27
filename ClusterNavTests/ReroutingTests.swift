@@ -74,13 +74,18 @@ struct ReroutingTests {
         r.directions.answer(.success([planned([at(-200, 100), at(0, 100), at(0, 9_000)], 500)]))
         wait(9)
         #expect(r.directions.queries.count == asked + 1, "still the same search")
-        while r.directions.isWaiting, let query = r.directions.queries.last {
+        var answers = 0
+        while r.model.guidance?.generation != RouteGeneration(2), answers < 9 {
+            let query = r.directions.queries.last!
             r.directions.answer(.success([planned([at(-200, 100), at(-900, 3_000), query.destination], 600)]))
+            answers += 1
         }
-        #expect(r.model.routeOperation == .idle && r.model.guidance?.state == .rerouting, "the way found begins 200 m off")
-        let answered = r.directions.queries.count
+        #expect(r.model.guidance?.generation == RouteGeneration(2) && r.model.guidance?.state == .rerouting, "the way found begins 200 m off")
+        let next = r.directions.queries.count
+        #expect(r.directions.isWaiting && next == asked + answers + 1, "18 seconds have passed since the last request")
+        r.directions.answer(.success([planned([at(-200, 100), at(-900, 3_000), at(0, 9_000)], 600)]))
         wait(2)
-        #expect(r.directions.queries.count == answered + 1, "18 seconds have passed since the last request")
+        #expect(r.directions.queries.count == next, "the one after that waits for its turn")
     }
 
     @Test func aBlockedRoadIsLeftOutOfEveryLaterRoute() async throws {

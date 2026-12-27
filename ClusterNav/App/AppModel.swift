@@ -1982,8 +1982,16 @@ final class AppModel {
         recovery.commit(context, startedAt: rideStartedAt ?? clock.wallNow, now: clock.wallNow)
         history.breakSegment()
         holdRoutes()
-        updateHealth()
+        guideOnNewRoute()
         return true
+    }
+
+    /// The turn on every screen still belongs to the route that was just replaced.
+    private func guideOnNewRoute() {
+        guidance = nil
+        updateNavigationState()
+        updateHealth()
+        provider?.guideFromLastFix()
     }
 
     /// Ends the offer in time for the turn-off, or when it can no longer be taken.
@@ -2198,6 +2206,7 @@ final class AppModel {
                 history.breakSegment()
                 holdRoutes()
                 if !keepReplacementMessage { routeOperation = .idle }
+                guideOnNewRoute()
             case .replacement:
                 guard isRiding, !arrivalFinalized, let source = op.sourceSession, coordinator.session == source,
                       let option = route.options.first,
@@ -2328,6 +2337,7 @@ final class AppModel {
         if let item = op.pending.inboxItem { inbox.consume(item) }
         holdRoutes()
         routeOperation = .idle
+        guideOnNewRoute()
     }
 
     /// Calculates the current preview again (it expired or the rider moved).

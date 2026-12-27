@@ -116,6 +116,33 @@ struct RideOperationAuditTests {
         #expect(h.spy.committed.count == 1)
     }
 
+    @Test(arguments: ["reroute", "skip", "faster"]) func theOldTurnGoesWithItsRoute(_ change: String) throws {
+        let h = RideHarness()
+        h.startRide(stop: h.fuel)
+        if change == "faster" {
+            h.wait(299)
+            h.emit()
+            h.wait(1)
+            try #require(h.spy.checks.last).answer(RouteCheck(offer: FasterRouteOffer(
+                handle: PreparedRouteHandle(id: UUID()), option: h.spy.options[1], savedSeconds: 400, forkAlong: 5_000)))
+        } else {
+            h.wait()
+        }
+        h.emit(metres: 300)
+        #expect(h.model.health.directionEligible && h.model.guidance?.step?.distanceMetres == 300)
+        switch change {
+        case "reroute":
+            h.model.requestReroute()
+            h.spy.pendingReroute?(.success(()))
+        case "skip":
+            h.model.skipStop()
+            h.spy.pendingRoute?(.success(h.spy.options))
+        default: h.model.takeFasterRoute()
+        }
+        #expect(h.model.isRiding && h.model.guidance == nil && !h.model.health.directionEligible, "until something is known about the new route")
+        #expect(h.model.navigationState == .preview)
+    }
+
     /// iOS starts an activity only while the app is open, and a stop can be skipped from the Lock Screen.
     @Test func aChangedStopKeepsTheActivityAndShowsTheNewTarget() async {
         let sink = FakeActivitySink()

@@ -45,6 +45,16 @@ struct AppReplayTests {
         #expect(log.last?.contains("gen=1") == true, "the committed reroute is generation 1")
     }
 
+    /// The next position can be a second away, or on the far side of a tunnel.
+    @Test(arguments: [1_000, 6_000]) func aNewRouteGuidesFromThePositionAlreadyKnown(_ age: Int) {
+        let runner = AppReplayRunner()
+        let log = runner.run([.fix(x: 0, y: 0), .confirm, .routeOK, .start, .advance(milliseconds: 3_000),
+                              .fix(x: 0, y: 30), .reroute, .advance(milliseconds: age), .routeOK])
+        #expect(log.last?.contains(age == 1_000 ? "health=go intent=icon" : "health=paused intent=clear") == true, "\(log.last ?? "")")
+        #expect(log.last?.contains(age == 1_000 ? "gen=1" : "gen=-1") == true, "nothing of the old route")
+        #expect(runner.run([.advance(milliseconds: 4_000)]).last?.contains("health=paused intent=clear") == true, "no longer than that position lasts")
+    }
+
     @Test func failedRerouteKeepsGuidingOnTheOldRoute() {
         let runner = AppReplayRunner()
         let log = runner.run([.fix(x: 0, y: 0), .confirm, .routeOK, .start, .advance(milliseconds: 3_000),

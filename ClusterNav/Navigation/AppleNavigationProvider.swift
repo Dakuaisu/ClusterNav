@@ -465,9 +465,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         prepared[offer.handle]?.candidates = [Self.remainder(of: candidate, line, from: along)]
         let speed = lastSpeedOnRoute
         guard commitPreparedRoute(offer.handle, option: offer.option.id) else { return false }
-        // A tunnel may come before the next position, and an estimate needs a place and a speed.
+        // A tunnel may come before the next position, and an estimate needs a speed.
         lastSpeedOnRoute = speed
-        _ = active?.engine.update(fix.fix)
         return true
     }
 
@@ -596,6 +595,10 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         beginFollowing()
         // Last, because handling this fix may end guidance at once (already at the destination).
         if let lastFix, clock.now < lastFix.expiresAt { handle(lastFix) }
+    }
+
+    func guideFromLastFix() {
+        if guiding, let lastFix, clock.now < lastFix.expiresAt { guide(lastFix) }
     }
 
     func startRoaming() {
@@ -819,12 +822,12 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
 
     private func handle(_ fix: AdmittedFix) {
         follow(fix.sample)
-        if roaming {
-            onFix?(fix)
-            return
-        }
-        guard guiding, active != nil else { return }
+        guard roaming || guiding && active != nil else { return }
         onFix?(fix)
+        if !roaming { guide(fix) }
+    }
+
+    private func guide(_ fix: AdmittedFix) {
         if active?.approaching == true, !reachedLine(fix) { return }
         guard let active else { return }
         let update = active.engine.update(fix.fix)
