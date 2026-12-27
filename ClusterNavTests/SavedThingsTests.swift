@@ -103,6 +103,14 @@ struct SavedThingsTests {
         #expect(h.parking.pending == nil && !h.model.locatingParkedBike)
     }
 
+    @Test func connectingDoesNotCancelTheRidersOwnPin() {
+        h.model.saveParkedBike()
+        connect()
+        #expect(h.model.locatingParkedBike)
+        h.parking.pending?(sample())
+        #expect(h.model.parked.spot?.manual == true && h.model.parked.spot?.connectedSince == false)
+    }
+
     @Test func automaticSavingCanBeTurnedOff() {
         h.model.parked.automatic = false
         connect()

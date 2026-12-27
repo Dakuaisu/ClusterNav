@@ -383,6 +383,8 @@ final class AppModel {
     @ObservationIgnored private var parksWhenStopped = false
     /// The rider has been riding since the last stop that was kept.
     @ObservationIgnored private var rodeOn = false
+    /// The position being looked for is one the rider asked to keep.
+    @ObservationIgnored private var locatesForRider = false
     @ObservationIgnored private var callInProgress = false
     @ObservationIgnored private var consoleHoldsStatus = false
     /// The call stays on the dashboard at least this long after it starts ringing.
@@ -1336,6 +1338,8 @@ final class AppModel {
 
     /// Never asks for permission itself: a disconnection is no moment for a prompt.
     private func locateParkedBike(manual: Bool, orUse fallback: LocationSample?) {
+        // The ignition is often turned off right after asking for it.
+        if !manual, locatesForRider { return }
         switch locationAuthorization() {
         case .authorizedAlways, .authorizedWhenInUse: break
         default:
@@ -1343,9 +1347,10 @@ final class AppModel {
             return
         }
         locatingParkedBike = true
+        locatesForRider = manual
         parking.locate { [weak self] sample in
             guard let self else { return }
-            locatingParkedBike = false
+            (locatingParkedBike, locatesForRider) = (false, false)
             if let sample = sample ?? fallback { parked.save(sample, manual: manual) } else { parked.missed(manual: manual) }
         }
     }
@@ -3005,8 +3010,10 @@ final class AppModel {
             bikeWasReady = bike.state.isReady
             if bikeWasReady {
                 parksWhenStopped = false
-                parking.cancel()
-                locatingParkedBike = false
+                if !locatesForRider {
+                    parking.cancel()
+                    locatingParkedBike = false
+                }
                 parked.bikeConnected()
             } else {
                 bikeLeft()
