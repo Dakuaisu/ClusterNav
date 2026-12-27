@@ -252,6 +252,59 @@ struct RoadmapTests {
         #expect(later.speech.texts.filter { $0.contains("shared a route") } == ["Ravi shared a route to follow"])
     }
 
+    @Test func aPlanTheRelayDroppedIsSentAgainSoon() throws {
+        try joinBoth()
+        h.startRide()
+        h.groupTransport.isFlooding = true
+        h.model.sharePlanWithGroup()
+        h.wait(2)
+        #expect(h.model.group.planIsWaiting && friend.model.group.roster.plan == nil)
+        h.groupTransport.isFlooding = false
+        h.wait(2)
+        #expect(!h.model.group.planIsWaiting && friend.model.group.roster.plan != nil)
+    }
+
+    @Test func aReplacedRouteIsTakenBackEvenIfTheRelayDropsThat() throws {
+        try joinBoth()
+        h.startRide()
+        h.model.sharePlanWithGroup()
+        h.wait(4)
+        friend.startRide()
+        friend.clock.advance(by: .seconds(10))
+        h.groupTransport.isFlooding = true
+        friend.model.sharePlanWithGroup()
+        #expect(h.model.group.offeredPlan == nil)
+        h.wait(12)
+        h.groupTransport.isFlooding = false
+        h.wait(4)
+        let invite = try #require(h.model.group.membership?.invite)
+        friend.model.group.leave()
+        let later = RideHarness(relay: relay)
+        later.model.group.name = "Meera"
+        later.model.joinGroup(invite)
+        #expect(later.model.group.riders.map(\.name) == ["Asha"] && later.model.group.roster.plan == nil)
+    }
+
+    @Test func aPlanIsKeptAgainAfterReconnectingEvenIfTheRelayDropsThat() throws {
+        h.model.startGroup()
+        h.startRide()
+        h.model.sharePlanWithGroup()
+        let hear = h.groupTransport.onText
+        h.groupTransport.onText = { [transport = h.groupTransport] in
+            if $0.hasPrefix("relay") { transport.isFlooding = true }
+            hear?($0)
+        }
+        h.groupTransport.drop()
+        h.groupTransport.onClose?(nil)
+        h.wait(1)
+        #expect(h.groupTransport.connects == 2 && h.groupTransport.isFlooding)
+        h.model.group.say(.fuel)
+        h.groupTransport.isFlooding = false
+        h.wait(4)
+        friend.model.joinGroup(try #require(h.model.group.membership?.invite))
+        #expect(friend.model.group.roster.plan?.places.last?.label == "Office")
+    }
+
     @Test func fallingBehindTheLeadIsSaidOnce() throws {
         try joinBoth()
         friend.model.group.role = .lead

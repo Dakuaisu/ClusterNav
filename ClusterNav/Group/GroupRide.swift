@@ -138,6 +138,8 @@ final class GroupRide {
         let note: UUID?
         let meet: Int64?
         let plan: Int64?
+        /// Takes the place of a plan the relay kept.
+        let clearsKept: Bool
     }
 
     private struct OutgoingNote {
@@ -386,7 +388,9 @@ final class GroupRide {
         send()
     }
 
-    private var isWaiting: Bool { noteIsWaiting || meetIsWaiting || planIsWaiting }
+    private var isWaiting: Bool { noteIsWaiting || meetIsWaiting || planIsWaiting || keepsOldPlan }
+    /// The relay still hands out a plan that is no longer offered.
+    private var keepsOldPlan: Bool { planIsKept && offeredPlan == nil }
 
     private func send() {
         guard connection == .online, let membership else { return }
@@ -395,7 +399,8 @@ final class GroupRide {
             (try? message.sealed(for: membership.invite)).flatMap { $0.count <= GroupMessage.maxSealedLength ? $0 : nil }
         }
         var withPlan: String?
-        if let offeredPlan, planSentAt.map({ clock.now.duration(since: $0) >= Self.planInterval }) ?? true {
+        // Until the relay has it, it goes along each time: a busy relay drops messages.
+        if let offeredPlan, planIsWaiting || planSentAt.map({ clock.now.duration(since: $0) >= Self.planInterval }) ?? true {
             var full = message
             full.plan = offeredPlan
             withPlan = seal(full)
@@ -405,15 +410,15 @@ final class GroupRide {
         guard let sealed = withPlan ?? seal(message) else { return }
         lastSent = clock.now
         let asks = isWaiting && !confirms
+        let clearsKept = keepsOldPlan
         if isWaiting {
             unproven.append(SentMessage(id: RelayFrame.id(of: sealed), ping: asks ? pings + 1 : nil, note: message.note?.id,
-                                        meet: message.meet?.set, plan: withPlan == nil ? nil : offeredPlan?.set))
+                                        meet: message.meet?.set, plan: withPlan == nil ? nil : offeredPlan?.set, clearsKept: clearsKept))
             // Of a relay that never answers, the newest are enough.
             if unproven.count > Self.maxUnproven { unproven.removeFirst() }
         }
-        // Without a plan it takes the place of the one that is no longer offered.
-        let keeps = confirms && (withPlan != nil || planIsKept && offeredPlan == nil)
-        if keeps { planIsKept = withPlan != nil }
+        let keeps = confirms && (withPlan != nil || clearsKept)
+        if keeps, withPlan != nil { planIsKept = true }
         transport.send(keeps ? RelayFrame.keep(sealed) : sealed)
         if asks { ping() }
     }
@@ -425,6 +430,7 @@ final class GroupRide {
         // The ones before it were proven earlier, or dropped by the relay.
         unproven.removeFirst(last + 1)
         if let plan = offeredPlan?.set, proven.contains(where: { $0.plan == plan }) { planIsWaiting = false }
+        if keepsOldPlan, proven.contains(where: \.clearsKept) { planIsKept = false }
         if let meet = roster.meet?.set, proven.contains(where: { $0.meet == meet }) { meetIsWaiting = false }
         if noteIsWaiting, let note, proven.contains(where: { $0.note == note.sent.id }) {
             self.note?.provenAt = clock.now
@@ -561,9 +567,14 @@ final class GroupRide {
         switch RelayFrame(frame) {
         case .version(let version):
             confirms = version >= 2
-            // The one just sent couldn't ask for that yet.
-            planSentAt = nil
-            return heard()
+            heard()
+            // What was sent before this couldn't ask the relay to keep the plan, so it proves nothing about that.
+            if confirms, offeredPlan != nil {
+                unproven = []
+                planIsWaiting = true
+                send()
+            }
+            return
         case .got(let id):
             prove { $0.id == id }
             return heard()
