@@ -290,8 +290,8 @@ struct LinkPolicyTests {
         let policy = ReconnectPolicy()
         #expect(policy.delay(beforeAttempt: 1) == .seconds(1))
         #expect(policy.delay(beforeAttempt: 4) == .seconds(4))
-        #expect(policy.delay(beforeAttempt: 20) == .seconds(15))
-        #expect(policy.delay(beforeAttempt: 100) == .seconds(15))
-        #expect(policy.delay(beforeAttempt: 101) == nil)
+        #expect(policy.delay(beforeAttempt: 20) == .seconds(5), "longer than that iOS may not let the app wait")
+        #expect(policy.delay(beforeAttempt: 300) == .seconds(5))
+        #expect(policy.delay(beforeAttempt: 301) == nil)
     }
 }

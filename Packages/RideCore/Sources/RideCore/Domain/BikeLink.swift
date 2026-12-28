@@ -132,7 +132,8 @@ public struct ReconnectPolicy: Sendable, Equatable {
     public var cap: Duration
     public var maxAttempts: Int
 
-    public init(step: Duration = .seconds(1), cap: Duration = .seconds(15), maxAttempts: Int = 100) {
+    /// In the background iOS lets the app run for about ten seconds after a lost link, and a longer wait may not end.
+    public init(step: Duration = .seconds(1), cap: Duration = .seconds(5), maxAttempts: Int = 300) {
         self.step = step
         self.cap = cap
         self.maxAttempts = maxAttempts

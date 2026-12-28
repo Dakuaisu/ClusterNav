@@ -149,11 +149,11 @@ struct BikeLinkTests {
     @Test func theOldBikeFailingDoesNotEndTheScanForAnother() {
         let bike = FakeBike(name: "Pulsar"), h = LinkHarness([bike])
         h.pick(bike)
-        for _ in 0..<100 {
+        for _ in 0..<300 {
             h.link.failedToConnect(bike.identifier)
-            h.pass(.seconds(15))
+            h.pass(.seconds(5))
         }
-        #expect(h.link.state == .reconnecting(attempt: 100))
+        #expect(h.link.state == .reconnecting(attempt: 300))
         h.link.scan()
         h.link.failedToConnect(bike.identifier)
         #expect(h.link.state == .scanning && h.radio.isScanning)
