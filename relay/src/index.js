@@ -92,40 +92,13 @@ export class Room extends DurableObject {
   }
 }
 
-// The group's key is after the '#', which browsers never send to a server.
-const joinPage = `<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Join a ClusterNav ride</title>
-<style>body{font:17px system-ui;margin:0;min-height:100vh;display:grid;place-items:center;text-align:center;background:#0d1424;color:#fff}
-main{padding:24px;max-width:22em}a{display:block;margin:24px 0;padding:16px;border-radius:99px;background:#5e94eb;color:#000;font-weight:700;text-decoration:none}
-[hidden]{display:none}</style>
-<main><h1>Join the group ride</h1><a id="open" hidden>Open ClusterNav</a>
-<p id="incomplete" hidden><strong>This invitation is incomplete.</strong> Ask your friend to send it again.</p>
-<noscript><p>Turn on JavaScript to open the invitation.</p></noscript>
-<p>You need the ClusterNav app. It asks before sharing your position.</p></main>
-<script>const secret = location.hash.match(/^#([A-Za-z0-9_-]{22})(?![A-Za-z0-9_-])/);
-const shown = document.getElementById(secret ? "open" : "incomplete");
-if (secret) shown.href = "n250ride://group?relay=" + location.host + "#" + secret[1];
-shown.hidden = false;</script></html>`;
-
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
     const room = pathname.match(/^\/v1\/room\/([0-9a-f]{32})$/)?.[1];
-    if (!room && pathname !== "/join") return new Response("Not found", { status: 404 });
+    if (!room) return new Response("Not found", { status: 404 });
     if (!["GET", "HEAD"].includes(request.method)) {
       return new Response("Method not allowed", { status: 405, headers: { allow: "GET, HEAD" } });
-    }
-    if (!room) {
-      return new Response(joinPage, {
-        headers: {
-          "content-type": "text/html; charset=utf-8",
-          "referrer-policy": "no-referrer",
-          "x-content-type-options": "nosniff",
-          "content-security-policy":
-            "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
-        },
-      });
     }
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return new Response("Expected a WebSocket", { status: 426 });

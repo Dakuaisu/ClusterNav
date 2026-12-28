@@ -6,6 +6,8 @@
   "workers_dev": true,
   // Room names and addresses are nobody's business, the owner's included.
   "observability": { "enabled": false },
+  // The page and its files. Only an address without a file, and every room, reaches the Worker.
+  "assets": { "directory": "./public", "html_handling": "auto-trailing-slash", "not_found_handling": "none", "run_worker_first": ["/v1/*"] },
   "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
 }

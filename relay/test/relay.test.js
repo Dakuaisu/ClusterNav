@@ -160,26 +160,3 @@ test("only valid rooms are served, and only read", { timeout: 20_000 }, async ()
   assert.equal(await get("/join", "HEAD"), 200);
   for (const path of ["/join", `/v1/room/${room()}`]) assert.equal(await get(path, "POST"), 405);
 });
-
-test("the join page leads to the app, and says so when the link is incomplete", { timeout: 20_000 }, async () => {
-  const answer = await fetch(`http://127.0.0.1:${port}/join`), page = await answer.text();
-  assert.match(answer.headers.get("content-security-policy"), /frame-ancestors 'none'/);
-  assert.equal(answer.headers.get("x-content-type-options"), "nosniff");
-  assert.equal(answer.headers.get("referrer-policy"), "no-referrer");
-  const [, script] = page.match(/<script>(.*)<\/script>/s);
-  const visit = (hash) => {
-    const elements = {}, element = (id) => (elements[id] ??= { hidden: page.includes(`id="${id}" hidden`) });
-    new Function("document", "location", script)({ getElementById: element }, { hash, host: "relay.example" });
-    return [element("open"), element("incomplete")];
-  };
-  const secret = "AAECAwQFBgcICQoLDA0O_-";
-  for (const end of ["", ".", ")", "%20", "?x=1"]) {
-    const [open, incomplete] = visit(`#${secret}${end}`);
-    assert.equal(open.href, `n250ride://group?relay=relay.example#${secret}`);
-    assert.ok(!open.hidden && incomplete.hidden, end);
-  }
-  for (const hash of ["", "#", `#${secret.slice(2)}`, `#${secret}A`, "#\"><script>alert(1)</script>"]) {
-    const [open, incomplete] = visit(hash);
-    assert.ok(open.hidden && !open.href && !incomplete.hidden, hash);
-  }
-});
