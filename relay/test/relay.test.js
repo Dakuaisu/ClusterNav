@@ -1,25 +1,19 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import net from "node:net";
 import { after, before, test } from "node:test";
+import { startRelay } from "./support/relay-server.js";
 
-const port = 8799;
 const sockets = [];
-let server;
+let relay, port;
 
 before(async () => {
-  server = spawn("npx", ["wrangler", "dev", "--port", port, "--ip", "127.0.0.1"],
-    { env: { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1" }, stdio: "ignore", detached: true });
-  for (let i = 0; i < 120; i++) {
-    try { if ((await fetch(`http://127.0.0.1:${port}/join`)).ok) return; } catch {}
-    await new Promise((r) => setTimeout(r, 500));
-  }
-  throw new Error("the relay did not start");
+  relay = await startRelay();
+  port = relay.port;
 });
-after(() => {
+after(async () => {
   sockets.forEach((socket) => socket.close());
-  try { process.kill(-server.pid); } catch {}
+  await relay.close();
 });
 
 const room = () => randomUUID().replaceAll("-", "");
