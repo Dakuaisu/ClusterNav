@@ -48,7 +48,7 @@ Kept as recorded at the time. Where the parked bench above differs, the bench is
 
 Unit tests, simulator runs, and route replays do not establish real-device background reliability or road safety.
 
-Latest test run (2026-12-28): all 430 core tests, all 656 app unit tests and the relay's ten tests passed. Of the 24 UI tests, the smoke flow among them, 22 passed on an iPhone 18 Pro simulator with iOS 27.2 and the other two on an iPhone 17 simulator with iOS 26: a second copy of the app on the first one had opened their links. The live Apple Maps test is skipped in normal runs; it last passed on its own on 2026-12-27, with a position moving through Bengaluru. GitHub's Xcode 26.3 last built the app and passed the core tests on 2026-12-27.
+Latest test run (2026-12-28 and 29): all 433 core tests passed, and all 660 app unit tests on an iPhone 17 simulator with iOS 26. The UI tests were not all green there: 19 of 25 passed in the full run and one was skipped. Of the five that failed, the new map test was rewritten and passed. The other four also failed with the app's earlier start-up code, one of them through a crash inside iOS's own keyboard focus code, and are still open. Before the changes of 2026-12-28 every UI test had passed on one simulator or the other. The app was also opened on a Mac, where the map took touches. The relay's ten tests last passed on 2026-12-28; its code has not changed since. The live Apple Maps test is skipped in normal runs; it last passed on its own on 2026-12-27, with a position moving through Bengaluru. GitHub's Xcode 26.3 last built the app and passed the core tests on 2026-12-28.
 
 | Area | Status | Evidence |
 | --- | --- | --- |
