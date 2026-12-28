@@ -8,12 +8,17 @@ private struct GroupVectors: Decodable {
     struct Sealed: Decodable { var name, nonceHex, plaintext, base64, id: String }
     struct Frame: Decodable { var frame: String; var opens: Bool; var heldMs: Int? }
     struct Link: Decodable { var text, ownRelay: String; var kind, relay: String? }
+    /// `keeps` has the parts that are left once the values that can't be true are dropped.
+    struct Message: Decodable { var name, plaintext: String; var opens: Bool; var keeps: [String] }
+    struct Cleaned: Decodable { var text, result: String }
 
     var secretHex, fragment, link, room, keyHex: String
     var now: Double
     var sealed: [Sealed]
     var frames: [Frame]
     var links: [Link]
+    var messages: [Message]
+    var cleaned, labels: [Cleaned]
 
     static let url = Bundle.module.url(forResource: "group-vectors", withExtension: "json")!
     static let shared = try! JSONDecoder().decode(GroupVectors.self, from: Data(contentsOf: url))
@@ -58,6 +63,23 @@ struct GroupVectorTests {
             }
             #expect(GroupLink(message: vector.text, ownRelay: vector.ownRelay) == expected, "\(vector.text)")
         }
+    }
+
+    @Test func messagesAreAcceptedOrDroppedAsTheVectorsSay() throws {
+        for vector in vectors.messages {
+            let sealed = try #require(try AES.GCM.seal(Data(vector.plaintext.utf8), using: invite.key).combined).base64EncodedString()
+            let message = GroupMessage.open(frame: "0 " + sealed, invite: invite, now: now)?.message
+            #expect((message != nil) == vector.opens, "\(vector.name)")
+            guard let message else { continue }
+            let kept = [("position", message.position != nil), ("speed", message.position?.speed != nil), ("course", message.position?.course != nil),
+                        ("role", message.role.flatMap(GroupMessage.Role.init) != nil), ("meet", message.meet != nil), ("plan", message.plan != nil)]
+            #expect(kept.filter(\.1).map(\.0) == vector.keeps, "\(vector.name)")
+        }
+    }
+
+    @Test func namesAndLabelsAreCleanedAsTheVectorsSay() {
+        for vector in vectors.cleaned { #expect(GroupMessage.cleaned(vector.text) == vector.result, "\(vector.text.debugDescription)") }
+        for vector in vectors.labels { #expect(GroupMessage.Plan.Place.shortened(vector.text) == vector.result, "\(vector.text.debugDescription)") }
     }
 
     /// The page's tests read their own copy, and a package can't reach outside its folder for a resource.

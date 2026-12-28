@@ -205,5 +205,487 @@
       "kind": null,
       "relay": null
     }
+  ],
+  "messages": [
+    {
+      "name": "everything in order",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\"}",
+      "opens": true,
+      "keeps": [
+        "position",
+        "speed",
+        "course",
+        "role"
+      ]
+    },
+    {
+      "name": "v as 1.0",
+      "plaintext": "{\"v\":1.0,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\"}",
+      "opens": true,
+      "keeps": [
+        "position",
+        "speed",
+        "course",
+        "role"
+      ]
+    },
+    {
+      "name": "sent as 1.8e12",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1.8e12,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\"}",
+      "opens": true,
+      "keeps": [
+        "position",
+        "speed",
+        "course",
+        "role"
+      ]
+    },
+    {
+      "name": "small letters in the rider",
+      "plaintext": "{\"v\":1,\"rider\":\"0f8fad5b-d9cb-469f-a165-70867728950e\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\"}",
+      "opens": true,
+      "keeps": [
+        "position",
+        "speed",
+        "course",
+        "role"
+      ]
+    },
+    {
+      "name": "position null",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":null,\"role\":\"lead\"}",
+      "opens": true,
+      "keeps": [
+        "role"
+      ]
+    },
+    {
+      "name": "no position",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"role\":\"lead\"}",
+      "opens": true,
+      "keeps": [
+        "role"
+      ]
+    },
+    {
+      "name": "speed null",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":null,\"course\":271.4},\"role\":\"lead\"}",
+      "opens": true,
+      "keeps": [
+        "position",
+        "course",
+        "role"
+      ]
+    },
+    {
+      "name": "course null",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":null},\"role\":\"lead\"}",
+      "opens": true,
+      "keeps": [
+        "position",
+        "speed",
+        "role"
+      ]
+    },
+    {
+      "name": "an unknown key",
+      "plaintext": "{\"v\":1,\"battery\":80,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\"}",
+      "opens": true,
+      "keeps": [
+        "position",
+        "speed",
+        "course",
+        "role"
+      ]
+    },
+    {
+      "name": "an unknown key in the position",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"altitude\":920,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\"}",
+      "opens": true,
+      "keeps": [
+        "position",
+        "speed",
+        "course",
+        "role"
+      ]
+    },
+    {
+      "name": "an unknown key in the coordinate",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"altitude\":920,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\"}",
+      "opens": true,
+      "keeps": [
+        "position",
+        "speed",
+        "course",
+        "role"
+      ]
+    },
+    {
+      "name": "a note of an unknown kind",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\",\"note\":{\"id\":\"6fa459ea-ee8a-4ca4-894e-db77e160355e\",\"kind\":\"coffee\"}}",
+      "opens": true,
+      "keeps": [
+        "position",
+        "speed",
+        "course",
+        "role"
+      ]
+    },
+    {
+      "name": "an unknown role",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"captain\"}",
+      "opens": true,
+      "keeps": [
+        "position",
+        "speed",
+        "course"
+      ]
+    },
+    {
+      "name": "too fast to be true",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":9000,\"course\":271.4},\"role\":\"lead\"}",
+      "opens": true,
+      "keeps": [
+        "position",
+        "course",
+        "role"
+      ]
+    },
+    {
+      "name": "a course of 360",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":360},\"role\":\"lead\"}",
+      "opens": true,
+      "keeps": [
+        "position",
+        "speed",
+        "role"
+      ]
+    },
+    {
+      "name": "a course of 0",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":0},\"role\":\"lead\"}",
+      "opens": true,
+      "keeps": [
+        "position",
+        "speed",
+        "course",
+        "role"
+      ]
+    },
+    {
+      "name": "a meeting point",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\",\"meet\":{\"at\":{\"latitude\":13,\"longitude\":77.6},\"by\":\"Ravi\",\"set\":1800000000000}}",
+      "opens": true,
+      "keeps": [
+        "position",
+        "speed",
+        "course",
+        "role",
+        "meet"
+      ]
+    },
+    {
+      "name": "a meeting point called off",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\",\"meet\":{\"by\":\"Ravi\",\"set\":1800000000000}}",
+      "opens": true,
+      "keeps": [
+        "position",
+        "speed",
+        "course",
+        "role",
+        "meet"
+      ]
+    },
+    {
+      "name": "a meeting point called off with null",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\",\"meet\":{\"at\":null,\"by\":\"Ravi\",\"set\":1800000000000}}",
+      "opens": true,
+      "keeps": [
+        "position",
+        "speed",
+        "course",
+        "role",
+        "meet"
+      ]
+    },
+    {
+      "name": "a meeting point 14 hours ahead",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\",\"meet\":{\"at\":{\"latitude\":13,\"longitude\":77.6},\"by\":\"Ravi\",\"set\":1800050400000}}",
+      "opens": true,
+      "keeps": [
+        "position",
+        "speed",
+        "course",
+        "role",
+        "meet"
+      ]
+    },
+    {
+      "name": "a meeting point 25 hours ahead",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\",\"meet\":{\"at\":{\"latitude\":13,\"longitude\":77.6},\"by\":\"Ravi\",\"set\":1800090000000}}",
+      "opens": true,
+      "keeps": [
+        "position",
+        "speed",
+        "course",
+        "role"
+      ]
+    },
+    {
+      "name": "a meeting point set at 0",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\",\"meet\":{\"at\":{\"latitude\":13,\"longitude\":77.6},\"by\":\"Ravi\",\"set\":0}}",
+      "opens": true,
+      "keeps": [
+        "position",
+        "speed",
+        "course",
+        "role"
+      ]
+    },
+    {
+      "name": "a plan of nine places",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\",\"plan\":{\"places\":[{\"a\":13.3702,\"o\":77.6835,\"l\":\"Nandi\"},{\"a\":13.3702,\"o\":77.6835,\"l\":\"Nandi\"},{\"a\":13.3702,\"o\":77.6835,\"l\":\"Nandi\"},{\"a\":13.3702,\"o\":77.6835,\"l\":\"Nandi\"},{\"a\":13.3702,\"o\":77.6835,\"l\":\"Nandi\"},{\"a\":13.3702,\"o\":77.6835,\"l\":\"Nandi\"},{\"a\":13.3702,\"o\":77.6835,\"l\":\"Nandi\"},{\"a\":13.3702,\"o\":77.6835,\"l\":\"Nandi\"},{\"a\":13.3702,\"o\":77.6835,\"l\":\"Nandi\"}],\"by\":\"Ravi\",\"set\":1800000000000}}",
+      "opens": true,
+      "keeps": [
+        "position",
+        "speed",
+        "course",
+        "role",
+        "plan"
+      ]
+    },
+    {
+      "name": "a plan of ten places",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\",\"plan\":{\"places\":[{\"a\":13.3702,\"o\":77.6835,\"l\":\"Nandi\"},{\"a\":13.3702,\"o\":77.6835,\"l\":\"Nandi\"},{\"a\":13.3702,\"o\":77.6835,\"l\":\"Nandi\"},{\"a\":13.3702,\"o\":77.6835,\"l\":\"Nandi\"},{\"a\":13.3702,\"o\":77.6835,\"l\":\"Nandi\"},{\"a\":13.3702,\"o\":77.6835,\"l\":\"Nandi\"},{\"a\":13.3702,\"o\":77.6835,\"l\":\"Nandi\"},{\"a\":13.3702,\"o\":77.6835,\"l\":\"Nandi\"},{\"a\":13.3702,\"o\":77.6835,\"l\":\"Nandi\"},{\"a\":13.3702,\"o\":77.6835,\"l\":\"Nandi\"}],\"by\":\"Ravi\",\"set\":1800000000000}}",
+      "opens": true,
+      "keeps": [
+        "position",
+        "speed",
+        "course",
+        "role"
+      ]
+    },
+    {
+      "name": "a plan of no places",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\",\"plan\":{\"places\":[],\"by\":\"Ravi\",\"set\":1800000000000}}",
+      "opens": true,
+      "keeps": [
+        "position",
+        "speed",
+        "course",
+        "role"
+      ]
+    },
+    {
+      "name": "not leaving",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\",\"leaving\":false}",
+      "opens": true,
+      "keeps": [
+        "position",
+        "speed",
+        "course",
+        "role"
+      ]
+    },
+    {
+      "name": "version 2",
+      "plaintext": "{\"v\":2,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\"}",
+      "opens": false,
+      "keeps": []
+    },
+    {
+      "name": "the version as text",
+      "plaintext": "{\"v\":\"1\",\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\"}",
+      "opens": false,
+      "keeps": []
+    },
+    {
+      "name": "no version",
+      "plaintext": "{\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\"}",
+      "opens": false,
+      "keeps": []
+    },
+    {
+      "name": "no name",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\"}",
+      "opens": false,
+      "keeps": []
+    },
+    {
+      "name": "a name that is a number",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":5,\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\"}",
+      "opens": false,
+      "keeps": []
+    },
+    {
+      "name": "a rider without hyphens",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111222243338444555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\"}",
+      "opens": false,
+      "keeps": []
+    },
+    {
+      "name": "sent 0",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":0,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\"}",
+      "opens": false,
+      "keeps": []
+    },
+    {
+      "name": "sent with a fraction",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123.5,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\"}",
+      "opens": false,
+      "keeps": []
+    },
+    {
+      "name": "sent as text",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":\"1800000000123\",\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\"}",
+      "opens": false,
+      "keeps": []
+    },
+    {
+      "name": "a position that is a list",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":[],\"role\":\"lead\"}",
+      "opens": false,
+      "keeps": []
+    },
+    {
+      "name": "a position without a place",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\"}",
+      "opens": false,
+      "keeps": []
+    },
+    {
+      "name": "a position without age",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\"}",
+      "opens": false,
+      "keeps": []
+    },
+    {
+      "name": "a position without accuracy",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\"}",
+      "opens": false,
+      "keeps": []
+    },
+    {
+      "name": "accuracy -1",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":-1,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\"}",
+      "opens": false,
+      "keeps": []
+    },
+    {
+      "name": "accuracy 10000.5",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":10000.5,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\"}",
+      "opens": false,
+      "keeps": []
+    },
+    {
+      "name": "age 86401",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":86401,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\"}",
+      "opens": false,
+      "keeps": []
+    },
+    {
+      "name": "latitude 90.5",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":90.5,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\"}",
+      "opens": false,
+      "keeps": []
+    },
+    {
+      "name": "speed as text",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":\"12.5\",\"course\":271.4},\"role\":\"lead\"}",
+      "opens": false,
+      "keeps": []
+    },
+    {
+      "name": "a role that is a number",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":5}",
+      "opens": false,
+      "keeps": []
+    },
+    {
+      "name": "a note without id",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\",\"note\":{\"kind\":\"wait\"}}",
+      "opens": false,
+      "keeps": []
+    },
+    {
+      "name": "a meeting point without by",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\",\"meet\":{\"at\":{\"latitude\":13,\"longitude\":77.6},\"set\":1800000000000}}",
+      "opens": false,
+      "keeps": []
+    },
+    {
+      "name": "a meeting point set at a fraction",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\",\"meet\":{\"at\":{\"latitude\":13,\"longitude\":77.6},\"by\":\"Ravi\",\"set\":1800000000000.5}}",
+      "opens": false,
+      "keeps": []
+    },
+    {
+      "name": "a meeting point at latitude 91",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\",\"meet\":{\"at\":{\"latitude\":91,\"longitude\":77.6},\"by\":\"Ravi\",\"set\":1800000000000}}",
+      "opens": false,
+      "keeps": []
+    },
+    {
+      "name": "a plan's place without a label",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\",\"plan\":{\"places\":[{\"a\":13.3702,\"o\":77.6835}],\"by\":\"Ravi\",\"set\":1800000000000}}",
+      "opens": false,
+      "keeps": []
+    },
+    {
+      "name": "a plan's place at latitude 91",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\",\"plan\":{\"places\":[{\"a\":91,\"o\":77.6835,\"l\":\"Nandi\"}],\"by\":\"Ravi\",\"set\":1800000000000}}",
+      "opens": false,
+      "keeps": []
+    },
+    {
+      "name": "leaving as a number",
+      "plaintext": "{\"v\":1,\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000123,\"name\":\"Asha\",\"position\":{\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"accuracy\":8.2,\"age\":1.5,\"speed\":12.5,\"course\":271.4},\"role\":\"lead\",\"leaving\":1}",
+      "opens": false,
+      "keeps": []
+    }
+  ],
+  "cleaned": [
+    {
+      "text": "A\nvery long name that goes on and on",
+      "result": "A very long name that go"
+    },
+    {
+      "text": "  Asha\t ",
+      "result": "Asha"
+    },
+    {
+      "text": "A\u200bB\u00adC",
+      "result": "A B C"
+    },
+    {
+      "text": "A\u200dB\u2028C",
+      "result": "A\u200dB\u2028C"
+    },
+    {
+      "text": "ಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕ",
+      "result": "ಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕ"
+    },
+    {
+      "text": "👨\u200d👩\u200d👧\u200d👦👨\u200d👩\u200d👧\u200d👦👨\u200d👩\u200d👧\u200d👦👨\u200d👩\u200d👧\u200d👦👨\u200d👩\u200d👧\u200d👦👨\u200d👩\u200d👧\u200d👦👨\u200d👩\u200d👧\u200d👦👨\u200d👩\u200d👧\u200d👦👨\u200d👩\u200d👧\u200d👦👨\u200d👩\u200d👧\u200d👦👨\u200d👩\u200d👧\u200d👦👨\u200d👩\u200d👧\u200d👦👨\u200d👩\u200d👧\u200d👦👨\u200d👩\u200d👧\u200d👦👨\u200d👩\u200d👧\u200d👦👨\u200d👩\u200d👧\u200d👦👨\u200d👩\u200d👧\u200d👦👨\u200d👩\u200d👧\u200d👦👨\u200d👩\u200d👧\u200d👦👨\u200d👩\u200d👧\u200d👦👨\u200d👩\u200d👧\u200d👦👨\u200d👩\u200d👧\u200d👦👨\u200d👩\u200d👧\u200d👦👨\u200d👩\u200d👧\u200d👦",
+      "result": "👨\u200d👩\u200d👧\u200d👦👨\u200d👩\u200d👧\u200d👦👨\u200d👩\u200d👧\u200d👦"
+    },
+    {
+      "text": " \n ",
+      "result": ""
+    }
+  ],
+  "labels": [
+    {
+      "text": "Nandi Hills / top",
+      "result": "Nandi Hills / top"
+    },
+    {
+      "text": "ಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕಕ",
+      "result": "ಕಕಕಕಕಕಕಕ"
+    },
+    {
+      "text": "👨\u200d👩\u200d👧\u200d👦👨\u200d👩\u200d👧\u200d👦👨\u200d👩\u200d👧\u200d👦",
+      "result": ""
+    }
   ]
 }

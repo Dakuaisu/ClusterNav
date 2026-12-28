@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fromBase64, toBase64 } from "../public/app/base64.js";
+import { parseFrame } from "../public/app/codec.js";
 import { deriveGroup, derive, MAX_SEALED, messageId, open, SEALED, seal } from "../public/app/crypto.js";
 import { inviteLink, secretBytes } from "../public/app/invite.js";
 
@@ -28,6 +29,15 @@ test("sealed vectors open, and seal to the same characters with the same nonce",
     assert.equal(messageId(base64), id, name);
   }
   assert.notEqual(await seal(key, utf8("{}")), await seal(key, utf8("{}")), "a nonce is never used twice");
+});
+
+test("frames open or not as the app decides", async () => {
+  const { key } = await deriveGroup(secret);
+  for (const { frame, opens, heldMs } of vectors.frames) {
+    const parsed = parseFrame(frame), message = parsed?.kind === "message" && (await open(key, parsed.sealed));
+    assert.equal(Boolean(message), opens, frame.slice(0, 30));
+    if (opens) assert.equal(parsed.heldMs, heldMs);
+  }
 });
 
 test("what another group sealed, or somebody changed, doesn't open", async () => {
