@@ -43,6 +43,11 @@ there. [PulsarNav](https://github.com/nikhilmaity00/pulsarnav) sends colour dash
 has never tried, so they get nothing by default. PulsarNav also puts a checksum in byte 54 and says that some dashboards
 disconnect without it. Ride Relay and the other two leave that byte empty, as this app does, and neither N250 needed it.
 
+It goes out every second, as in [n160tbt](https://github.com/hyderus/n160tbt), whose author read that interval in Bajaj's own
+app, and in both projects above. [Nightbeam](https://github.com/realpervez/Nightbeam), a fork of this app, reports that a
+one-colour Pulsar N160 draws no arrow without it. That dashboard also has the playlist channel (0510), so only favourites
+(0910) and recent calls (0B10) mean a colour screen.
+
 ## Open hazards (need the parked-bike test)
 
 - Whether the N250 needs status packets to keep the link up.
