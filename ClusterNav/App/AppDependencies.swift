@@ -31,15 +31,18 @@ struct AppDependencies {
     var bluetoothWaits = false
     var parking: ParkingLocator
     var connectivity: Connectivity
+    /// Of the mobile network, from 0 to 4.
+    var networkBars: @MainActor () -> Int = { 4 }
     var publishWidgets: @MainActor (WidgetSnapshot) -> Void = { _ in }
     var groupTransport: @MainActor () -> GroupTransport = { WebSocketGroupTransport() }
 
     static func live() -> AppDependencies {
-        AppDependencies(clock: SystemRideClock(), timers: SystemRideTimers(), storage: StorageLocation.standard,
+        let network = MobileNetwork()
+        return AppDependencies(clock: SystemRideClock(), timers: SystemRideTimers(), storage: StorageLocation.standard,
                         calls: CallMonitor(), speech: SystemSpeechClient(), audio: SystemAudioSessionClient(),
                         liveActivities: true, activitySink: ActivityKitSink(),
                         bluetoothWaits: CBManager.authorization == .notDetermined,
-                        parking: CoreLocationParkingLocator(), connectivity: PathConnectivity(), publishWidgets: { snapshot in
+                        parking: CoreLocationParkingLocator(), connectivity: PathConnectivity(), networkBars: network.bars, publishWidgets: { snapshot in
                             if snapshot.save() { WidgetCenter.shared.reloadAllTimelines() }
                         })
     }

@@ -122,7 +122,7 @@ Needs mobile data, and is not a way to call emergency services.
 
 - Locked-screen and background operation on a physical device remain unverified. Declared background modes and simulator behaviour are not proof of reliability on the road.
 - Road reliability is not validated and six-hour endurance has not been verified. Do bike checks while parked.
-- Cluster timeout after disconnection remains unverified on the N250. The phone's battery is shown on one-colour Bajaj dashboards only; the signal bars beside it are always four, because iOS doesn't tell apps the signal strength.
+- Cluster timeout after disconnection remains unverified on the N250. The phone's battery is shown on one-colour Bajaj dashboards only; the signal bars beside it show the kind of network, because iOS doesn't tell apps the signal strength: four for 4G and 5G, two for 3G, one for 2G and none without internet.
 - A bike that goes out of reach is reconnected by iOS when it is back in range, until you tap **Bike → Disconnect**. After about 100 failed connections in a row the app gives up until you open it again, start a ride or tap **Connect**.
 - Real helmet or earphone voice output and sharing from another app's Share sheet still need device testing.
 - The arrival time is Apple's route time scaled by the remaining distance. It is refreshed about every five minutes when Apple's answers include the road you are on, but not on GPX routes or without a connection.

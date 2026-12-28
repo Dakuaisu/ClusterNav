@@ -1,4 +1,5 @@
 import CoreBluetooth
+import CoreTelephony
 import Foundation
 import Security
 import Testing
@@ -598,6 +599,21 @@ struct BikeLinkTests {
         #expect(!first.coordinator.blinksCloseTurns && !LinkHarness(defaults: first.defaults).coordinator.blinksCloseTurns)
         first.link.forgetBike()
         #expect(first.coordinator.blinksCloseTurns)
+    }
+
+    private func model(_ radio: FakeRadio, _ timers: ManualRideTimers, connectivity: FakeConnectivity = FakeConnectivity(), networkBars: Int = 4) -> AppModel {
+        let configuration = AppConfiguration(navigationProvider: .apple, googleAPIKey: nil, liveNavigationAuthorized: false, provenStatusProfile: .legacy55)
+        return AppModel(configuration: configuration, defaults: UserDefaults(suiteName: "BikeLink-\(UUID())")!, provider: SpyProvider(),
+                        dependencies: .virtual(timers, connectivity: connectivity, networkBars: networkBars, radio: radio))
+    }
+
+    @Test func theSignalBarsAreThoseOfTheNetwork() {
+        let connectivity = FakeConnectivity(), model = model(FakeRadio(), ManualRideTimers(clock: ManualClock()), connectivity: connectivity, networkBars: 2)
+        #expect(model.currentPhoneStatus().signal == 2)
+        connectivity.set(false)
+        #expect(model.currentPhoneStatus().signal == 0)
+        let bars = [nil, CTRadioAccessTechnologyEdge, CTRadioAccessTechnologyHSDPA, CTRadioAccessTechnologyLTE, CTRadioAccessTechnologyNR].map(MobileNetwork.bars)
+        #expect(bars == [0, 1, 2, 4, 4])
     }
 
     /// Only its channels tell, so the phone's battery mustn't go out before those were looked at.
