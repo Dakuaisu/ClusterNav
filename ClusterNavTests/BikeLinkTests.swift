@@ -607,6 +607,18 @@ struct BikeLinkTests {
                         dependencies: .virtual(timers, connectivity: connectivity, networkBars: networkBars, radio: radio))
     }
 
+    /// Without a phone status it draws no arrows.
+    @Test func aPulsarN160GetsThePhoneStatusThoughItHasAPlaylist() {
+        let bike = FakeBike(name: "PULSAR0000"), model = model(FakeRadio([bike]), ManualRideTimers(clock: ManualClock()))
+        model.bike.select(DiscoveredBike(id: bike.identifier, name: "PULSAR0000", rssi: -50))
+        bike.appear(to: model.bike, [FakeBike.service(ClusterGATT.service, [
+            (ClusterGATT.navigation, .write), (ClusterGATT.generalStatus, .write), ("0510676E-6972-6565-6E69-676E4543544F", .write)])])
+        bike.report(ClusterGATT.service, to: model.bike)
+        bike.answerAll(model.bike)
+        #expect(model.bike.state.isReady && !model.bike.hasColourScreen && model.statusProfile == .legacy55)
+        #expect(bike.writes.contains { $0.characteristic == ClusterGATT.generalStatus })
+    }
+
     @Test func theSignalBarsAreThoseOfTheNetwork() {
         let connectivity = FakeConnectivity(), model = model(FakeRadio(), ManualRideTimers(clock: ManualClock()), connectivity: connectivity, networkBars: 2)
         #expect(model.currentPhoneStatus().signal == 2)

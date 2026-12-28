@@ -99,6 +99,8 @@ struct OtherDashboardTests {
     @Test func colourBajajsAreToldApart() {
         let favourites = CBUUID(string: "0910676E-6972-6565-6E69-676E4543544F"), music = CBUUID(string: "0610676E-6972-6565-6E69-676E4543544F")
         #expect(BikeConnection.hasColourScreen(name: "Pulsar", characteristics: [favourites]) && BikeConnection.hasColourScreen(name: "NS400Z", characteristics: []))
+        let playlist = CBUUID(string: "0510676E-6972-6565-6E69-676E4543544F")
+        #expect(!BikeConnection.hasColourScreen(name: "PULSAR0000", characteristics: [playlist, music]), "a Pulsar N160")
         #expect(!BikeConnection.hasColourScreen(name: "DOMINAR0000", characteristics: [music]) && !BikeConnection.hasColourScreen(name: nil, characteristics: []))
     }
 
