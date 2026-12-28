@@ -1,0 +1,209 @@
+{
+  "secretHex": "000102030405060708090a0b0c0d0e0f",
+  "fragment": "AAECAwQFBgcICQoLDA0ODw",
+  "link": "https://relay.example.dev/join#AAECAwQFBgcICQoLDA0ODw",
+  "room": "df27bf26618d21c341257263449820a9",
+  "keyHex": "dbc820bd9696f86508fe02c87e686f5fdc1722e110a5e6f07eb35655bda7721f",
+  "now": 1800000000,
+  "sealed": [
+    {
+      "name": "name and time only",
+      "nonceHex": "000102030405060708090a0b",
+      "plaintext": "{\"name\":\"Asha\",\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000000000,\"v\":1}",
+      "base64": "AAECAwQFBgcICQoL7RrYnfl3NaLAdLjDBqRayM5xIknmjMqLscfpPkMFk++6YY+eDB7PTgfoCWw0g9MHWqSX0szmqVAI37vDBIiQ7SlWaVpnEuF+zRETqnM0ITjRx9Kl0E42YMVBkvepVy2GDEUaQ8Ye8Tgv",
+      "id": "AAECAwQFBgcICQoL"
+    },
+    {
+      "name": "position, note, meeting point, role",
+      "nonceHex": "000102030405060708090a0b",
+      "plaintext": "{\"meet\":{\"at\":{\"latitude\":13,\"longitude\":77.6},\"by\":\"Ravi\",\"set\":1800000001000},\"name\":\"Asha\",\"note\":{\"id\":\"AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE\",\"kind\":\"help\"},\"position\":{\"accuracy\":8.2,\"age\":1.5,\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"speed\":0},\"rider\":\"11111111-2222-4333-8444-555555555555\",\"role\":\"sweep\",\"sent\":1800000002000,\"v\":1}",
+      "base64": "AAECAwQFBgcICQoL7RrbmfFmNaKZF6rfRbwNyNB5MkXg25TMoszpPF4WzrH5NNTYS1eeXw7sE3o2yssIDeiA3duB/RNUyKLUVcHGvHYJJUhtE+l+zRESqnM0bCTDmZ/qw042c/mIrJdOI4A4z/UBY2zzg4Yi4CNC2JjMnXcziMJdrqqsXn/1FPxNojB/zWVvWT4ZvKTkG3fAZdmw0Gc2NeckbuZc4ZAO6claslkOqJ4h96Jr0BqA8SFPLqlHqZJi4HoMOkmfX+uD6ofIX5DD+UDRvkwuHKFykJ5dS/bzuECRoekQ23iJfuQfYBLiepBkJVM45ULZvhUa5LFcjrFtizw78ZS0SAauQRkqvKgkvnHzHH9V3c0gWz5vnaIUDHdewNb/km99br4/07IjZp7OlwFIzidXtdvEBf7LLDbKrDyAGcJwcqIEesRCGqyZ9Ks6pQa92jGXh90GtfsYHymoiRjuFNHvV3fBEFG+eMt7ieAkQulS",
+      "id": "AAECAwQFBgcICQoL"
+    },
+    {
+      "name": "a plan, with a slash as Swift writes it",
+      "nonceHex": "000102030405060708090a0b",
+      "plaintext": "{\"name\":\"Asha\",\"plan\":{\"by\":\"Asha\",\"places\":[{\"a\":13.12346,\"l\":\"Fuel\",\"o\":77.98765},{\"a\":13.3702,\"l\":\"Nandi Hills \\/ top\",\"o\":77.6835}],\"set\":1800000002500},\"position\":{\"accuracy\":5,\"age\":0,\"at\":{\"latitude\":12.9716,\"longitude\":77.5946},\"course\":271.4,\"speed\":12.5},\"rider\":\"11111111-2222-4333-8444-555555555555\",\"sent\":1800000003000,\"v\":1}",
+      "base64": "AAECAwQFBgcICQoL7RrYnfl3NaLAdLjDBqRayMx0J0K2lIuL4o/6NVB10bb2cZGOTl+aHlGoBm5bzMVLTauT1NfirlYJ3KLUSoaIvApNeBR/D/sh3xsUrW09KT/XwoOr3U5tc4LK99hfOJJkjKMIY2yq744opnBA0bDhsEVSlaxQmIeePn7jOJ00uD8VvxlxKQYB1cPSO0anGq3Nwnskbr56OvZT88gWqZsIoAZFrJg98PQ4xFbDqDkYPatHpcI5ti8MYRbUT/2Rp8LMCYjIrFeR/VkzSu5t19AGDq2p9BPFtf8DhTneLrxdOVTrN8Q0ewl4uBPN+Q4PqesQyPR1hSR6tsD/GAi2AhRj+75v4CWzEHAKwN5jA2s73rEDHHRdw8r6kG1/brQ51bQjZ5jIkRlFzyZWrdvEEufca2yT/CuPDpMrNbQRNpxCU/jPsLkwpA692jKXh90apb0KFTT3z4MyUZYyp/V72fiA0UlmxA==",
+      "id": "AAECAwQFBgcICQoL"
+    },
+    {
+      "name": "written by a browser",
+      "nonceHex": "a0a1a2a3a4a5a6a7a8a9aaab",
+      "plaintext": "{\"v\":1,\"rider\":\"0f8fad5b-d9cb-469f-a165-70867728950e\",\"sent\":1800000005000,\"name\":\"Meera\",\"position\":{\"at\":{\"latitude\":12.97,\"longitude\":77.59},\"accuracy\":12,\"age\":0.4,\"speed\":8.3,\"course\":181},\"note\":{\"id\":\"6fa459ea-ee8a-4ca4-894e-db77e160355e\",\"kind\":\"wait\"},\"role\":\"sweep\"}",
+      "base64": "oKGio6Slpqeoqaqrjm20vxLl6pJXX+xFRs5xQ1D6fDueZoB54EP5IkQ2MZ+ClivOSHbFZIFV3DpfjSWPKmHflfpn5ddgYh/zk3Df3zLtPeiwR78hDMnEE2Ih7+DCfAwgwq6SZNqmOQreIrEqdW6F5MZHlq0EQIUJkGZiwqz+HygX0CdNrDA9qqJCCBX272ut3CoDj8/aZmxu0oeO1lo0LBV7gqseS74sNMoEGQjIi3OzBkGYEpHzm8XW3ulcmkg0fIS3bZSvpWEHjKeIUKditLo6e+8FW0mCy8XCdwCrtdxYAqf4HS8eE/9VmhQUpj3yC9rHLi5PCLWj4oc6F1EmxHzfBvEUbqMglA0zfnxhlJzDg8ncOk7YYYr6USp27JONmoN9R5ZWaPxuGJcz9dyVrg==",
+      "id": "oKGio6Slpqeoqaqr"
+    }
+  ],
+  "frames": [
+    {
+      "frame": "1500 AAECAwQFBgcICQoL7RrYnfl3NaLAdLjDBqRayM5xIknmjMqLscfpPkMFk++6YY+eDB7PTgfoCWw0g9MHWqSX0szmqVAI37vDBIiQ7SlWaVpnEuF+zRETqnM0ITjRx9Kl0E42YMVBkvepVy2GDEUaQ8Ye8Tgv",
+      "opens": true,
+      "heldMs": 1500
+    },
+    {
+      "frame": "0 AAECAwQFBgcICQoL7RrYnfl3NaLAdLjDBqRayMx0J0K2lIuL4o/6NVB10bb2cZGOTl+aHlGoBm5bzMVLTauT1NfirlYJ3KLUSoaIvApNeBR/D/sh3xsUrW09KT/XwoOr3U5tc4LK99hfOJJkjKMIY2yq744opnBA0bDhsEVSlaxQmIeePn7jOJ00uD8VvxlxKQYB1cPSO0anGq3Nwnskbr56OvZT88gWqZsIoAZFrJg98PQ4xFbDqDkYPatHpcI5ti8MYRbUT/2Rp8LMCYjIrFeR/VkzSu5t19AGDq2p9BPFtf8DhTneLrxdOVTrN8Q0ewl4uBPN+Q4PqesQyPR1hSR6tsD/GAi2AhRj+75v4CWzEHAKwN5jA2s73rEDHHRdw8r6kG1/brQ51bQjZ5jIkRlFzyZWrdvEEufca2yT/CuPDpMrNbQRNpxCU/jPsLkwpA692jKXh90apb0KFTT3z4MyUZYyp/V72fiA0UlmxA",
+      "opens": false,
+      "heldMs": null
+    },
+    {
+      "frame": "0 AAECAwQFBgcICQoL7RrYnfl3NaLAdLjDBqRayM5xIknmjMqLscfpPkMFk--6YY-eDB7PTgfoCWw0g9MHWqSX0szmqVAI37vDBIiQ7SlWaVpnEuF-zRETqnM0ITjRx9Kl0E42YMVBkvepVy2GDEUaQ8Ye8Tgv",
+      "opens": false,
+      "heldMs": null
+    },
+    {
+      "frame": "relay 2",
+      "opens": false,
+      "heldMs": null
+    },
+    {
+      "frame": "got AAECAwQFBgcICQoL",
+      "opens": false,
+      "heldMs": null
+    },
+    {
+      "frame": "AAECAwQFBgcICQoL7RrYnfl3NaLAdLjDBqRayM5xIknmjMqLscfpPkMFk++6YY+eDB7PTgfoCWw0g9MHWqSX0szmqVAI37vDBIiQ7SlWaVpnEuF+zRETqnM0ITjRx9Kl0E42YMVBkvepVy2GDEUaQ8Ye8Tgv",
+      "opens": false,
+      "heldMs": null
+    },
+    {
+      "frame": "-5 AAECAwQFBgcICQoL7RrYnfl3NaLAdLjDBqRayM5xIknmjMqLscfpPkMFk++6YY+eDB7PTgfoCWw0g9MHWqSX0szmqVAI37vDBIiQ7SlWaVpnEuF+zRETqnM0ITjRx9Kl0E42YMVBkvepVy2GDEUaQ8Ye8Tgv",
+      "opens": false,
+      "heldMs": null
+    }
+  ],
+  "fragments": [
+    {
+      "hash": "#AAECAwQFBgcICQoLDA0O_-",
+      "secret": "AAECAwQFBgcICQoLDA0O_-"
+    },
+    {
+      "hash": "#AAECAwQFBgcICQoLDA0O_-.",
+      "secret": "AAECAwQFBgcICQoLDA0O_-"
+    },
+    {
+      "hash": "#AAECAwQFBgcICQoLDA0O_-)",
+      "secret": "AAECAwQFBgcICQoLDA0O_-"
+    },
+    {
+      "hash": "#AAECAwQFBgcICQoLDA0O_-%20",
+      "secret": "AAECAwQFBgcICQoLDA0O_-"
+    },
+    {
+      "hash": "#AAECAwQFBgcICQoLDA0O_-?x=1",
+      "secret": "AAECAwQFBgcICQoLDA0O_-"
+    },
+    {
+      "hash": "",
+      "secret": null
+    },
+    {
+      "hash": "#",
+      "secret": null
+    },
+    {
+      "hash": "#ECAwQFBgcICQoLDA0O_-",
+      "secret": null
+    },
+    {
+      "hash": "#AAECAwQFBgcICQoLDA0O_-A",
+      "secret": null
+    },
+    {
+      "hash": "#\"><script>alert(1)</script>",
+      "secret": null
+    }
+  ],
+  "links": [
+    {
+      "text": "https://relay.example.dev/join#AAECAwQFBgcICQoLDA0ODw",
+      "ownRelay": "relay.example.dev",
+      "kind": "invitation",
+      "relay": "relay.example.dev"
+    },
+    {
+      "text": "HTTPS://RELAY.EXAMPLE.DEV/JOIN#AAECAwQFBgcICQoLDA0ODw",
+      "ownRelay": "relay.example.dev",
+      "kind": "invitation",
+      "relay": "relay.example.dev"
+    },
+    {
+      "text": "https://relay.example.dev/join/?utm=a&b=c#AAECAwQFBgcICQoLDA0ODw.",
+      "ownRelay": "relay.example.dev",
+      "kind": "invitation",
+      "relay": "relay.example.dev"
+    },
+    {
+      "text": "n250ride://group?relay=relay.example.dev#AAECAwQFBgcICQoLDA0ODw",
+      "ownRelay": "relay.example.dev",
+      "kind": "invitation",
+      "relay": "relay.example.dev"
+    },
+    {
+      "text": "Ride with us on Sunday!\n(https://relay.example.dev/join#AAECAwQFBgcICQoLDA0ODw), see you",
+      "ownRelay": "relay.example.dev",
+      "kind": "invitation",
+      "relay": "relay.example.dev"
+    },
+    {
+      "text": "https://relay.example.dev/join#AAECAwQFBgcICQoLDA0ODx",
+      "ownRelay": "relay.example.dev",
+      "kind": "invitation",
+      "relay": "relay.example.dev"
+    },
+    {
+      "text": "n250ride://group#AAECAwQFBgcICQoLDA0ODw",
+      "ownRelay": "relay.example.dev",
+      "kind": "invitation",
+      "relay": null
+    },
+    {
+      "text": "https://relay.example.dev/join#short",
+      "ownRelay": "relay.example.dev",
+      "kind": "incomplete",
+      "relay": null
+    },
+    {
+      "text": "https://relay.example.dev/join#AAECAwQFBgcICQoLDA0ODwA",
+      "ownRelay": "relay.example.dev",
+      "kind": "incomplete",
+      "relay": null
+    },
+    {
+      "text": "https://relay.example.dev/join.html#AAECAwQFBgcICQoLDA0ODw",
+      "ownRelay": "relay.example.dev",
+      "kind": "incomplete",
+      "relay": null
+    },
+    {
+      "text": "n250ride://group#short",
+      "ownRelay": "relay.example.dev",
+      "kind": "incomplete",
+      "relay": null
+    },
+    {
+      "text": "https://relay.example.dev:8443/join#AAECAwQFBgcICQoLDA0ODw",
+      "ownRelay": "relay.example.dev",
+      "kind": null,
+      "relay": null
+    },
+    {
+      "text": "http://relay.example.dev/join#AAECAwQFBgcICQoLDA0ODw",
+      "ownRelay": "relay.example.dev",
+      "kind": null,
+      "relay": null
+    },
+    {
+      "text": "https://other.example/join#short",
+      "ownRelay": "relay.example.dev",
+      "kind": null,
+      "relay": null
+    },
+    {
+      "text": "n250ride://group",
+      "ownRelay": "relay.example.dev",
+      "kind": null,
+      "relay": null
+    }
+  ]
+}
