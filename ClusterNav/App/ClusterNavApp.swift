@@ -31,30 +31,45 @@ enum ClusterNavMain {
     }
 }
 
+/// Makes the model, and with it the map, once UIKit runs. SwiftUI makes the `App` before that, and Nightbeam, a fork of
+/// this app, traced crashes on touching the map to one made so early. iOS comes through here without a window too.
+@MainActor
+final class LaunchDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        _ = AppModel.shared
+        RideActions.blockRoad = { AppModel.shared.blockRoadFromLockScreen() }
+        RideActions.skipStop = { AppModel.shared.skipFromLockScreen(stop: $0) }
+        return true
+    }
+}
+
+/// Leaves the model to `LaunchDelegate`.
 struct ClusterNavApp: App {
+    @UIApplicationDelegateAdaptor(LaunchDelegate.self) private var launch
+
+    var body: some Scene {
+        WindowGroup { MainView() }
+    }
+}
+
+private struct MainView: View {
     @State private var model = AppModel.shared
     @Environment(\.scenePhase) private var scenePhase
 
-    init() {
-        RideActions.blockRoad = { AppModel.shared.blockRoadFromLockScreen() }
-        RideActions.skipStop = { AppModel.shared.skipFromLockScreen(stop: $0) }
-    }
-
-    var body: some Scene {
-        WindowGroup {
-            RootView(onboarding: model.needsOnboarding)
-                .environment(model)
-                .onOpenURL { model.handleOpenURL($0) }
-        }
-        // Also at the start: an app can already be active when it is first drawn.
-        .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .background, model.mode == .simulation, model.isRiding { SimulatedRideTime.begin() }
-            guard phase == .active else { return }
-            SimulatedRideTime.end()
-            // Safety first: overdue freshness/clear deadlines are processed before anything new is shown.
-            model.foregroundSafetyCheck()
-            model.checkShareInbox()
-        }
+    var body: some View {
+        RootView(onboarding: model.needsOnboarding)
+            .environment(model)
+            .onOpenURL { model.handleOpenURL($0) }
+            // Also at the start: an app can already be active when it is first drawn.
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                if phase == .background, model.mode == .simulation, model.isRiding { SimulatedRideTime.begin() }
+                guard phase == .active else { return }
+                SimulatedRideTime.end()
+                // Safety first: overdue freshness/clear deadlines are processed before anything new is shown.
+                model.foregroundSafetyCheck()
+                model.checkShareInbox()
+            }
     }
 }
 

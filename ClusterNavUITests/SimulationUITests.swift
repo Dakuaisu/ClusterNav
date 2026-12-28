@@ -246,6 +246,18 @@ final class SimulationUITests: XCTestCase {
         XCTAssertEqual(rows.count, 3)
     }
 
+    /// Not with a pinch: that is as large as the map, and a finger can land on the tab bar.
+    func testTheMapTakesTouches() {
+        XCTAssertTrue(app.buttons["recenterMapButton"].waitForExistence(timeout: 10))
+        let place = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+        for _ in 0..<2 {
+            place.doubleTap()
+            place.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.32)))
+        }
+        XCTAssertTrue(app.buttons["recenterMapButton"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
     func testMapTabOffersLongPressAndRecentre() {
         let mapPick = app.buttons["mapPickButton"]
         revealDestinationChip(mapPick)
