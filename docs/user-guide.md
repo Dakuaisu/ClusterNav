@@ -102,7 +102,7 @@ Needs mobile data, and is not a way to call emergency services.
 
 - **Other dashboards.** Scan on the Bike tab as usual; the kind of dashboard is shown and marked experimental. A Tripper Pod shows a six-digit code the first time, which you type in. A TVS needs its model picked first. For a Honda, delete the phone pairing on its dashboard first; RoadSync has to be paired again to go back. A Hero keeps its last arrow if the phone stops. Run **Check this bike** while parked.
 - **A bike the app doesn't know.** **My dashboard isn't supported** reads its list of Bluetooth services, without sending anything, into a report you can share.
-- **Parked bike.** The Bike tab shows the last saved spot, with walking directions back to it. It is saved when the bike disconnects during a ride or with the app open. A link lost on the move saves where you next stop, and a spot you saved yourself at the same stop is kept; use **Save where it's parked** otherwise.
+- **Parked bike.** The Bike tab shows the last saved spot, with walking directions back to it. It is saved when the bike disconnects during a ride or with the app open. **Save with the phone locked too** asks iOS to allow location always, so that it also works at any other time; that has not been tried on a bike yet. A link lost on the move saves where you next stop, and a spot you saved yourself at the same stop is kept; use **Save where it's parked** otherwise.
 - **Test tools.** For use while parked: a step-by-step bike check, a manual checklist, and a Bluetooth console for seeing what the dashboard really does. **Ride settings → Advanced → Show Diagnostics tab** opens the last two.
 
 ## History

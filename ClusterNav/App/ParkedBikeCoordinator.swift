@@ -12,6 +12,7 @@ final class ParkedBikeCoordinator {
 
     private(set) var isLocating = false
     @ObservationIgnored var authorization: () -> CLAuthorizationStatus = { .notDetermined }
+    @ObservationIgnored var isInBackground: () -> Bool = { false }
     @ObservationIgnored private let store: ParkedBikeStore
     @ObservationIgnored private let locator: ParkingLocator
     @ObservationIgnored private let clock: RideClock
@@ -88,12 +89,13 @@ final class ParkedBikeCoordinator {
             store.missed(manual: manual)
             return
         }
+        let isRefused = !manual && authorization() == .authorizedWhenInUse && isInBackground()
         isLocating = true
         locatesForRider = manual
         locator.locate { [weak self] sample in
             guard let self else { return }
             (isLocating, locatesForRider) = (false, false)
-            if let sample = sample ?? fallback { store.save(sample, manual: manual) } else { store.missed(manual: manual) }
+            if let sample = sample ?? fallback { store.save(sample, manual: manual) } else { store.missed(manual: manual, needsAlways: isRefused) }
         }
     }
 }

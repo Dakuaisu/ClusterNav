@@ -111,6 +111,22 @@ struct SavedThingsTests {
         #expect(h.model.parked.spot?.manual == true && h.model.parked.spot?.connectedSince == false)
     }
 
+    @Test func theRiderLearnsWhyALockedPhoneSavedNothing() {
+        h.model.isInBackground = { true }
+        connect()
+        disconnect()
+        h.parking.pending?(nil)
+        #expect(h.model.parked.problem?.contains("while the phone was locked") == true)
+        h.model.locationAuthorization = { .authorizedAlways }
+        connect()
+        disconnect()
+        h.parking.pending?(nil)
+        #expect(h.model.parked.problem == "Couldn't get your position when the bike disconnected.")
+        var asked = 0
+        h.model.askForAlwaysLocation = { asked += 1 }
+        #expect(h.model.askForAlwaysParking() && !h.model.askForAlwaysParking() && asked == 1, "iOS doesn't ask twice")
+    }
+
     @Test func automaticSavingCanBeTurnedOff() {
         h.model.parked.automatic = false
         connect()

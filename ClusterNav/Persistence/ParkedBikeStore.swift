@@ -56,8 +56,10 @@ final class ParkedBikeStore {
         store(spot)
     }
 
-    func missed(manual: Bool) {
-        problem = manual ? "Couldn't get your position. Try again under open sky." : "Couldn't get your position when the bike disconnected."
+    func missed(manual: Bool, needsAlways: Bool = false) {
+        problem = if manual { "Couldn't get your position. Try again under open sky." }
+            else if needsAlways { "The bike disconnected while the phone was locked or another app was open, when iOS gives this app no position." }
+            else { "Couldn't get your position when the bike disconnected." }
     }
 
     func forget() {

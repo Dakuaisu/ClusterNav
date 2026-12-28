@@ -5,6 +5,9 @@ import SwiftUI
 /// Where the bike was left, with a walk back to it.
 struct ParkedBikeSection: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+    @State private var access: CLAuthorizationStatus?
 
     var body: some View {
         @Bindable var parked = model.parked
@@ -57,11 +60,22 @@ struct ParkedBikeSection: View {
             }
             Toggle("Save automatically", isOn: $parked.automatic)
                 .accessibilityIdentifier("parkedBikeToggle")
+            // "While Using" gives no position when the bike is switched off with the phone locked.
+            if parked.automatic, access == .authorizedWhenInUse {
+                Button("Save with the phone locked too", systemImage: "location") {
+                    if !model.askForAlwaysParking(), let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
+                }
+                .accessibilityHint("Asks to always allow location")
+                .accessibilityIdentifier("parkingAlwaysButton")
+            }
         } header: {
             Text("Parked bike")
         } footer: {
-            Text("Saves your position when the bike disconnects during a ride or with the app open. Only the latest spot is kept, on this phone.")
+            Text(access == .authorizedAlways ? "Saves your position when the bike disconnects. Only the latest spot is kept, on this phone."
+                 : "Saves your position when the bike disconnects during a ride or with the app open. For the rest, iOS needs Location set to Always. Only the latest spot is kept, on this phone.")
         }
+        // Both iOS's question and its Settings leave the app for a moment.
+        .onChange(of: scenePhase, initial: true) { access = model.locationAuthorization() }
     }
 
     private func detail(_ spot: ParkedSpot) -> String {

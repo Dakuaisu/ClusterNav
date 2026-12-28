@@ -75,6 +75,8 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSBluetoothAlwaysUsageDescription: ClusterNav connects to your motorcycle's dashboard to show turn arrows, distance and arrival time there. Directions on the phone work without it.
         NSLocationWhenInUseUsageDescription: ClusterNav uses your location to find routes and give directions while you ride, with the phone locked too. If you use them, it also records rides, shares your position in a group ride, and remembers where you parked.
+        # Asked for only from the parked bike's own button.
+        NSLocationAlwaysAndWhenInUseUsageDescription: ClusterNav saves where you parked when the bike is switched off while the phone is locked.
         # bluetooth-peripheral: a Tripper Pod writes its answers to the phone, and iOS refuses them in the background without it.
         UIBackgroundModes: [bluetooth-central, bluetooth-peripheral, location, audio]
         N250NavigationProvider: $(N250_NAV_PROVIDER)

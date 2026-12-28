@@ -363,6 +363,9 @@ final class AppModel {
     @ObservationIgnored private let locationManager = CLLocationManager()
     /// Injectable for tests; reads the app's Core Location authorisation.
     @ObservationIgnored var locationAuthorization: () -> CLAuthorizationStatus = { CLLocationManager().authorizationStatus }
+    /// Injectable for tests.
+    @ObservationIgnored var isInBackground: () -> Bool = { UIApplication.shared.applicationState == .background }
+    @ObservationIgnored lazy var askForAlwaysLocation: () -> Void = { [locationManager] in locationManager.requestAlwaysAuthorization() }
     @ObservationIgnored lazy var askForLocation: () -> Void = { [locationManager] in locationManager.requestWhenInUseAuthorization() }
     /// Injectable for tests; the first place Apple Maps finds by this name.
     @ObservationIgnored var lookUpPlace: (String) async -> Favourite? = { await PlaceSearch.first($0) }
@@ -514,10 +517,10 @@ final class AppModel {
         parked = ParkedBikeStore(directory: deps.storage, defaults: defaults)
         parker = ParkedBikeCoordinator(store: parked, locator: deps.parking, clock: clock)
         connectivity = deps.connectivity
+        networkBars = deps.networkBars
         publishWidgets = deps.publishWidgets
         heldRoutes = HeldRoutes(directory: deps.storage, clock: clock)
         group = GroupRide(relayHost: configuration.groupRelayHost, transport: deps.groupTransport(), clock: clock,
-        networkBars = deps.networkBars
                           timers: deps.timers, storage: deps.storage, defaults: defaults)
         let info = Bundle.main.infoDictionary ?? [:]
         setup = BikeSetupModel(directory: deps.storage,
@@ -667,6 +670,7 @@ final class AppModel {
             self?.propose(coordinate, label: item.label, provenance: .shared, inboxItem: item.id)
         }
         parker.authorization = { [weak self] in self?.locationAuthorization() ?? .notDetermined }
+        parker.isInBackground = { [weak self] in self?.isInBackground() ?? false }
         recovery.onDiscard = { [weak self] in self?.heldRoutes.deleteFile() }
         connectivity.onChange = { [weak self] in self?.connectivityChanged(online: $0) }
         (provider as? AppleNavigationProvider)?.isOffline = { [connectivity] in !connectivity.isOnline }
@@ -1240,6 +1244,17 @@ final class AppModel {
         if let id = bike.rememberedBikeID { setup.forget(id) }
         bike.forgetBike()
     }
+
+
+    /// False when iOS has asked before: it doesn't ask twice, and only its Settings can change the answer.
+    func askForAlwaysParking() -> Bool {
+        guard !defaults.bool(forKey: Self.askedAlwaysKey) else { return false }
+        defaults.set(true, forKey: Self.askedAlwaysKey)
+        askForAlwaysLocation()
+        return true
+    }
+
+    private static let askedAlwaysKey = "askedForAlwaysLocation"
 
     // MARK: Ride plans
 
