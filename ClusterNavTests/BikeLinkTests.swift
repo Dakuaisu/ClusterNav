@@ -628,6 +628,27 @@ struct BikeLinkTests {
         #expect(bars == [0, 1, 2, 4, 4])
     }
 
+    @Test func aShortcutConnectsTheBikeThatWasChosenBefore() async {
+        let bike = FakeBike(name: "PULSAR0000"), radio = FakeRadio([bike]), timers = ManualRideTimers(clock: ManualClock()), model = model(radio, timers)
+        #expect(await model.connectBikeByVoice { Issue.record("nothing to wait for") } == "Choose your bike on the Bike tab first.")
+        model.bike.select(DiscoveredBike(id: bike.identifier, name: "PULSAR0000", rssi: -50))
+        model.bike.disconnect()
+        let before = radio.connects.count
+        #expect(await model.connectBikeByVoice { timers.advance(by: .seconds(1)) } == "I can't reach your bike yet. Is the ignition on?")
+        #expect(radio.connects.count > before)
+        var waits = 0
+        let answer = await model.connectBikeByVoice {
+            waits += 1
+            guard waits == 2 else { return timers.advance(by: .seconds(1)) }
+            bike.appear(to: model.bike, [FakeBike.service(ClusterGATT.service, [(ClusterGATT.navigation, .write), (ClusterGATT.generalStatus, .write)])])
+            bike.report(ClusterGATT.service, to: model.bike)
+        }
+        #expect(answer == "Your bike is connected." && waits == 2)
+        radio.state = .poweredOff
+        model.bike.radioChanged()
+        #expect(await model.connectBikeByVoice {} == "Turn Bluetooth on and allow it for ClusterNav first.")
+    }
+
     /// Only its channels tell, so the phone's battery mustn't go out before those were looked at.
     @Test func aColourBajajWithAPlainNameGetsNoPhoneStatus() {
         let bike = FakeBike(name: "PULSAR0000"), radio = FakeRadio([bike])

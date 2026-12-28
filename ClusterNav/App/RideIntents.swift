@@ -14,6 +14,17 @@ struct RideStatusIntent: AppIntent {
     }
 }
 
+/// For an automation too: iOS doesn't start an app again for Bluetooth after the rider swiped it away, but it does for this.
+struct ConnectBikeIntent: AppIntent {
+    static let title: LocalizedStringResource = "Connect to my bike"
+    static let description = IntentDescription("Connects to the bike you chose before, without opening the app.")
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        .result(dialog: "\(await AppModel.shared.connectBikeByVoice())")
+    }
+}
+
 struct SkipStopIntent: AppIntent {
     static let title: LocalizedStringResource = "Skip the next stop"
     static let description = IntentDescription("Leaves out the next stop and finds a route to whatever comes after it.")
@@ -190,6 +201,21 @@ extension AppModel {
     static let notRiding = "You're not on a ride."
     /// The app's one model. Siri can ask before any screen exists, and then creates it.
     static let shared = AppModel()
+
+    /// iOS gives an action about half a minute.
+    func connectBikeByVoice(wait: @MainActor () async -> Void = { try? await Task.sleep(for: .seconds(1)) }) async -> String {
+        guard bike.rememberedBikeID != nil else { return "Choose your bike on the Bike tab first." }
+        for _ in 0..<20 {
+            switch bike.state {
+            case .ready: return "Your bike is connected."
+            case .unavailable: return "Turn Bluetooth on and allow it for ClusterNav first."
+            case .needsCode, .checkingCode, .needsModel: return "Open the app to finish connecting."
+            default: bike.connectRemembered()
+            }
+            await wait()
+        }
+        return bike.state.isReady ? "Your bike is connected." : "I can't reach your bike yet. Is the ignition on?"
+    }
 
     func spokenRideStatus() -> String {
         catchUp()
