@@ -109,6 +109,35 @@ check_info() {
   done
 }
 
+# The reviewer looks for these words on the screen, so they have to be there.
+check_notes() {
+  local notes text size
+  notes="$(awk '/^```/{f = !f; next} f' "$ROOT/docs/app-review-notes.md")"
+  size="$(printf '%s\n' "$notes" | wc -c | xargs)"
+  echo "review notes: $size bytes"
+  [[ "$size" -le 4000 ]] || fail "App Store Connect takes 4,000 bytes of review notes"
+  [[ "$notes" != *"[OWNER:"* ]] || echo "note: the link to the video is still missing from the review notes"
+  while IFS= read -r text; do
+    [[ "$notes" == *"$text"* ]] || fail "the review notes don't name '$text'"
+    (cd "$ROOT" && grep -rqF -- "$text" ClusterNav ClusterNavWidgets Shared Packages/RideCore/Sources) \
+      || fail "the review notes name '$text', which is not in the app"
+  done <<'TEXTS'
+No bike
+Bike not connected - follow the phone.
+Disconnected
+Pre-Ride Ready
+Scan for bike
+Guidance paused
+Save with the phone locked too
+Simulation mode
+Show Diagnostics tab
+Coords
+Use this destination
+Get routes
+End ride
+TEXTS
+}
+
 report() {
   local app="$1" bundle
   echo "date: $(date -u +%Y-%m-%dT%H:%MZ)"
@@ -238,6 +267,7 @@ upload() {
 check() {
   local archive="$OUT/check/ClusterNav.xcarchive"
   local app="$archive/Products/Applications/ClusterNav.app"
+  check_notes
   prepare
   mkdir -p "$OUT/check"
   archive "$archive" "$OUT/check/archive.log"
