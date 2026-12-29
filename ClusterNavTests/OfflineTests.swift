@@ -71,6 +71,33 @@ struct OfflineRideTests {
         #expect(h.spy.requests.count == 4, "Apple's own refusal is left to the rider")
     }
 
+    @Test func offTheRouteWhereNoMapReachesKeepsTryingAndAsksAppleWhenSignalReturns() {
+        h.connectivity.set(false)
+        h.startRide()
+        h.emit()
+        h.wait()
+        h.spy.onRerouteNeeded?()
+        h.spy.pendingReroute?(.failure(.noOfflineMap))
+        #expect(h.model.routeOperation == .idle, "quietly")
+        h.emit(.rerouting)
+        h.wait()
+        h.spy.onRerouteNeeded?()
+        #expect(h.spy.requests.count == 3, "a few hundred metres on there may be a map")
+        h.spy.pendingReroute?(.failure(.noOfflineMap))
+        h.wait()
+        h.connectivity.set(true)
+        #expect(h.spy.requests.count == 4, "at once when signal returns")
+    }
+
+    @Test func aNewDestinationWhereNoMapReachesSaysWhatIsMissing() {
+        h.connectivity.set(false)
+        h.model.propose(h.office, label: "Office")
+        h.model.confirmDestination(label: "Office", saveAsFavourite: false)
+        h.spy.pendingRoute?(.failure(.noOfflineMap))
+        guard case .failed(_, let message) = h.model.stage else { Issue.record("\(h.model.stage)"); return }
+        #expect(message == RouteRequestFailure.noOfflineMap.message)
+    }
+
     /// Apple's time counts the traffic and the phone's can't, so the difference would be taken for a delay.
     @Test func anOnDeviceRouteIsNotComparedWithApplesTraffic() {
         for (source, checks) in [(RouteSource.apple, 1), (.onDevice, 0)] {
@@ -427,6 +454,45 @@ struct OfflineProviderTests {
         let (provider, phone) = offline(), result = ask(provider, request(.initial))
         phone.answer(.failure(.noRoute))
         guard case .failure(.noRoute)? = result() else { Issue.record("\(String(describing: result()))"); return }
+    }
+
+    @Test func whereNoOfflineMapReachesTheRiderIsStillShownTheWayBack() throws {
+        final class Reach { var covers = true }
+        let reach = Reach(), session = SessionID()
+        let (provider, phone) = offline(covers: { reach.covers }), first = ask(provider, request(.initial, session: session), at: origin)
+        phone.answer(found())
+        #expect(provider.commitPreparedRoute(try #require(first()).get().handle, option: 0))
+        var last: NavigationSnapshot?
+        provider.onSnapshot = { last = $0 }
+        provider.onRerouteNeeded = { [provider] in provider.prepareRoute(request(.offRoute, session: session, generation: 1)) { _ in } }
+        provider.startGuidance()
+        reach.covers = false
+        for place in [at(0, 100), at(0, 150), at(-100, 200), at(-150, 200), at(-200, 200), at(-200, 200), at(-200, 200)] {
+            timers.advance(by: .seconds(5))
+            location.deliver(place, clock: timers.clock)
+        }
+        #expect(last?.state == .rerouting && provider.approach != nil && phone.queries.count == 1 && directions.queries.isEmpty)
+        withExtendedLifetime(provider) {}
+    }
+
+    @Test func aSavedRouteIsStillRiddenToWhereNoOfflineMapReaches() throws {
+        let (provider, _) = offline(covers: { false })
+        let line = try #require(RouteLine(points: (0...100).map { at(3_000, Double($0) * 20) }))
+        var wanted = request(.initial)
+        wanted.follow = FollowedRoute(ref: SavedRouteRef(id: UUID()), name: "Trail", line: line)
+        let route = try #require(ask(provider, wanted, at: origin)()).get()
+        #expect(route.approach?.compass == "east" && route.options.first?.name == "Trail")
+    }
+
+    @Test func anInterruptedRideIsRoutedAfreshOnThePhone() throws {
+        let (provider, phone) = offline()
+        let result = ask(provider, request(.recovery, fallback: FakeDirections.route(from: origin)))
+        phone.answer(found())
+        let route = try #require(result()).get()
+        #expect(!route.savedEarlier && route.options.first?.source == .onDevice, "and not the route from before the interruption")
+        let (uncovered, _) = offline(covers: { false })
+        let earlier = try #require(ask(uncovered, request(.recovery, fallback: FakeDirections.route(from: origin)))()).get()
+        #expect(earlier.savedEarlier, "where no map reaches it still is that one")
     }
 
     /// Leaves a route going north at 15 m/s and asks for another.

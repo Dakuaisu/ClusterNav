@@ -255,7 +255,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                     // included. Where the phone can find routes itself, the reason given is the real one.
                     let failure = self.isOffline() ? .network : failure
                     let isUnreachable = if case .unreachable = failure { true } else { false }
-                    guard failure == .network || isUnreachable else { return answered(.failure(failure)) }
+                    guard failure == .network || failure == .noOfflineMap || isUnreachable else { return answered(.failure(failure)) }
                     if request.reason.keepsSession { self.stranded = true }
                     // Where Apple knows no way to a saved line, the rider may. A route calculated earlier
                     // could lead through a road that has been closed since.
@@ -311,9 +311,9 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         guard let place = places.first, found.isEmpty || !places.count.isMultiple(of: 2) else {
             return completion(best.map { .success([$0]) } ?? .failure(.blocked))
         }
-        /// A lost connection says nothing about the roads, so it ends the search.
+        /// A lost connection, or the edge of the offline map, says nothing about the roads, so it ends the search.
         func isAnswer(_ result: Result<[PlannedCandidate], RouteRequestFailure>) -> Bool {
-            guard case .failure(let failure) = result, [.network, .throttled, .cancelled].contains(failure) else { return true }
+            guard case .failure(let failure) = result, [.network, .noOfflineMap, .throttled, .cancelled].contains(failure) else { return true }
             completion(best.map { .success([$0]) } ?? .failure(failure))
             return false
         }
