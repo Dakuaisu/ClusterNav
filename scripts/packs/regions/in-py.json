@@ -1,0 +1,10 @@
+{
+  "id": "in-py",
+  "name": "Puducherry",
+  "group": "India",
+  "source": "Natural Earth ne_50m_admin_1_states_provinces, iso_3166_2=IN-PY",
+  "cells": [
+    [403,1038,1039],
+    [407,1038,1039]
+  ]
+}

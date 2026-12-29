@@ -1,0 +1,13 @@
+{
+  "id": "in-sk",
+  "name": "Sikkim",
+  "group": "India",
+  "source": "Natural Earth ne_50m_admin_1_states_provinces, iso_3166_2=IN-SK",
+  "cells": [
+    [468,1072,1075],
+    [469,1072,1075],
+    [470,1072,1075],
+    [471,1072,1075],
+    [472,1073,1075]
+  ]
+}

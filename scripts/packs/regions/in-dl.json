@@ -1,0 +1,11 @@
+{
+  "id": "in-dl",
+  "name": "Delhi",
+  "group": "India",
+  "source": "Natural Earth ne_50m_admin_1_states_provinces, iso_3166_2=IN-DL",
+  "cells": [
+    [473,1028,1029],
+    [474,1027,1029],
+    [475,1027,1029]
+  ]
+}

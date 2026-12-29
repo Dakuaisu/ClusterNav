@@ -1,0 +1,10 @@
+{
+  "id": "in-dh",
+  "name": "Dadra and Nagar Haveli and Daman and Diu",
+  "group": "India",
+  "source": "Natural Earth ne_50m_admin_1_states_provinces, iso_3166_2=IN-DH",
+  "cells": [
+    [440,1011,1012],
+    [441,1011,1012]
+  ]
+}

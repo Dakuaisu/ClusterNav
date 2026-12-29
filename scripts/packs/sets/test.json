@@ -1,0 +1,7 @@
+{
+  "name": "test",
+  "pbf": ["https://download.geofabrik.de/europe/malta-latest.osm.pbf"],
+  "maxZoom": 14,
+  "ring": 1,
+  "regions": ["mt"]
+}

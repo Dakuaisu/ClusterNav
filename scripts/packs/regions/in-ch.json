@@ -1,0 +1,10 @@
+{
+  "id": "in-ch",
+  "name": "Chandigarh",
+  "group": "India",
+  "source": "Natural Earth ne_50m_admin_1_states_provinces, iso_3166_2=IN-CH",
+  "cells": [
+    [482,1026,1027],
+    [483,1026,1027]
+  ]
+}

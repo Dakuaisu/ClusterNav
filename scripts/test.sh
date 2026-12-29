@@ -6,7 +6,8 @@
 #   scripts/test.sh smoke  # one short simulator flow; separates runner failures from app failures
 #   scripts/test.sh relay  # the group ride relay (needs Node.js 22 or later)
 #   scripts/test.sh hud    # the Open HUD decoder against its golden vectors, and the licence tags (needs cc and python3)
-#   scripts/test.sh all    # core, hud, relay and app
+#   scripts/test.sh packs  # the offline pack tools (needs Node.js 22 or later)
+#   scripts/test.sh all    # core, hud, packs, relay and app
 #
 # Env for `app`: SIMULATOR_UDID (default: a running iPhone simulator, or else one with the newest iOS),
 #                RESULT_BUNDLE (default: fresh path under the evidence root).
@@ -44,6 +45,11 @@ relay() {
   command -v npm > /dev/null || { echo "BLOCKED: npm missing (brew install node)" >&2; exit 2; }
   [[ -d "$ROOT/relay/node_modules" ]] || npm --prefix "$ROOT/relay" ci
   npm --prefix "$ROOT/relay" test
+}
+
+packs() {
+  command -v node > /dev/null || { echo "BLOCKED: node missing (brew install node)" >&2; exit 2; }
+  node --test "$ROOT"/scripts/packs/test/*.test.mjs
 }
 
 # Everything in hud/ is under MIT, unlike the app, and says so itself.
@@ -174,6 +180,7 @@ case "${1:-core}" in
   smoke) smoke ;;
   relay) relay ;;
   hud) hud ;;
-  all) core; hud; relay; app ;;
-  *) echo "usage: $0 [core|app|smoke|relay|hud|all]" >&2; exit 64 ;;
+  packs) packs ;;
+  all) core; hud; packs; relay; app ;;
+  *) echo "usage: $0 [core|app|smoke|relay|hud|packs|all]" >&2; exit 64 ;;
 esac

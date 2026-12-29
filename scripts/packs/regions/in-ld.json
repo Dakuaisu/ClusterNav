@@ -1,0 +1,11 @@
+{
+  "id": "in-ld",
+  "name": "Lakshadweep",
+  "group": "India",
+  "source": "Natural Earth ne_50m_admin_1_states_provinces, iso_3166_2=IN-LD",
+  "cells": [
+    [393,1012,1012],
+    [404,1011,1011],
+    [405,1011,1011]
+  ]
+}

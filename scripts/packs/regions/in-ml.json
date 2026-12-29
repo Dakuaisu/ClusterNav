@@ -1,0 +1,14 @@
+{
+  "id": "in-ml",
+  "name": "Meghalaya",
+  "group": "India",
+  "source": "Natural Earth ne_50m_admin_1_states_provinces, iso_3166_2=IN-ML",
+  "cells": [
+    [460,1080,1091],
+    [461,1079,1091],
+    [462,1079,1090],
+    [463,1079,1089],
+    [464,1081,1082],
+    [464,1086,1089]
+  ]
+}
