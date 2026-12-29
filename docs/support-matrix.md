@@ -53,6 +53,8 @@ The app marks a dashboard experimental until every model in its rows is rider-ve
 
 ## Software checks and open device questions
 
+**Not ridden:** Essential voice, headset wake, group hazard pins and arrival callouts, Garage and Documents, and imported road alerts. See the [rider guide](user-guide.md) for the limits of each feature.
+
 Unit tests, simulator runs, and route replays do not establish real-device background reliability or road safety.
 
 Latest test run (2026-12-29, Xcode 27.2): all 508 core tests, all 113 relay tests, the Open HUD decoder's and the 9 of the offline packs passed. On iPhone 17 simulators all 887 app unit tests passed with iOS 27.2 and with iOS 26.0. With iOS 27.2 all 29 UI tests passed in one run; a first try ran into a time limit after 24 had passed, because the Mac was overloaded. With iOS 26.0, 27 of 29 passed. The two that failed fail there on the code from before these changes as well: the link shared from another process and the long list of favourites. The second also failed once with iOS 27.2 while something was compiling, and passed alone. On an iPad simulator the smoke test passed. The app was also opened on a Mac, where the map took touches; that was before these changes. The live Apple Maps test is skipped in normal runs; it last passed on its own on 2026-12-27, with a position moving through Bengaluru. GitHub's Xcode 26.3 last built the app and passed the core tests on 2026-12-28, before the changes that this run covers.
