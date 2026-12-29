@@ -1,0 +1,13 @@
+{
+  "id": "in-ga",
+  "name": "Goa",
+  "group": "India",
+  "source": "Natural Earth ne_50m_admin_1_states_provinces, iso_3166_2=IN-GA",
+  "cells": [
+    [419,1016,1016],
+    [420,1015,1017],
+    [421,1015,1017],
+    [422,1014,1017],
+    [423,1015,1015]
+  ]
+}

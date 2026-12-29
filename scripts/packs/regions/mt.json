@@ -1,0 +1,10 @@
+{
+  "id": "mt",
+  "name": "Malta",
+  "group": "Europe",
+  "source": "Natural Earth ne_50m_admin_0_countries, ISO_A2=MT",
+  "cells": [
+    [503,777,778],
+    [504,776,777]
+  ]
+}

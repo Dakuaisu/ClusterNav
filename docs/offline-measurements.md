@@ -62,3 +62,41 @@ To be measured on a phone, with a pack installed and in flight mode:
 | about 300 km | | |
 | about 1,000 km | | |
 | a new route after leaving one, phone locked | | |
+
+## Packs
+
+What a rider would download for one region: a map, cut from the Protomaps build of 2026-12-28 with
+`scripts/packs/cut-map.sh`, and an archive of routing tiles, cut with `scripts/packs/cut-routing.mjs`. A region is the
+quarter-degree cells that its outline touches, so it reaches past its border. Image
+`protomaps/go-pmtiles@sha256:06574f01f55a78f78f887bc7ebf729a5c093c0d6e17d9876300cfcb0758b59d3` (v1.31.2). Measured on
+2026-12-29.
+
+| Region | Cells | Map, zoom 0 to 14 | Map, zoom 0 to 13 | Cut in |
+| --- | --- | --- | --- | --- |
+| Malta | 4 | 4.3 MB | 2.3 MB | 14 s |
+| Goa | 12 | 10.0 MB | 6.2 MB | 14 s |
+| Himachal Pradesh | 113 | 46.4 MB | 27.2 MB | 30 s |
+| Karnataka | 315 | 127.2 MB | 70.8 MB | 43 s |
+
+"Ring" is how many rows of neighbouring cells go along, so that a road that leaves the region and comes back is there.
+
+| Region | Ring | Routing archive | Level 0 / 1 / 2 | Files | `gzip -9` |
+| --- | --- | --- | --- | --- | --- |
+| Malta | 0 | 13.3 MB | 0.8 / 1.6 / 10.9 MB | 7 | |
+| Malta | 1 | 13.3 MB | 0.8 / 1.6 / 10.9 MB | 9 | 4.9 MB |
+| Karnataka | 0 | 414.8 MB | 58.3 / 90.4 / 265.9 MB | 350 | 156.3 MB |
+| Karnataka | 1 | 482.5 MB | 58.3 / 99.0 / 324.8 MB | 426 | 182.9 MB |
+
+Karnataka was cut from a build of southern India alone. 34 of its 422 finest tiles, towards Goa and Maharashtra, were not in
+it or have no roads, and the coarser tiles hold only the south, so an archive from all of India will be larger. Goa and
+Himachal Pradesh lie outside that build and were not cut.
+
+What follows from it:
+
+- **No shared part.** Levels 0 and 1 are 33 % of Karnataka's archive, under the 40 % from which a part of their own would
+  pay. To be looked at again with a build of all India.
+- **A ring of one.** It adds 16 %, under the 35 % that would have been too much.
+- **Zoom 14.** Karnataka's map is well under 200 MB.
+- **A compressed archive would save 62 %.** That is worth a later format; this one is written plain, so that the app can
+  check and unpack it without holding it in memory.
+- **A large state is a large download:** about 610 MB for Karnataka, four fifths of it for routing.
