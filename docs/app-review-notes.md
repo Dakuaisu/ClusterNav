@@ -45,6 +45,8 @@ iOS asks for it only when the user looks for a motorcycle on the Bike tab. No ot
 TOOLS FOR CHECKING A DASHBOARD
 Ride settings (the gear) > Advanced > Show Diagnostics tab adds a tab with test frames, a Bluetooth console and a checklist, for a parked motorcycle. They send nothing without one.
 
+HANDLEBAR REMOTES: optional. During a ride, keys from a Bluetooth keyboard-style remote repeat a direction or re-centre the map while the app is open. To try: start the made-up ride, connect any keyboard and press N. No media or volume keys are used.
+
 GROUP RIDES
 These need two phones with the app. One starts a group with the people button on the map, the other opens the invitation. Messages are end-to-end encrypted. Our relay can't read them, writes nothing to storage, and holds each rider's latest messages only while that rider is connected. The key is the part of the invitation after the #, which is never sent to the relay.
 ```

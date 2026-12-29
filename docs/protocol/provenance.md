@@ -92,6 +92,10 @@ theirs, not that a dashboard draws them.
 - MV Agusta is asked for no settings and is not told where the ride goes.
 - Bajaj's colour dashboards have no blinking arrows for close turns; they are recognised by their extra channels.
 
+### Handlebar remotes
+
+The keys that remotes send, and what other apps do with them, are from MyRoute-app's support article "Bluetooth controllers" (modified 2026-03-26), OsmAnd's page "Interact with map", Kurviger's "Remote Control Support" (2026-08-04) and the manual of the DMD Remote 2. Facts only from WunderLINQ-iOS (GPL-3.0) and BarButtons_HBC_Evo (CC BY-NC 4.0); nothing copied. **No remote has been tried with this app.** The times that tell a short press from a long one follow what others use and were never measured.
+
 ### Looked at and left out (2026-12-23)
 
 | Dashboard | Why |
@@ -111,3 +115,7 @@ theirs, not that a dashboard draws them.
 
 - KTM is left out. Older dashboards use Bluetooth Classic; the newer ones need an encrypted session for which no
   published recording was found to check against.
+- Handlebar controls over HID, the Bluetooth service of keyboards and remotes, are left out as a Bluetooth driver: iOS keeps
+  that service from apps and turns it into key presses itself.
+- Media keys: the voice mixes with the rider's music, so iOS sends play and skip to the music app. Inferred, not tried.
+- Volume keys: App Review guideline 2.5.9 forbids changing what they do.

@@ -58,6 +58,7 @@ ClusterNav is not affiliated with or endorsed by Bajaj Auto, Suzuki, TVS, Royal 
 | **Routes** | Up to three alternatives, a **Twistiest** tag, and options to avoid tolls and highways. On the ride it looks for faster routes, warns about traffic and finds a way round a blocked road. |
 | **Stops** | Up to eight in a trip, with fuel, food and rest places ranked by the minutes they add. Save a trip as a plan and share it with a friend. |
 | **No signal** | The routes of the current ride stay on the phone. In a short GPS gap the phone shows an estimate, marked as one. |
+| **Handlebar buttons** | A Bluetooth keyboard-style remote repeats a direction, skips a stop, reports a blocked road or re-centres the map, with the app open. |
 | **Just ride** | No destination needed: speed, time, distance, altitude, the map and your group. |
 | **Parked bike** | Saves where the bike was when it disconnected, with walking directions back to it. |
 | **Widgets and Siri** | Start for home, work or a favourite from the Home Screen or by voice. |
