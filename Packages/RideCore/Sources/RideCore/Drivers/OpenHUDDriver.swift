@@ -81,15 +81,26 @@ struct OpenHUDDriver: ClusterDriver {
     /// Byte 1 is the number of the frame, which `numbered` fills in.
     private static func arrow(_ g: ClusterGuidance, phase: UInt8, icon: UInt8, exit: UInt8 = 0, step: Int, remaining: Int, minutes: Int, arrival: Int,
                               textID: UInt8 = 0) -> [UInt8] {
-        [0x01, 0, phase, icon, exit] + little(step, bytes: 3) + little(remaining, bytes: 3) + little(minutes, bytes: 2) + little(arrival, bytes: 2)
-            // The app knows no speed limits or cameras.
-            + [flags(g), 0, textID, 0, 0]
+        var frame: [UInt8] = [0x01, 0, phase, icon, exit]
+        frame += little(step, bytes: 3)
+        frame += little(remaining, bytes: 3)
+        frame += little(minutes, bytes: 2)
+        frame += little(arrival, bytes: 2)
+        // The app knows no speed limits or cameras.
+        frame += [flags(g), 0, textID, 0, 0]
+        return frame
     }
 
     private static let helpFlag: UInt8 = 0x08
 
     private static func flags(_ g: ClusterGuidance) -> UInt8 {
-        (g.bend.map { 0x01 | ($0.isLeft ? 0x02 : 0) | ($0.isHairpin ? 0x04 : 0) } ?? 0) | (g.groupNeedsHelp ? helpFlag : 0)
+        var flags: UInt8 = g.groupNeedsHelp ? helpFlag : 0
+        if let bend = g.bend {
+            flags |= 0x01
+            if bend.isLeft { flags |= 0x02 }
+            if bend.isHairpin { flags |= 0x04 }
+        }
+        return flags
     }
 
     func display(_ g: ClusterGuidance) -> ClusterDisplay? {
@@ -108,9 +119,13 @@ struct OpenHUDDriver: ClusterDriver {
             }
             let text = Self.text(g.roadText), id = text.isEmpty ? 0 : Self.textID(text)
             let parts = stride(from: 0, to: text.count, by: Self.fragment).map { Array(text[$0..<min($0 + Self.fragment, text.count)]) }
+            let words = parts.enumerated().map { index, part -> [UInt8] in
+                let place = UInt8(parts.count - 1) << 4 | UInt8(index)
+                return [0x02, 0, id, place] + part
+            }
             return ClusterDisplay(
                 name: g.maneuver.rawValue,
-                words: parts.enumerated().map { index, part in [0x02, 0, id, UInt8(parts.count - 1) << 4 | UInt8(index)] + part },
+                words: words,
                 packets: [Self.arrow(g, phase: 1, icon: icon, exit: exit, step: min(max(g.stepMetres, 0), Self.unknown24 - 1),
                                      remaining: min(max(g.remainingMetres, 0), Self.unknown24 - 1),
                                      minutes: min(max(g.remainingMinutes, 0), Self.unknown16 - 1), arrival: arrival, textID: id)])
