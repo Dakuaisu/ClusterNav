@@ -111,6 +111,22 @@ check_info() {
   done
 }
 
+# Anything else needs a paid membership, or breaks the build of everybody who has none.
+check_entitlements() {
+  local file
+  for file in ClusterNav/ClusterNav.entitlements ClusterNavWidgets/ClusterNavWidgets.entitlements ClusterNavShare/ClusterNavShare.entitlements; do
+    [[ -f "$ROOT/$file" ]] || fail "$file is missing"
+    plutil -convert json -o - "$ROOT/$file" | /usr/bin/python3 -c '
+import json, sys
+group, found = "com.apple.security.application-groups", json.load(sys.stdin)
+for key in found:
+    if key != group:
+        sys.exit(f"RELEASE CHECK FAILED: {sys.argv[1]} holds {key}, which is not in the default set (CONTRIBUTING.md)")
+if found.get(group) != ["group.$(N250_BUNDLE_ID)"]:
+    sys.exit(f"RELEASE CHECK FAILED: {sys.argv[1]}: {group} is {found.get(group)}")' "$file"
+  done
+}
+
 # The reviewer looks for these words on the screen, so they have to be there.
 check_notes() {
   local notes text size
@@ -295,6 +311,7 @@ check() {
   local archive="$OUT/check/ClusterNav.xcarchive"
   local app="$archive/Products/Applications/ClusterNav.app"
   check_notes
+  check_entitlements
   prepare
   mkdir -p "$OUT/check"
   archive "$archive" "$OUT/check/archive.log"
