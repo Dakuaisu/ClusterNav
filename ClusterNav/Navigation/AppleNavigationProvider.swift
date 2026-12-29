@@ -779,6 +779,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         (scene.line, scene.lineWithheld) = OfflineMapScene.line(of: selected, following: followed)
         scene.pins = (followed?.waypoints ?? []).map { .init(at: $0.at, title: $0.title, symbol: $0.symbol) }
         scene.rider = currentFix.map { .init(at: $0.sample.coordinate, course: riderCourse) }
+        scene.place = lastFix?.sample.coordinate
         if guiding || roaming { scene.framing = follows ? .rider : .free } else { scene.framing = riderMovedMap ? .free : previewing == nil ? .rider : .route }
         scene.pose = follows ? pose : nil
         scene.animates = followAnimations

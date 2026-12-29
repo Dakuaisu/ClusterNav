@@ -99,10 +99,45 @@ struct OfflineMapSwitchTests {
         #expect(controller.isShown)
     }
 
-    /// With a weak signal the two would take turns.
-    @Test func theOfflineMapStaysHalfAMinuteAfterTheConnectionReturns() {
+    @Test func aPositionThatIsNoLongerFreshStillChoosesTheMap() {
+        controller.rideMapAppeared()
+        var scene = OfflineMapScene()
+        scene.place = inside
+        controller.show(scene)
+        #expect(controller.isShown)
+        rider(at: outside)
+        timers.advance(by: .seconds(4))
+        #expect(!controller.isShown)
+    }
+
+    @Test func appleMapComesBackThreeSecondsAfterTheConnection() {
         controller.rideMapAppeared()
         rider(at: inside)
+        world.online = true
+        controller.connectivityChanged()
+        timers.advance(by: .seconds(2))
+        #expect(controller.isShown)
+        timers.advance(by: .seconds(2))
+        #expect(!controller.isShown)
+        timers.advance(by: .seconds(61))
+        world.online = false
+        controller.connectivityChanged()
+        world.online = true
+        controller.connectivityChanged()
+        timers.advance(by: .seconds(4))
+        #expect(!controller.isShown, "the signal had been good for a minute")
+    }
+
+    /// With a weak signal the two would take turns.
+    @Test func withAWeakSignalTheOfflineMapStaysHalfAMinute() {
+        controller.rideMapAppeared()
+        rider(at: inside)
+        world.online = true
+        controller.connectivityChanged()
+        timers.advance(by: .seconds(4))
+        world.online = false
+        controller.connectivityChanged()
+        #expect(controller.isShown)
         world.online = true
         controller.connectivityChanged()
         timers.advance(by: .seconds(20))
@@ -123,11 +158,11 @@ struct OfflineMapSwitchTests {
         #expect(controller.isShown && world.surfaces.count == 1, "the map is kept for the next time")
     }
 
-    @Test func leavingThePackBringsTheAppleMapBackAfterHalfAMinute() {
+    @Test func leavingThePackBringsTheAppleMapBack() {
         controller.rideMapAppeared()
         rider(at: inside)
         rider(at: outside)
-        timers.advance(by: .seconds(29))
+        timers.advance(by: .seconds(2))
         #expect(controller.isShown)
         timers.advance(by: .seconds(2))
         #expect(!controller.isShown)
@@ -302,7 +337,7 @@ struct OfflineMapSwitchTests {
         #expect(model.offlineMap.isShown, "as soon as it is installed")
         let file = try #require(store.installedMap(covering: inside)?.file)
         store.remove("zz")
-        #expect(FileManager.default.fileExists(atPath: file.path) && model.offlineMap.isShown, "for half a minute it is still drawn")
+        #expect(FileManager.default.fileExists(atPath: file.path) && model.offlineMap.isShown, "for a moment it is still drawn")
         timers.advance(by: .seconds(31))
         #expect(!model.offlineMap.isShown)
     }

@@ -37,6 +37,9 @@ final class OfflineMapController {
     @ObservationIgnored private var isOnScreen = false
     @ObservationIgnored private var isDark = false
     @ObservationIgnored private var goingBack: TimerToken?
+    /// Runs for a while after Apple's map has come back.
+    @ObservationIgnored private var settling: TimerToken?
+    @ObservationIgnored private var signalIsWeak = false
     private static let log = Logger(subsystem: "com.n250ride", category: "offline-map")
 
     static let mapLibre: MakeSurface = { style in
@@ -85,7 +88,7 @@ final class OfflineMapController {
     var wouldShow: Bool { isShown || wanted != nil }
 
     private var wanted: OfflineMapPack? {
-        OfflineMapSwitch.pack(online: isOnline(), rider: scene.rider?.at, forced: forced, packs: packs).flatMap { failed.contains($0.id) ? nil : $0 }
+        OfflineMapSwitch.pack(online: isOnline(), place: scene.rider?.at ?? scene.place, forced: forced, packs: packs).flatMap { failed.contains($0.id) ? nil : $0 }
     }
 
     // MARK: Which map
@@ -94,7 +97,7 @@ final class OfflineMapController {
         guard isOnScreen, !isInBackground() else { return }
         guard let pack = wanted else {
             guard isShown, goingBack == nil else { return }
-            goingBack = timers.schedule(after: OfflineMapSwitch.returnDelay) { [weak self] in self?.goBack() }
+            goingBack = timers.schedule(after: signalIsWeak ? OfflineMapSwitch.weakSignalDelay : OfflineMapSwitch.returnDelay) { [weak self] in self?.goBack() }
             return
         }
         goingBack?.cancel()
@@ -110,13 +113,18 @@ final class OfflineMapController {
     private func goBack() {
         goingBack = nil
         guard wanted == nil else { return evaluate() }
+        settling?.cancel()
+        settling = timers.schedule(after: OfflineMapSwitch.settled) { [weak self] in self?.settling = nil }
         setShown(false)
     }
 
     private func setShown(_ shown: Bool) {
         guard shown != isShown else { return }
         isShown = shown
-        if shown { surface?.show(scene) }
+        if shown {
+            signalIsWeak = settling != nil
+            surface?.show(scene)
+        }
         onShownChange?(shown)
     }
 

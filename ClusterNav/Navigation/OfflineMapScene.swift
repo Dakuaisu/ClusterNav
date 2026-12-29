@@ -43,6 +43,8 @@ struct OfflineMapScene: Sendable, Equatable {
     var lineWithheld = false
     var pins: [Pin] = []
     var rider: Rider?
+    /// The last known position, however old: standing still, new ones may not come. It chooses the map and is never drawn.
+    var place: Coordinate?
     var framing = Framing.rider
     var pose: Pose?
     var animates = true
@@ -95,14 +97,16 @@ extension OfflinePackStore: MapPackSource {
 }
 
 enum OfflineMapSwitch {
-    /// Apple's map comes back only then, so that a weak signal doesn't have the two take turns.
-    static let returnDelay: Duration = .seconds(30)
+    static let returnDelay: Duration = .seconds(3)
+    /// With a weak signal the two would take turns, so Apple's map waits longer if it last stayed for less than `settled`.
+    static let weakSignalDelay: Duration = .seconds(30)
+    static let settled: Duration = .seconds(60)
 
     /// The pack to draw, or nil for Apple's map.
     @MainActor
-    static func pack(online: Bool, rider: Coordinate?, forced: OfflineMapPack?, packs: MapPackSource) -> OfflineMapPack? {
+    static func pack(online: Bool, place: Coordinate?, forced: OfflineMapPack?, packs: MapPackSource) -> OfflineMapPack? {
         if let forced { return forced }
-        guard !online, let rider else { return nil }
-        return packs.mapPack(covering: rider)
+        guard !online, let place else { return nil }
+        return packs.mapPack(covering: place)
     }
 }

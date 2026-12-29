@@ -94,6 +94,14 @@ struct OfflineMapSceneTests {
         #expect(scene.rider == .init(at: here, course: 90), "standing still, a course means nothing")
     }
 
+    /// Tapping a favourite after standing still for a while.
+    @Test func thePreviewKeepsTheLastPlaceWhenThePositionHasGoneStale() throws {
+        _ = try preview(candidate(.onDevice))
+        timers.advance(by: .seconds(20))
+        provider.setFollowAnimations(false)
+        #expect(scene.rider == nil && scene.place == origin && !scene.line.isEmpty)
+    }
+
     @Test func whileRidingTheSceneCarriesTheFollowCamera() throws {
         provider.startRoaming()
         let here = ride(40, course: 90)

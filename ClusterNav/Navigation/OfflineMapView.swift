@@ -174,7 +174,7 @@ final class OfflineMapView: NSObject, OfflineMapSurface {
         setInsets()
         var before = scene
         // As if everything about the camera were new.
-        (before.line, before.framing, before.rider, before.pose) = ([], .free, nil, nil)
+        (before.line, before.framing, before.rider, before.place, before.pose) = ([], .free, nil, nil, nil)
         frame(after: before, animated: false)
     }
 
@@ -196,7 +196,12 @@ final class OfflineMapView: NSObject, OfflineMapSurface {
     }
 
     private func follow(_ old: OfflineMapScene, glides: Bool) {
-        guard let rider = scene.rider else { return drawRider(at: nil) }
+        guard let rider = scene.rider else {
+            if !hasFramedRider, let place = scene.place, place != old.place || scene.framing != old.framing {
+                map.setCamera(MLNMapCamera(lookingAtCenter: Self.location(place), acrossDistance: 1_500, pitch: 0, heading: 0), animated: false)
+            }
+            return drawRider(at: nil)
+        }
         // The same place again, for a pin or a panel, needs no new camera.
         guard scene.rider != old.rider || scene.pose != old.pose || scene.framing != old.framing || scene.insets != old.insets || !hasFramedRider else { return }
         let camera: MLNMapCamera
