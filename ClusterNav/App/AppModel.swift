@@ -312,11 +312,14 @@ final class AppModel {
     @ObservationIgnored private let connectivity: Connectivity
     @ObservationIgnored private let networkBars: @MainActor () -> Int
     @ObservationIgnored private var heatChanged: NotificationToken?
+    @ObservationIgnored private var memoryLow: NotificationToken?
     @ObservationIgnored private let publishWidgets: @MainActor (WidgetSnapshot) -> Void
     @ObservationIgnored private var published: WidgetSnapshot?
     /// A widget asked for a ride without a destination; the rider still has to say yes.
     var asksAboutFreeRide = false
     @ObservationIgnored let heldRoutes: HeldRoutes
+    /// Nil in a build without the routing library.
+    let onDeviceRouter: OnDeviceRouter?
     @ObservationIgnored private var legRequest: UUID?
     @ObservationIgnored private var legTimer: TimerToken?
     @ObservationIgnored private var signalRetry: TimerToken?
@@ -519,6 +522,7 @@ final class AppModel {
         parked = ParkedBikeStore(directory: deps.storage, defaults: defaults)
         parker = ParkedBikeCoordinator(store: parked, locator: deps.parking, clock: clock)
         connectivity = deps.connectivity
+        onDeviceRouter = deps.onDeviceRouter
         networkBars = deps.networkBars
         publishWidgets = deps.publishWidgets
         heldRoutes = HeldRoutes(directory: deps.storage, clock: clock)
@@ -631,6 +635,14 @@ final class AppModel {
                 MainActor.assumeIsolated { self?.thermalStateChanged(ProcessInfo.processInfo.thermalState) }
             }
             isHot = [.serious, .critical].contains(ProcessInfo.processInfo.thermalState)
+        }
+        if onDeviceRouter != nil {
+            memoryLow = NotificationToken(UIApplication.didReceiveMemoryWarningNotification) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, !self.isRiding else { return }
+                    self.onDeviceRouter?.release()
+                }
+            }
         }
         parked.onChange = { [weak self] in self?.updateWidgets() }
         updateWidgets()
@@ -2039,6 +2051,8 @@ final class AppModel {
         }
         if let item = pending.inboxItem { inbox.consume(item) }
         holdRoutes()
+        // Leaving the route without signal shouldn't have to wait for the engine to open.
+        onDeviceRouter?.warmUp()
         bike.resumeIfGivenUp()
         lastRideFix = nil
         provider?.startGuidance()

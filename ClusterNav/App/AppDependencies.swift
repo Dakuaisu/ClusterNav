@@ -35,6 +35,8 @@ struct AppDependencies {
     var networkBars: @MainActor () -> Int = { 4 }
     var publishWidgets: @MainActor (WidgetSnapshot) -> Void = { _ in }
     var groupTransport: @MainActor () -> GroupTransport = { WebSocketGroupTransport() }
+    /// Nil in a build without the routing library.
+    var onDeviceRouter: OnDeviceRouter?
 
     static func live() -> AppDependencies {
         let network = MobileNetwork()
@@ -44,6 +46,6 @@ struct AppDependencies {
                         bluetoothWaits: CBManager.authorization == .notDetermined,
                         parking: CoreLocationParkingLocator(), connectivity: PathConnectivity(), networkBars: network.bars, publishWidgets: { snapshot in
                             if snapshot.save() { WidgetCenter.shared.reloadAllTimelines() }
-                        })
+                        }, onDeviceRouter: OnDeviceEngineFactory.make().map { OnDeviceRouter(engine: $0, packs: NoRoutingPacks()) })
     }
 }
