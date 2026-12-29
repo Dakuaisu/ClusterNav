@@ -231,6 +231,7 @@ The user guide has [the full list](docs/user-guide.md#limits).
 | [Troubleshooting](docs/troubleshooting.md) | Build, test, pairing and dashboard problems, by symptom. |
 | [Support matrix](docs/support-matrix.md) | What has been verified, how, and what is still open. |
 | [Group ride relay](relay/README.md) | The small server that passes group ride messages on, its limits, and how to run your own. |
+| [Dashboard reports](docs/dashboard-validation.md) | How to check a dashboard on your bike, and how a report is judged. |
 | [Protocol provenance](docs/protocol/provenance.md) | Where the dashboard messages come from and how they are checked. |
 | [Privacy policy](docs/privacy.html) | What stays on the phone, what leaves it and when. |
 | [App Store listing](docs/app-store/README.md) and [review notes](docs/app-review-notes.md) | Texts, screenshots and answers for App Store Connect, and how to try the app without a motorcycle. |
