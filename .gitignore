@@ -17,6 +17,7 @@ DerivedData/
 xcuserdata/
 .swiftpm/xcode/xcuserdata/
 *.ipa
+*.xcarchive
 *.app
 *.dSYM
 *.p12
@@ -28,6 +29,7 @@ xcuserdata/
 *.key
 *.mobileprovision
 *.provisionprofile
+private_keys/
 scripts/oracle/.upstream/
 .DS_Store
 
