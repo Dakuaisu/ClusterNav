@@ -508,4 +508,58 @@ struct OfflinePackStoreTests {
         connectivity.set(false)
         #expect(model.packs.network == .offline)
     }
+
+    // MARK: With the real engine
+
+    /// Plain ustar, as scripts/packs/lib/tar.mjs writes it.
+    private func archive(of folder: URL) throws -> (data: Data, tiles: Int) {
+        let names = (FileManager.default.enumerator(atPath: folder.path)?.compactMap { $0 as? String } ?? []).filter { $0.hasSuffix(".gph") }.sorted()
+        var all = Data()
+        for name in names {
+            let data = try Data(contentsOf: folder.appending(path: name))
+            var head = [UInt8](repeating: 0, count: 512)
+            func write(_ text: String, _ at: Int) { head.replaceSubrange(at..<at + text.utf8.count, with: Array(text.utf8)) }
+            let size = String(data.count, radix: 8)
+            write(name, 0)
+            write(String(repeating: "0", count: 11 - size.count) + size, 124)
+            write("        ", 148)
+            write("0", 156)
+            let sum = String(head.reduce(0) { $0 + Int($1) }, radix: 8)
+            write(String(repeating: "0", count: 6 - sum.count) + sum + "\0 ", 148)
+            all += Data(head) + data + Data(count: (512 - data.count % 512) % 512)
+        }
+        return (all + Data(count: 1_024), names.count)
+    }
+
+    @Test(.enabled(if: OnDeviceEngineFactory.make() != nil)) func aRegionInstalledFromAnArchiveCanBeRoutedOn() async throws {
+        let tiles = try Fixtures.routingTiles(), packed = try archive(of: tiles)
+        try FileManager.default.removeItem(at: tiles)
+        let from = ["lat": 36.0282, "lon": 14.2905], to = ["lat": 36.0300, "lon": 14.2795]
+        host.data = try JSONSerialization.data(withJSONObject: [
+            "schema": 1, "generated": "now", "licence": "-", "routing": ["build": "20261228", "valhalla": "3.9.2", "data": "2026-12-28"],
+            "regions": [["id": "gz", "name": "Gozo", "group": "Test", "cells": [[504, 776, 777]],
+                         "routing": ["format": "tiles-tar", "file": "gz-r20261228.tar", "bytes": packed.data.count, "tiles": packed.tiles, "probe": ["from": from, "to": to],
+                                     "sha256": SHA256.hash(data: packed.data).map { String(format: "%02x", $0) }.joined()]]],
+        ] as [String: Any])
+        let store = store(), router = OnDeviceRouter(engine: try #require(OnDeviceEngineFactory.make()), packs: store)
+        store.changeRoutingTiles = { router.changeTiles($0, completion: $1) }
+        #expect(router.state == .empty)
+        #expect(store.download("gz") == nil)
+        try transfers.deliver("gz-r20261228.tar", packed.data)
+        for _ in 0..<250 where store.status(of: "gz") != .installed(update: false) { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(store.status(of: "gz") == .installed(update: false) && router.state == .idle)
+        let start = try #require(Coordinate(latitude: 36.0440, longitude: 14.2395)), end = try #require(Coordinate(latitude: 36.0378, longitude: 14.2945))
+        #expect(router.covers(start, end))
+        let client = OnDeviceDirectionsClient(router: router)
+        func route() async -> Result<[PlannedCandidate], RouteRequestFailure> {
+            await withCheckedContinuation { done in
+                client.calculate(DirectionsQuery(origin: start, destination: end, avoidTolls: false, avoidHighways: false, alternatives: false)) { done.resume(returning: $0) }
+            }
+        }
+        #expect(try await !(route().get()).isEmpty && router.state == .ready)
+        store.remove("gz")
+        for _ in 0..<250 where router.state != .empty { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(router.state == .empty && !router.covers(start, end))
+        guard case .failure(.network) = await route() else { Issue.record("a route from nothing"); return }
+    }
 }

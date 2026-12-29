@@ -43,12 +43,14 @@ struct AppDependencies {
     static func live() -> AppDependencies {
         let network = MobileNetwork()
         let packs = OfflinePackStore(directory: StorageLocation.standard)
+        let router = OnDeviceEngineFactory.make().map { OnDeviceRouter(engine: $0, packs: packs) }
+        if let router { packs.changeRoutingTiles = { router.changeTiles($0, completion: $1) } }
         return AppDependencies(clock: SystemRideClock(), timers: SystemRideTimers(), storage: StorageLocation.standard,
                         calls: CallMonitor(), speech: SystemSpeechClient(), audio: SystemAudioSessionClient(),
                         liveActivities: true, activitySink: ActivityKitSink(),
                         bluetoothWaits: CBManager.authorization == .notDetermined,
                         parking: CoreLocationParkingLocator(), connectivity: PathConnectivity(), networkBars: network.bars, publishWidgets: { snapshot in
                             if snapshot.save() { WidgetCenter.shared.reloadAllTimelines() }
-                        }, onDeviceRouter: OnDeviceEngineFactory.make().map { OnDeviceRouter(engine: $0, packs: NoRoutingPacks()) }, packs: packs)
+                        }, onDeviceRouter: router, packs: packs)
     }
 }
