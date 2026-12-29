@@ -93,7 +93,7 @@ final class GroupRide {
     @ObservationIgnored var onMapChange: (() -> Void)?
     @ObservationIgnored private var shownMarkers: [GroupMarker] = []
     @ObservationIgnored private var shownMeeting: Coordinate?
-    @ObservationIgnored var speak: ((SpokenLine) -> Void)?
+    @ObservationIgnored var speak: ((SpokenLine, _ essential: Bool) -> Void)?
     @ObservationIgnored var routeProgress: () -> (line: RouteLine, along: Double)? = { nil }
     @ObservationIgnored var savesEnergy: () -> Bool = { false }
 
@@ -608,10 +608,12 @@ final class GroupRide {
 
     private func announce(_ event: GroupRoster.Event) {
         let line: SpokenLine
+        var essential = false
         switch event {
         case .joined(let rider): return show("\(Self.called(rider)) joined")
         case .left(let rider): return show("\(Self.called(rider)) left the group")
         case .note(let id, let rider, let kind):
+            essential = kind == .help
             line = SpokenLine("\(Self.called(rider)): \(Self.label(kind))",
                               "\(Self.called(rider, in: .spanish)): \(Self.label(kind, in: .spanish))")
             if kind == .help {
@@ -635,7 +637,7 @@ final class GroupRide {
             line = SpokenLine("\(Self.called(rider)) shared a route to follow", "\(Self.called(rider, in: .spanish)) compartió una ruta para seguir")
         }
         show(line.english)
-        speak?(line)
+        speak?(line, essential)
     }
 
     private func show(_ text: String) {
@@ -686,7 +688,7 @@ final class GroupRide {
                 : SpokenLine("\(name)\(rider.role == .sweep ? ", the sweep," : "") is \(far) kilometre\(plural) behind",
                              "\(nombre)\(rider.role == .sweep ? ", que cierra el grupo," : "") va \(far) kilómetro\(plural) atrás")
             show(line.english)
-            speak?(line)
+            speak?(line, false)
         }
     }
 

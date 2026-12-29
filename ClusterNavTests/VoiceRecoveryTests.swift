@@ -36,6 +36,35 @@ struct VoiceRecoveryTests {
         #expect(speech.languageQuestions == 0, "nothing was lost, so there is nothing to put into words")
     }
 
+    /// Routine news must not wait behind a direction in Essential style.
+    @Test func essentialStyleDropsRoutineNewsButKeepsCallsForHelp() {
+        voice.style = .essential
+        turn(190)
+        voice.announce(SpokenLine("Traffic ahead.", ""), importance: .routine)
+        speech.finish()
+        #expect(speech.texts == ["In 200 metres, turn left."])
+        voice.announce(help)
+        #expect(speech.texts.last == "Ravi: needs help")
+    }
+
+    /// A queued routine message does not survive a switch to Essential.
+    @Test func switchingToEssentialDropsWaitingRoutineNews() {
+        turn(290)
+        voice.announce(SpokenLine("Traffic ahead.", ""), importance: .routine)
+        voice.style = .essential
+        speech.finish()
+        #expect(speech.texts == ["In 300 metres, turn left."] && audio.log.last == "deactivate")
+    }
+
+    /// News that expires while a direction is playing must not be spoken afterwards.
+    @Test func expiredNewsIsNotSpokenAfterADirection() {
+        turn(290)
+        voice.announce(SpokenLine("Sharp bend left.", ""), validUntil: watch.now + .seconds(3))
+        watch.now += .seconds(4)
+        speech.finish()
+        #expect(speech.texts == ["In 300 metres, turn left."] && audio.log.last == "deactivate")
+    }
+
     // MARK: Interruptions
 
     /// iOS promises no word about the end of an interruption.

@@ -256,6 +256,24 @@ struct GroupRideFlowTests {
         #expect(me.model.group.banner?.urgent == true, "a call for help stays")
     }
 
+    /// Essential still speaks a friend's call for help but not ordinary group news.
+    @Test func essentialStyleKeepsGroupHelpAndSilencesRoutineNotes() throws {
+        try joinBoth()
+        me.model.voiceStyle = .essential
+        friend.model.group.say(.fuel)
+        #expect(me.model.group.banner?.text == "Ravi: stopping for fuel" && me.speech.texts.isEmpty)
+        friend.model.group.say(.help)
+        #expect(me.speech.texts == ["Ravi: needs help"])
+    }
+
+    /// The group voice switch also silences calls for help, as its footer says.
+    @Test func turningOffGroupNewsAlsoSilencesHelp() throws {
+        try joinBoth()
+        me.model.speaksGroupNews = false
+        friend.model.group.say(.help)
+        #expect(me.model.group.banner?.urgent == true && me.speech.texts.isEmpty)
+    }
+
     @Test func directionsCutGroupNewsAndNewsWaitsForDirections() {
         let speech = FakeSpeech()
         let voice = VoiceGuide(speech: speech, audio: FakeAudio())

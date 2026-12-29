@@ -636,9 +636,9 @@ final class AppModel {
         }
         group.routeProgress = { [weak self] in self?.provider?.riddenLine }
         group.savesEnergy = { [weak self] in self.map { $0.energySaving || $0.isHot } ?? false }
-        group.speak = { [weak self] line in
+        group.speak = { [weak self] line, essential in
             guard let self, speaksGroupNews else { return }
-            voice.announce(line)
+            voice.announce(line, importance: essential ? .essential : .routine)
         }
         if dependencies == nil {
             heatChanged = NotificationToken(ProcessInfo.thermalStateDidChangeNotification) { [weak self] _ in

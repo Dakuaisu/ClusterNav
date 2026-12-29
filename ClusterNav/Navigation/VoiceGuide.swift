@@ -64,6 +64,8 @@ final class VoiceGuide {
         case interruption, speakerFallback
     }
 
+    enum Importance { case essential, routine }
+
     private(set) var holds: Set<Hold> = []
     private(set) var outputName: String
     /// Earphones or a helmet, not the phone itself.
@@ -103,6 +105,9 @@ final class VoiceGuide {
         let line: SpokenLine
         /// Wrong once the rider is on another route.
         let isAboutRoute: Bool
+        let importance: Importance
+        let validUntil: ContinuousClock.Instant?
+        let whileRelevant: (() -> Bool)?
     }
     /// News being spoken, which any direction cuts, and news waiting for directions to finish.
     @ObservationIgnored private var announcing: Announcement?
@@ -264,14 +269,22 @@ final class VoiceGuide {
 
     /// News, for instance about the group. Waits for directions to finish and never delays one. What is
     /// about the route being ridden is dropped with it.
-    func announce(_ line: SpokenLine, aboutRoute: Bool = false) {
-        announce(Announcement(line: line, isAboutRoute: aboutRoute))
+    func announce(_ line: SpokenLine, aboutRoute: Bool = false, importance: Importance = .essential,
+                  validUntil: ContinuousClock.Instant? = nil, whileRelevant: (() -> Bool)? = nil) {
+        guard style != .essential || importance == .essential else { return }
+        announce(Announcement(line: line, isAboutRoute: aboutRoute, importance: importance,
+                              validUntil: validUntil, whileRelevant: whileRelevant))
         report()
     }
 
     private func announce(_ news: Announcement) {
         endOldInterruption()
         guard enabled, holds.isEmpty else { return }
+        guard (style != .essential || news.importance == .essential),
+              news.validUntil.map({ now() < $0 }) ?? true, news.whileRelevant?() ?? true else {
+            if current == nil { announcement = nil; audio.deactivate() }
+            return
+        }
         guard current == nil else {
             announcement = news
             return

@@ -44,6 +44,15 @@ struct FasterRouteTests {
         #expect(h.spy.checks.count == 2, "and it keeps looking")
     }
 
+    /// A route that will switch itself must still be announced in Essential.
+    @Test(arguments: [true, false]) func essentialSpeaksOnlyAnAutomaticOffer(_ switches: Bool) throws {
+        h.model.voiceStyle = .essential
+        h.model.switchesToFasterRoutes = switches
+        _ = try offered()
+        h.speech.finish()
+        #expect(h.speech.texts.contains { $0.contains("faster route") } == switches)
+    }
+
     @Test(arguments: [true, false]) func anOfferNotTakenGoesAwayForAWhile(_ tapped: Bool) throws {
         h.model.switchesToFasterRoutes = tapped
         let offer = try offered()
@@ -240,6 +249,16 @@ struct FasterRouteTests {
     private func check(_ seconds: Double, _ metres: Double, offer: FasterRouteOffer? = nil) {
         rideToCheck()
         h.spy.checks.last?.answer(RouteCheck(offer: offer, left: .init(seconds: seconds, metres: metres)))
+    }
+
+    /// Traffic remains visible without interrupting Essential directions.
+    @Test func essentialShowsTrafficWithoutSpeakingIt() {
+        h.model.voiceStyle = .essential
+        h.startRide()
+        check(3_600, 60_000)
+        check(4_200, 55_000)
+        h.speech.finish()
+        #expect(h.model.trafficDelay != nil && !h.speech.texts.contains { $0.hasPrefix("Traffic ahead") })
     }
 
     @Test func delaysThatAddUpAreMentionedOnceEvenAfterADeclinedOffer() {

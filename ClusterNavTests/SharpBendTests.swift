@@ -65,6 +65,17 @@ struct SharpBendWarningTests {
         #expect(h.speech.texts.last == "Hairpin left.")
     }
 
+    /// A bend passed while a direction was playing is no longer useful news.
+    @Test func aPassedBendIsNotAnnouncedAfterADirection() {
+        h.startRide()
+        h.spy.sharpBend = SharpBend(isLeft: true, isHairpin: true, distanceMetres: 100, isHeavy: true, along: 500)
+        h.emit(metres: 290)
+        h.spy.sharpBend = nil
+        h.emit(metres: 200)
+        h.speech.finish()
+        #expect(h.speech.texts == ["In 300 metres, turn left."])
+    }
+
     @Test func aBendOfTheOldRouteIsNotShownOnTheNewOne() {
         h.startRide()
         meet(500)
