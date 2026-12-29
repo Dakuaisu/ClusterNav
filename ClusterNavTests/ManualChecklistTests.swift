@@ -22,6 +22,18 @@ struct ManualChecklistTests {
         #expect(section.footer.localizedCaseInsensitiveContains("do not stage a crash"))
     }
 
+    @Test func watchChecksRemainUnverifiedAndAvoidAStagedCrash() throws {
+        let section = try #require(sections.first { $0.title == "Apple Watch (not verified)" })
+        #expect(section.footer.contains("Never run on a watch."))
+        #expect(section.footer.localizedCaseInsensitiveContains("do not stage a crash"))
+        #expect(section.checks.map(\.id) == ["watch.session", "watch.haptics", "watch.crashOkay"])
+        #expect(section.checks.allSatisfy { $0.steps.isEmpty && $0.howTo != nil })
+        let haptics = try #require(section.checks.first { $0.id == "watch.haptics" })
+        let okay = try #require(section.checks.first { $0.id == "watch.crashOkay" })
+        #expect(haptics.howTo?.localizedCaseInsensitiveContains("parked") == true)
+        #expect(okay.howTo?.localizedCaseInsensitiveContains("no real group") == true)
+    }
+
     @Test func everyStepIsAWellFormedPacketForItsChannel() {
         for step in steps {
             switch step.target {

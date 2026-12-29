@@ -101,7 +101,7 @@ final class ManualChecklist {
     // MARK: Catalogue
 
     static func sections(statusProfile: GeneralStatusProfile) -> [Section] {
-        [releaseGate(), crashSafety(), navigation(), rerouting(), calls(statusProfile), phoneStatus(statusProfile), alerts(), arrows()]
+        [releaseGate(), crashSafety(), watchSafety(), navigation(), rerouting(), calls(statusProfile), phoneStatus(statusProfile), alerts(), arrows()]
     }
 
     private static func crashSafety() -> Section {
@@ -114,6 +114,22 @@ final class ManualChecklist {
                     Check(id: "crash.lockedMotion", title: "Motion while the phone is locked",
                           expected: "Record whether motion samples continue and whether the trace reports a gap; this is not yet known.",
                           howTo: "Only during an ordinary safe live ride if the owner chooses: leave any group, enable crash detection and motion tracing, lock the phone, then inspect the trace after stopping safely.")
+                ])
+    }
+
+    private static func watchSafety() -> Section {
+        Section(title: "Apple Watch (not verified)",
+                footer: "Never run on a watch. Do not stage a crash; these checks do not establish road safety.",
+                checks: [
+                    Check(id: "watch.session", title: "Watch location session",
+                          expected: "Record permission, background location and whether Stop ends the session.",
+                          howTo: "In a later authorised test while parked, start and stop the watch session and inspect its location status."),
+                    Check(id: "watch.haptics", title: "Turn and alert taps",
+                          expected: "Record whether directional and alert haptics are felt, including with the wrist down.",
+                          howTo: "In a future developer-controlled, parked test, use synthetic cues; real-ride and wrist-down reliability remain unverified."),
+                    Check(id: "watch.crashOkay", title: "Incident-specific I'm OK",
+                          expected: "An old action must not dismiss a different incident or send a real group message.",
+                          howTo: "Use isolated injected incidents and a fake transport with no real group or contacts; do not stage a crash.")
                 ])
     }
 
