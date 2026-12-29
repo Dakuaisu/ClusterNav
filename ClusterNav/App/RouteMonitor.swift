@@ -30,7 +30,7 @@ final class RouteMonitor {
     @ObservationIgnored private let clock: RideClock
     @ObservationIgnored private let timers: RideTimers
     @ObservationIgnored private let voice: VoiceGuide
-    @ObservationIgnored private var bendSpoken: (along: Double, at: MonotonicInstant)?
+    @ObservationIgnored private var bendSpoken: (along: Double?, at: MonotonicInstant)?
     @ObservationIgnored private var traffic = TrafficWatch()
     @ObservationIgnored private var trafficTimer: TimerToken?
     @ObservationIgnored private var checkRequest: UUID?
@@ -85,6 +85,7 @@ final class RouteMonitor {
         dismissTrafficDelay()
         withdrawOffer()
         bend = nil
+        if let bendSpoken { self.bendSpoken = (nil, bendSpoken.at) }
     }
 
     /// The ride, or this leg of it, is over.

@@ -76,6 +76,25 @@ struct SharpBendWarningTests {
         #expect(h.model.bend == nil)
     }
 
+    /// A new route can have a different bend at the same distance along it.
+    @Test func aBendOnTheNewRouteIsSpokenAfterThePause() {
+        let clock = ManualClock(), timers = ManualRideTimers(clock: clock)
+        let speech = FakeSpeech(), audio = FakeAudio()
+        let voice = VoiceGuide(speech: speech, audio: audio)
+        let monitor = RouteMonitor(clock: clock, timers: timers, voice: voice)
+        let bend = SharpBend(isLeft: true, isHairpin: true, distanceMetres: 100, isHeavy: true, along: 500)
+        monitor.showBend(bend)
+        speech.finish()
+        #expect(speech.texts == ["Hairpin left."])
+        monitor.routeChanged(to: nil)
+        timers.advance(by: .seconds(1))
+        monitor.showBend(bend)
+        #expect(speech.texts.count == 1, "the pause is still in force")
+        timers.advance(by: .seconds(20))
+        monitor.showBend(bend)
+        #expect(speech.texts.count == 2, "the old route's bend is no longer the same one")
+    }
+
     @Test func aTurnBeforeTheBendComesFirstAndTheSettingIsRespected() {
         h.startRide()
         meet(500, 100, turnIn: 60)
