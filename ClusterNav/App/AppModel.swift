@@ -446,6 +446,7 @@ final class AppModel {
     var routingIsOnline: Bool { connectivity.isOnline }
     var weatherHasArrived: Bool { arrivalFinalized }
     var companionScope: (session: SessionID?, generation: RouteGeneration) { (coordinator.session, coordinator.generation) }
+    var carPlayTimers: RideTimers { timers }
     var preparedPreview: (handle: PreparedRouteHandle, context: RideContext)? {
         proposal.map { ($0.handle, $0.context) }
     }
