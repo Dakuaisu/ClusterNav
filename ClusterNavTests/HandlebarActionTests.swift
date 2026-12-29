@@ -135,6 +135,56 @@ struct HandlebarActionTests {
         #expect(h.speech.texts.last == "Indicaciones por voz desactivadas.")
     }
 
+    private static let c = 0x06, n = 0x11
+
+    /// A friend's name typed during a ride must not skip a stop.
+    @Test func keysAreIgnoredWhileTextIsBeingTyped() {
+        ride()
+        h.model.isInBackground = { false }
+        let handlebar = h.model.handlebar
+        for (begins, ends) in [(UITextField.textDidBeginEditingNotification, UITextField.textDidEndEditingNotification),
+                               (UITextView.textDidBeginEditingNotification, UITextView.textDidEndEditingNotification)] {
+            let before = h.spy.recentres
+            NotificationCenter.default.post(name: begins, object: nil)
+            handlebar.key(usage: Self.c, modifiers: [])
+            #expect(!handlebar.wantsKeys && h.spy.recentres == before)
+            NotificationCenter.default.post(name: ends, object: nil)
+            handlebar.key(usage: Self.c, modifiers: [])
+            #expect(handlebar.wantsKeys && h.spy.recentres == before + 1)
+            h.wait(2)
+        }
+    }
+
+    @Test func keysHeldWithCommandAreLeftToTheSystem() {
+        ride()
+        h.model.isInBackground = { false }
+        for held in [UIKeyModifierFlags.command, .control, .alternate] { h.model.handlebar.key(usage: Self.c, modifiers: held) }
+        #expect(h.spy.recentres == 0 && h.model.handlebar.lastSeen == nil)
+        h.model.handlebar.key(usage: Self.c, modifiers: .alphaShift)
+        #expect(h.spy.recentres == 1, "caps lock doesn't matter")
+    }
+
+    @Test func aKeyIsNotEvenNotedOutsideARideAndTheSettings() {
+        let handlebar = h.model.handlebar
+        handlebar.key(usage: Self.n, modifiers: [])
+        #expect(handlebar.lastSeen == nil)
+        handlebar.isLearning = true
+        handlebar.key(usage: Self.n, modifiers: [])
+        #expect(handlebar.lastSeen?.input.button == .key("n") && h.speech.texts.isEmpty, "named, and nothing more")
+        handlebar.key(usage: 0x2B, modifiers: [])
+        #expect(handlebar.lastSeen?.input.button == .key("n"), "Tab is no button")
+    }
+
+    /// Away from a ride nothing in the app may lose the keyboard to it.
+    @Test func theKeyViewCanHoldTheFocusOnlyWhileKeysAreWanted() {
+        let view = HandlebarKeyView(handlebar: h.model.handlebar)
+        #expect(!view.canBecomeFirstResponder)
+        view.isListening = true
+        #expect(view.canBecomeFirstResponder)
+        view.isListening = false
+        #expect(!view.canBecomeFirstResponder)
+    }
+
     @Test func theRidersButtonsAreStillThereNextTime() {
         h.model.handlebar.bindings.set(.toggleVoice, for: .key("f6"), .short)
         h.model.handlebar.usesDashboardButtons = true

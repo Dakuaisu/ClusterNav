@@ -60,6 +60,7 @@ private struct MainView: View {
     var body: some View {
         RootView(onboarding: model.needsOnboarding)
             .environment(model)
+            .background { HandlebarKeys(handlebar: model.handlebar).frame(width: 0, height: 0).accessibilityHidden(true) }
             .onOpenURL { model.handleOpenURL($0) }
             // Also at the start: an app can already be active when it is first drawn.
             .onChange(of: scenePhase, initial: true) { _, phase in

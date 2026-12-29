@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import RideCore
+import UIKit
 
 /// Takes button presses from a dashboard or a remote, works out what the rider did and what it is bound to, and passes
 /// the action on during a ride. What an action does stays with `AppModel`.
@@ -24,6 +25,8 @@ final class HandlebarCoordinator {
     private(set) var lastSeen: Seen?
     /// That screen is open.
     var isLearning = false
+    /// A text field has the keyboard, and its letters are not for the ride.
+    private(set) var isTypingText = false
 
     @ObservationIgnored var isOnRide: () -> Bool = { false }
     @ObservationIgnored var onAction: ((RiderAction) -> Void)?
@@ -36,6 +39,7 @@ final class HandlebarCoordinator {
     @ObservationIgnored private let recognizer: HandlebarRecognizer
     @ObservationIgnored private var timer: TimerToken?
     @ObservationIgnored private var passedOnAt: [RiderAction: MonotonicInstant] = [:]
+    @ObservationIgnored private var typing: [NotificationToken] = []
 
     init(clock: RideClock, timers: RideTimers, defaults: UserDefaults) {
         self.clock = clock
@@ -44,6 +48,21 @@ final class HandlebarCoordinator {
         recognizer = HandlebarRecognizer(clock: clock)
         bindings = defaults.data(forKey: Self.bindingsKey).flatMap { try? JSONDecoder().decode(HandlebarBindings.self, from: $0) } ?? HandlebarBindings()
         usesDashboardButtons = defaults.bool(forKey: Self.dashboardKey)
+        for (name, isTyping) in [(UITextField.textDidBeginEditingNotification, true), (UITextView.textDidBeginEditingNotification, true),
+                                 (UITextField.textDidEndEditingNotification, false), (UITextView.textDidEndEditingNotification, false)] {
+            typing.append(NotificationToken(name) { [weak self] _ in MainActor.assumeIsolated { self?.isTypingText = isTyping } })
+        }
+    }
+
+    /// Anywhere else a key isn't even noted.
+    var listensForKeys: Bool { isOnRide() || isLearning }
+    var wantsKeys: Bool { listensForKeys && !isTypingText }
+
+    /// A key went down on a hardware keyboard, by the number the keyboard sends for it. Remotes tell a long press by
+    /// themselves and send another key, so keys are not timed. Shortcuts with Command and the like are the system's.
+    func key(usage: Int, modifiers: UIKeyModifierFlags) {
+        guard wantsKeys, modifiers.isDisjoint(with: [.command, .control, .alternate]), let button = HandlebarButton.key(usage: usage) else { return }
+        keyboard(HandlebarEvent(button, .press(.short)))
     }
 
     func dashboard(_ event: HandlebarEvent) { take(recognizer.handle(event)) }
