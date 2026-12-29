@@ -6,6 +6,7 @@ What the app can do and how to use it. To install it, see the [README](../README
 - [Where to](#where-to)
 - [Choosing a route](#choosing-a-route)
 - [While riding](#while-riding)
+- [Crash detection](#crash-detection)
 - [CarPlay](#carplay)
 - [Without signal or GPS](#without-signal-or-gps)
 - [Lock Screen, widgets and Siri](#lock-screen-widgets-and-siri)
@@ -60,6 +61,18 @@ Routes are Apple's car routes, because Apple Maps has no motorcycle profile.
 - **Weather along the route.** Off until you turn it on in **Ride settings**. The preview and ride show hourly forecasts for three to five points, including the ends and, where possible, stops or the highest part of a saved route. Rain, gusts, a large temperature drop and thunderstorms may be spoken once per ride. Similar forecasts are kept in memory for up to 20 minutes; there are no checks while offline or in Simulation mode. Arrival times are estimates, exclude time stopped, and later legs not yet calculated are approximated in a straight line. Forecasts cover only two days and can miss conditions between points; missing data or no warning does not mean the road is safe. Rounded route coordinates and your internet address go to Open-Meteo. Not yet tried on the road.
 - **Road blocked.** Tap the no-entry button and choose how much to avoid: the next 500 m or 2 km. Every later route of the ride stays off that stretch, though crossing the road at a junction is still allowed. If every route uses it, places on either side are tried, up to 2.5 km away; if that fails too, you are told and the route stays. On a divided road there is often no way round until you turn back. The same button has **The road is open again**. On a GPX route you rejoin the line past the blocked part. Not yet tried on the road.
 - **Hot phone.** When iOS reports that the phone is overheating, map animation and Lock Screen updates are reduced until it cools down, and friends in your group see you move every six seconds instead of every two. **Energy saving** in Ride settings does the same at any time.
+
+## Crash detection
+
+**Never tried on a ride. Thresholds are estimates.** This optional aid can miss a crash or raise a false alarm; do not rely on it as your only way to get help. Apple's own Crash Detection is designed for passenger cars.
+
+Turn it on only after reading the disclosure under **Ride settings → Crash detection**. During a live navigation or Just ride session, it looks for an impact, a drop in fresh GPS speed and sustained stillness or tilt. A phone drop may be ignored. Missing, old or inaccurate sensor evidence can prevent an alert. Motion delivery with the phone locked has not been verified.
+
+A possible crash starts a 30-second warning with **I'm OK**, an alarm and spoken warning. If it is not cancelled, the app asks your current group for help using the existing group connection; this is not emergency dispatch and delivery is not guaranteed. With no group, no group help is sent. Afterwards the screen offers an editable emergency number and a prepared message to an optional saved contact; you choose whether to call or send. **I'm OK** after a group request asks the group to clear it. Focus, notification settings, silent conditions or iOS suspending the app can prevent an alert or countdown from working.
+
+**Rehearse the alert** is available while not riding and is local: it sends no group message or notification and never calls or texts anyone. Emergency numbers and the optional medical line stay on this phone in a protected record; the app warns if it cannot exclude the record from backups. You may opt to show the medical line on the ride's Lock Screen activity during a real incident; iOS privacy settings may hide it. Optional motion diagnostics retain a short bounded trace and the longest observed sampling gap in memory, without coordinates, until switched off or the app closes; sharing is always your choice. A trace cannot prove what happened after iOS stopped the app.
+
+The app does not include a learned crash classifier or Apple's paid Critical Messaging capability.
 
 ## CarPlay
 
