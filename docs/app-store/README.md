@@ -86,7 +86,7 @@ In [screenshots](screenshots/), numbered in order. Apple requires both sizes:
 - `large-1320x2868` goes to **iPhone with Dynamic Island (large display)**.
 - `medium-1206x2622` goes to **iPhone with Dynamic Island (medium display)**.
 
-They show the real app in the simulator, with sample rides, places and friends and a simulated bike. From April 2027 Apple also requires a set for the iPhone Duo.
+They show the real app in the simulator, with sample rides, places and friends and a simulated bike. From April 2027 Apple also requires a set for the iPhone Duo (1398 × 2034 for the outer display, 2007 × 2853 for the inner one) from every build made with the iOS 27.1 SDK or later.
 
 ## Other fields
 
@@ -100,14 +100,38 @@ They show the real app in the simulator, with sample rides, places and friends a
 | Age rating | **Messaging and Chat** and **Shared Location**: yes, because of group rides. Everything else: no. It should come out as 4+ |
 | Content rights | Yes, it shows third-party content, and you have the rights: Apple Maps through MapKit |
 | Sign-in required | No |
+| Review attachment | The video named in the review notes |
 | Copyright | `2026` and your legal name |
 | Price, countries and EU trader status | Yours to decide |
+
+## TestFlight
+
+Beta App Description, which external testers need to see:
+
+```text
+ClusterNav is navigation made for motorcycle rides. It finds the way with Apple Maps, tells you about each turn, and can show the arrow, distance and arrival time on your motorcycle's own dashboard over Bluetooth.
+
+This is a test build. Only the one-colour dashboard of the 2026 Bajaj Pulsar N250 has been tried with it; the others are experimental. Don't rely on it as your only navigation.
+```
+
+What to Test:
+
+```text
+Set everything up while parked.
+
+- Directions and voice with the phone locked, on a real ride.
+- Bike → Check this bike, while parked. Tell us the make, model and year, and what the dashboard showed.
+- A group ride between two phones.
+- The widgets, and sharing a place to ClusterNav from another maps app.
+```
+
+Feedback Email: yours. The first build given to an external group goes through Beta App Review, with the review notes.
 
 ## Encryption
 
 App Store Connect doesn't ask about it, because the build answers with `ITSAppUsesNonExemptEncryption` set to `NO`. Every cipher in the app is Apple's own: AES-GCM and HKDF from CryptoKit for group rides, and RSA and AES from Security and CommonCrypto for pairing with a Honda. [Apple needs no documents for that](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/). The fixed XOR in the TVS Apache packets has no key, so it isn't encryption.
 
-Apple adds that a [yearly report to the US government](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations) may still be needed. Change the answer if the app ever gets a cipher of its own or from a library.
+Apple adds that a [yearly report to the US government](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations) might still be needed for some apps. By our reading of the US export rules it is not due for this one: the source is published, the ciphers are standard ones, and the yearly report covers components, not complete apps. That is a reading, not legal advice. Change the answer if the app ever gets a cipher of its own or from a library.
 
 ## Licence agreement
 
