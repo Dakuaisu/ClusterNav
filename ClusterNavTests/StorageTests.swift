@@ -81,6 +81,18 @@ struct StorageTests {
         #expect(try reports.load() == [:])
     }
 
+    /// Missing files can be reported by POSIX directly or through a Cocoa error.
+    @Test func aMissingFileIsNotReportedAsUnavailable() {
+        let missing = NSError(domain: NSPOSIXErrorDomain, code: Int(ENOENT))
+        let wrapped = NSError(domain: NSCocoaErrorDomain, code: NSFileReadUnknownError,
+                              userInfo: [NSUnderlyingErrorKey: missing])
+        let denied = NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))
+        #expect(RecordFile<[String]>.isMissing(CocoaError(.fileReadNoSuchFile)))
+        #expect(RecordFile<[String]>.isMissing(missing))
+        #expect(RecordFile<[String]>.isMissing(wrapped))
+        #expect(!RecordFile<[String]>.isMissing(denied))
+    }
+
     @Test func aTrackListFromANewerVersionIsKept() throws {
         let h = try used(), id = try #require(h.model.ride?.id)
         let index = storage.appendingPathComponent("PrivateRideTracks/index.json"), newer = Data(#"{"schemaVersion":99,"payload":[]}"#.utf8)

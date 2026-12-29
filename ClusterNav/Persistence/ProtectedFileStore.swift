@@ -86,15 +86,23 @@ final class RecordFile<Payload: Codable> {
         try Self.read(url, schemaVersion: schemaVersion, maxBytes: maxBytes)
     }
 
+    nonisolated static func isMissing(_ error: any Error) -> Bool {
+        if case CocoaError.fileReadNoSuchFile = error { return true }
+        let error = error as NSError
+        let underlying = error.userInfo[NSUnderlyingErrorKey] as? NSError
+        return [error, underlying].compactMap { $0 }.contains {
+            $0.domain == NSPOSIXErrorDomain && $0.code == Int(ENOENT)
+        }
+    }
+
     nonisolated static func read(_ url: URL, schemaVersion: Int, maxBytes: Int) throws(StoreError) -> Payload? {
         let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int ?? 0
         guard size <= maxBytes else { throw .tooLarge(bytes: size, limit: maxBytes) }
         let data: Data
         do {
             data = try Data(contentsOf: url)
-        } catch CocoaError.fileReadNoSuchFile {
-            return nil
         } catch {
+            if isMissing(error) { return nil }
             throw .unavailable((error as NSError).domain)
         }
         // It may have grown since, or its size couldn't be told.
