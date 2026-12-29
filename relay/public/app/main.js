@@ -7,13 +7,16 @@ import { watch } from "./position.js";
 import { createSession, TICK_MS } from "./session.js";
 import { createStore, holdRide, indexedDbBackend, mapAllowed, memoryBackend, rideFor, works } from "./store.js";
 import { createTransport } from "./transport.js";
-import { createUi } from "./ui.js";
+import { createUi, noteTapped } from "./ui.js";
 import { createWakeLock } from "./wakelock.js";
 
 // The only place the invitation is kept. Never in storage, the title, an error or the address.
 let secret = takeFragment(location, history);
 const INCOMPLETE = "This invitation is incomplete. Ask your friend to send it again.";
-const ui = createUi(document, { onRider: (id) => map?.centre(id) }), clock = createClock();
+const clock = createClock(), ui = createUi(document, {
+  onRider: (id) => map?.centre(id),
+  onNote: (kind) => noteTapped(kind, { confirm: ui.confirm, say: (note) => session?.say(note), isSharing: Boolean(session?.view().me) }),
+});
 let store, isKept = true, stored = null, group = null, session = null, release = null, ticker = null;
 // A second invitation, opened during a ride.
 let second = null;
@@ -30,6 +33,8 @@ function render() {
   if (!session) return;
   const view = session.view();
   if (view.ended) return ended(view);
+  // The browser knows before the relay's silence does.
+  if (!navigator.onLine) view.state = "offline";
   const mapState = prefs.map === undefined ? "ask" : !mapAllowed(prefs) ? "off" : hasFailed ? "failed" : "on";
   ui.showRide(view, { canInvite: Boolean(secret), isKept, map, mapState, isSharing: Boolean(watcher), shareProblem, awake: screenLock.state });
 }
@@ -200,6 +205,8 @@ function listen() {
   on("map-no", "click", () => answerMap("no"));
   on("map-switch", "click", () => answerMap(mapAllowed(prefs) ? "no" : "yes"));
   on("dismiss", "click", () => session?.dismissCalls());
+  on("meet-here", "click", () => session?.meetHere());
+  on("meet-off", "click", () => session?.callOffMeet());
   on("leave", "click", () => session?.leave());
   on("switch", "click", () => session?.leave());
   on("stay", "click", () => { second = null; ui.find("second").hidden = true; });
@@ -210,7 +217,7 @@ function listen() {
     if (found) opened(found); else if (found === null && !session) showOutside(INCOMPLETE);
   });
   addEventListener("resize", ui.redraw);
-  addEventListener("online", () => session?.wake());
+  for (const event of ["online", "offline"]) addEventListener(event, () => session?.wake());
   addEventListener("pagehide", () => session?.save());
   document.addEventListener("visibilitychange", () => {
     if (!isVisible()) return session?.save();

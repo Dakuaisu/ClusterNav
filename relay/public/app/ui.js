@@ -1,7 +1,7 @@
 import { called } from "./codec.js";
 import { distance, formatDistance, gap } from "./geo.js";
 import { drawSketch, scene } from "./sketch.js";
-import { detail, titled } from "./text.js";
+import { detail, NOTE_KINDS, noteLabel, titled } from "./text.js";
 
 const SCREENS = ["stopped", "invitation", "outside", "ride"];
 const CONNECTIONS = { connecting: "Connecting…", offline: "No connection" };
@@ -12,8 +12,16 @@ const AWAKE = {
   refused: "The browser refused to keep the screen on, perhaps to save battery. Set the phone not to lock while you ride.",
 };
 
+// A call for help must not go out by a slip. Everything else goes with one tap.
+export async function noteTapped(kind, { confirm, say, isSharing }) {
+  if (kind !== "help") return say(kind);
+  const lines = ["Tell everyone you need help?"];
+  if (!isSharing) lines.push("Your position is not shared, so friends won't see where you are.");
+  return (await confirm(lines)) ? say(kind) : false;
+}
+
 // Everything the page shows. Names and labels come from other people, so they are only ever set as text.
-export function createUi(document, { onRider }) {
+export function createUi(document, { onRider, onNote }) {
   const find = (id) => document.getElementById(id);
   let shownRiders = "", drawn = null;
 
@@ -66,8 +74,8 @@ export function createUi(document, { onRider }) {
   }
 
   function showMeet(meet, me) {
-    find("meet").hidden = !meet;
-    if (meet) setText("meet-text", `Set by ${called(meet.by)}${me ? ` · ${formatDistance(distance(me.at, meet.at))}` : ""}`);
+    setText("meet-text", meet ? `Set by ${called(meet.by)}${me ? ` · ${formatDistance(distance(me.at, meet.at))}` : ""}` : "");
+    [find("meet-here").disabled, find("meet-needs").hidden, find("meet-off").hidden] = [!me, Boolean(me), !meet];
   }
 
   function showBanner(banner) {
@@ -114,6 +122,7 @@ export function createUi(document, { onRider }) {
       setText("trouble", view.problem);
       find("unkept").hidden = isKept;
       showBanner(view.banner);
+      setText("waiting", view.isWaiting ? "Waiting for signal. Friends don't see it yet." : "");
       const list = rows(view, page);
       showRiders(view.riders.length ? list : [...list, { dot: "none", name: "Nobody else yet.", detail: "" }]);
       showSharing(page);
@@ -134,6 +143,15 @@ export function createUi(document, { onRider }) {
       if (drawn) drawSketch(find("sketch"), drawn);
     },
 
+    // True for "Send". Closing it any other way is a no.
+    confirm(lines) {
+      const ask = find("ask");
+      find("ask-lines").replaceChildren(...lines.map((line) => make("p", "", line)));
+      ask.returnValue = "";
+      ask.showModal();
+      return new Promise((resolve) => ask.addEventListener("close", () => resolve(ask.returnValue === "send"), { once: true }));
+    },
+
     // Where the clipboard is refused, the link can be copied by hand.
     async copy(button, field, text) {
       try {
@@ -149,5 +167,10 @@ export function createUi(document, { onRider }) {
       }
     },
   };
+  find("notes").replaceChildren(...NOTE_KINDS.map((kind) => {
+    const button = make("button", kind === "help" ? "help" : "quiet", noteLabel(kind));
+    button.addEventListener("click", () => onNote(kind));
+    return button;
+  }));
   return ui;
 }

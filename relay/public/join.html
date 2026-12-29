@@ -99,10 +99,22 @@
 <button id="share-stop" class="quiet">Stop sharing</button>
 </div>
 <p id="share-problem" class="problem" role="status"></p>
-<div id="meet" hidden>
+<h2>Tell the group</h2>
+<div id="notes"></div>
+<p id="waiting" class="problem" role="status"></p>
+<p class="footer">Use these only while stopped, or ask a pillion to. Need help reaches only this group, not emergency services.</p>
+<dialog id="ask">
+<div id="ask-lines"></div>
+<form method="dialog">
+<button value="send" class="help">Send</button>
+<button value="cancel" class="quiet" autofocus>Cancel</button>
+</form>
+</dialog>
 <h2>Meeting point</h2>
 <p id="meet-text"></p>
-</div>
+<button id="meet-here" class="quiet" disabled>Meet where I am</button>
+<p id="meet-needs" class="footer">Share your position to set one.</p>
+<button id="meet-off" class="quiet" hidden>Call it off</button>
 <div id="plan" hidden>
 <h2>Shared route</h2>
 <p id="plan-to"></p>

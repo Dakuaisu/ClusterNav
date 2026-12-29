@@ -83,6 +83,30 @@ button.quiet {
   background: #2a3650;
   color: #fff;
 }
+button.help {
+  background: #c8102e;
+  color: #fff;
+}
+#notes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+#notes button {
+  margin: 0;
+}
+dialog {
+  box-sizing: border-box;
+  max-width: 22em;
+  padding: 16px 24px;
+  border: 1px solid #55617a;
+  border-radius: 16px;
+  background: #19233a;
+  color: #fff;
+}
+dialog::backdrop {
+  background: rgb(0 0 0 / 60%);
+}
 button:disabled {
   opacity: 0.45;
   cursor: default;

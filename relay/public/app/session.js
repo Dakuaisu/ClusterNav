@@ -10,6 +10,8 @@ const IDLE_MS = 10_000;
 const MOVING_MPS = 1;
 // The relay drops more than five messages in a second.
 const APART_MS = 250;
+// A confirmation that takes longer than this is worth a word.
+const PATIENCE_MS = 2_000;
 const NOTE_MS = 45_000;
 const HELP_MS = 600_000;
 const UNSENT_NOTE_MS = 300_000;
@@ -27,7 +29,7 @@ export function createSession({ group, rider, name, joinedAt, lastSent, admitted
   let ended = false, isFull = false, problem = null;
   let fix = null, lastSend = null, owed = false;
   // `interrupted` is a call for help that goes on once the newer message is over.
-  let note = null, interrupted = null, noteWaits = false, meetWaits = false;
+  let note = null, interrupted = null, noteWaits = false, meetWaits = false, waitsSince = 0;
   // Sent on this connection while something in them was still waiting for the relay.
   let records = [];
   // Sealed and opened one after another, so that the order on the wire is the order of `sent`.
@@ -139,6 +141,13 @@ export function createSession({ group, rider, name, joinedAt, lastSent, admitted
     onChange();
   }
 
+  function tellMeet(at) {
+    roster.setMeet(at, by, stamp());
+    [meetWaits, waitsSince] = [true, clock.now()];
+    sendAtOnce();
+    onChange();
+  }
+
   function trouble() {
     if (problem) return problem;
     if (transport.isRefused) return "The relay refused a message. Reload the page.";
@@ -213,7 +222,7 @@ export function createSession({ group, rider, name, joinedAt, lastSent, admitted
       const aboutHelp = kind === "help" || (kind === "allGood" && Boolean(note?.aboutHelp || interrupted));
       interrupted = aboutHelp ? null : note?.aboutHelp ? note : interrupted;
       note = { id: crypto.randomUUID(), kind, aboutHelp, writtenAt: now, provenAt: null };
-      noteWaits = true;
+      [noteWaits, waitsSince] = [true, now];
       news.say(transport.state === "online" ? `Sending: ${noteText(kind)}` : later(kind), now);
       sendAtOnce();
       onChange();
@@ -223,19 +232,12 @@ export function createSession({ group, rider, name, joinedAt, lastSent, admitted
     meetHere() {
       const here = position();
       if (ended || !here) return false;
-      roster.setMeet(here.at, by, stamp());
-      meetWaits = true;
-      sendAtOnce();
-      onChange();
+      tellMeet(here.at);
       return true;
     },
 
     callOffMeet() {
-      if (ended) return;
-      roster.setMeet(null, by, stamp());
-      meetWaits = true;
-      sendAtOnce();
-      onChange();
+      if (!ended) tellMeet(null);
     },
 
     dismissCalls() {
@@ -260,7 +262,7 @@ export function createSession({ group, rider, name, joinedAt, lastSent, admitted
         state: transport.state, ended, isFull, problem: trouble(), banner: news.banner(now), name: by,
         riders: roster.riders(now), meet: roster.meet?.at ? roster.meet : null, plan: roster.plan,
         me: here && { at: here.at, speed: here.speed, course: here.course },
-        isWaiting: noteWaits || meetWaits,
+        isWaiting: (noteWaits || meetWaits) && (transport.state !== "online" || now - waitsSince > PATIENCE_MS),
       };
     },
   };

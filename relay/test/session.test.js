@@ -85,6 +85,21 @@ test("whatever waits for the relay goes every two seconds until it is confirmed"
   assert.equal((await h.sent()).length, 1, "then as before");
 });
 
+test("waiting is told only once it takes long", async () => {
+  const h = await createHarness({ answers: false }).online();
+  h.sockets.last.answer();
+  await h.pass(2);
+  h.session.say("wait");
+  assert.equal(h.session.view().isWaiting, false, "a moment is normal");
+  await h.pass(4);
+  assert.equal(h.session.view().isWaiting, true);
+  h.sockets.last.answer();
+  assert.equal(h.session.view().isWaiting, false);
+  h.sockets.last.end(1006);
+  h.session.say("fuel");
+  assert.equal(h.session.view().isWaiting, true, "without a connection it is known at once");
+});
+
 test("what waited goes with the first message of the next connection", async () => {
   const h = await createHarness({ answers: false }).online();
   await h.pass(2);
