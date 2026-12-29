@@ -61,6 +61,11 @@ struct AppDependencies {
                         }, onDeviceRouter: router, packs: packs)
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-groupLoopback") { dependencies.groupTransport = { LoopbackGroupTransport() } }
+        let arguments = ProcessInfo.processInfo.arguments
+        if let option = arguments.firstIndex(of: "-garageUITest"), arguments.indices.contains(option + 1),
+           let id = UUID(uuidString: arguments[option + 1]) {
+            dependencies.storage = StorageLocation.standard.appendingPathComponent("GarageUITest-\(id.uuidString)", isDirectory: true)
+        }
         #endif
         return dependencies
     }

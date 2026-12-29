@@ -145,6 +145,57 @@ struct GarageStoreTests {
         #expect(!store.addFuel(earlier, to: first.id) && store.bikes.first?.odometerKm == 1_100)
     }
 
+    /// Completing a service uses the latest estimated reading and the current date.
+    @Test func completingAServiceRecordsTheCurrentReading() throws {
+        let store = GarageStore(directory: storage, now: start), first = bike()
+        #expect(store.addBike(first))
+        let service = try #require(first.serviceItems.first)
+        store.add(fix(0, at: 0), now: start)
+        store.add(fix(100, at: 10), now: start.addingTimeInterval(10))
+        let done = start.addingTimeInterval(20)
+        #expect(store.completeService(service.id, on: first.id, now: done))
+        let saved = try #require(store.bikes.first?.serviceItems.first)
+        #expect(abs(saved.lastDoneKm - 1_000.1) < 0.002 && saved.lastDoneAt == done)
+    }
+
+    /// Oil intervals can be chosen within the supported range, not outside it.
+    @Test func oilServiceIntervalCanBeAdjusted() throws {
+        let store = GarageStore(directory: storage, now: start), first = bike()
+        #expect(store.addBike(first))
+        let oil = try #require(first.serviceItems.first { $0.kind == .engineOil })
+        #expect(store.setOilInterval(3_000, service: oil.id, on: first.id))
+        #expect(!store.setOilInterval(2_999, service: oil.id, on: first.id))
+        #expect(store.bikes.first?.serviceItems.first { $0.id == oil.id }?.everyKm == 3_000)
+    }
+
+    /// A rider's named service is kept with the chosen bike.
+    @Test func aNamedServiceSurvivesReopening() throws {
+        let store = GarageStore(directory: storage, now: start), first = bike()
+        #expect(store.addBike(first))
+        let item = ServiceItem(kind: .named("Coolant"), everyKm: 8_000, everyDays: 365,
+                               lastDoneKm: 1_000, lastDoneAt: start)
+        #expect(store.addService(item, to: first.id))
+        #expect(GarageStore(directory: storage, now: start).bikes.first?.serviceItems.contains(item) == true)
+    }
+
+    /// A damaged fuel entry must not be treated as a valid garage record.
+    @Test func invalidStoredFuelBlocksTheGarage() throws {
+        var first = bike()
+        let added = first.addFuel(FuelEntry(date: start, odometerKm: 1_000, litres: 8, cost: 80, isFull: true))
+        #expect(added)
+        let encoded = try JSONEncoder().encode(first)
+        var json = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        var entries = try #require(json["fuelEntries"] as? [[String: Any]])
+        entries[0]["litres"] = -8
+        json["fuelEntries"] = entries
+        let payload: [String: Any] = ["bikes": [json], "selectedBikeID": first.id.uuidString]
+        let data = try JSONSerialization.data(withJSONObject: ["schemaVersion": 1, "payload": payload])
+        try FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
+        try data.write(to: storage.appendingPathComponent("garage.json"))
+        let reopened = GarageStore(directory: storage, now: start)
+        #expect(reopened.isBlocked && reopened.isDiscardable && reopened.bikes.isEmpty)
+    }
+
     /// A connected linked dashboard takes precedence over the selected bike.
     @Test func connectedBikeReceivesDistanceAndSegmentsDoNotBridge() throws {
         let dashboard = UUID(), store = GarageStore(directory: storage, now: start)

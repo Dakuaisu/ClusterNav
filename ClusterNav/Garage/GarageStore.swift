@@ -85,9 +85,26 @@ final class GarageStore {
         let ids = Set(value.bikes.map(\.id))
         guard value.bikes.count <= Self.maxBikes, ids.count == value.bikes.count,
               value.selectedBikeID.map({ ids.contains($0) }) ?? true,
-              value.bikes.allSatisfy({ $0.odometerKm.isFinite && $0.odometerKm >= 0 &&
-                  $0.fuelEntries.count <= Self.maxFuelEntries && $0.serviceItems.count <= Self.maxServiceItems }) else { return false }
-        return value.pending.map { ids.contains($0.bike) && $0.kilometres.isFinite && $0.kilometres >= 0 } ?? true
+              value.bikes.allSatisfy(validBike) else { return false }
+        return value.pending.map { pending in
+            pending.kilometres.isFinite && pending.kilometres >= 0 &&
+                value.bikes.first(where: { $0.id == pending.bike }).map { ($0.odometerKm + pending.kilometres).isFinite } == true
+        } ?? true
+    }
+
+    private func validBike(_ bike: GarageBike) -> Bool {
+        guard bike.odometerKm.isFinite, bike.odometerKm >= 0, bike.fuelEntries.count <= Self.maxFuelEntries,
+              bike.serviceItems.count <= Self.maxServiceItems else { return false }
+        var previous = 0.0
+        for entry in bike.fuelEntries {
+            guard entry.odometerKm.isFinite, entry.odometerKm >= previous, entry.litres.isFinite, entry.litres > 0,
+                  entry.cost.isFinite, entry.cost >= 0 else { return false }
+            previous = entry.odometerKm
+        }
+        return bike.serviceItems.allSatisfy { item in
+            item.lastDoneKm.isFinite && item.lastDoneKm >= 0 &&
+                (item.everyKm.map { $0.isFinite && $0 > 0 } ?? true) && (item.everyDays.map { $0 > 0 } ?? true)
+        }
     }
 
     @discardableResult
@@ -106,7 +123,7 @@ final class GarageStore {
     private func change(_ update: (inout Contents) -> Bool) -> Bool {
         guard !isBlocked else { return false }
         let before = contents
-        guard update(&contents) else { contents = before; return false }
+        guard update(&contents), valid(contents) else { contents = before; return false }
         if save() { return true }
         contents = before
         return false
@@ -164,6 +181,30 @@ final class GarageStore {
             guard let index = value.bikes.firstIndex(where: { $0.id == id }),
                   value.bikes[index].serviceItems.count < Self.maxServiceItems else { return false }
             value.bikes[index].serviceItems.append(item)
+            return true
+        }
+    }
+
+    @discardableResult
+    func completeService(_ service: UUID, on id: UUID, now: Date) -> Bool {
+        guard flush() else { return false }
+        return change { value in
+            guard let bike = value.bikes.firstIndex(where: { $0.id == id }),
+                  let item = value.bikes[bike].serviceItems.firstIndex(where: { $0.id == service }) else { return false }
+            value.bikes[bike].serviceItems[item].lastDoneKm = value.bikes[bike].odometerKm
+            value.bikes[bike].serviceItems[item].lastDoneAt = now
+            return true
+        }
+    }
+
+    @discardableResult
+    func setOilInterval(_ kilometres: Double, service: UUID, on id: UUID) -> Bool {
+        guard kilometres.isFinite, (3_000...5_000).contains(kilometres) else { return false }
+        return change { value in
+            guard let bike = value.bikes.firstIndex(where: { $0.id == id }),
+                  let item = value.bikes[bike].serviceItems.firstIndex(where: { $0.id == service }),
+                  value.bikes[bike].serviceItems[item].kind == .engineOil else { return false }
+            value.bikes[bike].serviceItems[item].everyKm = kilometres
             return true
         }
     }
