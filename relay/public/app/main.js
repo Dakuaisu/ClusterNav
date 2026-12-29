@@ -247,3 +247,5 @@ async function start() {
 }
 
 start();
+// Only makes a later visit start sooner. Without it everything works.
+navigator.serviceWorker?.register("/sw.js", { updateViaCache: "none" }).catch(() => {});
