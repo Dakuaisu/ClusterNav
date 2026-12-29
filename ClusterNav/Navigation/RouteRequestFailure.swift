@@ -4,7 +4,7 @@ enum RouteRequestFailure: Error, Equatable {
     /// No two-wheeler route here; car routing is never substituted.
     case noTwoWheelerRoute
     case noRoute
-    /// Apple's own reason why there is no way there: a closed pass, an island, too far from any road.
+    /// Why there is no way there, in Apple's own words or for the offline map: a closed pass, an island, too far from any road.
     case unreachable(String)
     case network
     case throttled

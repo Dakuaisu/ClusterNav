@@ -3,11 +3,12 @@ import OSLog
 import RideCore
 import UIKit
 
-/// Apple MapKit guidance: one car route per explicit request or throttled reroute,
-/// followed by RideCore's `GuidanceEngine` on live locations. Apple has no
-/// motorcycle profile, so routes are car-profile and labelled as such. Routes are
-/// kept only for the ride they belong to and deleted when it ends (Apple Maps terms,
-/// Att. 6 §2.5 allows temporary, limited storage as necessary for using the service).
+/// Guidance on Apple's map: one route per explicit request or throttled reroute, followed
+/// by RideCore's `GuidanceEngine` on live locations. Apple has no motorcycle profile, so its
+/// routes are car-profile and labelled as such; without signal the phone may find one itself
+/// (`FallbackDirectionsClient`). Routes are kept only for the ride they belong to and deleted
+/// when it ends (Apple Maps terms, Att. 6 §2.5 allows temporary, limited storage as necessary
+/// for using the service).
 ///
 /// A calculation is *prepared* without touching the active route; only
 /// `commitPreparedRoute` replaces it.

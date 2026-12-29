@@ -27,7 +27,7 @@ struct DirectionsQuery: Sendable, Equatable {
     var avoiding: [BlockedRoad] = []
 }
 
-/// A route candidate as plain values: MapKit objects never leave the client.
+/// A route candidate as plain values, whichever engine found it: MapKit objects never leave their client.
 struct PlannedCandidate: Sendable, Codable {
     var route: PlannedRoute
     var line: [Coordinate]

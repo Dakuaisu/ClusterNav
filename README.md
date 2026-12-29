@@ -57,7 +57,7 @@ ClusterNav is not affiliated with or endorsed by Bajaj Auto, Suzuki, TVS, Royal 
 | **Voice** | Detailed or concise directions in English or Spanish, through the helmet, earphones or speaker. |
 | **Routes** | Up to three alternatives, a **Twistiest** tag, and options to avoid tolls and highways. On the ride it looks for faster routes, warns about traffic and finds a way round a blocked road. |
 | **Stops** | Up to eight in a trip, with fuel, food and rest places ranked by the minutes they add. Save a trip as a plan and share it with a friend. |
-| **No signal** | The routes of the current ride stay on the phone. In a short GPS gap the phone shows an estimate, marked as one. |
+| **No signal** | The routes of the current ride stay on the phone. In a short GPS gap the phone shows an estimate, marked as one. Where an offline map is installed, the phone also finds new routes by itself. |
 | **Handlebar buttons** | A Bluetooth keyboard-style remote repeats a direction, skips a stop, reports a blocked road or re-centres the map, with the app open. |
 | **Just ride** | No destination needed: speed, time, distance, altitude, the map and your group. |
 | **Parked bike** | Saves where the bike was when it disconnected, with walking directions back to it. |
@@ -233,6 +233,7 @@ The user guide has [the full list](docs/user-guide.md#limits).
 | --- | --- |
 | [User guide](docs/user-guide.md) | Every feature, how to use it, and what hasn't been tried yet. |
 | [Setup and device installation](docs/setup.md) | Xcode setup, simulator tests, signing and installing on an iPhone. |
+| [What offline routes cost](docs/offline-measurements.md) | Sizes and build times of the routing tiles, the maps and the library that finds routes on the phone. |
 | [Contributing](CONTRIBUTING.md) | How to test a change, what needs an issue first, and the licence of contributions. |
 | [Troubleshooting](docs/troubleshooting.md) | Build, test, pairing and dashboard problems, by symptom. |
 | [Support matrix](docs/support-matrix.md) | What has been verified, how, and what is still open. |
