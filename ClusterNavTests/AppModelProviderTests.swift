@@ -199,6 +199,26 @@ struct AppModelProviderTests {
         #expect(h.spy.isOffline())
     }
 
+    /// The app makes its own provider here, as it does on a phone.
+    @Test func aPhoneThatCanRouteIsNotOffline() throws {
+        func provider(_ router: OnDeviceRouter?) throws -> (AppleNavigationProvider, FakeConnectivity, AppModel) {
+            let connectivity = FakeConnectivity()
+            let model = AppModel(configuration: AppConfiguration(navigationProvider: .apple, googleAPIKey: nil, liveNavigationAuthorized: false, provenStatusProfile: nil),
+                                 defaults: UserDefaults(suiteName: UUID().uuidString)!, dependencies: .virtual(timers, connectivity: connectivity, onDeviceRouter: router))
+            return (try #require(model.provider as? AppleNavigationProvider), connectivity, model)
+        }
+        let packs = FakePacks(), router = OnDeviceRouter(engine: FakeRouteEngine(), packs: packs, executor: .immediate)
+        let (able, first, model) = try provider(router), (unable, second, other) = try provider(nil)
+        #expect(!able.isOffline() && !unable.isOffline())
+        first.set(false)
+        second.set(false)
+        #expect(!able.isOffline() && unable.isOffline())
+        packs.routingTiles = nil
+        router.changeTiles({}, completion: {})
+        #expect(able.isOffline(), "its last map was removed")
+        withExtendedLifetime((model, other)) {}
+    }
+
     @Test func repeatedConfirmsAndScreenChangesSendOneRequest() {
         model.propose(destination)
         model.confirmDestination(label: "Office", saveAsFavourite: false)

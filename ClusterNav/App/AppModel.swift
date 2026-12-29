@@ -565,7 +565,7 @@ final class AppModel {
         diagnosticsTabEnabled = defaults.bool(forKey: Self.diagnosticsTabKey)
         UIDevice.current.isBatteryMonitoringEnabled = true
 
-        provider = injected ?? Self.makeProvider(configuration, clock: clock, timers: deps.timers)
+        provider = injected ?? Self.makeProvider(configuration, clock: clock, timers: deps.timers, connectivity: deps.connectivity, router: deps.onDeviceRouter)
         simulationMode = provider == nil || defaults.bool(forKey: Self.simulationKey)
         termsAccepted = provider?.termsAccepted ?? true
 
@@ -691,7 +691,7 @@ final class AppModel {
         parker.isInBackground = { [weak self] in self?.isInBackground() ?? false }
         recovery.onDiscard = { [weak self] in self?.heldRoutes.deleteFile() }
         connectivity.onChange = { [weak self] in self?.connectivityChanged(online: $0) }
-        provider?.isOffline = { [connectivity] in !connectivity.isOnline }
+        provider?.isOffline = { [connectivity, onDeviceRouter] in !connectivity.isOnline && !(onDeviceRouter?.canAnswer ?? false) }
         lookForInterruptedRide()
         record(.appLaunched(live: mode == .live))
         if provider?.termsAccepted == true { acceptTerms() }
@@ -700,10 +700,17 @@ final class AppModel {
     }
 
     private static func makeProvider(_ configuration: AppConfiguration, clock: RideClock,
-                                     timers: RideTimers) -> LiveNavigationProvider? {
+                                     timers: RideTimers, connectivity: Connectivity, router: OnDeviceRouter?) -> LiveNavigationProvider? {
         switch configuration.navigationProvider {
         case .apple:
-            return AppleNavigationProvider(clock: clock, timers: timers)
+            guard let router else { return AppleNavigationProvider(clock: clock, timers: timers) }
+            func client(_ mode: FallbackDirectionsClient.Mode) -> DirectionsClient {
+                FallbackDirectionsClient(online: MapKitDirectionsClient(), onDevice: OnDeviceDirectionsClient(router: router), mode: mode, timers: timers,
+                                         isOnline: { connectivity.isOnline }, canAnswer: { router.canAnswer }, covers: { router.covers($0.origin, $0.destination) })
+            }
+            // Later legs are fetched ahead from Apple only; without signal the phone works one out when it is needed. The
+            // regular check of the route is about traffic, which the phone knows nothing of.
+            return AppleNavigationProvider(clock: clock, timers: timers, directions: client(.onFailure), checkDirections: client(.offlineOnly))
         case .google:
             #if canImport(GoogleNavigation)
             if case .metered = configuration.liveRoutePolicy, let key = configuration.googleAPIKey,
