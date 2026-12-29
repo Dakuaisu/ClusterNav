@@ -1,0 +1,106 @@
+import RideCore
+import SwiftUI
+
+struct RoundTripSection: View {
+    @Environment(AppModel.self) private var model
+    @State private var showing = false
+
+    var body: some View {
+        if model.canOfferRoundTrip {
+            Section {
+                Button { showing = true } label: {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Round trip").foregroundStyle(Color.primary)
+                            Text("Find a route back to where you started").font(.caption).foregroundStyle(Color.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                    }
+                }
+                .accessibilityIdentifier("roundTripButton")
+                .sheet(isPresented: $showing) { RoundTripSheet() }
+            }
+        }
+    }
+}
+
+private struct RoundTripSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var kilometres = 60
+    @State private var direction = LoopDirection.north
+    @State private var keep = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Your ride") {
+                    Stepper("Distance: \(kilometres) km", value: $kilometres, in: 10...300, step: 10)
+                        .accessibilityIdentifier("roundTripDistance")
+                    Picker("Direction", selection: $direction) {
+                        ForEach(LoopDirection.allCases) { direction in Text(direction.rawValue).tag(direction) }
+                    }
+                    .accessibilityIdentifier("roundTripDirection")
+                }
+                .disabled(model.loop.isSearching)
+
+                Section {
+                    if model.loop.isSearching {
+                        ProgressView("Finding roads: \(model.loop.completedLegs) legs checked")
+                            .accessibilityIdentifier("roundTripProgress")
+                        Button("Stop searching", role: .cancel) { model.loop.cancel() }
+                            .accessibilityIdentifier("roundTripStopSearch")
+                    } else {
+                        Button("Find round trips", systemImage: "arrow.triangle.2.circlepath") {
+                            model.findRoundTrips(kilometres: kilometres, direction: direction)
+                        }
+                        .accessibilityIdentifier("roundTripFind")
+                    }
+                    if let message = model.loop.message {
+                        Text(message).font(.footnote).foregroundStyle(.orange)
+                            .accessibilityIdentifier("roundTripMessage")
+                    }
+                }
+
+                if !model.loop.candidates.isEmpty {
+                    Section {
+                        Toggle("Keep this round trip", isOn: $keep)
+                            .accessibilityIdentifier("roundTripKeep")
+                        ForEach(model.loop.candidates) { candidate in
+                            Button {
+                                if model.rideRoundTrip(candidate.id, keep: keep) { dismiss() }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("\(Format.distance(candidate.rating.distanceMetres)) · \(Format.duration(candidate.route.expectedTravelSeconds))")
+                                        .font(.headline)
+                                    Text("Twistiness \(Int(candidate.rating.twistiness.rounded())) · repeated road \(Format.distance(candidate.rating.repeatedMetres))")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            .disabled(model.loop.isSearching)
+                            .accessibilityIdentifier("roundTripCandidate-\(candidate.id)")
+                            .accessibilityHint("Preview this route before starting")
+                        }
+                    } header: {
+                        Text("Routes")
+                    } footer: {
+                        Text("A route you don't keep is replaced by the next round trip. Routes use Apple Maps for cars.")
+                    }
+                }
+            }
+            .rideListStyle()
+            .navigationTitle("Round trip")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.accessibilityIdentifier("roundTripCancel")
+                }
+            }
+            .onAppear { model.loop.clear() }
+            .onDisappear { model.loop.cancel() }
+            .onChange(of: kilometres) { _, _ in model.loop.clear() }
+            .onChange(of: direction) { _, _ in model.loop.clear() }
+        }
+    }
+}
