@@ -326,6 +326,7 @@ final class AppModel {
     @ObservationIgnored private var legRequest: UUID?
     @ObservationIgnored private var legTimer: TimerToken?
     @ObservationIgnored private var signalRetry: TimerToken?
+    @ObservationIgnored private var offlineReplan: TimerToken?
     var fasterRoute: FasterRouteOffer? { monitor.fasterRoute }
     var bend: SharpBend? { monitor.bend }
     var trafficDelay: Int? { monitor.trafficDelay }
@@ -707,6 +708,7 @@ final class AppModel {
         provider?.onOfflineSceneChange = { [offlineMap] in offlineMap.show($0) }
         offlineMap.onLongPress = { [weak self] in self?.pickOnMap($0) }
         offlineMap.onRiderMovedMap = { [weak self] in self?.provider?.mapMovedByRider() }
+        offlineMap.onShownChange = { [weak self] in if $0 { self?.replanOnceAllowed() } }
         showsOfflineMap = { [offlineMap] in offlineMap.wouldShow }
         packs.start()
         lookForInterruptedRide()
@@ -1846,6 +1848,13 @@ final class AppModel {
     }
 
     private static let followingOwnRoute = SpokenLine("No signal. Following a route found on this phone.", "Sin señal. Sigues una ruta calculada en el teléfono.")
+
+    /// The offline map is up and may not draw Apple's route. A request made a moment ago may still hold the next one back.
+    private func replanOnceAllowed() {
+        offlineReplan?.cancel()
+        guard routeGate.cooldown > .zero else { return replanOnDeviceIfNeeded() }
+        offlineReplan = timers.schedule(after: routeGate.cooldown) { [weak self] in self?.replanOnDeviceIfNeeded() }
+    }
 
     /// On whichever map is up.
     func recenterMap() { offlineMap.isShown ? provider?.recenterOfflineMap() : provider?.recenter() }

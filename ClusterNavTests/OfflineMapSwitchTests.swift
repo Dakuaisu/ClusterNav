@@ -224,6 +224,39 @@ struct OfflineMapSwitchTests {
         h.spy.onOfflineSceneChange?(scene)
     }
 
+    @Test func losingSignalOnAnAppleRouteAsksThePhonesRouterOnce() {
+        let (h, _) = riding(on: .apple), before = h.spy.requests.count
+        h.model.offlineMap.rideMapAppeared()
+        scene(h, withheld: true)
+        #expect(h.spy.requests.count == before)
+        h.connectivity.set(false)
+        #expect(h.model.offlineMap.isShown && h.spy.requests.count == before + 1 && h.spy.requests.last?.reason == .manual)
+        h.spy.pendingReroute?(.failure(.noRoute))
+        h.wait(20)
+        #expect(h.spy.requests.count == before + 1, "it isn't asked again by itself")
+    }
+
+    /// The signal went before the map could come up, so losing it was no reason to ask yet.
+    @Test func ridingIntoAPackWithoutSignalAsksThePhonesRouter() {
+        let (h, packs) = riding(on: .apple), before = h.spy.requests.count, all = packs.found
+        packs.found = { _ in nil }
+        h.model.offlineMap.rideMapAppeared()
+        h.connectivity.set(false)
+        scene(h, withheld: true)
+        #expect(!h.model.offlineMap.isShown && h.spy.requests.count == before)
+        packs.found = all
+        scene(h, withheld: true)
+        #expect(h.model.offlineMap.isShown && h.spy.requests.count == before + 1 && h.spy.requests.last?.reason == .manual)
+    }
+
+    @Test func aRouteThePhoneMadeIsLeftAlone() {
+        let (h, _) = riding(on: .onDevice), before = h.spy.requests.count
+        h.model.offlineMap.rideMapAppeared()
+        h.connectivity.set(false)
+        scene(h, withheld: false)
+        #expect(h.model.offlineMap.isShown && h.spy.requests.count == before)
+    }
+
     @Test func theHintSaysWhenARouteIsNotDrawn() {
         let (h, _) = riding(on: .apple)
         #expect(RideMap.hint(for: h.model) == nil)
