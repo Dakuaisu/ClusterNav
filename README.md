@@ -57,8 +57,8 @@ ClusterNav is not affiliated with or endorsed by Bajaj Auto, Suzuki, TVS, Royal 
 | **Voice** | Detailed or concise directions in English or Spanish, through the helmet, earphones or speaker. |
 | **Routes** | Up to three alternatives, a **Twistiest** tag, and options to avoid tolls and highways. On the ride it looks for faster routes, warns about traffic and finds a way round a blocked road. |
 | **Stops** | Up to eight in a trip, with fuel, food and rest places ranked by the minutes they add. Save a trip as a plan and share it with a friend. |
-| **No signal** | The routes of the current ride stay on the phone. In a short GPS gap the phone shows an estimate, marked as one. Where an offline map is installed, the phone also finds new routes by itself. |
-| **Handlebar buttons** | A Bluetooth keyboard-style remote repeats a direction, skips a stop, reports a blocked road or re-centres the map, with the app open. |
+| **No signal** | The routes of the current ride stay on the phone. In a short GPS gap the phone shows an estimate, marked as one. Where an offline map is installed, the phone also finds new routes by itself and draws its own map. |
+| **Handlebar buttons** | A Bluetooth keyboard-style remote repeats a direction, skips a stop, reports a blocked road, or re-centres and zooms the map, with the app open. |
 | **Just ride** | No destination needed: speed, time, distance, altitude, the map and your group. |
 | **Parked bike** | Saves where the bike was when it disconnected, with walking directions back to it. |
 | **Widgets and Siri** | Start for home, work or a favourite from the Home Screen or by voice. |
@@ -241,6 +241,7 @@ The user guide has [the full list](docs/user-guide.md#limits).
 | [Troubleshooting](docs/troubleshooting.md) | Build, test, pairing and dashboard problems, by symptom. |
 | [Support matrix](docs/support-matrix.md) | What has been verified, how, and what is still open. |
 | [Group ride relay](relay/README.md) | The small server that passes group ride messages on, its limits, and how to run your own. |
+| [Browser client checks](docs/browser-client-checks.md) | What to try in real browsers before a relay with the join page goes live. |
 | [Open HUD](hud/README.md) | An open protocol, decoder and reference firmware for a handlebar display you build. MIT. |
 | [Dashboard reports](docs/dashboard-validation.md) | How to check a dashboard on your bike, and how a report is judged. |
 | [Protocol provenance](docs/protocol/provenance.md) | Where the dashboard messages come from and how they are checked. |

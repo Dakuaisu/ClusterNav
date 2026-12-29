@@ -1,4 +1,4 @@
-# Support matrix: Apple MapKit build (last updated 2026-12-26)
+# Support matrix: Apple MapKit build (last updated 2026-12-29)
 
 ## Parked N250 bench
 
