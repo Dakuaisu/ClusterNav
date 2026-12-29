@@ -22,6 +22,7 @@ Weather along the route is off by default. Enabling it in Ride settings sends ro
 Round trip on the Ride tab finds a loop by distance and direction in live mode; it needs a current GPS position and a connection.
 Ride settings offers Fast, Flowing and Twisty route styles. Apple Maps does not offer the paved-road preference.
 The optional CarPlay interface needs Apple's navigation entitlement and a matching profile. Never run on a CarPlay screen.
+Crash detection is optional and off by default. Rehearsal sends nothing. Never tried on a ride. Thresholds are estimates.
 
 BACKGROUND MODES
 - Location: directions continue with the phone locked during a ride the user has started.
