@@ -561,6 +561,8 @@ final class BikeConnection: NSObject {
 
     /// Fails like any other attempt when the phone can't offer the service, so it is tried again.
     private func prepare(_ replies: PodReplies, for target: any BikePeripheral, epoch: Int) {
+        // The connection can come up while the service is still being added, and then this runs again.
+        retryTimer?.cancel()
         showAttempt()
         retryTimer = timers.schedule(after: Self.connectTimeout) { [weak self] in
             guard let self, lifecycle.owns(target.identifier, epoch: epoch) else { return }

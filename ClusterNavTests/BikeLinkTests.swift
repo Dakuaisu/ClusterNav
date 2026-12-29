@@ -502,6 +502,31 @@ struct BikeLinkTests {
         #expect(h.link.state == .discovering && bike.serviceSearches == 1)
         h.open(bike, .tripper)
         #expect(h.link.state == .needsCode(wasWrong: false) && bike.serviceSearches == 1)
+        waitPastTheFirstLimit(h, bike)
+        #expect(h.link.state == .needsCode(wasWrong: false) && h.radio.cancels.isEmpty, "the first wait must not end the link")
+    }
+
+    /// iOS can bring the connection back before it says that Bluetooth is on for the phone's own service.
+    @Test func aPodThatIOSGivesBackIsNotDroppedLater() throws {
+        let bike = FakeBike(name: "RE_DISP"), h = remembered(bike, known: true, state: .unknown)
+        h.link.restored([bike])
+        h.radio.state = .poweredOn
+        h.link.radioChanged()
+        bike.state = .connected
+        h.link.connected(bike.identifier)
+        try offerReplies(h)
+        h.open(bike, .tripper)
+        #expect(h.link.state == .needsCode(wasWrong: false))
+        waitPastTheFirstLimit(h, bike)
+        #expect(h.link.state == .needsCode(wasWrong: false) && h.radio.cancels.isEmpty, "the first wait must not end the link")
+    }
+
+    /// Sixteen seconds in which the Pod answers every packet, as it does while its rider reads the code.
+    private func waitPastTheFirstLimit(_ h: LinkHarness, _ bike: FakeBike) {
+        for _ in 0..<40 {
+            h.pass(.milliseconds(400))
+            bike.answerAll(h.link)
+        }
     }
 
     @Test func theReplyServiceIsOfferedAgainAfterItNeverCame() throws {
