@@ -143,7 +143,7 @@ public struct ClusterProfile: Sendable, Equatable {
     /// A display the rider has built, in the place of the bike's own dashboard. See hud/SPEC.md.
     public static let openHUD = ClusterProfile(
         id: .openHUD, name: "Open HUD", isExperimental: true, service: OpenHUD.service, write: OpenHUD.frame, notify: OpenHUD.events,
-        minimumWriteLength: 20, answersOnPhone: false)
+        minimumWriteLength: 20, answersOnPhone: false, reportsButtons: true)
 
     public static func profile(_ id: ClusterDriverID) -> ClusterProfile { all.first { $0.id == id } ?? .bajaj }
 

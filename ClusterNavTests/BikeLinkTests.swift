@@ -584,6 +584,19 @@ struct BikeLinkTests {
         #expect(bike.writes.count > 1 && Array(bike.writes[1].bytes.prefix(2)) == [0x03, 0x01], "then its heartbeat")
     }
 
+    @Test func aPressOnTheDisplayReachesTheApp() {
+        let bike = FakeBike(name: "OpenHUD"), h = LinkHarness([bike])
+        var presses: [HandlebarEvent] = []
+        h.link.onButton = { presses.append($0) }
+        h.pick(bike)
+        h.open(bike, .openHUD)
+        bike.say([0x82, 1, 2], on: OpenHUD.events, to: h.link)
+        #expect(presses.isEmpty)
+        bike.say(Self.hello, on: OpenHUD.events, to: h.link)
+        bike.say([0x82, 1, 2], on: OpenHUD.events, to: h.link)
+        #expect(presses == [HandlebarEvent(.select, .press(.long))] && h.link.state.isReady)
+    }
+
     @Test func aDisplayOfAnotherVersionIsLeftAlone() {
         let bike = FakeBike(name: "OpenHUD"), h = LinkHarness([bike])
         h.pick(bike)

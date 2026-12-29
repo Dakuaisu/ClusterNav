@@ -77,6 +77,8 @@ The phone picks `text_id` so that a changed text almost always gets another one.
 | BUTTON `0x82`, 3 bytes | `[0x82, button, press]` | `button` 1 to 8. `press`: 1 short, 2 long. The HUD times the press and sends one event for each. Other values are reserved |
 | BATTERY `0x83`, 3 bytes | `[0x83, percent, flags]` | 0 to 100, `0xFF` unknown or powered from the bike; bit 0 of `flags`: charging |
 
+To ClusterNav, buttons 1 to 8 are, in this order, select, back, next, previous, up, down, left and right. A display with one button has select. The rider chooses what each does, and has to allow it first. At the start a short press of select repeats the direction, and a long one reports a blocked road.
+
 ClusterNav reads only the version from HELLO and ignores BATTERY.
 
 ## Icon registry

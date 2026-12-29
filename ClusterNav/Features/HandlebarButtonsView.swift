@@ -38,7 +38,9 @@ struct HandlebarButtonsView: View {
                         Toggle("Use the dashboard's buttons", isOn: $handlebar.usesDashboardButtons)
                             .accessibilityIdentifier("dashboardButtonsToggle")
                     } footer: {
-                        Text("Experimental: never tried on a bike. A short press acts about half a second after you let go, because the dashboard doesn't say when a button is released.")
+                        Text(model.bike.profile.id == .openHUD
+                             ? "Experimental: nobody has run such a display on a board yet. It tells a short press from a long one by itself."
+                             : "Experimental: never tried on a bike. A short press acts about half a second after you let go, because the dashboard doesn't say when a button is released.")
                     }
                 }
                 Section {

@@ -166,6 +166,18 @@ struct OpenHUDTests {
         #expect(session.timedOut() == [.refuse(OpenHUDSession.silent)])
     }
 
+    @Test func aPressOnTheDisplayIsPassedOnOnceItIsReady() {
+        var session = OpenHUDSession()
+        #expect(session.received(event("short-press"), from: OpenHUD.events).isEmpty, "not before it has said hello")
+        _ = session.received(event("hello"), from: OpenHUD.events)
+        #expect(session.received(event("short-press"), from: OpenHUD.events) == [.button(HandlebarEvent(.select, .press(.short)))])
+        #expect(session.received(event("long-press"), from: OpenHUD.events) == [.button(HandlebarEvent(.back, .press(.long)))])
+        for bad in [[0x82, 9, 1], [0x82, 1, 3], [0x82, 0, 1], [0x82, 1]] as [[UInt8]] { #expect(session.received(bad, from: OpenHUD.events).isEmpty) }
+        let all = (1...8).flatMap { session.received([0x82, $0, 1], from: OpenHUD.events) }
+        #expect(all == [.select, .back, .next, .previous, .up, .down, .left, .right].map { .button(HandlebarEvent($0, .press(.short))) }, "the order in the specification")
+        #expect(ClusterProfile.all.filter(\.reportsButtons).map(\.id) == [.openHUD])
+    }
+
     @Test func whatADisplaySaysBeforeItsHelloIsIgnored() {
         var session = OpenHUDSession()
         for early in ["short-press", "battery"] { #expect(session.received(event(early), from: OpenHUD.events).isEmpty) }

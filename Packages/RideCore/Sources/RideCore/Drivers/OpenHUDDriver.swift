@@ -144,18 +144,28 @@ enum OpenHUDEvent: Equatable {
 }
 
 /// Listens and asks which version the display speaks. Nothing is sent to one that speaks another, or doesn't answer.
+/// Afterwards it passes on the presses of the display's buttons.
 struct OpenHUDSession: ClusterSession {
     static let wrongVersion = "This display speaks another Open HUD version than this app. Update the app or the display's firmware."
     static let silent = "This display didn't answer as an Open HUD. Check its firmware."
+    /// What buttons 1 to 8 are, as in the specification.
+    private static let buttons: [HandlebarButton] = [.select, .back, .next, .previous, .up, .down, .left, .right]
     private var isReady = false
 
     mutating func start() -> [ClusterStep] { [.listen(OpenHUD.events), .read(OpenHUD.events), .timer(milliseconds: 5_000)] }
 
     mutating func received(_ bytes: [UInt8], from characteristic: String) -> [ClusterStep] {
-        guard characteristic == OpenHUD.events, !isReady, case .hello(let major, _, _, _)? = OpenHUDEvent(bytes) else { return [] }
-        guard major == 1 else { return [.refuse(Self.wrongVersion)] }
-        isReady = true
-        return [.ready]
+        guard characteristic == OpenHUD.events else { return [] }
+        switch OpenHUDEvent(bytes) {
+        case .hello(let major, _, _, _)? where !isReady:
+            guard major == 1 else { return [.refuse(Self.wrongVersion)] }
+            isReady = true
+            return [.ready]
+        // The display has timed the press itself.
+        case .button(let number, let isLong)? where isReady:
+            return [.button(HandlebarEvent(Self.buttons[Int(number) - 1], .press(isLong ? .long : .short)))]
+        default: return []
+        }
     }
 
     mutating func timedOut() -> [ClusterStep] { isReady ? [] : [.refuse(Self.silent)] }
