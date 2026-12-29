@@ -17,7 +17,6 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     var onLongPress: ((Coordinate) -> Void)?
     var onRerouteNeeded: (() -> Void)?
     var onFix: ((AdmittedFix) -> Void)?
-    /// The owner decides whether this preview is still eligible for selection.
     var onPreviewRouteSelection: ((PreparedRouteHandle, RouteOption.ID) -> Void)?
 
     let name = "Apple Maps"
@@ -97,7 +96,6 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     /// Outlives a leg, so a stop or a reroute never sends the rider back along the line.
     private var lineProgress: LineProgress?
     private(set) var approach: RouteApproach?
-    /// The phone knows it has no connection at all.
     var isOffline: () -> Bool = { false }
     /// Off the route, and the last attempt at a new one found no connection.
     private var stranded = false

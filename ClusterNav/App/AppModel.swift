@@ -579,10 +579,10 @@ final class AppModel {
         provider?.setZoomsWithSpeed(zoomsWithSpeed)
         provider?.setDrivingSide(activeDrivingSide)
         provider?.onSnapshot = { [weak self] in self?.receive($0) }
-        (provider as? AppleNavigationProvider)?.onPreviewRouteSelection = { [weak self] handle, option in
+        provider?.onPreviewRouteSelection = { [weak self] handle, option in
             self?.selectPreviewRoute(handle, option: option)
         }
-        (provider as? AppleNavigationProvider)?.onGroupViewChange = { [weak self] in self?.mapShowsGroup = $0 }
+        provider?.onGroupViewChange = { [weak self] in self?.mapShowsGroup = $0 }
         provider?.onLongPress = { [weak self] coordinate in
             self?.pickOnMap(coordinate)
         }
@@ -679,7 +679,7 @@ final class AppModel {
         parker.isInBackground = { [weak self] in self?.isInBackground() ?? false }
         recovery.onDiscard = { [weak self] in self?.heldRoutes.deleteFile() }
         connectivity.onChange = { [weak self] in self?.connectivityChanged(online: $0) }
-        (provider as? AppleNavigationProvider)?.isOffline = { [connectivity] in !connectivity.isOnline }
+        provider?.isOffline = { [connectivity] in !connectivity.isOnline }
         lookForInterruptedRide()
         record(.appLaunched(live: mode == .live))
         if provider?.termsAccepted == true { acceptTerms() }

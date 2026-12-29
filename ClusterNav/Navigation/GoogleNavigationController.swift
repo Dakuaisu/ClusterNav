@@ -17,6 +17,10 @@ final class GoogleNavigationController: NSObject, LiveNavigationProvider {
     var onLongPress: ((Coordinate) -> Void)?
     /// Unused: the Navigation SDK reroutes by itself at no extra destination charge.
     var onRerouteNeeded: (() -> Void)?
+    /// Unused: its map has no taps on routes, no view of the whole group, and the SDK handles a lost connection itself.
+    var onPreviewRouteSelection: ((PreparedRouteHandle, RouteOption.ID) -> Void)?
+    var onGroupViewChange: ((Bool) -> Void)?
+    var isOffline: () -> Bool = { false }
 
     let name = "Google"
     let routingLabel = "Google two-wheeler route with traffic"

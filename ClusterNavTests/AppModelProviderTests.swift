@@ -12,6 +12,9 @@ final class SpyProvider: LiveNavigationProvider {
     var onLongPress: ((Coordinate) -> Void)?
     var onRerouteNeeded: (() -> Void)?
     var onFix: ((AdmittedFix) -> Void)?
+    var onPreviewRouteSelection: ((PreparedRouteHandle, RouteOption.ID) -> Void)?
+    var onGroupViewChange: ((Bool) -> Void)?
+    var isOffline: () -> Bool = { false }
     let name = "Spy"
     let routingLabel = "Spy route"
     let termsNotice = "notice"
@@ -169,6 +172,31 @@ struct AppModelProviderTests {
                                                          liveNavigationAuthorized: false, provenStatusProfile: nil),
                          defaults: defaults, provider: spy, dependencies: .virtual(timers))
         model.locationAuthorization = { .authorizedWhenInUse }
+    }
+
+    @Test func aRouteTappedOnAnyProvidersMapIsSelected() throws {
+        model.propose(destination)
+        model.confirmDestination(label: "Office", saveAsFavourite: false)
+        spy.pendingRoute?(.success(spy.options))
+        let first = model.selectedRouteID, handle = try #require(spy.preparedHandle), other = try #require(spy.options.first { $0.id != first })
+        spy.onPreviewRouteSelection?(PreparedRouteHandle(id: UUID()), other.id)
+        #expect(model.selectedRouteID == first, "an older preview")
+        spy.onPreviewRouteSelection?(handle, other.id)
+        #expect(model.selectedRouteID == other.id)
+    }
+
+    @Test func anyProviderCanSayItShowsTheGroup() {
+        spy.onGroupViewChange?(true)
+        #expect(model.mapShowsGroup)
+        spy.onGroupViewChange?(false)
+        #expect(!model.mapShowsGroup)
+    }
+
+    @Test func anyProviderIsToldWhenThePhoneIsOffline() {
+        let h = RideHarness()
+        #expect(!h.spy.isOffline())
+        h.connectivity.set(false)
+        #expect(h.spy.isOffline())
     }
 
     @Test func repeatedConfirmsAndScreenChangesSendOneRequest() {
