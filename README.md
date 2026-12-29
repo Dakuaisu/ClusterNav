@@ -186,8 +186,9 @@ ClusterNavTests/       App unit tests on virtual time with scripted providers
 ClusterNavUITests/     Simulator UI tests
 hud/                   Open HUD: an open protocol, decoder and reference firmware for a display you build (MIT)
 relay/                 Cloudflare Worker that passes encrypted group ride messages, and the page for joining from a browser
+MapAssets/             Fonts, icons and styles of the offline map
 docs/                  User guide, setup, support matrix, troubleshooting, protocol provenance
-scripts/               Test entry points and the protocol oracle
+scripts/               Test entry points, the protocol oracle, and what makes the offline packs and the map style
 project.yml            XcodeGen project definition (the .xcodeproj is generated, not committed)
 ```
 
