@@ -24,6 +24,11 @@ billing; the Google packages are commented out in `project.yml` (see section 4).
 switch under Ride settings > Advanced that replays a synthetic route without any route request. Result bundles go to
 `.omo/evidence/n250-ios-navigation/`.
 
+The optional route-weather service defaults to `N250_WEATHER_HOST = api.open-meteo.com` in `Config/App.xcconfig`.
+Override it with a host name in `Config/Local.xcconfig`, or set it empty to disable weather in that build; regenerate
+with `xcodegen generate`. The app makes no weather request until the rider enables it in Ride settings. Before release,
+confirm the app's intended use with Open-Meteo under its service terms.
+
 Individually:
 ```sh
 scripts/test.sh core                                  # RideCore

@@ -5,6 +5,9 @@
 // Your own group ride relay instead of the project's: the host printed by `npm run deploy` in relay/, without https://.
 // N250_GROUP_RELAY_HOST = clusternav-relay.yourname.workers.dev
 
+// Empty disables the optional route-weather service in this build.
+// N250_WEATHER_HOST =
+
 // Only after GATE-1/GATE-2 pass and the owner authorises activation (task 10).
 // The key must be restricted to this bundle ID and the Navigation SDK.
 // N250_GOOGLE_API_KEY = your-restricted-key
