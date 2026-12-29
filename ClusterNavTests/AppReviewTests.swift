@@ -54,6 +54,12 @@ struct AppReviewTests {
         #expect(extensions.count == 2 && extensions.allSatisfy { $0.infoDictionary?["N250AppGroup"] as? String == group })
     }
 
+    /// App Store Connect has the same two addresses, and Apple opens both.
+    @Test func theAppOpensThePagesTheListingNames() {
+        #expect(WebPages.privacyPolicy.absoluteString == "https://dakuaisu.github.io/ClusterNav/privacy.html")
+        #expect(WebPages.support.absoluteString == "https://dakuaisu.github.io/ClusterNav/support.html")
+    }
+
     @Test func theBikeIconExists() {
         for name in [BikeSymbol.filled, BikeSymbol.outline, "bicycle"] { #expect(UIImage(systemName: name) != nil, "\(name)") }
     }

@@ -367,6 +367,9 @@ final class SimulationUITests: XCTestCase {
         recovery.switches.firstMatch.tap()
         XCTAssertTrue(app.alerts["Keep interrupted rides?"].waitForExistence(timeout: 5), "turning it on explains first")
         app.alerts.buttons["Cancel"].tap()
+        let support = app.descendants(matching: .any)["supportLink"]
+        for _ in 0..<4 where !support.exists { app.swipeUp() }
+        XCTAssertTrue(support.exists, "Apple wants a way to reach the developer in the app")
         let oldHistory = app.switches["historyToggle"]
         for _ in 0..<3 where !oldHistory.exists { app.swipeUp() }
         XCTAssertFalse(oldHistory.exists, "Ride history no longer has an inline switch in Ride settings")

@@ -143,10 +143,14 @@ struct RideSettingsView: View {
                     }
 
                     Section {
-                        Link(destination: URL(string: "https://dakuaisu.github.io/ClusterNav/privacy.html")!) {
+                        Link(destination: WebPages.privacyPolicy) {
                             Label("Privacy policy", systemImage: "hand.raised")
                         }
                         .accessibilityIdentifier("privacyPolicyLink")
+                        Link(destination: WebPages.support) {
+                            Label("Help and contact", systemImage: "questionmark.circle")
+                        }
+                        .accessibilityIdentifier("supportLink")
                         NavigationLink {
                             LicenceView(title: "Licence", file: .own)
                         } label: {
