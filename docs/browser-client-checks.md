@@ -1,6 +1,6 @@
 # Checks for joining a group ride in a browser
 
-The page behind an invitation has been tried only in Chrome on a Mac. Go through this with one iPhone and one Android phone before the real relay gets a new version of it: installed apps and every invitation share that relay.
+The page behind an invitation has been tried only in Chrome on a Mac and in Safari in the iPhone simulator. Go through this with one iPhone and one Android phone before the real relay gets a new version of it: installed apps and every invitation share that relay.
 
 First put it under another name, from the `relay` folder:
 
@@ -21,7 +21,7 @@ Date: ____ iPhone and iOS: ____ Android phone, version and Chrome: ____ Commit: 
 | 4 | Reload. **Rejoin your last ride as …** is offered, and the other phone shows one rider, not two | |
 | 5 | **Show the map**: the map and its credit appear. Turn it off: the sketch is back | |
 | 6 | **Share my position**, then lock the phone for a minute. The other phone shows "Seen … ago" after about 25 seconds, and the rider live again within about 10 seconds of unlocking. On the unlocked phone, a friend who stopped meanwhile is shown as old at once | |
-| 7 | **Keep the screen on**: two minutes without a touch. Again in Low Power Mode, noting what the page says | |
+| 7 | **Keep the screen on**: two minutes without a touch, the phone lying still. The other phone must not show "Seen … ago" meanwhile. Again in Low Power Mode, noting what the page says | |
 | 8 | **Fuel stop** ends in "Sent". **Need help** asks first, then the other phone shows the red banner; **All good** clears it | |
 | 9 | **Meet where I am** puts the flag on the other phone. **Call it off** removes it | |
 | 10 | Add the page to the Home Screen. It opens without a ride. Paste the link and join. Try **Keep the screen on** there. Switch the network off and open it again | |
