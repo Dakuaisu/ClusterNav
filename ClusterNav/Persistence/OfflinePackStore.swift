@@ -61,6 +61,7 @@ final class OfflinePackStore {
     private var failures: [String: String] = [:]
     /// Files that the transfers were asked for and haven't brought yet.
     @ObservationIgnored private var underWay: Set<String> = []
+    @ObservationIgnored private var resumed: Set<String> = []
     /// What of a region has come since its other part was asked for, for the share that is done.
     private var finished: [String: Int] = [:]
     /// What the router is told. Ahead of the manifest for as long as a change takes.
@@ -358,6 +359,7 @@ final class OfflinePackStore {
             if resume == nil { entry.received = 0 }
         }
         progress[part.file] = resume == nil ? 0 : part.received
+        if resume == nil { resumed.remove(part.file) } else { resumed.insert(part.file) }
         Self.log.info("download of \(part.file, privacy: .public) begins, \(part.bytes) bytes")
         transfers.start(part.file, from: part.address, bytes: Int64(part.bytes), mobileData: usesMobileData, resumeData: resume)
         PackFolder.delete(folder.resume(part.file))
@@ -436,7 +438,13 @@ final class OfflinePackStore {
         case .noSpace: fail(part, Self.notSaved)
         case .refused(let code):
             Self.log.error("the server answered \(code) for \(name, privacy: .public)")
-            fail(part, "The download failed. Try again.")
+            // GitHub's signed addresses last an hour, and resume data holds the old one.
+            if resumed.contains(name) {
+                begin(part)
+                save()
+            } else {
+                fail(part, "The download failed. Try again.")
+            }
         case .other: fail(part, "The download failed. Try again.")
         }
     }

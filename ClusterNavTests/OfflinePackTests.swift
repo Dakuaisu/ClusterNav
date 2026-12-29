@@ -591,6 +591,22 @@ struct OfflinePackStoreTests {
         #expect(again.download("zz") == nil && later.starts.count == 2, "a second tap starts nothing twice")
     }
 
+    @Test func aResumedDownloadTheServerRefusesBeginsAgainOnce() throws {
+        let store = store()
+        _ = store.download("zz")
+        try transfers.deliver(map)
+        transfers.onProgress?(routes, 1_024, 4_096)
+        transfers.resumeData = Data("go on".utf8)
+        store.stop("zz")
+        _ = store.download("zz")
+        #expect(transfers.starts.last?.resumeData == Data("go on".utf8))
+        transfers.onFailed?(routes, .refused(403), nil)
+        #expect(transfers.files == [map, routes, routes, routes] && transfers.starts.last?.resumeData == nil)
+        #expect(store.status(of: "zz") == .downloading(received: 127, of: 4_223))
+        transfers.onFailed?(routes, .refused(403), nil)
+        #expect(transfers.starts.count == 4 && store.status(of: "zz") == .failed("The download failed. Try again."))
+    }
+
     @Test func allowingMobileDataRestartsOnlyDownloadsThatHaveNotBegun() {
         let store = store()
         #expect(!store.usesMobileData)
