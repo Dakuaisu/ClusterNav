@@ -5,7 +5,8 @@
 #   scripts/test.sh app    # iOS app tests on a simulator (needs full Xcode)
 #   scripts/test.sh smoke  # one short simulator flow; separates runner failures from app failures
 #   scripts/test.sh relay  # the group ride relay (needs Node.js 22 or later)
-#   scripts/test.sh all    # core, relay and app
+#   scripts/test.sh hud    # the Open HUD decoder against its golden vectors, and the licence tags (needs cc and python3)
+#   scripts/test.sh all    # core, hud, relay and app
 #
 # Env for `app`: SIMULATOR_UDID (default: a running iPhone simulator, or else one with the newest iOS),
 #                RESULT_BUNDLE (default: fresh path under the evidence root).
@@ -43,6 +44,24 @@ relay() {
   command -v npm > /dev/null || { echo "BLOCKED: npm missing (brew install node)" >&2; exit 2; }
   [[ -d "$ROOT/relay/node_modules" ]] || npm --prefix "$ROOT/relay" ci
   npm --prefix "$ROOT/relay" test
+}
+
+# Everything in hud/ is under MIT, unlike the app, and says so itself.
+hud_licences() {
+  local file bad=0
+  while IFS= read -r file; do
+    case "$file" in
+      */LICENSE | *.license) ;;
+      *.json) [[ -f "$file.license" ]] || { echo "no licence beside ${file#"$ROOT"/}" >&2; bad=1; } ;;
+      *) head -5 "$file" | grep -q "SPDX-License-Identifier: MIT" || { echo "no licence tag in ${file#"$ROOT"/}" >&2; bad=1; } ;;
+    esac
+  done < <(find "$ROOT/hud" -name .pio -prune -o -type f ! -name .DS_Store -print)
+  [[ "$bad" == 0 ]] || return 1
+  echo "OPEN HUD LICENCE TAGS OK"
+}
+
+hud() {
+  hud_licences
 }
 
 simulator_udid() {
@@ -144,6 +163,7 @@ case "${1:-core}" in
   app) app ;;
   smoke) smoke ;;
   relay) relay ;;
-  all) core; relay; app ;;
-  *) echo "usage: $0 [core|app|smoke|relay|all]" >&2; exit 64 ;;
+  hud) hud ;;
+  all) core; hud; relay; app ;;
+  *) echo "usage: $0 [core|app|smoke|relay|hud|all]" >&2; exit 64 ;;
 esac

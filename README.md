@@ -182,6 +182,7 @@ Shared/                Types shared between the app and its extensions
 Packages/RideCore/     Standalone guidance engine, session logic and dashboard protocols (no UIKit)
 ClusterNavTests/       App unit tests on virtual time with scripted providers
 ClusterNavUITests/     Simulator UI tests
+hud/                   Open HUD: an open protocol, decoder and reference firmware for a display you build (MIT)
 relay/                 Cloudflare Worker that passes encrypted group ride messages, and the page for joining from a browser
 docs/                  User guide, setup, support matrix, troubleshooting, protocol provenance
 scripts/               Test entry points and the protocol oracle
@@ -246,6 +247,6 @@ The frame and status encoders for the Bajaj dashboard are a Swift port of [Ride 
 
 [@K3rrs0nix](https://github.com/K3rrs0nix/ClusterNav) confirmed the phone status packet on a Pulsar N250 UG 2026, found the Swift 6.3 compiler crash, and showed in their fork that right-hand traffic, Spanish directions and an unsigned build were possible. The code here was written separately.
 
-ClusterNav's own code and the app are under the [PolyForm Noncommercial License 1.0.0](LICENSE.md): you may use, change and share them for any non-commercial purpose, such as your own rides, hobby projects, study or research, as long as the licence and its copyright line stay with every copy. **Commercial use is not allowed**; [ask first](https://github.com/Dakuaisu/ClusterNav/issues). The parts that come from other projects keep their own licences.
+ClusterNav's own code and the app are under the [PolyForm Noncommercial License 1.0.0](LICENSE.md): you may use, change and share them for any non-commercial purpose, such as your own rides, hobby projects, study or research, as long as the licence and its copyright line stay with every copy. **Commercial use is not allowed**; [ask first](https://github.com/Dakuaisu/ClusterNav/issues). The parts that come from other projects keep their own licences. The Open HUD specification, test vectors, decoder and firmware in [hud/](hud/) are the exception: they are under the [MIT licence](hud/LICENSE), so anyone may build a display for it.
 
 The app was first published as N250 Ride. The `n250ride://` URL scheme, the bundle identifiers and the `N250_` build settings keep their original names so existing installs, links and local configuration continue to work.

@@ -1,4 +1,4 @@
-ClusterNav's own code and the app built from it are offered under the terms below. The parts that come from other projects, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), keep their own licences.
+ClusterNav's own code and the app built from it are offered under the terms below. The parts that come from other projects, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), keep their own licences. The Open HUD specification, test vectors, decoder and reference firmware in the hud folder are offered under the MIT licence in hud/LICENSE, and not under the terms below.
 
 Required Notice: Copyright 2026 Dakuaisu (https://github.com/Dakuaisu/ClusterNav)
 

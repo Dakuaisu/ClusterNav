@@ -85,6 +85,11 @@ struct AppReviewTests {
         #expect(RideView.title("Ooty", at: place) == "Ooty" && RideView.title("", at: place) == "12.97000, 77.59000")
     }
 
+    /// Its clause about "any part of the software" would leave the folder's own licence arguable.
+    @Test func theOpenHUDFolderIsLeftOutOfTheAppsLicence() {
+        #expect(LicenceView.paragraphs(of: .own).first?.text.contains("hud/LICENSE") == true)
+    }
+
     @Test func theLicencesComeWithTheApp() {
         let own = LicenceView.paragraphs(of: .own), others = LicenceView.paragraphs(of: .others)
         #expect(own.contains { $0.text.hasPrefix("Required Notice: Copyright 2026 Dakuaisu") })
