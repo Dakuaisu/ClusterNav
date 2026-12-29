@@ -337,7 +337,8 @@ final class AppModel {
     let weather: RouteWeather
     let loop: LoopCoordinator
     let routeStyle: RouteStyleCoordinator
-    let companion = CompanionCoordinator()
+    let companion: CompanionCoordinator
+    @ObservationIgnored private let watchCoordinator: WatchCoordinator
     @ObservationIgnored private let monitor: RouteMonitor
     /// The last route failure was only a missing connection, Apple's limit, or no road from there, so it may be tried again.
     @ObservationIgnored private var failedForNow = false
@@ -515,6 +516,8 @@ final class AppModel {
         let clock = deps.clock
         let coordinator = SessionCoordinator(clock: clock)
         self.clock = clock
+        let companion = CompanionCoordinator()
+        self.companion = companion
         timers = deps.timers
         self.coordinator = coordinator
         self.defaults = defaults
@@ -546,10 +549,13 @@ final class AppModel {
         let rideGroup = GroupRide(relayHost: configuration.groupRelayHost, transport: deps.groupTransport(), clock: clock,
                                   timers: deps.timers, storage: deps.storage, defaults: defaults)
         group = rideGroup
-        crashWatch = CrashWatch(clock: clock, timers: deps.timers, motion: deps.crashMotion ?? NoCrashMotion(),
-                                notifications: deps.crashNotifications ?? NoCrashNotifications(), alarm: deps.crashAlarm ?? NoCrashAlarm(),
-                                defaults: defaults, sendHelp: { [weak rideGroup] in rideGroup?.say(.help) ?? false },
-                                sendAllGood: { [weak rideGroup] in _ = rideGroup?.say(.allGood) })
+        let crash = CrashWatch(clock: clock, timers: deps.timers, motion: deps.crashMotion ?? NoCrashMotion(),
+                               notifications: deps.crashNotifications ?? NoCrashNotifications(), alarm: deps.crashAlarm ?? NoCrashAlarm(),
+                               defaults: defaults, sendHelp: { [weak rideGroup] in rideGroup?.say(.help) ?? false },
+                               sendAllGood: { [weak rideGroup] in _ = rideGroup?.say(.allGood) })
+        crashWatch = crash
+        watchCoordinator = WatchCoordinator(companion: companion, clock: clock, crash: crash,
+                                            link: deps.watchLink ?? NoWatchLink())
         crashEmergency = CrashEmergencyStore(directory: deps.storage)
         let info = Bundle.main.infoDictionary ?? [:]
         setup = BikeSetupModel(directory: deps.storage,

@@ -39,6 +39,7 @@ struct AppDependencies {
     var crashMotion: (any CrashMotionClient)? = nil
     var crashNotifications: (any CrashNotificationClient)? = nil
     var crashAlarm: (any CrashAlarmClient)? = nil
+    var watchLink: (any WatchLink)? = nil
 
     static func live() -> AppDependencies {
         let network = MobileNetwork()
@@ -50,6 +51,7 @@ struct AppDependencies {
                         parking: CoreLocationParkingLocator(), connectivity: PathConnectivity(), networkBars: network.bars, publishWidgets: { snapshot in
                             if snapshot.save() { WidgetCenter.shared.reloadAllTimelines() }
                         }, weatherClient: OpenMeteoWeatherClient(), crashMotion: SystemCrashMotion(clock: clock),
-                        crashNotifications: SystemCrashNotifications(), crashAlarm: SystemCrashAlarm())
+                        crashNotifications: SystemCrashNotifications(), crashAlarm: SystemCrashAlarm(),
+                        watchLink: SystemWatchLink())
     }
 }
