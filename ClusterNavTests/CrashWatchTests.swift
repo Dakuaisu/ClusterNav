@@ -1,0 +1,153 @@
+import Foundation
+import RideCore
+import Testing
+@testable import ClusterNav
+
+@MainActor
+private final class CrashWatchHarness {
+    let timers = ManualRideTimers(clock: ManualClock())
+    let motion = FakeCrashMotion()
+    let notifications = FakeCrashNotifications()
+    let alarm = FakeCrashAlarm()
+    let defaults = UserDefaults(suiteName: "CrashWatchTests-\(UUID())")!
+    var helps = 0
+    var allGoods = 0
+    var onHelp: (() -> Void)?
+    lazy var watch = CrashWatch(clock: timers.clock, timers: timers, motion: motion, notifications: notifications,
+                                alarm: alarm, defaults: defaults,
+                                sendHelp: { [weak self] in self?.helps += 1; self?.onHelp?(); return true },
+                                sendAllGood: { [weak self] in self?.allGoods += 1 })
+}
+
+@MainActor
+struct CrashWatchTests {
+    @Test func monitoringAndPermissionAreOffUntilExplicitlyEnabledAndRiding() {
+        let h = CrashWatchHarness()
+        h.watch.setRideActive(true)
+        #expect(!h.watch.enabled && h.motion.starts == 0 && h.notifications.permissionRequests == 0)
+        h.watch.setRideActive(false)
+        h.watch.setEnabled(true)
+        #expect(h.notifications.permissionRequests == 1 && h.motion.starts == 0)
+        h.watch.setRideActive(true)
+        #expect(h.motion.starts == 1)
+        h.watch.setRideActive(false)
+        #expect(h.motion.stops == 1)
+    }
+
+    @Test func rehearsalCanNeverPostNotifyOrSendHelpEvenAfterItsDeadline() throws {
+        let h = CrashWatchHarness()
+        #expect(h.watch.rehearse())
+        let id = try #require(h.watch.incident?.id)
+        #expect(h.watch.companionAlert == nil && h.notifications.posted.isEmpty)
+        h.timers.advance(by: .seconds(30))
+        #expect(h.watch.incident?.phase == .rehearsalFinished && h.helps == 0 && h.allGoods == 0)
+        #expect(h.alarm.spoken.count > 1)
+        #expect(h.notifications.posted.isEmpty && h.notifications.cleared.isEmpty && h.alarm.stops == 1)
+        h.watch.okay(id)
+        #expect(h.watch.incident == nil && h.helps == 0 && h.allGoods == 0)
+    }
+
+    @Test func rehearsalCannotSuppressDetectionOnAnActiveRide() {
+        let h = CrashWatchHarness()
+        h.watch.setEnabled(true)
+        h.watch.setRideActive(true)
+        #expect(!h.watch.rehearse())
+        h.watch.possibleCrash()
+        #expect(h.watch.incident?.rehearsal == false && h.notifications.posted.count == 1)
+    }
+
+    @Test func startingARideEndsAnExistingRehearsalWithoutSending() {
+        let h = CrashWatchHarness()
+        h.watch.setEnabled(true)
+        #expect(h.watch.rehearse())
+        h.watch.setRideActive(true)
+        #expect(h.watch.incident == nil && h.helps == 0 && h.notifications.posted.isEmpty)
+        h.watch.possibleCrash()
+        #expect(h.watch.incident?.rehearsal == false && h.notifications.posted.count == 1)
+    }
+
+    @Test func oldNotificationActionsCannotCancelANewerIncident() throws {
+        let h = CrashWatchHarness()
+        h.watch.setEnabled(true)
+        h.watch.setRideActive(true)
+        h.watch.possibleCrash()
+        let old = try #require(h.watch.incident?.id)
+        h.watch.okay(old)
+        h.watch.possibleCrash()
+        let current = try #require(h.watch.incident?.id)
+        #expect(current != old)
+        h.notifications.onOkay?(old)
+        #expect(h.watch.incident?.id == current && h.watch.incident?.phase == .countdown)
+        h.notifications.onFailure?(old)
+        #expect(h.watch.notificationProblem == nil)
+        h.notifications.onFailure?(current)
+        #expect(h.watch.notificationProblem != nil)
+        h.notifications.onOkay?(current)
+        #expect(h.watch.incident == nil && h.helps == 0 && h.allGoods == 0)
+    }
+
+    @Test func timeoutRequestsGroupHelpOnceAndOkayAfterwardsSendsAllGoodOnce() throws {
+        let h = CrashWatchHarness()
+        h.watch.setEnabled(true)
+        h.watch.setRideActive(true)
+        h.watch.possibleCrash()
+        let id = try #require(h.watch.incident?.id)
+        #expect(h.watch.companionAlert?.id == id && h.notifications.posted == [id])
+        h.timers.advance(by: .seconds(30))
+        #expect(h.watch.incident?.phase == .emergency && h.watch.incident?.helpRequested == true && h.helps == 1)
+        h.watch.catchUp()
+        #expect(h.helps == 1 && h.notifications.cleared == [id])
+        h.watch.okay(id)
+        h.watch.okay(id)
+        #expect(h.allGoods == 1 && h.watch.incident == nil)
+    }
+
+    @Test func acknowledgingBeforeTheDeadlineSendsNothing() throws {
+        let h = CrashWatchHarness()
+        h.watch.setEnabled(true)
+        h.watch.setRideActive(true)
+        h.watch.possibleCrash()
+        let id = try #require(h.watch.incident?.id)
+        h.timers.advance(by: .seconds(29))
+        h.watch.okay(id)
+        h.timers.advance(by: .seconds(5))
+        #expect(h.helps == 0 && h.allGoods == 0 && h.watch.incident == nil && h.notifications.cleared == [id])
+    }
+
+    @Test func acknowledgingInsideHelpDispatchCannotResurrectTheIncident() throws {
+        let h = CrashWatchHarness()
+        h.watch.setEnabled(true)
+        h.watch.setRideActive(true)
+        h.watch.possibleCrash()
+        let id = try #require(h.watch.incident?.id)
+        h.onHelp = { h.watch.okay(id) }
+        h.timers.advance(by: .seconds(30))
+        #expect(h.watch.incident == nil && h.helps == 1 && h.allGoods == 1)
+        h.timers.advance(by: .seconds(5))
+        #expect(h.helps == 1 && h.allGoods == 1)
+    }
+
+    @Test func motionFailureStopsTheClientAndRecoveryRearmsIt() {
+        let h = CrashWatchHarness()
+        h.watch.setEnabled(true)
+        h.watch.setRideActive(true)
+        h.motion.onStatus?(.unavailable)
+        #expect(!h.watch.monitoring && h.motion.stops == 1)
+        h.motion.onStatus?(.authorized)
+        #expect(h.watch.monitoring && h.motion.starts == 2)
+        h.watch.setRideActive(false)
+        #expect(!h.watch.monitoring && h.motion.stops == 2)
+    }
+
+    @Test func returningFromSettingsRechecksMotionAuthorization() {
+        let h = CrashWatchHarness()
+        h.watch.setEnabled(true)
+        h.watch.setRideActive(true)
+        h.motion.status = .denied
+        h.motion.onStatus?(.denied)
+        #expect(!h.watch.monitoring)
+        h.motion.status = .authorized
+        h.watch.refreshMotionStatus()
+        #expect(h.watch.monitoring && h.motion.starts == 2)
+    }
+}
