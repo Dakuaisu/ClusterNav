@@ -310,6 +310,7 @@ final class AppModel {
     let recovery: RecoveryStore
     let inbox: IncomingInbox
     let history: RideHistoryStore
+    let garage: GarageStore
     let tracks: RideTrackStore
     let setup: BikeSetupModel
     let routes: RouteLibrary
@@ -534,6 +535,7 @@ final class AppModel {
         inbox = IncomingInbox(directory: deps.storage, now: now)
         links = IncomingLinkRouter(inbox: inbox, clock: clock, timers: deps.timers)
         history = RideHistoryStore(directory: deps.storage, now: now, defaults: defaults)
+        garage = GarageStore(directory: deps.storage, now: now)
         tracks = RideTrackStore(directory: deps.storage, defaults: defaults)
         routes = RouteLibrary(directory: deps.storage)
         parked = ParkedBikeStore(directory: deps.storage, defaults: defaults)
@@ -624,6 +626,9 @@ final class AppModel {
             parker.moved(to: fix.sample)
             history.add(fix.fix, now: clock.wallNow)
             let now = clock.wallNow
+            if mode == .live, isRiding || freeRide != nil {
+                garage.add(fix.fix, now: now, connectedBikeID: bike.state.isReady ? bike.rememberedBikeID : nil)
+            }
             if freeRide != nil {
                 freeRideTotals.add(fix.fix)
                 freeRide?.metres = freeRideTotals.estimatedMetres
@@ -1337,7 +1342,10 @@ final class AppModel {
 
     /// With the results of checking it, and the key it gave.
     func forgetBike() {
-        if let id = bike.rememberedBikeID { setup.forget(id) }
+        if let id = bike.rememberedBikeID {
+            guard garage.unlinkDashboard(id) else { return }
+            setup.forget(id)
+        }
         bike.forgetBike()
     }
 
@@ -2390,6 +2398,7 @@ final class AppModel {
 
     private func finishRecording(_ id: RideID, _ outcome: RideSummary.Outcome, startedAt: Date?) {
         let now = clock.wallNow
+        garage.flush()
         if let startedAt, now.timeIntervalSince(startedAt) < Self.shortestKeptRide {
             if history.isRecording { history.delete(id) }
             if tracks.isRecording { tracks.delete(id) }
@@ -2555,6 +2564,7 @@ final class AppModel {
             voice.newRoute()
             history.breakSegment()
             history.checkpoint(now: clock.wallNow)
+            garage.flush()
             tracks.pause()
             if mode == .live {
                 recovery.commit(next, startedAt: rideStartedAt ?? clock.wallNow, now: clock.wallNow)
@@ -2903,6 +2913,7 @@ final class AppModel {
     /// Whatever couldn't be opened when the app started.
     private func openStoresAgain() {
         history.reopen(now: clock.wallNow)
+        garage.reopen()
         inbox.reopen(now: clock.wallNow)
         tracks.reopen()
         routes.reopen()
