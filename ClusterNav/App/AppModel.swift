@@ -2552,6 +2552,13 @@ final class AppModel {
         // The rider slows down for a turn that comes first.
         if let found = next, let turn = snapshot.step, turn.maneuver != .straight, turn.distanceMetres < found.distanceMetres { next = nil }
         monitor.showBend(next)
+        tellDashboardWhatElseIsAhead()
+    }
+
+    /// For a display that has signs for a sharp bend and for somebody who needs help. The other dashboards have none.
+    private func tellDashboardWhatElseIsAhead() {
+        coordinator.bend = monitor.bend.map { .init(isLeft: $0.isLeft, isHairpin: $0.isHairpin) }
+        coordinator.groupNeedsHelp = group.someoneNeedsHelp
     }
 
     private func announceApproach(_ approach: RouteApproach) {
@@ -2697,6 +2704,7 @@ final class AppModel {
         counters.wakes += 1
         fixture?.tick()
         coordinator.phoneStatus = customStatusEnabled ? customPhoneStatus : currentPhoneStatus()
+        tellDashboardWhatElseIsAhead()
         coordinator.tick()
         updateNavigationState()
         updateHealth()

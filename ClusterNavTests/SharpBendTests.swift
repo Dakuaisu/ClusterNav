@@ -34,6 +34,27 @@ struct SharpBendWarningTests {
         #expect(h.model.bend == nil)
     }
 
+    @Test func aBendOnThePhoneIsAlsoSentToADisplayThatCanShowIt() throws {
+        for isWanted in [true, false] {
+            let h = RideHarness(), transport = RecordingTransport()
+            h.model.warnsOfBends = isWanted
+            let driver = try #require(ClusterProfile.openHUD.driver(name: "OpenHUD"))
+            let pump = h.model.bike.installValidatedLink(transport, info: .init(navigationWriteMode: .withResponse, statusWriteMode: nil, maximumWriteLength: 20), driver: driver)
+            func answerAll() { while pump.hasWriteInFlight { pump.didCompleteWrite(on: .navigation, success: true) } }
+            answerAll()
+            h.startRide()
+            h.spy.sharpBend = SharpBend(isLeft: true, isHairpin: true, distanceMetres: 100, isHeavy: true, along: 500)
+            h.emit(metres: 2_000)
+            answerAll()
+            #expect(try #require(transport.writes.last { $0[0] == 1 })[15] == (isWanted ? 0x07 : 0), "as on the phone")
+            h.spy.sharpBend = nil
+            h.wait(1)
+            h.emit(metres: 1_990)
+            answerAll()
+            #expect(try #require(transport.writes.last { $0[0] == 1 })[15] == 0)
+        }
+    }
+
     /// Directions cut news, so a warning said first would be lost.
     @Test func aWarningThatComesWithADirectionIsHeardAfterIt() {
         h.startRide()

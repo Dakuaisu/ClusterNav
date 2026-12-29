@@ -28,10 +28,23 @@ public struct ClusterGuidance: Sendable, Equatable {
     public var arrivalHour24: Int
     public var arrivalMinute: Int
     public var roadText: String?
+    public struct Bend: Sendable, Equatable {
+        public var isLeft: Bool
+        public var isHairpin: Bool
+
+        public init(isLeft: Bool, isHairpin: Bool) {
+            self.isLeft = isLeft
+            self.isHairpin = isHairpin
+        }
+    }
+    /// A bend close ahead that calls for slowing down. Only dashboards with a sign for it show it.
+    public var bend: Bend?
+    /// Somebody in the rider's group has asked for help.
+    public var groupNeedsHelp: Bool
 
     public init(phase: Phase = .turn, maneuver: Maneuver, roundaboutExit: Int? = nil, roundaboutDirection: RoundaboutDirection? = nil,
                 stepMetres: Int, remainingMetres: Int, remainingMinutes: Int, arrivalHour24: Int, arrivalMinute: Int,
-                roadText: String? = nil) {
+                roadText: String? = nil, bend: Bend? = nil, groupNeedsHelp: Bool = false) {
         self.phase = phase
         self.maneuver = maneuver
         self.roundaboutExit = roundaboutExit
@@ -42,6 +55,8 @@ public struct ClusterGuidance: Sendable, Equatable {
         self.arrivalHour24 = arrivalHour24
         self.arrivalMinute = arrivalMinute
         self.roadText = roadText
+        self.bend = bend
+        self.groupNeedsHelp = groupNeedsHelp
     }
 }
 
@@ -236,6 +251,8 @@ public protocol ClusterDriver: Sendable {
     /// Sent once, before anything else on a new link.
     func greeting(firstTime: Bool, clock: ClusterClock) -> [[UInt8]]
     func keepalive(clock: ClusterClock, batteryBars: Int) -> [UInt8]
+    /// The same, for dashboards that can show that somebody needs help.
+    func keepalive(clock: ClusterClock, batteryBars: Int, groupNeedsHelp: Bool) -> [UInt8]
     var keepaliveInterval: Duration { get }
     /// Only while nothing else is being sent.
     var keepaliveOnlyWhenQuiet: Bool { get }
@@ -253,6 +270,7 @@ extension ClusterDriver {
     public var clearsOnConnect: Bool { true }
     public var keepaliveOnlyWhenQuiet: Bool { false }
     public func greeting(firstTime: Bool, clock: ClusterClock) -> [[UInt8]] { [] }
+    public func keepalive(clock: ClusterClock, batteryBars: Int, groupNeedsHelp: Bool) -> [UInt8] { keepalive(clock: clock, batteryBars: batteryBars) }
     public func refusal(_ bytes: [UInt8]) -> String? { nil }
     public func session(key: [UInt8]?) -> (any ClusterSession)? { nil }
     public func numbered(_ packet: [UInt8], _ count: Int) -> [UInt8] { packet }

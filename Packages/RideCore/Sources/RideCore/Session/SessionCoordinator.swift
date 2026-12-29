@@ -95,6 +95,13 @@ public final class SessionCoordinator {
     /// Anything that may move `nextDeadline`: a sync, a write completion, an event.
     public var onActivity: (() -> Void)?
     public var phoneStatus = PhoneStatus()
+    /// For dashboards that can show them; see `ClusterGuidance`. A change is sent at once.
+    public var bend: ClusterGuidance.Bend? {
+        didSet { if bend != oldValue { sync() } }
+    }
+    public var groupNeedsHelp = false {
+        didSet { if groupNeedsHelp != oldValue { sync() } }
+    }
     /// Status packet profile; nil sends none. Changeable at runtime.
     public var statusProfile: GeneralStatusProfile? {
         didSet {
@@ -502,7 +509,7 @@ public final class SessionCoordinator {
             phase: phase, maneuver: maneuver, roundaboutExit: step?.roundaboutExit, roundaboutDirection: step?.roundaboutDirection,
             stepMetres: step?.distanceMetres ?? 0, remainingMetres: remaining,
             remainingMinutes: Int((max(date.timeIntervalSince(clock.wallNow), 0) / 60).rounded(.up)),
-            arrivalHour24: at.hour24, arrivalMinute: at.minute, roadText: step?.roadText)
+            arrivalHour24: at.hour24, arrivalMinute: at.minute, roadText: step?.roadText, bend: bend, groupNeedsHelp: groupNeedsHelp)
         return driver?.display(guidance).map { .display($0) } ?? .clear(.unsupportedManeuver)
     }
 
@@ -567,7 +574,8 @@ public final class SessionCoordinator {
         if let driver, lastKeepaliveAt.map({ now.duration(since: $0) >= driver.keepaliveInterval }) ?? true {
             let quiet = lastNavigationSentAt.map { now.duration(since: $0) >= driver.keepaliveInterval } ?? true
             if !driver.keepaliveOnlyWhenQuiet || quiet {
-                pump.submitKeepalive(driver.keepalive(clock: ClusterClock(clock.wallNow, calendar), batteryBars: phoneStatus.batteryBars))
+                pump.submitKeepalive(driver.keepalive(clock: ClusterClock(clock.wallNow, calendar), batteryBars: phoneStatus.batteryBars,
+                                                       groupNeedsHelp: groupNeedsHelp))
             }
             lastKeepaliveAt = now
         }

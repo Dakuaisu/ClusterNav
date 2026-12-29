@@ -234,6 +234,80 @@
       ]
     },
     {
+      "name": "bend-left-hairpin",
+      "seq": 30,
+      "input": {
+        "phase": "turn",
+        "maneuver": "straight",
+        "stepMetres": 1500,
+        "remainingMetres": 20000,
+        "remainingMinutes": 25,
+        "arrivalHour24": 16,
+        "arrivalMinute": 40,
+        "bend": {
+          "isLeft": true,
+          "isHairpin": true
+        }
+      },
+      "frames": [
+        "01 1E 01 01 00 DC 05 00 20 4E 00 19 00 E8 03 07 00 00 00 00"
+      ]
+    },
+    {
+      "name": "bend-right",
+      "seq": 31,
+      "input": {
+        "phase": "turn",
+        "maneuver": "straight",
+        "stepMetres": 1500,
+        "remainingMetres": 20000,
+        "remainingMinutes": 25,
+        "arrivalHour24": 16,
+        "arrivalMinute": 40,
+        "bend": {
+          "isLeft": false,
+          "isHairpin": false
+        }
+      },
+      "frames": [
+        "01 1F 01 01 00 DC 05 00 20 4E 00 19 00 E8 03 01 00 00 00 00"
+      ]
+    },
+    {
+      "name": "group-needs-help",
+      "seq": 32,
+      "input": {
+        "phase": "turn",
+        "maneuver": "turnRight",
+        "stepMetres": 250,
+        "remainingMetres": 12400,
+        "remainingMinutes": 21,
+        "arrivalHour24": 10,
+        "arrivalMinute": 15,
+        "groupNeedsHelp": true
+      },
+      "frames": [
+        "01 20 01 03 00 FA 00 00 70 30 00 15 00 67 02 08 00 00 00 00"
+      ]
+    },
+    {
+      "name": "help-while-rerouting",
+      "seq": 33,
+      "input": {
+        "phase": "rerouting",
+        "maneuver": "straight",
+        "stepMetres": 0,
+        "remainingMetres": 0,
+        "remainingMinutes": 0,
+        "arrivalHour24": 10,
+        "arrivalMinute": 20,
+        "groupNeedsHelp": true
+      },
+      "frames": [
+        "01 21 02 00 00 FF FF FF FF FF FF FF FF FF FF 08 00 00 00 00"
+      ]
+    },
+    {
       "name": "unsupported",
       "seq": 23,
       "input": {
@@ -268,6 +342,16 @@
       "batteryBars": -4,
       "groupNeedsHelp": false,
       "frame": "03 2A 01 00 00 3B 00 00 00"
+    },
+    {
+      "name": "somebody-needs-help",
+      "seq": 41,
+      "hour": 23,
+      "minute": 59,
+      "second": 59,
+      "batteryBars": 4,
+      "groupNeedsHelp": true,
+      "frame": "03 29 01 00 17 3B 3B 04 08"
     }
   ],
   "clear": {
@@ -627,6 +711,86 @@
       }
     },
     {
+      "name": "bend-left-hairpin",
+      "hex": "01 1E 01 01 00 DC 05 00 20 4E 00 19 00 E8 03 07 00 00 00 00",
+      "result": "ok",
+      "fields": {
+        "type": "nav",
+        "seq": 30,
+        "phase": 1,
+        "icon": 1,
+        "exitNumber": 0,
+        "exitDirection": 0,
+        "stepMetres": 1500,
+        "remainingMetres": 20000,
+        "remainingMinutes": 25,
+        "etaMinutes": 1000,
+        "flags": 7,
+        "limitKmh": 0,
+        "textId": 0
+      }
+    },
+    {
+      "name": "bend-right",
+      "hex": "01 1F 01 01 00 DC 05 00 20 4E 00 19 00 E8 03 01 00 00 00 00",
+      "result": "ok",
+      "fields": {
+        "type": "nav",
+        "seq": 31,
+        "phase": 1,
+        "icon": 1,
+        "exitNumber": 0,
+        "exitDirection": 0,
+        "stepMetres": 1500,
+        "remainingMetres": 20000,
+        "remainingMinutes": 25,
+        "etaMinutes": 1000,
+        "flags": 1,
+        "limitKmh": 0,
+        "textId": 0
+      }
+    },
+    {
+      "name": "group-needs-help",
+      "hex": "01 20 01 03 00 FA 00 00 70 30 00 15 00 67 02 08 00 00 00 00",
+      "result": "ok",
+      "fields": {
+        "type": "nav",
+        "seq": 32,
+        "phase": 1,
+        "icon": 3,
+        "exitNumber": 0,
+        "exitDirection": 0,
+        "stepMetres": 250,
+        "remainingMetres": 12400,
+        "remainingMinutes": 21,
+        "etaMinutes": 615,
+        "flags": 8,
+        "limitKmh": 0,
+        "textId": 0
+      }
+    },
+    {
+      "name": "help-while-rerouting",
+      "hex": "01 21 02 00 00 FF FF FF FF FF FF FF FF FF FF 08 00 00 00 00",
+      "result": "ok",
+      "fields": {
+        "type": "nav",
+        "seq": 33,
+        "phase": 2,
+        "icon": 0,
+        "exitNumber": 0,
+        "exitDirection": 0,
+        "stepMetres": 16777215,
+        "remainingMetres": 16777215,
+        "remainingMinutes": 65535,
+        "etaMinutes": 65535,
+        "flags": 8,
+        "limitKmh": 0,
+        "textId": 0
+      }
+    },
+    {
       "name": "heartbeat",
       "hex": "03 28 01 00 09 05 1E 03 00",
       "result": "ok",
@@ -656,6 +820,22 @@
         "second": 0,
         "batteryBars": 0,
         "flags": 0
+      }
+    },
+    {
+      "name": "heartbeat-with-help",
+      "hex": "03 29 01 00 17 3B 3B 04 08",
+      "result": "ok",
+      "fields": {
+        "type": "time",
+        "seq": 41,
+        "major": 1,
+        "minor": 0,
+        "hour": 23,
+        "minute": 59,
+        "second": 59,
+        "batteryBars": 4,
+        "flags": 8
       }
     },
     {

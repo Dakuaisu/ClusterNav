@@ -630,6 +630,9 @@ final class GroupRide {
         bannerTimer = timers.schedule(after: .seconds(8)) { [weak self] in self?.banner = nil }
     }
 
+    /// As long as the red banner is up.
+    var someoneNeedsHelp: Bool { !calls.isEmpty }
+
     private func showCalls() {
         bannerTimer?.cancel()
         banner = calls.isEmpty ? nil : Banner(text: calls.map(\.text).joined(separator: "\n"), urgent: true)

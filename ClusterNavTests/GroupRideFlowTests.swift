@@ -45,6 +45,29 @@ struct GroupRideFlowTests {
         wait(3)
     }
 
+    /// It follows the red banner on the phone, also when no route is being ridden.
+    @Test func aCallForHelpShowsOnTheDisplayUntilItIsTakenBack() throws {
+        let transport = RecordingTransport(), driver = try #require(ClusterProfile.openHUD.driver(name: "OpenHUD"))
+        let pump = me.model.bike.installValidatedLink(transport, info: .init(navigationWriteMode: .withResponse, statusWriteMode: nil, maximumWriteLength: 20), driver: driver)
+        func help() throws -> Bool {
+            for _ in 0..<5 {
+                wait(1)
+                while pump.hasWriteInFlight { pump.didCompleteWrite(on: .navigation, success: true) }
+            }
+            return try #require(transport.writes.last { $0[0] == 3 }).last == 0x08
+        }
+        try joinBoth()
+        #expect(try !help())
+        friend.model.group.say(.help)
+        #expect(try help() && me.model.group.someoneNeedsHelp)
+        friend.model.group.say(.allGood)
+        #expect(try !help())
+        friend.model.group.say(.help)
+        #expect(try help())
+        me.model.group.dismissBanner()
+        #expect(try !help(), "seen and dismissed")
+    }
+
     @Test func friendsAppearOnEachOthersMapsWithHeadingAndDistance() throws {
         try joinBoth()
         #expect(me.model.group.riders.map(\.name) == ["Ravi"] && friend.model.group.riders.map(\.name) == ["Asha"])

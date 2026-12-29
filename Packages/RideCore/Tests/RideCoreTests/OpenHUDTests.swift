@@ -11,6 +11,9 @@ struct OpenHUDVectors: Decodable {
             var stepMetres, remainingMetres, remainingMinutes, arrivalHour24, arrivalMinute: Int
             var roadText, roundaboutDirection: String?
             var roundaboutExit: Int?
+            struct Bend: Decodable { var isLeft, isHairpin: Bool }
+            var bend: Bend?
+            var groupNeedsHelp: Bool?
         }
         var name: String
         var seq: Int
@@ -43,7 +46,7 @@ struct OpenHUDTests {
         var root = URL(filePath: #filePath)
         for _ in 0..<5 { root.deleteLastPathComponent() }
         #expect(try Data(contentsOf: root.appending(path: "hud/vectors/open-hud-v1.json")) == Data(contentsOf: OpenHUDVectors.url))
-        #expect(OpenHUDVectors.shared.cases.count == 14)
+        #expect(OpenHUDVectors.shared.cases.count == 18)
     }
 
     // MARK: Bytes
@@ -56,7 +59,8 @@ struct OpenHUDTests {
         return ClusterGuidance(phase: try #require(phases[i.phase]), maneuver: try #require(Maneuver(rawValue: i.maneuver)),
                                roundaboutExit: i.roundaboutExit, roundaboutDirection: i.roundaboutDirection.flatMap(RoundaboutDirection.init),
                                stepMetres: i.stepMetres, remainingMetres: i.remainingMetres, remainingMinutes: i.remainingMinutes,
-                               arrivalHour24: i.arrivalHour24, arrivalMinute: i.arrivalMinute, roadText: i.roadText)
+                               arrivalHour24: i.arrivalHour24, arrivalMinute: i.arrivalMinute, roadText: i.roadText,
+                               bend: i.bend.map { .init(isLeft: $0.isLeft, isHairpin: $0.isHairpin) }, groupNeedsHelp: i.groupNeedsHelp ?? false)
     }
 
     private func frame(_ text: String) -> [UInt8] { bytes(text.replacing(" ", with: "")) }
@@ -72,9 +76,9 @@ struct OpenHUDTests {
     }
 
     @Test func theHeartbeatAndTheClearMatchTheVectors() {
-        for vector in vectors.heartbeats where !vector.groupNeedsHelp {
+        for vector in vectors.heartbeats {
             let clock = ClusterClock(hour24: vector.hour, minute: vector.minute, second: vector.second)
-            #expect(driver.numbered(driver.keepalive(clock: clock, batteryBars: vector.batteryBars), vector.seq) == frame(vector.frame), "\(vector.name)")
+            #expect(driver.numbered(driver.keepalive(clock: clock, batteryBars: vector.batteryBars, groupNeedsHelp: vector.groupNeedsHelp), vector.seq) == frame(vector.frame), "\(vector.name)")
         }
         #expect(driver.clear.map { driver.numbered($0, vectors.clear.seq) } == [frame(vectors.clear.frame)])
     }
@@ -244,6 +248,46 @@ struct OpenHUDLinkTests {
         }
         let riding = transport.writes.filter { $0[0] == 3 }.count
         #expect((4...6).contains(quiet) && (4...6).contains(riding), "\(quiet) \(riding)")
+    }
+
+    @Test func aBendIsSentAtOnceAndTakenAwayAgain() throws {
+        coordinator.beginSession(session)
+        guide(1_500)
+        transport.writes = []
+        coordinator.bend = .init(isLeft: true, isHairpin: false)
+        answerAll()
+        #expect(try #require(transport.writes.last { $0[0] == 1 })[15] == 0x03, "without waiting for the next position")
+        transport.writes = []
+        coordinator.bend = .init(isLeft: true, isHairpin: false)
+        #expect(transport.writes.isEmpty, "nothing new")
+        coordinator.bend = nil
+        answerAll()
+        #expect(try #require(transport.writes.last { $0[0] == 1 })[15] == 0)
+    }
+
+    /// Riding without a destination there are no arrows, and only the heartbeat goes to the display.
+    @Test func aCallForHelpReachesTheDisplayWithoutARoute() throws {
+        pass(3)
+        transport.writes = []
+        coordinator.groupNeedsHelp = true
+        pass(2)
+        #expect(try #require(transport.writes.last { $0[0] == 3 }).last == 0x08 && !transport.writes.contains { $0[0] == 1 })
+        coordinator.groupNeedsHelp = false
+        pass(2)
+        #expect(transport.writes.last { $0[0] == 3 }?.last == 0)
+    }
+
+    @Test func otherDashboardsShowTheSameWithOrWithoutABend() throws {
+        let others: [any ClusterDriver] = [NtorqDriver(), ApacheDriver(), TripperDriver(), KawasakiDriver(), HeroDriver(), HondaDriver(), MVAgustaDriver(),
+                                           SuzukiDriver(try #require(SuzukiModel(name: "SBM210000000")))]
+        var plain = ClusterGuidance(maneuver: .turnLeft, stepMetres: 300, remainingMetres: 5_000, remainingMinutes: 10, arrivalHour24: 9, arrivalMinute: 30, roadText: "MG Road")
+        let before = others.map { $0.display(plain) }
+        (plain.bend, plain.groupNeedsHelp) = (.init(isLeft: true, isHairpin: true), true)
+        #expect(others.map { $0.display(plain) } == before && before.allSatisfy { $0 != nil })
+        let clock = ClusterClock(hour24: 9, minute: 0, second: 0)
+        for driver in others {
+            #expect(driver.keepalive(clock: clock, batteryBars: 3, groupNeedsHelp: true) == driver.keepalive(clock: clock, batteryBars: 3), "\(driver.profile.name)")
+        }
     }
 
     @Test func theRoadNameGoesFirstAndIsNotSentWithEveryArrow() {

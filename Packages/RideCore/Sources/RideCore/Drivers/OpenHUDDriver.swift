@@ -79,10 +79,17 @@ struct OpenHUDDriver: ClusterDriver {
     }
 
     /// Byte 1 is the number of the frame, which `numbered` fills in.
-    private static func arrow(phase: UInt8, icon: UInt8, exit: UInt8 = 0, step: Int, remaining: Int, minutes: Int, arrival: Int, textID: UInt8 = 0) -> [UInt8] {
+    private static func arrow(_ g: ClusterGuidance, phase: UInt8, icon: UInt8, exit: UInt8 = 0, step: Int, remaining: Int, minutes: Int, arrival: Int,
+                              textID: UInt8 = 0) -> [UInt8] {
         [0x01, 0, phase, icon, exit] + little(step, bytes: 3) + little(remaining, bytes: 3) + little(minutes, bytes: 2) + little(arrival, bytes: 2)
-            // Flags, and a speed limit, which the app doesn't know.
-            + [0, 0, textID, 0, 0]
+            // The app knows no speed limits or cameras.
+            + [flags(g), 0, textID, 0, 0]
+    }
+
+    private static let helpFlag: UInt8 = 0x08
+
+    private static func flags(_ g: ClusterGuidance) -> UInt8 {
+        (g.bend.map { 0x01 | ($0.isLeft ? 0x02 : 0) | ($0.isHairpin ? 0x04 : 0) } ?? 0) | (g.groupNeedsHelp ? helpFlag : 0)
     }
 
     func display(_ g: ClusterGuidance) -> ClusterDisplay? {
@@ -90,9 +97,9 @@ struct OpenHUDDriver: ClusterDriver {
         switch g.phase {
         case .rerouting:
             return ClusterDisplay(name: "Finding a new route", packets: [Self.arrow(
-                phase: 2, icon: 0, step: Self.unknown24, remaining: Self.unknown24, minutes: Self.unknown16, arrival: Self.unknown16)])
+                g, phase: 2, icon: 0, step: Self.unknown24, remaining: Self.unknown24, minutes: Self.unknown16, arrival: Self.unknown16)])
         case .arrived:
-            return ClusterDisplay(name: "Destination", packets: [Self.arrow(phase: 3, icon: 21, step: 0, remaining: 0, minutes: 0, arrival: arrival)])
+            return ClusterDisplay(name: "Destination", packets: [Self.arrow(g, phase: 3, icon: 21, step: 0, remaining: 0, minutes: 0, arrival: arrival)])
         case .turn:
             guard let icon = Self.icon(g.maneuver) else { return nil }
             var exit: UInt8 = 0
@@ -104,7 +111,7 @@ struct OpenHUDDriver: ClusterDriver {
             return ClusterDisplay(
                 name: g.maneuver.rawValue,
                 words: parts.enumerated().map { index, part in [0x02, 0, id, UInt8(parts.count - 1) << 4 | UInt8(index)] + part },
-                packets: [Self.arrow(phase: 1, icon: icon, exit: exit, step: min(max(g.stepMetres, 0), Self.unknown24 - 1),
+                packets: [Self.arrow(g, phase: 1, icon: icon, exit: exit, step: min(max(g.stepMetres, 0), Self.unknown24 - 1),
                                      remaining: min(max(g.remainingMetres, 0), Self.unknown24 - 1),
                                      minutes: min(max(g.remainingMinutes, 0), Self.unknown16 - 1), arrival: arrival, textID: id)])
         }
@@ -112,8 +119,10 @@ struct OpenHUDDriver: ClusterDriver {
 
     var clear: [[UInt8]] { [[0x04, 0]] }
 
-    func keepalive(clock: ClusterClock, batteryBars: Int) -> [UInt8] {
-        [0x03, 0, 1, 0, UInt8(clock.hour24), UInt8(clock.minute), UInt8(clock.second), UInt8(min(max(batteryBars, 0), 4)), 0]
+    func keepalive(clock: ClusterClock, batteryBars: Int) -> [UInt8] { keepalive(clock: clock, batteryBars: batteryBars, groupNeedsHelp: false) }
+
+    func keepalive(clock: ClusterClock, batteryBars: Int, groupNeedsHelp: Bool) -> [UInt8] {
+        [0x03, 0, 1, 0, UInt8(clock.hour24), UInt8(clock.minute), UInt8(clock.second), UInt8(min(max(batteryBars, 0), 4)), groupNeedsHelp ? Self.helpFlag : 0]
     }
 
     func numbered(_ packet: [UInt8], _ count: Int) -> [UInt8] {

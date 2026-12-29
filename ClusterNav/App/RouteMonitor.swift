@@ -15,7 +15,7 @@ final class RouteMonitor {
     }
 
     private(set) var fasterRoute: FasterRouteOffer?
-    /// A bend close ahead that calls for slowing down. Only on the phone: the dashboard has no sign for it.
+    /// A bend close ahead that calls for slowing down. On the phone, and on a display that has a sign for it.
     private(set) var bend: SharpBend?
     /// Minutes that traffic has added since the route was chosen, for a moment after it is noticed.
     private(set) var trafficDelay: Int?
