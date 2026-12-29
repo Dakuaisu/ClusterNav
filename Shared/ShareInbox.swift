@@ -67,6 +67,10 @@ struct ShareInbox {
         guard let folder else { return false }
         let file = folder.appendingPathComponent("\(Int(now().timeIntervalSince1970 * 1_000))-\(UUID())")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var directory = folder
+        try? directory.setResourceValues(values)
         return (try? AppGroup.write(Data(text.utf8), to: file)) != nil
     }
 

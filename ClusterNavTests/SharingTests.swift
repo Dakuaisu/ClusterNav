@@ -24,6 +24,16 @@ struct SharingTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.appendingPathComponent("shared").path).isEmpty)
     }
 
+    /// The shared folder can exist before its individual files are marked.
+    @Test func theSharedFolderIsExcludedFromBackups() throws {
+        let folder = TestStorage.directory(), name = "ClusterNavTests.share.\(UUID())"
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let handoff = ShareInbox(folder: folder, board: name)
+        #expect(handoff.put("geo:13.01,77.58") == .kept)
+        let shared = folder.appendingPathComponent("shared", isDirectory: true)
+        #expect(try shared.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+    }
+
     @Test func aFriendsPlanIsSavedAndNothingStarts() async throws {
         let h = RideHarness()
         let plan = RidePlan(name: "Coast", destination: Favourite(label: "Office", coordinate: h.office), stops: [h.fuel],
