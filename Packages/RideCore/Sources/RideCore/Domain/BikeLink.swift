@@ -124,6 +124,24 @@ extension ClusterProfile {
         }
         return .success(ClusterLinkInfo(navigationWriteMode: mode, statusWriteMode: nil, maximumWriteLength: available))
     }
+
+    /// How the conversation with this dashboard begins, once its characteristics have been found.
+    public func opening(hasSession: Bool) -> ClusterOpening {
+        if hasSession { return .session }
+        if notify != nil { return .listen }
+        return answersOnPhone ? .podCode : .undefined
+    }
+}
+
+public enum ClusterOpening: Sendable, Equatable {
+    /// Its driver has a greeting of its own.
+    case session
+    /// It has to be listened to before it is spoken to.
+    case listen
+    /// It shows a code, and answers on a service that the phone offers.
+    case podCode
+    /// Nobody has said how. It is better left alone than sent another dashboard's packets.
+    case undefined
 }
 
 /// Bounded reconnect backoff (upstream: 3 s steps capped at 15 s, 20 attempts).

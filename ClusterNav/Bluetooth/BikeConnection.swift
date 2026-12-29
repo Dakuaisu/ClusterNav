@@ -695,9 +695,15 @@ final class BikeConnection: NSObject {
             guard let write else { return }
             self.driver = driver
             checked = (info, write)
-            if let session = driver.session(key: loadKey()) { return begin(session) }
+            let session = driver.session(key: loadKey())
+            switch found.opening(hasSession: session != nil) {
+            case .session: if let session { begin(session) }
             // Subscribing comes first: these bikes expect to be listened to before they are spoken to.
-            if let notify { current.setNotifyValue(true, for: notify) } else { beginPairing() }
+            case .listen: if let notify { current.setNotifyValue(true, for: notify) }
+            case .podCode: beginPairing()
+            case .undefined:
+                endFailedLink(.incompatible(.refused("This dashboard isn't finished in this version of the app.")), cancelPeripheral: true)
+            }
         }
     }
 

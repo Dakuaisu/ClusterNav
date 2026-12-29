@@ -179,6 +179,18 @@ struct ClusterProfileTests {
         #expect(Set(ClusterProfile.all.map(\.id)) == Set(ClusterDriverID.allCases))
     }
 
+    /// A dashboard added without a greeting would otherwise be sent the Tripper Pod's packets.
+    @Test func onlyADashboardThatAnswersOnThePhoneIsPairedLikeAPod() throws {
+        for profile in ClusterProfile.all where profile.id != .bajajOTC {
+            let driver = try #require(profile.driver(names: ["SBM210000000", "RE_DISP", "MDL0100001", "BRUTALE 800"], tvsModel: .ntorq), "\(profile.name)")
+            let opening = profile.opening(hasSession: driver.session(key: nil) != nil)
+            #expect(opening != .undefined && (opening == .podCode) == (profile.id == .tripperPod), "\(profile.name)")
+        }
+        let unfinished = ClusterProfile(id: .mvAgusta, name: "Write only", isExperimental: true, service: "3719", write: "2345", notify: nil,
+                                        minimumWriteLength: 20, answersOnPhone: false)
+        #expect(unfinished.opening(hasSession: false) == .undefined)
+    }
+
     @Test func theNameABikeWasPickedByCountsToo() {
         #expect(ClusterProfile.suzuki.driver(names: ["SBM210000000", "BLE Device"]) != nil && ClusterProfile.suzuki.driver(names: ["Smart Scale"]) == nil)
         #expect(ClusterProfile.tripper.driver(names: ["Tripper", "RE_DISP"]) != nil && !ClusterProfile.tripper.accepts(names: []))
