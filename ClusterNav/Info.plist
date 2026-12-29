@@ -62,6 +62,8 @@
 	<string>$(N250_NAV_PROVIDER)</string>
 	<key>N250StatusProfile</key>
 	<string>$(N250_STATUS_PROFILE)</string>
+	<key>N250WeatherHost</key>
+	<string>$(N250_WEATHER_HOST)</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>ClusterNav connects to your motorcycle's dashboard to show turn arrows, distance and arrival time there. Directions on the phone work without it.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>

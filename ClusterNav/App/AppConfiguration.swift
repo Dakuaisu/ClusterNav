@@ -18,6 +18,7 @@ struct AppConfiguration {
     var provenStatusProfile: GeneralStatusProfile?
     /// The owner's relay for group rides, e.g. clusternav-relay.name.workers.dev.
     var groupRelayHost: String?
+    var weatherHost: String?
 
     var liveRoutePolicy: RouteRequestPolicy {
         switch navigationProvider {
@@ -33,14 +34,18 @@ struct AppConfiguration {
     }
 
     static func load(bundle: Bundle = .main) -> AppConfiguration {
-        let info = bundle.infoDictionary ?? [:]
+        load(info: bundle.infoDictionary ?? [:])
+    }
+
+    static func load(info: [String: Any]) -> AppConfiguration {
         let key = (info["N250GoogleAPIKey"] as? String) ?? ""
         return AppConfiguration(
             navigationProvider: (info["N250NavigationProvider"] as? String).flatMap(NavigationProviderKind.init) ?? .apple,
             googleAPIKey: key.isEmpty || key.hasPrefix("$(") ? nil : key,
             liveNavigationAuthorized: (info["N250LiveNavigationAuthorized"] as? String) == "YES",
             provenStatusProfile: (info["N250StatusProfile"] as? String).flatMap(GeneralStatusProfile.init(rawValue:)),
-            groupRelayHost: (info["N250GroupRelayHost"] as? String).flatMap(relayHost)
+            groupRelayHost: (info["N250GroupRelayHost"] as? String).flatMap(relayHost),
+            weatherHost: (info["N250WeatherHost"] as? String).flatMap(relayHost)
         )
     }
 
