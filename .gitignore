@@ -42,3 +42,15 @@ hud/firmware/.vscode/
 
 # Tooling for the offline map style.
 scripts/map-style/node_modules/
+
+# Android build and local configuration.
+android/.gradle/
+android/build/
+android/*/build/
+android/local.properties
+android/.idea/
+*.apk
+*.aab
+*.jks
+*.keystore
+*.hprof

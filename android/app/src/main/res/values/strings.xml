@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">ClusterNav</string>
+    <string name="notification_listener_label">ClusterNav Google Maps reader</string>
+</resources>

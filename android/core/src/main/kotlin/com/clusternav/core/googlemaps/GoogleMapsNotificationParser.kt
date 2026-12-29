@@ -1,0 +1,400 @@
+package com.clusternav.core.googlemaps
+
+import com.clusternav.core.domain.GuidanceStep
+import com.clusternav.core.domain.MonotonicInstant
+import com.clusternav.core.domain.NavigationSnapshot
+import com.clusternav.core.domain.NavigationState
+import com.clusternav.core.domain.RouteGeneration
+import com.clusternav.core.domain.SessionId
+import com.clusternav.core.guidance.DrivingSide
+import com.clusternav.core.protocol.Maneuver
+import com.clusternav.core.protocol.RoundaboutDirection
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
+import kotlin.math.roundToInt
+
+data class RawNavigationNotification(
+    val packageName: String,
+    val postedAtWallMs: Long,
+    val isOngoing: Boolean,
+    val title: String? = null,
+    val text: String? = null,
+    val subText: String? = null,
+    val bigText: String? = null,
+    val infoText: String? = null,
+    val contentDescription: String? = null
+)
+
+data class ParsedGoogleMapsTurn(
+    val state: NavigationState,
+    val step: GuidanceStep? = null,
+    val remainingMetres: Int? = null,
+    val remainingSeconds: Int? = null,
+    val destinationEtaMs: Long? = null
+) {
+    fun toSnapshot(
+        session: SessionId,
+        generation: RouteGeneration,
+        observedAt: MonotonicInstant,
+        measurementAt: MonotonicInstant
+    ): NavigationSnapshot = NavigationSnapshot(
+        session = session,
+        generation = generation,
+        observedAt = observedAt,
+        measurementAt = measurementAt,
+        state = state,
+        step = step,
+        remainingMetres = remainingMetres,
+        remainingSeconds = remainingSeconds,
+        destinationEtaMs = destinationEtaMs
+    )
+}
+
+enum class GoogleMapsClearCause {
+    REMOVED,
+    NOT_ONGOING,
+    EMPTY_TEXT,
+    MISSING_DISTANCE,
+    UNRECOGNIZED_MANEUVER,
+    LISTENER_DISCONNECTED
+}
+
+sealed class GoogleMapsParseResult {
+    data object Ignored : GoogleMapsParseResult()
+    data class Clear(val cause: GoogleMapsClearCause) : GoogleMapsParseResult()
+    data class Turn(val parsed: ParsedGoogleMapsTurn) : GoogleMapsParseResult()
+}
+
+// Parses English text extras from Google Maps' ongoing navigation notification.
+// Arrow bitmaps inside custom RemoteViews cannot be read safely across processes,
+// so any missing or unrecognised wording clears the dashboard instead of guessing.
+object GoogleMapsNotificationParser {
+    const val GOOGLE_MAPS_PACKAGE = "com.google.android.apps.maps"
+
+    private val distanceRegex = Regex(
+        """^\s*(?:in\s+)?(\d+(?:[.,]\d+)?)\s*(km|m|mi|miles?|ft|feet|yd|yards?)\b\s*[-–—:,·•]?\s*(.*)$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val inlineDistanceRegex = Regex(
+        """\b(\d+(?:[.,]\d+)?)\s*(km|m|mi|miles?|ft|feet|yd|yards?)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val eta12Regex = Regex("""\b(?:eta|arriving(?:\s+at)?|arrive(?:\s+at)?)?\s*(\d{1,2}):(\d{2})\s*(am|pm)\b""", RegexOption.IGNORE_CASE)
+    private val eta24Regex = Regex("""\b(?:eta|arriving(?:\s+at)?|arrive(?:\s+at)?)?\s*([01]?\d|2[0-3]):([0-5]\d)\b""", RegexOption.IGNORE_CASE)
+    private val durationHoursMinsRegex = Regex("""\b(\d+)\s*(?:hr|hrs|hour|hours|h)\s*(\d+)\s*(?:min|mins|minute|minutes|m)\b""", RegexOption.IGNORE_CASE)
+    private val durationHoursRegex = Regex("""\b(\d+)\s*(?:hr|hrs|hour|hours|h)\b""", RegexOption.IGNORE_CASE)
+    private val durationMinsRegex = Regex("""\b(\d+)\s*(?:min|mins|minute|minutes|m)\b""", RegexOption.IGNORE_CASE)
+    private val ordinalExitRegex = Regex("""\b(\d+)(?:st|nd|rd|th)?\s+exit\b""", RegexOption.IGNORE_CASE)
+    private val wordOrdinalExitRegex = Regex("""\b(first|second|third|fourth|fifth|sixth|seventh|eighth)\s+exit\b""", RegexOption.IGNORE_CASE)
+    private val roadSeparatorRegex = Regex("""\s+(?:onto|on|toward|towards|via|to stay on|to merge onto)\s+(.+)$""", RegexOption.IGNORE_CASE)
+
+    private val wordOrdinals = mapOf(
+        "first" to 1, "second" to 2, "third" to 3, "fourth" to 4,
+        "fifth" to 5, "sixth" to 6, "seventh" to 7, "eighth" to 8
+    )
+
+    fun parse(
+        notification: RawNavigationNotification,
+        drivingSide: DrivingSide = DrivingSide.LEFT,
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): GoogleMapsParseResult {
+        if (notification.packageName != GOOGLE_MAPS_PACKAGE) {
+            return GoogleMapsParseResult.Ignored
+        }
+        if (!notification.isOngoing) {
+            return GoogleMapsParseResult.Clear(GoogleMapsClearCause.NOT_ONGOING)
+        }
+
+        val title = notification.title?.trim().orEmpty()
+        val text = notification.text?.trim().orEmpty()
+        val bigText = notification.bigText?.trim().orEmpty()
+        val subText = notification.subText?.trim().orEmpty()
+        val infoText = notification.infoText?.trim().orEmpty()
+
+        val combined = listOf(title, text, bigText, subText, infoText).filter { it.isNotEmpty() }
+        if (combined.isEmpty()) {
+            return GoogleMapsParseResult.Clear(GoogleMapsClearCause.EMPTY_TEXT)
+        }
+
+        val allJoined = combined.joinToString(" | ")
+        if (isRerouting(allJoined)) {
+            return GoogleMapsParseResult.Turn(
+                ParsedGoogleMapsTurn(state = NavigationState.Rerouting)
+            )
+        }
+
+        val summaryText = listOf(subText, infoText, text, bigText)
+            .firstOrNull { containsTripSummary(it) }
+            .orEmpty()
+        val summary = parseSummary(summaryText, notification.postedAtWallMs, timeZone)
+
+        if (isArrival(title, text, bigText)) {
+            return GoogleMapsParseResult.Turn(
+                ParsedGoogleMapsTurn(
+                    state = NavigationState.Arrived,
+                    step = GuidanceStep(Maneuver.ARRIVAL, distanceMetres = 0),
+                    remainingMetres = summary.remainingMetres ?: 0,
+                    remainingSeconds = summary.remainingSeconds ?: 0,
+                    destinationEtaMs = summary.etaMs ?: notification.postedAtWallMs
+                )
+            )
+        }
+
+        val stepDistanceAndRemainder = extractStepDistance(title, text, bigText)
+        val stepMetres = stepDistanceAndRemainder.first
+            ?: return GoogleMapsParseResult.Clear(GoogleMapsClearCause.MISSING_DISTANCE)
+
+        val instructionText = stepDistanceAndRemainder.second
+            ?: return GoogleMapsParseResult.Clear(GoogleMapsClearCause.UNRECOGNIZED_MANEUVER)
+
+        val (maneuver, roundaboutExit, roundaboutDirection) = classifyManeuver(instructionText, drivingSide)
+            ?: return GoogleMapsParseResult.Clear(GoogleMapsClearCause.UNRECOGNIZED_MANEUVER)
+
+        val road = extractRoad(instructionText)
+        val remMetres = summary.remainingMetres ?: stepMetres
+        val remSeconds = summary.remainingSeconds
+        val etaMs = summary.etaMs ?: remSeconds?.let { notification.postedAtWallMs + it * 1000L }
+
+        return GoogleMapsParseResult.Turn(
+            ParsedGoogleMapsTurn(
+                state = NavigationState.Active,
+                step = GuidanceStep(
+                    maneuver = maneuver,
+                    roundaboutExit = roundaboutExit,
+                    roundaboutDirection = roundaboutDirection,
+                    distanceMetres = stepMetres,
+                    roadText = road
+                ),
+                remainingMetres = remMetres,
+                remainingSeconds = remSeconds,
+                destinationEtaMs = etaMs
+            )
+        )
+    }
+
+    private fun isRerouting(text: String): Boolean {
+        val lower = text.lowercase(Locale.ROOT)
+        return lower.contains("rerouting") || lower.contains("re-routing") ||
+            lower.contains("finding faster route") || lower.contains("recalculating")
+    }
+
+    private fun isArrival(title: String, text: String, bigText: String): Boolean {
+        val primary = listOf(title, text, bigText).joinToString(" ").lowercase(Locale.ROOT)
+        return primary.contains("you have arrived") ||
+            primary.contains("you've arrived") ||
+            primary.contains("arrived at") ||
+            primary.contains("destination will be on") ||
+            primary.contains("destination is on") ||
+            primary.contains("destination reached") ||
+            Regex("""^\s*arrived\s*$""", RegexOption.IGNORE_CASE).matches(title) ||
+            Regex("""^\s*arrived\s*$""", RegexOption.IGNORE_CASE).matches(text)
+    }
+
+    private fun extractStepDistance(title: String, text: String, bigText: String): Pair<Int?, String?> {
+        if (title.isNotEmpty()) {
+            val match = distanceRegex.matchEntire(title)
+            if (match != null) {
+                val metres = toMetres(match.groupValues[1], match.groupValues[2])
+                val tail = match.groupValues[3].trim()
+                val instruction = when {
+                    tail.isNotEmpty() -> tail
+                    text.isNotEmpty() && !isOnlyTripSummary(text) -> text
+                    bigText.isNotEmpty() && !isOnlyTripSummary(bigText) -> bigText.lineSequence().first().trim()
+                    else -> null
+                }
+                return metres to instruction
+            }
+        }
+        val candidates = listOf(text, bigText, title).filter { it.isNotEmpty() }
+        for (candidate in candidates) {
+            val match = distanceRegex.matchEntire(candidate)
+            if (match != null) {
+                val metres = toMetres(match.groupValues[1], match.groupValues[2])
+                val tail = match.groupValues[3].trim().takeIf { it.isNotEmpty() }
+                    ?: listOf(text, title).firstOrNull { it.isNotEmpty() && it != candidate && !isOnlyTripSummary(it) }
+                return metres to tail
+            }
+        }
+        if (text.isNotEmpty()) {
+            val titleDist = inlineDistanceRegex.find(title)?.let { toMetres(it.groupValues[1], it.groupValues[2]) }
+            if (titleDist != null && !isOnlyTripSummary(text)) {
+                return titleDist to text
+            }
+        }
+        return null to null
+    }
+
+    private fun isOnlyTripSummary(text: String): Boolean =
+        (text.contains('·') || text.contains('•')) &&
+            (durationMinsRegex.containsMatchIn(text) || eta12Regex.containsMatchIn(text) || eta24Regex.containsMatchIn(text))
+
+    private fun containsTripSummary(text: String): Boolean =
+        text.contains('·') || text.contains('•') || eta12Regex.containsMatchIn(text) ||
+            durationMinsRegex.containsMatchIn(text) || durationHoursRegex.containsMatchIn(text)
+
+    private data class Summary(
+        val remainingMetres: Int? = null,
+        val remainingSeconds: Int? = null,
+        val etaMs: Long? = null
+    )
+
+    private fun parseSummary(summaryText: String, nowMs: Long, timeZone: TimeZone): Summary {
+        if (summaryText.isEmpty()) return Summary()
+        val parts = summaryText.split('·', '•', '|').map { it.trim() }.filter { it.isNotEmpty() }
+        var remSeconds: Int? = null
+        var remMetres: Int? = null
+        var etaMs: Long? = null
+        for (part in parts) {
+            if (etaMs == null) {
+                etaMs = parseEta(part, nowMs, timeZone)
+            }
+            if (remSeconds == null) {
+                remSeconds = parseDurationSeconds(part)
+            }
+            if (remMetres == null && !durationMinsRegex.containsMatchIn(part) && !durationHoursRegex.containsMatchIn(part)) {
+                val dist = inlineDistanceRegex.find(part)
+                if (dist != null) {
+                    remMetres = toMetres(dist.groupValues[1], dist.groupValues[2])
+                }
+            }
+        }
+        return Summary(remainingMetres = remMetres, remainingSeconds = remSeconds, etaMs = etaMs)
+    }
+
+    private fun parseDurationSeconds(part: String): Int? {
+        durationHoursMinsRegex.find(part)?.let {
+            val h = it.groupValues[1].toIntOrNull() ?: return null
+            val m = it.groupValues[2].toIntOrNull() ?: return null
+            return h * 3600 + m * 60
+        }
+        durationHoursRegex.find(part)?.let {
+            val h = it.groupValues[1].toIntOrNull() ?: return null
+            return h * 3600
+        }
+        durationMinsRegex.find(part)?.let {
+            val m = it.groupValues[1].toIntOrNull() ?: return null
+            return m * 60
+        }
+        return null
+    }
+
+    private fun parseEta(part: String, nowMs: Long, timeZone: TimeZone): Long? {
+        val m12 = eta12Regex.find(part)
+        val hour24: Int
+        val minute: Int
+        if (m12 != null) {
+            val rawHour = m12.groupValues[1].toIntOrNull() ?: return null
+            minute = m12.groupValues[2].toIntOrNull() ?: return null
+            if (rawHour !in 1..12 || minute !in 0..59) return null
+            val pm = m12.groupValues[3].equals("pm", ignoreCase = true)
+            hour24 = when {
+                pm && rawHour < 12 -> rawHour + 12
+                !pm && rawHour == 12 -> 0
+                else -> rawHour
+            }
+        } else {
+            val m24 = eta24Regex.find(part) ?: return null
+            hour24 = m24.groupValues[1].toIntOrNull() ?: return null
+            minute = m24.groupValues[2].toIntOrNull() ?: return null
+        }
+        val cal = Calendar.getInstance(timeZone)
+        cal.timeInMillis = nowMs
+        cal.set(Calendar.HOUR_OF_DAY, hour24)
+        cal.set(Calendar.MINUTE, minute)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        if (cal.timeInMillis + 60_000L < nowMs) {
+            cal.add(Calendar.DAY_OF_MONTH, 1)
+        }
+        return cal.timeInMillis
+    }
+
+    private fun toMetres(numberText: String, unitText: String): Int? {
+        val value = numberText.replace(',', '.').toDoubleOrNull() ?: return null
+        if (!value.isFinite() || value < 0.0) return null
+        val factor = when (unitText.lowercase(Locale.ROOT)) {
+            "m" -> 1.0
+            "km" -> 1000.0
+            "ft", "feet" -> 0.3048
+            "yd", "yard", "yards" -> 0.9144
+            "mi", "mile", "miles" -> 1609.344
+            else -> return null
+        }
+        val metres = (value * factor).roundToInt()
+        return metres.takeIf { it in 0..65_535_999 }
+    }
+
+    private data class Classified(
+        val maneuver: Maneuver,
+        val exit: Int? = null,
+        val direction: RoundaboutDirection? = null
+    )
+
+    private fun classifyManeuver(instruction: String, drivingSide: DrivingSide): Classified? {
+        val lower = instruction.lowercase(Locale.ROOT)
+        if (lower.contains("roundabout") || lower.contains("rotary") || lower.contains("traffic circle")) {
+            val maneuver = if (drivingSide == DrivingSide.LEFT) {
+                Maneuver.ROUNDABOUT_CLOCKWISE
+            } else {
+                Maneuver.ROUNDABOUT_COUNTER_CLOCKWISE
+            }
+            val exit = ordinalExitRegex.find(lower)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 1..8 }
+                ?: wordOrdinalExitRegex.find(lower)?.let { wordOrdinals[it.groupValues[1].lowercase(Locale.ROOT)] }
+            val dir = when {
+                lower.contains("sharp left") -> RoundaboutDirection.SHARP_LEFT
+                lower.contains("slight left") -> RoundaboutDirection.SLIGHT_LEFT
+                lower.contains("sharp right") -> RoundaboutDirection.SHARP_RIGHT
+                lower.contains("slight right") -> RoundaboutDirection.SLIGHT_RIGHT
+                lower.contains("u-turn") || lower.contains("u turn") -> RoundaboutDirection.U_TURN
+                lower.contains("turn left") || lower.contains("go left") -> RoundaboutDirection.LEFT
+                lower.contains("turn right") || lower.contains("go right") -> RoundaboutDirection.RIGHT
+                lower.contains("straight") || lower.contains("continue") -> RoundaboutDirection.STRAIGHT
+                else -> null
+            }
+            return Classified(maneuver, exit, dir)
+        }
+
+        if (lower.contains("u-turn") || lower.contains("u turn")) {
+            val maneuver = when {
+                lower.contains("left") -> Maneuver.U_TURN_LEFT
+                lower.contains("right") -> Maneuver.U_TURN_RIGHT
+                drivingSide == DrivingSide.LEFT -> Maneuver.U_TURN_RIGHT
+                else -> Maneuver.U_TURN_LEFT
+            }
+            return Classified(maneuver)
+        }
+
+        val maneuver = when {
+            lower.contains("ferry") && lower.contains("train") -> Maneuver.FERRY_TRAIN
+            lower.contains("ferry") -> Maneuver.FERRY
+            lower.contains("sharp left") -> Maneuver.SHARP_LEFT
+            lower.contains("sharp right") -> Maneuver.SHARP_RIGHT
+            lower.contains("slight left") || lower.contains("bear left") -> Maneuver.SLIGHT_LEFT
+            lower.contains("slight right") || lower.contains("bear right") -> Maneuver.SLIGHT_RIGHT
+            lower.contains("fork") && lower.contains("left") -> Maneuver.FORK_LEFT
+            lower.contains("fork") && lower.contains("right") -> Maneuver.FORK_RIGHT
+            (lower.contains("exit") || lower.contains("ramp")) && lower.contains("left") -> Maneuver.RAMP_LEFT
+            (lower.contains("exit") || lower.contains("ramp")) && lower.contains("right") -> Maneuver.RAMP_RIGHT
+            lower.contains("keep left") || lower.contains("stay left") -> Maneuver.KEEP_LEFT
+            lower.contains("keep right") || lower.contains("stay right") -> Maneuver.KEEP_RIGHT
+            lower.contains("take the exit") || lower.contains("take exit") -> {
+                if (drivingSide == DrivingSide.LEFT) Maneuver.RAMP_LEFT else Maneuver.RAMP_RIGHT
+            }
+            lower.contains("merge") -> Maneuver.MERGE
+            lower.contains("turn left") || lower.startsWith("left ") || lower == "left" -> Maneuver.TURN_LEFT
+            lower.contains("turn right") || lower.startsWith("right ") || lower == "right" -> Maneuver.TURN_RIGHT
+            lower.contains("continue straight") || lower.contains("go straight") ||
+                lower.startsWith("straight") || lower.startsWith("continue") ||
+                lower.startsWith("head ") || lower.contains("stay on") -> Maneuver.STRAIGHT
+            else -> return null
+        }
+        return Classified(maneuver)
+    }
+
+    private fun extractRoad(instruction: String): String? {
+        val cleaned = instruction.substringBefore('·').substringBefore('•').trim()
+        val match = roadSeparatorRegex.find(cleaned)
+        return match?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+    }
+}

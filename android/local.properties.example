@@ -1,0 +1,7 @@
+# Copy to android/local.properties (ignored by git).
+# Set sdk.dir to your Android SDK location.
+sdk.dir=/path/to/Android/Sdk
+
+# Optional hostname of the group ride relay (no scheme or trailing slash).
+# Leave unset to hide group rides, matching the default iPhone build.
+# relayHost=relay.example.invalid

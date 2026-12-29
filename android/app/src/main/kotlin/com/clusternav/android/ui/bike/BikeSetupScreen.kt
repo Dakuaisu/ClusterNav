@@ -1,0 +1,404 @@
+package com.clusternav.android.ui.bike
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.clusternav.android.BuildConfig
+import com.clusternav.android.ble.BikeLinkController
+import com.clusternav.core.domain.BikeLinkState
+import com.clusternav.core.domain.WriteMode
+import com.clusternav.core.protocol.ClusterIcon
+import com.clusternav.core.protocol.Maneuver
+import com.clusternav.core.protocol.ManeuverMapper
+import com.clusternav.core.protocol.TbtFields
+import com.clusternav.core.protocol.TbtFrame
+import com.clusternav.core.session.DashboardDelivery
+import com.clusternav.core.session.SessionCoordinator
+import com.clusternav.core.setup.BikeCapabilityReport
+import com.clusternav.core.setup.BikeSetupCatalog
+import com.clusternav.core.setup.BikeSetupStep
+import com.clusternav.core.setup.SetupObservation
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+import kotlin.time.Duration.Companion.seconds
+
+class BikeReportsStore(directory: File) {
+    private val file = File(directory, "bike-reports.json")
+    private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
+
+    fun load(): Map<String, BikeCapabilityReport> = runCatching {
+        if (!file.isFile) return emptyMap()
+        json.decodeFromString<Map<String, BikeCapabilityReport>>(file.readText())
+    }.getOrDefault(emptyMap())
+
+    fun save(bikeId: String, report: BikeCapabilityReport) {
+        val updated = load().toMutableMap()
+        updated[bikeId] = report
+        file.parentFile?.mkdirs()
+        file.writeText(json.encodeToString(updated))
+    }
+
+    fun delete(bikeId: String) {
+        val updated = load().toMutableMap()
+        if (updated.remove(bikeId) != null) {
+            file.writeText(json.encodeToString(updated))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BikeSetupScreen(
+    bikeLink: BikeLinkController,
+    coordinator: SessionCoordinator,
+    reportsStore: BikeReportsStore,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val state by bikeLink.state.collectAsState()
+    val connected by bikeLink.connectedBike.collectAsState()
+    val rememberedId by bikeLink.rememberedBikeId.collectAsState()
+
+    var step by remember { mutableStateOf(BikeSetupStep.PARKED) }
+    var report by remember {
+        mutableStateOf(
+            BikeCapabilityReport(
+                appVersion = BuildConfig.VERSION_NAME,
+                statusProfile = coordinator.statusProfile?.name?.lowercase(),
+                dateEpochMs = System.currentTimeMillis()
+            )
+        )
+    }
+    var clearRequestId by remember { mutableStateOf<Int?>(null) }
+    var stopFrameRequested by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose { coordinator.stopDiagnosticFrame() }
+    }
+
+    fun sendSample(maneuver: Maneuver, metres: Int, holdSeconds: Int = 5) {
+        val driver = coordinator.driver
+        if (driver != null) {
+            val guidance = com.clusternav.core.drivers.ClusterGuidance(
+                maneuver = maneuver,
+                stepMetres = metres,
+                remainingMetres = 4_200,
+                remainingMinutes = 10,
+                arrivalHour24 = 10,
+                arrivalMinute = 15,
+                roadText = "Test"
+            )
+            coordinator.showTest(guidance, holdSeconds.seconds)
+        } else {
+            val icon = ManeuverMapper.icon(maneuver, metres) ?: ClusterIcon.STRAIGHT
+            val frame = TbtFrame.encode(
+                TbtFields(TbtFields.FrameType.NAVIGATION, icon, true, metres, 4_200, 10, 15, text = "Test")
+            )
+            coordinator.showDiagnosticFrame(frame, holdSeconds.seconds)
+        }
+    }
+
+    fun refreshClear() {
+        val id = clearRequestId ?: return
+        val outcome = coordinator.clearRequestOutcome(id) ?: return
+        report = when (outcome) {
+            DashboardDelivery.CLEAR_TRANSPORT_ACKNOWLEDGED -> report.copy(clearTransport = SetupObservation.PASS)
+            DashboardDelivery.CLEAR_HANDED_OFF_WITHOUT_RESPONSE -> report.copy(clearTransport = SetupObservation.INCONCLUSIVE)
+            DashboardDelivery.LINK_DOWN -> {
+                clearRequestId = null
+                message = "The bike disconnected before answering. Reconnect and send clear again."
+                report
+            }
+            else -> report.copy(clearTransport = SetupObservation.FAIL)
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Check this bike") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Step ${step.ordinal + 1} of ${BikeSetupStep.entries.size}: ${step.title}",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+            message?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            }
+
+            when (step) {
+                BikeSetupStep.PARKED -> {
+                    Text("Park safely with the ignition on and engine off. Close the bike maker's own app and disconnect other phones.")
+                }
+                BikeSetupStep.CONNECT -> {
+                    Text(if (state.isReady) "Connected to ${connected?.name ?: "dashboard"}." else "Connect to your motorcycle on the Bike tab first.")
+                }
+                BikeSetupStep.LINK -> {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Dashboard: ${report.dashboard ?: "unknown"}")
+                            Text("Write mode: ${report.writeMode}")
+                            Text("Max write length: ${report.maximumWrite} bytes")
+                        }
+                    }
+                }
+                BikeSetupStep.CLEAR -> {
+                    Text("Send a clear command and wait for Bluetooth to confirm delivery.")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            report = report.copy(clearTransport = SetupObservation.NOT_RUN)
+                            clearRequestId = coordinator.requestFreshClear()
+                            refreshClear()
+                        }) { Text("Send clear") }
+                        OutlinedButton(onClick = { refreshClear() }) { Text("Check answer") }
+                    }
+                    Text("Transport result: ${report.clearTransport.label}")
+                }
+                BikeSetupStep.SAMPLES -> {
+                    Text("Tap each sample and record what the dashboard actually showed.")
+                    BikeSetupCatalog.samples.forEach { sample ->
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(sample.label, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                                    OutlinedButton(onClick = { sendSample(sample.maneuver, sample.metres) }) {
+                                        Text("Show")
+                                    }
+                                }
+                                ObservationRow(
+                                    selected = report.samples[sample.id] ?: SetupObservation.NOT_RUN,
+                                    onSelect = { obs ->
+                                        report = report.copy(samples = report.samples + (sample.id to obs))
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+                BikeSetupStep.STOP_FRAME -> {
+                    Text("1. Show a right-turn arrow (held for 60 s) and confirm you saw it.")
+                    Button(onClick = {
+                        sendSample(Maneuver.TURN_RIGHT, 300, holdSeconds = 60)
+                        stopFrameRequested = false
+                        report = report.copy(arrowAppeared = SetupObservation.NOT_RUN, stopFrameVisual = SetupObservation.NOT_RUN)
+                    }) { Text("1. Show a right-turn arrow") }
+                    ObservationRow(
+                        selected = report.arrowAppeared,
+                        onSelect = { obs ->
+                            report = report.copy(
+                                arrowAppeared = obs,
+                                stopFrameVisual = if (obs != SetupObservation.PASS) SetupObservation.INCONCLUSIVE else report.stopFrameVisual
+                            )
+                        }
+                    )
+                    Text("2. Turn navigation off and record whether the arrow disappeared.")
+                    Button(
+                        enabled = report.arrowAppeared == SetupObservation.PASS,
+                        onClick = {
+                            coordinator.clearDiagnosticFrame()
+                            stopFrameRequested = true
+                        }
+                    ) { Text("2. Turn navigation off") }
+                    if (stopFrameRequested) {
+                        ObservationRow(
+                            selected = report.stopFrameVisual,
+                            onSelect = { report = report.copy(stopFrameVisual = it) }
+                        )
+                    }
+                }
+                BikeSetupStep.STATUS -> {
+                    Text("Optional: check whether battery and signal bars appear on your dashboard.")
+                    ObservationRow(
+                        selected = report.statusVisual,
+                        onSelect = { report = report.copy(statusVisual = it) }
+                    )
+                }
+                BikeSetupStep.RECONNECT -> {
+                    Text("Turn the ignition off for 10 seconds, then back on, and note whether the app reconnects.")
+                    ObservationRow(
+                        selected = report.reconnect,
+                        onSelect = { report = report.copy(reconnect = it) }
+                    )
+                }
+                BikeSetupStep.REPORT -> {
+                    Text("Result: ${report.verdict}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("After a ride (optional):", fontWeight = FontWeight.SemiBold)
+                            Text("Locked phone for 2+ min:")
+                            ObservationRow(
+                                selected = report.lockedPhone,
+                                onSelect = { obs ->
+                                    report = report.copy(lockedPhone = obs)
+                                    rememberedId?.let { reportsStore.save(it, report) }
+                                }
+                            )
+                            Text("5+ turns while moving:")
+                            ObservationRow(
+                                selected = report.moving,
+                                onSelect = { obs ->
+                                    report = report.copy(moving = obs)
+                                    rememberedId?.let { reportsStore.save(it, report) }
+                                }
+                            )
+                        }
+                    }
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = report.shareText(),
+                            modifier = Modifier.padding(12.dp),
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            val send = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, "ClusterNav dashboard report")
+                                putExtra(Intent.EXTRA_TEXT, report.shareText())
+                            }
+                            context.startActivity(Intent.createChooser(send, "Share report"))
+                        }) { Text("Share report") }
+                        OutlinedButton(onClick = {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BikeSetupCatalog.REPORT_FORM_URL)))
+                        }) { Text("Open form") }
+                    }
+                    OutlinedButton(onClick = {
+                        step = BikeSetupStep.PARKED
+                        stopFrameRequested = false
+                        clearRequestId = null
+                        report = BikeCapabilityReport(
+                            appVersion = BuildConfig.VERSION_NAME,
+                            statusProfile = coordinator.statusProfile?.name?.lowercase(),
+                            dateEpochMs = System.currentTimeMillis()
+                        )
+                    }) { Text("Start over") }
+                }
+            }
+
+            if (step != BikeSetupStep.REPORT) {
+                Button(onClick = {
+                    message = null
+                    when (step) {
+                        BikeSetupStep.PARKED -> if (coordinator.session != null) {
+                            message = "End the active ride before running the bike check."
+                            return@Button
+                        }
+                        BikeSetupStep.CONNECT -> {
+                            val ready = state as? BikeLinkState.Ready ?: run {
+                                message = "Connect to the bike on the Bike tab first."
+                                return@Button
+                            }
+                            report = report.copy(
+                                gatt = SetupObservation.PASS,
+                                writeMode = if (ready.info.navigationWriteMode == WriteMode.WITH_RESPONSE) "acknowledged" else "unacknowledged",
+                                maximumWrite = ready.info.maximumWriteLength,
+                                statusProfile = coordinator.statusProfile?.name?.lowercase(),
+                                dashboard = connected?.profile?.id?.raw,
+                                model = connected?.modelName ?: connected?.profile?.name,
+                                osVersion = "Android ${Build.VERSION.RELEASE}",
+                                phone = Build.MODEL
+                            )
+                        }
+                        BikeSetupStep.CLEAR -> {
+                            refreshClear()
+                            if (report.clearTransport == SetupObservation.NOT_RUN) {
+                                message = if (clearRequestId == null) "Send the clear first." else "Waiting for the bike to answer."
+                                return@Button
+                            }
+                        }
+                        BikeSetupStep.SAMPLES -> {
+                            if (BikeSetupCatalog.samples.any { (report.samples[it.id] ?: SetupObservation.NOT_RUN) == SetupObservation.NOT_RUN }) {
+                                message = "Record what the dashboard showed for every sample."
+                                return@Button
+                            }
+                        }
+                        BikeSetupStep.STOP_FRAME -> {
+                            if (report.arrowAppeared == SetupObservation.NOT_RUN) {
+                                message = "Show the arrow and record whether you saw it."
+                                return@Button
+                            }
+                            if (report.arrowAppeared == SetupObservation.PASS && report.stopFrameVisual == SetupObservation.NOT_RUN) {
+                                message = "Turn navigation off and record whether the arrow disappeared."
+                                return@Button
+                            }
+                            coordinator.stopDiagnosticFrame()
+                        }
+                        else -> Unit
+                    }
+                    val next = BikeSetupStep.entries.getOrNull(step.ordinal + 1) ?: return@Button
+                    step = next
+                    if (next == BikeSetupStep.REPORT) {
+                        report = report.copy(dateEpochMs = System.currentTimeMillis())
+                        rememberedId?.let { reportsStore.save(it, report) }
+                    }
+                }) { Text("Next") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ObservationRow(selected: SetupObservation, onSelect: (SetupObservation) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        SetupObservation.entries.forEach { obs ->
+            FilterChip(
+                selected = selected == obs,
+                onClick = { onSelect(obs) },
+                label = { Text(obs.label) }
+            )
+        }
+    }
+}

@@ -1,0 +1,3 @@
+<resources>
+    <style name="Theme.ClusterNav" parent="android:Theme.Material.NoActionBar" />
+</resources>

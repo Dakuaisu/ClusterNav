@@ -1,55 +1,54 @@
-# Android app: the plan
+# Android app: architecture and decisions
 
-**Decided on 2026-12-29. Nothing has been written yet.**
+On 2026-12-29 it was decided to start Android with Google Maps notification reading. On 2026-12-30 it was decided to port the whole iPhone app to Android as a native Kotlin app in `android/` on the `android` branch, with Google Maps mode as one of two navigation sources alongside our own offline-capable navigation.
 
-On 2026-12-30 it was decided to port the whole app, with this as its first part. The task is written down in the
-[prompt for the Android port](android-port-prompt.md).
+The full feature-by-feature scope is tracked in [android-parity.md](android-parity.md).
 
-The first Android app reads the turn-by-turn notification that Google Maps shows while it navigates, and sends the turn to the bike's dashboard. It draws no map and finds no routes. The rider plans and rides with Google Maps as usual.
+## SDK and architecture decisions
 
-## Why this way
+- **Minimum Android version: API 29 (Android 10).** Covers modern foreground service types (`connectedDevice`, `location`), system dark theme, hardware-backed Android Keystore RSA/AES, Jetpack Compose, Jetpack Glance, MapLibre Android, and `io.github.rallista:valhalla-mobile:0.6.6`, while remaining usable on older and budget phones commonly mounted on motorcycles.
+- **Compile SDK: API 37.2; Target SDK: API 36 (Android 16).** The latest stable Jetpack Compose, AndroidX Core and OkHttp AARs require compiling against API 37.2 headers, while `targetSdk = 36` keeps runtime behaviour aligned with Android 16 foreground service, Bluetooth runtime permission, and notification rules.
+- **Application ID: `com.clusternav.android`.** Retains the `n250ride://` URL scheme and `https://<relayHost>/join#<secret>` invitation links for interoperability with the iPhone app and browser client.
+- **Two Gradle modules:**
+  - `android/core`: pure Kotlin for the JVM with zero Android imports (counterpart of `Packages/RideCore`). Clocks and timers are injected so tests replay time deterministically.
+  - `android/app`: Jetpack Compose with Material 3, coroutines and `Flow`, Bluetooth LE (`BluetoothGatt` + `BluetoothGattServer` for Tripper Pod), `LocationManager` GPS (no Google Play Services dependency), `TextToSpeech`, `NotificationListenerService`, MapLibre Android, Valhalla 3.9.2, WorkManager, Glance widgets, and OkHttp WebSocket for group rides.
+- **Shared assets and vectors without copying:**
+  - `android/core` unit tests read `Packages/RideCore/Tests/RideCoreTests/Resources`, `relay/test/vectors` and `hud/vectors` directly in place.
+  - `android/app` mounts `MapAssets/` directly into build-time assets via Gradle so `ride-light.json`, `ride-dark.json`, fonts and sprites stay in a single place.
+- **No relay address or signing secrets in git:** `relayHost` is read from `android/local.properties` (ignored by git). Without it, group rides are hidden, matching the iPhone build.
 
-- **No cost for each rider.** Google's own navigation kit would cost about $8 for 1,000 destinations in India, after 7,000 free ones a month.
-- **Google Maps stays as it is**, with its live traffic, place search and two-wheeler routes.
-- **It is the quickest way** to find out how the dashboards behave with Android phones.
-- **Others do it.** [Navigation for KTM motorcycles](https://play.google.com/store/apps/details?id=com.undingen.maps4ktm) works like this and is on Google Play.
+## Two navigation sources behind one interface
 
-An iPhone app can't do the same: iOS lets no app read another app's notifications.
+Both sources implement `NavigationSource` and feed the same `SessionCoordinator` and `ClusterWritePump` safety gates:
 
-## How it works
+1. **Google Maps mode.** A `NotificationListenerService` reads only active ongoing notifications posted by Google Maps (`com.google.android.apps.maps`).
+   - **Documented and published formats used:** Android standard notification extras (`Notification.EXTRA_TITLE`, `EXTRA_TEXT`, `EXTRA_SUB_TEXT`, `EXTRA_BIG_TEXT`), the English turn/distance/ETA wording patterns documented in Google Maps navigation notifications and open-source companion apps such as [Ride Relay](https://github.com/manov-ik/ride-relay) (`NavParser.java`), and bullet/middot-separated trip summary lines.
+   - **Safety rule:** Android does not allow third-party apps to read arrow bitmaps reliably out of Google Maps' custom `RemoteViews`. Therefore, the parser reads text fields strictly in English first. Whenever the notification is removed, is not ongoing, lacks a readable distance or manoeuvre, or uses wording that is not recognised, the dashboard is cleared. An old arrow never stays and a turn is never guessed.
+   - **Diagnostics capture (off by default):** Because real Google Maps notifications can change with app updates and cannot be recorded before the owner tests on a phone, Diagnostics includes an opt-in switch (off by default) that saves raw Google Maps notification extras and parse results locally on the phone as JSONL for the owner to share manually.
+2. **Our own navigation.** Uses MapLibre Android for rendering local `.pmtiles` packs and `io.github.rallista:valhalla-mobile:0.6.6` (Valhalla 3.9.2) for on-device motorcycle routing over loose `.gph` tiles downloaded from `https://dakuaisu.github.io/clusternav-maps/v1/catalog.json` (Delhi NCR and Uttarakhand). No paid service, API key, or public tile server is used. Outside downloaded regions, the app offers Google Maps mode or downloading a region. Places come from shared Google Maps links, `geo:` links, coordinates, Plus Codes, long-pressing the map, favourites, and Android's built-in `Geocoder` where the phone provides one.
 
-1. The rider allows notification access, once, after the app has said what it reads and why.
-2. The rider starts navigation in Google Maps.
-3. The app takes the arrow, the distance, the road and the arrival time from the notification.
-4. It turns them into the packets the dashboard understands and sends them over Bluetooth, as the iPhone app does.
-5. When the notification goes, or can't be read, the dashboard is cleared. An old arrow must never stay, and a turn that isn't understood is not guessed.
+## What cannot match the iPhone app
 
-It is to be written in Kotlin. The packet formats are in [protocol provenance](protocol/provenance.md), and the test vectors of RideCore can check the Kotlin encoders too.
+Because Apple Maps is unavailable on Android and this app uses no paid map/POI services:
+
+- No live traffic delay warnings in our own navigation (use Google Maps mode for live traffic).
+- No automatic 5-minute faster-route checks in our own navigation.
+- No online POI search for fuel, food and rest stops ranked by added travel time.
+- No online basemap tiles or routing outside downloaded offline map packs (the app offers Google Maps mode instead).
+- Place search by name uses Android's `Geocoder` when present on the phone, which may require a network connection and varies by device vendor.
+- Siri phrases become Android App Shortcuts, and Dynamic Island becomes an ongoing Lock Screen notification.
 
 ## What Google Play asks for
 
-- Reading navigation notifications is the app's main purpose, and the listing says so.
-- A screen in the app says what is read and why, and asks for consent, before Android's own setting opens.
-- Only notifications of navigation apps are looked at. Nothing from them is kept, sold or sent anywhere but to the bike.
-- A privacy policy, and the data safety form in the Play Console.
-
-No rule against this use was found on 2026-12-29 in Google's pages on [sensitive permissions](https://support.google.com/googleplay/android-developer/answer/16558241) and [user data](https://support.google.com/googleplay/android-developer/answer/10144311). Google still reviews each app, so approval isn't certain.
+- Reading navigation notifications is a core purpose of Google Maps mode, and the listing says so clearly.
+- A prominent disclosure and consent screen explains what is read and why before opening Android's Notification Access settings.
+- Only notifications from Google Maps are inspected. Nothing from them is kept (unless the owner turns on the local diagnostics switch), sold, or sent anywhere except to the motorcycle dashboard.
+- Foreground services declare `connectedDevice` and `location` types explicitly and pass only the types whose runtime permissions are currently granted.
+- Updated privacy policy ([privacy.html](privacy.html)), Data Safety answers, and Play listing text are in [google-play/README.md](google-play/README.md).
 
 ## Risks
 
-- **A Google Maps update can break it.** In September 2026 a rider reported that the turns of the KTM app had stopped after one. Android's newer live notifications have broken such readers as well. The reader needs tests with recorded notifications, and a quick way to publish a fix.
-- **Languages.** The notification is in the phone's language. English comes first.
-- **Phone makers** that stop apps in the background may cut the connection to the bike.
-
-## Later
-
-- **Maps and routes of our own**, from the same OpenStreetMap files as the iPhone app's [offline maps](offline-measurements.md), so that the app no longer depends on Google Maps.
-- **Mappls (MapmyIndia)** for live traffic and Indian place search, if its terms and prices suit. To be asked first.
-- **Google's navigation kit** only as a paid extra, if at all. See the [cost model](cost-model.md).
-
-## To settle before starting
-
-- [ ] An Android phone to test with
-- [ ] A Google Play developer account
-- [ ] Which dashboard comes first. The owner's Pulsar N250 is the only bike at hand
-- [ ] Whether the app is free or paid
+- **Google Maps updates can change notification formatting.** Android's live/promoted notification templates and Google Maps releases can shift text between extras. The local diagnostics switch lets the owner capture real samples to add regression tests and update the parser quickly.
+- **Languages.** Google Maps notifications are parsed in English first. Spoken voice in our own navigation supports English and Spanish, matching the iPhone app.
+- **Phone-maker battery optimisations** can stop background services and cut Bluetooth links. The owner testing guide covers checking battery settings on the phone.
+- **Google Play review** scrutinises `NotificationListenerService`, `connectedDevice` and `location` foreground services, and background location (requested only when enabling locked-phone parked-bike saving).
