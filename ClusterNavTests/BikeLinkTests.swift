@@ -305,6 +305,16 @@ struct BikeLinkTests {
         try agree(h, bike)
     }
 
+    @Test func aHondasButtonReachesTheApp() throws {
+        let bike = FakeBike(name: "HONDA BTU"), h = LinkHarness([bike])
+        var presses: [HandlebarEvent] = []
+        h.link.onButton = { presses.append($0) }
+        try pair(h, bike, .write)
+        #expect(h.link.state.isReady && presses.isEmpty)
+        for byte in [0x04, 0x09, 0x05] as [UInt8] { bike.say([byte], on: HondaGATT.buttons, to: h.link) }
+        #expect(presses == [HandlebarEvent(.select, .tap)] && h.link.state.isReady)
+    }
+
     private func agree(_ h: LinkHarness, _ bike: FakeBike) throws {
         #expect(bike.writes.last?.bytes == HondaCrypto.proof(shared))
         bike.answerAll(h.link)

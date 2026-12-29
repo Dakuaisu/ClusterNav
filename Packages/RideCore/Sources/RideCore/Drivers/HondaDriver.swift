@@ -13,6 +13,20 @@ enum HondaGATT {
     static let assign = "4F5FBE6B-474B-4820-833F-95BFBF525D9F"
     static let screen = "D2E23443-F1AD-4293-A70B-A9FD163F7B00"
     static let buttons = "6C060578-D1D9-460A-B86F-EB97F01B2227"
+
+    /// One byte a press, after ScooterLink's protocol notes; see docs/protocol/provenance.md. Nil for the volume, which is
+    /// iOS's, and for 9 and 10, which only say whose screen is shown.
+    static func button(_ byte: UInt8) -> HandlebarButton? {
+        switch byte {
+        case 0x01: .previous
+        case 0x02: .next
+        case 0x03: .back
+        case 0x04: .select
+        case 0x07: .mute
+        case 0x08: .menu
+        default: nil
+        }
+    }
 }
 
 struct HondaDriver: ClusterDriver {
@@ -144,6 +158,9 @@ struct HondaSession: ClusterSession {
             guard bytes.count >= 3, bytes[0] == 0x0A, bytes[2] == 1 else { return [] }
             stage = .ready
             return [.ready]
+        case (.ready, HondaGATT.buttons):
+            guard bytes.count == 1, let button = HondaGATT.button(bytes[0]) else { return [] }
+            return [.button(HandlebarEvent(button, .tap))]
         default:
             return []
         }

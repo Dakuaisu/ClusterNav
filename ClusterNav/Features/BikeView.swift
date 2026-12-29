@@ -113,6 +113,14 @@ struct BikeView: View {
                             Text("The display takes the place of the bike here: the app talks to one device at a time. To go back to the bike's own dashboard, tap Disconnect, scan, and pick the bike.")
                                 .accessibilityIdentifier("openHUDNote")
                         }
+                        if model.bike.profile.reportsButtons {
+                            NavigationLink {
+                                HandlebarButtonsView()
+                            } label: {
+                                Label("Handlebar buttons", systemImage: "dpad")
+                            }
+                            .accessibilityIdentifier("bikeHandlebarButtonsLink")
+                        }
                         if model.bike.profile.answersOnPhone {
                             Button("Enter the dashboard's code again") { model.bike.pairAgain() }
                                 .accessibilityIdentifier("pairAgainButton")

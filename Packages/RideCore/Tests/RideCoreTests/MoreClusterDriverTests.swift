@@ -184,6 +184,36 @@ struct HondaDriverTests {
         #expect(later.received([1], from: HondaGATT.securityStatus).first == proof.first)
     }
 
+    /// Up to where the bike says that the phone's screen is shown.
+    private func session(upToTheScreen: Bool = true) throws -> HondaSession {
+        let shared = [UInt8](1...16)
+        var session = HondaSession(key: shared)
+        _ = session.start()
+        _ = session.received([1], from: HondaGATT.securityStatus)
+        _ = session.received([0, 0] + (try #require(HondaCrypto.aes(0, shared, [1, 9, 0, 0, 0]))), from: HondaGATT.securityAnswer)
+        for item in HondaSession.assignments { _ = session.received(Array(item[0...2]) + [1], from: HondaGATT.assign) }
+        if upToTheScreen { #expect(session.received([0x0A, 0, 1], from: HondaGATT.screen) == [.ready]) }
+        return session
+    }
+
+    /// One byte for each press, after ScooterLink's notes. The dashboard sends more of them while the button is held.
+    @Test func buttonsAreReportedOnceTheScreenIsUp() throws {
+        var session = try session()
+        let meanings: [(UInt8, HandlebarButton?)] = [(0x01, .previous), (0x02, .next), (0x03, .back), (0x04, .select), (0x05, nil), (0x06, nil), (0x07, .mute),
+                                                     (0x08, .menu), (0x09, nil), (0x0A, nil), (0x00, nil), (0x0B, nil), (0xFF, nil)]
+        for (byte, button) in meanings {
+            let expected = button.map { [ClusterStep.button(HandlebarEvent($0, .tap))] } ?? []
+            #expect(session.received([byte], from: HondaGATT.buttons) == expected, "\(byte)")
+        }
+        for odd in [[], [4, 0], [4, 4]] as [[UInt8]] { #expect(session.received(odd, from: HondaGATT.buttons).isEmpty) }
+        #expect(session.received([4], from: HondaGATT.assign).isEmpty && ClusterProfile.honda.reportsButtons)
+    }
+
+    @Test func nothingIsReportedBeforeTheScreenIsUp() throws {
+        var session = try session(upToTheScreen: false)
+        #expect(session.received([4], from: HondaGATT.buttons).isEmpty)
+    }
+
     @Test func aBikePairedElsewhereOrAWrongAnswerIsRefused() {
         var session = HondaSession(key: nil)
         _ = session.start()

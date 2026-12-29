@@ -73,6 +73,19 @@ struct HandlebarPressTests {
         #expect(decided.map(\.0) == [900] && decided.map(\.1) == long(.select) && recognizer.deadline == nil)
     }
 
+    /// Every 0.3 seconds for a second and a half, as published for a PCX125.
+    @Test func aHeldHondaButtonIsOneLongPress() {
+        var decided: [HandlebarInput] = []
+        for _ in 0..<5 {
+            decided += recognizer.handle(HandlebarEvent(.select, .tap))
+            pass(300)
+            decided += recognizer.poll()
+        }
+        pass(600)
+        decided += recognizer.poll()
+        #expect(decided == long(.select))
+    }
+
     @Test func oneTapIsAShortPressOnceTheButtonIsKnownToBeUp() {
         #expect(recognizer.handle(HandlebarEvent(.select, .tap)).isEmpty)
         #expect(recognizer.deadline == clock.now + .milliseconds(600))

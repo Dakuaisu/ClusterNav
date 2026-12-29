@@ -135,6 +135,28 @@ struct HandlebarActionTests {
         #expect(h.speech.texts.last == "Indicaciones por voz desactivadas.")
     }
 
+    /// A Honda says only that a button was pressed, again and again while it is held.
+    @Test func aHeldSelectBlocksTheRoadAndATapRepeatsTheDirection() {
+        ride()
+        h.wait()
+        h.spy.riddenLine = (RouteLine(points: [h.office, FakeDirections.point(h.office, x: 0, y: 9_000)])!, 0)
+        h.emit(metres: 300)
+        h.speech.finish()
+        h.model.handlebar.usesDashboardButtons = true
+        h.model.bike.onButton?(HandlebarEvent(.select, .tap))
+        let before = h.speech.texts.count
+        h.timers.advance(by: .milliseconds(700))
+        #expect(h.speech.texts.count == before + 1 && h.speech.texts.last?.contains("300 metres") == true && h.model.blocked.isEmpty)
+        h.speech.finish()
+        h.wait(1)
+        for _ in 0..<5 {
+            h.model.bike.onButton?(HandlebarEvent(.select, .tap))
+            h.timers.advance(by: .milliseconds(300))
+        }
+        h.wait(1)
+        #expect(h.model.blocked.count == 1 && h.speech.texts.last == "Looking for a way round the next 500 metres.")
+    }
+
     private static let c = 0x06, n = 0x11
 
     /// A friend's name typed during a ride must not skip a stop.

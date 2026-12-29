@@ -179,7 +179,7 @@ struct OpenHUDTests {
         for bad in [[0x82, 9, 1], [0x82, 1, 3], [0x82, 0, 1], [0x82, 1]] as [[UInt8]] { #expect(session.received(bad, from: OpenHUD.events).isEmpty) }
         let all = (1...8).flatMap { session.received([0x82, $0, 1], from: OpenHUD.events) }
         #expect(all == [.select, .back, .next, .previous, .up, .down, .left, .right].map { .button(HandlebarEvent($0, .press(.short))) }, "the order in the specification")
-        #expect(ClusterProfile.all.filter(\.reportsButtons).map(\.id) == [.openHUD])
+        #expect(ClusterProfile.openHUD.reportsButtons)
     }
 
     @Test func whatADisplaySaysBeforeItsHelloIsIgnored() {
