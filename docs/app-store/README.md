@@ -93,7 +93,7 @@ They show the real app in the simulator, with sample rides, places and friends a
 | Field | Value |
 | --- | --- |
 | Categories | Navigation, then Travel |
-| Support URL | `https://github.com/Dakuaisu/ClusterNav/issues` |
+| Support URL | `https://dakuaisu.github.io/ClusterNav/support.html` (needs GitHub Pages, as below) |
 | Marketing URL | `https://github.com/Dakuaisu/ClusterNav` |
 | Privacy Policy URL | `https://dakuaisu.github.io/ClusterNav/privacy.html` (needs GitHub Pages: **Settings → Pages → Deploy from a branch → main, /docs**) |
 | App Privacy | Data Not Collected, the same as the app's privacy manifest |
