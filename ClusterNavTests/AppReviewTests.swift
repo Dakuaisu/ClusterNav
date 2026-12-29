@@ -73,7 +73,7 @@ struct AppReviewTests {
         #expect(own.contains { $0.text.hasPrefix("Required Notice: Copyright 2026 Dakuaisu") })
         #expect(own.contains { $0.isHeading && $0.text == "Noncommercial Purposes" })
         #expect(own.contains { $0.text == "Any noncommercial purpose is a permitted purpose." })
-        for name in ["Mano K", "th4rv4", "Sumedh Sankhe", "davi <davi@agst.dev>", "Google LLC", "END OF TERMS AND CONDITIONS"] {
+        for name in ["Mano K", "th4rv4", "Sumedh Sankhe", "davi <davi@agst.dev>", "Google LLC", "Open-Meteo.com", "END OF TERMS AND CONDITIONS"] {
             #expect(others.contains { $0.text.contains(name) }, "\(name)")
         }
         #expect((own + others).allSatisfy { !$0.text.contains(/^[#>]|\]\(|[`*\n]/) })

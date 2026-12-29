@@ -1,6 +1,6 @@
 # Third-party notices
 
-ClusterNav contains code that follows the projects below. Those parts keep the licences given here; everything else is under [ClusterNav's own licence](LICENSE.md).
+ClusterNav contains code that follows the projects below and uses the service noted here. The code keeps the licences given here; everything else is under [ClusterNav's own licence](LICENSE.md).
 
 ## Ride Relay (protocol encoders)
 
@@ -101,6 +101,11 @@ Wazeology: "Copyright 2026 davi <davi@agst.dev>"
 implementation, and the test target bundles its `decoding.csv` / `validityTests.csv`
 (https://github.com/google/open-location-code, commit 83986da0156bbf51fba33d0327d8ca4b7f955c89).
 Copyright Google LLC, licensed under the [Apache License, Version 2.0](#apache-license-version-20).
+
+## Open-Meteo (weather forecasts)
+
+The optional route forecast uses weather data by Open-Meteo.com (https://open-meteo.com/).
+The service's own terms apply; no Open-Meteo software is included in the app.
 
 ## Apache License, Version 2.0
 
