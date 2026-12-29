@@ -113,6 +113,69 @@ struct OfflineRideTests {
         }
     }
 
+    // MARK: Without signal the phone's own map can't show Apple's route
+
+    /// On a route from `source`, a few seconds after the last position, with a phone that can find routes everywhere.
+    private func riding(on source: RouteSource?, mapShows: Bool = true) -> RideHarness {
+        let h = RideHarness(onDeviceRouter: OnDeviceRouter(engine: FakeRouteEngine(), packs: FakePacks(), executor: .immediate))
+        h.model.showsOfflineMap = { mapShows }
+        if let source {
+            var held = route(h.spy.origin)
+            held.option.source = source
+            h.spy.heldRoute = held
+        }
+        h.startRide()
+        h.emit()
+        h.wait()
+        h.emit()
+        h.speech.finish()
+        return h
+    }
+
+    private static let ownRoute = "No signal. Following a route found on this phone."
+
+    @Test func losingSignalOnAnAppleRouteWithTheOfflineMapShowingPlansAgainOnThePhone() throws {
+        let h = riding(on: .apple), before = h.spy.requests.count, session = h.session
+        h.spy.options[0].source = .onDevice
+        h.connectivity.set(false)
+        let request = try #require(h.spy.requests.last)
+        #expect(h.spy.requests.count == before + 1 && request.reason == .manual && request.session == session && request.target == h.office)
+        h.spy.pendingReroute?(.success(()))
+        #expect(h.model.routeOperation == .idle && h.spy.committed.count == 2 && h.speech.texts.filter { $0 == Self.ownRoute }.count == 1, "\(h.speech.texts)")
+        h.connectivity.set(false)
+        h.wait()
+        #expect(h.speech.texts.filter { $0 == Self.ownRoute }.count == 1)
+    }
+
+    @Test func aQuietPlanThatFailsSaysNothingAndKeepsTheRoute() {
+        let h = riding(on: .apple), said = h.speech.texts
+        h.connectivity.set(false)
+        #expect(h.spy.pendingReroute != nil)
+        h.spy.pendingReroute?(.failure(.noRoute))
+        #expect(h.model.routeOperation == .idle && h.speech.texts == said && h.spy.committed.count == 1)
+        h.emit(metres: 200)
+        #expect(h.model.health.directionEligible, "Apple's route goes on guiding")
+    }
+
+    @Test func losingSignalWithoutTheOfflineMapShowingChangesNothing() {
+        let h = riding(on: .apple, mapShows: false), before = h.spy.requests.count
+        h.connectivity.set(false)
+        #expect(h.spy.requests.count == before)
+    }
+
+    @Test func losingSignalOnARouteFoundOnThePhoneChangesNothing() {
+        let h = riding(on: .onDevice), before = h.spy.requests.count
+        h.connectivity.set(false)
+        #expect(h.spy.requests.count == before)
+    }
+
+    /// The provider holds no calculated route then.
+    @Test func losingSignalOnASavedLineChangesNothing() {
+        let h = riding(on: nil), before = h.spy.requests.count
+        h.connectivity.set(false)
+        #expect(h.spy.requests.count == before)
+    }
+
     @Test func whereAppleKnowsNoWayBackItIsAskedAgainFurtherOn() {
         h.startRide()
         h.emit()

@@ -85,7 +85,7 @@ final class SpyProvider: LiveNavigationProvider {
     var startCheck = StartCheck.ready
     var commitSucceeds = true
     let origin = Coordinate(latitude: 12.97, longitude: 77.59)!
-    let options = [
+    var options = [
         RouteOption(id: 0, name: "Outer Ring Road", distanceMetres: 5_400, expectedSeconds: 1_200, hasTolls: false, hasHighways: true),
         RouteOption(id: 2, name: "Old Airport Road", distanceMetres: 5_100, expectedSeconds: 1_380, hasTolls: false, hasHighways: false),
     ]

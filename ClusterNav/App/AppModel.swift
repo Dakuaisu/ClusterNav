@@ -421,6 +421,8 @@ final class AppModel {
         let generation: RouteGeneration
         let pending: PendingDestination
         let deadline: TimerToken
+        /// Nobody asked for it, so if it fails nothing is said and the ride goes on as it was.
+        var quiet = false
     }
 
     /// A calculated route awaiting Start (initial, recovery or next leg). No authority until committed.
@@ -1484,7 +1486,7 @@ final class AppModel {
 
     /// Authorises and prepares one route. Nothing active changes until commit.
     private func requestRoute(_ reason: RouteReason, context proposed: RideContext, pending: PendingDestination,
-                              fix: FixRequirement? = nil) {
+                              fix: FixRequirement? = nil, quiet: Bool = false) {
         // The rider's current avoid-tolls/highways choice applies to every calculation;
         // it becomes the ride's own only when this route is committed.
         var context = proposed
@@ -1553,7 +1555,7 @@ final class AppModel {
         let deadline = timers.schedule(after: wait + Self.operationDeadline) { [weak self] in self?.operationTimedOut(id) }
         operation = Operation(id: id, ticket: ticket, reason: reason, context: context, session: session,
                               sourceSession: coordinator.session,
-                              generation: generation, pending: pending, deadline: deadline)
+                              generation: generation, pending: pending, deadline: deadline, quiet: quiet)
         monitor.withdrawOffer()
         monitor.dropCheck()
         if reason == .manual || reason == .offRoute, isRiding, coordinator.session == session {
@@ -1808,11 +1810,25 @@ final class AppModel {
     private func connectivityChanged(online: Bool) {
         record(.network(online: online))
         group.networkChanged(online: online)
-        guard online else { return }
+        guard online else { return replanOnDeviceIfNeeded() }
         fetchNextLeg()
         // Off the route, or on the way to one: don't wait for the next try to come round.
         rerouteOnceAllowed()
     }
+
+    /// Set by the offline map: true while it is on screen, or would be when the Ride tab is opened.
+    @ObservationIgnored var showsOfflineMap: () -> Bool = { false }
+
+    /// The offline map may not draw Apple's route, so without signal the rest of the ride is planned again on the phone. The
+    /// ride, its stops and its turn on the dashboard stay as they are until that route is there.
+    func replanOnDeviceIfNeeded() {
+        guard mode == .live, case .navigating(let pending) = stage, let ride, !arrivalFinalized, operation == nil, !connectivity.isOnline, showsOfflineMap(),
+              routeApproach == nil, guidance?.state == .active, provider?.heldRoute?.isAppleDerived == true,
+              let here = provider?.lastFix?.sample.coordinate, onDeviceRouter?.covers(here, ride.activeTarget.coordinate) == true else { return }
+        requestRoute(.manual, context: ride, pending: pending, quiet: true)
+    }
+
+    private static let followingOwnRoute = SpokenLine("No signal. Following a route found on this phone.", "Sin señal. Sigues una ruta calculada en el teléfono.")
 
     /// Off the route, or on the way to one, with signal again. An attempt that failed a moment
     /// ago may still hold the next one back; without this it would wait for the engine's turn.
@@ -1905,6 +1921,9 @@ final class AppModel {
         } else { false }
         finishOperation(op)
         switch result {
+        case .failure(let failure) where op.quiet:
+            record(.routeRequest(Self.summary(for: failure)))
+            routeOperation = .idle
         case .failure(let failure):
             restoreReplacementInbox(op)
             record(.routeRequest(Self.summary(for: failure)))
@@ -1952,7 +1971,7 @@ final class AppModel {
                       let option = route.options.first,
                       provider?.commitPreparedRoute(route.handle, option: option.id) == true else {
                     provider?.discardPrepared(route.handle)
-                    if !keepReplacementMessage { routeOperation = .failed(op.reason, "The new route couldn't be used.") }
+                    if !keepReplacementMessage { routeOperation = op.quiet ? .idle : .failed(op.reason, "The new route couldn't be used.") }
                     break
                 }
                 coordinator.replaceRoute()
@@ -1963,6 +1982,7 @@ final class AppModel {
                 holdRoutes()
                 if !keepReplacementMessage { routeOperation = .idle }
                 guideOnNewRoute()
+                if op.quiet, option.source == .onDevice { voice.announce(Self.followingOwnRoute) }
             case .replacement:
                 guard isRiding, !arrivalFinalized, let source = op.sourceSession, coordinator.session == source,
                       let option = route.options.first,
