@@ -3,6 +3,10 @@ import ObjectiveC
 import Observation
 import RideCore
 
+enum HeadsetWake: String, CaseIterable {
+    case off, silent, chime
+}
+
 /// Speaks text; reports when an utterance with a given tag finished or was cancelled.
 @MainActor
 protocol SpeechClient: AnyObject {
@@ -11,15 +15,15 @@ protocol SpeechClient: AnyObject {
     var voiceIdentifier: String? { get set }
     /// What the voice in use speaks.
     var language: SpeechLanguage { get }
-    /// With `chime`, a soft tone first and a moment for a headset to wake up.
-    func speak(_ text: String, tag: Int, chime: Bool)
+    /// A sleeping headset may need a quiet signal before the first word.
+    func speak(_ text: String, tag: Int, wake: HeadsetWake, lead: Duration)
     func stop()
     /// After the audio system was restarted: nothing made before that makes a sound any more.
     func rebuild()
 }
 
 extension SpeechClient {
-    func speak(_ text: String, tag: Int) { speak(text, tag: tag, chime: false) }
+    func speak(_ text: String, tag: Int) { speak(text, tag: tag, wake: .off, lead: .zero) }
 }
 
 enum AudioRouteChange: Equatable {
@@ -87,7 +91,8 @@ final class VoiceGuide {
     @ObservationIgnored private var interruptedAt: ContinuousClock.Instant?
 
     /// Helmet headsets sleep between directions and swallow the first words.
-    @ObservationIgnored var chimes = true
+    @ObservationIgnored var wake: HeadsetWake = .chime
+    @ObservationIgnored var wakeLead: Duration = .milliseconds(600)
     static let headsetSleepsAfter: Duration = .seconds(3)
     @ObservationIgnored private var lastSound: ContinuousClock.Instant?
     @ObservationIgnored private let now: () -> ContinuousClock.Instant
@@ -335,7 +340,7 @@ final class VoiceGuide {
         nextTag += 1
         current = (nextTag, prompt)
         let asleep = lastSound.map { now() - $0 > Self.headsetSleepsAfter } ?? true
-        speech.speak(prompt.text, tag: nextTag, chime: chimes && asleep && audio.isExternalOutput)
+        speech.speak(prompt.text, tag: nextTag, wake: asleep && audio.isExternalOutput ? wake : .off, lead: wakeLead)
         lastSound = now()
     }
 
@@ -458,15 +463,14 @@ final class VoiceGuide {
 
 enum HeadsetChime {
     static let seconds = 0.15
-    /// From the start of the tone to the first word.
-    static let leadSeconds = 0.6
-
     /// One soft note that fades in and out, as a small WAV file.
-    static let wave: Data = {
+    static let wave = wave(seconds: seconds, amplitude: 0.25)
+
+    static func wave(seconds: Double, amplitude: Double) -> Data {
         let rate = 22_050.0, count = Int(seconds * rate)
         let samples = (0..<count).map { i -> Int16 in
             let time = Double(i) / rate
-            return Int16(sin(2 * .pi * 880 * time) * pow(sin(.pi * time / seconds), 2) * 0.25 * Double(Int16.max))
+            return Int16(sin(2 * .pi * 880 * time) * pow(sin(.pi * time / seconds), 2) * amplitude * Double(Int16.max))
         }
         var data = Data()
         func add<T: FixedWidthInteger>(_ value: T) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
@@ -475,7 +479,7 @@ enum HeadsetChime {
         data.append(contentsOf: Array("data".utf8)); add(UInt32(count * 2))
         samples.forEach { add($0) }
         return data
-    }()
+    }
 }
 
 @MainActor
@@ -496,7 +500,7 @@ final class SystemSpeechClient: NSObject, SpeechClient, AVSpeechSynthesizerDeleg
     /// Looking through the installed voices takes a moment, so the answer is kept until they change.
     private var voice: AVSpeechSynthesisVoice?
     private var voicesChanged: NotificationToken?
-    private lazy var tone = try? AVAudioPlayer(data: HeadsetChime.wave)
+    private var tone: AVAudioPlayer?
 
     init(_ make: @escaping () -> AVSpeechSynthesizer = { AVSpeechSynthesizer() }) {
         self.make = make
@@ -526,7 +530,7 @@ final class SystemSpeechClient: NSObject, SpeechClient, AVSpeechSynthesizerDeleg
 
     var language: SpeechLanguage { SpeechLanguage(code: currentVoice()?.language) }
 
-    func speak(_ text: String, tag: Int, chime: Bool) {
+    func speak(_ text: String, tag: Int, wake: HeadsetWake, lead: Duration) {
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = currentVoice()
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
@@ -534,10 +538,15 @@ final class SystemSpeechClient: NSObject, SpeechClient, AVSpeechSynthesizerDeleg
         let id = UUID()
         objc_setAssociatedObject(utterance, Self.utteranceIDPointer, id, .OBJC_ASSOCIATION_RETAIN)
         tags[id] = tag
-        if chime, let tone {
-            tone.currentTime = 0
-            tone.play()
-            utterance.preUtteranceDelay = HeadsetChime.leadSeconds
+        let sound: Data? = switch wake {
+        case .off: nil
+        case .silent: HeadsetChime.wave(seconds: lead.seconds, amplitude: 0.001)
+        case .chime: HeadsetChime.wave
+        }
+        if let sound, let player = try? AVAudioPlayer(data: sound) {
+            tone = player
+            player.play()
+            utterance.preUtteranceDelay = lead.seconds
         }
         synthesizer.speak(utterance)
     }
@@ -554,7 +563,7 @@ final class SystemSpeechClient: NSObject, SpeechClient, AVSpeechSynthesizerDeleg
         synthesizer.delegate = nil
         synthesizer = make()
         synthesizer.delegate = self
-        tone = try? AVAudioPlayer(data: HeadsetChime.wave)
+        tone = nil
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {

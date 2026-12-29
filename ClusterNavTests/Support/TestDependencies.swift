@@ -19,10 +19,10 @@ final class FakeSpeech: SpeechClient {
     private(set) var spoken: [(text: String, tag: Int)] = []
     private(set) var stops = 0
 
-    private(set) var chimes = 0
-    func speak(_ text: String, tag: Int, chime: Bool) {
+    private(set) var wakes: [(mode: HeadsetWake, lead: Duration)] = []
+    func speak(_ text: String, tag: Int, wake: HeadsetWake, lead: Duration) {
         spoken.append((text, tag))
-        if chime { chimes += 1 }
+        wakes.append((wake, lead))
     }
     func stop() { stops += 1 }
     private(set) var rebuilds = 0

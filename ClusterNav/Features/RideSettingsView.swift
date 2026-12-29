@@ -31,9 +31,20 @@ struct RideSettingsView: View {
                         }
                         .disabled(!model.voiceEnabled)
                         .accessibilityIdentifier("voicePickerLink")
-                        Toggle("Chime before directions", isOn: $model.chimesBeforeDirections)
-                            .disabled(!model.voiceEnabled)
-                            .accessibilityIdentifier("chimeToggle")
+                        Picker("Headset wake", selection: $model.headsetWake) {
+                            Text("Off").tag(HeadsetWake.off)
+                            Text("Silent").tag(HeadsetWake.silent)
+                            Text("Chime").tag(HeadsetWake.chime)
+                        }
+                        .disabled(!model.voiceEnabled)
+                        .accessibilityIdentifier("headsetWakePicker")
+                        Picker("Lead time", selection: $model.wakeLead) {
+                            Text("0.2 s").tag(Duration.milliseconds(200))
+                            Text("0.3 s").tag(Duration.milliseconds(300))
+                            Text("0.6 s").tag(Duration.milliseconds(600))
+                        }
+                        .disabled(!model.voiceEnabled || model.headsetWake == .off)
+                        .accessibilityIdentifier("headsetWakeLeadPicker")
                         Toggle("Speak group ride news", isOn: $model.speaksGroupNews)
                             .disabled(!model.voiceEnabled)
                             .accessibilityIdentifier("groupVoiceToggle")
@@ -47,7 +58,7 @@ struct RideSettingsView: View {
                     } header: {
                         Text("Voice")
                     } footer: {
-                        Text("Uses whatever audio output the phone has chosen (helmet, earphones or speaker). Concise skips the early 1 km warning and road names. Essential gives one cue near each turn. The chime plays only through a headset that has been quiet for a few seconds, to wake it before the first word. With group ride news off, messages from friends, calls for help included, only show on the screen. If your headset disconnects, voice pauses until it's back or you allow the speaker.")
+                        Text("Uses whatever audio output the phone has chosen (helmet, earphones or speaker). Concise skips the early 1 km warning and road names. Essential gives one cue near each turn. Headset wake plays only after a headset has been quiet for a few seconds. Silent uses a very quiet tone; neither mode has been tried on a helmet headset. With group ride news off, messages from friends, calls for help included, only show on the screen. If your headset disconnects, voice pauses until it's back or you allow the speaker.")
                     }
 
                     Section {

@@ -192,10 +192,16 @@ final class AppModel {
             voice.style = voiceStyle
         }
     }
-    var chimesBeforeDirections: Bool {
+    var headsetWake: HeadsetWake {
         didSet {
-            defaults.set(chimesBeforeDirections, forKey: Self.chimeKey)
-            voice.chimes = chimesBeforeDirections
+            defaults.set(headsetWake.rawValue, forKey: Self.headsetWakeKey)
+            voice.wake = headsetWake
+        }
+    }
+    var wakeLead: Duration {
+        didSet {
+            defaults.set(Int((wakeLead.seconds * 1_000).rounded()), forKey: Self.wakeLeadKey)
+            voice.wakeLead = wakeLead
         }
     }
     /// The voice for spoken directions; nil for the best one installed.
@@ -485,6 +491,8 @@ final class AppModel {
     private static let groupVoiceKey = "speaksGroupNews"
     private static let voiceStyleKey = "voiceStyle"
     private static let chimeKey = "chimesBeforeDirections"
+    private static let headsetWakeKey = "headsetWake"
+    private static let wakeLeadKey = "headsetWakeLeadMilliseconds"
     private static let voiceIdentifierKey = "voiceIdentifier"
     private static let routePreferencesKey = "routePreferences"
     private static let energyKey = "energySaving"
@@ -559,9 +567,14 @@ final class AppModel {
         let chosenVoice = defaults.string(forKey: Self.voiceIdentifierKey)
         voiceIdentifier = chosenVoice
         voice.voiceIdentifier = chosenVoice
-        let chimes = defaults.object(forKey: Self.chimeKey) as? Bool ?? true
-        chimesBeforeDirections = chimes
-        voice.chimes = chimes
+        let wake = defaults.string(forKey: Self.headsetWakeKey).flatMap(HeadsetWake.init(rawValue:))
+            ?? ((defaults.object(forKey: Self.chimeKey) as? Bool ?? true) ? .chime : .off)
+        headsetWake = wake
+        voice.wake = wake
+        let savedLead = defaults.integer(forKey: Self.wakeLeadKey)
+        let lead: Duration = .milliseconds([200, 300, 600].contains(savedLead) ? savedLead : 600)
+        wakeLead = lead
+        voice.wakeLead = lead
         routePreferences = defaults.data(forKey: Self.routePreferencesKey)
             .flatMap { try? JSONDecoder().decode(RoutePreferences.self, from: $0) } ?? RoutePreferences()
         energySaving = defaults.bool(forKey: Self.energyKey)

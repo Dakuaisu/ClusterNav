@@ -262,7 +262,7 @@ struct VoiceRecoveryTests {
         watch.now += .seconds(5)
         voice.announce(SpokenLine("No GPS.", ""))
         voice.setEligible(false)
-        #expect(speech.texts.last == "No GPS." && speech.chimes == 1)
+        #expect(speech.texts.last == "No GPS." && speech.wakes.filter { $0.mode == .chime }.count == 1)
     }
 
     // MARK: The audio system
