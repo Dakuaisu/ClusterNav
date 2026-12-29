@@ -313,6 +313,7 @@ final class AppModel {
     let garage: GarageStore
     let garageReminders: GarageReminders
     let vault: DocumentVault
+    var viewingVaultDocument = false
     let tracks: RideTrackStore
     let setup: BikeSetupModel
     let routes: RouteLibrary

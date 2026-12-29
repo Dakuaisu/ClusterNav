@@ -15,25 +15,19 @@ protocol VaultKeyStore: Sendable {
     func exists() async throws -> Bool
     func delete() async throws
     func rebind(reason: String) async throws
+    func takeBiometricRebindOffer() async throws -> Bool
     var biometricState: VaultBiometricState { get }
 }
 
+extension VaultKeyStore {
+    func takeBiometricRebindOffer() async throws -> Bool { false }
+}
+
 final class KeychainVaultKeyStore: VaultKeyStore, @unchecked Sendable {
-    private struct Fingerprint: Codable, Sendable {
-        let hash: Data?
-        let api: Int
-        let system: Int
-
-        func compared(with other: Fingerprint) -> VaultBiometricState {
-            guard api == other.api, system == other.system else { return .unknown }
-            return VaultBiometricState.compare(hash, other.hash)
-        }
-    }
-
     private struct Metadata: Codable, Sendable {
         var ready: Bool
         let generation: Int
-        let fingerprint: Fingerprint
+        let fingerprint: VaultBiometricFingerprint
     }
 
     private struct Slot: Sendable {
@@ -44,12 +38,16 @@ final class KeychainVaultKeyStore: VaultKeyStore, @unchecked Sendable {
     private static let queue = DispatchQueue(label: "ClusterNav.vault.keychain", qos: .userInitiated)
     private let service: String
     private let account: String
+    private let readBiometry: @Sendable (LAContext) -> VaultBiometricFingerprint
     private let stateLock = NSLock()
     private var lastState: VaultBiometricState = .unknown
+    private var lastFingerprint: VaultBiometricFingerprint?
 
-    init(service: String = "com.n250ride.vault", account: String = "key") {
+    init(service: String = "com.n250ride.vault", account: String = "key",
+         readBiometry: @escaping @Sendable (LAContext) -> VaultBiometricFingerprint = VaultBiometricFingerprint.read) {
         self.service = service
         self.account = account
+        self.readBiometry = readBiometry
     }
 
     var biometricState: VaultBiometricState {
@@ -65,7 +63,8 @@ final class KeychainVaultKeyStore: VaultKeyStore, @unchecked Sendable {
                 let context = self.context(reason: reason)
                 let data = try self.read(slot, context: context)
                 if !slot.metadata.ready { try self.markReady(slot, context: context) }
-                self.setState(slot.metadata.fingerprint.compared(with: self.fingerprint(context)))
+                let current = self.readBiometry(context)
+                self.setState(slot.metadata.fingerprint.compared(with: current), fingerprint: current)
                 return SymmetricKey(data: data)
             }
             let key = SymmetricKey(size: .bits256)
@@ -74,7 +73,8 @@ final class KeychainVaultKeyStore: VaultKeyStore, @unchecked Sendable {
             let slot = try self.add(data, generation: 0, context: context)
             guard try self.read(slot, context: context) == data else { throw VaultKeyError.invalidKey }
             try self.markReady(slot, context: context)
-            self.setState(slot.metadata.fingerprint.compared(with: self.fingerprint(context)))
+            let current = self.readBiometry(context)
+            self.setState(slot.metadata.fingerprint.compared(with: current), fingerprint: current)
             return key
         }
     }
@@ -86,6 +86,8 @@ final class KeychainVaultKeyStore: VaultKeyStore, @unchecked Sendable {
     func delete() async throws {
         try await perform {
             for slot in try self.slots() { try self.delete(slot) }
+            let status = SecItemDelete(self.offerQuery() as CFDictionary)
+            guard status == errSecSuccess || status == errSecItemNotFound else { throw VaultKeyError.keychain(status) }
             self.setState(.unknown)
         }
     }
@@ -99,8 +101,27 @@ final class KeychainVaultKeyStore: VaultKeyStore, @unchecked Sendable {
             let replacement = try self.add(data, generation: old.metadata.generation + 1, context: context)
             guard try self.read(replacement, context: context) == data else { throw VaultKeyError.invalidKey }
             try self.markReady(replacement, context: context)
-            self.setState(replacement.metadata.fingerprint.compared(with: self.fingerprint(context)))
+            let current = self.readBiometry(context)
+            self.setState(replacement.metadata.fingerprint.compared(with: current), fingerprint: current)
             for slot in slots { try self.delete(slot) }
+        }
+    }
+
+    func takeBiometricRebindOffer() async throws -> Bool {
+        try await perform {
+            guard let fingerprint = self.offerFingerprint(), fingerprint != (try self.readOffer()) else { return false }
+            let token = try JSONEncoder().encode(fingerprint)
+            let query = self.offerQuery()
+            let changes: [CFString: Any] = [kSecValueData: token]
+            let updated = SecItemUpdate(query as CFDictionary, changes as CFDictionary)
+            if updated == errSecSuccess { return true }
+            guard updated == errSecItemNotFound else { throw VaultKeyError.keychain(updated) }
+            var item = query
+            item[kSecAttrAccessible] = kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly
+            item[kSecValueData] = token
+            let added = SecItemAdd(item as CFDictionary, nil)
+            guard added == errSecSuccess else { throw VaultKeyError.keychain(added) }
+            return true
         }
     }
 
@@ -113,31 +134,49 @@ final class KeychainVaultKeyStore: VaultKeyStore, @unchecked Sendable {
         }
     }
 
-    private func setState(_ value: VaultBiometricState) {
+    private func setState(_ value: VaultBiometricState, fingerprint: VaultBiometricFingerprint? = nil) {
         stateLock.lock()
         defer { stateLock.unlock() }
         lastState = value
+        lastFingerprint = fingerprint
+    }
+
+    private func offerFingerprint() -> VaultBiometricFingerprint? {
+        stateLock.lock()
+        let fingerprint = lastState == .changed ? lastFingerprint : nil
+        stateLock.unlock()
+        guard let fingerprint, fingerprint.hash != nil else { return nil }
+        let current = readBiometry(LAContext())
+        guard fingerprint.compared(with: current) == .unchanged else {
+            setState(.unknown)
+            return nil
+        }
+        return current
+    }
+
+    private func offerQuery() -> [CFString: Any] {
+        [kSecClass: kSecClassGenericPassword, kSecAttrService: service + ".biometry-offer",
+         kSecAttrAccount: account, kSecAttrSynchronizable: false]
+    }
+
+    private func readOffer() throws -> VaultBiometricFingerprint? {
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        var request = offerQuery()
+        request[kSecReturnData] = true
+        request[kSecUseAuthenticationContext] = context
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(request as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess else { throw VaultKeyError.keychain(status) }
+        guard let data = result as? Data else { throw VaultKeyError.invalidMetadata }
+        return try JSONDecoder().decode(VaultBiometricFingerprint.self, from: data)
     }
 
     private func context(reason: String) -> LAContext {
         let context = LAContext()
         context.localizedReason = reason
         return context
-    }
-
-    private func fingerprint(_ context: LAContext) -> Fingerprint {
-        var error: NSError?
-        let available = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
-        let hash: Data?
-        let api: Int
-        if #available(iOS 18, *) {
-            api = 18
-            hash = available ? context.domainState.biometry.stateHash : nil
-        } else {
-            api = 17
-            hash = available ? context.evaluatedPolicyDomainState : nil
-        }
-        return Fingerprint(hash: hash, api: api, system: ProcessInfo.processInfo.operatingSystemVersion.majorVersion)
     }
 
     private func query(_ account: String? = nil) -> [CFString: Any] {
@@ -190,7 +229,7 @@ final class KeychainVaultKeyStore: VaultKeyStore, @unchecked Sendable {
             throw VaultKeyError.accessControlUnavailable
         }
         let slot = Slot(account: account + "." + UUID().uuidString,
-                        metadata: Metadata(ready: false, generation: generation, fingerprint: fingerprint(context)))
+                        metadata: Metadata(ready: false, generation: generation, fingerprint: readBiometry(context)))
         var request = query(slot.account)
         request[kSecAttrAccessControl] = access
         request[kSecAttrGeneric] = try JSONEncoder().encode(slot.metadata)

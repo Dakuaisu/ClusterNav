@@ -41,6 +41,30 @@ struct VaultKeyStoreTests {
         #expect(VaultBiometricState.compare(original, nil) == .unknown)
     }
 
+    /// A new enrolment is offered once, including across fresh vault sessions.
+    @Test func theRebindOfferSurvivesReopening() async throws {
+        let service = "vault-test-\(UUID().uuidString)"
+        let original = KeychainVaultKeyStore(service: service, readBiometry: { _ in
+            VaultBiometricFingerprint(hash: Data([1]), api: 18, system: 27)
+        })
+        let key = try await original.key(reason: "Open test documents")
+        let changed = KeychainVaultKeyStore(service: service, readBiometry: { _ in
+            VaultBiometricFingerprint(hash: Data([2]), api: 18, system: 27)
+        })
+        let opened = try await changed.key(reason: "Open test documents")
+        #expect(opened == key)
+        #expect(try await changed.takeBiometricRebindOffer())
+        let reopened = KeychainVaultKeyStore(service: service, readBiometry: { _ in
+            VaultBiometricFingerprint(hash: Data([2]), api: 18, system: 27)
+        })
+        _ = try await reopened.key(reason: "Open test documents")
+        #expect(!(try await reopened.takeBiometricRebindOffer()))
+        try await reopened.rebind(reason: "Rebind test documents")
+        let rebound = try await reopened.key(reason: "Open test documents")
+        #expect(rebound == key && reopened.biometricState == .unchanged)
+        try await reopened.delete()
+    }
+
     /// The operating system needs a purpose before allowing Face ID.
     @Test func faceIDUsageIsDeclared() {
         let reason = Bundle.main.object(forInfoDictionaryKey: "NSFaceIDUsageDescription") as? String

@@ -43,6 +43,14 @@ struct GarageView: View {
                 }
                 .disabled(model.garage.isBlocked || model.garage.bikes.count >= GarageStore.maxBikes)
                 Section {
+                    NavigationLink {
+                        VaultView()
+                    } label: {
+                        Label("Documents", systemImage: "doc.text")
+                    }
+                    .accessibilityIdentifier("garageDocumentsLink")
+                }
+                Section {
                     Toggle("Service reminders", isOn: Binding(get: { model.garageReminders.enabled }, set: { on in
                         Task { await model.garageReminders.setEnabled(on, now: model.clock.wallNow) }
                     }))

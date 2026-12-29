@@ -13,7 +13,7 @@ final class DocumentVault {
     }
 
     static let maxDocuments = 20
-    static let maxBytes = 15 * 1_024 * 1_024
+    nonisolated static let maxBytes = 15 * 1_024 * 1_024
     private static let maxIndexBytes = 128 * 1_024
     private static let idleTime: Duration = .seconds(120)
 
@@ -22,6 +22,8 @@ final class DocumentVault {
     private(set) var documents: [VaultDocument] = []
     private(set) var missingDocuments: Set<UUID> = []
     private(set) var problem: String?
+    private(set) var deletionNeedsRetry = false
+    var canDeleteAll: Bool { state == .unlocked || state == .keyLost || deletionNeedsRetry }
 
     @ObservationIgnored private let keys: any VaultKeyStore
     @ObservationIgnored private let timers: RideTimers
@@ -52,7 +54,7 @@ final class DocumentVault {
     }
 
     func unlock(reason: String) async -> Bool {
-        guard !deleting, sceneIsActive else { return false }
+        guard !deleting, !deletionNeedsRetry, sceneIsActive else { return false }
         generation += 1
         let attempt = generation
         do {
@@ -104,7 +106,8 @@ final class DocumentVault {
             documents = []
             missingDocuments = []
             state = hasSealedFiles ? .locked : .empty
-            problem = "Couldn't open the documents. Check the phone's passcode and try again."
+            problem = hasSealedFiles ? "Couldn't open the documents. Check the phone's passcode and try again."
+                : "Documents need a device passcode. Check that one is set and try again."
             return false
         }
     }
@@ -132,6 +135,30 @@ final class DocumentVault {
         guard state == .unlocked else { return }
         idle?.cancel()
         idle = timers.schedule(after: Self.idleTime) { [weak self] in self?.lock() }
+    }
+
+    func takeBiometricRebindOffer() async -> Bool {
+        guard state == .unlocked, sceneIsActive else { return false }
+        let attempt = generation
+        do {
+            let offer = try await keys.takeBiometricRebindOffer()
+            return generation == attempt && state == .unlocked && sceneIsActive && offer
+        } catch {
+            if generation == attempt { problem = "Couldn't check whether biometric settings changed." }
+            return false
+        }
+    }
+
+    func rebind(reason: String) async -> Bool {
+        guard state == .unlocked else { return false }
+        let attempt = generation
+        do {
+            try await keys.rebind(reason: reason)
+            return generation == attempt && state == .unlocked && sceneIsActive
+        } catch {
+            if generation == attempt { problem = "Couldn't finish rebinding the documents. Unlock again to continue." }
+            return false
+        }
     }
 
     @discardableResult
@@ -194,6 +221,20 @@ final class DocumentVault {
         touch()
     }
 
+    func update(_ id: UUID, kind: VaultDocument.Kind, title: String, expiry: Date?) throws {
+        guard state == .unlocked, let key else { throw VaultError.locked }
+        guard let index = documents.firstIndex(where: { $0.id == id }) else { throw VaultError.missing }
+        var updated = documents
+        let name = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
+        updated[index].kind = kind
+        updated[index].title = name.isEmpty ? kind.title : name
+        updated[index].expiry = expiry
+        do { try writeIndex(updated, key: key) }
+        catch { throw VaultError.unavailable }
+        documents = updated
+        touch()
+    }
+
     func deleteAll() async throws {
         guard !deleting else { throw VaultError.unavailable }
         deleting = true
@@ -202,12 +243,14 @@ final class DocumentVault {
         do {
             let sealed = try sealedFiles()
             for url in sealed where url.lastPathComponent != "index.sealed" { try files.removeItem(at: url) }
+            try await keys.delete()
             if let index = sealed.first(where: { $0.lastPathComponent == "index.sealed" }) { try files.removeItem(at: index) }
             hasSealedFiles = false
+            deletionNeedsRetry = false
             state = .empty
-            try await keys.delete()
             problem = nil
         } catch {
+            deletionNeedsRetry = true
             problem = "Couldn't remove all documents and their key. Try again."
             throw VaultError.unavailable
         }
