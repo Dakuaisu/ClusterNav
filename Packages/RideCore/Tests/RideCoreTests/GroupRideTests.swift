@@ -359,4 +359,45 @@ struct GroupRideTests {
                           by: name, set: 1_800_000_000_000)
         #expect(try full.sealed(for: invite).count <= GroupMessage.maxSealedLength)
     }
+
+    /// Pins survive a normal message round trip with coordinates rounded for sharing.
+    @Test func hazardsRoundTripAndOlderMessagesHaveNoField() throws {
+        let place = Coordinate(latitude: 12.1234567, longitude: 77.1234567)!
+        let pin = GroupMessage.Hazard(kind: .pothole, at: place, age: 12)
+        var sent = message(1_800_000_000_000)
+        sent.hazards = [pin]
+        let opened = try #require(GroupMessage.open(frame: "0 " + sent.sealed(for: invite), invite: invite, now: today)).message
+        #expect(opened.hazards == [pin] && pin.at.latitude == 12.12346 && pin.at.longitude == 77.12346)
+        let older = message(1_800_000_000_000)
+        let data = try JSONEncoder().encode(older)
+        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let decoded = try JSONDecoder().decode(GroupMessage.self, from: data)
+        #expect(object["hazards"] == nil && decoded.hazards == nil)
+    }
+
+    /// Unknown kinds and expired or negative ages do not hide valid pins.
+    @Test func onlyKnownRecentHazardsAreKept() throws {
+        var unknown = GroupMessage.Hazard(kind: .pothole, at: at(0, 0), age: 1)
+        unknown.kind = "future"
+        let valid = (0..<5).map { GroupMessage.Hazard(kind: .gravel, at: at(0, Double($0)), age: Double($0)) }
+        let bad = [GroupMessage.Hazard(kind: .water, at: at(0, 0), age: -1),
+                   GroupMessage.Hazard(kind: .police, at: at(0, 0), age: 1_801)]
+        var sent = message(1_800_000_000_000)
+        sent.hazards = [unknown] + bad + valid
+        let opened = try #require(GroupMessage.open(frame: "0 " + sent.sealed(for: invite), invite: invite, now: today)).message
+        #expect(opened.hazards == Array(valid.prefix(4)))
+    }
+
+    /// One malformed pin, including null, must not discard the rider or later pins.
+    @Test func malformedHazardsDoNotHideTheRider() throws {
+        let id = UUID()
+        let json = """
+        {"v":1,"rider":"\(ravi.uuidString)","sent":5,"name":"Ravi",
+         "position":{"at":{"latitude":12.97,"longitude":77.59},"accuracy":5,"age":0},
+         "hazards":[{"id":"\(UUID().uuidString)","kind":"water","at":{"latitude":999,"longitude":0},"age":1},null,
+                    {"id":"\(id.uuidString)","kind":"roadblock","at":{"latitude":12.97,"longitude":77.59},"age":2}]}
+        """
+        let decoded = try JSONDecoder().decode(GroupMessage.self, from: Data(json.utf8))
+        #expect(decoded.rider == ravi && decoded.position != nil && decoded.hazards?.map(\.id) == [id])
+    }
 }

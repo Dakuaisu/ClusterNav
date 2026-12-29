@@ -107,6 +107,54 @@ public struct GroupMessage: Sendable, Equatable, Codable {
         case lead, sweep
     }
 
+    public enum HazardKind: String, Sendable, Codable, CaseIterable {
+        case pothole, gravel, water, police, roadblock
+    }
+
+    public struct Hazard: Sendable, Equatable, Codable {
+        public var id: UUID
+        public var kind: String
+        public var at: Coordinate
+        public var age: Double
+
+        public init(id: UUID = UUID(), kind: HazardKind, at: Coordinate, age: Double) {
+            self.init(id: id, rawKind: kind.rawValue, at: at, age: age)
+        }
+
+        private init(id: UUID, rawKind: String, at: Coordinate, age: Double) {
+            func rounded(_ value: Double) -> Double { (value * 100_000).rounded() / 100_000 }
+            self.id = id
+            kind = rawKind
+            self.at = Coordinate(latitude: rounded(at.latitude), longitude: rounded(at.longitude)) ?? at
+            self.age = age
+        }
+
+        private enum CodingKeys: String, CodingKey { case id, kind, at, age }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            self.init(id: try c.decode(UUID.self, forKey: .id), rawKind: try c.decode(String.self, forKey: .kind),
+                      at: try c.decode(Coordinate.self, forKey: .at), age: try c.decode(Double.self, forKey: .age))
+        }
+    }
+
+    private struct LossyHazards: Decodable {
+        var items: [Hazard] = []
+
+        init(from decoder: Decoder) {
+            guard var array = try? decoder.unkeyedContainer() else { return }
+            while !array.isAtEnd {
+                let index = array.currentIndex
+                if let item = try? array.decode(Hazard.self) {
+                    items.append(item)
+                } else if (try? array.decodeNil()) != true {
+                    _ = try? array.superDecoder()
+                }
+                if array.currentIndex == index { break }
+            }
+        }
+    }
+
     public static let version = 1
     /// The relay ends the connection of anyone sending more than this.
     public static let maxSealedLength = 2_048
@@ -127,9 +175,10 @@ public struct GroupMessage: Sendable, Equatable, Codable {
     public var plan: Plan?
     /// Raw, like a note's kind. See `Role`.
     public var role: String?
+    public var hazards: [Hazard]?
 
     public init(rider: UUID, sent: Int64, name: String, position: Position? = nil, note: SentNote? = nil,
-                meet: Meet? = nil, leaving: Bool? = nil, plan: Plan? = nil, role: Role? = nil) {
+                meet: Meet? = nil, leaving: Bool? = nil, plan: Plan? = nil, role: Role? = nil, hazards: [Hazard]? = nil) {
         self.rider = rider
         self.sent = sent
         self.name = Self.cleaned(name)
@@ -139,6 +188,24 @@ public struct GroupMessage: Sendable, Equatable, Codable {
         self.leaving = leaving
         self.plan = plan
         self.role = role?.rawValue
+        self.hazards = hazards
+    }
+
+    private enum CodingKeys: String, CodingKey { case v, rider, sent, name, position, note, meet, leaving, plan, role, hazards }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        v = try c.decode(Int.self, forKey: .v)
+        rider = try c.decode(UUID.self, forKey: .rider)
+        sent = try c.decode(Int64.self, forKey: .sent)
+        name = try c.decode(String.self, forKey: .name)
+        position = try c.decodeIfPresent(Position.self, forKey: .position)
+        note = try c.decodeIfPresent(SentNote.self, forKey: .note)
+        meet = try c.decodeIfPresent(Meet.self, forKey: .meet)
+        leaving = try c.decodeIfPresent(Bool.self, forKey: .leaving)
+        plan = try c.decodeIfPresent(Plan.self, forKey: .plan)
+        role = try c.decodeIfPresent(String.self, forKey: .role)
+        hazards = try c.decodeIfPresent(LossyHazards.self, forKey: .hazards)?.items
     }
 
     /// Joiners count as control characters, but emoji and Indian scripts are written with them.
@@ -182,6 +249,10 @@ public struct GroupMessage: Sendable, Equatable, Codable {
         if let plan = message.plan {
             message.plan?.by = cleaned(plan.by)
             if plan.places.isEmpty || plan.places.count > Itinerary.maxStops + 1 || !isNow(plan.set) { message.plan = nil }
+        }
+        if let hazards = message.hazards {
+            message.hazards = Array(hazards.filter { $0.age.isFinite && (0...1_800).contains($0.age)
+                && HazardKind(rawValue: $0.kind) != nil }.prefix(4))
         }
         if let p = message.position {
             guard p.accuracy.isFinite, (0...10_000).contains(p.accuracy), p.age.isFinite, (0...86_400).contains(p.age)
