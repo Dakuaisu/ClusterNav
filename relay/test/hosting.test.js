@@ -82,6 +82,20 @@ test("old addresses lead to the page and nothing else is published", { timeout: 
   for (const name of files) assert.ok(ALLOWED.some((pattern) => pattern.test(name)), name);
 });
 
+test("the page can be put on the Home Screen without a secret in it", { timeout: 20_000 }, async () => {
+  assert.match(read("join.html"), /<link rel="manifest" href="\/manifest\.webmanifest">/);
+  const answer = await get("/manifest.webmanifest"), manifest = await answer.json();
+  assert.match(answer.headers.get("content-type"), /^application\/manifest\+json/);
+  assert.deepEqual([manifest.id, manifest.start_url, manifest.scope], ["/join", "/join", "/"]);
+  assert.ok(!/[#?]/.test(manifest.id + manifest.start_url + manifest.scope));
+  assert.ok(manifest.icons.length === 3 && manifest.icons.some(({ purpose }) => purpose === "maskable"));
+  for (const { src, sizes, type } of manifest.icons) {
+    const picture = readFileSync(PUBLIC + src.slice(1));
+    // Width and height are the first two numbers of a PNG's first chunk.
+    assert.deepEqual([type, sizes, picture.toString("latin1", 1, 4)], ["image/png", `${picture.readUInt32BE(16)}x${picture.readUInt32BE(20)}`, "PNG"], src);
+  }
+});
+
 test("the page's code never builds markup from text and logs nothing", () => {
   const never = ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "setHTML", "eval(", "new Function",
     "console.", "localStorage", "sessionStorage", "hash: true", "importScriptInWorkers", "setRTLTextPlugin"];
