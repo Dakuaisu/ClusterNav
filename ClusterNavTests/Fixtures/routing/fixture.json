@@ -1,0 +1,119 @@
+{
+  "bounds": [
+    14.0,
+    36.0,
+    14.5,
+    36.25
+  ],
+  "image": "ghcr.io/valhalla/valhalla@sha256:1c68a8c0f870a018b3b04dddee4b21ef2f41d24bbda68fa7b48e2bee053d5eef",
+  "largestTileBytes": 1385416,
+  "osm": "malta-261228.osm.pbf",
+  "probe": {
+    "from": [
+      36.0282,
+      14.2905
+    ],
+    "to": [
+      36.03,
+      14.2795
+    ]
+  },
+  "requests": {
+    "alternates": {
+      "alternates": 2,
+      "costing": "motorcycle",
+      "costing_options": {
+        "motorcycle": {
+          "use_highways": 0.5,
+          "use_tolls": 0.5
+        }
+      },
+      "directions_type": "maneuvers",
+      "locations": [
+        {
+          "lat": 36.044,
+          "lon": 14.2395,
+          "type": "break"
+        },
+        {
+          "lat": 36.0252,
+          "lon": 14.299,
+          "type": "break"
+        }
+      ],
+      "roundabout_exits": true,
+      "units": "kilometers"
+    },
+    "probe": {
+      "costing": "motorcycle",
+      "directions_type": "none",
+      "locations": [
+        {
+          "lat": 36.0282,
+          "lon": 14.2905
+        },
+        {
+          "lat": 36.03,
+          "lon": 14.2795
+        }
+      ]
+    },
+    "turns": {
+      "alternates": 0,
+      "costing": "motorcycle",
+      "costing_options": {
+        "motorcycle": {
+          "use_highways": 0.5,
+          "use_tolls": 0.5
+        }
+      },
+      "directions_type": "maneuvers",
+      "locations": [
+        {
+          "lat": 36.044,
+          "lon": 14.2395,
+          "type": "break"
+        },
+        {
+          "lat": 36.0378,
+          "lon": 14.2945,
+          "type": "break"
+        }
+      ],
+      "roundabout_exits": true,
+      "units": "kilometers"
+    },
+    "two-legs": {
+      "alternates": 0,
+      "costing": "motorcycle",
+      "costing_options": {
+        "motorcycle": {
+          "use_highways": 0.5,
+          "use_tolls": 0.5
+        }
+      },
+      "directions_type": "maneuvers",
+      "locations": [
+        {
+          "lat": 36.044,
+          "lon": 14.2395,
+          "type": "break"
+        },
+        {
+          "lat": 36.0505,
+          "lon": 14.2645,
+          "type": "break"
+        },
+        {
+          "lat": 36.0378,
+          "lon": 14.2945,
+          "type": "break"
+        }
+      ],
+      "roundabout_exits": true,
+      "units": "kilometers"
+    }
+  },
+  "valhalla": "3.9.2",
+  "ways": "malta (all ways)"
+}

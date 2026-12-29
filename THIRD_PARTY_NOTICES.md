@@ -300,6 +300,14 @@ The project contributors grant MapTiler AG the license to give such
 exceptions on a commercial basis.
 ```
 
+## Test data from OpenStreetMap (not part of the app)
+
+The app's tests hold a small routing region, Gozo in Malta, and answers worked out from it
+(ClusterNavTests/Fixtures/routing).
+
+Contains information from OpenStreetMap, © OpenStreetMap contributors, made available under the Open Database License 1.0
+(https://opendatacommons.org/licenses/odbl/1-0/). Extract by Geofabrik GmbH.
+
 ## Apache License, Version 2.0
 
 ```

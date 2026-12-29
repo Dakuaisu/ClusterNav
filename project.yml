@@ -150,7 +150,13 @@ targets:
   ClusterNavTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [ClusterNavTests]
+    sources:
+      - path: ClusterNavTests
+        excludes: ["Fixtures/routing/routing-tiles/**", "Fixtures/routing/README.md"]
+      # As a folder: the routing engine finds a tile by its path.
+      - path: ClusterNavTests/Fixtures/routing/routing-tiles
+        type: folder
+        buildPhase: resources
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
