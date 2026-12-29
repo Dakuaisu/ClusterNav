@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "generated": "2026-01-01T06:00:00Z",
+ "licence": "Map and routing data © OpenStreetMap contributors, Open Database License 1.0, https://www.openstreetmap.org/copyright",
+ "routing": {
+  "build": "20260101",
+  "valhalla": "3.9.2",
+  "data": "2026-01-01"
+ },
+ "regions": [
+  {
+   "id": "zz",
+   "name": "Testland",
+   "group": "Test",
+   "cells": [
+    [411, 1030, 1030]
+   ],
+   "map": {
+    "format": "pmtiles",
+    "build": "20260101",
+    "tiles": "protomaps-4",
+    "minZoom": 0,
+    "maxZoom": 14,
+    "file": "zz-20260101.pmtiles",
+    "bytes": 127,
+    "sha256": "f12ec9cf80bfcfaca11fab5bcaba3f3a4796b9a235c4549c5c06bf5154a43c35"
+   },
+   "routing": {
+    "format": "tiles-tar",
+    "file": "zz-r20260101.tar",
+    "bytes": 4096,
+    "sha256": "f674014015a3c4fc6a9b725424bbad12b7edc8214b14ec6c18ae82d05345123c",
+    "tiles": 3,
+    "probe": {
+     "from": {
+      "lat": 12.875,
+      "lon": 77.625
+     },
+     "to": {
+      "lat": 12.885,
+      "lon": 77.625
+     }
+    }
+   }
+  },
+  {
+   "id": "zy",
+   "name": "Otherland",
+   "group": "Test",
+   "cells": [
+    [411, 1031, 1031]
+   ],
+   "map": {
+    "format": "pmtiles",
+    "build": "20260101",
+    "tiles": "protomaps-4",
+    "minZoom": 0,
+    "maxZoom": 14,
+    "file": "zy-20260101.pmtiles",
+    "bytes": 127,
+    "sha256": "857951d407323fae7cc2dda8db67d8c21ceb54eaabdc297d809a41933fe9fd09"
+   },
+   "routing": {
+    "format": "tiles-tar",
+    "file": "zy-r20260101.tar",
+    "bytes": 4096,
+    "sha256": "11a1d5262a6de2344b4a6de7ca88ac50efda61793b121495ed5bc737441aa3ca",
+    "tiles": 3,
+    "probe": {
+     "from": {
+      "lat": 12.875,
+      "lon": 77.875
+     },
+     "to": {
+      "lat": 12.885,
+      "lon": 77.875
+     }
+    }
+   }
+  }
+ ]
+}
