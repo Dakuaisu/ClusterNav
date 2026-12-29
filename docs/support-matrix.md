@@ -23,7 +23,7 @@ Kept as recorded at the time. Where the parked bench above differs, the bench is
 | Install on owner's iPhone | Installed 2026-11-12 (iPhone17,3, iOS 27.0.1, free Personal Team signing, expires after 7 days). First launch pending the owner trusting the developer certificate | task-progress.md |
 | iPhone ↔ N250 Bluetooth link | **Unverified** (owner reports N160/NS200 work; not this N250, not from iPhone) | task 20 / task 9 |
 | N250 status profile | **legacy55**: battery and signal bars shown (parked bench above; @K3rrs0nix reports the same on a Pulsar N250 UG 2026). Sent by default to one-colour Bajaj dashboards since 2026-12-24, with a switch on the Bike tab. Sent every second since 2026-12-28, as three N160 projects do; **not yet tried on the N250 that often**. Signal bars show the kind of network - iOS gives apps no signal strength | [provenance](protocol/provenance.md#phone-status-packet), OtherDashboardTests |
-| Pulsar N160 | @realpervez reports that the one-colour dashboard draws arrows only with the phone status, and that it has the playlist channel, which this app took for a colour screen until 2026-12-28. **Not tried with this app** | [Nightbeam](https://github.com/realpervez/Nightbeam), PulsarN160Tests, BikeLinkTests |
+| Pulsar N160 | @realpervez's reports are used for its packets; its status is under [Other dashboards](#other-dashboards) | [Nightbeam](https://github.com/realpervez/Nightbeam), PulsarN160Tests, BikeLinkTests |
 | Turn arrows on N250 (parked) | Owner-observed 2026-11-12: test arrows display correctly | task-09-15-procedures.md |
 | Roundabout display | Owner bench 2026-11-12: value = angle on a fixed picture, 1/8 turn per step. Glyph 85 sweeps clockwise 1 sharp left → 7 sharp right; glyph 78 anticlockwise 1 right → 6 sharp left. Clockwise (India) roundabouts use 85. The shipping Apple build derives the exit from step text and geometry; unknown/undrawable directions clear the dashboard. Diagnostics samples to be confirmed on the bike | task-09-15-procedures.md |
 | Stop frame clears N250 display; cluster timeout after disconnect | **Unverified** | task 9 |
@@ -32,17 +32,23 @@ Kept as recorded at the time. Where the parked bench above differs, the bench is
 
 ## Other dashboards
 
-| Dashboard | Status |
-| --- | --- |
-| Suzuki Ride Connect (Gixxer, V-Strom SX, Avenis, Access, Burgman; not the colour TFT ones) | **Experimental, never tried on a bike.** Packets compared with a published project |
-| TVS Ntorq 125, Jupiter 125, Raider 125, Apache RTR 160 2V 2025 (not models that ask for TVS's own key) | **Experimental, never tried on a bike.** Packets compared with a published project |
-| Royal Enfield Tripper Pod (not the Tripper Dash) | **Experimental, never tried on a bike.** Packets compared with a published project; pairing tested with a scripted Pod only. Its answers with the phone locked rely on Apple's description of the peripheral background mode |
-| Kawasaki with Rideology turn-by-turn (Z900 2025+, Z1100, ZX-10R 2026) | **Experimental, never tried on a bike with this app.** Others report it on a Z900, one from an iPhone |
-| Hero Xpulse 210 | **Experimental, never tried on a bike with this app.** Two riders report it working, a third bike shows no navigation even from Hero's app. Keeps its last arrow if the link stops. No roundabouts |
-| Honda RoadSync (reported by others on ADV350 and PCX) | **Experimental, never tried on a bike with this app.** Replaces the RoadSync pairing. No roundabouts |
-| MV Agusta | **Experimental, never tried on a bike with this app.** One other app reports it on a Brutale 800 |
-| Bajaj colour dashboards (NS400Z and others) | Same packets as the N250 without blinking arrows and without the phone's battery; **not tried** |
-| KTM and others | Not supported; see [provenance](protocol/provenance.md) |
+**Never tried** - no report with this app on that model. **Parked only** - a report shows test arrows drawn and taken away on a parked bike. **Rider-verified** - a report meets [the rule](dashboard-validation.md#the-rule). **Does not work** - a report shows a failure; the note says which. **Not supported** - the app has no messages for it.
+
+The app marks a dashboard experimental until every model in its rows is rider-verified. Bajaj Ride Connect is the dashboard the app was written on and is not marked; its models are listed with their own status.
+
+| Dashboard | Models | Status | Reports | Notes |
+| --- | --- | --- | --- | --- |
+| Bajaj Ride Connect, `bajaj_otc` | Pulsar N250, one-colour | **Parked only** | - | The owner's bike. The release gate in the first table says what is still open |
+| Bajaj Ride Connect, `bajaj_otc` | Pulsar N160, one-colour | **Never tried** | - | Others report it with another app: it draws arrows only with the phone status, and has the playlist channel, which this app took for a colour screen until 2026-12-28 |
+| Bajaj Ride Connect, `bajaj_otc` | Colour: NS400Z and others | **Never tried** | - | Same packets as the N250 without blinking arrows and without the phone's battery. Shares the N250's profile, so the app does not mark it |
+| Suzuki Ride Connect, `suzuki_connect` | Gixxer (BM11), Gixxer 250 (BM21, BM22), V-Strom SX (BM01), Avenis (BS21, BS22), Access (BS4, AS21), Access 125 (AS01, AS02), Burgman Street (AS11, AS12, BS11, BS12, BS51), Burgman Street EX (BS31, BS32) | **Never tried** | - | The codes are in the Bluetooth name, after the S. Not the colour TFT scooters. Packets compared with a published project |
+| TVS SmartXonnect, `tvs_ntorq` | Ntorq 125, Jupiter 125, Raider 125, Apache RTR 160 2V 2025 | **Never tried** | - | Not models that ask for TVS's own key. Packets compared with a published project |
+| Royal Enfield Tripper Pod, `re_tripper_pod` | Those with the Pod, not the Tripper Dash | **Never tried** | - | Packets compared with a published project; pairing tested with a scripted Pod only. Its answers with the phone locked rely on Apple's description of the peripheral background mode |
+| Kawasaki Rideology, `kawasaki_ble5` | With turn-by-turn: Z900 2025+, Z1100, ZX-10R 2026 | **Never tried** | - | Others report it with other apps on a Z900, one from an iPhone |
+| Hero Xpulse 210, `hero_xpulse_210` | Xpulse 210 | **Never tried** | - | With other apps two riders report it working; a third bike shows no navigation even from Hero's app. Keeps its last arrow if the link stops. No roundabouts |
+| Honda RoadSync, `honda_roadsync` | ADV350 and PCX | **Never tried** | - | Others report it on these two with other apps. Replaces the RoadSync pairing. No roundabouts |
+| MV Agusta, `mv_agusta` | Brutale 800 | **Never tried** | - | One other app reports it |
+| KTM and others | - | **Not supported** | - | See [provenance](protocol/provenance.md) |
 
 ## Software checks and open device questions
 

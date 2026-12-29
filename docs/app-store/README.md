@@ -77,7 +77,7 @@ YOUR USE OF THIS REAL TIME ROUTE GUIDANCE APPLICATION IS AT YOUR SOLE RISK. LOCA
 ClusterNav is an independent app. It is not affiliated with or endorsed by Bajaj Auto, Suzuki, TVS, Royal Enfield, Kawasaki, Honda, Hero, MV Agusta or Apple.
 ```
 
-After TestFlight, update the **DASHBOARDS** paragraph with what testers found. Apple doesn't accept unfinished features, so leave out dashboards that nobody could confirm.
+After TestFlight, update the **DASHBOARDS** paragraph from the [support matrix](../support-matrix.md#other-dashboards): name as supported only dashboards whose status there is **Rider-verified**. Apple doesn't accept unfinished features, so leave out dashboards that nobody could confirm.
 
 ## Screenshots
 

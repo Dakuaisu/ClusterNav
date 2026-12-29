@@ -59,7 +59,7 @@ one-colour Pulsar N160 draws no arrow without it. That dashboard also has the pl
 
 ## Other dashboards (experimental)
 
-Written from public projects at these commits. **None has been tried with this app on a bike.**
+Written from public projects at these commits. **None has been tried with this app on a bike.** The [support matrix](../support-matrix.md#other-dashboards) records each rider's report.
 
 | Dashboard | Source | Compared with it |
 | --- | --- | --- |

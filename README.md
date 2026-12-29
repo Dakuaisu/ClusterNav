@@ -69,11 +69,12 @@ The [user guide](docs/user-guide.md) explains all of it, with what hasn't been t
 
 **Tested on the bike:** the one-colour dashboard of the 2026 Bajaj Pulsar N250, checked while parked and with feedback from rides.
 
+**Same messages, never tried:** Bajaj's colour dashboards (NS400Z and others). The app does not mark them, because they share the N250's profile.
+
 **Experimental:** the dashboards below. The messages follow what others have published, and nobody has confirmed them with this app on a bike. [How each one was worked out, and why others are missing](docs/protocol/provenance.md#other-dashboards-experimental).
 
 | Dashboard | Bikes |
 | --- | --- |
-| **Bajaj**, colour | NS400Z and others, with the same messages as the N250 |
 | **Suzuki** Ride Connect | Gixxer, V-Strom SX, Avenis, Access and Burgman, but not the colour TFT ones |
 | **TVS** SmartXonnect | Ntorq 125, Jupiter 125, Raider 125, Apache RTR 160 2V (2025) |
 | **Royal Enfield** Tripper Pod | Those with the Pod, not the Tripper Dash |
@@ -82,7 +83,7 @@ The [user guide](docs/user-guide.md) explains all of it, with what hasn't been t
 | **Hero** | Xpulse 210 |
 | **MV Agusta** | Reported by one other app on a Brutale 800 |
 
-The phone's screen, voice and Lock Screen work with any bike, or none. If your dashboard isn't listed, **Bike → My dashboard isn't supported** makes a report that you can attach to [an issue](https://github.com/Dakuaisu/ClusterNav/issues).
+The phone's screen, voice and Lock Screen work with any bike, or none. Have one of these bikes, or one that isn't listed? [Tell us how it went](docs/dashboard-validation.md): the app makes both reports the form asks for.
 
 ## Install
 
