@@ -61,9 +61,17 @@ hud_licences() {
 }
 
 hud() {
+  "$ROOT/hud/decoder/test.sh"
   cmp -s "$ROOT/hud/vectors/open-hud-v1.json" "$ROOT/Packages/RideCore/Tests/RideCoreTests/Resources/open-hud/open-hud-v1.json" \
     || { echo "Open HUD vectors differ: copy hud/vectors/open-hud-v1.json over the RideCore copy" >&2; return 1; }
   hud_licences
+  local uuid file
+  for uuid in $(python3 -c 'import json, sys; print(*json.load(open(sys.argv[1]))["uuids"].values())' "$ROOT/hud/vectors/open-hud-v1.json"); do
+    for file in hud/SPEC.md hud/decoder/open_hud.h Packages/RideCore/Sources/RideCore/Drivers/OpenHUDDriver.swift; do
+      # The app's driver comes after the decoder.
+      [[ ! -f "$ROOT/$file" ]] || grep -q "$uuid" "$ROOT/$file" || { echo "$uuid is not in $file" >&2; return 1; }
+    done
+  done
 }
 
 simulator_udid() {
