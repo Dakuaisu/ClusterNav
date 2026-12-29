@@ -251,7 +251,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                     }
                     answered(self.keep(candidates, for: request, origin: sample.coordinate, joinAlong: joinAlong))
                 case .failure(let failure):
-                    // Offline, MapKit's own reason can be anything, "no route" included.
+                    // With nothing to answer but MapKit, its reason without a connection can be anything, "no route"
+                    // included. Where the phone can find routes itself, the reason given is the real one.
                     let failure = self.isOffline() ? .network : failure
                     let isUnreachable = if case .unreachable = failure { true } else { false }
                     guard failure == .network || isUnreachable else { return answered(.failure(failure)) }
@@ -262,6 +263,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                     answered(instead ?? .failure(failure))
                 }
             }
+            // Nobody can answer: not Apple, and not the phone either.
             if !canWait, self.isOffline() { return answer(.failure(.network)) }
             Self.log.info("directions request started reason=\(request.reason.rawValue, privacy: .public)")
             self.calculate(query, avoiding: request.avoiding, canWait: canWait, completion: answer)

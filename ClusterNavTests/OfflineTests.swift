@@ -71,6 +71,21 @@ struct OfflineRideTests {
         #expect(h.spy.requests.count == 4, "Apple's own refusal is left to the rider")
     }
 
+    /// Apple's time counts the traffic and the phone's can't, so the difference would be taken for a delay.
+    @Test func anOnDeviceRouteIsNotComparedWithApplesTraffic() {
+        for (source, checks) in [(RouteSource.apple, 1), (.onDevice, 0)] {
+            let h = RideHarness()
+            var held = route(h.spy.origin)
+            held.option.source = source
+            h.spy.heldRoute = held
+            h.startRide()
+            h.wait(299)
+            h.emit()
+            h.wait(1)
+            #expect(h.spy.checks.count == checks, "\(source)")
+        }
+    }
+
     @Test func whereAppleKnowsNoWayBackItIsAskedAgainFurtherOn() {
         h.startRide()
         h.emit()
@@ -372,6 +387,46 @@ struct OfflineProviderTests {
         provider.startGuidance()
         location.deliver(at(0, 320), clock: timers.clock)
         #expect(last?.state == .active && last?.step?.maneuver == .turnLeft && abs((last?.step?.distanceMetres ?? 0) - 180) < 5)
+    }
+
+    // MARK: A phone that can find routes itself
+
+    /// Without a connection. Apple is `directions`, and nobody ought to ask it.
+    private func offline(covers: @escaping @MainActor () -> Bool = { true }) -> (provider: AppleNavigationProvider, phone: FakeDirections) {
+        let phone = FakeDirections()
+        let client = FallbackDirectionsClient(online: directions, onDevice: phone, mode: .onFailure, timers: timers, isOnline: { false }, canAnswer: { true },
+                                              covers: { _ in covers() })
+        let provider = AppleNavigationProvider(clock: timers.clock, timers: timers, defaults: UserDefaults(suiteName: UUID().uuidString)!,
+                                               location: location, directions: client, legDirections: FakeDirections())
+        provider.isOffline = { false }
+        return (provider, phone)
+    }
+
+    private func ask(_ provider: AppleNavigationProvider, _ request: NavigationRouteRequest, at place: Coordinate? = nil) -> () -> Result<PreparedRoute, RouteRequestFailure>? {
+        final class Box { var result: Result<PreparedRoute, RouteRequestFailure>? }
+        let box = Box()
+        provider.prepareRoute(request) { box.result = $0 }
+        location.deliver(place ?? at(0, 20), clock: timers.clock)
+        return { box.result }
+    }
+
+    private func found(_ source: RouteSource = .onDevice) -> Result<[PlannedCandidate], RouteRequestFailure> {
+        var route = FakeDirections.route(from: origin)
+        route.option.source = source
+        return .success([route])
+    }
+
+    @Test func offTheRouteWithoutSignalThePhoneFindsTheWay() throws {
+        let (provider, phone) = offline(), result = ask(provider, request(.offRoute))
+        phone.answer(found())
+        let route = try #require(result()).get()
+        #expect(route.options.first?.source == .onDevice && !route.savedEarlier && directions.queries.isEmpty)
+    }
+
+    @Test func aRouteThePhoneCannotFindIsNotBlamedOnTheSignal() {
+        let (provider, phone) = offline(), result = ask(provider, request(.initial))
+        phone.answer(.failure(.noRoute))
+        guard case .failure(.noRoute)? = result() else { Issue.record("\(String(describing: result()))"); return }
     }
 
     /// Leaves a route going north at 15 m/s and asks for another.

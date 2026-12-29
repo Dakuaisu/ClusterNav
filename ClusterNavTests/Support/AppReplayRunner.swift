@@ -15,6 +15,8 @@ final class AppReplayRunner {
         /// A route from somewhere else than the origin: 500 m north, then left.
         case routeFrom(x: Double, y: Double)
         case routeFails
+        /// The same route, found on the phone.
+        case localRouteFrom(x: Double, y: Double)
         case start
         case reroute
         case automaticReroute
@@ -32,6 +34,9 @@ final class AppReplayRunner {
     let location = FakeLocation()
     let directions = FakeDirections()
     let faster = FakeDirections()
+    /// The phone's own routes, for a ride with offline maps.
+    let local = FakeDirections()
+    private let offlineMaps: Bool
     let connectivity = FakeConnectivity()
     let speech = FakeSpeech()
     let mine: FakeGroupTransport
@@ -44,19 +49,26 @@ final class AppReplayRunner {
     let origin = Coordinate(latitude: 12.97, longitude: 77.59)!
     private(set) var log: [String] = []
 
-    init() {
+    init(offlineMaps: Bool = false) {
+        self.offlineMaps = offlineMaps
         let defaults = UserDefaults(suiteName: "AppReplay-\(UUID())")!
         let relay = FakeRelay()
         mine = FakeGroupTransport(relay: relay)
         friend = FakeGroupTransport(relay: relay)
+        let client: DirectionsClient = offlineMaps
+            ? FallbackDirectionsClient(online: directions, onDevice: local, mode: .onFailure, timers: timers, isOnline: { [connectivity] in connectivity.isOnline },
+                                       canAnswer: { true }, covers: { _ in true })
+            : directions
         provider = AppleNavigationProvider(clock: timers.clock, timers: timers, defaults: defaults,
-                                           location: location, directions: directions, legDirections: FakeDirections(),
+                                           location: location, directions: client, legDirections: FakeDirections(),
                                            checkDirections: faster)
         model = AppModel(configuration: AppConfiguration(navigationProvider: .apple, googleAPIKey: nil,
                                                          liveNavigationAuthorized: false, provenStatusProfile: nil,
                                                          groupRelayHost: "relay.test"),
                          defaults: defaults, provider: provider,
                          dependencies: .virtual(timers, speech: speech, groupTransport: mine, connectivity: connectivity))
+        // As the app sets it when the phone can find routes.
+        if offlineMaps { provider.isOffline = { false } }
         model.locationAuthorization = { .authorizedWhenInUse }
         model.acceptTerms()
     }
@@ -67,6 +79,7 @@ final class AppReplayRunner {
             let extra = (model.estimate.map { " estimate=\($0.isNear ? "near" : "\($0.step.distanceMetres)m")" } ?? "")
                 + (model.routeApproach.map { " back=\($0.compass)" } ?? "")
                 + (model.group.isActive ? " group=\(model.group.connection)" : "")
+                + (offlineMaps ? " local=\(local.queries.count)" : "")
             log.append("\(event): \(stageName) health=\(model.health.directionEligible ? "go" : "paused") "
                        + "intent=\(intentName) queries=\(directions.queries.count) gen=\(model.guidance?.generation.value ?? -1)\(extra)")
         }
@@ -86,6 +99,10 @@ final class AppReplayRunner {
             directions.answer(.success([FakeDirections.route(from: FakeDirections.point(origin, x: x, y: y))]))
         case .routeFails:
             directions.answer(.failure(.network))
+        case .localRouteFrom(let x, let y):
+            var route = FakeDirections.route(from: FakeDirections.point(origin, x: x, y: y))
+            route.option.source = .onDevice
+            local.answer(.success([route]))
         case .start:
             model.startNavigation()
         case .reroute:

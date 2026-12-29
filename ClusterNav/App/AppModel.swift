@@ -1685,7 +1685,9 @@ final class AppModel {
     /// Only for a provider that neither charges for requests nor counts them.
     private func scheduleRouteCheck() {
         guard looksForFasterRoutes || warnsOfTraffic, mode == .live, case .unmetered = routeGate.policy, isRiding,
-              !arrivalFinalized, let ride, ride.savedRoute == nil else { return monitor.schedule(false) }
+              !arrivalFinalized, let ride, ride.savedRoute == nil,
+              // Apple's times know the traffic and the phone's don't: comparing them would find delays that aren't there.
+              provider?.heldRoute?.option.source != .onDevice else { return monitor.schedule(false) }
         monitor.schedule(true)
     }
 

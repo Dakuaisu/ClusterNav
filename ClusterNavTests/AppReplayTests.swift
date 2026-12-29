@@ -103,6 +103,31 @@ struct AppReplayTests {
         .advance(milliseconds: 1_000), .fix(x: 200, y: 460, speed: 10), .friendSays(.allGood),
     ]
 
+    /// The same wrong exit with offline maps on the phone, and the signal never comes back.
+    static let wrongExitWithOfflineMaps: [E] = [
+        .fix(x: 0, y: 0, speed: 10), .confirm, .routeOK, .start,
+        .advance(milliseconds: 3_000), .fix(x: 0, y: 30, speed: 10),
+        .advance(milliseconds: 3_000), .fix(x: 0, y: 60, speed: 10),
+        .signal(false),
+        .advance(milliseconds: 4_000), .advance(milliseconds: 3_000), .advance(milliseconds: 13_000), .advance(milliseconds: 20_000),
+        .fix(x: 150, y: 420, speed: 10), .advance(milliseconds: 1_000), .fix(x: 160, y: 425, speed: 10),
+        .advance(milliseconds: 1_000), .fix(x: 170, y: 430, speed: 10),
+        .localRouteFrom(x: 170, y: 430),
+        .advance(milliseconds: 1_000), .fix(x: 170, y: 450, speed: 10),
+    ]
+
+    @Test func aWrongExitWithoutSignalIsReroutedOnThePhone() throws {
+        let runner = AppReplayRunner(offlineMaps: true), log = runner.run(Self.wrongExitWithOfflineMaps), last = try #require(log.last)
+        #expect(log.contains { $0.contains("local=1") } && log.allSatisfy { $0.contains("queries=1") || $0.contains("queries=0") }, "Apple was asked once, at the start: \(log)")
+        #expect(last.contains("health=go") && last.contains("gen=1") && !last.contains("back="), "\(last)")
+        #expect(runner.speech.texts.contains("Rerouting."), "\(runner.speech.texts)")
+    }
+
+    @Test func theOfflineRerouteReplayIsDeterministic() {
+        let first = AppReplayRunner(offlineMaps: true).run(Self.wrongExitWithOfflineMaps)
+        for _ in 0..<20 { #expect(AppReplayRunner(offlineMaps: true).run(Self.wrongExitWithOfflineMaps) == first) }
+    }
+
     @Test func aTunnelThenAWrongExitWithoutSignalRecoversByItself() throws {
         let runner = AppReplayRunner()
         let log = runner.run(Self.tunnel)

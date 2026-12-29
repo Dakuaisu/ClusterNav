@@ -195,6 +195,7 @@ struct RideView: View {
             return "Destinations today \(usage.dayCount)/\(limits.perDay), this month \(usage.monthCount)/\(limits.perMonth). Local limit only: it resets on reinstall and does not guarantee zero Google charges."
         case .unmetered:
             return "Routes from Apple Maps for cars - Apple has no motorcycle profile. No Google requests."
+                + (model.onDeviceRouter?.canAnswer == true ? " Without signal, routes are found on this phone where your offline maps reach." : "")
         }
     }
 }
