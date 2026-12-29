@@ -8,6 +8,7 @@ What the app can do and how to use it. To install it, see the [README](../README
 - [While riding](#while-riding)
 - [Crash detection](#crash-detection)
 - [CarPlay](#carplay)
+- [Apple Watch](#apple-watch)
 - [Without signal or GPS](#without-signal-or-gps)
 - [Lock Screen, widgets and Siri](#lock-screen-widgets-and-siri)
 - [GPX routes](#gpx-routes)
@@ -81,6 +82,16 @@ The app does not include a learned crash classifier or Apple's paid Critical Mes
 The intended interface offers Home, Work, favourites, recent places and saved routes, then a choice of routes before starting. It has a separate map with template controls for panning, zooming and following, and shows current guidance, group calls and enabled route warnings. **End** ends the ride immediately; disconnecting CarPlay does not itself end a ride on the phone. Stale guidance is cleared rather than shown as current. At a stop between legs, use the phone to continue the journey.
 
 The app keeps its existing protection against reading inaccessible settings immediately after a restart: unlock the phone once before a CarPlay-only launch. Neither locked-phone launch nor continued map following with the phone screen off has been verified on a device. While CarPlay is active, iOS may report the app as active even with the phone locked: the hidden phone map may still do work, and a failed automatic parked-bike lookup may not explain that Always location could be needed. The CarPlay map uses its own freshness-checked positions.
+
+## Apple Watch
+
+**Never run on a watch.** The optional companion is built separately and is not in the ordinary build; see [setup](setup.md#optional-apple-watch-build). Installation, pairing, screen layout, accessibility, background location and haptics have not been verified on a watch.
+
+The intended screen shows the next arrow and distance from the phone. While parked, start the watch's own navigation session and allow its location request; use **Stop** to end it. The watch uses background location while that session is active. Left, right and other manoeuvres have distinct intended taps, with separate patterns for a sharp bend, group SOS and arrival, but the taps may not be delivered, especially with the wrist down. Do not rely on them as your only directions.
+
+The phone and watch must be reachable for immediate cues and the watch cannot be woken by a phone message. Old cues are discarded and old guidance is hidden. A current, fresh real crash incident can offer **I'm OK** when the phone is reachable; the phone accepts the request only if it still matches that incident. Sending the request is not confirmation that the phone acted on it. If the watch says the phone status is out of date or unreachable, check the phone. The phone-only rehearsal does not reach the watch.
+
+On watchOS 11 and later the iPhone's Live Activity can also appear on the wrist without installing this companion, but it has no directional taps from this app.
 
 ## Without signal or GPS
 
