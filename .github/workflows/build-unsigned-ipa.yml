@@ -71,6 +71,8 @@ jobs:
       # Not a signature anyone could trust or iOS would accept. The installing tool reads the App Group from it.
       - name: Record the App Group
         run: |
+          # The map framework comes unsigned. Signed first, so that the app's signature can cover it.
+          if [ -d "$APP/Frameworks" ]; then find "$APP/Frameworks" -maxdepth 1 -name '*.framework' -exec codesign --force --sign - {} \; ; fi
           id="$(plutil -extract CFBundleIdentifier raw "$APP/Info.plist")"
           sed "s/\$(N250_BUNDLE_ID)/$id/" ClusterNav/ClusterNav.entitlements > build/app.entitlements
           codesign --force --sign - --entitlements build/app.entitlements "$APP/PlugIns/ClusterNavShare.appex"
