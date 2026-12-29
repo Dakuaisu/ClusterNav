@@ -37,3 +37,135 @@ final class NoPackTransfers: PackTransfers {
     func running(_ found: @escaping @MainActor ([String]) -> Void) { found([]) }
     func handleEvents(for session: String, delivered: @escaping @MainActor () -> Void) { delivered() }
 }
+
+/// Downloads through the system's own background session, so a pack goes on arriving with the phone locked or the app gone.
+/// Nothing of it exists until the first download: a launch without one wakes nobody.
+@MainActor
+final class PackDownloader: NSObject, PackTransfers, URLSessionDownloadDelegate {
+    var onProgress: ((String, Int64, Int64) -> Void)?
+    var onFinished: ((String, URL) -> Void)?
+    var onFailed: ((String, PackTransferFailure, Data?) -> Void)?
+
+    static let identifier = "\(Bundle.main.bundleIdentifier ?? "ClusterNav").packs"
+
+    private let configuration: URLSessionConfiguration?
+    private lazy var session: URLSession = {
+        let configuration = self.configuration ?? {
+            let background = URLSessionConfiguration.background(withIdentifier: Self.identifier)
+            background.isDiscretionary = false
+            background.sessionSendsLaunchEvents = true
+            return background
+        }()
+        return URLSession(configuration: configuration, delegate: self, delegateQueue: .main)
+    }()
+    private var tasks: [String: URLSessionDownloadTask] = [:]
+    /// Their end is no failure.
+    private var stopping: Set<Int> = []
+    private var delivered: [@MainActor () -> Void] = []
+
+    /// Nil for the background session. Tests and files on this Mac need another.
+    init(configuration: URLSessionConfiguration? = nil) { self.configuration = configuration }
+
+    /// The rule is fixed here for the whole download. Low Data Mode is never overridden: a pack is what it is there to hold back.
+    static func request(_ address: URL, mobileData: Bool) -> URLRequest {
+        var request = URLRequest(url: address)
+        request.allowsExpensiveNetworkAccess = mobileData
+        request.allowsCellularAccess = mobileData
+        request.allowsConstrainedNetworkAccess = false
+        return request
+    }
+
+    func start(_ file: String, from address: URL, bytes: Int64, mobileData: Bool, resumeData: Data?) {
+        let task = resumeData.map { session.downloadTask(withResumeData: $0) } ?? session.downloadTask(with: Self.request(address, mobileData: mobileData))
+        task.taskDescription = file
+        task.countOfBytesClientExpectsToReceive = bytes
+        tasks[file] = task
+        task.resume()
+    }
+
+    func stop(_ file: String, _ kept: @escaping @MainActor (Data?) -> Void) {
+        guard let task = tasks.removeValue(forKey: file) else { return kept(nil) }
+        stopping.insert(task.taskIdentifier)
+        task.cancel { data in DispatchQueue.main.async { MainActor.assumeIsolated { kept(data) } } }
+    }
+
+    func running(_ found: @escaping @MainActor ([String]) -> Void) {
+        session.getAllTasks { [weak self] all in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    for task in all.compactMap({ $0 as? URLSessionDownloadTask }) where task.state == .running || task.state == .suspended {
+                        guard let self, let file = task.taskDescription, self.tasks[file] == nil else { continue }
+                        self.tasks[file] = task
+                    }
+                    found(self?.tasks.keys.sorted() ?? [])
+                }
+            }
+        }
+    }
+
+    func handleEvents(for session: String, delivered: @escaping @MainActor () -> Void) {
+        guard session == Self.identifier else { return delivered() }
+        self.delivered.append(delivered)
+        // Made if it wasn't yet, which is what has iOS hand over what has arrived.
+        _ = self.session
+    }
+
+    // MARK: From the session, on the main queue
+
+    nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytes: Int64, totalBytesWritten received: Int64,
+                                totalBytesExpectedToWrite expected: Int64) {
+        MainActor.assumeIsolated {
+            guard let file = downloadTask.taskDescription else { return }
+            onProgress?(file, received, expected)
+        }
+    }
+
+    nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didResumeAtOffset offset: Int64, expectedTotalBytes expected: Int64) {
+        MainActor.assumeIsolated {
+            guard let file = downloadTask.taskDescription else { return }
+            onProgress?(file, offset, expected)
+        }
+    }
+
+    nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        MainActor.assumeIsolated {
+            guard let file = downloadTask.taskDescription else { return }
+            tasks[file] = nil
+            // The page that says "not found" is a finished download too.
+            switch (downloadTask.response as? HTTPURLResponse)?.statusCode {
+            case nil, 200, 206: onFinished?(file, location)
+            case 404, 410: onFailed?(file, .gone, nil)
+            case let code?: onFailed?(file, .refused(code), nil)
+            }
+        }
+    }
+
+    nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        MainActor.assumeIsolated {
+            guard stopping.remove(task.taskIdentifier) == nil, let error, let file = task.taskDescription else { return }
+            tasks[file] = nil
+            onFailed?(file, Self.failure(error), (error as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data)
+        }
+    }
+
+    nonisolated func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+        MainActor.assumeIsolated {
+            let waiting = delivered
+            delivered = []
+            waiting.forEach { $0() }
+        }
+    }
+
+    static func failure(_ error: Error) -> PackTransferFailure {
+        let error = error as NSError
+        for cause in [error] + error.underlyingErrors.map({ $0 as NSError })
+        where cause.domain == NSPOSIXErrorDomain && cause.code == Int(ENOSPC) || cause.domain == NSCocoaErrorDomain && cause.code == NSFileWriteOutOfSpaceError { return .noSpace }
+        guard error.domain == NSURLErrorDomain else { return .other }
+        return switch error.code {
+        case NSURLErrorFileDoesNotExist: .gone
+        // The phone couldn't write what came.
+        case NSURLErrorCannotCreateFile, NSURLErrorCannotOpenFile, NSURLErrorCannotWriteToFile, NSURLErrorCannotMoveFile: .noSpace
+        default: .connection
+        }
+    }
+}

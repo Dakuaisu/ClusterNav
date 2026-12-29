@@ -4,6 +4,140 @@ import RideCore
 import Testing
 @testable import ClusterNav
 
+/// Answers for a server. Each test has an address of its own.
+final class PackStubProtocol: URLProtocol, @unchecked Sendable {
+    struct Answer: Sendable {
+        var code = 200
+        var body = Data()
+        /// The connection breaks after this much.
+        var breaksAfter: Int?
+        /// Never ends, for one that is stopped.
+        var hangs = false
+    }
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var answers: [URL: Answer] = [:]
+    static func set(_ answer: Answer, for url: URL) { lock.withLock { answers[url] = answer } }
+
+    override class func canInit(with request: URLRequest) -> Bool { request.url.map { url in lock.withLock { answers[url] != nil } } ?? false }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        guard let url = request.url, let answer = Self.lock.withLock({ Self.answers[url] }),
+              let response = HTTPURLResponse(url: url, statusCode: answer.code, httpVersion: "HTTP/1.1", headerFields: ["Content-Length": "\(answer.body.count)"]) else { return }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: answer.breaksAfter.map { answer.body.prefix($0) } ?? answer.body)
+        if answer.hangs { return }
+        if answer.breaksAfter != nil {
+            client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+        } else {
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+}
+
+@MainActor
+struct PackDownloaderTests {
+    private final class Heard {
+        var progress: [Int64] = []
+        var finished: [String: Data] = [:]
+        var failures: [String: PackTransferFailure] = [:]
+        var isEmpty: Bool { finished.isEmpty && failures.isEmpty }
+    }
+
+    private let downloader: PackDownloader
+    private let heard = Heard()
+
+    init() {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [PackStubProtocol.self]
+        downloader = PackDownloader(configuration: configuration)
+        downloader.onProgress = { [heard] _, received, _ in heard.progress.append(received) }
+        downloader.onFinished = { [heard] in heard.finished[$0] = try? Data(contentsOf: $1) }
+        downloader.onFailed = { [heard] file, failure, _ in heard.failures[file] = failure }
+    }
+
+    private func address(_ answer: PackStubProtocol.Answer) -> URL {
+        let url = URL(string: "https://packs.test/\(UUID())")!
+        PackStubProtocol.set(answer, for: url)
+        return url
+    }
+
+    private func get(_ answer: PackStubProtocol.Answer) async throws {
+        downloader.start("a.tar", from: address(answer), bytes: Int64(answer.body.count), mobileData: true, resumeData: nil)
+        for _ in 0..<250 where heard.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+    }
+
+    @Test func aFileArrivesWithItsProgress() async throws {
+        let body = Data((0..<300_000).map { UInt8(truncatingIfNeeded: $0) })
+        try await get(.init(body: body))
+        #expect(heard.finished["a.tar"] == body && heard.failures.isEmpty && heard.progress.last == 300_000)
+    }
+
+    @Test(arguments: [(404, PackTransferFailure.gone), (410, .gone), (403, .refused(403)), (500, .refused(500))])
+    func aMissingFileIsGoneNotAFinishedDownload(_ code: Int, _ failure: PackTransferFailure) async throws {
+        try await get(.init(code: code, body: Data("<html>not here</html>".utf8)))
+        #expect(heard.finished.isEmpty && heard.failures == ["a.tar": failure])
+    }
+
+    @Test func aBrokenConnectionCanBeCarriedOn() async throws {
+        try await get(.init(body: Data(count: 10_000), breaksAfter: 4_000))
+        #expect(heard.finished.isEmpty && heard.failures == ["a.tar": .connection])
+    }
+
+    @Test func aDownloadStaysOffMobileDataUnlessAllowed() throws {
+        let url = try #require(URL(string: "https://packs.test/a.tar"))
+        let careful = PackDownloader.request(url, mobileData: false), free = PackDownloader.request(url, mobileData: true)
+        #expect(!careful.allowsCellularAccess && !careful.allowsExpensiveNetworkAccess && free.allowsCellularAccess && free.allowsExpensiveNetworkAccess && free.url == url)
+    }
+
+    @Test func lowDataModeIsNeverOverridden() throws {
+        let url = try #require(URL(string: "https://packs.test/a.tar"))
+        #expect([true, false].allSatisfy { !PackDownloader.request(url, mobileData: $0).allowsConstrainedNetworkAccess })
+    }
+
+    @Test func aStopIsNotAFailure() async throws {
+        downloader.start("a.tar", from: address(.init(body: Data(count: 5_000), hangs: true)), bytes: 5_000, mobileData: true, resumeData: nil)
+        try await Task.sleep(for: .milliseconds(200))
+        await withCheckedContinuation { done in downloader.stop("a.tar") { _ in done.resume() } }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(heard.isEmpty)
+        await withCheckedContinuation { done in downloader.stop("never-asked-for.tar") { _ in done.resume() } }
+    }
+
+    @Test func tasksFromAnEarlierLaunchAreFoundByTheirFile() async throws {
+        for name in ["b.tar", "a.pmtiles"] { downloader.start(name, from: address(.init(body: Data(count: 5_000), hangs: true)), bytes: 5_000, mobileData: true, resumeData: nil) }
+        let files = await withCheckedContinuation { done in downloader.running { done.resume(returning: $0) } }
+        #expect(files == ["a.pmtiles", "b.tar"])
+        files.forEach { downloader.stop($0) { _ in } }
+    }
+
+    @Test func theSystemIsAnsweredWhenItsEventsAreOver() {
+        var told = 0
+        downloader.handleEvents(for: PackDownloader.identifier) { told += 1 }
+        #expect(told == 0)
+        downloader.urlSessionDidFinishEvents(forBackgroundURLSession: .shared)
+        #expect(told == 1)
+    }
+
+    @Test func someoneElsesSessionIsAnsweredAtOnce() {
+        var told = 0
+        downloader.handleEvents(for: "com.example.other") { told += 1 }
+        #expect(told == 1)
+    }
+
+    @Test func whyADownloadEndedIsToldApart() {
+        func failure(_ domain: String, _ code: Int, _ cause: NSError? = nil) -> PackTransferFailure {
+            PackDownloader.failure(NSError(domain: domain, code: code, userInfo: cause.map { [NSUnderlyingErrorKey: $0] } ?? [:]))
+        }
+        #expect(failure(NSURLErrorDomain, NSURLErrorTimedOut) == .connection && failure(NSURLErrorDomain, NSURLErrorNotConnectedToInternet) == .connection)
+        #expect(failure(NSURLErrorDomain, NSURLErrorFileDoesNotExist) == .gone && failure("Other", 1) == .other)
+        #expect(failure(NSPOSIXErrorDomain, Int(ENOSPC)) == .noSpace && failure(NSURLErrorDomain, NSURLErrorCannotWriteToFile) == .noSpace)
+        #expect(failure(NSURLErrorDomain, NSURLErrorUnknown, NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))) == .noSpace)
+    }
+}
+
 @MainActor
 struct OfflinePackStoreTests {
     private let storage = TestStorage.directory()

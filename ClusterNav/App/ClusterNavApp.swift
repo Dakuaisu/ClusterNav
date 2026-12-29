@@ -26,6 +26,8 @@ enum ClusterNavMain {
     static func main() {
         // After a restart iOS can start the app for its Live Activity before the phone was ever unlocked. Settings and
         // files can't be read yet; an app that went on would take them for empty and later save over them.
+        // The same holds when iOS starts the app for a finished download. The download waits with the system until the app
+        // runs again and asks for it.
         guard StorageLocation.isReadable() else { exit(0) }
         ClusterNavApp.main()
     }
@@ -41,6 +43,13 @@ final class LaunchDelegate: NSObject, UIApplicationDelegate {
         RideActions.blockRoad = { AppModel.shared.blockRoadFromLockScreen() }
         RideActions.skipStop = { AppModel.shared.skipFromLockScreen(stop: $0) }
         return true
+    }
+
+    /// Offline maps have finished downloading while the app wasn't running, or wasn't in front.
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
+        // UIKit gives it on the main thread and takes the call there.
+        nonisolated(unsafe) let done = completionHandler
+        AppModel.shared.packs.transferEvents(for: identifier) { done() }
     }
 }
 

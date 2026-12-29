@@ -42,7 +42,9 @@ struct AppDependencies {
 
     static func live() -> AppDependencies {
         let network = MobileNetwork()
-        let packs = OfflinePackStore(directory: StorageLocation.standard)
+        // A file on this Mac, in tests, can't be read by the background session.
+        let isLocalFile = AppConfiguration.packCatalogue(configured: nil, override: UserDefaults.standard.string(forKey: "packCatalogueURL"))?.isFileURL == true
+        let packs = OfflinePackStore(directory: StorageLocation.standard, transfers: PackDownloader(configuration: isLocalFile ? .ephemeral : nil))
         let router = OnDeviceEngineFactory.make().map { OnDeviceRouter(engine: $0, packs: packs) }
         if let router { packs.changeRoutingTiles = { router.changeTiles($0, completion: $1) } }
         return AppDependencies(clock: SystemRideClock(), timers: SystemRideTimers(), storage: StorageLocation.standard,
