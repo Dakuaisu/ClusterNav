@@ -55,6 +55,13 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+          UISceneConfigurations:
+            CPTemplateApplicationSceneSessionRoleApplication:
+              - UISceneConfigurationName: CarPlay
+                UISceneClassName: CPTemplateApplicationScene
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).CarPlaySceneDelegate
         NSSupportsLiveActivities: true
         CFBundleURLTypes:
           - CFBundleURLName: com.n250ride.open
@@ -92,7 +99,9 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(N250_BUNDLE_ID)
         DEVELOPMENT_TEAM: $(N250_DEVELOPMENT_TEAM)
-        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_STYLE: $(N250_CODE_SIGN_STYLE)
+        PROVISIONING_PROFILE_SPECIFIER: $(N250_APP_PROFILE)
+        "CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]": $(N250_APP_ENTITLEMENTS)
         # Here, because XcodeGen's own "1,2" for each target wins over the project's.
         TARGETED_DEVICE_FAMILY: "1"
   ClusterNavWidgets:
