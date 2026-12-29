@@ -273,6 +273,16 @@ final class BikeConnection: NSObject {
 
     private var names: [String] { [rememberedBikeName, peripheral?.name].compactMap { $0 } }
 
+    /// Which model of its dashboard this is, as far as the app can tell. Never a name or a serial number.
+    var checkedModel: String? {
+        switch profile.id {
+        case .bajajOTC: hasColourScreen ? "colour" : "one-colour"
+        case .suzukiConnect: names.lazy.compactMap { SuzukiModel(name: $0) }.first.map { "\($0.name) (\($0.code))" }
+        case .tvsNtorq: tvsModel?.rawValue
+        default: nil
+        }
+    }
+
     private func remember(_ found: ClusterProfile) {
         profile = found
         defaults.set(found.id.rawValue, forKey: Self.profileKey)

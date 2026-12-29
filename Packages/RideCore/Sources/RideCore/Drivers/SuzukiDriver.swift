@@ -7,6 +7,8 @@ public struct SuzukiModel: Sendable, Equatable {
 
     public let family: Family
     public let name: String
+    /// The part of the Bluetooth name that says which model it is. The rest is a serial number.
+    public let code: String
     /// These draw two of the pictures under other numbers.
     let usesAccessIcons: Bool
 
@@ -25,6 +27,7 @@ public struct SuzukiModel: Sendable, Equatable {
               let model = Self.known.first(where: { name.dropFirst().hasPrefix($0.code) }) else { return nil }
         family = model.code.hasPrefix("A") ? .a : .b
         self.name = model.name
+        code = model.code
         usesAccessIcons = model.access
     }
 }

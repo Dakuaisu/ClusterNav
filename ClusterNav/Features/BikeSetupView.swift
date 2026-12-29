@@ -38,6 +38,7 @@ struct BikeSetupView: View {
                             .accessibilityIdentifier("setupNext")
                     }
                 }
+                if let saved = setup.savedReport(for: model.bike.rememberedBikeID) { lastCheck(saved) }
                 Button("Start over", role: .destructive) { confirmingRestart = true }
                     .accessibilityIdentifier("setupRestart")
             }
@@ -57,6 +58,20 @@ struct BikeSetupView: View {
         }
         .onAppear { setup.appeared() }
         .onDisappear { setup.disappeared() }
+    }
+
+    private func lastCheck(_ saved: BikeCapabilityReport) -> some View {
+        Section {
+            ShareLink(item: saved.shareText) { Label("Share the report", systemImage: "square.and.arrow.up") }
+                .accessibilityIdentifier("shareBikeCheck")
+            Text(saved.shareText).font(.caption2.monospaced()).textSelection(.enabled)
+            Link(destination: BikeSetupModel.reportForm) { Label("Report how it went", systemImage: "exclamationmark.bubble") }
+                .accessibilityIdentifier("dashboardFormLink")
+        } header: {
+            Text("Last finished check")
+        } footer: {
+            Text("The report has the kind of dashboard, your answers, and the app, iOS and iPhone versions. It has no Bluetooth name, serial number or place. Read it before you share it: GitHub issues are public.")
+        }
     }
 
     @ViewBuilder

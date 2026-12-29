@@ -948,6 +948,31 @@ struct BikeSetupTests {
         #expect(transport.writes.count == cleared + 2 && transport.writes.last == TbtFrame.stop())
     }
 
+    /// GitHub issues are public, so nothing in it may lead back to the rider.
+    @Test func aSharedCheckSaysWhatWasCheckedAndNotWhoseBikeItIs() throws {
+        let h = RideHarness(), id = UUID(), name = "SBM219876543", transport = RecordingTransport()
+        h.model.bike.select(DiscoveredBike(id: id, name: name, rssi: -50))
+        let driver = try #require(ClusterProfile.suzuki.driver(name: name))
+        _ = h.model.bike.installValidatedLink(transport, info: ClusterLinkInfo(navigationWriteMode: .withResponse, statusWriteMode: nil, maximumWriteLength: 62),
+                                              driver: driver)
+        let setup = h.model.setup
+        setup.appeared()
+        setup.next()
+        setup.next()
+        #expect(setup.report.dashboard == "suzuki_connect" && setup.report.model == "Gixxer 250 (BM21)")
+        #expect(setup.report.phone != nil && setup.report.osVersion != nil)
+        let text = setup.report.shareText
+        for line in [#""dashboard" : "suzuki_connect""#, #""writes" : "acknowledged""#, #""model" : "Gixxer 250 (BM21)""#] { #expect(text.contains(line), "\(line)") }
+        for secret in ["9876543", "SBM21", id.uuidString] { #expect(!text.contains(secret), "\(secret)") }
+    }
+
+    @Test func checksSavedBeforeTheNewFieldsStillOpen() throws {
+        let old = #"{"appVersion":"1.0 (1)","calibration":"n250-roundabout-2026-11-12","date":0,"gatt":"pass","writeMode":"acknowledged","maximumWrite":244,"clearTransport":"pass","samples":{},"stopFrameVisual":"notRun","statusVisual":"notRun","reconnect":"notRun"}"#
+        let report = try JSONDecoder().decode(BikeCapabilityReport.self, from: Data(old.utf8))
+        #expect(report.dashboard == nil && report.model == nil && report.osVersion == nil && report.phone == nil)
+        #expect(!report.shareText.contains(#""dashboard""#) && report.shareText.contains(#""largestWrite" : 244"#))
+    }
+
     @Test func aTestArrowIsSentWithADestinationOpenToo() {
         let h = RideHarness()
         let transport = RecordingTransport()

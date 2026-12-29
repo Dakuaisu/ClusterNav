@@ -17,6 +17,16 @@ enum SetupObservation: String, Codable, CaseIterable {
     }
 }
 
+/// Such as "iPhone17,3". Never the name its owner gave it.
+enum PhoneModel {
+    static let identifier: String = {
+        if let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] { return simulated }
+        var system = utsname()
+        uname(&system)
+        return withUnsafeBytes(of: &system.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+    }()
+}
+
 /// The evidence for one bike, tied to the app and calibration it was gathered with.
 struct BikeCapabilityReport: Codable, Equatable {
     static let calibration = "n250-roundabout-2026-11-12"
@@ -25,6 +35,11 @@ struct BikeCapabilityReport: Codable, Equatable {
     var calibration: String
     var statusProfile: String?
     var date: Date
+    /// Which dashboard, model and phone it was made with. Older reports don't say.
+    var dashboard: String?
+    var model: String?
+    var osVersion: String?
+    var phone: String?
     var gatt = SetupObservation.notRun
     var writeMode = ""
     var maximumWrite = 0
@@ -45,7 +60,7 @@ struct BikeCapabilityReport: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case appVersion, calibration, statusProfile, date, gatt, writeMode, maximumWrite, clearTransport, samples,
-             arrowAppeared, stopFrameVisual, statusVisual, reconnect
+             arrowAppeared, stopFrameVisual, statusVisual, reconnect, dashboard, model, osVersion, phone
     }
 
     init(appVersion: String, calibration: String, statusProfile: String? = nil, date: Date) {
@@ -71,6 +86,34 @@ struct BikeCapabilityReport: Codable, Equatable {
         stopFrameVisual = try c.decode(SetupObservation.self, forKey: .stopFrameVisual)
         statusVisual = try c.decode(SetupObservation.self, forKey: .statusVisual)
         reconnect = try c.decode(SetupObservation.self, forKey: .reconnect)
+        dashboard = try c.decodeIfPresent(String.self, forKey: .dashboard)
+        model = try c.decodeIfPresent(String.self, forKey: .model)
+        osVersion = try c.decodeIfPresent(String.self, forKey: .osVersion)
+        phone = try c.decodeIfPresent(String.self, forKey: .phone)
+    }
+
+    /// What a rider can put into a public report: nothing that names them, their bike or a place. The keys are those of
+    /// the form in .github/ISSUE_TEMPLATE/dashboard-report.yml.
+    var shareText: String {
+        struct Shared: Encodable {
+            var format = 1
+            var app: String
+            var ios, phone, dashboard, model: String?
+            var checked, calibration, statusPacket, writes: String
+            var largestWrite: Int
+            var link, clearBluetooth: SetupObservation
+            var samples: [String: SetupObservation]
+            var arrowSeen, clearSeen, statusSeen, reconnect: SetupObservation
+            var result: String
+        }
+        let shared = Shared(app: appVersion, ios: osVersion, phone: phone, dashboard: dashboard, model: model,
+                            checked: date.formatted(.iso8601.year().month().day()), calibration: calibration, statusPacket: statusProfile ?? "off",
+                            writes: writeMode, largestWrite: maximumWrite, link: gatt, clearBluetooth: clearTransport,
+                            samples: Dictionary(uniqueKeysWithValues: BikeSetupModel.samples.map { ($0.id, samples[$0.id] ?? .notRun) }),
+                            arrowSeen: arrowAppeared, clearSeen: stopFrameVisual, statusSeen: statusVisual, reconnect: reconnect, result: verdict)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return (try? encoder.encode(shared)).map { String(decoding: $0, as: UTF8.self) } ?? ""
     }
 
     var verdict: String {
@@ -121,6 +164,8 @@ final class BikeSetupModel {
         Sample(id: "arrival", label: "Destination reached", maneuver: .arrival, metres: 0),
     ]
 
+    static let reportForm = URL(string: "https://github.com/Dakuaisu/ClusterNav/issues/new?template=dashboard-report.yml")!
+
     private(set) var step: Step = .parked
     private(set) var report: BikeCapabilityReport
     private(set) var message: String?
@@ -134,10 +179,15 @@ final class BikeSetupModel {
     @ObservationIgnored weak var host: AppModel?
     @ObservationIgnored private let file: RecordFile<[String: BikeCapabilityReport]>
     @ObservationIgnored private let appVersion: String
+    @ObservationIgnored private let osVersion: String
+    @ObservationIgnored private let phone: String
 
-    init(directory: URL, appVersion: String) {
+    init(directory: URL, appVersion: String, osVersion: String = ProcessInfo.processInfo.operatingSystemVersionString,
+         phone: String = PhoneModel.identifier) {
         file = RecordFile(directory: directory, name: "bike-reports.json", schemaVersion: 1, maxBytes: 64 * 1_024)
         self.appVersion = appVersion
+        self.osVersion = osVersion
+        self.phone = phone
         report = BikeCapabilityReport(appVersion: appVersion, calibration: BikeCapabilityReport.calibration, date: Date())
         saved = (try? file.load()) ?? [:]
     }
@@ -185,6 +235,9 @@ final class BikeSetupModel {
                 report.writeMode = info.navigationWriteMode == .withResponse ? "acknowledged" : "unacknowledged"
                 report.maximumWrite = info.maximumWriteLength
                 report.statusProfile = host.statusProfile?.rawValue
+                report.dashboard = host.bike.profile.id.rawValue
+                report.model = host.bike.checkedModel
+                (report.osVersion, report.phone) = (osVersion, phone)
             }
         case .link:
             break
