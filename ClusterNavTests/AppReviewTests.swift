@@ -21,6 +21,8 @@ struct AppReviewTests {
             "NSPrivacyAccessedAPICategoryUserDefaults": ["CA92.1"],
             // The routing library looks at its own tile files.
             "NSPrivacyAccessedAPICategoryFileTimestamp": ["C617.1"],
+            // Whether an offline map fits, and showing how much room there is.
+            "NSPrivacyAccessedAPICategoryDiskSpace": ["85F4.1", "E174.1"],
         ])
         #expect(plist["NSPrivacyTracking"] as? Bool == false)
         #expect((plist["NSPrivacyTrackingDomains"] as? [Any])?.isEmpty == true && (plist["NSPrivacyCollectedDataTypes"] as? [Any])?.isEmpty == true)
@@ -60,6 +62,10 @@ struct AppReviewTests {
     @Test func theAppOpensThePagesTheListingNames() {
         #expect(WebPages.privacyPolicy.absoluteString == "https://dakuaisu.github.io/ClusterNav/privacy.html")
         #expect(WebPages.support.absoluteString == "https://dakuaisu.github.io/ClusterNav/support.html")
+    }
+
+    @Test func sizesNeverReadAThousandMegabytes() {
+        #expect([999_499_999, 999_500_000, 1_630_000_000, 400, 0, -1, 999_499, 999_500, 4_223].map(Format.bytes) == ["999 MB", "1.0 GB", "1.6 GB", "1 kB", "0 MB", "--", "999 kB", "1 MB", "4 kB"])
     }
 
     /// A purpose that leaves out a use is a reason to refuse the app.

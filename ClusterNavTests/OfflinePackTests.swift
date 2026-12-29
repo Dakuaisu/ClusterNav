@@ -256,6 +256,26 @@ struct OfflinePackStoreTests {
         #expect(!files().contains { $0.contains("routing/") || $0.contains("downloads/") }, "\(files())")
     }
 
+    @Test func thereMustBeRoomBeforeADownloadStarts() throws {
+        // Both files, the archive's tiles beside it, and 200 MB to spare.
+        let needed: Int64 = 127 + 2 * 4_096 + 200_000_000
+        let store = store(free: needed - 1)
+        #expect(store.download("zz") == "Not enough free space. This needs 200 MB and 200 MB is free." && transfers.starts.isEmpty && store.manifest.pending.isEmpty)
+        #expect(self.store(free: 1_000_000).download("zz") == "Not enough free space. This needs 200 MB and 1 MB is free.")
+        let enough = self.store(free: needed)
+        #expect(enough.download("zz") == nil && transfers.files == [map, routes])
+        try transfers.deliver(map)
+        try transfers.deliver(routes)
+        host.name = "catalog-next.json"
+        let full = self.store(transfers: FakePackTransfers(), free: 0)
+        #expect(full.updateAll()?.hasPrefix("Not enough free space.") == true && full.manifest.pending.isEmpty, "an update too")
+    }
+
+    @Test func anUnknownAmountOfRoomDoesNotStopADownload() {
+        #expect(store(free: nil).download("zz") == nil && transfers.files == [map, routes])
+        #expect((OfflinePackStore.room(at: storage.deletingLastPathComponent()) ?? 0) > 0, "this device knows")
+    }
+
     @Test func aFinishedDownloadNobodyAskedForIsDeleted() throws {
         let store = store()
         try transfers.deliver("zy-20260101.pmtiles")

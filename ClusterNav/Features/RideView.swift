@@ -918,6 +918,17 @@ enum Format {
         return minutes < 60 ? "\(minutes) min" : "\(minutes / 60) h \(minutes % 60) min"
     }
 
+    /// In thousands, as the list of packs counts them. "1.0 GB" rather than "1000 MB".
+    static func bytes(_ bytes: Int64) -> String {
+        switch bytes {
+        case ..<0: "--"
+        case 0: "0 MB"
+        case ..<999_500: "\(max(1, Int((Double(bytes) / 1e3).rounded()))) kB"
+        case ..<999_500_000: "\(Int((Double(bytes) / 1e6).rounded())) MB"
+        default: String(format: "%.1f GB", Double(bytes) / 1e9)
+        }
+    }
+
     /// "4:05" or "1:04:05".
     static func clock(_ seconds: Double) -> String {
         guard abs(seconds) < most else { return "--" }

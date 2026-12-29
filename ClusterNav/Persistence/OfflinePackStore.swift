@@ -96,7 +96,7 @@ final class OfflinePackStore {
     private static let gone = "This file is no longer on the server. Open the list again."
 
     init(directory: URL, defaults: UserDefaults = .standard, transfers: PackTransfers = NoPackTransfers(), work: OnDeviceExecutor = OfflinePackStore.queue,
-         fetch: @escaping Fetch = OfflinePackStore.fetchList, freeBytes: @escaping @MainActor (URL) -> Int64? = { _ in nil }) {
+         fetch: @escaping Fetch = OfflinePackStore.fetchList, freeBytes: @escaping @MainActor (URL) -> Int64? = OfflinePackStore.room) {
         folder = PackFolder(storage: directory)
         file = RecordFile(directory: folder.root, name: "manifest.json", schemaVersion: 1, maxBytes: 1_000_000)
         listFile = RecordFile(directory: folder.root, name: "catalog.json", schemaVersion: 1, maxBytes: 2_500_000)
@@ -329,7 +329,19 @@ final class OfflinePackStore {
         return nil
     }
 
-    private func noRoom(for pending: [PackManifest.Pending]) -> String? { nil }
+    /// What iOS would make free for something the person asked for. The only place where the app asks.
+    static func room(at folder: URL) -> Int64? {
+        (try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
+    }
+
+    /// An archive and what is unpacked from it are there together for a moment, and the phone needs some air.
+    private static let spare = 200_000_000
+
+    private func noRoom(for pending: [PackManifest.Pending]) -> String? {
+        let needed = Int64(pending.reduce(Self.spare) { $0 + $1.bytes * ($1.part == .routing ? 2 : 1) })
+        guard let free, free < needed else { return nil }
+        return "Not enough free space. This needs \(Format.bytes(needed)) and \(Format.bytes(free)) is free."
+    }
 
     private func begin(_ part: PackManifest.Pending) {
         stopped.remove(part.region)
