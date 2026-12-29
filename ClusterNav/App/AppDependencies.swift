@@ -45,6 +45,7 @@ struct AppDependencies {
     var makeMapSurface: OfflineMapController.MakeSurface?
     var reminderScheduler: any ReminderScheduler = SystemReminderScheduler()
     var vaultKeys: any VaultKeyStore = KeychainVaultKeyStore()
+    var roadAlertQuery: RoadAlerts.Query? = nil
 
     static func live() -> AppDependencies {
         let network = MobileNetwork()

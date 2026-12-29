@@ -91,6 +91,7 @@ struct FreeRideView: View {
         let layout = dynamicTypeSize >= .xxxLarge
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
         return VStack(spacing: 14) {
+            RoadAlertBanner()
             layout {
                 metric("Time", model.freeRide.map { Format.clock(date.timeIntervalSince($0.startedAt)) } ?? "--")
                 metric("Distance", Format.distance(model.freeRide?.metres ?? 0))

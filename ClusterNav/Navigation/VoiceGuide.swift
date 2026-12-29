@@ -120,6 +120,7 @@ final class VoiceGuide {
         let importance: Importance
         let validUntil: ContinuousClock.Instant?
         let whileRelevant: (() -> Bool)?
+        let didStart: (() -> Void)?
     }
     /// News being spoken, which any direction cuts, and news waiting for directions to finish.
     @ObservationIgnored private var announcing: Announcement?
@@ -283,10 +284,11 @@ final class VoiceGuide {
     /// News, for instance about the group. Waits for directions to finish and never delays one. What is
     /// about the route being ridden is dropped with it.
     func announce(_ line: SpokenLine, aboutRoute: Bool = false, importance: Importance = .essential,
-                  validUntil: ContinuousClock.Instant? = nil, whileRelevant: (() -> Bool)? = nil) {
+                  validUntil: ContinuousClock.Instant? = nil, whileRelevant: (() -> Bool)? = nil,
+                  didStart: (() -> Void)? = nil) {
         guard style != .essential || importance == .essential else { return }
         announce(Announcement(line: line, isAboutRoute: aboutRoute, importance: importance,
-                              validUntil: validUntil, whileRelevant: whileRelevant))
+                              validUntil: validUntil, whileRelevant: whileRelevant, didStart: didStart))
         report()
     }
 
@@ -305,6 +307,7 @@ final class VoiceGuide {
         announcement = nil
         say(VoicePrompt(text: news.line.text(in: language), priority: .status, session: SessionID(), generation: RouteGeneration(0)))
         announcing = current == nil ? nil : news
+        if announcing != nil { news.didStart?() }
     }
 
     /// A call never silences directions. The interruption it causes (in either order) is ignored.

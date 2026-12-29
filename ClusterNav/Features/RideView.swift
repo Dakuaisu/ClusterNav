@@ -66,6 +66,7 @@ struct RideView: View {
             .sensoryFeedback(.selection, trigger: model.selectedRouteID) { old, new in
                 old != nil && new != nil && old != new
             }
+            .sensoryFeedback(.warning, trigger: model.roadAlerts.hapticCount)
         }
     }
 

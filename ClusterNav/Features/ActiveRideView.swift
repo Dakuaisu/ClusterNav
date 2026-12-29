@@ -80,6 +80,7 @@ struct ActiveRideView: View {
     private var hud: some View {
         VStack(spacing: 12) {
             rideBackButton
+            RoadAlertBanner()
             fasterRouteCard
             trafficCard
             metrics(font: .title2)
@@ -146,6 +147,7 @@ struct ActiveRideView: View {
                             .accessibilityLabel("GPS speed \(gpsSpeed)")
                     }
                     rideBackButton
+                    RoadAlertBanner()
                     fasterRouteCard
                     trafficCard
                     GroupStrip()

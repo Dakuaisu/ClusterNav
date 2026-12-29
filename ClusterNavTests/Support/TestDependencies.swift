@@ -146,15 +146,16 @@ extension AppDependencies {
                         connectivity: Connectivity = FakeConnectivity(), networkBars: Int = 4, radio: FakeRadio? = nil,
                         publishWidgets: @escaping @MainActor (WidgetSnapshot) -> Void = { _ in },
                         onDeviceRouter: OnDeviceRouter? = nil, packs: OfflinePackStore? = nil, mapPacks: (any MapPackSource)? = nil,
-                         makeMapSurface: OfflineMapController.MakeSurface? = nil,
-                         reminderScheduler: FakeReminderScheduler = FakeReminderScheduler(),
-                         vaultKeys: any VaultKeyStore = FakeVaultKeyStore()) -> AppDependencies {
+                          makeMapSurface: OfflineMapController.MakeSurface? = nil,
+                          reminderScheduler: FakeReminderScheduler = FakeReminderScheduler(),
+                          vaultKeys: any VaultKeyStore = FakeVaultKeyStore(),
+                          roadAlertQuery: RoadAlerts.Query? = nil) -> AppDependencies {
         AppDependencies(clock: timers.clock, timers: timers, storage: storage, calls: calls, speech: speech, audio: audio,
                          liveActivities: activities != nil, activitySink: activities ?? FakeActivitySink(),
                          startBluetooth: radio != nil, radio: radio, parking: parking, connectivity: connectivity,
                          networkBars: { networkBars }, publishWidgets: publishWidgets, groupTransport: { groupTransport },
                          onDeviceRouter: onDeviceRouter, packs: packs, mapPacks: mapPacks, makeMapSurface: makeMapSurface,
-                         reminderScheduler: reminderScheduler, vaultKeys: vaultKeys)
+                         reminderScheduler: reminderScheduler, vaultKeys: vaultKeys, roadAlertQuery: roadAlertQuery)
     }
 }
 

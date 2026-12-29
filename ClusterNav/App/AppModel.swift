@@ -101,6 +101,10 @@ final class AppModel {
     private(set) var stage: RideStage = .choosing {
         didSet {
             switch stage {
+            case .navigating, .freeRide: break
+            default: roadAlerts.stop()
+            }
+            switch stage {
             case .confirming, .requesting, .preview: break
             default: startsWhenReady = false
             }
@@ -319,6 +323,8 @@ final class AppModel {
     let routes: RouteLibrary
     let parked: ParkedBikeStore
     let group: GroupRide
+    let hazardPacks: HazardPackStore
+    let roadAlerts: RoadAlerts
     @ObservationIgnored private let connectivity: Connectivity
     @ObservationIgnored private let networkBars: @MainActor () -> Int
     @ObservationIgnored private var heatChanged: NotificationToken?
@@ -546,6 +552,7 @@ final class AppModel {
         routes = RouteLibrary(directory: deps.storage)
         parked = ParkedBikeStore(directory: deps.storage, defaults: defaults)
         parker = ParkedBikeCoordinator(store: parked, locator: deps.parking, clock: clock)
+        hazardPacks = HazardPackStore(directory: deps.storage)
         connectivity = deps.connectivity
         onDeviceRouter = deps.onDeviceRouter
         packs = deps.packs ?? OfflinePackStore(directory: deps.storage, defaults: defaults)
@@ -572,6 +579,8 @@ final class AppModel {
         let style = defaults.string(forKey: Self.voiceStyleKey).flatMap(VoiceStyle.init(rawValue:)) ?? .detailed
         voiceStyle = style
         voice = VoiceGuide(speech: deps.speech, audio: deps.audio, style: style)
+        roadAlerts = RoadAlerts(store: hazardPacks, defaults: defaults, clock: clock, timers: deps.timers,
+                                voice: voice, now: { .now }, query: deps.roadAlertQuery)
         monitor = RouteMonitor(clock: clock, timers: deps.timers, voice: voice)
         handlebar = HandlebarCoordinator(clock: clock, timers: deps.timers, defaults: defaults)
         let chosenVoice = defaults.string(forKey: Self.voiceIdentifierKey)
@@ -635,6 +644,9 @@ final class AppModel {
             if mode == .live, isRiding || freeRide != nil {
                 garageReminders.beginRide()
                 garage.add(fix.fix, now: now, connectedBikeID: bike.state.isReady ? bike.rememberedBikeID : nil)
+            }
+            if mode == .live, (isRiding && !arrivalFinalized) || freeRide != nil {
+                roadAlerts.moved(to: fix.sample, route: provider?.riddenLine)
             }
             if freeRide != nil {
                 freeRideTotals.add(fix.fix)
@@ -1725,6 +1737,7 @@ final class AppModel {
         saveHeldRoutes()
         fetchNextLeg()
         monitor.routeChanged(to: provider?.heldRoute?.option)
+        roadAlerts.stop()
         scheduleRouteCheck()
         followStopSearch()
     }
@@ -2379,6 +2392,7 @@ final class AppModel {
 
     private func endFreeRide() {
         guard let ride = freeRide else { return }
+        roadAlerts.stop()
         parker.rideEnds(at: provider?.lastFix?.sample)
         provider?.stop()
         finishRecording(ride.id, .completed, startedAt: ride.startedAt)
@@ -2427,6 +2441,7 @@ final class AppModel {
 
     func stopNavigation(keepingGroup: Bool = false) {
         if freeRide != nil { return endFreeRide() }
+        roadAlerts.stop()
         monitor.end()
         cancelStopSearch()
         signalRetry?.cancel()
@@ -2592,6 +2607,7 @@ final class AppModel {
             }
             guidance = nil
         case .completed:
+            roadAlerts.stop()
             arrivalFinalized = true
             // Arrived: any recalculation still running is obsolete and must not commit afterwards.
             retireOperation()

@@ -25,7 +25,7 @@ final class RideHarness {
 
     init(storage: URL = TestStorage.directory(), defaults: UserDefaults? = nil, activities: FakeActivitySink? = nil,
          relay: FakeRelay = FakeRelay(), onDeviceRouter: OnDeviceRouter? = nil, mapPacks: (any MapPackSource)? = nil,
-         makeMapSurface: OfflineMapController.MakeSurface? = nil) {
+         makeMapSurface: OfflineMapController.MakeSurface? = nil, roadAlertQuery: RoadAlerts.Query? = nil) {
         groupTransport = FakeGroupTransport(relay: relay)
         relay.clock = relay.clock ?? timers.clock
         self.storage = storage
@@ -38,7 +38,7 @@ final class RideHarness {
                                                 activities: activities, parking: parking, groupTransport: groupTransport,
                                                 connectivity: connectivity,
                                                 publishWidgets: { [widgets] in widgets.published.append($0) }, onDeviceRouter: onDeviceRouter, mapPacks: mapPacks,
-                                                makeMapSurface: makeMapSurface))
+                                                 makeMapSurface: makeMapSurface, roadAlertQuery: roadAlertQuery))
         model.locationAuthorization = { .authorizedWhenInUse }
     }
 

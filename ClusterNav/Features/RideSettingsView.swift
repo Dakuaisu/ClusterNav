@@ -116,6 +116,8 @@ struct RideSettingsView: View {
                         Text("Shows a bend ahead when your speed would need a strong lean, and says the sharpest aloud. It only knows the shape of the road on the map, so some bends are missed. No warning doesn't mean the road is clear.")
                     }
 
+                    RoadAlertsSection()
+
                     Section {
                         Toggle("Zoom the map with speed", isOn: $model.zoomsWithSpeed)
                             .accessibilityIdentifier("zoomToggle")

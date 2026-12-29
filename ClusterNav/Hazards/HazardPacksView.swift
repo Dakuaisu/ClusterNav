@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct HazardPacksView: View {
     let store: HazardPackStore
+    var onChange: () -> Void = {}
     @State private var packs: [InstalledHazardPack] = []
     @State private var importing = false
     @State private var removing: InstalledHazardPack?
@@ -41,7 +42,7 @@ struct HazardPacksView: View {
             switch result {
             case .success(let url):
                 Task {
-                    do { _ = try await store.importPack(from: url); await refresh() }
+                    do { _ = try await store.importPack(from: url); onChange(); await refresh() }
                     catch { problem = error.localizedDescription }
                 }
             case .failure(let error): problem = error.localizedDescription
@@ -50,7 +51,7 @@ struct HazardPacksView: View {
         .alert("Remove hazard data?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { pack in
             Button("Remove", role: .destructive) {
                 Task {
-                    do { try await store.remove(id: pack.id); await refresh() }
+                    do { try await store.remove(id: pack.id); onChange(); await refresh() }
                     catch { problem = error.localizedDescription }
                 }
             }
