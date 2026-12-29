@@ -744,6 +744,40 @@ struct RideTrackTests {
         #expect(document.data == Data(preview.gpx.utf8) && document.data != Data(latest.gpx.utf8))
     }
 
+    /// The drawing can be smaller without changing the recorded distance or point count.
+    @Test func recapDrawingKeepsTheShapeAndBoundsItsWork() throws {
+        let coordinates = (0...5_000).map { index in
+            Coordinate(latitude: point.latitude + Double(index) / 1_000_000,
+                       longitude: point.longitude + (index == 2_500 ? 0.002 : 0))!
+        }
+        let points = coordinates.map { RideTrackPoint(coordinate: $0, timestamp: start, horizontalAccuracy: 5) }
+        let singles = (0..<70).map { _ in [RideTrackPoint(coordinate: point, timestamp: start, horizontalAccuracy: 5)] }
+        let track = RideTrack(id: RideID(), startedAt: start, consentEpoch: "e", endedAt: start, complete: true,
+                              segments: [points] + singles)
+        let geometry = RideRecapGeometry(track: track), drawn = try #require(geometry.drawingSegments.first)
+        let distance = zip(coordinates, coordinates.dropFirst()).reduce(0.0) { $0 + $1.0.distance(to: $1.1) }
+        #expect(geometry.segments.first?.count == points.count)
+        #expect(drawn.count <= 2_000)
+        #expect(drawn.first?.latitude == coordinates.first?.latitude && drawn.last?.latitude == coordinates.last?.latitude)
+        #expect(drawn.contains { $0.latitude == coordinates[2_500].latitude && $0.longitude == coordinates[2_500].longitude })
+        #expect(geometry.isolatedPoints.count + 1 <= 50, "the final singleton also has an endpoint marker")
+        #expect(abs((geometry.distance ?? 0) - distance) < 0.001)
+    }
+
+    /// A long line crossing the date line must not be simplified as a trip around the world.
+    @Test func recapDrawingKeepsBendsAcrossTheDateLine() throws {
+        let coordinates = (0...3_000).map { index in
+            Coordinate(latitude: -16.8 + (index == 1_500 ? 0.005 : 0),
+                       longitude: (179.99 + Double(index) / 100_000).remainder(dividingBy: 360))!
+        }
+        let points = coordinates.map { RideTrackPoint(coordinate: $0, timestamp: start, horizontalAccuracy: 5) }
+        let track = RideTrack(id: RideID(), startedAt: start, consentEpoch: "e", endedAt: start, complete: true, segments: [points])
+        let geometry = RideRecapGeometry(track: track), drawn = try #require(geometry.drawingSegments.first)
+        #expect(drawn.count <= 2_000)
+        #expect(drawn.contains { $0.latitude == coordinates[1_500].latitude && $0.longitude == coordinates[1_500].longitude })
+        #expect(try #require(geometry.region).span.longitudeDelta < 0.1)
+    }
+
     @Test func recapGeometryMeasuresWithinSegmentsAndFitsEveryPoint() throws {
         let north = try #require(Coordinate(latitude: 12.98, longitude: 77.59))
         let east = try #require(Coordinate(latitude: 12.98, longitude: 77.61))
