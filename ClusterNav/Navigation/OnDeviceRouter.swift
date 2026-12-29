@@ -58,11 +58,13 @@ struct OnDeviceExecutor: Sendable {
     var work: @Sendable (@escaping @Sendable () -> Void) -> Void
     var deliver: @Sendable (@escaping @MainActor @Sendable () -> Void) -> Void
 
-    static let live: OnDeviceExecutor = {
-        let queue = DispatchQueue(label: "com.n250ride.on-device-router", qos: .userInitiated)
+    static let live = queue("com.n250ride.on-device-router", qos: .userInitiated)
+
+    static func queue(_ label: String, qos: DispatchQoS) -> OnDeviceExecutor {
+        let queue = DispatchQueue(label: label, qos: qos)
         return OnDeviceExecutor(work: { queue.async(execute: $0) },
                                 deliver: { answer in DispatchQueue.main.async { MainActor.assumeIsolated { answer() } } })
-    }()
+    }
 }
 
 /// Finds routes on the phone, one at a time and never on the main thread. Nothing is opened before a ride needs it.

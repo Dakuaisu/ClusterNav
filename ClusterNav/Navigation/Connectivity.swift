@@ -5,13 +5,24 @@ import Network
 @MainActor
 protocol Connectivity: AnyObject {
     var isOnline: Bool { get }
+    /// A mobile network, or a hotspot that uses one.
+    var isExpensive: Bool { get }
+    /// Low Data Mode is on.
+    var isConstrained: Bool { get }
     /// The connection came, went, or moved to another network.
     var onChange: ((Bool) -> Void)? { get set }
+}
+
+extension Connectivity {
+    var isExpensive: Bool { false }
+    var isConstrained: Bool { false }
 }
 
 @MainActor
 final class PathConnectivity: Connectivity {
     private(set) var isOnline = true
+    private(set) var isExpensive = false
+    private(set) var isConstrained = false
     var onChange: ((Bool) -> Void)?
     private let monitor = NWPathMonitor()
     private var network: String?
@@ -23,7 +34,12 @@ final class PathConnectivity: Connectivity {
         monitor.pathUpdateHandler = { [weak self] path in
             let online = path.status == .satisfied
             let network = path.availableInterfaces.first?.name
-            MainActor.assumeIsolated { self?.update(online, network) }
+            let (expensive, constrained) = (path.isExpensive, path.isConstrained)
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                (self.isExpensive, self.isConstrained) = (expensive, constrained)
+                self.update(online, network)
+            }
         }
         monitor.start(queue: .main)
     }

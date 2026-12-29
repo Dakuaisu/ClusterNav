@@ -320,6 +320,8 @@ final class AppModel {
     @ObservationIgnored let heldRoutes: HeldRoutes
     /// Nil in a build without the routing library.
     let onDeviceRouter: OnDeviceRouter?
+    /// Offline maps, and the routing tiles that come with them.
+    let packs: OfflinePackStore
     @ObservationIgnored private var legRequest: UUID?
     @ObservationIgnored private var legTimer: TimerToken?
     @ObservationIgnored private var signalRetry: TimerToken?
@@ -525,6 +527,7 @@ final class AppModel {
         parker = ParkedBikeCoordinator(store: parked, locator: deps.parking, clock: clock)
         connectivity = deps.connectivity
         onDeviceRouter = deps.onDeviceRouter
+        packs = deps.packs ?? OfflinePackStore(directory: deps.storage, defaults: defaults)
         networkBars = deps.networkBars
         publishWidgets = deps.publishWidgets
         heldRoutes = HeldRoutes(directory: deps.storage, clock: clock)
@@ -694,6 +697,9 @@ final class AppModel {
         recovery.onDiscard = { [weak self] in self?.heldRoutes.deleteFile() }
         connectivity.onChange = { [weak self] in self?.connectivityChanged(online: $0) }
         provider?.isOffline = { [connectivity, onDeviceRouter] in !connectivity.isOnline && !(onDeviceRouter?.canAnswer ?? false) }
+        packs.catalogueAddress = AppConfiguration.packCatalogue(configured: configuration.packCatalogue, override: defaults.string(forKey: "packCatalogueURL"))
+        packs.network = packNetwork
+        packs.start()
         lookForInterruptedRide()
         record(.appLaunched(live: mode == .live))
         if provider?.termsAccepted == true { acceptTerms() }
@@ -1810,6 +1816,7 @@ final class AppModel {
     private func connectivityChanged(online: Bool) {
         record(.network(online: online))
         group.networkChanged(online: online)
+        packs.network = packNetwork
         guard online else { return replanOnDeviceIfNeeded() }
         fetchNextLeg()
         // Off the route, or on the way to one: don't wait for the next try to come round.
@@ -1829,6 +1836,11 @@ final class AppModel {
     }
 
     private static let followingOwnRoute = SpokenLine("No signal. Following a route found on this phone.", "Sin señal. Sigues una ruta calculada en el teléfono.")
+
+    private var packNetwork: PackNetwork {
+        guard connectivity.isOnline else { return .offline }
+        return connectivity.isConstrained ? .constrained : connectivity.isExpensive ? .expensive : .online
+    }
 
     /// Off the route, or on the way to one, with signal again. An attempt that failed a moment
     /// ago may still hold the next one back; without this it would wait for the engine's turn.
@@ -2799,6 +2811,8 @@ final class AppModel {
         routes.reopen()
         parked.reopen()
         heldRoutes.reopen()
+        packs.reopen()
+        packs.network = packNetwork
         if !keepsDestinations { forgetDestinations() }
     }
 

@@ -15,6 +15,11 @@ public enum TileArchive {
     public struct Tile: Equatable, Sendable {
         public let path: String
         public let bytes: Int
+
+        public init(path: String, bytes: Int) {
+            self.path = path
+            self.bytes = bytes
+        }
     }
 
     private static let block = 512, piece = 1 << 20, largestTile = 1 << 30

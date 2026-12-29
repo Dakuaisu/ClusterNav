@@ -37,15 +37,18 @@ struct AppDependencies {
     var groupTransport: @MainActor () -> GroupTransport = { WebSocketGroupTransport() }
     /// Nil in a build without the routing library.
     var onDeviceRouter: OnDeviceRouter?
+    /// Nil for a store that fetches nothing.
+    var packs: OfflinePackStore?
 
     static func live() -> AppDependencies {
         let network = MobileNetwork()
+        let packs = OfflinePackStore(directory: StorageLocation.standard)
         return AppDependencies(clock: SystemRideClock(), timers: SystemRideTimers(), storage: StorageLocation.standard,
                         calls: CallMonitor(), speech: SystemSpeechClient(), audio: SystemAudioSessionClient(),
                         liveActivities: true, activitySink: ActivityKitSink(),
                         bluetoothWaits: CBManager.authorization == .notDetermined,
                         parking: CoreLocationParkingLocator(), connectivity: PathConnectivity(), networkBars: network.bars, publishWidgets: { snapshot in
                             if snapshot.save() { WidgetCenter.shared.reloadAllTimelines() }
-                        }, onDeviceRouter: OnDeviceEngineFactory.make().map { OnDeviceRouter(engine: $0, packs: NoRoutingPacks()) })
+                        }, onDeviceRouter: OnDeviceEngineFactory.make().map { OnDeviceRouter(engine: $0, packs: NoRoutingPacks()) }, packs: packs)
     }
 }
