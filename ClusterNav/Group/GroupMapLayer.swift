@@ -33,11 +33,12 @@ final class MeetingPointAnnotation: NSObject, @preconcurrency MKAnnotation {
 /// A coloured disc whose arrow points the way the friend is heading, with their name under it.
 @MainActor
 final class FriendAnnotationView: MKAnnotationView {
+    static let reuseID = "GroupFriend"
     private let disc = UIImageView()
     private let label = PaddedLabel()
 
     init(annotation: FriendAnnotation) {
-        super.init(annotation: annotation, reuseIdentifier: nil)
+        super.init(annotation: annotation, reuseIdentifier: Self.reuseID)
         frame = CGRect(x: 0, y: 0, width: 38, height: 38)
         displayPriority = .required
         collisionMode = .none
@@ -61,6 +62,19 @@ final class FriendAnnotationView: MKAnnotationView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        disc.backgroundColor = nil
+        disc.image = nil
+        disc.transform = .identity
+        label.text = nil
+        label.bounds = .zero
+        label.center = .zero
+        alpha = 1
+        isAccessibilityElement = false
+        accessibilityLabel = nil
+    }
 
     func show(_ marker: GroupMarker, mapHeading: Double) {
         disc.backgroundColor = marker.stale ? .systemGray : GroupPalette.uiColor(marker.slot)
@@ -91,6 +105,7 @@ final class FriendAnnotationView: MKAnnotationView {
 /// Friends, the meeting point, and arrows at the edge of the map towards friends outside it.
 @MainActor
 final class GroupMapLayer: UIView {
+    private static let meetingReuseID = "GroupMeeting"
     var onSelect: ((UUID) -> Void)?
     private weak var map: MKMapView?
     private var friends: [UUID: FriendAnnotation] = [:]
@@ -160,13 +175,17 @@ final class GroupMapLayer: UIView {
     }
 
     func view(for friend: FriendAnnotation) -> MKAnnotationView {
-        let view = FriendAnnotationView(annotation: friend)
+        let view = (map?.dequeueReusableAnnotationView(withIdentifier: FriendAnnotationView.reuseID) as? FriendAnnotationView)
+            ?? FriendAnnotationView(annotation: friend)
+        view.annotation = friend
         view.show(friend.marker, mapHeading: map?.camera.heading ?? 0)
         return view
     }
 
     func view(for meeting: MeetingPointAnnotation) -> MKAnnotationView {
-        let view = MKMarkerAnnotationView(annotation: meeting, reuseIdentifier: nil)
+        let view = (map?.dequeueReusableAnnotationView(withIdentifier: Self.meetingReuseID) as? MKMarkerAnnotationView)
+            ?? MKMarkerAnnotationView(annotation: meeting, reuseIdentifier: Self.meetingReuseID)
+        view.annotation = meeting
         view.markerTintColor = .systemBlue
         view.glyphImage = UIImage(systemName: "flag.fill")
         view.displayPriority = .required

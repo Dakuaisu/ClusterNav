@@ -4,6 +4,15 @@ import RideCore
 import Testing
 @testable import ClusterNav
 
+@MainActor
+private final class ReusableAnnotationMap: MKMapView {
+    var reusable: [String: MKAnnotationView] = [:]
+
+    override func dequeueReusableAnnotationView(withIdentifier identifier: String) -> MKAnnotationView? {
+        reusable.removeValue(forKey: identifier)
+    }
+}
+
 /// Two complete app models in one group, each on its own virtual clock.
 @MainActor
 struct GroupRideFlowTests {
@@ -103,6 +112,41 @@ struct GroupRideFlowTests {
         friend.groupTransport.drop()
         wait(30)
         #expect(me.model.group.markers.first?.stale == true && changes > 0)
+    }
+
+    /// Map annotations should reuse views without carrying the previous rider's state.
+    @Test func groupAnnotationViewsAreReusedAndReconfigured() throws {
+        let map = ReusableAnnotationMap(), layer = GroupMapLayer(map: map)
+        let first = FriendAnnotation(GroupMarker(id: UUID(), name: "Asha", detail: "Seen 1 min ago", slot: 0,
+                                                 coordinate: start, course: nil, stale: true))
+        let friendView = layer.view(for: first)
+        let friendID = try #require(friendView.reuseIdentifier)
+        map.reusable[friendID] = friendView
+        let next = FriendAnnotation(GroupMarker(id: UUID(), name: "Ravi", detail: "500 m ahead", slot: 1,
+                                                coordinate: north(500), course: 90, stale: false))
+        let reusedFriend = layer.view(for: next)
+        #expect(reusedFriend === friendView && (reusedFriend.annotation as AnyObject?) === next)
+        #expect(reusedFriend.alpha == 1 && reusedFriend.accessibilityLabel == "Ravi, 500 m ahead")
+
+        let meeting = MeetingPointAnnotation(start), meetingView = layer.view(for: meeting)
+        let meetingID = try #require(meetingView.reuseIdentifier)
+        #expect(meetingID != friendID)
+        map.reusable[meetingID] = meetingView
+        let nextMeeting = MeetingPointAnnotation(north(100)), reusedMeeting = layer.view(for: nextMeeting)
+        #expect(reusedMeeting === meetingView && (reusedMeeting.annotation as AnyObject?) === nextMeeting)
+    }
+
+    /// A recycled view must not expose the old rider before it is configured again.
+    @Test func aFriendAnnotationClearsItsTransientStateForReuse() throws {
+        let marker = GroupMarker(id: UUID(), name: "Asha", detail: "Seen 1 min ago", slot: 0,
+                                 coordinate: start, course: 90, stale: true)
+        let view = FriendAnnotationView(annotation: FriendAnnotation(marker))
+        view.show(marker, mapHeading: 0)
+        view.prepareForReuse()
+        let disc = try #require(view.subviews.compactMap { $0 as? UIImageView }.first)
+        let label = try #require(view.subviews.compactMap { $0 as? UILabel }.first)
+        #expect(view.alpha == 1 && view.accessibilityLabel == nil && !view.isAccessibilityElement)
+        #expect(disc.image == nil && disc.backgroundColor == nil && disc.transform == .identity && label.text == nil)
     }
 
     @Test func openingALinkSharesNothingUntilJoining() throws {
