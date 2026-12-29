@@ -3022,7 +3022,7 @@ final class AppModel {
     static func summary(for failure: RouteRequestFailure) -> DiagnosticsLog.RouteRequestSummary {
         switch failure {
         case .noTwoWheelerRoute, .noRoute, .unreachable: .failedNoRoute
-        case .network: .failedNetwork
+        case .network, .noOfflineMap: .failedNetwork
         case .quotaExceeded: .failedQuota
         case .keyNotAuthorized: .failedKey
         case .cancelled: .cancelled

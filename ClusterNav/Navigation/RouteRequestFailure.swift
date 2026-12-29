@@ -16,6 +16,8 @@ enum RouteRequestFailure: Error, Equatable {
     case timedOut
     /// Every way there uses a road the rider said is blocked.
     case blocked
+    /// No connection, and no offline map on the phone covers the trip.
+    case noOfflineMap
     case other(String)
 
     var message: String {
@@ -31,6 +33,7 @@ enum RouteRequestFailure: Error, Equatable {
         case .cancelled: "Finding a route was interrupted. Try again."
         case .timedOut: "Finding a route took too long. Try again."
         case .blocked: "No way round the blocked road was found from here. If you turn back, another route is looked for."
+        case .noOfflineMap: "No signal, and the offline maps on this phone don't cover this trip. Try again with signal, or download the area in Offline maps."
         case .other(let detail): "Route failed (\(detail))."
         }
     }
