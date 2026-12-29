@@ -250,6 +250,7 @@ The user guide has [the full list](docs/user-guide.md#limits).
 | [Protocol provenance](docs/protocol/provenance.md) | Where the dashboard messages come from and how they are checked. |
 | [Privacy policy](docs/privacy.html) | What stays on the phone, what leaves it and when. |
 | [App Store listing](docs/app-store/README.md) and [review notes](docs/app-review-notes.md) | Texts, screenshots and answers for App Store Connect, and how to try the app without a motorcycle. |
+| [Android plan](docs/android.md) | How the first Android app is meant to work. Nothing has been written yet. |
 | [Releasing](docs/release.md) | The owner's steps to TestFlight and the App Store. |
 | [Google feasibility](docs/feasibility.md) and [cost model](docs/cost-model.md) | Why the Google Navigation adapter is disabled. |
 
