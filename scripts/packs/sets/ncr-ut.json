@@ -3,5 +3,5 @@
   "pbf": ["https://download.geofabrik.de/asia/india-latest.osm.pbf"],
   "maxZoom": 14,
   "ring": 1,
-  "regions": ["in-ncr-ut"]
+  "regions": ["in-ncr", "in-uk"]
 }

@@ -20,9 +20,10 @@ SHA-256 `9953f78c2407b8d2e3701fce6cc93c6a91b207a365a5d2f5564a6d1c231e5ba7`. No h
 | ncr-ut, all of India's data | india-261228.osm.pbf, 1,726.7 MB | all | 4,526.4 MB | 237.7 / 620.8 / 3,667.9 MB | 5,595 | 38.7 MB | 4,536.5 MB | 515 s, 8 threads | 28.1 GB |
 
 **India** was built on 2026-12-29 on a Linux server with 32 cores and 247 GB, of which the build was given 8 cores. The Mac has
-too little memory for it. From it the first region for riders was cut: Delhi NCR and Uttarakhand, 252 cells, with a map of
-140.0 MB and routes of 635.6 MB. With those files alone, and no network, Valhalla found a way from Delhi to Dehradun and to
-Nainital, from Dehradun to Badrinath, from Nainital to Munsiyari and on five other rides.
+too little memory for it. From it the first two regions for riders were cut: Delhi NCR,
+144 cells, with a map of 86.7 MB and routes of 555.7 MB, and Uttarakhand with the plains towards Delhi, 115 cells, with
+59.5 MB and 161.8 MB. With those files alone, and no network, Valhalla found a way on three rides inside each, and with both
+together on four from one to the other, such as Delhi to Nainital.
 
 In Gozo and in the south of India the tiles say `"drive_on_right": false`, as they should: the side of a U-turn comes
 from there.

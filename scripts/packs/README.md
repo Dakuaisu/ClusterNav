@@ -35,8 +35,7 @@ reach one cell further. How large all this gets is in [What offline routes cost]
 A set in `sets/` names the map data and the regions. `main` is India with a pack for each state and union territory. It has
 **never been built** in full: the routing tiles of India alone take 28 GB of memory, more than the 16 GB Mac this was written on
 has.
-`ncr-ut` is the first set for riders: one region with Delhi NCR, Uttarakhand and the plains between them, cut from the data of
-all India. It is online in [clusternav-maps](https://github.com/Dakuaisu/clusternav-maps); a build uses it with
+`ncr-ut` is the first set for riders: Delhi NCR, and Uttarakhand with the plains between them, cut from the data of all India. It is online in [clusternav-maps](https://github.com/Dakuaisu/clusternav-maps); a build uses it with
 `N250_PACK_HOST = dakuaisu.github.io/clusternav-maps`.
 
 Neighbouring countries would have to come from the same build (`pbf` takes several addresses); nobody has tried that.
