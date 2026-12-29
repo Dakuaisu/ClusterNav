@@ -129,6 +129,12 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     /// The rider's own steps closer or further, for as long as the ride lasts.
     private var zoomBias = 0
     private var cameraCourse: Double?
+    var onOfflineSceneChange: ((OfflineMapScene) -> Void)?
+    private(set) var offlineScene = OfflineMapScene()
+    private var offlineMapVisible = false
+    /// The last course that meant something, for the arrow on the offline map.
+    private var riderCourse: Double?
+    private var pose: OfflineMapScene.Pose?
     private var cameraMovedAt: MonotonicInstant?
     private var metresToTurn: Double?
     /// The rider moved the map since it last framed the route; don't move it back.
@@ -611,6 +617,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         beginFollowing()
         // Last, because handling this fix may end guidance at once (already at the destination).
         if let lastFix, clock.now < lastFix.expiresAt { handle(lastFix) }
+        publishScene()
     }
 
     func guideFromLastFix() {
@@ -623,6 +630,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         acquire(.guidance)
         beginFollowing()
         if let lastFix, clock.now < lastFix.expiresAt { handle(lastFix) }
+        publishScene()
     }
 
     func rest() { release(.guidance) }
@@ -659,6 +667,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                                    pitch: 0, heading: 0)
             mapView.setCamera(flat, animated: false)
         }
+        (riderCourse, pose) = (nil, nil)
+        publishScene()
     }
 
     // MARK: Following the rider
@@ -687,13 +697,14 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         zoomsWithSpeed = on
         if !on { zoomBias = 0 }
         guard !on, camera != nil else { return }
-        camera = nil
+        (camera, pose) = (nil, nil)
         if follows, guiding || roaming { trackHeading() }
+        publishScene()
     }
 
     /// Before the rider has moved off MapKit holds the map, and the step shows when they do.
     func zoomMap(by steps: Int) -> Bool {
-        guard guiding || roaming, zoomsWithSpeed, isMapSeen else { return false }
+        guard guiding || roaming, zoomsWithSpeed, isMapSeen || offlineMapVisible else { return false }
         var wanted = camera ?? FollowCamera(bias: zoomBias)
         wanted.nudge(by: steps)
         zoomBias = wanted.bias
@@ -704,6 +715,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
             showsGroup = false
             beginFollowing()
         }
+        if let currentFix { pose = cameraPose(over: currentFix.sample) }
+        publishScene()
         return true
     }
 
@@ -721,16 +734,23 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         cameraMovedAt = clock.now
         if camera == nil { camera = FollowCamera(bias: zoomBias) }
         camera?.update(speed: speed, metresToTurn: metresToTurn)
+        pose = cameraPose(over: sample)
         guard isMapSeen else { return }
         moveCamera(to: sample, animated: followAnimations)
     }
 
+    /// The rider with the road ahead above them, for either map.
+    private func cameraPose(over sample: LocationSample) -> OfflineMapScene.Pose? {
+        guard let camera, let cameraCourse else { return nil }
+        return .init(centre: sample.coordinate.moved(camera.aheadMetres, towards: cameraCourse) ?? sample.coordinate,
+                     distance: camera.distance, pitch: camera.pitch, heading: cameraCourse)
+    }
+
     private func moveCamera(to sample: LocationSample, animated: Bool) {
-        guard let camera, let cameraCourse else { return }
+        guard let pose = cameraPose(over: sample) else { return }
         if mapView.userTrackingMode != .none { mapView.setUserTrackingMode(.none, animated: false) }
-        let ahead = sample.coordinate.moved(camera.aheadMetres, towards: cameraCourse) ?? sample.coordinate
-        let view = MKMapCamera(lookingAtCenter: CLLocationCoordinate2D(latitude: ahead.latitude, longitude: ahead.longitude),
-                               fromDistance: camera.distance, pitch: camera.pitch, heading: cameraCourse)
+        let view = MKMapCamera(lookingAtCenter: CLLocationCoordinate2D(latitude: pose.centre.latitude, longitude: pose.centre.longitude),
+                               fromDistance: pose.distance, pitch: pose.pitch, heading: pose.heading)
         guard animated else { return mapView.setCamera(view, animated: false) }
         // As long as the time between two positions, so the map glides.
         UIView.animate(withDuration: 1, delay: 0, options: [.curveLinear, .allowUserInteraction, .beginFromCurrentState]) { [mapView] in
@@ -747,6 +767,48 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         } else {
             showWholeRoute()
         }
+        publishScene()
+    }
+
+    // MARK: The offline map
+
+    private func publishScene() {
+        let selected = guiding ? active?.candidate : previewing.flatMap { preview in prepared[preview.handle]?.candidates.first { $0.option.id == preview.option } }
+        let followed = guiding ? active?.follow : previewing.flatMap { prepared[$0.handle]?.request.follow }
+        var scene = OfflineMapScene()
+        (scene.line, scene.lineWithheld) = OfflineMapScene.line(of: selected, following: followed)
+        scene.pins = (followed?.waypoints ?? []).map { .init(at: $0.at, title: $0.title, symbol: $0.symbol) }
+        scene.rider = currentFix.map { .init(at: $0.sample.coordinate, course: riderCourse) }
+        if guiding || roaming { scene.framing = follows ? .rider : .free } else { scene.framing = riderMovedMap ? .free : previewing == nil ? .rider : .route }
+        scene.pose = follows ? pose : nil
+        scene.animates = followAnimations
+        let margins = mapView.layoutMargins
+        scene.insets = .init(top: margins.top, left: margins.left, bottom: margins.bottom, right: margins.right)
+        guard scene != offlineScene else { return }
+        offlineScene = scene
+        onOfflineSceneChange?(scene)
+    }
+
+    func setOfflineMapVisible(_ visible: Bool) {
+        offlineMapVisible = visible
+        // The position runs for whichever map is on screen.
+        if visible { acquire(.map) } else if !mapView.showsUserLocation { release(.map) }
+    }
+
+    func mapMovedByRider() {
+        (riderMovedMap, follows, showsGroup) = (true, false, false)
+        publishScene()
+    }
+
+    /// Without a tracking mode: on the hidden map of Apple's that would switch its position dot on.
+    func recenterOfflineMap() {
+        (riderMovedMap, showsGroup) = (false, false)
+        if guiding || roaming {
+            follows = true
+            metresToTurn = nil
+            if let currentFix { follow(currentFix.sample) }
+        }
+        publishScene()
     }
 
     func setMapVisible(_ visible: Bool) {
@@ -759,7 +821,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         if visible { hiddenTrackingMode = nil }
         if visible, follows, camera != nil, let currentFix { moveCamera(to: currentFix.sample, animated: false) }
         if visible, showsGroup { fitGroup(animated: false) }
-        if visible { acquire(.map) } else { release(.map) }
+        if visible { acquire(.map) } else if !offlineMapVisible { release(.map) }
         if visible, !centredOnce, !guiding, !roaming, overlays.isEmpty {
             centredOnce = true
             mapView.setUserTrackingMode(.follow, animated: false)
@@ -773,10 +835,12 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         if !guiding, previewing != nil, !riderMovedMap { showWholeRoute() }
         layoutRouteAnnotations()
         groupLayer.layoutEdges()
+        publishScene()
     }
 
     func setFollowAnimations(_ enabled: Bool) {
         followAnimations = enabled
+        publishScene()
     }
 
     func setDrivingSide(_ side: DrivingSide) {
@@ -802,12 +866,14 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     }
 
     func focusOnRider(_ id: UUID) {
-        guard let place = groupLayer.coordinate(of: id) else { return }
+        // Friends aren't drawn on the offline map, and framing them would only end the following.
+        guard !offlineMapVisible, let place = groupLayer.coordinate(of: id) else { return }
         showsGroup = false
         frame([place], minimumMetres: 600, animated: followAnimations)
     }
 
     func showWholeGroup() {
+        guard !offlineMapVisible else { return }
         showsGroup = true
         fitGroup(animated: followAnimations)
     }
@@ -853,7 +919,9 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
             handle(fix)
             serveWaiters(with: sample)
             shareHandler?(sample)
+            if (sample.speed ?? 0) >= 2.5, let course = sample.course, course >= 0 { riderCourse = course }
         }
+        publishScene()
     }
 
     private func handle(_ fix: AdmittedFix) {
@@ -1032,6 +1100,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         mapView.addAnnotations(routeAnnotations)
         layoutRouteAnnotations()
         drawPins()
+        publishScene()
     }
 
     /// Pins of the saved route being previewed or ridden.

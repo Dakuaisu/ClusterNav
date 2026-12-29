@@ -21,6 +21,8 @@ final class GoogleNavigationController: NSObject, LiveNavigationProvider {
     var onPreviewRouteSelection: ((PreparedRouteHandle, RouteOption.ID) -> Void)?
     var onGroupViewChange: ((Bool) -> Void)?
     var isOffline: () -> Bool = { false }
+    /// Never called: Google's terms keep its routes on its own map.
+    var onOfflineSceneChange: ((OfflineMapScene) -> Void)?
 
     let name = "Google"
     let routingLabel = "Google two-wheeler route with traffic"

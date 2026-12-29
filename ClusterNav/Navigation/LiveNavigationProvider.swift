@@ -141,6 +141,8 @@ protocol LiveNavigationProvider: AnyObject {
     var onPreviewRouteSelection: ((PreparedRouteHandle, RouteOption.ID) -> Void)? { get set }
     /// Whether the map now keeps the whole group in view.
     var onGroupViewChange: ((Bool) -> Void)? { get set }
+    /// What the offline map may show, whenever that changes.
+    var onOfflineSceneChange: ((OfflineMapScene) -> Void)? { get set }
     /// No engine can answer now: the phone has no connection and nothing on the phone can route.
     var isOffline: () -> Bool { get set }
 
@@ -180,6 +182,11 @@ protocol LiveNavigationProvider: AnyObject {
     /// Follow the rider, or show the whole route before guidance starts.
     func recenter()
     func setMapVisible(_ visible: Bool)
+    /// The offline map is on screen in place of this provider's own, and needs the rider's position too.
+    func setOfflineMapVisible(_ visible: Bool)
+    /// The rider moved the offline map: it stays there until they re-centre it.
+    func mapMovedByRider()
+    func recenterOfflineMap()
     /// Space covered by panels floating over the map; framing stays clear of it.
     func setMapInsets(_ insets: UIEdgeInsets)
     func setFollowAnimations(_ enabled: Bool)
@@ -247,6 +254,9 @@ extension LiveNavigationProvider {
     func rest() {}
     func setZoomsWithSpeed(_ on: Bool) {}
     func zoomMap(by steps: Int) -> Bool { false }
+    func setOfflineMapVisible(_ visible: Bool) {}
+    func mapMovedByRider() {}
+    func recenterOfflineMap() {}
     func setDrivingSide(_ side: DrivingSide) {}
     func sharePositions(with handler: ((LocationSample) -> Void)?) {}
     func showGroup(_ markers: [GroupMarker], meeting: Coordinate?) {}

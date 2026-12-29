@@ -15,6 +15,13 @@ final class SpyProvider: LiveNavigationProvider {
     var onPreviewRouteSelection: ((PreparedRouteHandle, RouteOption.ID) -> Void)?
     var onGroupViewChange: ((Bool) -> Void)?
     var isOffline: () -> Bool = { false }
+    var onOfflineSceneChange: ((OfflineMapScene) -> Void)?
+    private(set) var offlineMapVisible = false
+    private(set) var offlineRecentres = 0
+    private(set) var mapMoves = 0
+    func setOfflineMapVisible(_ visible: Bool) { offlineMapVisible = visible }
+    func recenterOfflineMap() { offlineRecentres += 1 }
+    func mapMovedByRider() { mapMoves += 1 }
     let name = "Spy"
     let routingLabel = "Spy route"
     let termsNotice = "notice"

@@ -1,0 +1,63 @@
+import Foundation
+import RideCore
+
+/// Everything that the offline map draws, as plain values. It knows nothing of where a route came from, because
+/// `line(of:following:)` has already decided what may be drawn.
+struct OfflineMapScene: Sendable, Equatable {
+    struct Pin: Sendable, Equatable {
+        let at: Coordinate
+        let title: String
+        /// An SF Symbol.
+        let symbol: String
+    }
+
+    struct Rider: Sendable, Equatable {
+        let at: Coordinate
+        /// The last one that meant something. Nil until the rider has moved off.
+        let course: Double?
+    }
+
+    enum Framing: Sendable, Equatable {
+        /// The rider moved the map, and it stays where they left it.
+        case free
+        case rider, route
+    }
+
+    /// Where the follow camera is, the same as over Apple's map.
+    struct Pose: Sendable, Equatable {
+        let centre: Coordinate
+        let distance: Double
+        let pitch: Double
+        let heading: Double
+    }
+
+    /// The space that panels cover.
+    struct Insets: Sendable, Equatable {
+        var top = 0.0, left = 0.0, bottom = 0.0, right = 0.0
+    }
+
+    /// What may be drawn of the route.
+    var line: [Coordinate] = []
+    /// There is a route, and it may not be drawn here.
+    var lineWithheld = false
+    var pins: [Pin] = []
+    var rider: Rider?
+    var framing = Framing.rider
+    var pose: Pose?
+    var animates = true
+    var insets = Insets()
+
+    /// Apple's terms keep its routes off any other map. A route the phone found, and the rider's own line, may be drawn; of
+    /// a saved line that Apple leads to, only the line itself.
+    static func line(of candidate: PlannedCandidate?, following follow: FollowedRoute?) -> (points: [Coordinate], withheld: Bool) {
+        guard let candidate else { return ([], false) }
+        if candidate.isDrawableOffApple { return (candidate.line, false) }
+        if let follow { return (follow.line.points, false) }
+        return ([], true)
+    }
+}
+
+extension PlannedCandidate {
+    /// True only when the phone's own router made it. One of unknown origin counts as Apple's.
+    var isDrawableOffApple: Bool { option.source == .onDevice }
+}
