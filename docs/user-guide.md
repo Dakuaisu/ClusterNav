@@ -90,9 +90,10 @@ Tap **Just ride** on the Ride tab for a ride without a destination: live speed, 
 
 ## Group rides
 
-- **Start.** Tap the people button on the map, enter your name, and start a group; friends scan the QR code or open the link. They need ClusterNav too, newer than v1.0. If you build the app with [your own relay](../relay/README.md), everyone in the group needs that build.
+- **Start.** Tap the people button on the map, enter your name, and start a group; friends scan the QR code or open the link. Friends with ClusterNav (newer than v1.0) open it in the app. Anyone else can join in a browser. If you build the app with [your own relay](../relay/README.md), everyone in the group needs that build.
 - **On the map.** Friends are arrows, with how far ahead or behind they are. Coloured arrows at the edge of the map point to friends outside it.
 - **Messages.** One tap sends one, such as **Fuel stop** or **Wait for me**. It says **Sent** once the relay has it, not when a friend has read it. **Need help** keeps being sent for ten minutes. You can also set a meeting point.
+- **Friends without the app.** The link opens a page where they enter a name and see everyone. They can share their position, send the same messages and set a meeting point, but only while the page is open and their screen is on; you see them as "Seen … ago" otherwise. Somebody who only watches shows as "Waiting for GPS". The page can't share a route or pick Lead or Sweep. **Not tried on a phone yet.**
 - **Routes and roles.** **Share my route with the group** offers your destination and stops (not GPX lines); friends tap **Follow** to use them. Pick Lead or Sweep under **My place**, and how far apart is worth a warning.
 - **Who sees you.** Everyone with the link sees your live position until you leave, end your ride, or 12 hours pass. Messages are end-to-end encrypted, so the relay can't read them.
 

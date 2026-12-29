@@ -34,7 +34,7 @@ ClusterNav is not affiliated with or endorsed by Bajaj Auto, Suzuki, TVS, Royal 
 </p>
 
 - **Sharp bends, before you reach them.** The next bend shows in yellow when your speed would need a strong lean, and the sharpest are spoken. Only as good as the line on the map.
-- **Friends on the same map.** See how far ahead or behind they are, send one-tap messages, share a route and set a meeting point. End-to-end encrypted: the [small relay](relay/README.md) that passes it on can't read it.
+- **Friends on the same map.** See how far ahead or behind they are, send one-tap messages, share a route and set a meeting point. A friend without the app can join from a browser. End-to-end encrypted: the [small relay](relay/README.md) that passes it on can't read it.
 - **The next turn on the Lock Screen.** The turn, the arrival time and the bike's connection, with a button for a blocked road. The turn is in the Dynamic Island too.
 
 ### Before and after the ride
@@ -180,7 +180,7 @@ Shared/                Types shared between the app and its extensions
 Packages/RideCore/     Standalone guidance engine, session logic and dashboard protocols (no UIKit)
 ClusterNavTests/       App unit tests on virtual time with scripted providers
 ClusterNavUITests/     Simulator UI tests
-relay/                 Cloudflare Worker that passes encrypted group ride messages
+relay/                 Cloudflare Worker that passes encrypted group ride messages, and the page for joining from a browser
 docs/                  User guide, setup, support matrix, troubleshooting, protocol provenance
 scripts/               Test entry points and the protocol oracle
 project.yml            XcodeGen project definition (the .xcodeproj is generated, not committed)
