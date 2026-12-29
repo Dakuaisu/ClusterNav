@@ -227,6 +227,7 @@ The user guide has [the full list](docs/user-guide.md#limits).
 | --- | --- |
 | [User guide](docs/user-guide.md) | Every feature, how to use it, and what hasn't been tried yet. |
 | [Setup and device installation](docs/setup.md) | Xcode setup, simulator tests, signing and installing on an iPhone. |
+| [Contributing](CONTRIBUTING.md) | How to test a change, what needs an issue first, and the licence of contributions. |
 | [Troubleshooting](docs/troubleshooting.md) | Build, test, pairing and dashboard problems, by symptom. |
 | [Support matrix](docs/support-matrix.md) | What has been verified, how, and what is still open. |
 | [Group ride relay](relay/README.md) | The small server that passes group ride messages on, its limits, and how to run your own. |
