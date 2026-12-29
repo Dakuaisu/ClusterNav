@@ -10,6 +10,8 @@ N250_LIVE_NAVIGATION_AUTHORIZED = NO
 N250_STATUS_PROFILE = legacy55
 // Relay that passes group ride messages (relay/README.md). A group needs the same one on every phone; empty turns the feature off.
 N250_GROUP_RELAY_HOST = clusternav-relay.clusternav.workers.dev
+// Server with the offline maps (scripts/packs/README.md): its host name only. Empty hides them.
+N250_PACK_HOST =
 
 // Machine-local overrides (ignored by version control). Copy Local.example.xcconfig.
 #include? "Local.xcconfig"

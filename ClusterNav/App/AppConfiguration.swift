@@ -18,6 +18,8 @@ struct AppConfiguration {
     var provenStatusProfile: GeneralStatusProfile?
     /// The owner's relay for group rides, e.g. clusternav-relay.name.workers.dev.
     var groupRelayHost: String?
+    /// Server with the offline maps. Without one the app offers none.
+    var packHost: String?
 
     var liveRoutePolicy: RouteRequestPolicy {
         switch navigationProvider {
@@ -40,8 +42,22 @@ struct AppConfiguration {
             googleAPIKey: key.isEmpty || key.hasPrefix("$(") ? nil : key,
             liveNavigationAuthorized: (info["N250LiveNavigationAuthorized"] as? String) == "YES",
             provenStatusProfile: (info["N250StatusProfile"] as? String).flatMap(GeneralStatusProfile.init(rawValue:)),
-            groupRelayHost: (info["N250GroupRelayHost"] as? String).flatMap(relayHost)
+            groupRelayHost: (info["N250GroupRelayHost"] as? String).flatMap(relayHost),
+            packHost: (info["N250PackHost"] as? String).flatMap(relayHost)
         )
+    }
+
+    /// The list of offline maps on that server.
+    var packCatalogue: URL? { packHost.flatMap { URL(string: "https://\($0)/v1/catalog.json") } }
+
+    /// For tests and for trying a pack build on this Mac. No other host can be put here.
+    static func packCatalogue(configured: URL?, override: String?) -> URL? {
+        guard let text = override, let url = URL(string: text), url.lastPathComponent == "catalog.json" else { return configured }
+        if url.scheme == "http", url.host(percentEncoded: false) == "127.0.0.1", url.user() == nil { return url }
+        #if targetEnvironment(simulator)
+        if url.isFileURL { return url }
+        #endif
+        return configured
     }
 
     /// Nil for anything that isn't a host name, such as a setting left empty or a whole address.

@@ -60,6 +60,8 @@
 	<string>$(N250_LIVE_NAVIGATION_AUTHORIZED)</string>
 	<key>N250NavigationProvider</key>
 	<string>$(N250_NAV_PROVIDER)</string>
+	<key>N250PackHost</key>
+	<string>$(N250_PACK_HOST)</string>
 	<key>N250StatusProfile</key>
 	<string>$(N250_STATUS_PROFILE)</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
