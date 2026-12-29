@@ -210,17 +210,29 @@ final class VoiceGuide {
     }
 
     /// The current instruction again; refused when it isn't current or the headset is gone. The rider
-    /// asked for it, so an interruption is taken to be over.
-    func repeatCurrent(eligible: Bool) {
+    /// asked for it, so an interruption is taken to be over. True when it is being spoken.
+    @discardableResult
+    func repeatCurrent(eligible: Bool) -> Bool {
         planner.language = language
         guard enabled, !holds.contains(.speakerFallback), eligible, let latest,
-              let text = planner.repeatPrompt(for: latest) else { return }
+              let text = planner.repeatPrompt(for: latest) else { return false }
         self.eligible = eligible
         endInterruption()
         (pending, lost) = (nil, nil)
         stopSpeaking()
         say(VoicePrompt(text: text, priority: .turn, session: latest.session, generation: latest.generation,
                         step: latest.step?.sequence))
+        report()
+        return current != nil
+    }
+
+    /// Said once though the voice is off: the rider has just turned it off from the handlebar and isn't looking.
+    func confirm(_ line: SpokenLine) {
+        endOldInterruption()
+        guard holds.isEmpty else { return }
+        (pending, announcement) = (nil, nil)
+        stopSpeaking()
+        say(VoicePrompt(text: line.text(in: language), priority: .status, session: SessionID(), generation: RouteGeneration(0)))
         report()
     }
 

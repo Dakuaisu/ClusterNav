@@ -132,7 +132,8 @@ final class SpyProvider: LiveNavigationProvider {
         heldStartCheck = nil
     }
     func discardPrepared(_ handle: PreparedRouteHandle) { discarded.append(handle) }
-    func recenter() {}
+    private(set) var recentres = 0
+    func recenter() { recentres += 1 }
     func setMapVisible(_ visible: Bool) {}
     func setFollowAnimations(_ enabled: Bool) {}
     var drivingSide: DrivingSide?

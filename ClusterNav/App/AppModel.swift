@@ -324,6 +324,8 @@ final class AppModel {
     var bend: SharpBend? { monitor.bend }
     var trafficDelay: Int? { monitor.trafficDelay }
     @ObservationIgnored private let monitor: RouteMonitor
+    /// Buttons on the handlebar: a remote's, or a dashboard's that passes them on.
+    let handlebar: HandlebarCoordinator
     /// The last route failure was only a missing connection, Apple's limit, or no road from there, so it may be tried again.
     @ObservationIgnored private var failedForNow = false
     /// Nothing got round a blocked road; from somewhere else something may.
@@ -539,6 +541,7 @@ final class AppModel {
         voiceStyle = style
         voice = VoiceGuide(speech: deps.speech, audio: deps.audio, style: style)
         monitor = RouteMonitor(clock: clock, timers: deps.timers, voice: voice)
+        handlebar = HandlebarCoordinator(clock: clock, timers: deps.timers, defaults: defaults)
         let chosenVoice = defaults.string(forKey: Self.voiceIdentifierKey)
         voiceIdentifier = chosenVoice
         voice.voiceIdentifier = chosenVoice
@@ -641,6 +644,8 @@ final class AppModel {
             guard let self else { return }
             diagnostics.recordWrite(milliseconds: milliseconds, at: self.clock.now)
         }
+        handlebar.isOnRide = { [weak self] in self?.takesHandlebarPresses ?? false }
+        handlebar.onAction = { [weak self] in self?.perform($0) }
         group.onConnection = { [weak self] state, code in
             self?.record(.group(code.map { .closed(code: $0) } ?? {
                 switch state {
@@ -2558,7 +2563,9 @@ final class AppModel {
             aboutRoute: true)
     }
 
-    func repeatInstruction() {
+    /// False when there is nothing current to say.
+    @discardableResult
+    func repeatInstruction() -> Bool {
         voice.repeatCurrent(eligible: health.directionEligible)
     }
 
