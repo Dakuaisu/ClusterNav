@@ -101,6 +101,7 @@ struct FreeRideView: View {
                 button("stop.fill", "End ride", RideTheme.red) { confirmingEnd = true }
                     .accessibilityIdentifier("endFreeRideButton")
             }
+            HazardButton()
         }
         .padding(14)
         .glassSurface(Self.shape, tint: RideTheme.overMap)

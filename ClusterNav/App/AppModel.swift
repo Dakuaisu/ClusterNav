@@ -354,6 +354,8 @@ final class AppModel {
     @ObservationIgnored private var heldPlace: Coordinate?
     @ObservationIgnored private var heldPlaceTimer: TimerToken?
     var showingGroup = false
+    private(set) var showingHazardPicker = false
+    @ObservationIgnored private var hazardPickerTimer: TimerToken?
     /// The map is keeping everyone in the group in view.
     private(set) var mapShowsGroup = false
     /// What happened to the last GPX file opened.
@@ -641,6 +643,7 @@ final class AppModel {
         group.onSharingChange = { [weak self] on in
             guard let self else { return }
             if on { describeRide(inGroup: true) }
+            if !on { closeHazardPicker() }
             provider?.sharePositions(with: on ? { [weak self] in self?.group.moved(to: $0) } : nil)
         }
         group.onMapChange = { [weak self] in
@@ -1193,6 +1196,25 @@ final class AppModel {
     func startGroup() { whenLocationIsAllowed { group.start() } }
     func joinGroup(_ invite: GroupInvite) { whenLocationIsAllowed { group.join(invite) } }
     func rejoinGroup() { whenLocationIsAllowed { group.rejoin() } }
+
+    func openHazardPicker() {
+        guard group.isActive else { return }
+        hazardPickerTimer?.cancel()
+        showingHazardPicker = true
+        hazardPickerTimer = timers.schedule(after: .seconds(6)) { [weak self] in self?.closeHazardPicker() }
+    }
+
+    func closeHazardPicker() {
+        hazardPickerTimer?.cancel()
+        hazardPickerTimer = nil
+        showingHazardPicker = false
+    }
+
+    @discardableResult
+    func markHazard(_ kind: GroupMessage.HazardKind) -> Bool {
+        defer { closeHazardPicker() }
+        return group.mark(kind)
+    }
 
     private func whenLocationIsAllowed(_ join: () -> Void) {
         guard groupBlocker == nil else { return }

@@ -91,6 +91,71 @@ struct GroupFriends: View {
     }
 }
 
+struct HazardTiles: View {
+    let select: (GroupMessage.HazardKind) -> Void
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
+            ForEach(GroupMessage.HazardKind.allCases, id: \.self) { kind in
+                Button { select(kind) } label: {
+                    VStack(spacing: 6) {
+                        Image(systemName: Self.symbol(kind)).font(.title2)
+                        Text(kind.rawValue.capitalized).font(.subheadline.weight(.semibold)).multilineTextAlignment(.center)
+                    }
+                    .foregroundStyle(Color.primary)
+                    .frame(maxWidth: .infinity, minHeight: 76)
+                    .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+                    .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("groupHazard-\(kind.rawValue)")
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private static func symbol(_ kind: GroupMessage.HazardKind) -> String {
+        switch kind {
+        case .pothole: "circle.dotted"
+        case .gravel: "mountain.2.fill"
+        case .water: "drop.fill"
+        case .police: "shield.fill"
+        case .roadblock: "nosign"
+        }
+    }
+}
+
+struct HazardButton: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if model.group.isActive {
+            Button { model.openHazardPicker() } label: {
+                Label("Hazard", systemImage: "exclamationmark.triangle.fill")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 60)
+                    .background(.orange, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            }
+            .buttonStyle(PressStyle())
+            .disabled(!model.group.knowsPosition)
+            .accessibilityIdentifier("markHazardButton")
+            .sheet(isPresented: Binding(get: { model.showingHazardPicker }, set: { if !$0 { model.closeHazardPicker() } })) {
+                NavigationStack {
+                    List {
+                        Section {
+                            HazardTiles { _ = model.markHazard($0) }
+                        } footer: {
+                            Text("Use these only while stopped, or ask a pillion to.")
+                        }
+                    }
+                    .rideListStyle()
+                    .navigationTitle("Mark a hazard")
+                    .navigationBarTitleDisplayMode(.inline)
+                }
+            }
+        }
+    }
+}
+
 /// Start, join or run a group ride.
 struct GroupSheet: View {
     @Environment(AppModel.self) private var model
@@ -231,6 +296,19 @@ struct GroupSheet: View {
         .alert("Tell everyone you need help?", isPresented: $confirmingHelp) {
             Button("Send", role: .destructive) { send(.help) }
             Button("Cancel", role: .cancel) {}
+        }
+
+        Section {
+            HazardTiles { kind in
+                _ = model.markHazard(kind)
+                dismiss()
+            }
+            .disabled(!group.knowsPosition)
+            .listRowInsets(EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10))
+        } header: {
+            Text("Mark a hazard")
+        } footer: {
+            Text("Use these only while stopped, or ask a pillion to.")
         }
 
         Section("Riders") {

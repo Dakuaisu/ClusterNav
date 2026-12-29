@@ -68,6 +68,37 @@ struct TellGroupIntent: AppIntent {
     }
 }
 
+enum SpokenHazard: String, AppEnum {
+    case pothole, gravel, water, police, roadblock
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Hazard"
+    static let caseDisplayRepresentations: [SpokenHazard: DisplayRepresentation] = [
+        .pothole: "Pothole", .gravel: "Gravel", .water: "Water", .police: "Police", .roadblock: "Roadblock",
+    ]
+
+    var kind: GroupMessage.HazardKind {
+        switch self {
+        case .pothole: .pothole
+        case .gravel: .gravel
+        case .water: .water
+        case .police: .police
+        case .roadblock: .roadblock
+        }
+    }
+}
+
+struct MarkHazardIntent: AppIntent {
+    static let title: LocalizedStringResource = "Mark a hazard"
+    static let description = IntentDescription("Marks a hazard at your position for your group ride.")
+
+    @Parameter(title: "Hazard") var hazard: SpokenHazard
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        .result(dialog: "\(AppModel.shared.markHazard(hazard.kind) ? "Marked for your group." : "Couldn't mark that now.")")
+    }
+}
+
 struct FindParkedBikeIntent: AppIntent {
     static let title: LocalizedStringResource = "Find my parked bike"
     static let description = IntentDescription("Shows where the bike was left, with walking directions.")

@@ -459,6 +459,40 @@ struct GroupRideFlowTests {
         #expect(me.model.group.banner?.text == "Ravi marked a roadblock" && me.speech.texts.isEmpty)
     }
 
+    /// The glove picker closes after six seconds or as soon as a mark is made.
+    @Test func hazardPickerUsesVirtualTimeAndClosesAfterMarking() throws {
+        try joinBoth()
+        me.model.openHazardPicker()
+        #expect(me.model.showingHazardPicker)
+        wait(5)
+        #expect(me.model.showingHazardPicker)
+        wait(1)
+        #expect(!me.model.showingHazardPicker)
+        me.model.openHazardPicker()
+        #expect(me.model.markHazard(.water) && !me.model.showingHazardPicker)
+        #expect(friend.model.group.roster.hazards.contains { $0.kind == .water })
+    }
+
+    /// Reopening restarts the deadline, and leaving the group closes the picker.
+    @Test func hazardPickerRestartsItsDeadlineAndClosesOnLeaving() throws {
+        me.model.openHazardPicker()
+        #expect(!me.model.showingHazardPicker)
+        try joinBoth()
+        me.model.openHazardPicker()
+        wait(3)
+        me.model.openHazardPicker()
+        wait(3)
+        #expect(me.model.showingHazardPicker)
+        me.model.group.leave()
+        #expect(!me.model.showingHazardPicker)
+    }
+
+    /// Every voice hazard maps to the same kind as the glove tiles.
+    @Test func spokenHazardsMapToTheirGroupKinds() {
+        #expect(SpokenHazard.pothole.kind == .pothole && SpokenHazard.gravel.kind == .gravel)
+        #expect(SpokenHazard.water.kind == .water && SpokenHazard.police.kind == .police && SpokenHazard.roadblock.kind == .roadblock)
+    }
+
     @Test func directionsCutGroupNewsAndNewsWaitsForDirections() {
         let speech = FakeSpeech()
         let voice = VoiceGuide(speech: speech, audio: FakeAudio())
