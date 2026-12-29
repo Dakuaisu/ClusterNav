@@ -91,6 +91,7 @@ final class GroupRide {
     @ObservationIgnored var onSharingChange: ((Bool) -> Void)?
     /// Riders or the meeting point changed and the map should follow.
     @ObservationIgnored var onMapChange: (() -> Void)?
+    @ObservationIgnored var onUrgentCallsChanged: (() -> Void)?
     @ObservationIgnored var speak: ((SpokenLine) -> Void)?
     @ObservationIgnored var routeProgress: () -> (line: RouteLine, along: Double)? = { nil }
     @ObservationIgnored var savesEnergy: () -> Bool = { false }
@@ -125,6 +126,7 @@ final class GroupRide {
     @ObservationIgnored private var bannerTimer: TimerToken?
     /// Who needs help, in the order they asked. By rider, because two can have the same name and one can change it.
     @ObservationIgnored private var calls: [(rider: UUID, text: String)] = []
+    var companionCalls: [CompanionCall] { calls.map { CompanionCall(id: $0.rider, text: $0.text) } }
     @ObservationIgnored private var warned: Set<UUID> = []
     @ObservationIgnored private var apartSince: [UUID: MonotonicInstant] = [:]
     @ObservationIgnored private var planSentAt: MonotonicInstant?
@@ -633,6 +635,7 @@ final class GroupRide {
     private func showCalls() {
         bannerTimer?.cancel()
         banner = calls.isEmpty ? nil : Banner(text: calls.map(\.text).joined(separator: "\n"), urgent: true)
+        onUrgentCallsChanged?()
     }
 
     func dismissBanner() {
