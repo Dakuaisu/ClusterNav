@@ -1,0 +1,32 @@
+name: Open HUD
+
+# Checks the decoder for home-built displays against its golden vectors and compiles the reference firmware. It runs
+# nothing on a board.
+on:
+  push:
+    branches: [main]
+    paths: ["hud/**", ".github/workflows/open-hud.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  decoder:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: hud/decoder/test.sh
+
+  firmware:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: pip install platformio==6.2.0
+      - run: pio run -d hud/firmware -e esp32c3_gc9a01
