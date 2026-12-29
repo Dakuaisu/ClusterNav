@@ -40,7 +40,7 @@ LOCATION "ALWAYS"
 Never asked for by itself. "Save with the phone locked too", under Parked bike on the Bike tab, asks for it, to save one position when the motorcycle is switched off while the phone is locked. Everything else works with While Using.
 
 BLUETOOTH
-iOS asks for it only when the user looks for a motorcycle on the Bike tab. No other feature depends on it.
+iOS asks for it only when the user looks for a motorcycle on the Bike tab. No other feature depends on it. A display that a rider has built to this project's published Open HUD protocol connects in the same way.
 
 TOOLS FOR CHECKING A DASHBOARD
 Ride settings (the gear) > Advanced > Show Diagnostics tab adds a tab with test frames, a Bluetooth console and a checklist, for a parked motorcycle. They send nothing without one.

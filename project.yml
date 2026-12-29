@@ -73,7 +73,7 @@ targets:
               public.filename-extension: [gpx]
               public.mime-type: [application/gpx+xml]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        NSBluetoothAlwaysUsageDescription: ClusterNav connects to your motorcycle's dashboard to show turn arrows, distance and arrival time there. Directions on the phone work without it.
+        NSBluetoothAlwaysUsageDescription: ClusterNav connects to your motorcycle's dashboard, or to a display you have fitted, to show turn arrows, distance and arrival time there. Directions on the phone work without it.
         NSLocationWhenInUseUsageDescription: ClusterNav uses your location to find routes and give directions while you ride, with the phone locked too. If you use them, it also records rides, shares your position in a group ride, and remembers where you parked.
         # Asked for only from the parked bike's own button.
         NSLocationAlwaysAndWhenInUseUsageDescription: ClusterNav saves where you parked when the bike is switched off while the phone is locked.

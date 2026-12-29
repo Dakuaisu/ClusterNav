@@ -60,6 +60,11 @@ struct AppReviewTests {
         #expect(WebPages.support.absoluteString == "https://dakuaisu.github.io/ClusterNav/support.html")
     }
 
+    /// A purpose that leaves out a use is a reason to refuse the app.
+    @Test func theBluetoothQuestionCoversADisplayTheRiderFitted() {
+        #expect((Bundle.main.infoDictionary?["NSBluetoothAlwaysUsageDescription"] as? String)?.contains("display") == true)
+    }
+
     @Test func theBikeIconExists() {
         for name in [BikeSymbol.filled, BikeSymbol.outline, "bicycle"] { #expect(UIImage(systemName: name) != nil, "\(name)") }
     }

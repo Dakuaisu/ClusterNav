@@ -40,7 +40,7 @@ li { margin-bottom: .6rem; }
 <li><strong>Apple Maps.</strong> Your position, what you search for and where you are going are sent to Apple, to show the map, find places and work out routes. During a ride this happens again when you leave the route, and about every five minutes to check the traffic. See <a href="https://www.apple.com/legal/privacy/data/en/apple-maps/">Apple Maps &amp; Privacy</a>.</li>
 <li><strong>Shortened map links.</strong> If you open one, the app asks Google or Apple where it leads. They see the link and your internet address.</li>
 <li><strong>Group rides, only if you join one.</strong> Everyone with the invitation, in the app or in a browser, sees the name you enter, your live position, speed and direction, the messages you send, and a meeting point or route you share. This is encrypted on your phone. The server that passes it on can't read it. It keeps your latest messages, still encrypted, only while you are connected, for friends who join later. It runs on Cloudflare, which sees your internet address and when you are connected (<a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's policy</a>). Sharing stops when you leave the group, when your ride ends, or after 12 hours.</li>
-<li><strong>Your motorcycle, only if you connect one.</strong> Over Bluetooth it gets the next turn, distances, arrival time, road names, the time, and your phone's battery level, the kind of mobile network and volume. The app sends nothing to the motorcycle's maker.</li>
+<li><strong>Your motorcycle, or a display you built for it, only if you connect one.</strong> Over Bluetooth it gets the next turn, distances, arrival time, road names, the time, and your phone's battery level, the kind of mobile network and volume. A display built to this project's Open HUD protocol also gets a mark for a sharp bend ahead and a mark when someone in your group asks for help, and its link is not encrypted: someone close by with radio equipment could read what it is sent. The app sends nothing to the motorcycle's maker.</li>
 <li><strong>Siri, only if you use it.</strong> Apple handles what you say. The names of your favourites are given to iOS so that Siri recognises them.</li>
 <li><strong>What you share yourself.</strong> Recordings, routes, plans and pictures go only where you send them. A shared route shows where it begins and ends, unless you leave the ends out. The diagnostic log has no locations, road names or people.</li>
 </ul>
@@ -57,7 +57,7 @@ li { margin-bottom: .6rem; }
 <h2>Permissions</h2>
 <ul>
 <li><strong>Location</strong> is used for directions, with the phone locked too while you ride. If you use them, it is also used for recordings, group rides and remembering where you parked. The app asks for Always only if you tap "Save with the phone locked too", and then uses it to save one position when the motorcycle disconnects.</li>
-<li><strong>Bluetooth</strong> is only for your motorcycle. Directions work without it.</li>
+<li><strong>Bluetooth</strong> is only for your motorcycle or such a display. Directions work without it.</li>
 </ul>
 <p>You can change both at any time in the iPhone's Settings.</p>
 
