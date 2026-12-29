@@ -313,6 +313,7 @@ final class AppModel {
     @ObservationIgnored private let networkBars: @MainActor () -> Int
     @ObservationIgnored private var heatChanged: NotificationToken?
     @ObservationIgnored private var memoryLow: NotificationToken?
+    @ObservationIgnored private var protectedDataAvailable: NotificationToken?
     @ObservationIgnored private let publishWidgets: @MainActor (WidgetSnapshot) -> Void
     @ObservationIgnored private var published: WidgetSnapshot?
     /// A widget asked for a ride without a destination; the rider still has to say yes.
@@ -642,6 +643,9 @@ final class AppModel {
         if dependencies == nil {
             heatChanged = NotificationToken(ProcessInfo.thermalStateDidChangeNotification) { [weak self] _ in
                 MainActor.assumeIsolated { self?.thermalStateChanged(ProcessInfo.processInfo.thermalState) }
+            }
+            protectedDataAvailable = NotificationToken(UIApplication.protectedDataDidBecomeAvailableNotification) { [weak self] _ in
+                MainActor.assumeIsolated { self?.storageBecameAvailable() }
             }
             isHot = [.serious, .critical].contains(ProcessInfo.processInfo.thermalState)
         }
@@ -2828,13 +2832,8 @@ final class AppModel {
 
     func foregroundSafetyCheck() {
         catchUp()
-        openStoresAgain()
+        storageBecameAvailable()
         offlineMap.evaluate()
-        // It can only be resumed for a day, and the app may have been waiting for longer.
-        if recoveryOffer != nil || recovery.isUnavailable && ride == nil {
-            lookForInterruptedRide()
-            updateHealth()
-        }
         // Those for the way on from a stop are too old after a night there.
         if case .atStop = stage { fetchNextLeg() }
         // The phone's region may have been changed meanwhile.
@@ -2842,6 +2841,15 @@ final class AppModel {
         voice.retryIfAudible()
         bike.resumeIfGivenUp()
         group.checkConnection()
+    }
+
+    func storageBecameAvailable() {
+        openStoresAgain()
+        // It can only be resumed for a day, and the app may have been waiting for longer.
+        if recoveryOffer != nil || recovery.isUnavailable && ride == nil {
+            lookForInterruptedRide()
+            updateHealth()
+        }
     }
 
     /// Whatever couldn't be opened when the app started.
@@ -2854,6 +2862,7 @@ final class AppModel {
         heldRoutes.reopen()
         packs.reopen()
         packs.network = packNetwork
+        group.reopen()
         if !keepsDestinations { forgetDestinations() }
     }
 

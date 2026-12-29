@@ -209,6 +209,13 @@ final class GroupRide {
         (-300..<lifetime).contains(now.timeIntervalSince(membership.joinedAt))
     }
 
+    func reopen() {
+        guard file.isUnavailable, membership == nil else { return }
+        if let saved = (try? file.load()) ?? nil {
+            if Self.isCurrent(saved, at: clock.wallNow) { rejoinable = saved } else { try? file.delete() }
+        }
+    }
+
     // MARK: Joining and leaving
 
     /// From a link somebody sent.

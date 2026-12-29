@@ -115,6 +115,7 @@ final class RecordFile<Payload: Codable> {
 
     func save(_ payload: Payload) throws(StoreError) {
         if !checked { _ = try? load() }
+        // The owner must reopen its own state first; rereading only the file could overwrite it with an empty list.
         if let blocked { throw blocked }
         backupExclusionFailed = try Self.write(payload, to: url, schemaVersion: schemaVersion, maxBytes: maxBytes, io: io)
     }

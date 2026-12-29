@@ -68,6 +68,66 @@ struct StorageTests {
         #expect(h.spy.requests.last?.fallback?.route == before.spy.heldRoute?.route)
     }
 
+    /// Protected data can become available while the app remains in the background.
+    @Test func protectedDataAvailabilityReopensTheStores() throws {
+        let before = try used()
+        try lock(true)
+        defer { try? lock(false) }
+        let h = harness(), model = h.model
+        #expect(model.history.isBlocked && model.inbox.isBlocked && model.recovery.isUnavailable)
+        try lock(false)
+        model.storageBecameAvailable()
+        #expect(model.history.rides.map(\.id) == before.model.history.rides.map(\.id) + [before.model.ride!.id])
+        #expect(model.inbox.items.map(\.label) == ["Tea"] && model.parked.spot?.coordinate == office)
+        #expect(model.recoveryOffer != nil)
+    }
+
+    /// A group saved before the phone unlocked should be offered again afterwards.
+    @Test func aGroupUnavailableAtLaunchIsReadAgain() throws {
+        let before = harness()
+        before.model.group.name = "Asha"
+        before.model.group.start()
+        let membership = try #require(before.model.group.membership)
+        let file = storage.appendingPathComponent("group.json")
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) }
+        let reopened = harness()
+        #expect(reopened.model.group.rejoinable == nil)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        reopened.model.foregroundSafetyCheck()
+        #expect(reopened.model.group.rejoinable == membership)
+    }
+
+    /// An unreadable route index must not be replaced by an empty list.
+    @Test func aLockedRouteIndexRefusesChangesUntilItIsReopened() throws {
+        let library = RouteLibrary(directory: storage), route = try hills()
+        #expect(library.add(route, fallbackName: "", now: start) == nil)
+        #expect(library.add(route, fallbackName: "", now: start) == nil)
+        let ids = library.routes.map(\.id), file = storage.appendingPathComponent("routes/index.json")
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) }
+        let blocked = RouteLibrary(directory: storage)
+        #expect(blocked.isBlocked && blocked.add(route, fallbackName: "", now: start) != nil)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        blocked.reopen()
+        #expect(blocked.routes.map(\.id) == ids)
+    }
+
+    /// A blocked record must be reopened by its owner, not overwritten by a later save.
+    @Test func anUnavailableRecordDoesNotReopenItselfOnSave() throws {
+        let original = RecordFile<[String]>(directory: storage, name: "record.json", schemaVersion: 1, maxBytes: 1_024)
+        try original.save(["kept"])
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: original.url.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: original.url.path) }
+        let blocked = RecordFile<[String]>(directory: storage, name: "record.json", schemaVersion: 1, maxBytes: 1_024)
+        _ = try? blocked.load()
+        #expect(blocked.isUnavailable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: original.url.path)
+        #expect(throws: StoreError.self) { try blocked.save(["replacement"]) }
+        #expect(throws: StoreError.self) { _ = try blocked.backgroundSave() }
+        #expect(try RecordFile<[String]>(directory: storage, name: "record.json", schemaVersion: 1, maxBytes: 1_024).load() == ["kept"])
+    }
+
     @Test func aDamagedGroupOrBikeReportMakesRoomForTheNext() throws {
         try FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
         for name in ["group.json", "bike-reports.json"] { try Data("not json".utf8).write(to: storage.appendingPathComponent(name)) }
