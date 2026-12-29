@@ -20,6 +20,7 @@ A REAL ROUTE
 With Simulation mode off, allow location, search for a place, tap Get routes, accept the notice about Apple's routes, then tap Start. Starting needs a GPS position, so it works best near a window or outdoors.
 Weather along the route is off by default. Enabling it in Ride settings sends rounded route points to Open-Meteo; it does not run in Simulation mode.
 Round trip on the Ride tab finds a loop by distance and direction in live mode; it needs a current GPS position and a connection.
+Ride settings offers Fast, Flowing and Twisty route styles. Apple Maps does not offer the paved-road preference.
 
 BACKGROUND MODES
 - Location: directions continue with the phone locked during a ride the user has started.
