@@ -166,7 +166,7 @@ struct ClusterProfileTests {
     @Test func aStrangeClockIsBounded() {
         let odd = ClusterClock(hour24: -3, minute: 400, second: -1, day: 0, month: 99, year: -5)
         #expect(odd == ClusterClock(hour24: 0, minute: 59, second: 0, day: 1, month: 12, year: 0))
-        for driver in [NtorqDriver(), ApacheDriver(), TripperDriver(), SuzukiDriver(SuzukiModel(name: "SBM210000000")!)] as [any ClusterDriver] {
+        for driver in [NtorqDriver(), ApacheDriver(), TripperDriver(), OpenHUDDriver(), SuzukiDriver(SuzukiModel(name: "SBM210000000")!)] as [any ClusterDriver] {
             #expect(!driver.keepalive(clock: odd, batteryBars: -4).isEmpty)
         }
     }
@@ -176,6 +176,7 @@ struct ClusterProfileTests {
         #expect(ClusterProfile.suzuki.driver(name: "SBM210000000") != nil)
         #expect(ClusterProfile.tripper.driver(name: "Thermometer") == nil && ClusterProfile.tripper.driver(name: "RE_DISP") != nil)
         #expect(ClusterProfile.likely(name: "TVS12345")?.id == .tvsNtorq && ClusterProfile.likely(name: "Headphones") == nil)
+        #expect(ClusterProfile.likely(name: "OpenHUD")?.id == .openHUD && ClusterProfile.openHUD.driver(name: nil) != nil, "its service is its own")
         #expect(Set(ClusterProfile.all.map(\.id)) == Set(ClusterDriverID.allCases))
     }
 

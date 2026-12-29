@@ -567,6 +567,41 @@ struct BikeLinkTests {
         #expect(h.link.replies == nil)
     }
 
+    // MARK: A display the rider built
+
+    private static let hello: [UInt8] = [0x81, 1, 0, 3, 1, 0, 1, 0]
+
+    @Test func aHomeBuiltDisplayIsReadyOnceItHasSaidHello() {
+        let bike = FakeBike(name: "OpenHUD"), h = LinkHarness([bike])
+        h.pick(bike)
+        h.open(bike, .openHUD)
+        #expect(bike.listens.contains(OpenHUD.events) && bike.reads.contains(OpenHUD.events) && !h.link.state.isReady && bike.writes.isEmpty)
+        bike.say(Self.hello, on: OpenHUD.events, to: h.link)
+        #expect(h.link.state.isReady && bike.writes.first?.bytes == [0x04, 0x00])
+        bike.answerAll(h.link)
+        h.pass(.seconds(3))
+        bike.answerAll(h.link)
+        #expect(bike.writes.count > 1 && Array(bike.writes[1].bytes.prefix(2)) == [0x03, 0x01], "then its heartbeat")
+    }
+
+    @Test func aDisplayOfAnotherVersionIsLeftAlone() {
+        let bike = FakeBike(name: "OpenHUD"), h = LinkHarness([bike])
+        h.pick(bike)
+        h.open(bike, .openHUD)
+        bike.say([0x81, 2, 0, 3, 1, 0, 1, 0], on: OpenHUD.events, to: h.link)
+        #expect(h.link.state == .failed(.refused(OpenHUDSession.wrongVersion)) && bike.writes.isEmpty)
+    }
+
+    @Test func aDisplayThatSaysNothingIsGivenUpAfterFiveSeconds() {
+        let bike = FakeBike(name: "OpenHUD"), h = LinkHarness([bike])
+        h.pick(bike)
+        h.open(bike, .openHUD)
+        h.pass(.milliseconds(4_800))
+        #expect(!h.link.state.isReady && h.link.state != .failed(.refused(OpenHUDSession.silent)))
+        h.pass(.milliseconds(400))
+        #expect(h.link.state == .failed(.refused(OpenHUDSession.silent)) && bike.writes.isEmpty)
+    }
+
     // MARK: The console
 
     @Test func theServicesAreReadOnceAndReportedOnce() {

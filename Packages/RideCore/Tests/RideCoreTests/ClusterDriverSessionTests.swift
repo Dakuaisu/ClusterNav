@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import RideCore
 
-private final class Recorder: ClusterWriteTransport {
+final class Recorder: ClusterWriteTransport {
     var writes: [[UInt8]] = []
     var limit = 244
     func maximumWriteLength(for mode: WriteMode) -> Int { limit }
@@ -26,7 +26,7 @@ private struct OpeningDriver: ClusterDriver {
 @Suite("Other dashboards on a ride")
 struct ClusterDriverSessionTests {
     let clock = ManualClock(wallNow: Date(timeIntervalSince1970: 1_798_000_000))
-    fileprivate let transport = Recorder()
+    let transport = Recorder()
     let session = SessionID()
 
     private func link(_ driver: (any ClusterDriver)?, acknowledged: Bool, clear: [[UInt8]]? = nil) -> (SessionCoordinator, ClusterWritePump) {
@@ -85,7 +85,7 @@ struct ClusterDriverSessionTests {
     }
 
     @Test func staleGuidanceIsTakenOffEveryDashboard() throws {
-        for driver in [SuzukiDriver(SuzukiModel(name: "SBM210000000")!), NtorqDriver(), TripperDriver()] as [any ClusterDriver] {
+        for driver in [SuzukiDriver(SuzukiModel(name: "SBM210000000")!), NtorqDriver(), TripperDriver(), OpenHUDDriver()] as [any ClusterDriver] {
             let (coordinator, pump) = link(driver, acknowledged: false)
             coordinator.beginSession(session)
             _ = coordinator.receive(snapshot(.turnLeft, 300))

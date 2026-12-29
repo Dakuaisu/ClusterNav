@@ -9,6 +9,7 @@ public enum ClusterDriverID: String, Codable, CaseIterable, Sendable {
     case heroXpulse = "hero_xpulse_210"
     case honda = "honda_roadsync"
     case mvAgusta = "mv_agusta"
+    case openHUD = "open_hud"
 }
 
 /// One moment of navigation in no dashboard's own terms.
@@ -109,7 +110,7 @@ public struct ClusterProfile: Sendable, Equatable {
     /// Its session passes presses of its buttons on.
     public var reportsButtons = false
 
-    public static let all: [ClusterProfile] = [.bajaj, .suzuki, .tvs, .tripper, .kawasaki, .hero, .honda, .mvAgusta]
+    public static let all: [ClusterProfile] = [.bajaj, .suzuki, .tvs, .tripper, .kawasaki, .hero, .honda, .mvAgusta, .openHUD]
 
     public static let bajaj = ClusterProfile(
         id: .bajajOTC, name: "Bajaj Ride Connect", isExperimental: false, service: ClusterGATT.service,
@@ -139,6 +140,11 @@ public struct ClusterProfile: Sendable, Equatable {
         id: .mvAgusta, name: "MV Agusta", isExperimental: true, service: "3719", write: "2345", notify: "1234",
         minimumWriteLength: 120, answersOnPhone: false)
 
+    /// A display the rider has built, in the place of the bike's own dashboard. See hud/SPEC.md.
+    public static let openHUD = ClusterProfile(
+        id: .openHUD, name: "Open HUD", isExperimental: true, service: OpenHUD.service, write: OpenHUD.frame, notify: OpenHUD.events,
+        minimumWriteLength: 20, answersOnPhone: false)
+
     public static func profile(_ id: ClusterDriverID) -> ClusterProfile { all.first { $0.id == id } ?? .bajaj }
 
     /// Whether a device of this name may be written to once it also has the service. The
@@ -146,7 +152,7 @@ public struct ClusterProfile: Sendable, Equatable {
     /// name has to fit as well.
     public func accepts(name: String?) -> Bool {
         switch id {
-        case .bajajOTC, .kawasaki, .honda: true
+        case .bajajOTC, .kawasaki, .honda, .openHUD: true
         // The iQube numbers its arrows differently, and there is no known way to take one away.
         case .tvsNtorq: !(name?.uppercased().contains("IQUBE") ?? false)
         case .heroXpulse: name?.uppercased().hasPrefix("MDL01") ?? false
@@ -175,6 +181,7 @@ public struct ClusterProfile: Sendable, Equatable {
         if upper.hasPrefix("KAWASAKI") { return .kawasaki }
         if upper.hasPrefix("HONDA BTU") { return .honda }
         if upper.contains("BRUTALE") || upper.hasPrefix("MV AGUSTA") { return .mvAgusta }
+        if upper.hasPrefix("OPENHUD") { return .openHUD }
         return upper.hasPrefix("TVS") || upper.contains("NTORQ") ? .tvs : nil
     }
 
@@ -196,6 +203,7 @@ public struct ClusterProfile: Sendable, Equatable {
         case .heroXpulse: return HeroDriver()
         case .honda: return HondaDriver()
         case .mvAgusta: return MVAgustaDriver()
+        case .openHUD: return OpenHUDDriver()
         }
     }
 }

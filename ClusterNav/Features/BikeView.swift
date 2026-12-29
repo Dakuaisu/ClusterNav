@@ -13,6 +13,12 @@ struct BikeView: View {
         model.setup.savedReport(for: model.bike.rememberedBikeID)
     }
 
+    static func experimentalNote(for profile: ClusterProfile) -> String {
+        profile.id == .openHUD
+            ? "Open HUD is this project's own open protocol for a display you build yourself. Its reference firmware has been compiled, and nobody has run it on a board yet. Use Check this bike while parked before you rely on it. The phone's screen and voice work either way."
+            : "Its messages follow what others have published, and nobody has confirmed them with this app on a bike. Use Check this bike while parked before you rely on it. The phone's screen and voice work either way."
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -103,12 +109,16 @@ struct BikeView: View {
                             Text("This dashboard keeps its last arrow if the phone or Bluetooth stops. Don't follow an arrow that isn't counting down.")
                                 .foregroundStyle(.orange)
                         }
+                        if model.bike.profile.id == .openHUD {
+                            Text("The display takes the place of the bike here: the app talks to one device at a time. To go back to the bike's own dashboard, tap Disconnect, scan, and pick the bike.")
+                                .accessibilityIdentifier("openHUDNote")
+                        }
                         if model.bike.profile.answersOnPhone {
                             Button("Enter the dashboard's code again") { model.bike.pairAgain() }
                                 .accessibilityIdentifier("pairAgainButton")
                         }
                     } footer: {
-                        Text("Its messages follow what others have published, and nobody has confirmed them with this app on a bike. Use Check this bike while parked before you rely on it. The phone's screen and voice work either way.")
+                        Text(Self.experimentalNote(for: model.bike.profile))
                     }
                 }
 

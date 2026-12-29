@@ -153,6 +153,29 @@ struct OtherDashboardTests {
         #expect(sent.filter { $0.hasPrefix("\rNAVI\u{1E}turn-left") }.count >= 3)
     }
 
+    @Test func aRideShowsItsTurnsOnAHomeBuiltDisplay() throws {
+        let h = RideHarness(), transport = RecordingTransport()
+        let driver = try #require(ClusterProfile.openHUD.driver(name: "OpenHUD"))
+        let pump = h.model.bike.installValidatedLink(transport, info: link, driver: driver)
+        answerAll(pump)
+        h.startRide()
+        h.emit(metres: 300)
+        answerAll(pump)
+        let shown = try #require(transport.writes.last { $0[0] == 1 })
+        #expect(shown.count == 20 && shown[2] == 1 && shown[3] == 2 && Array(shown[5...7]) == [0x2C, 0x01, 0x00], "a left turn in 300 metres")
+        #expect(shown[15] == 0 && shown[16] == 0, "no bend, no camera, and no limit that the app doesn't know")
+        h.model.stopNavigation()
+        answerAll(pump)
+        #expect(transport.writes.last { $0[0] != 3 }?.first == 4)
+        #expect(transport.writes.map { $0[1] } == (0..<transport.writes.count).map { UInt8(truncatingIfNeeded: $0) }, "numbered without gaps")
+    }
+
+    @Test func aHomeBuiltDisplayIsNotCalledSomeoneElsesWork() {
+        let own = BikeView.experimentalNote(for: .openHUD), others = BikeView.experimentalNote(for: .suzuki)
+        #expect(own.contains("nobody has run it on a board") && !own.contains("what others have published"))
+        #expect(others.contains("what others have published") && others.contains("Check this bike"))
+    }
+
     @Test func aBikesKeyIsForgottenWithIt() {
         let bike = UUID()
         BikeKeys.save([1, 2, 3], for: bike)
