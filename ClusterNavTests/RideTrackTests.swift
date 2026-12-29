@@ -249,6 +249,41 @@ struct RideTrackTests {
         #expect(reopened.tracks.count == RideTrackStore.maxTracks && reopened.tracks.first?.id == interrupted)
     }
 
+    private func completedTracksBeyondTheLimit() throws -> [RideID] {
+        let folder = directory.appendingPathComponent("PrivateRideTracks", isDirectory: true)
+        return try (0...RideTrackStore.maxTracks).map { number in
+            let id = RideID(), began = start.addingTimeInterval(Double(number) * 60)
+            let track = RideTrack(id: id, startedAt: began, consentEpoch: "test", endedAt: began.addingTimeInterval(30),
+                                  complete: true, segments: [])
+            try RecordFile<RideTrack>(directory: folder, name: "\(id).json", schemaVersion: 1, maxBytes: 32 * 1_024 * 1_024).save(track)
+            return id
+        }
+    }
+
+    /// A rebuilt index can contain more completed tracks than the retention limit.
+    @Test func openingTracksMakesRoomForTheNewest() throws {
+        let ids = try completedTracksBeyondTheLimit()
+        let opened = RideTrackStore(directory: directory, defaults: defaults)
+        #expect(opened.tracks.count == RideTrackStore.maxTracks)
+        #expect(opened.route(ids[0]) == nil && opened.route(ids[ids.count - 1]) != nil)
+    }
+
+    /// An incomplete index must not be used to decide which track to delete.
+    @Test func openingUnavailableTracksDoesNotDeleteUntilReopened() throws {
+        let ids = try completedTracksBeyondTheLimit()
+        let folder = directory.appendingPathComponent("PrivateRideTracks", isDirectory: true)
+        let locked = folder.appendingPathComponent("\(ids[ids.count - 1]).json")
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: locked.path) }
+        let opened = RideTrackStore(directory: directory, defaults: defaults)
+        #expect(opened.isUnavailable)
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("\(ids[0]).json").path))
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: locked.path)
+        opened.reopen()
+        #expect(!opened.isUnavailable && opened.tracks.count == RideTrackStore.maxTracks)
+        #expect(opened.route(ids[0]) == nil && opened.route(ids[ids.count - 1]) != nil)
+    }
+
     @Test func theLongestRecordingCanBeReadBackAsARoute() throws {
         let long = 1.0 / 3
         let navigation = TrackNavigation(state: "active", sequence: 1_000, generation: 100, maneuver: "roundaboutCounterClockwise", stepMetres: 100_000,

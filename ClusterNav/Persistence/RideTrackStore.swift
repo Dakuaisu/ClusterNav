@@ -245,6 +245,7 @@ final class RideTrackStore {
         unreadableTracks = unreadable ? Self.unreadable : isUnavailable ? Self.unavailable : nil
         problem = unreadableTracks
         publish()
+        if !isUnavailable, !index.contains(where: { $0.endedAt == nil }) { makeRoom() }
     }
 
     func setEnabled(_ on: Bool) {
