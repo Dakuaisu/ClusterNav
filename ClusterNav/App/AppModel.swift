@@ -312,6 +312,7 @@ final class AppModel {
     let history: RideHistoryStore
     let garage: GarageStore
     let garageReminders: GarageReminders
+    let vault: DocumentVault
     let tracks: RideTrackStore
     let setup: BikeSetupModel
     let routes: RouteLibrary
@@ -538,6 +539,7 @@ final class AppModel {
         history = RideHistoryStore(directory: deps.storage, now: now, defaults: defaults)
         garage = GarageStore(directory: deps.storage, now: now)
         garageReminders = GarageReminders(store: garage, scheduler: deps.reminderScheduler, defaults: defaults)
+        vault = DocumentVault(directory: deps.storage, keys: deps.vaultKeys, timers: deps.timers)
         tracks = RideTrackStore(directory: deps.storage, defaults: defaults)
         routes = RouteLibrary(directory: deps.storage)
         parked = ParkedBikeStore(directory: deps.storage, defaults: defaults)

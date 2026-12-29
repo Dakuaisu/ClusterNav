@@ -25,6 +25,16 @@ struct RecordIO: Sendable {
             var target = url
             try target.setResourceValues(values)
         })
+
+    static let vault = RecordIO.vault(
+        write: { data, url, options in try data.write(to: url, options: options) },
+        excludeFromBackup: RecordIO.real.excludeFromBackup)
+
+    static func vault(write: @escaping @Sendable (Data, URL, Data.WritingOptions) throws -> Void,
+                      excludeFromBackup: @escaping @Sendable (URL) throws -> Void) -> RecordIO {
+        RecordIO(write: { data, url in try write(data, url, [.atomic, .completeFileProtection]) },
+                 excludeFromBackup: excludeFromBackup)
+    }
 }
 
 /// One small versioned record in a file under Application Support: atomic

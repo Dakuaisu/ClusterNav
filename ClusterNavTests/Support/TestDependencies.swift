@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import RideCore
 @testable import ClusterNav
@@ -132,7 +133,7 @@ extension AppDependencies {
         AppDependencies(clock: SystemRideClock(), timers: SystemRideTimers(), storage: storage, calls: calls,
                          speech: speech, audio: audio, liveActivities: false, activitySink: FakeActivitySink(),
                          startBluetooth: false, parking: FakeParkingLocator(), connectivity: FakeConnectivity(),
-                         reminderScheduler: FakeReminderScheduler())
+                         reminderScheduler: FakeReminderScheduler(), vaultKeys: FakeVaultKeyStore())
     }
 
     /// Virtual time: nothing happens until the test advances the timers.
@@ -146,14 +147,38 @@ extension AppDependencies {
                         publishWidgets: @escaping @MainActor (WidgetSnapshot) -> Void = { _ in },
                         onDeviceRouter: OnDeviceRouter? = nil, packs: OfflinePackStore? = nil, mapPacks: (any MapPackSource)? = nil,
                          makeMapSurface: OfflineMapController.MakeSurface? = nil,
-                         reminderScheduler: FakeReminderScheduler = FakeReminderScheduler()) -> AppDependencies {
+                         reminderScheduler: FakeReminderScheduler = FakeReminderScheduler(),
+                         vaultKeys: any VaultKeyStore = FakeVaultKeyStore()) -> AppDependencies {
         AppDependencies(clock: timers.clock, timers: timers, storage: storage, calls: calls, speech: speech, audio: audio,
                          liveActivities: activities != nil, activitySink: activities ?? FakeActivitySink(),
                          startBluetooth: radio != nil, radio: radio, parking: parking, connectivity: connectivity,
                          networkBars: { networkBars }, publishWidgets: publishWidgets, groupTransport: { groupTransport },
                          onDeviceRouter: onDeviceRouter, packs: packs, mapPacks: mapPacks, makeMapSurface: makeMapSurface,
-                         reminderScheduler: reminderScheduler)
+                         reminderScheduler: reminderScheduler, vaultKeys: vaultKeys)
     }
+}
+
+final class FakeVaultKeyStore: VaultKeyStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: SymmetricKey?
+    private var creations = 0
+    var biometricState: VaultBiometricState { .unknown }
+
+    private func get() -> SymmetricKey {
+        lock.lock(); defer { lock.unlock() }
+        if let stored { return stored }
+        let key = SymmetricKey(size: .bits256)
+        stored = key
+        creations += 1
+        return key
+    }
+    private func hasKey() -> Bool { lock.lock(); defer { lock.unlock() }; return stored != nil }
+    private func erase() { lock.lock(); defer { lock.unlock() }; stored = nil }
+    var creationCount: Int { lock.lock(); defer { lock.unlock() }; return creations }
+    func key(reason: String) async throws -> SymmetricKey { get() }
+    func exists() async throws -> Bool { hasKey() }
+    func delete() async throws { erase() }
+    func rebind(reason: String) async throws {}
 }
 
 @MainActor

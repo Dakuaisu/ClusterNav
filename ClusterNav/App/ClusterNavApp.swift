@@ -74,6 +74,7 @@ private struct MainView: View {
             // Also at the start: an app can already be active when it is first drawn.
             .onChange(of: scenePhase, initial: true) { _, phase in
                 if phase == .background, model.mode == .simulation, model.isRiding { SimulatedRideTime.begin() }
+                model.vault.sceneChanged(active: phase == .active, background: phase == .background)
                 guard phase == .active else { return }
                 SimulatedRideTime.end()
                 // Safety first: overdue freshness/clear deadlines are processed before anything new is shown.

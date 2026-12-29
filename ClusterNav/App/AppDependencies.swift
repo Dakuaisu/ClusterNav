@@ -44,6 +44,7 @@ struct AppDependencies {
     /// Nil for MapLibre's.
     var makeMapSurface: OfflineMapController.MakeSurface?
     var reminderScheduler: any ReminderScheduler = SystemReminderScheduler()
+    var vaultKeys: any VaultKeyStore = KeychainVaultKeyStore()
 
     static func live() -> AppDependencies {
         let network = MobileNetwork()
