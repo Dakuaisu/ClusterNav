@@ -127,6 +127,9 @@ struct RootView: View {
                 model.finishOnboarding()
             }
         }
+        .fullScreenCover(isPresented: Binding(get: { model.crashWatch.incident != nil }, set: { _ in })) {
+            CrashAlertView().environment(model)
+        }
         .task {
             consumeShortcutsIfActive()
             updateIdleTimer()
