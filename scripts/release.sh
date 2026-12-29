@@ -84,11 +84,13 @@ check_layout() {
   local archive="$1" app="$2" name
   expect "what the archive installs" "$(cd "$archive/Products" && find . -mindepth 2 -maxdepth 2)" "./Applications/ClusterNav.app"
   expect "the list of extensions" "$(ls "$app/PlugIns" | sort | xargs)" "ClusterNavShare.appex ClusterNavWidgets.appex"
-  for name in PrivacyInfo.xcprivacy Assets.car LICENSE.md THIRD_PARTY_NOTICES.md; do
+  expect "the list of frameworks" "$(ls "$app/Frameworks" | xargs)" "MapLibre.framework"
+  for name in PrivacyInfo.xcprivacy Assets.car LICENSE.md THIRD_PARTY_NOTICES.md OFFLINE_NOTICES.md Frameworks/MapLibre.framework/PrivacyInfo.xcprivacy; do
     [[ -f "$app/$name" ]] || fail "$name is not in the app"
   done
   [[ -z "$(find "$app" -name '*.debug.dylib')" ]] || fail "the app holds a debug library"
-  expect "the number of dSYMs" "$(find "$archive/dSYMs" -mindepth 1 -maxdepth 1 -name '*.dSYM' | wc -l | xargs)" 3
+  expect "the list of dSYMs" "$(ls "$archive/dSYMs" | sort | xargs)" \
+    "ClusterNav.app.dSYM ClusterNavShare.appex.dSYM ClusterNavWidgets.appex.dSYM MapLibre_ios_device.framework.dSYM"
 }
 
 check_info() {
