@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 import RideCore
 
@@ -7,6 +8,7 @@ final class CompanionCoordinator {
     private(set) var state = CompanionFeed.State()
     @ObservationIgnored var onEvents: (([CompanionFeed.Event]) -> Void)?
     @ObservationIgnored private var feed = CompanionFeed()
+    @ObservationIgnored private var eventObservers: [UUID: ([CompanionFeed.Event]) -> Void] = [:]
 
     var symbolName: String? { state.navigation?.step.map { TurnCard.symbol(for: $0.maneuver) } }
 
@@ -16,12 +18,26 @@ final class CompanionCoordinator {
         let events = feed.update(session: session, generation: generation, snapshot: snapshot, at: now,
                                  eligible: eligible, bend: bend, calls: calls, weather: weather, crash: crash)
         state = feed.state
-        if !events.isEmpty { onEvents?(events) }
+        publish(events)
     }
 
     func end() {
         let events = feed.end()
         state = feed.state
-        if !events.isEmpty { onEvents?(events) }
+        publish(events)
+    }
+
+    func observeEvents(_ observer: @escaping ([CompanionFeed.Event]) -> Void) -> UUID {
+        let id = UUID()
+        eventObservers[id] = observer
+        return id
+    }
+
+    func removeEventObserver(_ id: UUID) { eventObservers[id] = nil }
+
+    private func publish(_ events: [CompanionFeed.Event]) {
+        guard !events.isEmpty else { return }
+        onEvents?(events)
+        for observer in Array(eventObservers.values) { observer(events) }
     }
 }
