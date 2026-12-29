@@ -6,11 +6,22 @@ import UIKit
 
 @MainActor
 struct AppReviewTests {
+    /// Apple refuses an upload that uses one of these APIs without its reason. scripts/privacy-check.sh finds the uses.
     @Test func thePrivacyManifestIsInTheAppAndNamesWhatItUses() throws {
         let url = try #require(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"))
         let plist = try #require(try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil) as? [String: Any])
         let used = try #require(plist["NSPrivacyAccessedAPITypes"] as? [[String: Any]])
-        #expect(used.count == 1 && used[0]["NSPrivacyAccessedAPITypeReasons"] as? [String] == ["CA92.1"] && plist["NSPrivacyTracking"] as? Bool == false)
+        var reasons: [String: Set<String>] = [:]
+        for entry in used {
+            let category = try #require(entry["NSPrivacyAccessedAPIType"] as? String)
+            #expect(reasons[category] == nil, "\(category) is declared twice")
+            reasons[category] = Set(try #require(entry["NSPrivacyAccessedAPITypeReasons"] as? [String]))
+        }
+        #expect(reasons == [
+            "NSPrivacyAccessedAPICategoryUserDefaults": ["CA92.1"],
+        ])
+        #expect(plist["NSPrivacyTracking"] as? Bool == false)
+        #expect((plist["NSPrivacyTrackingDomains"] as? [Any])?.isEmpty == true && (plist["NSPrivacyCollectedDataTypes"] as? [Any])?.isEmpty == true)
     }
 
     /// App Store Connect wants every orientation from an iPad app, and the same version in each extension.
