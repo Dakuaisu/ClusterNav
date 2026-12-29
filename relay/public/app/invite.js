@@ -10,6 +10,15 @@ export function parseFragment(hash) {
   return hash.match(FRAGMENT)?.[1] ?? null;
 }
 
+// Takes the secret out of the address, where a screenshot, the history or a shared page would show it. Null for an
+// invitation that lost its end, undefined when there was none.
+export function takeFragment(location, history) {
+  const { hash } = location;
+  if (!hash) return undefined;
+  history.replaceState(null, "", "/join");
+  return parseFragment(hash);
+}
+
 // Null unless it is the 22 characters of 16 bytes. The last one has bits to spare, which count for nothing.
 export function secretBytes(secret) {
   if (!/^[A-Za-z0-9_-]{22}$/.test(secret)) return null;

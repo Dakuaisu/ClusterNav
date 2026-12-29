@@ -7,15 +7,109 @@
 <link rel="icon" href="/icons/icon-192.png">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <link rel="stylesheet" href="/join.css">
+<link rel="modulepreload" href="/app/base64.js">
+<link rel="modulepreload" href="/app/clock.js">
+<link rel="modulepreload" href="/app/codec.js">
+<link rel="modulepreload" href="/app/crypto.js">
+<link rel="modulepreload" href="/app/geo.js">
+<link rel="modulepreload" href="/app/invite.js">
+<link rel="modulepreload" href="/app/main.js">
+<link rel="modulepreload" href="/app/news.js">
+<link rel="modulepreload" href="/app/platform.js">
+<link rel="modulepreload" href="/app/roster.js">
+<link rel="modulepreload" href="/app/session.js">
+<link rel="modulepreload" href="/app/sketch.js">
+<link rel="modulepreload" href="/app/store.js">
+<link rel="modulepreload" href="/app/text.js">
+<link rel="modulepreload" href="/app/transport.js">
+<link rel="modulepreload" href="/app/ui.js">
 <script type="module" src="/app/main.js"></script>
 </head>
 <body>
 <main>
-<h1>Join the group ride</h1>
-<a id="open" hidden>Open ClusterNav</a>
-<p id="incomplete" hidden><strong>This invitation is incomplete.</strong> Ask your friend to send it again.</p>
 <noscript><p>Turn on JavaScript to open the invitation.</p></noscript>
-<p>You need the ClusterNav app. It asks before sharing your position.</p>
+
+<section id="stopped" hidden>
+<h1>Join the group ride</h1>
+<p id="stopped-reason"></p>
+</section>
+
+<section id="invitation" hidden>
+<h1>Join the group ride</h1>
+<div id="app-first" hidden>
+<p>Have the app? Open the ride there.</p>
+<a class="button" id="open-first">Open ClusterNav</a>
+</div>
+<form id="join-form">
+<label for="name">Your name</label>
+<input id="name" autocomplete="nickname" autocapitalize="words" enterkeyhint="go">
+<p class="footer">What friends see in their list.</p>
+<button id="join" disabled>Join in this browser</button>
+</form>
+<p id="join-problem" class="problem" role="alert"></p>
+<p class="footer">You appear in the group's list by this name and take one of its 16 places. Your position is not shared unless you turn that on. Messages are encrypted; the relay can't read them.</p>
+<p class="footer">This page works only while it is open and the screen is on.</p>
+<div id="embedded" class="card" hidden>
+<p>This looks like a browser inside another app. Sharing a position, keeping the screen on and remembering the ride may not work here. Open the link in your own browser.</p>
+<button id="embedded-copy" class="quiet">Copy the invitation</button>
+<input id="embedded-link" aria-label="The invitation" readonly hidden>
+</div>
+<p id="app-last" hidden>On an iPhone with ClusterNav? <a id="open-last">Open it there</a></p>
+</section>
+
+<section id="outside" hidden>
+<h1>Join the group ride</h1>
+<p id="notice" role="status"></p>
+<div id="back" class="card" hidden>
+<button id="rejoin"></button>
+<button id="forget" class="quiet">Forget it</button>
+</div>
+<form id="paste-form">
+<label for="paste">Paste the link</label>
+<input id="paste" autocomplete="off" autocapitalize="off" spellcheck="false">
+<button class="quiet">Open</button>
+</form>
+<p id="paste-problem" class="problem" role="alert"></p>
+<p id="other-relay" hidden><span id="other-relay-text"></span> <a id="other-relay-link">Open it there</a></p>
+</section>
+
+<section id="ride" hidden>
+<h1>Group ride</h1>
+<p id="connection" role="status"></p>
+<p id="trouble" class="problem" role="status"></p>
+<p id="unkept" class="footer" hidden>This browser can't remember the ride. Keep this page open; after a reload you need the invitation again.</p>
+<p id="news" role="status"></p>
+<div id="calls" role="alert"></div>
+<button id="dismiss" hidden>Dismiss</button>
+<div id="second" class="card" hidden>
+<p>This invitation is for another group.</p>
+<button id="switch">Leave this group and join the other</button>
+<button id="stay" class="quiet">Stay in this one</button>
+</div>
+<h2>Riders</h2>
+<ul id="riders"></ul>
+<div id="meet" hidden>
+<h2>Meeting point</h2>
+<p id="meet-text"></p>
+</div>
+<div id="plan" hidden>
+<h2>Shared route</h2>
+<p id="plan-to"></p>
+<p id="plan-via"></p>
+<p id="plan-by" class="footer"></p>
+</div>
+<h2>Where everyone is</h2>
+<canvas id="sketch" aria-hidden="true" hidden></canvas>
+<p id="nowhere" class="footer">Nobody has shared a position yet.</p>
+<h2>Invite</h2>
+<div id="invite-now">
+<button id="copy" class="quiet">Copy the invitation</button>
+<input id="copy-link" aria-label="The invitation" readonly hidden>
+<p class="footer">Send it only to people who may see where you are.</p>
+</div>
+<p id="invite-later" class="footer">To invite someone or move to the app, open the invitation link again.</p>
+<button id="leave" class="quiet">Leave the group</button>
+</section>
 </main>
 </body>
 </html>

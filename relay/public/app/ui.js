@@ -1,0 +1,125 @@
+import { called } from "./codec.js";
+import { distance, formatDistance, gap } from "./geo.js";
+import { drawSketch, scene } from "./sketch.js";
+import { detail, titled } from "./text.js";
+
+const SCREENS = ["stopped", "invitation", "outside", "ride"];
+const CONNECTIONS = { connecting: "Connecting…", offline: "No connection" };
+const COPIED_MS = 2_000;
+
+// Everything the page shows. Names and labels come from other people, so they are only ever set as text.
+export function createUi(document) {
+  const find = (id) => document.getElementById(id);
+  let shownRiders = "", drawn = null;
+
+  function setText(id, text) {
+    const element = find(id);
+    // Setting the same text again would be read out again.
+    if (element.textContent !== (text ?? "")) element.textContent = text ?? "";
+  }
+
+  function make(tag, className, text) {
+    const element = document.createElement(tag);
+    element.className = className;
+    if (text !== undefined) element.textContent = text;
+    return element;
+  }
+
+  function showRiders(rows) {
+    const now = JSON.stringify(rows);
+    if (now === shownRiders) return;
+    shownRiders = now;
+    find("riders").replaceChildren(...rows.map(({ dot, name, detail: text }) => {
+      const row = make("li", "");
+      row.append(make("span", `dot ${dot}`), make("span", "name", name), make("span", "detail", text));
+      return row;
+    }));
+  }
+
+  function rows({ name, riders, me }) {
+    const you = { dot: "me", name: `You · ${name}`, detail: "Not sharing your position" };
+    const others = riders.map((rider) => ({
+      dot: rider.stale ? "stale" : `slot-${rider.slot % 8}`,
+      name: titled(rider),
+      detail: detail(rider, me && rider.position ? gap(me, rider.position.at) : null),
+    }));
+    return [you, ...others];
+  }
+
+  const place = ({ at, label }) => label || `${at.latitude.toFixed(5)}, ${at.longitude.toFixed(5)}`;
+
+  function showPlan(plan) {
+    find("plan").hidden = !plan;
+    if (!plan) return;
+    const names = plan.places.map(place);
+    setText("plan-to", `To ${names.at(-1)}`);
+    setText("plan-via", names.length > 1 ? `via ${names.slice(0, -1).join(", ")}` : "");
+    setText("plan-by", `Shared by ${called(plan.by)}. This page shows the places; it gives no directions.`);
+  }
+
+  function showMeet(meet, me) {
+    find("meet").hidden = !meet;
+    if (meet) setText("meet-text", `Set by ${called(meet.by)}${me ? ` · ${formatDistance(distance(me.at, meet.at))}` : ""}`);
+  }
+
+  function showBanner(banner) {
+    const urgent = Boolean(banner?.urgent), lines = urgent ? banner.lines : [];
+    setText("news", banner && !urgent ? banner.lines[0] : "");
+    find("dismiss").hidden = !urgent;
+    const calls = find("calls");
+    if (calls.childElementCount === lines.length && [...calls.children].every((line, i) => line.textContent === lines[i])) return;
+    calls.replaceChildren(...lines.map((line) => make("p", "", line)));
+  }
+
+  const ui = {
+    find,
+    setText,
+
+    show(screen) {
+      for (const id of SCREENS) find(id).hidden = id !== screen;
+    },
+
+    // Nothing more can be done on this page.
+    stop(reason) {
+      setText("stopped-reason", reason);
+      ui.show("stopped");
+    },
+
+    showRide(view, { canInvite, isKept }) {
+      setText("connection", CONNECTIONS[view.state] ? `${CONNECTIONS[view.state]} · Friends may have moved` : "");
+      setText("trouble", view.problem);
+      find("unkept").hidden = isKept;
+      showBanner(view.banner);
+      const list = rows(view);
+      showRiders(view.riders.length ? list : [...list, { dot: "none", name: "Nobody else yet.", detail: "" }]);
+      showMeet(view.meet, view.me);
+      showPlan(view.plan);
+      find("invite-now").hidden = !canInvite;
+      find("invite-later").hidden = canInvite;
+      drawn = scene(view.riders, view.meet, view.plan, view.me);
+      const isEmpty = drawn.marks.length === 0;
+      [find("sketch").hidden, find("nowhere").hidden] = [isEmpty, !isEmpty];
+      drawSketch(find("sketch"), drawn);
+    },
+
+    redraw() {
+      if (drawn) drawSketch(find("sketch"), drawn);
+    },
+
+    // Where the clipboard is refused, the link can be copied by hand.
+    async copy(button, field, text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        const label = button.textContent;
+        button.textContent = "Copied";
+        button.disabled = true;
+        setTimeout(() => { button.textContent = label; button.disabled = false; }, COPIED_MS);
+      } catch {
+        field.value = text;
+        field.hidden = false;
+        field.select();
+      }
+    },
+  };
+  return ui;
+}

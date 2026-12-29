@@ -55,7 +55,18 @@ test("the page has nothing inline and names only its own files", () => {
   const named = [...page.matchAll(/\s(?:href|src)="([^"]*)"/g)].map(([, value]) => value);
   assert.ok(named.length >= 4);
   for (const path of named) assert.ok(files.includes(path.slice(1)) && path.startsWith("/"), path);
-  for (const id of ["open", "incomplete"]) assert.match(page, new RegExp(`id="${id}" hidden`));
+  // Until the script has looked, none of them is known to be true.
+  const screens = page.match(/<section[^>]*>/g);
+  assert.ok(screens.length === 4 && screens.every((screen) => screen.endsWith(" hidden>")), `${screens}`);
+});
+
+test("the secret is taken before anything else runs", () => {
+  const statements = read("app/main.js").split("\n").filter((line) => line && !/^(?:import .*;|\/\/.*)$/.test(line));
+  assert.equal(statements[0], "let secret = takeFragment(location, history);");
+  const own = files.filter((name) => name.startsWith("app/") && name !== "app/map.js").sort();
+  for (const name of own) assert.ok(!/vendor\/|styles\/|openfreemap/.test(read(name)), name);
+  const preloaded = [...read("join.html").matchAll(/<link rel="modulepreload" href="\/([^"]+)">/g)].map(([, name]) => name).sort();
+  assert.deepEqual(preloaded, own);
 });
 
 test("old addresses lead to the page and nothing else is published", { timeout: 20_000 }, async () => {

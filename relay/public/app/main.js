@@ -1,6 +1,163 @@
-import { appLink, parseFragment } from "./invite.js";
+import { createClock } from "./clock.js";
+import { cleanName } from "./codec.js";
+import { deriveGroup } from "./crypto.js";
+import { appLink, findInvite, inviteLink, secretBytes, takeFragment } from "./invite.js";
+import { looksEmbedded, missing, platform, TOO_OLD } from "./platform.js";
+import { createSession, TICK_MS } from "./session.js";
+import { createStore, holdRide, indexedDbBackend, memoryBackend, rideFor, works } from "./store.js";
+import { createTransport } from "./transport.js";
+import { createUi } from "./ui.js";
 
-const secret = parseFragment(location.hash);
-const shown = document.getElementById(secret ? "open" : "incomplete");
-if (secret) shown.href = appLink(location.host, secret);
-shown.hidden = false;
+// The only place the invitation is kept. Never in storage, the title, an error or the address.
+let secret = takeFragment(location, history);
+const INCOMPLETE = "This invitation is incomplete. Ask your friend to send it again.";
+const ui = createUi(document), clock = createClock();
+let store, isKept = true, stored = null, group = null, session = null, release = null, ticker = null;
+// A second invitation, opened during a ride.
+let second = null;
+let isJoining = false, isBlocked = false;
+
+function render() {
+  if (!session) return;
+  const view = session.view();
+  if (view.ended) return ended(view);
+  ui.showRide(view, { canInvite: Boolean(secret), isKept });
+}
+
+async function ended({ problem, isFull }) {
+  clearInterval(ticker);
+  release?.();
+  [session, release] = [null, null];
+  if (isBlocked) return;
+  stored = await store.loadRide(Date.now());
+  if (second) return invited(second);
+  // A place may come free. After any other end the way back is the ride that was kept, or the invitation again.
+  if (!isFull) group = null;
+  if (!isFull && !stored) secret = null;
+  showOutside(problem ?? "You left the group.");
+}
+
+function showOutside(notice) {
+  ui.setText("notice", notice);
+  ui.setText("paste-problem", "");
+  ui.find("other-relay").hidden = true;
+  ui.find("back").hidden = !stored && !group;
+  ui.find("forget").hidden = !stored;
+  ui.setText("rejoin", stored ? `Rejoin your last ride as ${stored.name}` : "Try again");
+  ui.show("outside");
+}
+
+async function invited(found) {
+  [secret, second] = [found, null];
+  group = await deriveGroup(secretBytes(secret));
+  const kind = platform(navigator.userAgent, navigator.maxTouchPoints);
+  ui.find("app-first").hidden = kind !== "apple";
+  ui.find("app-last").hidden = kind !== "other";
+  for (const id of ["open-first", "open-last"]) ui.find(id).href = appLink(location.host, secret);
+  ui.find("embedded").hidden = !looksEmbedded(navigator.userAgent);
+  if (stored?.room === group.room && !ui.find("name").value) ui.find("name").value = stored.name;
+  checkName();
+  ui.setText("join-problem", "");
+  ui.show("invitation");
+}
+
+function checkName() {
+  ui.find("join").disabled = !cleanName(ui.find("name").value);
+}
+
+async function join(name) {
+  if (session || isJoining) return;
+  isJoining = true;
+  release = await holdRide(navigator.locks);
+  isJoining = false;
+  if (!release) return tell("This ride is already open in another tab.");
+  const ride = rideFor(stored, group, name, Date.now());
+  const url = `${location.protocol === "https:" ? "wss://" : "ws://"}${location.host}/v1/room/${group.room}`;
+  session = createSession({
+    ...ride, group, clock, wallNow: Date.now, store, onChange: render,
+    connect: (on) => createTransport({
+      url, now: clock.now, timers: globalThis, WebSocketImpl: WebSocket, isVisible: () => document.visibilityState === "visible", on,
+    }),
+  });
+  ticker = setInterval(session.tick, TICK_MS);
+  ui.find("second").hidden = true;
+  ui.show("ride");
+  session.start();
+  render();
+}
+
+function tell(problem) {
+  ui.setText(ui.find("invitation").hidden ? "notice" : "join-problem", problem);
+}
+
+async function opened(found) {
+  const { room } = await deriveGroup(secretBytes(found));
+  if (!session) return invited(found);
+  if (room === group.room) secret = found; else second = found;
+  ui.find("second").hidden = !second;
+  render();
+}
+
+function pasted(text) {
+  const found = findInvite(text, location.host), isElsewhere = found?.relay && found.relay !== location.host.toLowerCase();
+  ui.find("other-relay").hidden = !isElsewhere;
+  ui.setText("paste-problem", found ? (found.kind === "incomplete" ? INCOMPLETE : "") : "That isn't a group ride link.");
+  if (found?.kind !== "invitation") return;
+  if (!isElsewhere) return invited(found.secret);
+  // Joining here would lead to an empty room.
+  ui.setText("other-relay-text", `This invitation is for another relay (${found.relay}).`);
+  ui.find("other-relay-link").href = inviteLink(found.relay, found.secret);
+}
+
+function listen() {
+  const on = (id, event, run) => ui.find(id).addEventListener(event, (happened) => { happened.preventDefault(); run(happened); });
+  ui.find("name").addEventListener("input", checkName);
+  on("join-form", "submit", () => { const name = cleanName(ui.find("name").value); if (name) join(name); });
+  on("paste-form", "submit", () => pasted(ui.find("paste").value));
+  on("rejoin", "click", () => {
+    if (stored) group = { room: stored.room, key: stored.key };
+    join(stored?.name ?? cleanName(ui.find("name").value));
+  });
+  on("forget", "click", async () => {
+    await store.forgetRide();
+    [stored, group] = [null, null];
+    showOutside("");
+  });
+  on("dismiss", "click", () => session?.dismissCalls());
+  on("leave", "click", () => session?.leave());
+  on("switch", "click", () => session?.leave());
+  on("stay", "click", () => { second = null; ui.find("second").hidden = true; });
+  on("copy", "click", () => ui.copy(ui.find("copy"), ui.find("copy-link"), inviteLink(location.host, secret)));
+  on("embedded-copy", "click", () => ui.copy(ui.find("embedded-copy"), ui.find("embedded-link"), inviteLink(location.host, secret)));
+  addEventListener("hashchange", () => {
+    const found = takeFragment(location, history);
+    if (found) opened(found); else if (found === null && !session) showOutside(INCOMPLETE);
+  });
+  addEventListener("resize", ui.redraw);
+  addEventListener("online", () => session?.wake());
+  addEventListener("pagehide", () => session?.save());
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") session?.wake(); else session?.save();
+  });
+  // Older browsers don't count the page's own relay as its own.
+  document.addEventListener("securitypolicyviolation", ({ effectiveDirective, blockedURI }) => {
+    if (effectiveDirective !== "connect-src" || !/^wss?/.test(blockedURI)) return;
+    isBlocked = true;
+    session?.leave();
+    ui.stop("This browser blocks the connection to the relay. Update it, or open the link in another browser.");
+  });
+}
+
+async function start() {
+  if (missing(globalThis).length) return ui.stop(TOO_OLD);
+  const backend = indexedDbBackend();
+  isKept = await works(backend);
+  store = createStore(isKept ? backend : memoryBackend());
+  stored = await store.loadRide(Date.now());
+  listen();
+  if (secret) return invited(secret);
+  // A reload has no fragment either, and isn't an invitation that lost its end.
+  showOutside(secret === undefined && stored ? "" : INCOMPLETE);
+}
+
+start();

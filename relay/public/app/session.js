@@ -24,7 +24,7 @@ export function createSession({ group, rider, name, joinedAt, lastSent, admitted
   const roster = createRoster(), news = createNews(), by = cleanName(name);
   const endsAt = clock.now() + LIFETIME_MS - Math.max(wallNow() - joinedAt, 0);
   let last = lastSent === undefined ? 0 : lastSent + RELOAD_MS, savedLast = last, wasAdmitted = admitted;
-  let ended = false, problem = null;
+  let ended = false, isFull = false, problem = null;
   let fix = null, lastSend = null, owed = false;
   // `interrupted` is a call for help that goes on once the newer message is over.
   let note = null, interrupted = null, noteWaits = false, meetWaits = false;
@@ -97,7 +97,7 @@ export function createSession({ group, rider, name, joinedAt, lastSent, admitted
   }
 
   function refused() {
-    [ended, problem] = [true, "That group already has 16 riders."];
+    [ended, isFull, problem] = [true, true, "That group already has 16 riders."];
     if (!admitted) store.forgetRide();
     onChange();
   }
@@ -257,7 +257,7 @@ export function createSession({ group, rider, name, joinedAt, lastSent, admitted
     view() {
       const now = clock.now(), here = position();
       return {
-        state: transport.state, ended, problem: trouble(), banner: news.banner(now), name: by,
+        state: transport.state, ended, isFull, problem: trouble(), banner: news.banner(now), name: by,
         riders: roster.riders(now), meet: roster.meet?.at ? roster.meet : null, plan: roster.plan,
         me: here && { at: here.at, speed: here.speed, course: here.course },
         isWaiting: noteWaits || meetWaits,
