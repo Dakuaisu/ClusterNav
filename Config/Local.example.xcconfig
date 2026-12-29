@@ -1,6 +1,8 @@
 // Copy to Config/Local.xcconfig (ignored). Never commit real values.
 // N250_DEVELOPMENT_TEAM = ABCDE12345
 // N250_BUNDLE_ID = com.yourname.n250ride
+// The extensions become <bundle id>.widgets and <bundle id>.share, and the App Group group.<bundle id>.
+// For the App Store use a bundle ID that no free Personal Team has registered (docs/release.md).
 
 // Your own group ride relay instead of the project's: the host printed by `npm run deploy` in relay/, without https://.
 // N250_GROUP_RELAY_HOST = clusternav-relay.yourname.workers.dev

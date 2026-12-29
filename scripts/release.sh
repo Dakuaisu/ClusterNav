@@ -1,13 +1,24 @@
 #!/usr/bin/env bash
 # Builds the app the way the App Store gets it, and checks the result.
 #
-#   scripts/release.sh check   # an unsigned Release archive: layout, versions, privacy, sizes
+#   scripts/release.sh check      # an unsigned Release archive: layout, versions, privacy, sizes
+#   scripts/release.sh archive    # the signed archive (needs a paid team)
+#   scripts/release.sh export     # the .ipa from it
+#   scripts/release.sh validate   # Apple's checks, without uploading
+#   scripts/release.sh upload     # to App Store Connect
+#   scripts/release.sh all        # one after the other
 #
-# Env: BUILD_NUMBER   (default: the one in project.yml)
+# Env: BUILD_NUMBER   (higher than the last upload of this version; default: the date and time in UTC,
+#                      for `check` the one in project.yml)
+#      N250_BUNDLE_ID, N250_DEVELOPMENT_TEAM (default: those of Config/Local.xcconfig)
+#      ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH (an App Store Connect API key; default: the account in Xcode)
+#      ASC_USERNAME, ASC_PASSWORD_ITEM (an Apple Account, and the keychain item with its app password)
+#      ALLOW_DIRTY=1  (archive a changed tree, to practise)
+#      DRY_RUN=1      (print the commands instead of running them)
 #      EXTRA_SETTINGS (more build settings, separated by spaces)
 #      RELEASE_DIR    (default: build/release)
 #
-# Exit 0: passed. Exit 1: the build or a check failed. Exit 2: something needed is missing.
+# Exit 0: passed. Exit 1: the build or a check failed. Exit 2: something needed is missing. Exit 64: wrong usage.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -28,6 +39,13 @@ expect() {
   [[ "$2" == "$3" ]] || fail "$1 is '$2', expected '$3'"
 }
 
+blocked() { echo "BLOCKED: $1" >&2; exit 2; }
+
+# Runs a command, or only prints it.
+run() {
+  if [[ "${DRY_RUN:-}" == 1 ]]; then echo "+ $*"; else "$@"; fi
+}
+
 value() { plutil -extract "$2" raw "$1/Info.plist" 2> /dev/null || true; }
 list() { plutil -extract "$2" json -o - "$1/Info.plist" 2> /dev/null || true; }
 bytes() { stat -f%z "$1"; }
@@ -38,7 +56,7 @@ prepare() {
   command -v xcodegen > /dev/null || { echo "BLOCKED: xcodegen missing (brew install xcodegen)" >&2; exit 2; }
   (cd "$ROOT" && xcodegen generate --quiet)
   local changed
-  changed="$(cd "$ROOT" && git status --porcelain -- '*.plist' '*.entitlements')"
+  changed="$(cd "$ROOT" && git status --porcelain --untracked-files=no -- '*.plist' '*.entitlements')"
   [[ -z "$changed" ]] || fail "the generated files are not those of project.yml:"$'\n'"$changed"
 }
 
@@ -104,6 +122,119 @@ report() {
   echo "Assets.car: $(bytes "$app/Assets.car") bytes"
 }
 
+# A number that is wrong only shows when Apple refuses the upload, so it is looked at first. The default is the time:
+# this history has been rewritten, and a count of commits can fall.
+number_build() {
+  BUILD_NUMBER="${BUILD_NUMBER:-$(date -u +%Y%m%d%H%M)}"
+  [[ "$BUILD_NUMBER" =~ ^[0-9]+(\.[0-9]+){0,2}$ && ${#BUILD_NUMBER} -le 18 ]] || {
+    echo "BUILD_NUMBER must be one to three numbers with dots between, at most 18 characters: $BUILD_NUMBER" >&2; exit 64; }
+}
+
+has_key() { [[ -n "${ASC_KEY_ID:-}" && -n "${ASC_ISSUER_ID:-}" && -n "${ASC_KEY_PATH:-}" ]]; }
+
+# How xcodebuild signs in, one word on each line. Nothing means the account in Xcode.
+build_login() {
+  ! has_key || printf '%s\n' -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+}
+
+upload_login() {
+  if has_key; then
+    printf '%s\n' --api-key "$ASC_KEY_ID" --api-issuer "$ASC_ISSUER_ID" --p8-file-path "$ASC_KEY_PATH"
+  elif [[ -n "${ASC_USERNAME:-}" && -n "${ASC_PASSWORD_ITEM:-}" ]]; then
+    printf '%s\n' -u "$ASC_USERNAME" -p "@keychain:$ASC_PASSWORD_ITEM"
+  else
+    echo "The .ipa in $OUT/export can also be dragged into Apple's Transporter app." >&2
+    blocked "no way to sign in. Set ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_PATH, or ASC_USERNAME and ASC_PASSWORD_ITEM."
+  fi
+}
+
+# Fills `words` with what a command printed, one word on each line. bash 3.2 has no mapfile.
+words_of() {
+  words=()
+  local line text
+  text="$("$@")" || exit $?
+  while IFS= read -r line; do [[ -z "$line" ]] || words+=("$line"); done <<< "$text"
+}
+
+clean_tree() { [[ -z "$(git -C "$ROOT" status --porcelain)" ]]; }
+
+# The team and the bundle ID are private: whether there is one is said, never which.
+check_identity() {
+  local settings
+  settings="$(xcodebuild -showBuildSettings -project "$ROOT/ClusterNav.xcodeproj" -target ClusterNav -configuration Release \
+    ${identity[@]+"${identity[@]}"} 2> /dev/null)"
+  grep -qE '^ *DEVELOPMENT_TEAM = .' <<< "$settings" \
+    || blocked "no development team. Set N250_DEVELOPMENT_TEAM in Config/Local.xcconfig or the environment."
+  ! grep -qE '^ *PRODUCT_BUNDLE_IDENTIFIER = com\.n250ride\.app$' <<< "$settings" \
+    || echo "note: the bundle ID is the one in the repository, com.n250ride.app. The App Store needs one of your own."
+}
+
+signed_archive() {
+  local archive="$OUT/ClusterNav.xcarchive" identity=() words
+  number_build
+  # Each target makes its own bundle ID, App Group and version from these. PRODUCT_BUNDLE_IDENTIFIER here would give
+  # all three the same one.
+  [[ -z "${N250_BUNDLE_ID:-}" ]] || identity+=("N250_BUNDLE_ID=$N250_BUNDLE_ID")
+  [[ -z "${N250_DEVELOPMENT_TEAM:-}" ]] || identity+=("N250_DEVELOPMENT_TEAM=$N250_DEVELOPMENT_TEAM")
+  if [[ "${DRY_RUN:-}" != 1 ]]; then
+    [[ "${ALLOW_DIRTY:-}" == 1 ]] || clean_tree || fail "the tree has changes that are not committed (ALLOW_DIRTY=1 to practise)"
+    prepare
+    [[ "${ALLOW_DIRTY:-}" == 1 ]] || clean_tree || fail "xcodegen changed files that are committed"
+    check_identity
+    mkdir -p "$OUT"
+    rm -rf "$archive"
+  fi
+  words_of build_login
+  run xcodebuild archive -project "$ROOT/ClusterNav.xcodeproj" -scheme ClusterNav -configuration Release \
+    -destination 'generic/platform=iOS' -derivedDataPath "$OUT/DerivedData" -archivePath "$archive" \
+    -allowProvisioningUpdates ${words[@]+"${words[@]}"} "CURRENT_PROJECT_VERSION=$BUILD_NUMBER" ${identity[@]+"${identity[@]}"}
+  [[ "${DRY_RUN:-}" != 1 ]] || return 0
+  check_layout "$archive" "$archive/Products/Applications/ClusterNav.app"
+  check_info "$archive/Products/Applications/ClusterNav.app"
+  "$ROOT/scripts/privacy-check.sh" app "$archive/Products/Applications/ClusterNav.app"
+}
+
+export_ipa() {
+  local archive="$OUT/ClusterNav.xcarchive" words
+  [[ "${DRY_RUN:-}" == 1 || -d "$archive" ]] || blocked "no archive at $archive. Run: $0 archive"
+  words_of build_login
+  [[ "${DRY_RUN:-}" == 1 ]] || rm -rf "$OUT/export"
+  run xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$ROOT/Config/ExportOptions.plist" \
+    -exportPath "$OUT/export" -allowProvisioningUpdates ${words[@]+"${words[@]}"}
+}
+
+ipa() {
+  if [[ "${DRY_RUN:-}" == 1 ]]; then echo "$OUT/export/ClusterNav.ipa"; return; fi
+  local found=("$OUT"/export/*.ipa)
+  [[ ${#found[@]} == 1 && -f "${found[0]}" ]] || blocked "no single .ipa in $OUT/export. Run: $0 export"
+  echo "${found[0]}"
+}
+
+validate() {
+  local file words
+  file="$(ipa)"
+  words_of upload_login
+  run xcrun altool --validate-app "$file" ${words[@]+"${words[@]}"}
+}
+
+upload() {
+  local file words app="$OUT/ClusterNav.xcarchive/Products/Applications/ClusterNav.app" version build
+  file="$(ipa)"
+  words_of upload_login
+  if [[ "${DRY_RUN:-}" != 1 ]]; then
+    clean_tree || fail "the tree has changes that are not committed"
+    # What is on the App Store has to be what is published.
+    [[ -n "$(git -C "$ROOT" branch -r --contains HEAD)" ]] || fail "this commit has not been pushed"
+  fi
+  run xcrun altool --upload-package "$file" --wait ${words[@]+"${words[@]}"}
+  [[ "${DRY_RUN:-}" != 1 ]] || return 0
+  version="$(value "$app" CFBundleShortVersionString)"
+  build="$(value "$app" CFBundleVersion)"
+  echo "Uploaded ClusterNav $version ($build) from $(git -C "$ROOT" rev-parse --short HEAD)"
+  # Not v…: that would publish the unsigned build on GitHub.
+  echo "Suggested tag: git tag build-$version-$build"
+}
+
 check() {
   local archive="$OUT/check/ClusterNav.xcarchive"
   local app="$archive/Products/Applications/ClusterNav.app"
@@ -118,5 +249,10 @@ check() {
 
 case "${1:-}" in
   check) check ;;
-  *) echo "usage: $0 check" >&2; exit 64 ;;
+  archive) signed_archive ;;
+  export) export_ipa ;;
+  validate) validate ;;
+  upload) upload ;;
+  all) number_build; check; signed_archive; export_ipa; validate; upload ;;
+  *) echo "usage: $0 [check|archive|export|validate|upload|all]" >&2; exit 64 ;;
 esac
