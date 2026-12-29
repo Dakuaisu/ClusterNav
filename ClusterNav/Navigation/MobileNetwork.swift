@@ -5,17 +5,30 @@ import Foundation
 /// maps and searches will load.
 @MainActor
 final class MobileNetwork {
-    private static let interval: TimeInterval = 3
-    private let telephony = CTTelephonyNetworkInfo()
-    private var last: (bars: Int, at: TimeInterval)?
+    private static let interval: Duration = .seconds(3)
+    private let now: () -> ContinuousClock.Instant
+    private let technology: () -> String?
+    private var last: (bars: Int, at: ContinuousClock.Instant)?
+
+    init(now: @escaping () -> ContinuousClock.Instant = { .now }, technology: (() -> String?)? = nil) {
+        self.now = now
+        self.technology = technology ?? Self.phone()
+    }
+
+    private static func phone() -> () -> String? {
+        let telephony = CTTelephonyNetworkInfo()
+        return {
+            let lines = telephony.serviceCurrentRadioAccessTechnology ?? [:]
+            // With two SIMs, the one that is used for data.
+            return telephony.dataServiceIdentifier.map { lines[$0] } ?? lines.values.first
+        }
+    }
 
     /// Asks iOS only every few seconds, though the dashboard is told more often.
     func bars() -> Int {
-        let now = ProcessInfo.processInfo.systemUptime
-        if let last, now - last.at < Self.interval { return last.bars }
-        let lines = telephony.serviceCurrentRadioAccessTechnology ?? [:]
-        // With two SIMs, the one that is used for data.
-        let bars = Self.bars(telephony.dataServiceIdentifier.map { lines[$0] } ?? lines.values.first)
+        let now = self.now()
+        if let last, last.at.duration(to: now) < Self.interval { return last.bars }
+        let bars = Self.bars(technology())
         last = (bars, now)
         return bars
     }

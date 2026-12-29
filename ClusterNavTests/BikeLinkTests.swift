@@ -653,6 +653,20 @@ struct BikeLinkTests {
         #expect(bars == [0, 1, 2, 4, 4])
     }
 
+    /// The dashboard is told every second, and iOS needn't be asked as often.
+    @Test func theNetworkIsAskedOnlyEveryFewSeconds() {
+        var time = ContinuousClock.now, asked = 0
+        let network = MobileNetwork(now: { time }, technology: {
+            asked += 1
+            return CTRadioAccessTechnologyLTE
+        })
+        #expect(network.bars() == 4 && network.bars() == 4 && asked == 1)
+        time += .milliseconds(2_900)
+        #expect(network.bars() == 4 && asked == 1)
+        time += .milliseconds(100)
+        #expect(network.bars() == 4 && asked == 2)
+    }
+
     @Test func aShortcutConnectsTheBikeThatWasChosenBefore() async {
         let bike = FakeBike(name: "PULSAR0000"), radio = FakeRadio([bike]), timers = ManualRideTimers(clock: ManualClock()), model = model(radio, timers)
         #expect(await model.connectBikeByVoice { Issue.record("nothing to wait for") } == "Choose your bike on the Bike tab first.")
