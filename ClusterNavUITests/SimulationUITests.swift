@@ -6,6 +6,15 @@ private func waitForSwitch(_ element: XCUIElement, on: Bool) -> Bool {
     return XCTWaiter.wait(for: [expectation], timeout: 5) == .completed
 }
 
+/// While the list still moves, a tap only stops it.
+@MainActor
+private func turn(_ toggle: XCUIElement, on: Bool) -> Bool {
+    toggle.switches.firstMatch.tap()
+    if waitForSwitch(toggle, on: on) { return true }
+    toggle.switches.firstMatch.tap()
+    return waitForSwitch(toggle, on: on)
+}
+
 /// Runs in simulation mode: synthetic routes, no Apple or Google route requests.
 @MainActor
 final class SimulationUITests: XCTestCase {
@@ -193,10 +202,7 @@ final class SimulationUITests: XCTestCase {
         XCTAssertTrue(toggle.waitForExistence(timeout: 10))
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10))
         XCTAssertTrue(reveal(toggle))
-        toggle.switches.firstMatch.tap()
-        XCTAssertTrue(NSPredicate(format: "value == '1'").evaluate(with: toggle)
-                      || XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"),
-                                                                       object: toggle)], timeout: 5) == .completed)
+        XCTAssertTrue(turn(toggle, on: true))
         let label = app.textFields["labelField"]
         XCTAssertTrue(reveal(label, up: false))
         label.tap()
@@ -277,12 +283,7 @@ final class SimulationUITests: XCTestCase {
         XCTAssertTrue(raw.waitForExistence(timeout: 5))
         XCTAssertFalse(raw.isEnabled)
         XCTAssertTrue(reveal(toggle, up: false))
-        toggle.switches.firstMatch.tap()
-        // While the list still moves, a tap only stops it.
-        if !waitForSwitch(toggle, on: true) {
-            toggle.switches.firstMatch.tap()
-            XCTAssertTrue(waitForSwitch(toggle, on: true))
-        }
+        XCTAssertTrue(turn(toggle, on: true))
         XCTAssertTrue(reveal(raw))
         let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: raw)
         XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
@@ -551,8 +552,7 @@ final class RideTabUITests: XCTestCase {
         for _ in 0..<6 where !toggle.isHittable { app.swipeUp() }
         XCTAssertTrue(toggle.isHittable)
         XCTAssertEqual(toggle.value as? String, enabled ? "0" : "1")
-        toggle.switches.firstMatch.tap()
-        XCTAssertTrue(waitForSwitch(toggle, on: enabled))
+        XCTAssertTrue(turn(toggle, on: enabled))
         app.buttons["Done"].tap()
     }
 }
