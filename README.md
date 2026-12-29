@@ -84,6 +84,8 @@ The [user guide](docs/user-guide.md) explains all of it, with what hasn't been t
 | **Hero** | Xpulse 210 |
 | **MV Agusta** | Reported by one other app on a Brutale 800 |
 
+**A display you build yourself:** [Open HUD](hud/README.md) is this project's own small protocol for an ESP32 board with a round screen, with reference firmware. It connects in place of the bike's dashboard. **The firmware has been compiled and never run on a board.**
+
 The phone's screen, voice and Lock Screen work with any bike, or none. Have one of these bikes, or one that isn't listed? [Tell us how it went](docs/dashboard-validation.md): the app makes both reports the form asks for.
 
 ## Install
@@ -201,6 +203,7 @@ scripts/test.sh core   # RideCore package tests; works with Command Line Tools a
 scripts/test.sh app    # app unit tests and UI tests on an iPhone simulator
 scripts/test.sh smoke  # one short simulator flow; reports a runner failure separately from an app failure
 scripts/test.sh relay  # the group ride relay; needs Node.js
+scripts/test.sh hud    # the Open HUD decoder against its golden vectors; needs cc and python3
 scripts/test.sh all    # core, relay and app
 ```
 
@@ -234,6 +237,7 @@ The user guide has [the full list](docs/user-guide.md#limits).
 | [Troubleshooting](docs/troubleshooting.md) | Build, test, pairing and dashboard problems, by symptom. |
 | [Support matrix](docs/support-matrix.md) | What has been verified, how, and what is still open. |
 | [Group ride relay](relay/README.md) | The small server that passes group ride messages on, its limits, and how to run your own. |
+| [Open HUD](hud/README.md) | An open protocol, decoder and reference firmware for a handlebar display you build. MIT. |
 | [Dashboard reports](docs/dashboard-validation.md) | How to check a dashboard on your bike, and how a report is judged. |
 | [Protocol provenance](docs/protocol/provenance.md) | Where the dashboard messages come from and how they are checked. |
 | [Privacy policy](docs/privacy.html) | What stays on the phone, what leaves it and when. |

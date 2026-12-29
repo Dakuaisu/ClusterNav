@@ -48,6 +48,7 @@ The app marks a dashboard experimental until every model in its rows is rider-ve
 | Hero Xpulse 210, `hero_xpulse_210` | Xpulse 210 | **Never tried** | - | With other apps two riders report it working; a third bike shows no navigation even from Hero's app. Keeps its last arrow if the link stops. No roundabouts |
 | Honda RoadSync, `honda_roadsync` | ADV350 and PCX | **Never tried** | - | Others report it on these two with other apps. Replaces the RoadSync pairing. No roundabouts |
 | MV Agusta, `mv_agusta` | Brutale 800 | **Never tried** | - | One other app reports it |
+| Open HUD, `open_hud` | A display you build; reference firmware for an ESP32-C3 with a round GC9A01 screen | **Never tried** | - | Never run on a board. The app's frames and a C decoder agree on the project's own golden vectors; the firmware is only compiled |
 | KTM and others | - | **Not supported** | - | See [provenance](protocol/provenance.md) |
 
 ## Software checks and open device questions
@@ -87,6 +88,9 @@ Latest test run (2026-12-28 and 29): all 433 core tests passed, and all 660 app 
 | Home / Work / recents | One-tap Home goes straight to route options; recents deduplicated within 75 m (tested) | SavedPlacesTests, AppModelProviderTests |
 | Siri actions | Rides to Home, Work and favourites, which start by themselves; looked-up places, which only show the route; Just ride, road blocked, fuel, end ride, ride status, skip stop and group message. Unit-tested up to the app model; not tried with Siri on a phone. | SavedPlaceShortcutTests (app behavior, not Siri invocation) |
 | Handlebar remotes | Keys from a Bluetooth keyboard-style remote, with the app open and the phone unlocked only. The rules, the actions and the settings are tested; the key map follows what other apps publish. Keys typed by the UI test runner reached the app on a simulator, Return among them. **Not yet tried with a remote or a keyboard on a phone** | HandlebarTests, HandlebarActionTests, HandlebarLinkTests, KeyboardRemoteUITests |
+| Open HUD frames | The Swift driver and the C decoder agree on the golden vectors byte for byte | OpenHUDTests, `scripts/test.sh hud` |
+| Open HUD firmware | Compiles for an ESP32-C3. **Never run on a board** | hud/firmware/compile-check.sh |
+| Open HUD button, bend and help marks | Unit tests only. **Not tried on a display** | OpenHUDTests, BikeLinkTests, SharpBendWarningTests, GroupRideFlowTests |
 | Bluetooth console | Parked test tool. Console writes and display observations are separate pieces of evidence; see the bench results above. | Manual checklist and console observations |
 | Dashboard uses Apple notifications (ANCS) | Owner: "Share System Notifications" is on for the bike in iOS Bluetooth settings | owner report 2026-11-12 |
 | Incoming call stays on the dashboard | A real call appeared, then vanished within seconds: the app's 5 s status packet says "no call". Status packets pause while iOS reports a call (CallKit, state only) and for at least 15 s from the first ring; navigation, dashboard arrows and voice continue throughout. **Not yet re-tested on the bike** | owner report 2026-11-13 |

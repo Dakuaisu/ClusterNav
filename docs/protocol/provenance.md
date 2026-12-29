@@ -119,3 +119,16 @@ The keys that remotes send, and what other apps do with them, are from MyRoute-a
   that service from apps and turns it into key presses itself.
 - Media keys: the voice mixes with the rider's music, so iOS sends play and skip to the music app. Inferred, not tried.
 - Volume keys: App Review guideline 2.5.9 forbids changing what they do.
+
+## Open HUD (this project's own protocol)
+
+Designed here, for displays riders build. It follows no other project's bytes and is compatible with none.
+
+| Prior art | What was taken |
+| --- | --- |
+| [Komoot BLE Connect](https://github.com/coltc50/BLEConnect) `e2fb9f1`, a fork of Komoot's 2019 text (Apache-2.0; Komoot's own repository is no longer public) | The ideas of repeating the instruction and of treating silence as a lost link. Its roles are the reverse (the phone is the server); its UUIDs and arrow numbers are not used. Not compatible, and not affiliated with or endorsed by komoot |
+| [MotoNav](https://github.com/IamThejus/MotoNav) `a82f782` (MIT) | That a phone can drive an ESP32-C3 with a GC9A01 screen as the Bluetooth central, and the wiring of those two parts. No code or bytes |
+| [navi-moto](https://github.com/fvalladaresg1975/navi-moto) `9107811` and its firmware `f2b4db8` (MIT) | That the same works on an ESP32-S3 with an AMOLED screen, and a set of library versions that build together. No code or bytes |
+| Apple's Accessory Design Guidelines, release R32 update 2 | Advertising and connection values |
+
+The app's driver and a C decoder are checked against one file of golden vectors. That shows the two agree with the specification, not that a display works: the firmware has never run on a board.
