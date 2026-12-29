@@ -1,0 +1,806 @@
+package com.clusternav.android.navigation
+
+import android.content.Context
+import android.os.Build
+import android.os.PowerManager
+import com.clusternav.android.ble.BikeLinkController
+import com.clusternav.android.location.AndroidLocationSource
+import com.clusternav.android.packs.OfflinePackStore
+import com.clusternav.android.persistence.RecoveryStore
+import com.clusternav.android.persistence.RideSettingsStore
+import com.clusternav.android.voice.AndroidVoiceGuide
+import com.clusternav.core.destinations.Coordinate
+import com.clusternav.core.domain.BikeLinkState
+import com.clusternav.core.domain.NavigationSnapshot
+import com.clusternav.core.domain.NavigationState
+import com.clusternav.core.domain.RideClock
+import com.clusternav.core.domain.RouteGeneration
+import com.clusternav.core.domain.SessionId
+import com.clusternav.core.drivers.ClusterGuidance
+import com.clusternav.core.guidance.DrivingSide
+import com.clusternav.core.guidance.FollowCamera
+import com.clusternav.core.guidance.GuidanceEngine
+import com.clusternav.core.guidance.GuidanceEngineConfiguration
+import com.clusternav.core.guidance.GuidanceEstimate
+import com.clusternav.core.guidance.LocationFix
+import com.clusternav.core.guidance.LocationSample
+import com.clusternav.core.guidance.PlannedRoute
+import com.clusternav.core.guidance.RouteRehearsal
+import com.clusternav.core.guidance.SharpBend
+import com.clusternav.core.guidance.estimate
+import com.clusternav.core.guidance.secondsDouble
+import com.clusternav.core.guidance.sharpBend
+import com.clusternav.core.navigation.FixtureNavigationSource
+import com.clusternav.core.navigation.FixtureRoute
+import com.clusternav.core.navigation.NavigationMode
+import com.clusternav.core.navigation.NavigationSource
+import com.clusternav.core.navigation.NavigationSourceState
+import com.clusternav.core.routing.BlockedRoad
+import com.clusternav.core.routing.DirectionsQuery
+import com.clusternav.core.routing.ForwardRoute
+import com.clusternav.core.routing.PlannedCandidate
+import com.clusternav.core.routing.RouteLine
+import com.clusternav.core.routing.RoutePreferences
+import com.clusternav.core.routing.RouteRequestFailure
+import com.clusternav.core.routing.RouteResult
+import com.clusternav.core.routing.Twistiness
+import com.clusternav.core.session.DestinationProvenance
+import com.clusternav.core.session.Itinerary
+import com.clusternav.core.session.ItineraryPolicy
+import com.clusternav.core.session.LegPhase
+import com.clusternav.core.session.RecoveryOffer
+import com.clusternav.core.session.RideContext
+import com.clusternav.core.session.RideDestination
+import com.clusternav.core.session.RideHealth
+import com.clusternav.core.session.RideHealthEvaluator
+import com.clusternav.core.session.RideHealthInput
+import com.clusternav.core.session.RideId
+import com.clusternav.core.session.SavedRouteRef
+import com.clusternav.core.session.SessionCoordinator
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.util.UUID
+import kotlin.time.Duration.Companion.seconds
+
+enum class OwnRidePhase {
+    IDLE,
+    PREVIEW,
+    NAVIGATING,
+    AT_STOP,
+    ARRIVED
+}
+
+data class OwnRideUiState(
+    val phase: OwnRidePhase = OwnRidePhase.IDLE,
+    val destination: RideDestination? = null,
+    val stops: List<RideDestination> = emptyList(),
+    val candidates: List<PlannedCandidate> = emptyList(),
+    val selectedCandidateIndex: Int = 0,
+    val isCalculating: Boolean = false,
+    val routeError: String? = null,
+    val outsideOfflineMap: Boolean = false,
+    val snapshot: NavigationSnapshot? = null,
+    val estimate: GuidanceEstimate? = null,
+    val sharpBend: SharpBend? = null,
+    val health: RideHealth? = null,
+    val riderSample: LocationSample? = null,
+    val followRider: Boolean = true,
+    val cameraDistanceMetres: Double = 700.0,
+    val cameraPitch: Double = 0.0,
+    val blockedRoadsCount: Int = 0,
+    val activeContext: RideContext? = null,
+    val recoveryOffer: RecoveryOffer? = null,
+    val speedMps: Double = 0.0,
+    val altitudeMetres: Double? = null,
+    val isSimulating: Boolean = false,
+    val isPhoneHot: Boolean = false,
+    val cockpitMode: Boolean = false
+) {
+    val selectedCandidate: PlannedCandidate?
+        get() = candidates.getOrNull(selectedCandidateIndex)
+
+    val twistiestIndex: Int?
+        get() = Twistiness.standout(candidates.map { it.option.twistiness })
+}
+
+class OwnNavigationController(
+    private val context: Context,
+    private val clock: RideClock,
+    private val location: AndroidLocationSource,
+    private val router: OnDeviceRouter,
+    private val packs: OfflinePackStore,
+    private val coordinator: SessionCoordinator,
+    private val bikeLink: BikeLinkController,
+    private val settingsStore: RideSettingsStore,
+    private val recoveryStore: RecoveryStore,
+    val voice: AndroidVoiceGuide,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+) : NavigationSource {
+    override val mode: NavigationMode = NavigationMode.OWN_NAVIGATION
+
+    private val _state = MutableStateFlow(NavigationSourceState(mode))
+    override val state: StateFlow<NavigationSourceState> = _state.asStateFlow()
+
+    private val _ui = MutableStateFlow(OwnRideUiState())
+    val ui: StateFlow<OwnRideUiState> = _ui.asStateFlow()
+
+    private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    private var thermalListener: Any? = null
+    private var engine: GuidanceEngine? = null
+    private var routeLine: RouteLine? = null
+    private var fixture: FixtureNavigationSource? = null
+    private var tickerJob: Job? = null
+    private var sessionId: SessionId? = null
+    private var generation = RouteGeneration(0)
+    private var blockedRoads = mutableListOf<BlockedRoad>()
+    private var activeRerouteId: UUID? = null
+    private var followCamera = FollowCamera()
+    private var lastEstimateSpokeForSeq: Int? = null
+    private var rideStartedAtMs: Long = 0L
+
+    var onRideCompleted: ((RideContext, Long, Double) -> Unit)? = null
+    var onRideLocationSample: ((LocationSample) -> Unit)? = null
+    var onRideStarted: ((RideContext) -> Unit)? = null
+    var onRideEnded: (() -> Unit)? = null
+
+    init {
+        followCamera = FollowCamera(settingsStore.settings.value.followZoomBias)
+        location.onAdmittedFix = { fix -> onFix(fix.fix, fix.sample) }
+        location.onSample = { sample ->
+            _ui.value = _ui.value.copy(
+                riderSample = sample,
+                speedMps = sample.cleanSpeed ?: _ui.value.speedMps,
+                altitudeMetres = sample.cleanAltitude ?: _ui.value.altitudeMetres
+            )
+            onRideLocationSample?.invoke(sample)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val pm = powerManager
+            if (pm != null) {
+                val listener = PowerManager.OnThermalStatusChangedListener { status ->
+                    val hot = status >= PowerManager.THERMAL_STATUS_SEVERE
+                    _ui.value = _ui.value.copy(isPhoneHot = hot)
+                }
+                thermalListener = listener
+                try {
+                    pm.addThermalStatusListener(listener)
+                } catch (_: Exception) {
+                }
+            }
+        }
+        refreshRecoveryOffer()
+        syncVoiceConfig()
+    }
+
+    fun syncVoiceConfig() {
+        val s = settingsStore.settings.value
+        voice.configure(
+            enabled = s.voiceEnabled,
+            style = s.voiceStyle,
+            voiceName = s.voiceName,
+            languageCode = s.voiceLanguageCode,
+            allowSpeakerFallback = s.allowSpeakerFallback
+        )
+        engine?.setDrivingSide(s.drivingSide.resolved())
+    }
+
+    fun refreshRecoveryOffer() {
+        _ui.value = _ui.value.copy(recoveryOffer = recoveryStore.pendingOffer(clock.wallNowMs))
+    }
+
+    override fun start() {
+        location.start(includeNetworkFallback = true)
+        startTicker()
+    }
+
+    override fun stop() {
+        if (_ui.value.phase == OwnRidePhase.NAVIGATING || _ui.value.phase == OwnRidePhase.AT_STOP) {
+            endRide(userEnded = false)
+        }
+        location.stop()
+        tickerJob?.cancel()
+        tickerJob = null
+    }
+
+    fun planTo(
+        destination: RideDestination,
+        stops: List<RideDestination> = emptyList(),
+        savedRouteRef: SavedRouteRef? = null,
+        savedLine: RouteLine? = null
+    ) {
+        val s = settingsStore.settings.value
+        val ctx = RideContext.of(
+            id = RideId(),
+            itinerary = Itinerary(final = destination, stops = stops),
+            preferences = RoutePreferences(s.avoidTolls, s.avoidHighways),
+            savedRoute = savedRouteRef
+        ) ?: return
+
+        blockedRoads.clear()
+        if (s.simulationMode && savedLine == null) {
+            startSimulationPreview(ctx)
+            return
+        }
+
+        val target = ctx.activeTarget
+        if (savedLine != null && stops.isEmpty()) {
+            val side = s.drivingSide.resolved()
+            val planned = savedLine.route(0.0, drivingSide = side)
+            val candidate = PlannedCandidate(
+                route = planned,
+                line = savedLine.points,
+                option = com.clusternav.core.routing.RouteOption(
+                    id = 0,
+                    name = destination.label,
+                    distanceMetres = savedLine.length,
+                    expectedSeconds = savedLine.seconds,
+                    hasTolls = false,
+                    hasHighways = false,
+                    twistiness = Twistiness.score(planned),
+                    source = com.clusternav.core.routing.RouteSource.SAVED
+                )
+            )
+            _ui.value = _ui.value.copy(
+                phase = OwnRidePhase.PREVIEW,
+                destination = destination,
+                stops = stops,
+                candidates = listOf(candidate),
+                selectedCandidateIndex = 0,
+                isCalculating = false,
+                routeError = null,
+                outsideOfflineMap = false,
+                activeContext = ctx,
+                blockedRoadsCount = 0,
+                isSimulating = false
+            )
+            return
+        }
+
+        val origin = location.latestSample.value?.coordinate
+        if (origin == null) {
+            _ui.value = _ui.value.copy(
+                phase = OwnRidePhase.PREVIEW,
+                destination = destination,
+                stops = stops,
+                candidates = emptyList(),
+                isCalculating = false,
+                routeError = "Waiting for a GPS position to calculate the route.",
+                outsideOfflineMap = !packs.hasAnyMap(),
+                activeContext = ctx,
+                isSimulating = false
+            )
+            return
+        }
+
+        if (!router.canRoute(origin, target.coordinate)) {
+            _ui.value = _ui.value.copy(
+                phase = OwnRidePhase.PREVIEW,
+                destination = destination,
+                stops = stops,
+                candidates = emptyList(),
+                isCalculating = false,
+                routeError = RouteRequestFailure.NoOfflineMap.userMessage,
+                outsideOfflineMap = true,
+                activeContext = ctx,
+                isSimulating = false
+            )
+            return
+        }
+
+        _ui.value = _ui.value.copy(
+            phase = OwnRidePhase.PREVIEW,
+            destination = destination,
+            stops = stops,
+            isCalculating = true,
+            routeError = null,
+            outsideOfflineMap = false,
+            activeContext = ctx,
+            blockedRoadsCount = 0,
+            isSimulating = false
+        )
+        val query = DirectionsQuery(
+            origin = origin,
+            destination = target.coordinate,
+            avoidTolls = s.avoidTolls,
+            avoidHighways = s.avoidHighways,
+            alternatives = true,
+            avoiding = blockedRoads.toList()
+        )
+        router.route(query) { result ->
+            when (result) {
+                is RouteResult.Success -> {
+                    _ui.value = _ui.value.copy(
+                        isCalculating = false,
+                        candidates = result.value,
+                        selectedCandidateIndex = 0,
+                        routeError = null,
+                        outsideOfflineMap = false
+                    )
+                }
+                is RouteResult.Failure -> {
+                    _ui.value = _ui.value.copy(
+                        isCalculating = false,
+                        candidates = emptyList(),
+                        routeError = result.error.userMessage,
+                        outsideOfflineMap = result.error is RouteRequestFailure.NoOfflineMap
+                    )
+                }
+            }
+        }
+    }
+
+    fun selectCandidate(index: Int) {
+        if (index in _ui.value.candidates.indices) {
+            _ui.value = _ui.value.copy(selectedCandidateIndex = index)
+        }
+    }
+
+    fun startSelectedRoute() {
+        val current = _ui.value
+        val ctx = current.activeContext ?: return
+        if (current.isSimulating) {
+            beginSimulationNavigation(ctx)
+            return
+        }
+        val candidate = current.selectedCandidate ?: return
+        beginNavigationWithRoute(ctx, candidate.route, isNewRide = true)
+    }
+
+    fun startSimulationRide() {
+        val side = settingsStore.settings.value.drivingSide.resolved()
+        val dest = RideDestination(
+            coordinate = Coordinate.of(28.6139, 77.2090)!!,
+            label = "Demo destination",
+            provenance = DestinationProvenance.MANUAL
+        )
+        val ctx = RideContext.of(itinerary = Itinerary(final = dest)) ?: return
+        startSimulationPreview(ctx)
+        beginSimulationNavigation(ctx)
+    }
+
+    private fun startSimulationPreview(ctx: RideContext) {
+        _ui.value = _ui.value.copy(
+            phase = OwnRidePhase.PREVIEW,
+            destination = ctx.itinerary.final,
+            stops = ctx.itinerary.stops,
+            candidates = emptyList(),
+            isCalculating = false,
+            routeError = null,
+            outsideOfflineMap = false,
+            activeContext = ctx,
+            isSimulating = true
+        )
+    }
+
+    private fun beginSimulationNavigation(ctx: RideContext) {
+        val sid = SessionId()
+        sessionId = sid
+        generation = RouteGeneration(0)
+        rideStartedAtMs = clock.wallNowMs
+        val demo = FixtureRoute.demo(settingsStore.settings.value.drivingSide.resolved())
+        val source = FixtureNavigationSource(demo, clock)
+        source.onSnapshot = { snap -> handleSnapshot(snap, estimate = null, bend = null) }
+        fixture = source
+        engine = null
+        routeLine = null
+        coordinator.beginSession(sid)
+        source.preview(sid, generation)
+        source.start()
+        _ui.value = _ui.value.copy(
+            phase = OwnRidePhase.NAVIGATING,
+            activeContext = ctx,
+            followRider = true,
+            isSimulating = true
+        )
+        startTicker()
+    }
+
+    private fun beginNavigationWithRoute(ctx: RideContext, route: PlannedRoute, isNewRide: Boolean) {
+        val side = settingsStore.settings.value.drivingSide.resolved()
+        val sid = if (isNewRide) SessionId() else (sessionId ?: SessionId())
+        val gen = if (isNewRide) RouteGeneration(0) else coordinator.replaceRoute()
+        sessionId = sid
+        generation = gen
+        fixture?.stop()
+        fixture = null
+        val createdEngine = GuidanceEngine.create(
+            route = route,
+            session = sid,
+            generation = gen,
+            configuration = GuidanceEngineConfiguration(drivingSide = side)
+        ) ?: return
+        engine = createdEngine
+        routeLine = RouteLine.of(route)
+        lastEstimateSpokeForSeq = null
+        if (isNewRide) {
+            rideStartedAtMs = clock.wallNowMs
+            coordinator.beginSession(sid)
+            recoveryStore.recordCommitted(ctx, rideStartedAtMs, clock.wallNowMs)
+            onRideStarted?.invoke(ctx)
+        }
+        _ui.value = _ui.value.copy(
+            phase = OwnRidePhase.NAVIGATING,
+            activeContext = ctx,
+            destination = ctx.itinerary.final,
+            stops = ctx.itinerary.stops,
+            followRider = true,
+            blockedRoadsCount = blockedRoads.size,
+            isSimulating = false
+        )
+        location.resetAdmission()
+        location.start(includeNetworkFallback = true)
+        startTicker()
+    }
+
+    fun endRide(userEnded: Boolean = true) {
+        val ctx = _ui.value.activeContext
+        val dist = engine?.progressMetres ?: 0.0
+        fixture?.stop()
+        fixture = null
+        engine = null
+        routeLine = null
+        activeRerouteId?.let { coordinator.endReroute(it) }
+        activeRerouteId = null
+        coordinator.bend = null
+        coordinator.endSession()
+        voice.stopSpeaking()
+        if (userEnded && ctx != null) {
+            recoveryStore.clearRide(ctx.id)
+            if (dist >= 100.0) {
+                onRideCompleted?.invoke(ctx, rideStartedAtMs, dist)
+            }
+        }
+        onRideEnded?.invoke()
+        try {
+            com.clusternav.android.service.RideForegroundService.stop(context)
+        } catch (_: Exception) {
+        }
+        blockedRoads.clear()
+        _ui.value = OwnRideUiState(
+            riderSample = _ui.value.riderSample,
+            recoveryOffer = recoveryStore.pendingOffer(clock.wallNowMs),
+            isPhoneHot = _ui.value.isPhoneHot
+        )
+        _state.value = NavigationSourceState(mode, NavigationState.Idle, null)
+    }
+
+    fun blockRoadAhead(metres: Double) {
+        val line = routeLine ?: return
+        val eng = engine ?: return
+        val blocked = BlockedRoad.on(line, eng.progressMetres, metres, _ui.value.speedMps) ?: return
+        blockedRoads.add(blocked)
+        _ui.value = _ui.value.copy(blockedRoadsCount = blockedRoads.size)
+        voice.speakLine("Avoiding road ahead. Finding a new route.", "Evitando la vía adelante. Buscando nueva ruta.", interrupt = true)
+        requestReroute()
+    }
+
+    fun reopenBlockedRoads() {
+        blockedRoads.clear()
+        _ui.value = _ui.value.copy(blockedRoadsCount = 0)
+        requestReroute()
+    }
+
+    fun skipStop() {
+        val ctx = _ui.value.activeContext ?: return
+        val outcome = ItineraryPolicy.skipStop(ctx)
+        if (outcome is ItineraryPolicy.Outcome.Success) {
+            _ui.value = _ui.value.copy(activeContext = outcome.context, stops = outcome.context.itinerary.stops)
+            recoveryStore.recordCommitted(outcome.context, rideStartedAtMs, clock.wallNowMs)
+            rerouteToTarget(outcome.context)
+        }
+    }
+
+    fun continueFromStop() {
+        val ctx = _ui.value.activeContext ?: return
+        val outcome = ItineraryPolicy.continueJourney(ctx)
+        if (outcome is ItineraryPolicy.Outcome.Success) {
+            _ui.value = _ui.value.copy(
+                phase = OwnRidePhase.NAVIGATING,
+                activeContext = outcome.context,
+                stops = outcome.context.itinerary.stops
+            )
+            recoveryStore.recordCommitted(outcome.context, rideStartedAtMs, clock.wallNowMs)
+            rerouteToTarget(outcome.context)
+        }
+    }
+
+    fun addStopWhileRiding(stop: RideDestination): String? {
+        val ctx = _ui.value.activeContext ?: return "No active ride."
+        return when (val outcome = ItineraryPolicy.addStop(stop, ctx)) {
+            is ItineraryPolicy.Outcome.Success -> {
+                _ui.value = _ui.value.copy(activeContext = outcome.context, stops = outcome.context.itinerary.stops)
+                recoveryStore.recordCommitted(outcome.context, rideStartedAtMs, clock.wallNowMs)
+                rerouteToTarget(outcome.context)
+                null
+            }
+            is ItineraryPolicy.Outcome.Failure -> when (outcome.refusal) {
+                ItineraryPolicy.Refusal.TOO_MANY_STOPS -> "Up to 8 stops can be added."
+                ItineraryPolicy.Refusal.WRONG_PHASE -> "Finish or continue from your current stop first."
+            }
+        }
+    }
+
+    fun resumeRecoveryOffer() {
+        val offer = _ui.value.recoveryOffer ?: return
+        val ctx = when (offer) {
+            is RecoveryOffer.Resume -> offer.intent.context
+            is RecoveryOffer.UnfinishedStart -> offer.pending.context
+        }
+        _ui.value = _ui.value.copy(recoveryOffer = null)
+        planTo(ctx.itinerary.final, ctx.itinerary.stops, ctx.savedRoute)
+    }
+
+    fun discardRecoveryOffer() {
+        val offer = _ui.value.recoveryOffer ?: return
+        recoveryStore.clearRide(offer.rideId)
+        _ui.value = _ui.value.copy(recoveryOffer = null)
+    }
+
+    fun recenter() {
+        _ui.value = _ui.value.copy(followRider = true)
+    }
+
+    fun onUserMovedMap() {
+        if (_ui.value.followRider) {
+            _ui.value = _ui.value.copy(followRider = false)
+        }
+    }
+
+    fun nudgeZoom(steps: Int) {
+        followCamera.nudge(steps)
+        settingsStore.update { it.copy(followZoomBias = followCamera.bias) }
+        _ui.value = _ui.value.copy(
+            cameraDistanceMetres = followCamera.distance,
+            cameraPitch = followCamera.pitch
+        )
+    }
+
+    fun setCockpitMode(enabled: Boolean) {
+        _ui.value = _ui.value.copy(cockpitMode = enabled)
+    }
+
+    fun repeatInstruction() {
+        _ui.value.snapshot?.let { voice.repeat(it) }
+    }
+
+    fun rehearsalSteps(): List<com.clusternav.core.domain.GuidanceStep> {
+        val current = _ui.value
+        if (current.isSimulating) {
+            return RouteRehearsal.steps(FixtureRoute.demo(settingsStore.settings.value.drivingSide.resolved()))
+        }
+        val route = current.selectedCandidate?.route ?: return emptyList()
+        return RouteRehearsal.steps(
+            route,
+            GuidanceEngineConfiguration(drivingSide = settingsStore.settings.value.drivingSide.resolved())
+        )
+    }
+
+    private fun onFix(fix: LocationFix, sample: LocationSample) {
+        val eng = engine ?: return
+        if (_ui.value.phase != OwnRidePhase.NAVIGATING) return
+        val update = eng.update(fix)
+        val bend = if (settingsStore.settings.value.sharpBendWarnings) {
+            eng.sharpBend(fix.speed ?: 0.0)
+        } else {
+            null
+        }
+        val metresToTurn = update.snapshot.step?.distanceMetres?.toDouble()
+        followCamera.update(fix.speed ?: 0.0, metresToTurn)
+        _ui.value = _ui.value.copy(
+            cameraDistanceMetres = followCamera.distance,
+            cameraPitch = followCamera.pitch,
+            speedMps = sample.cleanSpeed ?: _ui.value.speedMps,
+            altitudeMetres = sample.cleanAltitude ?: _ui.value.altitudeMetres
+        )
+        handleSnapshot(update.snapshot, estimate = null, bend = bend)
+        if (update.requestReroute) {
+            requestReroute()
+        }
+    }
+
+    private fun handleSnapshot(
+        snapshot: NavigationSnapshot,
+        estimate: GuidanceEstimate?,
+        bend: SharpBend?
+    ) {
+        // Never send GPS-gap estimates to the motorcycle dashboard or Lock Screen.
+        if (estimate == null) {
+            coordinator.receive(snapshot)
+        }
+        coordinator.bend = bend?.let {
+            ClusterGuidance.Bend(isLeft = it.isLeft, isHairpin = it.isHairpin)
+        }
+        if (settingsStore.settings.value.voiceEnabled) {
+            voice.handleSnapshot(snapshot)
+            if (bend != null) voice.handleSharpBend(bend)
+            voice.checkCallEnded(snapshot)
+        }
+
+        val ctx = _ui.value.activeContext
+        var phase = _ui.value.phase
+        if (snapshot.state == NavigationState.Arrived && ctx != null) {
+            when (val arrival = ItineraryPolicy.arrival(ctx)) {
+                is ItineraryPolicy.Arrival.ReachedStop -> {
+                    phase = OwnRidePhase.AT_STOP
+                    _ui.value = _ui.value.copy(activeContext = arrival.context, stops = arrival.context.itinerary.stops)
+                    recoveryStore.recordCommitted(arrival.context, rideStartedAtMs, clock.wallNowMs)
+                }
+                ItineraryPolicy.Arrival.Completed -> {
+                    phase = OwnRidePhase.ARRIVED
+                    recoveryStore.clearRide(ctx.id)
+                    onRideCompleted?.invoke(ctx, rideStartedAtMs, engine?.progressMetres ?: 0.0)
+                }
+                ItineraryPolicy.Arrival.Ignored -> Unit
+            }
+        }
+
+        val health = evaluateHealth(snapshot, estimate != null)
+        _ui.value = _ui.value.copy(
+            phase = phase,
+            snapshot = snapshot,
+            estimate = estimate,
+            sharpBend = bend,
+            health = health
+        )
+        _state.value = NavigationSourceState(mode, snapshot.state, snapshot, health.primary.message)
+        try {
+            com.clusternav.android.service.RideForegroundService.updateRideNotification(context)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun requestReroute() {
+        val ctx = _ui.value.activeContext ?: return
+        rerouteToTarget(ctx)
+    }
+
+    private fun rerouteToTarget(ctx: RideContext) {
+        val origin = location.latestSample.value?.coordinate ?: return
+        val sid = sessionId ?: return
+        val rid = UUID.randomUUID()
+        activeRerouteId = rid
+        coordinator.beginReroute(rid, sid)
+        val s = settingsStore.settings.value
+        val query = DirectionsQuery(
+            origin = origin,
+            destination = ctx.activeTarget.coordinate,
+            avoidTolls = s.avoidTolls,
+            avoidHighways = s.avoidHighways,
+            heading = location.latestSample.value?.travelCourse,
+            alternatives = false,
+            avoiding = blockedRoads.toList()
+        )
+        val oldEngine = engine
+        router.route(query) { result ->
+            coordinator.endReroute(rid)
+            if (activeRerouteId == rid) activeRerouteId = null
+            if (result is RouteResult.Success && result.value.isNotEmpty()) {
+                val course = location.latestSample.value?.travelCourse
+                val idx = if (course != null && _ui.value.speedMps >= ForwardRoute.LEAST_SPEED) {
+                    ForwardRoute.best(result.value.map { it.route }, course) ?: 0
+                } else {
+                    0
+                }
+                val chosen = result.value[idx]
+                beginNavigationWithRoute(ctx, chosen.route, isNewRide = false)
+                if (oldEngine != null) {
+                    engine?.takeOver(oldEngine, origin)
+                }
+            }
+        }
+    }
+
+    private fun evaluateHealth(snapshot: NavigationSnapshot, estimating: Boolean): RideHealth {
+        val sample = location.latestSample.value
+        val position = when {
+            !location.hasFinePermission() && !_ui.value.isSimulating -> RideHealthInput.Position.PermissionDenied
+            _ui.value.isSimulating -> RideHealthInput.Position.Measured(0.seconds, 5.0)
+            sample == null -> RideHealthInput.Position.None
+            else -> {
+                val ageMs = (clock.wallNowMs - sample.timestampMs).coerceAtLeast(0L)
+                RideHealthInput.Position.Measured((ageMs / 1000.0).seconds, sample.horizontalAccuracy)
+            }
+        }
+        val link = when (bikeLink.state.value) {
+            is BikeLinkState.Ready -> RideHealthInput.Link.READY
+            is BikeLinkState.Connecting, is BikeLinkState.Discovering, BikeLinkState.Scanning -> RideHealthInput.Link.CONNECTING
+            else -> if (bikeLink.rememberedBikeId.value != null) RideHealthInput.Link.DOWN else RideHealthInput.Link.NOT_PAIRED
+        }
+        val voiceState = when {
+            !settingsStore.settings.value.voiceEnabled -> RideHealthInput.Voice.Off
+            voice.heldReason.value != null -> {
+                val (msg, speakerHelps) = voice.heldReason.value!!
+                RideHealthInput.Voice.Held(msg, speakerHelps)
+            }
+            else -> RideHealthInput.Voice.Ok
+        }
+        val phase = when (_ui.value.phase) {
+            OwnRidePhase.IDLE -> RideHealthInput.Phase.IDLE
+            OwnRidePhase.PREVIEW -> if (_ui.value.isCalculating) RideHealthInput.Phase.PREPARING else RideHealthInput.Phase.PREVIEW
+            OwnRidePhase.NAVIGATING -> RideHealthInput.Phase.NAVIGATING
+            OwnRidePhase.AT_STOP -> RideHealthInput.Phase.AT_STOP
+            OwnRidePhase.ARRIVED -> RideHealthInput.Phase.NAVIGATING
+        }
+        val routeStatus = when {
+            _ui.value.isCalculating -> RideHealthInput.RouteStatus.Calculating
+            _ui.value.routeError != null -> RideHealthInput.RouteStatus.Failed(_ui.value.routeError!!)
+            else -> RideHealthInput.RouteStatus.Ok
+        }
+        return RideHealthEvaluator.evaluate(
+            RideHealthInput(
+                phase = phase,
+                position = position,
+                navigationState = snapshot.state,
+                intent = coordinator.intent,
+                route = routeStatus,
+                link = link,
+                delivery = coordinator.delivery,
+                voice = voiceState,
+                estimating = estimating,
+                isHot = _ui.value.isPhoneHot
+            )
+        )
+    }
+
+    private fun startTicker() {
+        tickerJob?.cancel()
+        tickerJob = scope.launch {
+            while (true) {
+                delay(1_000L)
+                val currentPhase = _ui.value.phase
+                if (currentPhase != OwnRidePhase.NAVIGATING) continue
+                fixture?.tick()
+                val eng = engine
+                if (eng != null) {
+                    val sample = location.latestSample.value
+                    val ageSec = sample?.let { (clock.wallNowMs - it.timestampMs) / 1000.0 } ?: Double.POSITIVE_INFINITY
+                    if (ageSec >= GuidanceEstimate.STARTS_AFTER) {
+                        val est = eng.estimate(clock.now, _ui.value.speedMps)
+                        if (est != null) {
+                            if (lastEstimateSpokeForSeq != est.step.sequence) {
+                                lastEstimateSpokeForSeq = est.step.sequence
+                                val line = est.spokenWarning
+                                voice.speakLine(line.english, line.spanish, interrupt = false)
+                            }
+                            _ui.value.snapshot?.let { snap ->
+                                handleSnapshot(snap.copy(observedAt = clock.now), estimate = est, bend = null)
+                            }
+                        } else {
+                            eng.refresh(clock.now)?.let { refreshed ->
+                                handleSnapshot(refreshed, estimate = null, bend = null)
+                            }
+                        }
+                    } else {
+                        eng.refresh(clock.now)?.let { refreshed ->
+                            handleSnapshot(refreshed, estimate = null, bend = null)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun shutdown() {
+        tickerJob?.cancel()
+        location.stop()
+        voice.shutdown()
+        router.close()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val pm = powerManager
+            val listener = thermalListener as? PowerManager.OnThermalStatusChangedListener
+            if (pm != null && listener != null) {
+                try {
+                    pm.removeThermalStatusListener(listener)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+}

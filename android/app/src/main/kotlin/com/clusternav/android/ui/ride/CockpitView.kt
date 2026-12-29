@@ -1,0 +1,118 @@
+package com.clusternav.android.ui.ride
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.clusternav.android.navigation.OwnRideUiState
+import com.clusternav.android.ui.theme.RidePalette
+import kotlin.math.roundToInt
+
+@Composable
+fun CockpitView(
+    state: OwnRideUiState,
+    onExit: () -> Unit,
+    onEndRide: () -> Unit
+) {
+    val shownStep = state.estimate?.step ?: state.snapshot?.step
+    val isEstimate = state.estimate != null
+    val kmh = (state.speedMps * 3.6).roundToInt()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(RidePalette.CockpitBg)
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (isEstimate) "ESTIMATED, NO GPS" else state.health?.primary?.message.orEmpty(),
+                color = if (isEstimate) RidePalette.Warning else Color.White.copy(alpha = 0.7f),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(onClick = onExit) {
+                Icon(Icons.Rounded.Close, contentDescription = "Exit cockpit", tint = Color.White)
+            }
+        }
+
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (shownStep != null) {
+                Icon(
+                    imageVector = maneuverIcon(shownStep.maneuver),
+                    contentDescription = maneuverLabel(shownStep.maneuver, shownStep.roundaboutExit),
+                    tint = if (isEstimate) RidePalette.Warning else RidePalette.CyanTurn,
+                    modifier = Modifier.size(160.dp)
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = if (isEstimate && state.estimate?.isNear == true) "Watch" else formatDistance(shownStep.distanceMetres),
+                    color = Color.White,
+                    fontSize = 68.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = shownStep.roadText ?: maneuverLabel(shownStep.maneuver, shownStep.roundaboutExit),
+                    color = Color.White.copy(alpha = 0.85f),
+                    fontSize = 24.sp
+                )
+            } else {
+                Text(
+                    text = "Paused",
+                    color = Color.White.copy(alpha = 0.7f),
+                    fontSize = 40.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom
+        ) {
+            Column {
+                Text("$kmh", color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Bold)
+                Text("km/h", color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                state.snapshot?.remainingMetres?.let {
+                    Text(formatDistance(it), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                }
+                state.snapshot?.remainingSeconds?.let {
+                    Text(formatDurationSeconds(it), color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp)
+                }
+                Spacer(Modifier.height(8.dp))
+                FilledTonalButton(onClick = onEndRide) {
+                    Text("End ride")
+                }
+            }
+        }
+    }
+}

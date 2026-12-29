@@ -1,0 +1,1031 @@
+package com.clusternav.android.packs
+
+import android.content.Context
+import android.os.StatFs
+import com.clusternav.core.destinations.Coordinate
+import com.clusternav.core.packs.FileDigest
+import com.clusternav.core.packs.MapPackHeader
+import com.clusternav.core.packs.PackCatalogue
+import com.clusternav.core.packs.PackCatalogueProblem
+import com.clusternav.core.packs.PackRegion
+import com.clusternav.core.packs.TileArchive
+import com.clusternav.core.routing.RouteProbe
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.FileInputStream
+import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+sealed class PackStatus {
+    data object Available : PackStatus()
+    data class Downloading(val received: Long, val of: Long) : PackStatus()
+    data class Stopped(val received: Long, val of: Long) : PackStatus()
+    data object Checking : PackStatus()
+    data object Installing : PackStatus()
+    data class Installed(val updateAvailable: Boolean) : PackStatus()
+    data class Failed(val message: String) : PackStatus()
+}
+
+data class InstalledMap(
+    val region: String,
+    val file: File,
+    val minZoom: Int,
+    val maxZoom: Int
+)
+
+data class RoutingTiles(
+    val directory: File,
+    val buildId: String,
+    val probe: RouteProbe,
+    val largestTileBytes: Long
+)
+
+enum class PackNetwork { OFFLINE, ONLINE, EXPENSIVE, CONSTRAINED }
+
+interface RoutingPackSource {
+    val routingTiles: RoutingTiles?
+    fun routingCovers(place: Coordinate): Boolean
+}
+
+class OfflinePackStore(
+    storageDir: File,
+    val catalogueAddress: String?,
+    private val transfers: PackTransfers = NoPackTransfers(),
+    private val prefsGetter: () -> Boolean = { false },
+    private val prefsSetter: (Boolean) -> Unit = {},
+    private val fetchCatalogueBytes: ((String) -> ByteArray?) = Companion::fetchHttpBytes,
+    private val freeBytesProvider: (File) -> Long? = Companion::freeSpaceBytes,
+    private val networkProvider: () -> PackNetwork = { PackNetwork.ONLINE },
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+) : RoutingPackSource {
+
+    enum class ListProblem { UNREACHABLE, UNREADABLE, NEWER_APP }
+    private enum class BusyState { CHECKING, INSTALLING }
+
+    val folder = PackFolder(storageDir)
+    private val manifestFile = File(folder.root, "manifest.json")
+    private val catalogueFile = File(folder.root, "catalog.json")
+    private val jsonCodec = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val worker = Executors.newSingleThreadExecutor()
+
+    private val _manifest = MutableStateFlow(PackManifest())
+    val manifest: StateFlow<PackManifest> = _manifest.asStateFlow()
+
+    private val _catalogue = MutableStateFlow<PackCatalogue?>(null)
+    val catalogue: StateFlow<PackCatalogue?> = _catalogue.asStateFlow()
+
+    private val _problem = MutableStateFlow<String?>(null)
+    val problem: StateFlow<String?> = _problem.asStateFlow()
+
+    private val _listProblem = MutableStateFlow<ListProblem?>(null)
+    val listProblem: StateFlow<ListProblem?> = _listProblem.asStateFlow()
+
+    private val _isFetchingList = MutableStateFlow(false)
+    val isFetchingList: StateFlow<Boolean> = _isFetchingList.asStateFlow()
+
+    private val _revision = MutableStateFlow(0)
+    val revision: StateFlow<Int> = _revision.asStateFlow()
+
+    private val _usesMobileData = MutableStateFlow(prefsGetter())
+    val usesMobileData: StateFlow<Boolean> = _usesMobileData.asStateFlow()
+
+    var onMapPacksChange: (() -> Unit)? = null
+    var isMapFileOpen: (File) -> Boolean = { false }
+    var changeRoutingTiles: ((change: () -> Unit, done: () -> Unit) -> Unit) = { change, done ->
+        worker.execute {
+            change()
+            scope.launch { done() }
+        }
+    }
+
+    private var routable = PackManifest()
+    private val busy = mutableMapOf<String, BusyState>()
+    private val progress = mutableMapOf<String, Long>()
+    private val stopped = mutableSetOf<String>()
+    private val failures = mutableMapOf<String, String>()
+    private val underWay = mutableSetOf<String>()
+    private val finished = mutableMapOf<String, Long>()
+    private val assembled = mutableMapOf<String, PackManifest.RoutingInfo>()
+    private val routingJobs = ArrayDeque<() -> Unit>()
+    private var isRoutingBusy = false
+    private var isBlocked = false
+    private var hasStarted = false
+
+    val isOffered: Boolean
+        get() = !catalogueAddress.isNullOrBlank() || _manifest.value.regions.isNotEmpty() || _problem.value != null
+
+    val needsRemovingAll: Boolean get() = isBlocked
+
+    val installed: List<PackManifest.Region>
+        get() {
+            val m = _manifest.value
+            return m.regions.filter { region ->
+                m.pending.none {
+                    it.region == region.id &&
+                        if (it.part == PackManifest.Part.MAP) region.map == null else region.routing == null
+                }
+            }.sortedBy { it.name }
+        }
+
+    val installedBytes: Long get() = _manifest.value.regions.sumOf { it.bytes }
+
+    val freeBytes: Long? get() = freeBytesProvider(folder.root.parentFile ?: folder.root)
+
+    val offered: List<Pair<String, List<PackRegion>>>
+        get() {
+            val mine = installed.mapTo(mutableSetOf()) { it.id }
+            val grouped = _catalogue.value?.regions.orEmpty()
+                .filter { it.id !in mine }
+                .groupBy { it.group }
+            return grouped.entries.sortedBy { it.key }.map { it.key to it.value.sortedBy { r -> r.name } }
+        }
+
+    val updates: List<PackRegion>
+        get() {
+            val mine = installed.mapTo(mutableSetOf()) { it.id }
+            val active = _manifest.value.pending.mapTo(mutableSetOf()) { it.region }
+            return _catalogue.value?.regions.orEmpty().filter {
+                it.id in mine && it.id !in active && missingParts(it.id).isNotEmpty()
+            }
+        }
+
+    val updateBytes: Long
+        get() = updates.sumOf { region ->
+            missingParts(region.id).sumOf { part ->
+                (if (part == PackManifest.Part.MAP) region.map?.bytes else region.routing?.bytes) ?: 0L
+            }
+        }
+
+    init {
+        readFromDisk()
+        transfers.onProgress = { file, received, _ ->
+            scope.launch { onTransferProgress(file, received) }
+        }
+        transfers.onFinished = { file, location ->
+            scope.launch { onTransferFinished(file, location) }
+        }
+        transfers.onFailed = { file, failure ->
+            scope.launch { onTransferFailed(file, failure) }
+        }
+    }
+
+    fun start() {
+        if (hasStarted) return
+        hasStarted = true
+        if (!isBlocked) finishWhatWasInterrupted()
+    }
+
+    fun setUsesMobileData(enabled: Boolean) {
+        if (_usesMobileData.value == enabled) return
+        _usesMobileData.value = enabled
+        prefsSetter(enabled)
+        restartWhatHasNotBegun()
+    }
+
+    fun installedMap(covering: Coordinate): InstalledMap? {
+        for (region in _manifest.value.regions) {
+            if (!region.cells.contains(covering)) continue
+            val map = region.map ?: continue
+            val file = folder.map(map.file)
+            if (file.exists()) {
+                return InstalledMap(region.id, file, map.minZoom, map.maxZoom)
+            }
+        }
+        return null
+    }
+
+    fun hasAnyMap(): Boolean = installed.any { it.map != null }
+
+    override val routingTiles: RoutingTiles?
+        get() {
+            val build = routable.routing?.build ?: return null
+            val routingRegions = routable.regions.filter { it.routing != null }
+            val first = routingRegions.firstOrNull()?.routing ?: return null
+            val from = first.probe.from.coordinate ?: return null
+            val to = first.probe.to.coordinate ?: return null
+            val largest = routingRegions.mapNotNull { it.routing?.largestTile }.maxOrNull() ?: 0L
+            return RoutingTiles(folder.tiles(build), build, RouteProbe(from, to), largest)
+        }
+
+    override fun routingCovers(place: Coordinate): Boolean =
+        routable.regions.any { it.routing != null && it.cells.contains(place) }
+
+    fun statusOf(regionId: String): PackStatus {
+        failures[regionId]?.let { return PackStatus.Failed(it) }
+        val parts = _manifest.value.pending.filter { it.region == regionId }
+        if (parts.isNotEmpty()) {
+            val total = parts.fold(finished[regionId] ?: 0L) { acc, p -> acc + p.bytes }
+            if (parts.any { busy[it.file] == BusyState.INSTALLING }) return PackStatus.Installing
+            if (parts.any { busy[it.file] == BusyState.CHECKING }) return PackStatus.Checking
+            val left = parts.sumOf { p ->
+                if (p.isVerified) 0L else p.bytes - minOf(progress[p.file] ?: p.received, p.bytes)
+            }
+            val received = (total - left).coerceAtLeast(0L)
+            return if (regionId in stopped) PackStatus.Stopped(received, total) else PackStatus.Downloading(received, total)
+        }
+        return if (_manifest.value.regions.any { it.id == regionId }) {
+            PackStatus.Installed(missingParts(regionId).isNotEmpty())
+        } else {
+            PackStatus.Available
+        }
+    }
+
+    fun heldBackReason(regionId: String): String? {
+        val allowed = _manifest.value.pending.firstOrNull { it.region == regionId && !it.isVerified }?.mobileData
+            ?: _usesMobileData.value
+        return heldBack(networkProvider(), allowed)
+    }
+
+    fun refreshCatalogue() {
+        val address = catalogueAddress?.takeIf { it.isNotBlank() } ?: return
+        if (_isFetchingList.value) return
+        _isFetchingList.value = true
+        worker.execute {
+            val bytes = fetchCatalogueBytes(address)
+            scope.launch {
+                _isFetchingList.value = false
+                if (bytes == null) {
+                    _listProblem.value = ListProblem.UNREACHABLE
+                    return@launch
+                }
+                val parsed = try {
+                    PackCatalogue.read(bytes)
+                } catch (_: PackCatalogueProblem.UnknownSchema) {
+                    _listProblem.value = ListProblem.NEWER_APP
+                    return@launch
+                } catch (_: Exception) {
+                    _listProblem.value = ListProblem.UNREADABLE
+                    return@launch
+                }
+                _catalogue.value = parsed
+                _listProblem.value = null
+                try {
+                    folder.make(folder.root)
+                    writeAtomic(catalogueFile, jsonCodec.encodeToString(PackCatalogue.serializer(), parsed))
+                } catch (_: Exception) {
+                }
+                dropWhatIsNoLongerOffered(parsed)
+                bump()
+            }
+        }
+    }
+
+    fun download(regionId: String): String? {
+        if (isBlocked) return _problem.value
+        failures.remove(regionId)
+        val existing = _manifest.value.pending.filter {
+            it.region == regionId && !it.isVerified && busy[it.file] == null && it.file !in underWay
+        }
+        if (existing.isNotEmpty()) {
+            existing.forEach(::beginTransfer)
+            saveManifest()
+            bump()
+        }
+        val list = _catalogue.value
+        val source = list?.regions?.firstOrNull { it.id == regionId }
+            ?: return if (existing.isEmpty()) GONE else null
+        val activeBuild = _manifest.value.routing?.build
+            ?: _manifest.value.pending.firstOrNull { it.part == PackManifest.Part.ROUTING }?.routing?.build
+        if (source.routing != null && activeBuild != null && list.routing?.build != activeBuild) {
+            return UPDATE_FIRST
+        }
+        return queueParts(listOf(source to missingParts(regionId)))
+    }
+
+    fun updateAll(): String? {
+        if (isBlocked) return _problem.value
+        return queueParts(updates.map { it to missingParts(it.id) })
+    }
+
+    fun stop(regionId: String) {
+        stopped.add(regionId)
+        for (part in _manifest.value.pending) {
+            if (part.region != regionId || part.isVerified || busy[part.file] != null) continue
+            underWay.remove(part.file)
+            transfers.stop(part.file, folder) { received ->
+                scope.launch {
+                    updatePending(part.file) { it.copy(received = received) }
+                    progress[part.file] = received
+                    saveManifest()
+                    bump()
+                }
+            }
+        }
+        bump()
+    }
+
+    fun remove(regionId: String) {
+        if (isBlocked) return
+        failures.remove(regionId)
+        val region = _manifest.value.regions.firstOrNull { it.id == regionId }
+        val currentBuild = _manifest.value.routing?.build
+        for (part in _manifest.value.pending.filter { it.region == regionId }) {
+            val newBuild = part.routing?.build
+            if (part.part == PackManifest.Part.ROUTING && newBuild != null && newBuild != currentBuild && part.file in assembled) {
+                removeAssembled(regionId, newBuild)
+            }
+            cancelPart(part)
+        }
+        val remainingRegions = _manifest.value.regions.filterNot { it.id == regionId }
+        val routingBuild = if (remainingRegions.any { it.routing != null }) _manifest.value.routing else null
+        _manifest.value = _manifest.value.copy(regions = remainingRegions, routing = routingBuild)
+        saveManifest()
+        region?.map?.let {
+            deleteMap(it.file)
+            onMapPacksChange?.invoke()
+        }
+        if (region?.routing != null && currentBuild != null) {
+            removeRouting(regionId, currentBuild)
+        }
+        changeBuildIfComplete()
+        bump()
+    }
+
+    fun removeAll() {
+        _manifest.value.pending.forEach(::cancelPart)
+        val mapFiles = _manifest.value.regions.mapNotNull { it.map?.file }
+        if (manifestFile.exists() && !manifestFile.delete()) {
+            _problem.value = "Couldn't remove the offline maps."
+            bump()
+            return
+        }
+        _manifest.value = PackManifest()
+        isBlocked = false
+        _problem.value = null
+        failures.clear()
+        stopped.clear()
+        progress.clear()
+        busy.clear()
+        assembled.clear()
+        finished.clear()
+        val openMaps = mapFiles.filter { isMapFileOpen(folder.map(it)) }.toSet()
+        worker.execute {
+            PackFolder.delete(folder.downloads)
+            for (name in PackFolder.names(folder.maps)) {
+                if (name !in openMaps) PackFolder.delete(folder.map(name))
+            }
+        }
+        enqueueRoutingJob {
+            changeRouting(PackManifest(), { PackFolder.delete(folder.routing) }) { endRoutingJob() }
+        }
+        onMapPacksChange?.invoke()
+        bump()
+    }
+
+    private fun readFromDisk() {
+        if (manifestFile.exists()) {
+            val loaded = runCatching {
+                jsonCodec.decodeFromString(PackManifest.serializer(), manifestFile.readText())
+            }.getOrNull()
+            if (loaded != null) {
+                _manifest.value = loaded
+                isBlocked = false
+                _problem.value = null
+            } else {
+                isBlocked = true
+                _problem.value = "Offline maps can't be read. Remove them to download again."
+            }
+        }
+        routable = _manifest.value
+        if (catalogueFile.exists()) {
+            _catalogue.value = runCatching {
+                PackCatalogue.read(catalogueFile.readBytes())
+            }.getOrNull()
+        }
+    }
+
+    private fun saveManifest(): Boolean {
+        return try {
+            folder.make(folder.root)
+            writeAtomic(manifestFile, jsonCodec.encodeToString(PackManifest.serializer(), _manifest.value))
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun missingParts(regionId: String): List<PackManifest.Part> {
+        val list = _catalogue.value ?: return emptyList()
+        val source = list.regions.firstOrNull { it.id == regionId } ?: return emptyList()
+        val mine = _manifest.value.regions.firstOrNull { it.id == regionId }
+        val parts = mutableListOf<PackManifest.Part>()
+        val map = source.map
+        if (map != null && mine?.map?.file != map.file) parts.add(PackManifest.Part.MAP)
+        val build = list.routing?.build
+        if (source.routing != null && build != null &&
+            (mine?.routing == null || _manifest.value.routing?.build != build) &&
+            canChangeToBuild(build)
+        ) {
+            parts.add(PackManifest.Part.ROUTING)
+        }
+        return parts
+    }
+
+    private fun canChangeToBuild(build: String): Boolean {
+        if (_manifest.value.routing?.build == build) return true
+        val offered = _catalogue.value?.regions.orEmpty().filter { it.routing != null }.mapTo(mutableSetOf()) { it.id }
+        return _manifest.value.regions.all { it.routing == null || it.id in offered }
+    }
+
+    private fun queueParts(wanted: List<Pair<PackRegion, List<PackManifest.Part>>>): String? {
+        val list = _catalogue.value ?: return GONE
+        val address = catalogueAddress ?: return GONE
+        val toAdd = mutableListOf<PackManifest.Pending>()
+        val existingFiles = _manifest.value.pending.mapTo(mutableSetOf()) { it.file }
+        for ((source, parts) in wanted) {
+            for (part in parts) {
+                val fileName = (if (part == PackManifest.Part.MAP) source.map?.file else source.routing?.file) ?: continue
+                if (fileName in existingFiles) continue
+                toAdd.add(
+                    PackManifest.Pending(
+                        source = source,
+                        part = part,
+                        routing = list.routing,
+                        address = list.addressOf(fileName, address),
+                        mobileData = _usesMobileData.value
+                    )
+                )
+            }
+        }
+        if (toAdd.isEmpty()) return null
+        noRoomMessage(toAdd)?.let { return it }
+        val before = _manifest.value
+        _manifest.value = before.copy(pending = before.pending + toAdd)
+        if (!saveManifest()) {
+            _manifest.value = before
+            return NOT_SAVED
+        }
+        toAdd.forEach {
+            failures.remove(it.region)
+            beginTransfer(it)
+        }
+        bump()
+        return null
+    }
+
+    private fun noRoomMessage(pending: List<PackManifest.Pending>): String? {
+        val needed = pending.fold(SPARE_BYTES) { acc, part ->
+            acc + part.bytes * (if (part.part == PackManifest.Part.ROUTING) 2L else 1L)
+        }
+        val free = freeBytes ?: return null
+        if (free >= needed) return null
+        return "Not enough free space. This needs ${formatBytes(needed)} and ${formatBytes(free)} is free."
+    }
+
+    private fun beginTransfer(part: PackManifest.Pending) {
+        stopped.remove(part.region)
+        failures.remove(part.region)
+        underWay.add(part.file)
+        updatePending(part.file) { it.copy(mobileData = _usesMobileData.value) }
+        val partialLen = folder.partial(part.file).takeIf { it.exists() }?.length() ?: 0L
+        progress[part.file] = partialLen
+        transfers.start(part.file, part.address, part.bytes, _usesMobileData.value, folder)
+    }
+
+    private fun restartWhatHasNotBegun() {
+        for (part in _manifest.value.pending) {
+            if (part.isVerified || busy[part.file] != null || part.region in stopped) continue
+            if ((progress[part.file] ?: 0L) != 0L) continue
+            underWay.remove(part.file)
+            transfers.stop(part.file, folder) { _ ->
+                scope.launch {
+                    val refreshed = findPending(part.file) ?: return@launch
+                    if (refreshed.file !in underWay) {
+                        beginTransfer(refreshed)
+                        saveManifest()
+                        bump()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun dropWhatIsNoLongerOffered(list: PackCatalogue) {
+        val named = list.regions.flatMap { listOfNotNull(it.map?.file, it.routing?.file) }.toSet()
+        val old = _manifest.value.pending.filter { it.file !in named }
+        if (old.isEmpty()) return
+        old.forEach(::cancelPart)
+        saveManifest()
+        val inUse = _manifest.value.routing?.build
+        val orphanedBuilds = old.mapNotNull { if (it.part == PackManifest.Part.ROUTING) it.routing?.build else null }.toSet()
+        for (build in orphanedBuilds) {
+            if (build != inUse && _manifest.value.pending.none { it.part == PackManifest.Part.ROUTING && it.routing?.build == build }) {
+                worker.execute { PackFolder.delete(folder.build(build)) }
+            }
+        }
+    }
+
+    private fun onTransferProgress(file: String, received: Long) {
+        if (findPending(file) == null) return
+        progress[file] = received
+        bump()
+    }
+
+    private fun onTransferFinished(file: String, location: File) {
+        val part = findPending(file)
+        if (part == null || part.isVerified || busy[file] != null) {
+            PackFolder.delete(location)
+            return
+        }
+        underWay.remove(file)
+        try {
+            val dest = folder.download(file)
+            if (location.absolutePath != dest.absolutePath) {
+                folder.move(location, dest)
+            }
+        } catch (_: Exception) {
+            failPart(part, NOT_SAVED)
+            return
+        }
+        progress[file] = part.bytes
+        checkPart(part)
+    }
+
+    private fun onTransferFailed(file: String, failure: PackTransferFailure) {
+        val part = findPending(file) ?: return
+        if (busy[file] != null || part.isVerified) return
+        underWay.remove(file)
+        when (failure) {
+            PackTransferFailure.Connection -> {
+                stopped.add(part.region)
+                failures[part.region] = "The download stopped. Try again when you have a connection."
+                bump()
+            }
+            PackTransferFailure.Gone -> failPart(part, GONE)
+            PackTransferFailure.NoSpace -> failPart(part, NOT_SAVED)
+            is PackTransferFailure.Refused, PackTransferFailure.Other ->
+                failPart(part, "The download failed. Try again.")
+        }
+    }
+
+    private fun failPart(part: PackManifest.Pending, message: String) {
+        cancelPart(part)
+        failures[part.region] = message
+        saveManifest()
+        bump()
+    }
+
+    private fun cancelPart(part: PackManifest.Pending) {
+        if (underWay.remove(part.file)) {
+            transfers.stop(part.file, folder) {}
+        }
+        _manifest.value = _manifest.value.copy(pending = _manifest.value.pending.filterNot { it.file == part.file })
+        progress.remove(part.file)
+        busy.remove(part.file)
+        assembled.remove(part.file)
+        if (_manifest.value.pending.none { it.region == part.region }) {
+            stopped.remove(part.region)
+            finished.remove(part.region)
+        }
+        PackFolder.delete(folder.partial(part.file))
+        PackFolder.delete(folder.download(part.file))
+    }
+
+    private fun checkPart(part: PackManifest.Pending) {
+        busy[part.file] = BusyState.CHECKING
+        bump()
+        worker.execute {
+            val flaw = checkFlaw(part, folder.download(part.file))
+            scope.launch {
+                if (findPending(part.file) == null) {
+                    PackFolder.delete(folder.download(part.file))
+                    bump()
+                    return@launch
+                }
+                busy.remove(part.file)
+                if (flaw != null) {
+                    failPart(part, flaw)
+                    return@launch
+                }
+                updatePending(part.file) { it.copy(isVerified = true) }
+                saveManifest()
+                installPart(findPending(part.file) ?: part.copy(isVerified = true))
+            }
+        }
+    }
+
+    private fun installPart(part: PackManifest.Pending) {
+        busy[part.file] = BusyState.INSTALLING
+        bump()
+        if (part.part == PackManifest.Part.ROUTING) {
+            enqueueRoutingJob { unpackRouting(part) }
+            return
+        }
+        worker.execute {
+            val moved = try {
+                folder.move(folder.download(part.file), folder.map(part.file))
+                true
+            } catch (_: Exception) {
+                false
+            }
+            scope.launch {
+                if (findPending(part.file) == null) {
+                    PackFolder.delete(folder.map(part.file))
+                    bump()
+                    return@launch
+                }
+                if (moved) adoptMap(part) else failPart(part, NOT_SAVED)
+            }
+        }
+    }
+
+    private fun adoptMap(part: PackManifest.Pending) {
+        val map = part.source.map ?: return
+        val old = _manifest.value.regions.firstOrNull { it.id == part.region }?.map?.file
+        val updated = _manifest.value.updating(part.source) {
+            it.copy(map = PackManifest.MapInfo(map.file, map.build, map.bytes, map.minZoom, map.maxZoom))
+        }
+        _manifest.value = updated
+        markDone(part)
+        if (old != null && old != map.file) deleteMap(old)
+        onMapPacksChange?.invoke()
+    }
+
+    private fun markDone(part: PackManifest.Pending) {
+        val pendingAfter = _manifest.value.pending.filterNot { it.file == part.file }
+        _manifest.value = _manifest.value.copy(pending = pendingAfter)
+        progress.remove(part.file)
+        busy.remove(part.file)
+        assembled.remove(part.file)
+        val isLast = pendingAfter.none { it.region == part.region }
+        if (isLast) finished.remove(part.region) else finished[part.region] = (finished[part.region] ?: 0L) + part.bytes
+        if (!saveManifest()) failures[part.region] = NOT_SAVED
+        bump()
+    }
+
+    private fun deleteMap(name: String) {
+        val file = folder.map(name)
+        if (!isMapFileOpen(file)) {
+            worker.execute { PackFolder.delete(file) }
+        }
+    }
+
+    private fun enqueueRoutingJob(job: () -> Unit) {
+        routingJobs.addLast(job)
+        nextRoutingJob()
+    }
+
+    private fun nextRoutingJob() {
+        if (isRoutingBusy || routingJobs.isEmpty()) return
+        isRoutingBusy = true
+        routingJobs.removeFirst()()
+    }
+
+    private fun endRoutingJob() {
+        isRoutingBusy = false
+        nextRoutingJob()
+    }
+
+    private fun unpackRouting(part: PackManifest.Pending) {
+        val build = part.routing?.build
+        if (findPending(part.file) == null || build == null) {
+            endRoutingJob()
+            return
+        }
+        worker.execute {
+            val staged = folder.staging(part.region, build)
+            PackFolder.delete(staged)
+            val result = try {
+                folder.make(staged)
+                Result.success(TileArchive.unpack(folder.download(part.file), staged))
+            } catch (e: Throwable) {
+                Result.failure(e)
+            }
+            scope.launch { onRoutingUnpacked(part, build, result) }
+        }
+    }
+
+    private fun onRoutingUnpacked(
+        part: PackManifest.Pending,
+        build: String,
+        result: Result<List<TileArchive.Tile>>
+    ) {
+        val routing = part.source.routing
+        val routingBuild = part.routing
+        if (findPending(part.file) == null || routing == null || routingBuild == null) {
+            worker.execute { PackFolder.delete(folder.staging(part.region, build)) }
+            endRoutingJob()
+            return
+        }
+        val tiles = result.getOrNull()
+        if (tiles == null || tiles.size != routing.tiles) {
+            worker.execute { PackFolder.delete(folder.staging(part.region, build)) }
+            val err = result.exceptionOrNull()
+            failPart(part, if (err is TileArchive.Problem.Storage) NOT_SAVED else NOT_UNPACKED)
+            endRoutingJob()
+            return
+        }
+        val installedInfo = PackManifest.RoutingInfo(
+            bytes = routing.bytes,
+            tiles = tiles.size,
+            largestTile = tiles.maxOfOrNull { it.bytes } ?: 0L,
+            probe = routing.probe
+        )
+        val moveTiles: () -> Unit = {
+            try {
+                folder.install(tiles, part.region, build)
+            } catch (_: Exception) {
+            }
+        }
+        val activeRouting = _manifest.value.routing
+        if (activeRouting != null && activeRouting.build != build) {
+            worker.execute {
+                moveTiles()
+                scope.launch {
+                    if (findPending(part.file) == null) {
+                        removeAssembled(part.region, build)
+                    } else if (folder.list(part.region, build).exists()) {
+                        assembled[part.file] = installedInfo
+                        busy.remove(part.file)
+                        changeBuildIfComplete()
+                    } else {
+                        failPart(part, NOT_SAVED)
+                    }
+                    bump()
+                    endRoutingJob()
+                }
+            }
+            return
+        }
+        val target = _manifest.value.copy(routing = routingBuild).updating(part.source) {
+            it.copy(routing = installedInfo)
+        }
+        changeRouting(target, moveTiles) {
+            if (folder.list(part.region, build).exists() && findPending(part.file) != null) {
+                _manifest.value = _manifest.value.copy(routing = routingBuild).updating(part.source) {
+                    it.copy(routing = installedInfo)
+                }
+                routable = _manifest.value
+                markDone(part)
+                worker.execute { PackFolder.delete(folder.download(part.file)) }
+            } else {
+                routable = _manifest.value
+                changeRoutingTiles({}, {})
+                if (findPending(part.file) != null) {
+                    failPart(part, NOT_SAVED)
+                } else {
+                    removeRouting(part.region, build)
+                }
+            }
+            bump()
+            endRoutingJob()
+        }
+    }
+
+    private fun changeRouting(target: PackManifest, change: () -> Unit, done: () -> Unit) {
+        routable = target
+        changeRoutingTiles(change, done)
+    }
+
+    private fun changeBuildIfComplete() {
+        val old = _manifest.value.routing ?: return
+        val ready = _manifest.value.pending.filter {
+            it.part == PackManifest.Part.ROUTING && it.routing?.build != old.build && it.file in assembled
+        }
+        val needed = _manifest.value.regions.filter { it.routing != null }.mapTo(mutableSetOf()) { it.id }
+        val newBuild = ready.firstOrNull()?.routing ?: return
+        val readyForNew = ready.filter { it.routing == newBuild }.mapTo(mutableSetOf()) { it.region }
+        if (!readyForNew.containsAll(needed)) return
+
+        val before = _manifest.value
+        var updated = before.copy(routing = newBuild)
+        for (part in ready.filter { it.routing == newBuild }) {
+            val info = assembled[part.file] ?: continue
+            updated = updated.updating(part.source) { it.copy(routing = info) }
+        }
+        val readyFiles = ready.mapTo(mutableSetOf()) { it.file }
+        updated = updated.copy(pending = updated.pending.filterNot { it.file in readyFiles })
+        _manifest.value = updated
+        if (!saveManifest()) {
+            _manifest.value = before
+            ready.forEach { failures[it.region] = NOT_SAVED }
+            return
+        }
+        for (part in ready) {
+            progress.remove(part.file)
+            busy.remove(part.file)
+            assembled.remove(part.file)
+        }
+        val archives = ready.map { folder.download(it.file) }
+        changeRouting(updated, {
+            PackFolder.delete(folder.build(old.build))
+            archives.forEach(PackFolder::delete)
+        }) {}
+        bump()
+    }
+
+    private fun removeAssembled(regionId: String, buildId: String) {
+        enqueueRoutingJob {
+            worker.execute {
+                folder.remove(regionId, buildId)
+                scope.launch { endRoutingJob() }
+            }
+        }
+    }
+
+    private fun removeRouting(regionId: String, buildId: String) {
+        enqueueRoutingJob {
+            val before = routable
+            changeRouting(_manifest.value, { folder.remove(regionId, buildId) }) {
+                if (folder.list(regionId, buildId).exists()) {
+                    routable = before
+                    changeRoutingTiles({}, {})
+                }
+                endRoutingJob()
+            }
+        }
+    }
+
+    private fun finishWhatWasInterrupted() {
+        if (!folder.root.exists()) return
+        val snapshot = _manifest.value
+        worker.execute {
+            sweep(folder, snapshot)
+            val leftOver = snapshot.routing?.build?.let { build ->
+                val inUse = snapshot.regions.filter { it.routing != null }.mapTo(mutableSetOf()) { it.id } +
+                    snapshot.pending.filter { it.part == PackManifest.Part.ROUTING }.map { it.region }
+                PackFolder.names(folder.build(build))
+                    .filter { it.endsWith(".list") }
+                    .map { it.removeSuffix(".list") }
+                    .filter { it !in inUse }
+            }.orEmpty()
+            val pendingStates = snapshot.pending.associate { part ->
+                val state = when {
+                    part.part == PackManifest.Part.ROUTING && part.routing?.build != null &&
+                        folder.readList(part.region, part.routing.build) != null -> "listed"
+                    part.part == PackManifest.Part.MAP && part.isVerified &&
+                        folder.map(part.file).length() == part.bytes -> "map"
+                    folder.download(part.file).exists() -> "download"
+                    else -> "missing"
+                }
+                part.file to state
+            }
+            scope.launch {
+                val runningFiles = transfers.running().toSet()
+                for (part in snapshot.pending) {
+                    when (pendingStates[part.file]) {
+                        "listed" -> {
+                            val routing = part.source.routing ?: continue
+                            val build = part.routing ?: continue
+                            val listed = folder.readList(part.region, build.build) ?: continue
+                            val info = PackManifest.RoutingInfo(routing.bytes, listed.tiles.size, listed.largest, routing.probe)
+                            if (_manifest.value.routing == null || _manifest.value.routing?.build == build.build) {
+                                enqueueRoutingJob {
+                                    val target = _manifest.value.copy(routing = build).updating(part.source) {
+                                        it.copy(routing = info)
+                                    }
+                                    changeRouting(target, {}) {
+                                        _manifest.value = target
+                                        routable = target
+                                        markDone(part)
+                                        bump()
+                                        endRoutingJob()
+                                    }
+                                }
+                            } else {
+                                assembled[part.file] = info
+                            }
+                        }
+                        "map" -> adoptMap(part)
+                        "download" -> if (part.isVerified) installPart(part) else checkPart(part)
+                        else -> {
+                            updatePending(part.file) { it.copy(isVerified = false) }
+                            if (part.file in runningFiles) {
+                                underWay.add(part.file)
+                            } else if (part.file !in underWay) {
+                                stopped.add(part.region)
+                            }
+                        }
+                    }
+                }
+                changeBuildIfComplete()
+                snapshot.routing?.build?.let { b -> leftOver.forEach { removeRouting(it, b) } }
+                bump()
+            }
+        }
+    }
+
+    private fun findPending(file: String): PackManifest.Pending? =
+        _manifest.value.pending.firstOrNull { it.file == file }
+
+    private fun updatePending(file: String, transform: (PackManifest.Pending) -> PackManifest.Pending) {
+        val m = _manifest.value
+        val updated = m.pending.map { if (it.file == file) transform(it) else it }
+        _manifest.value = m.copy(pending = updated)
+    }
+
+    private fun bump() {
+        _revision.value += 1
+    }
+
+    companion object {
+        const val SPARE_BYTES = 200_000_000L
+        const val UPDATE_FIRST = "Update the regions you have first. Routes only work across regions from the same build."
+        const val NOT_SAVED = "Couldn't save the download on this phone."
+        private const val DAMAGED = "The download was damaged and has been deleted. Try again."
+        private const val NO_MAP = "This isn't a map ClusterNav can read. It has been deleted."
+        private const val NOT_UNPACKED = "The routes for this region couldn't be unpacked. Try again."
+        private const val GONE = "This file is no longer on the server. Open the list again."
+
+        fun heldBack(network: PackNetwork, mobileData: Boolean): String? = when (network) {
+            PackNetwork.ONLINE -> null
+            PackNetwork.OFFLINE -> "Waiting for a connection"
+            PackNetwork.CONSTRAINED -> "Waiting. Data Saver is on."
+            PackNetwork.EXPENSIVE -> if (mobileData) null else "Waiting for Wi-Fi"
+        }
+
+        fun checkFlaw(part: PackManifest.Pending, file: File): String? {
+            if (!file.exists() || file.length() != part.bytes) return DAMAGED
+            val digest = runCatching { FileDigest.sha256(file) }.getOrNull() ?: return DAMAGED
+            if (digest != part.sha256) return DAMAGED
+            if (part.part != PackManifest.Part.MAP) return null
+            val map = part.source.map ?: return null
+            val headerBytes = ByteArray(MapPackHeader.LENGTH)
+            val read = runCatching {
+                FileInputStream(file).use { it.read(headerBytes) }
+            }.getOrNull() ?: return NO_MAP
+            if (read < MapPackHeader.LENGTH) return NO_MAP
+            val header = MapPackHeader.parse(headerBytes) ?: return NO_MAP
+            if (header.minZoom != map.minZoom || header.maxZoom != map.maxZoom || header.dataEnd > part.bytes) {
+                return NO_MAP
+            }
+            return null
+        }
+
+        private fun sweep(folder: PackFolder, manifest: PackManifest) {
+            val activeDownloads = manifest.pending.flatMapTo(mutableSetOf()) { listOf(it.file, "${it.file}.part") }
+            for (name in PackFolder.names(folder.downloads)) {
+                if (name !in activeDownloads) PackFolder.delete(folder.download(name))
+            }
+            val activeMaps = (manifest.regions.mapNotNull { it.map?.file } + manifest.pending.map { it.file }).toSet()
+            for (name in PackFolder.names(folder.maps)) {
+                if (name !in activeMaps) PackFolder.delete(folder.map(name))
+            }
+            val activeBuilds = buildSet {
+                manifest.routing?.build?.let(::add)
+                manifest.pending.forEach { if (it.part == PackManifest.Part.ROUTING) it.routing?.build?.let(::add) }
+            }
+            for (build in PackFolder.names(folder.routing)) {
+                if (build !in activeBuilds) {
+                    PackFolder.delete(folder.build(build))
+                } else {
+                    PackFolder.delete(File(folder.build(build), "staging"))
+                }
+            }
+        }
+
+        fun fetchHttpBytes(url: String): ByteArray? {
+            if (url.startsWith("file://")) {
+                return runCatching { File(java.net.URI(url)).readBytes() }.getOrNull()
+            }
+            val client = OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(20, TimeUnit.SECONDS)
+                .build()
+            return try {
+                val req = Request.Builder().url(url).header("Cache-Control", "no-cache").build()
+                client.newCall(req).execute().use { resp ->
+                    if (resp.code != 200) return null
+                    val bytes = resp.body.bytes()
+                    if (bytes.size > 2_000_000) null else bytes
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        fun freeSpaceBytes(dir: File): Long? = try {
+            val target = if (dir.exists()) dir else dir.parentFile ?: dir
+            StatFs(target.absolutePath).availableBytes
+        } catch (_: Exception) {
+            null
+        }
+
+        fun formatBytes(bytes: Long): String = when {
+            bytes >= 1_000_000_000L -> String.format(Locale.ROOT, "%.1f GB", bytes / 1_000_000_000.0)
+            bytes >= 1_000_000L -> String.format(Locale.ROOT, "%.0f MB", bytes / 1_000_000.0)
+            else -> String.format(Locale.ROOT, "%.0f KB", maxOf(bytes / 1_000.0, 1.0))
+        }
+
+        private fun writeAtomic(target: File, text: String) {
+            target.parentFile?.let { if (!it.exists()) it.mkdirs() }
+            val tmp = File(target.parentFile, "${target.name}.tmp")
+            tmp.writeText(text)
+            if (target.exists()) target.delete()
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+        }
+    }
+}

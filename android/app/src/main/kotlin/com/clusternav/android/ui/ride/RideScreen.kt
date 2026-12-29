@@ -1,0 +1,548 @@
+package com.clusternav.android.ui.ride
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.TwoWheeler
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.clusternav.android.ble.BikeLinkController
+import com.clusternav.android.googlemaps.GoogleMapsBridge
+import com.clusternav.android.map.MapCameraPose
+import com.clusternav.android.map.MapFraming
+import com.clusternav.android.map.MapPin
+import com.clusternav.android.map.MapRider
+import com.clusternav.android.map.OfflineMapScene
+import com.clusternav.android.map.OfflineMapView
+import com.clusternav.android.navigation.OwnNavigationController
+import com.clusternav.android.navigation.OwnRidePhase
+import com.clusternav.android.packs.OfflinePackStore
+import com.clusternav.android.persistence.RideSettingsStore
+import com.clusternav.android.places.AndroidPlaceLookup
+import com.clusternav.android.places.FoundPlace
+import com.clusternav.android.ui.googlemaps.GoogleMapsScreen
+import com.clusternav.android.ui.theme.RidePalette
+import com.clusternav.core.destinations.Coordinate
+import com.clusternav.core.destinations.DestinationInputParser
+import com.clusternav.core.destinations.DestinationParseResult
+import com.clusternav.core.domain.BikeLinkState
+import com.clusternav.core.navigation.NavigationMode
+import com.clusternav.core.session.DestinationProvenance
+import com.clusternav.core.session.RideDestination
+import kotlinx.coroutines.launch
+import java.io.File
+
+@Composable
+fun RideScreen(
+    settingsStore: RideSettingsStore,
+    ownNav: OwnNavigationController,
+    googleMapsBridge: GoogleMapsBridge,
+    packStore: OfflinePackStore,
+    placeLookup: AndroidPlaceLookup,
+    bikeLink: BikeLinkController,
+    onOpenOfflineMaps: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenRehearsal: () -> Unit,
+    onOpenCredits: () -> Unit,
+    onOpenBikeTab: () -> Unit,
+    onOpenNotificationConsent: () -> Unit = {},
+    onOpenFreeRide: (() -> Unit)? = null,
+    onOpenGroupSheet: (() -> Unit)? = null,
+    groupFriendMarkers: List<MapPin> = emptyList(),
+    showGroupButton: Boolean = false
+) {
+    val settings by settingsStore.settings.collectAsState()
+    val ownState by ownNav.ui.collectAsState()
+    val bikeState by bikeLink.state.collectAsState()
+    val packRevision by packStore.revision.collectAsState()
+    val isDark = isSystemInDarkTheme()
+    val scope = rememberCoroutineScope()
+
+    if (settings.navigationMode == NavigationMode.OWN_NAVIGATION && ownState.cockpitMode && ownState.phase == OwnRidePhase.NAVIGATING) {
+        CockpitView(
+            state = ownState,
+            onExit = { ownNav.setCockpitMode(false) },
+            onEndRide = { ownNav.endRide() }
+        )
+        return
+    }
+
+    var searchText by remember { mutableStateOf("") }
+    var searchResults by remember { mutableStateOf<List<FoundPlace>>(emptyList()) }
+    var searchMessage by remember { mutableStateOf<String?>(null) }
+
+    val riderCoord = ownState.riderSample?.coordinate
+    val activePackFile: File? = remember(riderCoord, ownState.destination, packRevision) {
+        val lookupCoord = riderCoord ?: ownState.destination?.coordinate ?: Coordinate.of(28.6139, 77.2090)
+        lookupCoord?.let { packStore.installedMap(it)?.file }
+            ?: packStore.installed.firstOrNull { it.map != null }?.map?.let { packStore.folder.map(it.file) }?.takeIf { it.exists() }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.weight(1f)) {
+                SegmentedButton(
+                    selected = settings.navigationMode == NavigationMode.OWN_NAVIGATION,
+                    onClick = { settingsStore.update { it.copy(navigationMode = NavigationMode.OWN_NAVIGATION) } },
+                    shape = SegmentedButtonDefaults.itemShape(0, 2)
+                ) {
+                    Text("ClusterNav")
+                }
+                SegmentedButton(
+                    selected = settings.navigationMode == NavigationMode.GOOGLE_MAPS,
+                    onClick = { settingsStore.update { it.copy(navigationMode = NavigationMode.GOOGLE_MAPS) } },
+                    shape = SegmentedButtonDefaults.itemShape(1, 2)
+                ) {
+                    Text("Google Maps")
+                }
+            }
+            IconButton(onClick = onOpenSettings) {
+                Icon(Icons.Rounded.Settings, contentDescription = "Settings")
+            }
+        }
+
+        if (settings.navigationMode == NavigationMode.GOOGLE_MAPS) {
+            GoogleMapsScreen(bridge = googleMapsBridge, onOpenConsent = onOpenNotificationConsent)
+            return
+        }
+
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (activePackFile != null) {
+                val framing = when {
+                    ownState.phase == OwnRidePhase.NAVIGATING && ownState.followRider -> MapFraming.RIDER
+                    ownState.phase == OwnRidePhase.PREVIEW && (ownState.selectedCandidate?.line?.size ?: 0) >= 2 -> MapFraming.ROUTE
+                    ownState.followRider && riderCoord != null -> MapFraming.RIDER
+                    else -> MapFraming.FREE
+                }
+                val pins = buildList {
+                    ownState.stops.forEachIndexed { idx, stop ->
+                        add(MapPin("stop-$idx", stop.coordinate, stop.label, "stop"))
+                    }
+                    ownState.destination?.let {
+                        add(MapPin("dest", it.coordinate, it.label, "default"))
+                    }
+                }
+                val pose = if (ownState.phase == OwnRidePhase.NAVIGATING && riderCoord != null) {
+                    MapCameraPose(
+                        centre = riderCoord,
+                        distanceMetres = ownState.cameraDistanceMetres,
+                        pitch = ownState.cameraPitch,
+                        heading = ownState.riderSample?.travelCourse ?: 0.0
+                    )
+                } else {
+                    null
+                }
+                val scene = OfflineMapScene(
+                    line = ownState.selectedCandidate?.line.orEmpty(),
+                    pins = pins,
+                    rider = riderCoord?.let { MapRider(it, ownState.riderSample?.travelCourse) },
+                    framing = framing,
+                    focusPlace = ownState.destination?.coordinate,
+                    pose = pose,
+                    animates = !settings.energySaving && !ownState.isPhoneHot,
+                    dark = if (ownState.phase == OwnRidePhase.NAVIGATING) true else isDark,
+                    friendMarkers = groupFriendMarkers
+                )
+                OfflineMapView(
+                    packFile = activePackFile,
+                    scene = scene,
+                    modifier = Modifier.fillMaxSize(),
+                    onLongPress = { coord ->
+                        if (ownState.phase != OwnRidePhase.NAVIGATING) {
+                            scope.launch {
+                                val name = placeLookup.reverse(coord) ?: "%.5f, %.5f".format(coord.latitude, coord.longitude)
+                                ownNav.planTo(
+                                    RideDestination(
+                                        coordinate = coord,
+                                        label = name,
+                                        provenance = DestinationProvenance.MAP_SELECTION
+                                    )
+                                )
+                            }
+                        }
+                    },
+                    onUserMovedMap = { ownNav.onUserMovedMap() },
+                    onCreditsClick = onOpenCredits
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        Icons.Rounded.Map,
+                        contentDescription = null,
+                        modifier = Modifier.size(56.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "No offline map downloaded yet",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Download an offline region for on-device routing, or switch to Google Maps mode.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Button(onClick = onOpenOfflineMaps, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Rounded.Download, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Download offline maps")
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { settingsStore.update { it.copy(navigationMode = NavigationMode.GOOGLE_MAPS) } },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Use Google Maps mode")
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = { ownNav.startSimulationRide() }) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Run simulation demo")
+                    }
+                }
+            }
+
+            if (ownState.phase == OwnRidePhase.NAVIGATING ||
+                ownState.phase == OwnRidePhase.AT_STOP ||
+                ownState.phase == OwnRidePhase.ARRIVED
+            ) {
+                ActiveRideOverlay(
+                    state = ownState,
+                    onRepeatVoice = { ownNav.repeatInstruction() },
+                    onZoomStep = { ownNav.nudgeZoom(if (settings.followZoomBias >= 2) -2 else 1) },
+                    onRecenter = { ownNav.recenter() },
+                    onBlockRoad = { ownNav.blockRoadAhead(it) },
+                    onReopenRoads = { ownNav.reopenBlockedRoads() },
+                    onOpenCockpit = { ownNav.setCockpitMode(true) },
+                    onSkipStop = { ownNav.skipStop() },
+                    onContinueFromStop = { ownNav.continueFromStop() },
+                    onEndRide = { ownNav.endRide() },
+                    onOpenSettings = onOpenSettings,
+                    onAllowSpeaker = { ownNav.voice.allowSpeakerNow() },
+                    onOpenBike = onOpenBikeTab
+                )
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                    tonalElevation = 4.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(top = 120.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ownState.recoveryOffer?.let {
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("Resume interrupted ride?", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                    TextButton(onClick = { ownNav.discardRecoveryOffer() }) { Text("Discard") }
+                                    Button(onClick = { ownNav.resumeRecoveryOffer() }) { Text("Resume") }
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            StatusTile(
+                                title = "Bike",
+                                value = if (bikeState is BikeLinkState.Ready) "Ready" else "Not linked",
+                                ok = bikeState is BikeLinkState.Ready,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable(onClick = onOpenBikeTab)
+                            )
+                            StatusTile(
+                                title = "Offline map",
+                                value = if (activePackFile != null) "${packStore.installed.size} region" else "Missing",
+                                ok = activePackFile != null,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable(onClick = onOpenOfflineMaps)
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = searchText,
+                            onValueChange = {
+                                searchText = it
+                                searchMessage = null
+                            },
+                            label = { Text("Search, coords or Plus Code") },
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = {
+                                        val parsed = DestinationInputParser.parse(searchText)
+                                        if (parsed is DestinationParseResult.Success) {
+                                            searchResults = emptyList()
+                                            ownNav.planTo(
+                                                RideDestination(
+                                                    coordinate = parsed.coordinate,
+                                                    label = searchText.trim(),
+                                                    provenance = DestinationProvenance.MANUAL
+                                                )
+                                            )
+                                        } else {
+                                            scope.launch {
+                                                placeLookup.search(searchText)
+                                                    .onSuccess {
+                                                        searchResults = it
+                                                        if (it.isEmpty()) searchMessage = "No matching place found."
+                                                    }
+                                                    .onFailure { searchMessage = it.message }
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Icon(Icons.Rounded.Search, contentDescription = "Find destination")
+                                }
+                            },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        searchMessage?.let {
+                            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        }
+
+                        if (searchResults.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                searchResults.forEach { place ->
+                                    Card(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                searchResults = emptyList()
+                                                searchText = place.title
+                                                ownNav.planTo(
+                                                    RideDestination(
+                                                        coordinate = place.coordinate,
+                                                        label = place.title,
+                                                        provenance = DestinationProvenance.SEARCH_RESULT
+                                                    )
+                                                )
+                                            }
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp)) {
+                                            Text(place.title, fontWeight = FontWeight.SemiBold)
+                                            if (place.subtitle.isNotBlank()) {
+                                                Text(place.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = settings.avoidTolls,
+                                onClick = { settingsStore.update { it.copy(avoidTolls = !it.avoidTolls) } },
+                                label = { Text("Avoid tolls") }
+                            )
+                            FilterChip(
+                                selected = settings.avoidHighways,
+                                onClick = { settingsStore.update { it.copy(avoidHighways = !it.avoidHighways) } },
+                                label = { Text("Avoid highways") }
+                            )
+                        }
+
+                        if (ownState.isCalculating) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Text("Finding route on this phone…")
+                            }
+                        }
+
+                        ownState.routeError?.let { err ->
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                                    if (ownState.outsideOfflineMap) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Button(onClick = { settingsStore.update { it.copy(navigationMode = NavigationMode.GOOGLE_MAPS) } }) {
+                                                Text("Google Maps mode")
+                                            }
+                                            OutlinedButton(onClick = onOpenOfflineMaps) {
+                                                Text("Download maps")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (ownState.candidates.isNotEmpty()) {
+                            val twistiest = ownState.twistiestIndex
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                ownState.candidates.forEachIndexed { idx, candidate ->
+                                    val selected = idx == ownState.selectedCandidateIndex
+                                    Card(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { ownNav.selectCandidate(idx) }
+                                    ) {
+                                        Column(modifier = Modifier.padding(12.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(
+                                                    "${formatDurationSeconds(candidate.option.expectedSeconds.toInt())} · ${formatDistance(candidate.option.distanceMetres.toInt())}",
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text("On this phone", style = MaterialTheme.typography.labelSmall, color = RidePalette.Success)
+                                            }
+                                            if (candidate.option.name.isNotBlank()) {
+                                                Text(candidate.option.name, style = MaterialTheme.typography.bodySmall)
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                if (idx == 0) AssistChip(onClick = { ownNav.selectCandidate(idx) }, label = { Text("Fastest") })
+                                                if (twistiest == idx) AssistChip(onClick = { ownNav.selectCandidate(idx) }, label = { Text("Twistiest") })
+                                                if (candidate.option.hasTolls) AssistChip(onClick = { ownNav.selectCandidate(idx) }, label = { Text("Tolls") })
+                                                if (candidate.option.hasHighways) AssistChip(onClick = { ownNav.selectCandidate(idx) }, label = { Text("Highways") })
+                                            }
+                                        }
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Button(onClick = { ownNav.startSelectedRoute() }, modifier = Modifier.weight(1f)) {
+                                        Text("Start ride")
+                                    }
+                                    OutlinedButton(onClick = onOpenRehearsal) {
+                                        Text("Rehearse")
+                                    }
+                                }
+                            }
+                        } else if (ownState.isSimulating) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                Button(onClick = { ownNav.startSelectedRoute() }, modifier = Modifier.weight(1f)) {
+                                    Text("Start simulation")
+                                }
+                                OutlinedButton(onClick = onOpenRehearsal) {
+                                    Text("Rehearse")
+                                }
+                            }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (onOpenFreeRide != null) {
+                                OutlinedButton(onClick = onOpenFreeRide, modifier = Modifier.weight(1f)) {
+                                    Icon(Icons.Rounded.TwoWheeler, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Just ride")
+                                }
+                            }
+                            if (showGroupButton && onOpenGroupSheet != null) {
+                                OutlinedButton(onClick = onOpenGroupSheet, modifier = Modifier.weight(1f)) {
+                                    Text("Group ride")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusTile(
+    title: String,
+    value: String,
+    ok: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (ok) RidePalette.Success.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
+        modifier = modifier
+    ) {
+        Column(modifier = Modifier.padding(10.dp)) {
+            Text(title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                value,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = if (ok) RidePalette.Success else MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}

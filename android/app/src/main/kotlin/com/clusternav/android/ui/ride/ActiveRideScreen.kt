@@ -1,0 +1,444 @@
+package com.clusternav.android.ui.ride
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.clusternav.android.navigation.OwnRidePhase
+import com.clusternav.android.navigation.OwnRideUiState
+import com.clusternav.android.ui.theme.RidePalette
+import com.clusternav.android.ui.theme.RideTheme
+import com.clusternav.core.session.RideHealth
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ActiveRideOverlay(
+    state: OwnRideUiState,
+    onRepeatVoice: () -> Unit,
+    onZoomStep: () -> Unit,
+    onRecenter: () -> Unit,
+    onBlockRoad: (Double) -> Unit,
+    onReopenRoads: () -> Unit,
+    onOpenCockpit: () -> Unit,
+    onSkipStop: () -> Unit,
+    onContinueFromStop: () -> Unit,
+    onEndRide: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onAllowSpeaker: () -> Unit,
+    onOpenBike: () -> Unit
+) {
+    var showBlockedSheet by remember { mutableStateOf(false) }
+    var showDetailsSheet by remember { mutableStateOf(false) }
+    var showHealthSheet by remember { mutableStateOf(false) }
+
+    val shownStep = state.estimate?.step ?: state.snapshot?.step
+    val isEstimate = state.estimate != null
+    val kmh = (state.speedMps * 3.6).roundToInt()
+
+    RideTheme(darkTheme = true) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = if (isEstimate) Color(0xEE5C3D00) else Color(0xEE101622),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        if (isEstimate) {
+                            Text(
+                                "Estimated, no GPS",
+                                color = RidePalette.Warning,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.height(4.dp))
+                        }
+                        if (state.phase == OwnRidePhase.AT_STOP) {
+                            Text(
+                                "At stop: ${state.activeContext?.itinerary?.stop?.label ?: "Stop"}",
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button(onClick = onContinueFromStop, modifier = Modifier.weight(1f)) {
+                                    Text("Continue ride")
+                                }
+                                OutlinedButton(onClick = onEndRide) {
+                                    Text("End ride")
+                                }
+                            }
+                        } else if (state.phase == OwnRidePhase.ARRIVED) {
+                            Text(
+                                "You have arrived",
+                                color = RidePalette.Success,
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Button(onClick = onEndRide, modifier = Modifier.fillMaxWidth()) {
+                                Text("Finish ride")
+                            }
+                        } else if (shownStep != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Icon(
+                                    imageVector = maneuverIcon(shownStep.maneuver),
+                                    contentDescription = maneuverLabel(shownStep.maneuver, shownStep.roundaboutExit),
+                                    tint = if (isEstimate) RidePalette.Warning else RidePalette.CyanTurn,
+                                    modifier = Modifier.size(56.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (isEstimate && state.estimate?.isNear == true) {
+                                            "Watch ahead"
+                                        } else {
+                                            formatDistance(shownStep.distanceMetres)
+                                        },
+                                        color = Color.White,
+                                        fontSize = 36.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = shownStep.roadText ?: maneuverLabel(shownStep.maneuver, shownStep.roundaboutExit),
+                                        color = Color.White.copy(alpha = 0.9f),
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                }
+                            }
+                        } else {
+                            Text(
+                                state.health?.primary?.message ?: "Waiting for guidance…",
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.snapshot?.followingStep?.takeIf { !isEstimate }?.let { next ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = RidePalette.OverMap
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text("Then", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+                                Icon(
+                                    maneuverIcon(next.maneuver),
+                                    contentDescription = null,
+                                    tint = RidePalette.CyanTurn,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    maneuverLabel(next.maneuver, next.roundaboutExit),
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+
+                    state.sharpBend?.let { bend ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (bend.isHeavy) Color(0xEEB91C1C) else Color(0xEEB45309)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Rounded.Warning, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = buildString {
+                                        append(if (bend.isHairpin) "Hairpin" else "Sharp bend")
+                                        append(if (bend.isLeft) " left" else " right")
+                                        append(" · ${bend.distanceMetres} m")
+                                    },
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                state.health?.takeIf { it.severity >= RideHealth.Severity.INFO }?.let { health ->
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = when (health.severity) {
+                            RideHealth.Severity.CRITICAL -> Color(0xEE991B1B)
+                            RideHealth.Severity.WARNING -> Color(0xEE92400E)
+                            else -> Color(0xEE1E293B)
+                        },
+                        modifier = Modifier.clickable { showHealthSheet = true }
+                    ) {
+                        Text(
+                            text = health.primary.message,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = Color(0xEE101622),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("$kmh km/h", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                            Text(
+                                state.altitudeMetres?.let { "${it.roundToInt()} m" } ?: "—",
+                                color = Color.White.copy(alpha = 0.7f),
+                                fontSize = 12.sp
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                state.snapshot?.remainingSeconds?.let(::formatDurationSeconds) ?: "—",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 20.sp
+                            )
+                            Text(
+                                state.snapshot?.remainingMetres?.let(::formatDistance) ?: "—",
+                                color = Color.White.copy(alpha = 0.7f),
+                                fontSize = 12.sp
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = onEndRide,
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = RidePalette.Danger.copy(alpha = 0.85f),
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Text("End")
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    GloveButton(Icons.Rounded.VolumeUp, "Voice", Modifier.weight(1f), onRepeatVoice)
+                    GloveButton(Icons.Rounded.ZoomIn, "Zoom", Modifier.weight(1f), onZoomStep)
+                    GloveButton(
+                        if (state.followRider) Icons.Rounded.CenterFocusStrong else Icons.Rounded.MyLocation,
+                        "Centre",
+                        Modifier.weight(1f),
+                        onRecenter
+                    )
+                    GloveButton(Icons.Rounded.Block, "Blocked", Modifier.weight(1f)) { showBlockedSheet = true }
+                    GloveButton(Icons.Rounded.Info, "Details", Modifier.weight(1f)) { showDetailsSheet = true }
+                }
+            }
+        }
+
+        if (showBlockedSheet) {
+            ModalBottomSheet(onDismissRequest = { showBlockedSheet = false }) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Road blocked ahead", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Button(
+                        onClick = { showBlockedSheet = false; onBlockRoad(500.0) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Block next 500 m")
+                    }
+                    Button(
+                        onClick = { showBlockedSheet = false; onBlockRoad(2_000.0) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Block next 2 km")
+                    }
+                    if (state.blockedRoadsCount > 0) {
+                        OutlinedButton(
+                            onClick = { showBlockedSheet = false; onReopenRoads() },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Reopen blocked roads (${state.blockedRoadsCount})")
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
+            }
+        }
+
+        if (showDetailsSheet) {
+            ModalBottomSheet(onDismissRequest = { showDetailsSheet = false }) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Ride details", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Button(
+                        onClick = { showDetailsSheet = false; onOpenCockpit() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Fullscreen, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Open Cockpit HUD")
+                    }
+                    if (state.activeContext?.itinerary?.stop != null && state.phase == OwnRidePhase.NAVIGATING) {
+                        OutlinedButton(
+                            onClick = { showDetailsSheet = false; onSkipStop() },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Skip next stop")
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { showDetailsSheet = false; onOpenSettings() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Ride settings")
+                    }
+                    OutlinedButton(
+                        onClick = { showDetailsSheet = false; onEndRide() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("End ride")
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
+            }
+        }
+
+        if (showHealthSheet) {
+            val health = state.health
+            ModalBottomSheet(onDismissRequest = { showHealthSheet = false }) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Ride health", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    health?.items?.forEach { item ->
+                        Text("• ${item.message}", style = MaterialTheme.typography.bodyMedium)
+                        when (item.action) {
+                            RideHealth.Action.ALLOW_SPEAKER ->
+                                FilledTonalButton(onClick = { showHealthSheet = false; onAllowSpeaker() }) {
+                                    Text("Allow phone speaker")
+                                }
+                            RideHealth.Action.RECONNECT_BIKE ->
+                                FilledTonalButton(onClick = { showHealthSheet = false; onOpenBike() }) {
+                                    Text("Open Bike tab")
+                                }
+                            else -> Unit
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GloveButton(
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = Color(0xEE182030),
+        modifier = modifier
+            .height(58.dp)
+            .clickable(onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(22.dp))
+            Text(label, color = Color.White, fontSize = 11.sp, maxLines = 1)
+        }
+    }
+}

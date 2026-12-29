@@ -1,0 +1,261 @@
+package com.clusternav.android.ui.settings
+
+import android.content.Intent
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.clusternav.android.persistence.RideSettingsStore
+import com.clusternav.core.diagnostics.DiagnosticsLog
+import com.clusternav.core.guidance.DrivingSidePreference
+import com.clusternav.core.guidance.VoiceStyle
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RideSettingsScreen(
+    settingsStore: RideSettingsStore,
+    diagnosticsLog: DiagnosticsLog,
+    onSettingsChanged: () -> Unit,
+    onOpenOfflineMaps: () -> Unit,
+    onOpenVoicePicker: () -> Unit,
+    onOpenCredits: () -> Unit,
+    onOpenLicences: () -> Unit,
+    onOpenHandlebarButtons: (() -> Unit)? = null,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val s by settingsStore.settings.collectAsState()
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Ride settings") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            SectionTitle("Voice")
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ToggleRow("Spoken directions", "Use phone Text-to-Speech on rides.", s.voiceEnabled) {
+                        settingsStore.update { it.copy(voiceEnabled = !it.voiceEnabled) }
+                        onSettingsChanged()
+                    }
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        SegmentedButton(
+                            selected = s.voiceStyle == VoiceStyle.DETAILED,
+                            onClick = {
+                                settingsStore.update { it.copy(voiceStyle = VoiceStyle.DETAILED) }
+                                onSettingsChanged()
+                            },
+                            shape = SegmentedButtonDefaults.itemShape(0, 2)
+                        ) { Text("Detailed") }
+                        SegmentedButton(
+                            selected = s.voiceStyle == VoiceStyle.CONCISE,
+                            onClick = {
+                                settingsStore.update { it.copy(voiceStyle = VoiceStyle.CONCISE) }
+                                onSettingsChanged()
+                            },
+                            shape = SegmentedButtonDefaults.itemShape(1, 2)
+                        ) { Text("Concise") }
+                    }
+                    ToggleRow("Allow speaker without headset", "Keep speaking if headphones disconnect.", s.allowSpeakerFallback) {
+                        settingsStore.update { it.copy(allowSpeakerFallback = !it.allowSpeakerFallback) }
+                        onSettingsChanged()
+                    }
+                    LinkRow("Choose voice", s.voiceName ?: "Phone default", onOpenVoicePicker)
+                }
+            }
+
+            SectionTitle("Routes & maps")
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LinkRow("Offline maps", "Download, update or remove regions", onOpenOfflineMaps)
+                    HorizontalDivider()
+                    Text("Driving side", style = MaterialTheme.typography.titleSmall)
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        listOf(
+                            DrivingSidePreference.AUTOMATIC to "Auto",
+                            DrivingSidePreference.LEFT to "Left",
+                            DrivingSidePreference.RIGHT to "Right"
+                        ).forEachIndexed { idx, (pref, label) ->
+                            SegmentedButton(
+                                selected = s.drivingSide == pref,
+                                onClick = {
+                                    settingsStore.update { it.copy(drivingSide = pref) }
+                                    onSettingsChanged()
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(idx, 3)
+                            ) { Text(label) }
+                        }
+                    }
+                    ToggleRow("Sharp bend warnings", "Warns on tight curves from the map line.", s.sharpBendWarnings) {
+                        settingsStore.update { it.copy(sharpBendWarnings = !it.sharpBendWarnings) }
+                    }
+                    ToggleRow("Avoid tolls", "Soft preference on calculated routes.", s.avoidTolls) {
+                        settingsStore.update { it.copy(avoidTolls = !it.avoidTolls) }
+                    }
+                    ToggleRow("Avoid highways", "Soft preference on calculated routes.", s.avoidHighways) {
+                        settingsStore.update { it.copy(avoidHighways = !it.avoidHighways) }
+                    }
+                }
+            }
+
+            SectionTitle("Controls & power")
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (onOpenHandlebarButtons != null) {
+                        LinkRow("Handlebar buttons", "Bind remote or dashboard buttons", onOpenHandlebarButtons)
+                        HorizontalDivider()
+                    }
+                    ToggleRow("Energy saving", "Reduces map animations while riding.", s.energySaving) {
+                        settingsStore.update { it.copy(energySaving = !it.energySaving) }
+                    }
+                    ToggleRow("Simulation mode", "Replays a synthetic ~5-minute demo loop.", s.simulationMode) {
+                        settingsStore.update { it.copy(simulationMode = !it.simulationMode) }
+                    }
+                }
+            }
+
+            SectionTitle("Privacy & history")
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ToggleRow("Resume interrupted rides", "Keeps destination intent locally for 24 h.", s.recoveryEnabled) {
+                        settingsStore.update { it.copy(recoveryEnabled = !it.recoveryEnabled) }
+                    }
+                    ToggleRow("Record ride history", "Opt-in summaries of rides over 60 seconds.", s.recordRideHistory) {
+                        settingsStore.update { it.copy(recordRideHistory = !it.recordRideHistory) }
+                    }
+                    ToggleRow("Record GPS tracks", "Separate opt-in route tracks on this phone.", s.recordGpsTracks) {
+                        settingsStore.update { it.copy(recordGpsTracks = !it.recordGpsTracks) }
+                    }
+                    ToggleRow("Remember destinations", "Save recent destinations locally (max 8).", s.rememberDestinations) {
+                        settingsStore.update { it.copy(rememberDestinations = !it.rememberDestinations) }
+                    }
+                }
+            }
+
+            SectionTitle("Diagnostics & legal")
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ToggleRow("Show Diagnostics tab", "Bench arrows, console and manual checklist.", s.showDiagnosticsTab) {
+                        settingsStore.update { it.copy(showDiagnosticsTab = !it.showDiagnosticsTab) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = {
+                            val text = diagnosticsLog.export(
+                                appVersion = com.clusternav.android.BuildConfig.VERSION_NAME,
+                                sdkVersion = "Valhalla 3.9.2 / MapLibre",
+                                osVersion = "Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})"
+                            )
+                            val send = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, text)
+                            }
+                            context.startActivity(Intent.createChooser(send, "Share diagnostic log"))
+                        }) { Text("Share diagnostic log") }
+                        TextButton(onClick = { diagnosticsLog.removeAll() }) { Text("Clear log") }
+                    }
+                    HorizontalDivider()
+                    LinkRow("Map credits", "© OpenStreetMap contributors", onOpenCredits)
+                    LinkRow("Licences & notices", "App, libraries and offline map licences", onOpenLicences)
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+}
+
+@Composable
+private fun ToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onToggle: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onToggle),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = { onToggle() })
+    }
+}
+
+@Composable
+private fun LinkRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(Icons.Rounded.ChevronRight, contentDescription = null)
+    }
+}
