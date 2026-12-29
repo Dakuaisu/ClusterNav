@@ -1450,6 +1450,14 @@ final class AppModel {
         selectedRouteID = id
     }
 
+    static let onDeviceRouteLabel = "Found on this phone for a motorcycle, from OpenStreetMap data. No live traffic, so the time is a rough guide."
+
+    /// What the preview says about the selected route's source.
+    var selectedRouteLabel: String? {
+        guard mode == .live else { return nil }
+        return routeOptions.first { $0.id == selectedRouteID }?.source == .onDevice ? Self.onDeviceRouteLabel : provider?.routingLabel
+    }
+
     func selectPreviewRoute(_ handle: PreparedRouteHandle, option: RouteOption.ID) {
         guard mode == .live, proposal?.handle == handle else { return }
         selectRoute(option)

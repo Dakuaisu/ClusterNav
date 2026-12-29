@@ -259,6 +259,7 @@ private struct RouteChoice: View {
         if option.id == model.twistiestRouteID { Tag(text: "Twistiest", tint: .purple) }
         if option.hasHighways { Tag(text: "Highway", tint: .blue) }
         if option.hasTolls { Tag(text: "Tolls", tint: .orange) }
+        if option.source == .onDevice { Tag(text: "On this phone", tint: .gray) }
     }
 
     var body: some View {
@@ -318,7 +319,7 @@ private struct RouteChoice: View {
                 Text("No connection, so this is the route calculated earlier on this ride.").foregroundStyle(.orange)
             } else if pending.savedRoute != nil {
                 Text("Follows your saved route. Turns come from its shape, so there are no road names.")
-            } else if model.mode == .live, let label = model.provider?.routingLabel { Text(label) }
+            } else if let label = model.selectedRouteLabel { Text(label) }
         }
 
         if pending.savedRoute != nil, let skips = model.nearestSkips {

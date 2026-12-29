@@ -1,9 +1,10 @@
 import Foundation
 import RideCore
 
-/// Apple's routes for the ride under way: the one being ridden and the legs after it, so
-/// that losing signal, or the app, doesn't lose the way. Temporary by design (Apple Maps
-/// terms, Att. 6 §2.5): deleted when the ride ends, and never offered as saved routes.
+/// The routes for the ride under way: the one being ridden and the legs after it, so
+/// that losing signal, or the app, doesn't lose the way. Temporary by design, which Apple's
+/// terms ask for its own (Apple Maps terms, Att. 6 §2.5; see `isAppleDerived`): deleted when
+/// the ride ends, and never offered as saved routes. Routes found on the phone share that life.
 @MainActor
 final class HeldRoutes {
     struct Leg: Codable {

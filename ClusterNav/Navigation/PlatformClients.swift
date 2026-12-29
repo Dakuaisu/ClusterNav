@@ -30,6 +30,11 @@ struct PlannedCandidate: Sendable, Codable {
     var option: RouteOption
 }
 
+extension PlannedCandidate {
+    /// Apple's terms govern it: kept only for the ride, never drawn on another map.
+    var isAppleDerived: Bool { option.source == nil || option.source == .apple }
+}
+
 @MainActor
 protocol DirectionsClient: AnyObject {
     /// At most one calculation at a time; a new one cancels the previous.
@@ -153,7 +158,7 @@ final class MapKitDirectionsClient: DirectionsClient {
         let option = RouteOption(id: id, name: route.name, distanceMetres: route.distance,
                                  expectedSeconds: route.expectedTravelTime,
                                  hasTolls: route.hasTolls, hasHighways: route.hasHighways,
-                                 twistiness: Twistiness.score(planned))
+                                 twistiness: Twistiness.score(planned), source: .apple)
         return PlannedCandidate(route: planned,
                                 line: coordinates(route.polyline), option: option)
     }

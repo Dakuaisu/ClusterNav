@@ -330,7 +330,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                 next(PlannedCandidate(route: route, line: route.steps.flatMap(\.points), option: RouteOption(
                     id: 0, name: second.option.name, distanceMetres: RouteLine(route)?.length ?? first.option.distanceMetres + second.option.distanceMetres,
                     expectedSeconds: route.expectedTravelSeconds, hasTolls: first.option.hasTolls || second.option.hasTolls,
-                    hasHighways: first.option.hasHighways || second.option.hasHighways)))
+                    hasHighways: first.option.hasHighways || second.option.hasHighways,
+                    source: first.option.source == second.option.source ? first.option.source : .apple)))
             }
         }
     }
@@ -423,6 +424,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                                      distanceMetres: candidate.option.distanceMetres, expectedSeconds: candidate.option.expectedSeconds,
                                      hasTolls: candidate.option.hasTolls, hasHighways: candidate.option.hasHighways)
             option.twistiness = candidate.option.twistiness
+            option.source = candidate.option.source
             candidate.option = option
             prepared[handle]?.candidates.append(candidate)
             completion(option)
@@ -502,7 +504,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                                 option: RouteOption(id: 0, name: follow.name, distanceMetres: metres,
                                                     expectedSeconds: route.expectedTravelSeconds,
                                                     hasTolls: leadIn?.option.hasTolls ?? false,
-                                                    hasHighways: leadIn?.option.hasHighways ?? false))
+                                                    hasHighways: leadIn?.option.hasHighways ?? false,
+                                                    source: leadIn.map { $0.option.source ?? .apple } ?? .ownLine))
     }
 
     func previewPrepared(_ handle: PreparedRouteHandle, option: RouteOption.ID) -> Bool {

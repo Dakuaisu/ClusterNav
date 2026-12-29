@@ -2,6 +2,11 @@ import RideCore
 import SwiftUI
 import UIKit
 
+/// Which engine a route came from. It decides what the app may do with it: see `PlannedCandidate.isAppleDerived`.
+enum RouteSource: String, Codable, Sendable {
+    case apple, onDevice, ownLine
+}
+
 /// One candidate route returned by a single request; choosing between them sends
 /// no further requests.
 struct RouteOption: Identifiable, Equatable, Sendable, Codable {
@@ -13,6 +18,8 @@ struct RouteOption: Identifiable, Equatable, Sendable, Codable {
     var hasHighways: Bool
     /// See `Twistiness`; nil when unknown.
     var twistiness: Double? = nil
+    /// Nil in files from older versions; read as Apple's.
+    var source: RouteSource? = nil
 }
 
 /// Why a route is being calculated. Every reason goes through the same gate and
