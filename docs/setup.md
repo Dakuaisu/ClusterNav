@@ -52,6 +52,11 @@ The app uses **Apple Maps** car routing (no key, no billing). On first use it sh
 ("YOUR USE OF THIS REAL TIME ROUTE GUIDANCE APPLICATION IS AT YOUR SOLE RISK …"). Ride settings → Advanced → Simulation mode
 replays a synthetic route instead, with no route requests.
 
+The first build downloads the routing library, 22 MB, that finds routes on the phone. To build without it, comment out
+`ValhallaMobile`, `ValhallaModels`, `AnyCodable` and `LightSwiftUntar` under `packages` in `project.yml` and the two
+dependencies of the app that name them. The app then has no routes of its own without signal, and one test,
+`theDefaultBuildCanRouteOnThePhone`, fails on purpose.
+
 ## 4. Optional: Google navigation (only after GATE-1 and GATE-2 pass)
 Re-enable the commented Google packages and dependencies in `project.yml`, set `N250_NAV_PROVIDER = google`,
 then follow the steps below. The Google adapter code is kept behind `#if canImport(GoogleNavigation)` and

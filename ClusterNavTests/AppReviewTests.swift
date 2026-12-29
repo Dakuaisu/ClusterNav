@@ -19,6 +19,8 @@ struct AppReviewTests {
         }
         #expect(reasons == [
             "NSPrivacyAccessedAPICategoryUserDefaults": ["CA92.1"],
+            // The routing library looks at its own tile files.
+            "NSPrivacyAccessedAPICategoryFileTimestamp": ["C617.1"],
         ])
         #expect(plist["NSPrivacyTracking"] as? Bool == false)
         #expect((plist["NSPrivacyTrackingDomains"] as? [Any])?.isEmpty == true && (plist["NSPrivacyCollectedDataTypes"] as? [Any])?.isEmpty == true)

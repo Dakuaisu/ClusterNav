@@ -17,6 +17,20 @@ settings:
 packages:
   RideCore:
     path: Packages/RideCore
+  # Finds routes on the phone. Tiles have to be built by the same Valhalla version as the one inside: 3.9.2 in 0.6.6.
+  ValhallaMobile:
+    url: https://github.com/Rallista/valhalla-mobile
+    exactVersion: 0.6.6
+  ValhallaModels:
+    url: https://github.com/Rallista/valhalla-openapi-models-swift
+    exactVersion: 0.6.0
+  # Used by the two above only. Named here to pin them, because the project keeps no Package.resolved.
+  AnyCodable:
+    url: https://github.com/Flight-School/AnyCodable
+    exactVersion: 0.6.7
+  LightSwiftUntar:
+    url: https://github.com/UInt2048/Light-Swift-Untar
+    exactVersion: 1.0.4
 # Google Navigation SDK (excluded while Apple MapKit is the provider). To re-enable:
 # add these packages and the two app dependencies below, set N250_NAV_PROVIDER = google.
 #  GoogleNavigation:
@@ -44,6 +58,11 @@ targets:
       - package: RideCore
       - target: ClusterNavWidgets
       - target: ClusterNavShare
+      # Only ClusterNav/Navigation/ValhallaEngine.swift uses them, and the app builds without them.
+      - package: ValhallaMobile
+        product: Valhalla
+      - package: ValhallaModels
+        product: ValhallaConfigModels
 #      - package: GoogleNavigation
 #        product: GoogleNavigation
 #      - package: GoogleMaps
