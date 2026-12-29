@@ -4,6 +4,7 @@ import SwiftUI
 struct RideSettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showRecoveryDisclosure = false
     @State private var confirmingRecoveryDiscard = false
     @State private var voices: [SpokenVoice] = []
@@ -54,6 +55,26 @@ struct RideSettingsView: View {
                             .accessibilityIdentifier("avoidTollsToggle")
                         Toggle("Avoid highways", isOn: $model.routePreferences.avoidHighways)
                             .accessibilityIdentifier("avoidHighwaysToggle")
+                        if dynamicTypeSize >= .accessibility1 {
+                            Picker("Route style", selection: $model.routePreferences.curviness) {
+                                ForEach(RouteCurviness.allCases) { style in Text(style.title).tag(style) }
+                            }
+                            .pickerStyle(.menu)
+                            .accessibilityIdentifier("curvinessPicker")
+                        } else {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Route style")
+                                Picker("Route style", selection: $model.routePreferences.curviness) {
+                                    ForEach(RouteCurviness.allCases) { style in Text(style.title).tag(style) }
+                                }
+                                .pickerStyle(.segmented)
+                                .accessibilityIdentifier("curvinessPicker")
+                            }
+                        }
+                        if model.canPreferPaved {
+                            Toggle("Prefer paved roads", isOn: $model.routePreferences.prefersPaved)
+                                .accessibilityIdentifier("preferPavedToggle")
+                        }
                         Toggle("Look for faster routes", isOn: $model.looksForFasterRoutes)
                             .accessibilityIdentifier("fasterRoutesToggle")
                         Toggle("Switch unless I cancel", isOn: $model.switchesToFasterRoutes)
@@ -64,7 +85,9 @@ struct RideSettingsView: View {
                     } header: {
                         Text("Routes")
                     } footer: {
-                        Text("Applies to new routes and reroutes. Apple Maps may still use a toll road or highway when there is no other way. On a ride, Apple Maps is asked about every five minutes whether another way is quicker. With Switch unless I cancel on, a faster route is taken after about 30 seconds, or sooner if its turn-off is near. With it off, your route only changes if you tap Switch. Traffic delays are mentioned once they add up to five minutes.")
+                        Text("Applies to new routes and reroutes. Apple Maps may still use a toll road or highway when there is no other way. Flowing picks a twistier alternative within the time limit; Twisty also looks once more without highways when they are allowed. A paved preference, where available, favours suitable roads but does not rule out unpaved ones. On a ride, Apple Maps is asked about every five minutes whether another way is quicker. With Switch unless I cancel on, a faster route is taken after about 30 seconds, or sooner if its turn-off is near. With it off, your route only changes if you tap Switch. Traffic delays are mentioned once they add up to five minutes.")
+                            .foregroundStyle(Color.primary)
+                            .accessibilityIdentifier("routeSettingsExplanation")
                     }
 
                     Section {
