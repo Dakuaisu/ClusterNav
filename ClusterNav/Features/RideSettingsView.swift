@@ -68,6 +68,19 @@ struct RideSettingsView: View {
                              + (model.onDeviceRouter?.canAnswer == true ? " Routes found on this phone avoid them the same way, and know nothing of traffic." : ""))
                     }
 
+                    if model.packs.isOffered {
+                        Section {
+                            NavigationLink {
+                                OfflineMapsView()
+                            } label: {
+                                LabeledContent("Offline maps", value: OfflineMapsView.summary(model.packs.installed))
+                            }
+                            .accessibilityIdentifier("offlineMapsLink")
+                        } footer: {
+                            Text("Maps and routes for riding without signal, one region at a time.")
+                        }
+                    }
+
                     Section {
                         Picker("Driving side", selection: $model.drivingSidePreference) {
                             Text(DrivingSidePreference.automatic.resolved() == .left ? "Auto (Left)" : "Auto (Right)")

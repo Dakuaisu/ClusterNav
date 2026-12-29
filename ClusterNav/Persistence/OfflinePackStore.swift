@@ -158,13 +158,18 @@ final class OfflinePackStore {
 
     var isOffered: Bool { catalogueAddress != nil || !manifest.regions.isEmpty || problem != nil }
     var needsRemovingAll: Bool { isBlocked && !file.isUnavailable }
-    var installed: [PackManifest.Region] { manifest.regions.sorted { $0.name < $1.name } }
+    /// A region that is being fetched for the first time isn't among them until both of its files are here.
+    var installed: [PackManifest.Region] {
+        manifest.regions.filter { region in
+            !manifest.pending.contains { $0.region == region.id && ($0.part == .map ? region.map == nil : region.routing == nil) }
+        }.sorted { $0.name < $1.name }
+    }
     var installedBytes: Int { manifest.regions.reduce(0) { $0 + $1.bytes } }
     var free: Int64? { freeBytes(folder.root.deletingLastPathComponent()) }
 
     /// The regions that aren't installed, under the headings that the list gives them.
     var offered: [(group: String, regions: [PackRegion])] {
-        let mine = Set(manifest.regions.map(\.id))
+        let mine = Set(installed.map(\.id))
         let rest = Dictionary(grouping: (catalogue?.regions ?? []).filter { !mine.contains($0.id) }, by: \.group)
         return rest.sorted { $0.key < $1.key }.map { ($0.key, $0.value.sorted { $0.name < $1.name }) }
     }
@@ -292,7 +297,7 @@ final class OfflinePackStore {
     }
 
     var updates: [PackRegion] {
-        let mine = Set(manifest.regions.map(\.id)), underWay = Set(manifest.pending.map(\.region))
+        let mine = Set(installed.map(\.id)), underWay = Set(manifest.pending.map(\.region))
         return (catalogue?.regions ?? []).filter { mine.contains($0.id) && !underWay.contains($0.id) && !missing(for: $0.id).isEmpty }
     }
 

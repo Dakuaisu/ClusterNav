@@ -199,6 +199,7 @@ struct OfflinePackStoreTests {
         try transfers.deliver(map)
         #expect(store.status(of: "zz") == .downloading(received: 2_127, of: 4_223), "the map is there and still counts")
         #expect(store.installedMap(covering: testland)?.region == "zz" && store.routingTiles == nil)
+        #expect(store.installed.isEmpty && store.offered[0].regions.map(\.id) == ["zy", "zz"], "it keeps its place in the list until all of it is here")
         try transfers.deliver(routes)
         #expect(store.status(of: "zz") == .installed(update: false) && store.installed.map(\.name) == ["Testland"] && store.installedBytes == 4_223)
 
@@ -661,6 +662,46 @@ struct OfflinePackStoreTests {
         #expect(model.packs.network == .constrained)
         connectivity.set(false)
         #expect(model.packs.network == .offline)
+    }
+
+    // MARK: The words on the screen
+
+    @Test func aRowSaysWhatItHoldsHowBigItIsAndHowOld() throws {
+        let store = store()
+        try install("zz", in: store)
+        var region = try #require(store.installed.first)
+        let build = RoutingBuild(build: "20261228", valhalla: "3.9.2", data: "2026-12-27")
+        #expect(OfflineMapsView.detail(region, build) == "Map and routes · 4 kB · roads from 27 Dec 2026")
+        region.map = nil
+        #expect(OfflineMapsView.detail(region, build) == "Routes · 4 kB · roads from 27 Dec 2026")
+        region = try #require(store.installed.first)
+        region.routing = nil
+        #expect(OfflineMapsView.detail(region, build) == "Map · 1 kB · from 1 Jan 2026" && OfflineMapsView.detail(region, nil) == "Map · 1 kB · from 1 Jan 2026")
+        #expect(OfflineMapsView.summary([]) == "None" && OfflineMapsView.summary([region]) == "1 region · 1 kB" && OfflineMapsView.summary([region, region]).hasPrefix("2 regions · "))
+        #expect(["2026-12-29T06:00:00Z", "20261228", "20261228b", "2026-13-01", "", "now"].map(OfflineMapsView.day) == ["29 Dec 2026", "28 Dec 2026", "28 Dec 2026", nil, nil, nil])
+    }
+
+    @Test func aDownloadSaysHowFarItIs() {
+        func caption(_ status: PackStatus) -> String? { OfflineMapsView.caption(status, heldBack: nil) }
+        #expect(caption(.available) == nil && caption(.installed(update: true)) == nil)
+        #expect(caption(.downloading(received: 0, of: 310_000_000)) == "Starting…" && caption(.downloading(received: 127_500_000, of: 310_000_000)) == "41% of 310 MB")
+        #expect(caption(.downloading(received: 1, of: 310_000_000)) == "0% of 310 MB" && caption(.downloading(received: 310_000_000, of: 310_000_000)) == "100% of 310 MB")
+        #expect(caption(.stopped(received: 127_500_000, of: 310_000_000)) == "Stopped at 41%" && caption(.checking) == "Checking…" && caption(.installing) == "Unpacking…" && caption(.failed("Why")) == "Why")
+        #expect(OfflineMapsView.percent(5, of: 0) == 0 && OfflineMapsView.percent(9, of: 5) == 100)
+    }
+
+    @Test func aWaitingDownloadNamesWhatItWaitsFor() {
+        #expect(OfflineMapsView.caption(.downloading(received: 0, of: 100), heldBack: "Waiting for Wi-Fi") == "Waiting for Wi-Fi")
+        #expect(OfflineMapsView.caption(.downloading(received: 41, of: 100), heldBack: "Waiting for Wi-Fi") == "41% · Waiting for Wi-Fi")
+        #expect(OfflineMapsView.caption(.stopped(received: 41, of: 100), heldBack: "Waiting for Wi-Fi") == "Stopped at 41%")
+    }
+
+    @Test func aListThatIsOldOrMissingSaysSo() {
+        func message(_ problem: OfflinePackStore.ListProblem?, made: String? = nil, isFetching: Bool = false) -> String? { OfflineMapsView.listMessage(problem, isFetching: isFetching, made: made) }
+        #expect(message(nil) == nil && message(.unreachable, isFetching: true) == nil)
+        #expect(message(.unreachable) == "Couldn't get the list of offline maps. Check your connection and try again.")
+        #expect(message(.unreadable, made: "2026-12-29T06:00:00Z") == "This list is from 29 Dec 2026. It couldn't be refreshed just now.")
+        #expect(message(.newerApp, made: "2026-12-29T06:00:00Z") == "This version of ClusterNav can't read the list of offline maps. Update the app.")
     }
 
     // MARK: With the real engine
