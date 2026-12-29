@@ -35,6 +35,10 @@ Run `xcodegen generate` and install the app again, on friends' phones too: every
 
 `public/` is the page behind every invitation, as plain files without a build step. It needs iOS or iPadOS 16.4, a browser built on Chromium 111, or Firefox 126, and says so in an older one. When one of its files has changed, `npm test` names the new number for `public/sw.js`.
 
+## Try a change before everyone gets it
+
+Installed apps and every invitation use the deployed relay. `npm run deploy:staging` puts the same code under another name, with rooms of its own, at `https://clusternav-relay-staging.<you>.workers.dev`. Go through [the checks for two phones](../docs/browser-client-checks.md) there, then `npm run deploy`. `npx wrangler delete --name clusternav-relay-staging` removes it again.
+
 ## Tests
 
 `npm test` runs every file in `test/`, against the relay on a free port of this computer. The message format is in [docs/protocol/group-ride.md](../docs/protocol/group-ride.md).
