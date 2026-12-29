@@ -197,6 +197,7 @@ protocol LiveNavigationProvider: AnyObject {
     /// Calculates a later leg while there is a connection. Leaves everything else alone.
     func calculateLeg(from: Coordinate, to: Coordinate, preferences: RoutePreferences,
                       completion: @escaping @MainActor (PlannedCandidate?) -> Void)
+    func cancelLegCalculation()
     /// Looks once more for a clearly twistier way than those of a prepared route, and adds it to them.
     func findTwistierRoute(_ handle: PreparedRouteHandle, completion: @escaping @MainActor (RouteOption?) -> Void)
     /// Asks how the road being ridden is doing, and corrects its arrival time. It stays the active route.
@@ -243,6 +244,7 @@ extension LiveNavigationProvider {
     func estimate(at instant: MonotonicInstant) -> GuidanceEstimate? { nil }
     func calculateLeg(from: Coordinate, to: Coordinate, preferences: RoutePreferences,
                       completion: @escaping @MainActor (PlannedCandidate?) -> Void) {}
+    func cancelLegCalculation() {}
     func findTwistierRoute(_ handle: PreparedRouteHandle, completion: @escaping @MainActor (RouteOption?) -> Void) { completion(nil) }
     func checkRoute(_ request: NavigationRouteRequest, secondsLeft: Double,
                     completion: @escaping @MainActor (RouteCheck) -> Void) {}

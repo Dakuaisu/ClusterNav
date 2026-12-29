@@ -407,6 +407,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         }
     }
 
+    func cancelLegCalculation() { legDirections.cancel() }
+
     func findTwistierRoute(_ handle: PreparedRouteHandle, completion: @escaping @MainActor (RouteOption?) -> Void) {
         guard !guiding, let known = prepared[handle] else { return completion(nil) }
         // Main roads are the straight ones.
