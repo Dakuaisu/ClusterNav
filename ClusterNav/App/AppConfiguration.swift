@@ -18,7 +18,7 @@ struct AppConfiguration {
     var provenStatusProfile: GeneralStatusProfile?
     /// The owner's relay for group rides, e.g. clusternav-relay.name.workers.dev.
     var groupRelayHost: String?
-    /// Server with the offline maps. Without one the app offers none.
+    /// Server with the list of offline maps, with a folder if it is in one. Without one the app offers none.
     var packHost: String?
 
     var liveRoutePolicy: RouteRequestPolicy {
@@ -43,7 +43,7 @@ struct AppConfiguration {
             liveNavigationAuthorized: (info["N250LiveNavigationAuthorized"] as? String) == "YES",
             provenStatusProfile: (info["N250StatusProfile"] as? String).flatMap(GeneralStatusProfile.init(rawValue:)),
             groupRelayHost: (info["N250GroupRelayHost"] as? String).flatMap(relayHost),
-            packHost: (info["N250PackHost"] as? String).flatMap(relayHost)
+            packHost: (info["N250PackHost"] as? String).flatMap(packHost)
         )
     }
 
@@ -61,6 +61,14 @@ struct AppConfiguration {
     }
 
     /// Nil for anything that isn't a host name, such as a setting left empty or a whole address.
+    /// A host, or a host and one folder such as name.github.io/maps.
+    static func packHost(_ text: String) -> String? {
+        let parts = text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
+        guard let host = parts.first.flatMap({ relayHost(String($0)) }) else { return nil }
+        guard parts.count == 2 else { return host }
+        return parts[1].wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9._-]*/) == nil ? nil : "\(host)/\(parts[1])"
+    }
+
     static func relayHost(_ text: String) -> String? {
         let host = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return host.wholeMatch(of: /(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}/) == nil ? nil : host

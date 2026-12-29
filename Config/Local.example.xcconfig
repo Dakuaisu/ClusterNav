@@ -8,7 +8,7 @@
 // N250_GROUP_RELAY_HOST = clusternav-relay.yourname.workers.dev
 
 // A server with offline maps (scripts/packs/README.md). Without one the app offers none.
-// N250_PACK_HOST = packs.example.org
+// N250_PACK_HOST = packs.example.org   (or name.github.io/folder)
 
 // Only after GATE-1/GATE-2 pass and the owner authorises activation (task 10).
 // The key must be restricted to this bundle ID and the Navigation SDK.

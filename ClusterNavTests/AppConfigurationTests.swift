@@ -32,6 +32,12 @@ struct AppConfigurationTests {
         #expect(configuration.packCatalogue == nil, "none in this repository")
         configuration.packHost = "packs.example.org"
         #expect(configuration.packCatalogue?.absoluteString == "https://packs.example.org/v1/catalog.json")
+        configuration.packHost = AppConfiguration.packHost(" name.github.io/clusternav-maps ")
+        #expect(configuration.packCatalogue?.absoluteString == "https://name.github.io/clusternav-maps/v1/catalog.json")
+        #expect(AppConfiguration.packHost("packs.example.org") == "packs.example.org")
+        for text in ["", "maps", "https://example.org", "example.org/", "example.org/a/b", "example.org/..", "example.org/a?b", "me@example.org/a", "$(N250_PACK_HOST)"] {
+            #expect(AppConfiguration.packHost(text) == nil, "\(text)")
+        }
     }
 
     /// Whatever it holds: a misspelt key would hide the maps without a word.
