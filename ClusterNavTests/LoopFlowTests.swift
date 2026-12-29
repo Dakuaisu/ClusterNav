@@ -1,0 +1,59 @@
+import Foundation
+import RideCore
+import Testing
+@testable import ClusterNav
+
+@MainActor
+struct LoopFlowTests {
+    private func answer(_ leg: (from: Coordinate, to: Coordinate, answer: @MainActor (PlannedCandidate?) -> Void)) {
+        let points = [leg.from, leg.to], distance = leg.from.distance(to: leg.to)
+        let route = PlannedRoute(steps: [PlannedStep(points: points, instructions: "")], expectedTravelSeconds: distance / 10)
+        leg.answer(PlannedCandidate(route: route, line: points,
+                                    option: RouteOption(id: 0, name: "Road", distanceMetres: distance,
+                                                        expectedSeconds: distance / 10, hasTolls: false, hasHighways: false)))
+    }
+
+    @Test func chosenLoopIsSavedThenUsesTheExistingSavedRouteFlow() throws {
+        let h = RideHarness()
+        let sample = LocationSample(coordinate: h.spy.origin, horizontalAccuracy: 5, timestamp: h.clock.wallNow)
+        h.spy.lastFix = AdmittedFix(sample: sample, measuredAt: h.clock.now, expiresAt: h.clock.now + .seconds(5))
+        h.model.findRoundTrips(kilometres: 40, direction: .north)
+        var answered = 0
+        while h.model.loop.isSearching, answered < 30 {
+            let leg = h.spy.legs[answered]
+            answered += 1
+            answer(leg)
+            h.timers.advance(by: .seconds(3))
+        }
+        let choice = try #require(h.model.loop.candidates.first)
+        #expect(h.model.rideRoundTrip(choice.id, keep: false))
+        let stored = try #require(h.model.routes.routes.first)
+        #expect(stored.generated == true && h.spy.requests.last?.follow?.ref.id == stored.id)
+        h.spy.pendingRoute?(.success(h.spy.options))
+        #expect(h.model.shareableItinerary == nil)
+        #expect(h.model.routeFile(stored.id, withoutEnds: false) != nil)
+    }
+
+    @Test func roundTripsRequireLiveUnmeteredChoosingAndAFreshOnlineFix() {
+        let h = RideHarness()
+        #expect(h.model.canOfferRoundTrip)
+        h.model.findRoundTrips(kilometres: 40, direction: .north)
+        #expect(h.spy.legs.isEmpty && h.model.loop.message?.contains("GPS") == true)
+        h.connectivity.set(false)
+        h.model.findRoundTrips(kilometres: 40, direction: .north)
+        #expect(h.spy.legs.isEmpty && h.model.loop.message?.contains("connection") == true)
+        h.connectivity.set(true)
+        h.model.setSimulationMode(true)
+        #expect(!h.model.canOfferRoundTrip)
+        h.model.setSimulationMode(false)
+        h.model.propose(h.office, label: "Office")
+        #expect(!h.model.canOfferRoundTrip)
+
+        let timers = ManualRideTimers(clock: ManualClock()), spy = SpyProvider()
+        let metered = AppModel(configuration: AppConfiguration(navigationProvider: .google, googleAPIKey: "test",
+                                                                 liveNavigationAuthorized: true, provenStatusProfile: nil),
+                               defaults: UserDefaults(suiteName: "LoopMetered-\(UUID())")!, provider: spy,
+                               dependencies: .virtual(timers))
+        #expect(!metered.canOfferRoundTrip)
+    }
+}
