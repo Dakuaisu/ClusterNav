@@ -374,6 +374,44 @@ struct OfflineProviderTests {
         #expect(last?.state == .active && last?.step?.maneuver == .turnLeft && abs((last?.step?.distanceMetres ?? 0) - 180) < 5)
     }
 
+    /// Leaves a route going north at 15 m/s and asks for another.
+    private func reroute(speed: Double, avoiding: [BlockedRoad] = []) {
+        var wanted = request(.offRoute)
+        wanted.avoiding = avoiding
+        location.deliver(origin, speed: speed, course: 42, clock: timers.clock)
+        provider.prepareRoute(wanted) { _ in }
+        if directions.queries.isEmpty { location.deliver(at(0, 5), speed: speed, course: 42, clock: timers.clock) }
+    }
+
+    @Test func aRerouteOnTheMoveCarriesTheCourse() {
+        reroute(speed: 15)
+        #expect(directions.queries.last?.heading == 42)
+    }
+
+    @Test func aRerouteAtAStandstillHasNoCourse() {
+        reroute(speed: 0.5)
+        #expect(directions.queries.count == 1 && directions.queries[0].heading == nil)
+    }
+
+    @Test func blockedRoadsTravelWithTheQuery() throws {
+        let road = try #require(BlockedRoad([at(0, 300), at(0, 800)]))
+        reroute(speed: 15, avoiding: [road])
+        #expect(directions.queries.last?.avoiding == [road])
+    }
+
+    @Test func theSecondHalfOfAWayRoundHasNoHeading() throws {
+        let road = try #require(BlockedRoad([at(0, 100), at(0, 450)]))
+        reroute(speed: 15, avoiding: [road])
+        directions.answer(.success([FakeDirections.route(from: origin)]))
+        #expect(directions.queries.count == 2 && directions.queries[1].heading == 42, "to a place beside it")
+        let aside = directions.queries[1].destination
+        var way = FakeDirections.route(from: origin)
+        way.line = [origin, aside]
+        way.route = PlannedRoute(steps: [PlannedStep(points: way.line, instructions: "")], expectedTravelSeconds: 60)
+        directions.answer(.success([way]))
+        #expect(directions.queries.count == 3 && directions.queries[2].origin == aside && directions.queries[2].heading == nil && directions.queries[2].avoiding == [road])
+    }
+
     @Test func aKnownLackOfConnectionIsNotWaitedFor() throws {
         provider.isOffline = { true }
         var result: Result<PreparedRoute, RouteRequestFailure>?

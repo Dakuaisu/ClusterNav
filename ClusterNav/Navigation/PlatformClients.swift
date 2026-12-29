@@ -14,13 +14,17 @@ protocol LocationClient: AnyObject {
     func stop()
 }
 
-/// What MapKit is asked for. Converted to `MKDirections.Request` by the real client.
+/// What a directions engine is asked for.
 struct DirectionsQuery: Sendable, Equatable {
     var origin: Coordinate
     var destination: Coordinate
     var avoidTolls: Bool
     var avoidHighways: Bool
     var alternatives: Bool
+    /// Degrees clockwise from north; only when the rider is moving. MapKit has no use for this one or the next.
+    var heading: Double? = nil
+    /// The newest last.
+    var avoiding: [BlockedRoad] = []
 }
 
 /// A route candidate as plain values: MapKit objects never leave the client.

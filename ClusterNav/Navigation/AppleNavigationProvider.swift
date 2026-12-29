@@ -232,7 +232,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
             let query = DirectionsQuery(origin: sample.coordinate, destination: target,
                                         avoidTolls: request.preferences.avoidTolls,
                                         avoidHighways: request.preferences.avoidHighways,
-                                        alternatives: request.alternatives && request.follow == nil || course != nil || !request.avoiding.isEmpty)
+                                        alternatives: request.alternatives && request.follow == nil || course != nil || !request.avoiding.isEmpty,
+                                        heading: course, avoiding: request.avoiding)
             let offline = self.offlineAnswer(request, from: sample.coordinate, followTarget: target, joinAlong: joinAlong)
             let canWait = offline == nil && !request.reason.keepsSession
             let answer: @MainActor (Result<[PlannedCandidate], RouteRequestFailure>) -> Void = { [weak self] result in
@@ -320,6 +321,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         var there = query, onward = query
         there.destination = place
         onward.origin = place
+        // The way the rider is going now says nothing about how they come to that place.
+        onward.heading = nil
         ask(there, canWait: false) { [weak self] result in
             guard isAnswer(result) else { return }
             guard let first = (try? result.get()).flatMap({ Self.clear($0, of: blocked).first }) else { return next(nil) }
@@ -413,7 +416,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         // Main roads are the straight ones.
         checkDirections.calculate(DirectionsQuery(origin: known.origin, destination: known.request.target,
                                                   avoidTolls: known.request.preferences.avoidTolls, avoidHighways: true,
-                                                  alternatives: true)) { [weak self] result in
+                                                  alternatives: true, avoiding: known.request.avoiding)) { [weak self] result in
             guard let self, let known = prepared[handle], let found = try? result.get(),
                   let best = Twistiness.better(found.map { ($0.option.twistiness ?? 0, $0.option.expectedSeconds) },
                                                than: known.candidates.map { ($0.option.twistiness ?? 0, $0.option.expectedSeconds) }),
@@ -436,7 +439,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         guard let (line, along) = riddenLine, let sample = lastFix?.sample else { return completion(RouteCheck()) }
         let query = DirectionsQuery(origin: sample.coordinate, destination: request.target,
                                     avoidTolls: request.preferences.avoidTolls,
-                                    avoidHighways: request.preferences.avoidHighways, alternatives: true)
+                                    avoidHighways: request.preferences.avoidHighways, alternatives: true, avoiding: request.avoiding)
         let speed = sample.speed ?? 0
         checkDirections.calculate(query) { [weak self] result in
             guard let candidates = (try? result.get()).map({ Self.clear($0, of: request.avoiding) }) else { return completion(RouteCheck()) }
