@@ -21,6 +21,7 @@ With Simulation mode off, allow location, search for a place, tap Get routes, ac
 Weather along the route is off by default. Enabling it in Ride settings sends rounded route points to Open-Meteo; it does not run in Simulation mode.
 Round trip on the Ride tab finds a loop by distance and direction in live mode; it needs a current GPS position and a connection.
 Ride settings offers Fast, Flowing and Twisty route styles. Apple Maps does not offer the paved-road preference.
+The optional CarPlay interface needs Apple's navigation entitlement and a matching profile. Never run on a CarPlay screen.
 
 BACKGROUND MODES
 - Location: directions continue with the phone locked during a ride the user has started.
