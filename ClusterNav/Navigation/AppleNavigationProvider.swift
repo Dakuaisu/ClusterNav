@@ -278,7 +278,10 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     }
 
     private func progress(on follow: FollowedRoute, for reason: RouteReason) -> LineProgress {
-        if reason != .initial, let lineProgress, lineProgress.ref == follow.ref { return lineProgress }
+        if reason != .initial, let lineProgress, lineProgress.ref == follow.ref {
+            if reason == .nextLeg, lineProgress.along == nil { return LineProgress(ref: follow.ref, anywhere: true) }
+            return lineProgress
+        }
         return LineProgress(ref: follow.ref, anywhere: reason != .initial || follow.joinsNearest)
     }
 
