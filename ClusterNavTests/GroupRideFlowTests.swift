@@ -80,6 +80,31 @@ struct GroupRideFlowTests {
         #expect(me.groupTransport.sent.allSatisfy { !$0.contains("Asha") })
     }
 
+    /// A clock tick alone does not change what is drawn on the map.
+    @Test func unchangedGroupTicksDoNotRefreshTheMap() {
+        var changes = 0
+        me.model.group.onMapChange = { changes += 1 }
+        me.model.startGroup()
+        wait(6)
+        #expect(changes == 0)
+        me.model.group.meet(at: start)
+        #expect(changes == 1)
+        wait(4)
+        #expect(changes == 1, "the meeting point was already shown")
+        me.model.group.meet(at: nil)
+        #expect(changes == 2)
+    }
+
+    /// A friend's marker still changes when their last position becomes stale.
+    @Test func aStaleGroupMarkerStillRefreshesTheMap() throws {
+        try joinBoth()
+        var changes = 0
+        me.model.group.onMapChange = { changes += 1 }
+        friend.groupTransport.drop()
+        wait(30)
+        #expect(me.model.group.markers.first?.stale == true && changes > 0)
+    }
+
     @Test func openingALinkSharesNothingUntilJoining() throws {
         me.model.startGroup()
         let link = try #require(me.model.group.link)

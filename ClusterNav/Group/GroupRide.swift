@@ -91,6 +91,8 @@ final class GroupRide {
     @ObservationIgnored var onSharingChange: ((Bool) -> Void)?
     /// Riders or the meeting point changed and the map should follow.
     @ObservationIgnored var onMapChange: (() -> Void)?
+    @ObservationIgnored private var shownMarkers: [GroupMarker] = []
+    @ObservationIgnored private var shownMeeting: Coordinate?
     @ObservationIgnored var speak: ((SpokenLine) -> Void)?
     @ObservationIgnored var routeProgress: () -> (line: RouteLine, along: Double)? = { nil }
     @ObservationIgnored var savesEnergy: () -> Bool = { false }
@@ -309,7 +311,7 @@ final class GroupRide {
         meetIsWaiting = false
         noteIsWaiting = false
         onSharingChange?(false)
-        onMapChange?()
+        showMapChange()
     }
 
     func forget() {
@@ -351,7 +353,7 @@ final class GroupRide {
         meetIsWaiting = true
         roster.setMeet(GroupMessage.Meet(at: place, by: GroupMessage.cleaned(name), set: stamp()))
         send()
-        onMapChange?()
+        showMapChange()
     }
 
     func offer(_ places: [GroupMessage.Plan.Place]) {
@@ -567,7 +569,7 @@ final class GroupRide {
             }
         }
         warnAboutSeparation()
-        onMapChange?()
+        if markers != shownMarkers || meetingPoint?.at != shownMeeting { showMapChange() }
     }
 
     private func received(_ frame: String) {
@@ -592,7 +594,14 @@ final class GroupRide {
         heard()
         now = clock.now
         for event in roster.receive(message, heldFor: held, now: now) { announce(event) }
-        onMapChange?()
+        showMapChange()
+    }
+
+    private func showMapChange() {
+        guard let onMapChange else { return }
+        shownMarkers = markers
+        shownMeeting = meetingPoint?.at
+        onMapChange()
     }
 
     // MARK: News
