@@ -146,9 +146,9 @@ final class IncomingInbox {
     }
 
     func prune(now: Date) {
-        let before = items.count
+        let before = items
         items.removeAll { now.timeIntervalSince($0.receivedAt) >= Self.lifetime || $0.receivedAt > now.addingTimeInterval(300) }
-        if items.count != before { _ = save() }
+        if items.count != before.count, !save() { items = before }
     }
 
     private func update(_ id: UUID, _ change: (inout IncomingDestination) -> Void) -> Bool {
