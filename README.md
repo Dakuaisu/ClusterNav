@@ -125,7 +125,7 @@ xcodegen generate
 open ClusterNav.xcodeproj
 ```
 
-In `Config/Local.xcconfig`, set `N250_DEVELOPMENT_TEAM` to your Xcode team ID and `N250_BUNDLE_ID` to a unique bundle identifier. The file is ignored by version control; never commit signing values or API keys. Then choose your iPhone in Xcode and run.
+In `Config/Local.xcconfig`, set `N250_DEVELOPMENT_TEAM` to your Xcode team ID and `N250_BUNDLE_ID` to a unique bundle identifier. The file is ignored by version control; never commit signing values or API keys. A free Personal Team works, the widgets and the Share sheet included; the [setup guide](docs/setup.md) says what it registers. Then choose your iPhone in Xcode and run.
 
 The [setup guide](docs/setup.md) covers the first launch of Xcode, Developer Mode, trusting the certificate, and the 7-day expiry of free installs.
 

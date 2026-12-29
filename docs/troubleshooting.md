@@ -17,6 +17,9 @@
 | Ride footer says "sent, not acknowledged" or "delivery uncertain" | The bike's Bluetooth didn't confirm the write. Only you can see what the dashboard shows; after a timed-out write the app reconnects and clears first. |
 | Arrow missing for a ramp/unknown maneuver | Deliberate: unclassifiable maneuvers clear the dashboard instead of guessing. |
 | Return to the official Bajaj app | Stop navigation, Diagnostics > Forget paired bike, then optionally iOS Settings > Bluetooth > Forget This Device. Nothing on the bike was changed. |
+| Xcode can't register the bundle identifier | Another team already has it. Set your own `N250_BUNDLE_ID` in `Config/Local.xcconfig`, then run `xcodegen generate`. |
+| Xcode says that signing needs a development team | Set `N250_DEVELOPMENT_TEAM` in `Config/Local.xcconfig`, then run `xcodegen generate`. |
+| Xcode says that the team has reached its limit of App IDs | A free team gets ten in seven days, and each bundle ID you try takes three. Keep one, or wait. |
 | Free-signed app stops opening | Personal Team builds expire after 7 days. Reconnect and Run from Xcode, or refresh it in the tool that installed it. |
 | Widgets of a sideloaded app show no parked bike or no Home button | The tool didn't give the app and its extensions a shared App Group. Install the `.ipa` again and keep its app extensions. After sharing a place, open the app right away then, because iOS can lose it at any time until you do. The rest of the app is not affected. |
 

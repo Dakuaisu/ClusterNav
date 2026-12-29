@@ -33,6 +33,11 @@ SIMULATOR_UDID=<udid> scripts/test.sh app             # app + UI tests on a simu
 ## 3. Install on your iPhone (free signing)
 1. `cp Config/Local.example.xcconfig Config/Local.xcconfig` and set `N250_DEVELOPMENT_TEAM` (your Personal Team
    ID from Xcode > Settings > Accounts) and a unique `N250_BUNDLE_ID`.
+   A free Personal Team is enough, for the widgets, the Share sheet and the App Group they share with the app too. Xcode
+   registers three App IDs, `<bundle id>`, `<bundle id>.widgets` and `<bundle id>.share`, and the group `group.<bundle id>`.
+   Apple allows such a team ten App IDs, which expire after seven days, three devices, and three apps on each. The
+   `com.n250ride.app` in the repository can belong to one team only, so choose your own. A Personal Team can't manage
+   identifiers on Apple's website, so a mistyped one takes a place for seven days. The simulator needs no team.
 2. Run `xcodegen generate`, open `ClusterNav.xcodeproj`, select the **ClusterNav** scheme and your iPhone, then Run.
 3. On the phone: enable Settings > Privacy & Security > Developer Mode (restart), and after the first install
    Settings > General > VPN & Device Management > trust your developer certificate.
