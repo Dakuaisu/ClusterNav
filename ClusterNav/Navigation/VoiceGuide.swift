@@ -165,6 +165,13 @@ final class VoiceGuide {
         report()
     }
 
+    func retryIfAudible() {
+        guard holds.contains(.interruption) else { return retry() }
+        guard audio.activate() else { return }
+        retry()
+        if current == nil { audio.deactivate() }
+    }
+
     private func report() {
         guard holdReason != reportedReason else { return }
         reportedReason = holdReason

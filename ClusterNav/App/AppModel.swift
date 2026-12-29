@@ -2835,7 +2835,7 @@ final class AppModel {
         if case .atStop = stage { fetchNextLeg() }
         // The phone's region may have been changed meanwhile.
         provider?.setDrivingSide(activeDrivingSide)
-        voice.retry()
+        voice.retryIfAudible()
         bike.resumeIfGivenUp()
         group.checkConnection()
     }

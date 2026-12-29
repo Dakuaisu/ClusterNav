@@ -100,6 +100,28 @@ struct VoiceRecoveryTests {
         #expect(h.model.voice.holdReason == nil && h.speech.texts.count == 2)
     }
 
+    /// Returning to the app does not mean another audio interruption has ended.
+    @Test func openingTheAppKeepsAnInterruptionWhenAudioCannotStart() {
+        let h = RideHarness()
+        h.startRide()
+        h.emit(metres: 290)
+        h.audio.onInterruption?(true)
+        h.audio.activationSucceeds = false
+        h.model.foregroundSafetyCheck()
+        #expect(h.model.voice.holds.contains(.interruption) && h.speech.texts.count == 1)
+        h.audio.activationSucceeds = true
+        h.model.foregroundSafetyCheck()
+        #expect(!h.model.voice.holds.contains(.interruption) && h.speech.texts.count == 2)
+    }
+
+    /// A successful probe should not leave the audio session active when nothing is due.
+    @Test func openingTheAppReleasesAnUnusedAudioProbe() {
+        let h = RideHarness()
+        h.audio.onInterruption?(true)
+        h.model.foregroundSafetyCheck()
+        #expect(h.audio.log.suffix(2) == ["activate", "deactivate"])
+    }
+
     @Test func theNextRideBeginsWithoutThePauseOfTheLastOne() {
         let h = RideHarness()
         h.startRide()
