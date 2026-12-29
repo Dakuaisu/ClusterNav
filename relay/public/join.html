@@ -16,6 +16,7 @@
 <link rel="modulepreload" href="/app/main.js">
 <link rel="modulepreload" href="/app/news.js">
 <link rel="modulepreload" href="/app/platform.js">
+<link rel="modulepreload" href="/app/position.js">
 <link rel="modulepreload" href="/app/roster.js">
 <link rel="modulepreload" href="/app/session.js">
 <link rel="modulepreload" href="/app/sketch.js">
@@ -23,6 +24,7 @@
 <link rel="modulepreload" href="/app/text.js">
 <link rel="modulepreload" href="/app/transport.js">
 <link rel="modulepreload" href="/app/ui.js">
+<link rel="modulepreload" href="/app/wakelock.js">
 <script type="module" src="/app/main.js"></script>
 </head>
 <body>
@@ -88,6 +90,15 @@
 </div>
 <h2>Riders</h2>
 <ul id="riders"></ul>
+<button id="share">Share my position</button>
+<p id="share-terms" class="footer">Everyone with the link sees your live position, speed and direction until you stop sharing, leave, close this page, or 12 hours pass.</p>
+<div id="sharing" hidden>
+<p class="footer">Sharing works only while this page is open and the screen is on. If the screen locks or you switch apps, friends see where you were last.</p>
+<label class="switch"><input id="awake" type="checkbox" role="switch" checked> Keep the screen on</label>
+<p id="awake-state" class="footer" role="status"></p>
+<button id="share-stop" class="quiet">Stop sharing</button>
+</div>
+<p id="share-problem" class="problem" role="status"></p>
 <div id="meet" hidden>
 <h2>Meeting point</h2>
 <p id="meet-text"></p>

@@ -33,7 +33,7 @@ export function scaleBar(metresPerPixel, width) {
 }
 
 function drawRider(context, mark) {
-  const colour = mark.kind === "me" ? BLUE : mark.stale ? GREY : SLOT_COLOURS[mark.slot % SLOT_COLOURS.length];
+  const isMe = mark.kind === "me", colour = isMe ? "transparent" : mark.stale ? GREY : SLOT_COLOURS[mark.slot % SLOT_COLOURS.length];
   if (mark.course !== undefined) {
     context.save();
     context.rotate((mark.course * Math.PI) / 180);
@@ -50,7 +50,7 @@ function drawRider(context, mark) {
   context.arc(0, 0, 9, 0, 2 * Math.PI);
   context.fillStyle = colour;
   context.fill();
-  context.lineWidth = 2;
+  context.lineWidth = isMe ? 5 : 2;
   context.strokeStyle = "#fff";
   context.stroke();
   if (mark.stopped) {

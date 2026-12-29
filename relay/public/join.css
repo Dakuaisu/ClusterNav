@@ -49,6 +49,18 @@ input {
   color: #fff;
   font: inherit;
 }
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  font-weight: 400;
+}
+.switch input {
+  width: 24px;
+  height: 24px;
+  accent-color: #5e94eb;
+}
 button,
 .button {
   display: block;

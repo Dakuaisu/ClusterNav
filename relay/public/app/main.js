@@ -3,10 +3,12 @@ import { cleanName } from "./codec.js";
 import { deriveGroup } from "./crypto.js";
 import { appLink, findInvite, inviteLink, secretBytes, takeFragment } from "./invite.js";
 import { looksEmbedded, missing, platform, TOO_OLD } from "./platform.js";
+import { watch } from "./position.js";
 import { createSession, TICK_MS } from "./session.js";
 import { createStore, holdRide, indexedDbBackend, mapAllowed, memoryBackend, rideFor, works } from "./store.js";
 import { createTransport } from "./transport.js";
 import { createUi } from "./ui.js";
+import { createWakeLock } from "./wakelock.js";
 
 // The only place the invitation is kept. Never in storage, the title, an error or the address.
 let secret = takeFragment(location, history);
@@ -18,13 +20,41 @@ let second = null;
 let isJoining = false, isBlocked = false;
 // `mapTry` counts, so that a map that arrives late is not shown after all.
 let prefs = {}, map = null, mapTry = 0, hasFailed = false;
+// Following the phone's position, only from a tap on the button until it is stopped. A reload never starts it again.
+let watcher = null, shareProblem = "";
+const screenLock = createWakeLock({ wakeLock: navigator.wakeLock, document, onChange: render });
+
+const isVisible = () => document.visibilityState === "visible";
 
 function render() {
   if (!session) return;
   const view = session.view();
   if (view.ended) return ended(view);
   const mapState = prefs.map === undefined ? "ask" : !mapAllowed(prefs) ? "off" : hasFailed ? "failed" : "on";
-  ui.showRide(view, { canInvite: Boolean(secret), isKept, map, mapState });
+  ui.showRide(view, { canInvite: Boolean(secret), isKept, map, mapState, isSharing: Boolean(watcher), shareProblem, awake: screenLock.state });
+}
+
+function share() {
+  if (watcher || !session) return;
+  shareProblem = "";
+  watcher = watch({
+    geolocation: navigator.geolocation, timers: globalThis, now: clock.now, isVisible,
+    onFix: (fix) => session?.share(fix),
+    onProblem(problem) {
+      shareProblem = problem?.text ?? "";
+      if (problem?.isOver) stopSharing(shareProblem); else render();
+    },
+  });
+  screenLock.want(ui.find("awake").checked);
+  render();
+}
+
+function stopSharing(text) {
+  watcher?.stop();
+  [watcher, shareProblem] = [null, text];
+  screenLock.want(false);
+  session?.stopSharing();
+  render();
 }
 
 function closeMap() {
@@ -65,6 +95,7 @@ async function ended({ problem, isFull }) {
   release?.();
   [session, release] = [null, null];
   closeMap();
+  stopSharing("");
   if (isBlocked) return;
   stored = await store.loadRide(Date.now());
   if (second) return invited(second);
@@ -113,7 +144,7 @@ async function join(name) {
   session = createSession({
     ...ride, group, clock, wallNow: Date.now, store, onChange: render,
     connect: (on) => createTransport({
-      url, now: clock.now, timers: globalThis, WebSocketImpl: WebSocket, isVisible: () => document.visibilityState === "visible", on,
+      url, now: clock.now, timers: globalThis, WebSocketImpl: WebSocket, isVisible, on,
     }),
   });
   ticker = setInterval(session.tick, TICK_MS);
@@ -161,6 +192,9 @@ function listen() {
     [stored, group] = [null, null];
     showOutside("");
   });
+  on("share", "click", share);
+  on("share-stop", "click", () => stopSharing("Stopped. Friends see where you were last, marked as old."));
+  ui.find("awake").addEventListener("change", () => { screenLock.want(ui.find("awake").checked); render(); });
   on("everyone", "click", () => map?.fitAll());
   on("map-yes", "click", () => answerMap("yes"));
   on("map-no", "click", () => answerMap("no"));
@@ -179,7 +213,9 @@ function listen() {
   addEventListener("online", () => session?.wake());
   addEventListener("pagehide", () => session?.save());
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") session?.wake(); else session?.save();
+    if (!isVisible()) return session?.save();
+    session?.wake();
+    watcher?.refresh();
   });
   // Older browsers don't count the page's own relay as its own.
   document.addEventListener("securitypolicyviolation", ({ effectiveDirective, blockedURI }) => {

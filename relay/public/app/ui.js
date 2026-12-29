@@ -6,6 +6,11 @@ import { detail, titled } from "./text.js";
 const SCREENS = ["stopped", "invitation", "outside", "ride"];
 const CONNECTIONS = { connecting: "Connecting…", offline: "No connection" };
 const COPIED_MS = 2_000;
+const AWAKE = {
+  on: "The screen stays on while this page is open.",
+  unsupported: "This browser can't keep the screen on. Set the phone not to lock while you ride.",
+  refused: "The browser refused to keep the screen on, perhaps to save battery. Set the phone not to lock while you ride.",
+};
 
 // Everything the page shows. Names and labels come from other people, so they are only ever set as text.
 export function createUi(document, { onRider }) {
@@ -37,13 +42,14 @@ export function createUi(document, { onRider }) {
     }));
   }
 
-  function rows({ name, riders, me }, hasMap) {
-    const you = { dot: "me", name: `You · ${name}`, detail: "Not sharing your position" };
+  function rows({ name, riders, me }, { map, isSharing }) {
+    const own = me ? "Sharing your position" : isSharing ? "Waiting for GPS" : "Not sharing your position";
+    const you = { dot: "me", name: `You · ${name}`, detail: own };
     const others = riders.map((rider) => ({
       dot: rider.stale ? "stale" : `slot-${rider.slot % 8}`,
       name: titled(rider),
       detail: detail(rider, me && rider.position ? gap(me, rider.position.at) : null),
-      centre: hasMap && rider.position ? rider.id : undefined,
+      centre: map && rider.position ? rider.id : undefined,
     }));
     return [you, ...others];
   }
@@ -73,6 +79,12 @@ export function createUi(document, { onRider }) {
     calls.replaceChildren(...lines.map((line) => make("p", "", line)));
   }
 
+  function showSharing({ isSharing, shareProblem, awake }) {
+    [find("share").hidden, find("share-terms").hidden, find("sharing").hidden] = [isSharing, isSharing, !isSharing];
+    setText("share-problem", shareProblem);
+    setText("awake-state", isSharing && find("awake").checked ? AWAKE[awake] : "");
+  }
+
   // "ask", "on", "off" or "failed".
   function showMapState(state) {
     find("map-question").hidden = state !== "ask";
@@ -96,13 +108,15 @@ export function createUi(document, { onRider }) {
       ui.show("stopped");
     },
 
-    showRide(view, { canInvite, isKept, map, mapState }) {
+    showRide(view, page) {
+      const { canInvite, isKept, map, mapState } = page;
       setText("connection", CONNECTIONS[view.state] ? `${CONNECTIONS[view.state]} · Friends may have moved` : "");
       setText("trouble", view.problem);
       find("unkept").hidden = isKept;
       showBanner(view.banner);
-      const list = rows(view, Boolean(map));
+      const list = rows(view, page);
       showRiders(view.riders.length ? list : [...list, { dot: "none", name: "Nobody else yet.", detail: "" }]);
+      showSharing(page);
       showMeet(view.meet, view.me);
       showPlan(view.plan);
       find("invite-now").hidden = !canInvite;

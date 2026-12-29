@@ -56,6 +56,18 @@ test("a moving rider is heard every two seconds, a standing one every ten", asyn
   assert.ok(!off.position, "turning it off is told at once");
 });
 
+test("after sharing stops, messages carry no position", async () => {
+  const h = await createHarness().online();
+  h.session.share(h.fix());
+  await h.pass(6);
+  assert.ok((await h.sent()).at(-1).position && h.session.view().me);
+  h.session.stopSharing();
+  await h.pass(30);
+  const sent = await h.sent();
+  assert.ok(sent.length >= 3 && sent.every(({ position }) => position === undefined));
+  assert.equal(h.session.view().me, null);
+});
+
 test("whatever waits for the relay goes every two seconds until it is confirmed", async () => {
   const h = await createHarness({ answers: false }).online();
   h.sockets.last.answer();
