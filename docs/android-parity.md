@@ -49,96 +49,96 @@ Status values: `Pending`, `In progress`, `Done (unit tested)`, `Done (build chec
 
 | Feature | Swift source | Android equivalent | Stage | Status |
 | --- | --- | --- | --- | --- |
-| Pack catalogue, cells, Valhalla series check (`3.9`), PMTiles header, SHA-256 digest | `Packages/RideCore/Sources/RideCore/Packs/*` | `android/core/.../packs/*` | 4 | Pending |
-| Pure POSIX ustar `.tar` streaming unpacker (path traversal safe) | `Packages/RideCore/Sources/RideCore/Packs/TileArchive.swift` | `android/core/.../packs/TileArchive.kt` | 4 | Pending |
-| Offline pack store (atomic manifest, space check, single-build cutover, shared-tile removal, sweep) | `ClusterNav/Persistence/OfflinePackStore.swift`, `PackManifest.swift` | `android/app/.../packs/OfflinePackStore.kt`, `PackManifest.kt` | 4 | Pending |
-| Pack downloader (background WorkManager, Range resume, GitHub expired-URL restart, Wi-Fi/Data Saver rules) | `ClusterNav/Navigation/PackDownloader.swift` | `android/app/.../packs/PackDownloader.kt` | 4 | Pending |
-| Offline maps screen (region list, sizes, download/stop/update/remove, mobile data switch, OSM credit) | `ClusterNav/Features/OfflineMapsView.swift` | `android/app/.../ui/settings/OfflineMapsScreen.kt` | 4 | Pending |
-| MapLibre offline map renderer (`MapAssets` styles, fonts, sprites, `pmtiles://file://`, OSM credit pill) | `ClusterNav/Navigation/OfflineMapView.swift`, `OfflineMapStyle.swift`, `OfflineMapScene.swift`, `OfflineMapController.kt` | `android/app/.../map/*` | 4 | Pending |
-| Valhalla 3.9.2 on-device routing (`io.github.rallista:valhalla-mobile:0.6.6`, loose tiles, probe check) | `ClusterNav/Navigation/ValhallaEngine.swift`, `OnDeviceRouter.swift` | `android/app/.../navigation/ValhallaEngine.kt`, `OnDeviceRouter.kt` | 4 | Pending |
-| Valhalla request builder (motorcycle profile, tolls/highways, heading, alternates <= 500 km, exclusions <= 50) | `ClusterNav/Navigation/OnDeviceRouteRequest.swift` | `android/core/.../routing/OnDeviceRouteRequest.kt` | 4 | Pending |
-| Valhalla response mapper (Polyline6, maneuver shift, roundabout merge, ASCII road filter, error codes) | `ClusterNav/Navigation/OnDeviceRouteMapper.swift` | `android/core/.../routing/OnDeviceRouteMapper.kt` | 4 | Pending |
-| Route preferences, request gate, blocked road, forward route, twistiness score | `Packages/RideCore/Sources/RideCore/Routing/*` | `android/core/.../routing/*` | 4 | Pending |
-| Driving side (Auto from locale region with 76 left-hand ISO codes, Left, Right) | `Packages/RideCore/Sources/RideCore/Guidance/DrivingSide.swift` | `android/core/.../guidance/DrivingSide.kt` | 4 | Pending |
-| Route polyline math and location admission (5 s max age, 50 m accuracy, clock skew guard) | `Packages/RideCore/Sources/RideCore/Guidance/RoutePolyline.swift`, `LocationAdmission.swift` | `android/core/.../guidance/RoutePolyline.kt`, `LocationAdmission.kt` | 4 | Pending |
-| Maneuver classifier, Spanish instructions and Spanish phrases | `Packages/RideCore/Sources/RideCore/Guidance/ManeuverClassifier.swift`, `SpanishInstruction.swift`, `SpanishPhrases.swift`, `SpeechLanguage.swift` | `android/core/.../guidance/*` | 4 | Pending |
-| Guidance engine (snapping, hairpins, off-route 3-fix/15 s reroute, roundabout entry/exit, arrival 25 m) | `Packages/RideCore/Sources/RideCore/Guidance/GuidanceEngine.swift` | `android/core/.../guidance/GuidanceEngine.kt` | 4 | Pending |
-| Following turn within 150 m ("Then ...") | `GuidanceEngine.swift` | `android/core/.../guidance/GuidanceEngine.kt`, HUD pill | 4 | Pending |
-| Sharp bend warnings (0.3g/0.5g physics, hairpin detection, 20 s speech cooldown) | `Packages/RideCore/Sources/RideCore/Guidance/SharpBend.swift` | `android/core/.../guidance/SharpBend.kt` | 4 | Pending |
-| GPS gap estimation (phone-only, "Estimated, no GPS", never on dashboard or Lock Screen) | `Packages/RideCore/Sources/RideCore/Guidance/GuidanceEstimate.swift` | `android/core/.../guidance/GuidanceEstimate.kt` | 4 | Pending |
-| Speed-responsive follow camera with remote zoom bias | `Packages/RideCore/Sources/RideCore/Guidance/FollowCamera.swift` | `android/core/.../guidance/FollowCamera.kt` | 4 | Pending |
-| Ride health evaluator (priority order, direction eligibility) | `Packages/RideCore/Sources/RideCore/Session/RideHealth.swift` | `android/core/.../session/RideHealth.kt` | 4 | Pending |
-| Ride context and itinerary policy (up to 8 stops, add/skip/continue) | `Packages/RideCore/Sources/RideCore/Session/RideContext.swift`, `ItineraryPolicy.swift` | `android/core/.../session/RideContext.kt`, `ItineraryPolicy.kt` | 4 | Pending |
-| Opt-in interrupted ride recovery (24 h expiry, resume/discard) | `Packages/RideCore/Sources/RideCore/Session/RecoveryJournal.swift`, `ClusterNav/Persistence/RecoveryStore.swift` | `android/core/.../session/RecoveryJournal.kt`, `android/app/.../persistence/RecoveryStore.kt` | 4 | Pending |
-| Simulation mode (~5-minute synthetic route) | `Packages/RideCore/Sources/RideCore/Navigation/FixtureNavigationSource.swift` | `android/core/.../navigation/FixtureNavigationSource.kt` | 4 | Pending |
-| Route rehearsal (step-by-step preview and "Hear it") | `Packages/RideCore/Sources/RideCore/Guidance/RouteRehearsal.swift`, `ClusterNav/Features/RouteRehearsalView.swift` | `android/core/.../guidance/RouteRehearsal.kt`, `android/app/.../ui/ride/RouteRehearsalScreen.kt` | 4 | Pending |
-| Voice planner and Android TTS (English/Spanish, Detailed/Concise, voice picker, wake chime, speaker fallback, interruption recovery) | `Packages/RideCore/Sources/RideCore/Guidance/VoicePromptPlanner.swift`, `ClusterNav/Navigation/VoiceGuide.swift`, `SpokenVoice.swift` | `android/core/.../guidance/VoicePromptPlanner.kt`, `android/app/.../voice/AndroidVoiceGuide.kt` | 4 | Pending |
-| Persistent Ride screen, draggable planning panel, Pre-Ride Ready, route choices (up to 3, Twistiest, Avoid tolls/highways) | `ClusterNav/Features/RideView.swift`, `RidePanel.swift`, `MapTabView.swift` | `android/app/.../ui/ride/RideScreen.kt` | 4 | Pending |
-| Active ride screen (always dark, turn banner, bend pill, metrics, 5 glove-sized buttons, road blocked 500 m/2 km/reopen, details sheet, at-stop view) | `ClusterNav/Features/ActiveRideView.swift`, `RideHealthView.swift` | `android/app/.../ui/ride/ActiveRideScreen.kt` | 4 | Pending |
-| Full-screen pure-black Cockpit view | `ClusterNav/Features/ActiveRideView.swift` | `android/app/.../ui/ride/CockpitView.kt` | 4 | Pending |
-| Android `LocationManager` GPS source (no Play Services dependency) | `ClusterNav/Navigation/PlatformClients.swift` | `android/app/.../location/AndroidLocationSource.kt` | 4 | Pending |
-| Ride settings screen (voice, routes, offline maps, driving side, bends, zoom, energy saving, simulation, diagnostics tab, recovery, diagnostic log, licences, OSM credits) | `ClusterNav/Features/RideSettingsView.swift`, `VoicePickerView.swift`, `LicenceView.swift`, `MapCreditsView.swift` | `android/app/.../ui/settings/*` | 4 | Pending |
+| Pack catalogue, cells, Valhalla series check (`3.9`), PMTiles header, SHA-256 digest | `Packages/RideCore/Sources/RideCore/Packs/*` | `android/core/.../packs/*` | 4 | Done (unit tested) |
+| Pure POSIX ustar `.tar` streaming unpacker (path traversal safe) | `Packages/RideCore/Sources/RideCore/Packs/TileArchive.swift` | `android/core/.../packs/TileArchive.kt` | 4 | Done (unit tested) |
+| Offline pack store (atomic manifest, space check, single-build cutover, shared-tile removal, sweep) | `ClusterNav/Persistence/OfflinePackStore.swift`, `PackManifest.swift` | `android/app/.../packs/OfflinePackStore.kt`, `PackManifest.kt` | 4 | Done (unit tested; not yet tried on phone) |
+| Pack downloader (background WorkManager, Range resume, GitHub expired-URL restart, Wi-Fi/Data Saver rules) | `ClusterNav/Navigation/PackDownloader.swift` | `android/app/.../packs/PackDownloader.kt` | 4 | Done (unit tested; not yet tried on phone) |
+| Offline maps screen (region list, sizes, download/stop/update/remove, mobile data switch, OSM credit) | `ClusterNav/Features/OfflineMapsView.swift` | `android/app/.../ui/settings/OfflineMapsScreen.kt` | 4 | Not yet tried on phone |
+| MapLibre offline map renderer (`MapAssets` styles, fonts, sprites, `pmtiles://file://`, OSM credit pill) | `ClusterNav/Navigation/OfflineMapView.swift`, `OfflineMapStyle.swift`, `OfflineMapScene.swift`, `OfflineMapController.kt` | `android/app/.../map/*` | 4 | Done (unit tested; not yet tried on phone) |
+| Valhalla 3.9.2 on-device routing (`io.github.rallista:valhalla-mobile:0.6.6`, loose tiles, probe check) | `ClusterNav/Navigation/ValhallaEngine.swift`, `OnDeviceRouter.swift` | `android/app/.../navigation/ValhallaEngine.kt`, `OnDeviceRouter.kt` | 4 | Not yet tried on phone |
+| Valhalla request builder (motorcycle profile, tolls/highways, heading, alternates <= 500 km, exclusions <= 50) | `ClusterNav/Navigation/OnDeviceRouteRequest.swift` | `android/core/.../routing/OnDeviceRouteRequest.kt` | 4 | Done (unit tested) |
+| Valhalla response mapper (Polyline6, maneuver shift, roundabout merge, ASCII road filter, error codes) | `ClusterNav/Navigation/OnDeviceRouteMapper.swift` | `android/core/.../routing/OnDeviceRouteMapper.kt` | 4 | Done (unit tested) |
+| Route preferences, request gate, blocked road, forward route, twistiness score | `Packages/RideCore/Sources/RideCore/Routing/*` | `android/core/.../routing/*` | 4 | Done (unit tested) |
+| Driving side (Auto from locale region with 76 left-hand ISO codes, Left, Right) | `Packages/RideCore/Sources/RideCore/Guidance/DrivingSide.swift` | `android/core/.../guidance/DrivingSide.kt` | 4 | Done (unit tested) |
+| Route polyline math and location admission (5 s max age, 50 m accuracy, clock skew guard) | `Packages/RideCore/Sources/RideCore/Guidance/RoutePolyline.swift`, `LocationAdmission.swift` | `android/core/.../guidance/RoutePolyline.kt`, `LocationAdmission.kt` | 4 | Done (unit tested) |
+| Maneuver classifier, Spanish instructions and Spanish phrases | `Packages/RideCore/Sources/RideCore/Guidance/ManeuverClassifier.swift`, `SpanishInstruction.swift`, `SpanishPhrases.swift`, `SpeechLanguage.swift` | `android/core/.../guidance/*` | 4 | Done (unit tested) |
+| Guidance engine (snapping, hairpins, off-route 3-fix/15 s reroute, roundabout entry/exit, arrival 25 m) | `Packages/RideCore/Sources/RideCore/Guidance/GuidanceEngine.swift` | `android/core/.../guidance/GuidanceEngine.kt` | 4 | Done (unit tested) |
+| Following turn within 150 m ("Then ...") | `GuidanceEngine.swift` | `android/core/.../guidance/GuidanceEngine.kt`, HUD pill | 4 | Done (unit tested; not yet tried on phone) |
+| Sharp bend warnings (0.3g/0.5g physics, hairpin detection, 20 s speech cooldown) | `Packages/RideCore/Sources/RideCore/Guidance/SharpBend.swift` | `android/core/.../guidance/SharpBend.kt` | 4 | Done (build checked; not yet tried on road) |
+| GPS gap estimation (phone-only, "Estimated, no GPS", never on dashboard or Lock Screen) | `Packages/RideCore/Sources/RideCore/Guidance/GuidanceEstimate.swift` | `android/core/.../guidance/GuidanceEstimate.kt` | 4 | Done (build checked; not yet tried on road) |
+| Speed-responsive follow camera with remote zoom bias | `Packages/RideCore/Sources/RideCore/Guidance/FollowCamera.swift` | `android/core/.../guidance/FollowCamera.kt` | 4 | Done (unit tested) |
+| Ride health evaluator (priority order, direction eligibility) | `Packages/RideCore/Sources/RideCore/Session/RideHealth.swift` | `android/core/.../session/RideHealth.kt` | 4 | Done (unit tested) |
+| Ride context and itinerary policy (up to 8 stops, add/skip/continue) | `Packages/RideCore/Sources/RideCore/Session/RideContext.swift`, `ItineraryPolicy.swift` | `android/core/.../session/RideContext.kt`, `ItineraryPolicy.kt` | 4 | Done (unit tested) |
+| Opt-in interrupted ride recovery (24 h expiry, resume/discard) | `Packages/RideCore/Sources/RideCore/Session/RecoveryJournal.swift`, `ClusterNav/Persistence/RecoveryStore.swift` | `android/core/.../session/RecoveryJournal.kt`, `android/app/.../persistence/RecoveryStore.kt` | 4 | Done (unit tested; not yet tried on phone) |
+| Simulation mode (~5-minute synthetic route) | `Packages/RideCore/Sources/RideCore/Navigation/FixtureNavigationSource.swift` | `android/core/.../navigation/FixtureNavigationSource.kt` | 4 | Not yet tried on phone |
+| Route rehearsal (step-by-step preview and "Hear it") | `Packages/RideCore/Sources/RideCore/Guidance/RouteRehearsal.swift`, `ClusterNav/Features/RouteRehearsalView.swift` | `android/core/.../guidance/RouteRehearsal.kt`, `android/app/.../ui/ride/RouteRehearsalScreen.kt` | 4 | Not yet tried on phone |
+| Voice planner and Android TTS (English/Spanish, Detailed/Concise, voice picker, wake chime, speaker fallback, interruption recovery) | `Packages/RideCore/Sources/RideCore/Guidance/VoicePromptPlanner.swift`, `ClusterNav/Navigation/VoiceGuide.swift`, `SpokenVoice.swift` | `android/core/.../guidance/VoicePromptPlanner.kt`, `android/app/.../voice/AndroidVoiceGuide.kt` | 4 | Done (unit tested; not yet tried on phone) |
+| Persistent Ride screen, draggable planning panel, Pre-Ride Ready, route choices (up to 3, Twistiest, Avoid tolls/highways) | `ClusterNav/Features/RideView.swift`, `RidePanel.swift`, `MapTabView.swift` | `android/app/.../ui/ride/RideScreen.kt` | 4 | Not yet tried on phone |
+| Active ride screen (always dark, turn banner, bend pill, metrics, 5 glove-sized buttons, road blocked 500 m/2 km/reopen, details sheet, at-stop view) | `ClusterNav/Features/ActiveRideView.swift`, `RideHealthView.swift` | `android/app/.../ui/ride/ActiveRideScreen.kt` | 4 | Not yet tried on phone |
+| Full-screen pure-black Cockpit view | `ClusterNav/Features/ActiveRideView.swift` | `android/app/.../ui/ride/CockpitView.kt` | 4 | Not yet tried on phone |
+| Android `LocationManager` GPS source (no Play Services dependency) | `ClusterNav/Navigation/PlatformClients.swift` | `android/app/.../location/AndroidLocationSource.kt` | 4 | Not yet tried on phone |
+| Ride settings screen (voice, routes, offline maps, driving side, bends, zoom, energy saving, simulation, diagnostics tab, recovery, diagnostic log, licences, OSM credits) | `ClusterNav/Features/RideSettingsView.swift`, `VoicePickerView.swift`, `LicenceView.swift`, `MapCreditsView.swift` | `android/app/.../ui/settings/*` | 4 | Not yet tried on phone |
 
 ## Places, GPX, Free Ride, History, Parked Bike and Handlebar Buttons
 
 | Feature | Swift source | Android equivalent | Stage | Status |
 | --- | --- | --- | --- | --- |
-| Coordinates, OLC Plus Codes (420 reference vectors), Favourites (25 m dedupe) | `Packages/RideCore/Sources/RideCore/Destinations/Destination.swift` | `android/core/.../destinations/Destination.kt` | 5 | Pending |
-| Map link parser (Google, Apple, WhatsApp, `geo:`, coords, Plus Codes, short-link detection) | `Packages/RideCore/Sources/RideCore/Destinations/MapLink.swift`, `SharedText.swift` | `android/core/.../destinations/MapLink.kt`, `SharedText.kt` | 5 | Pending |
-| Short link redirect expander (strict host allow-list, no cookies) | `ClusterNav/Navigation/PlaceSearch.swift` | `android/app/.../places/ShortLinkExpander.kt` | 5 | Pending |
-| Place search and long-press reverse geocoding (Android `Geocoder` where available) | `ClusterNav/Navigation/PlaceSearch.swift` | `android/app/.../places/AndroidPlaceLookup.kt` | 5 | Pending |
-| Home, Work, recent places (8 max, 75 m dedupe) | `Packages/RideCore/Sources/RideCore/Destinations/SavedPlaces.swift` | `android/core/.../destinations/SavedPlaces.kt`, `android/app/.../persistence/SavedPlacesStore.kt` | 5 | Pending |
-| Ride plans (up to 20, save/use/share/import) | `Packages/RideCore/Sources/RideCore/Destinations/RidePlan.swift` | `android/core/.../destinations/RidePlan.kt`, `android/app/.../persistence/RidePlanStore.kt` | 5 | Pending |
-| Destination confirmation sheet and Stops editor (up to 8, reorder, Held-Karp shorter order) | `ClusterNav/Features/DestinationView.swift`, `StopsEditor.swift`, `StopPlanner.swift` | `android/core/.../routing/StopPlanner.kt`, `android/app/.../ui/ride/DestinationConfirmationSheet.kt`, `StopsEditorScreen.kt` | 5 | Pending |
-| Waiting destinations inbox (10 items, 7 days, mid-ride queue add/replace) | `ClusterNav/Persistence/IncomingInbox.swift` | `android/app/.../persistence/IncomingInbox.kt` | 5 | Pending |
-| GPX import, thinning, elevation profile, waypoints (100 within 2 km) | `Packages/RideCore/Sources/RideCore/Routing/GPXFile.swift`, `RouteWaypoint.swift` | `android/core/.../routing/GPXFile.kt`, `RouteWaypoint.kt` | 5 | Pending |
-| GPX route following (join, rejoin, gaps, reverse, offline start, geometry turns & rings) | `Packages/RideCore/Sources/RideCore/Routing/RouteLine.swift`, `ClusterNav/Persistence/RouteLibrary.swift` | `android/core/.../routing/RouteLine.kt`, `android/app/.../persistence/RouteLibrary.kt` | 5 | Pending |
-| GPX export and deterministic 500–750 m privacy endpoint trim | `Packages/RideCore/Sources/RideCore/Routing/GPXExport.swift` | `android/core/.../routing/GPXExport.kt` | 5 | Pending |
-| Just ride (free ride without destination: speed, time, distance, altitude, optional recording) | `ClusterNav/Features/FreeRideView.swift` | `android/app/.../ui/ride/FreeRideScreen.kt` | 5 | Pending |
-| Ride history summaries (opt-in, >= 60 s, 30 d / 100 cap + Archive, Remember destinations) | `Packages/RideCore/Sources/RideCore/History/RideHistory.swift`, `ClusterNav/Persistence/RideHistoryStore.swift` | `android/core/.../history/RideHistory.kt`, `android/app/.../persistence/RideHistoryStore.kt` | 5 | Pending |
-| GPS tracks (separate opt-in, 100 tracks / 20 000 pts, segment gaps) | `ClusterNav/Persistence/RideTrackStore.swift` | `android/app/.../persistence/RideTrackStore.kt` | 5 | Pending |
-| History tab, 30 d / All time metrics, search, filter pills, day grouping, recap detail | `ClusterNav/Features/RideRecapView.swift`, `RideRecapDetailView.swift`, `HistoryMetrics.swift` | `android/app/.../ui/history/*` | 5 | Pending |
-| Speed and elevation charts with scrubbing, multi-segment recap map | `ClusterNav/Features/RideRecapCharts.swift`, `RideRecapMap.swift` | `android/app/.../ui/history/RideRecapCharts.kt`, `RideRecapMap.kt` | 5 | Pending |
-| Share as a picture (dark navy gradient PNG, glowing cyan route, privacy trim) | `ClusterNav/Features/RideRecapCardView.swift` | `android/app/.../ui/history/RideRecapCardRenderer.kt` | 5 | Pending |
-| Save recorded ride as reusable route (with or without >= 500 m ends) | `ClusterNav/Features/RideRecapDetailView.swift` | `android/app/.../ui/history/RideRecapDetailScreen.kt` | 5 | Pending |
-| Parked bike (auto-save on disconnect, stop wait > 3 m/s, manual save, walk-back intent, background opt-in) | `ClusterNav/Features/ParkedBikeSection.swift`, `ClusterNav/Persistence/ParkedBikeStore.swift` | `android/app/.../persistence/ParkedBikeStore.kt`, `android/app/.../ui/bike/ParkedBikeSection.kt` | 5 | Pending |
-| Handlebar buttons (HID keyboard remotes + experimental dashboard buttons, recognizer, bindings, learning UI) | `Packages/RideCore/Sources/RideCore/Input/*`, `ClusterNav/Features/HandlebarButtonsView.swift`, `App/HandlebarCoordinator.swift` | `android/core/.../input/*`, `android/app/.../input/*`, `android/app/.../ui/settings/HandlebarButtonsScreen.kt` | 5 | Pending |
+| Coordinates, OLC Plus Codes (420 reference vectors), Favourites (25 m dedupe) | `Packages/RideCore/Sources/RideCore/Destinations/Destination.swift` | `android/core/.../destinations/Destination.kt` | 5 | Done (unit tested) |
+| Map link parser (Google, Apple, WhatsApp, `geo:`, coords, Plus Codes, short-link detection) | `Packages/RideCore/Sources/RideCore/Destinations/MapLink.swift`, `SharedText.swift` | `android/core/.../destinations/MapLink.kt`, `SharedText.kt` | 5 | Done (unit tested) |
+| Short link redirect expander (strict host allow-list, no cookies) | `ClusterNav/Navigation/PlaceSearch.swift` | `android/app/.../places/ShortLinkExpander.kt` | 5 | Not yet tried on phone |
+| Place search and long-press reverse geocoding (Android `Geocoder` where available) | `ClusterNav/Navigation/PlaceSearch.swift` | `android/app/.../places/AndroidPlaceLookup.kt` | 5 | Not yet tried on phone |
+| Home, Work, recent places (8 max, 75 m dedupe) | `Packages/RideCore/Sources/RideCore/Destinations/SavedPlaces.swift` | `android/core/.../destinations/SavedPlaces.kt`, `android/app/.../persistence/Stage5Stores.kt` | 5 | Done (unit tested) |
+| Ride plans (up to 20, save/use/share/import) | `Packages/RideCore/Sources/RideCore/Destinations/RidePlan.swift` | `android/core/.../destinations/RidePlan.kt`, `android/app/.../persistence/Stage5Stores.kt` | 5 | Done (unit tested) |
+| Destination confirmation sheet and Stops editor (up to 8, reorder, Held-Karp shorter order) | `ClusterNav/Features/DestinationView.swift`, `StopsEditor.swift`, `StopPlanner.swift` | `android/core/.../routing/StopPlanner.kt`, `android/app/.../ui/ride/DestinationAndStopsScreens.kt` | 5 | Done (unit tested; not yet tried on phone) |
+| Waiting destinations inbox (10 items, 7 days, mid-ride queue add/replace) | `ClusterNav/Persistence/IncomingInbox.swift` | `android/app/.../persistence/Stage5Stores.kt` | 5 | Not yet tried on phone |
+| GPX import, thinning, elevation profile, waypoints (100 within 2 km) | `Packages/RideCore/Sources/RideCore/Routing/GPXFile.swift`, `RouteWaypoint.swift` | `android/core/.../routing/GPXFile.kt`, `RouteWaypoint.kt` | 5 | Done (unit tested) |
+| GPX route following (join, rejoin, gaps, reverse, offline start, geometry turns & rings) | `Packages/RideCore/Sources/RideCore/Routing/RouteLine.swift`, `ClusterNav/Persistence/RouteLibrary.swift` | `android/core/.../routing/RouteLine.kt`, `android/app/.../persistence/Stage5Stores.kt` | 5 | Done (unit tested) |
+| GPX export and deterministic 500–750 m privacy endpoint trim | `Packages/RideCore/Sources/RideCore/Routing/GPXExport.swift` | `android/core/.../routing/GPXExport.kt` | 5 | Done (unit tested) |
+| Just ride (free ride without destination: speed, time, distance, altitude, optional recording) | `ClusterNav/Features/FreeRideView.swift` | `android/app/.../ui/ride/FreeRideScreen.kt` | 5 | Not yet tried on phone |
+| Ride history summaries (opt-in, >= 60 s, 30 d / 100 cap + Archive, Remember destinations) | `Packages/RideCore/Sources/RideCore/History/RideHistory.swift`, `ClusterNav/Persistence/RideHistoryStore.swift` | `android/core/.../history/RideHistory.kt`, `android/app/.../persistence/Stage5Stores.kt` | 5 | Done (unit tested; not yet tried on phone) |
+| GPS tracks (separate opt-in, 100 tracks / 20 000 pts, segment gaps) | `ClusterNav/Persistence/RideTrackStore.swift` | `android/app/.../persistence/Stage5Stores.kt` | 5 | Not yet tried on phone |
+| History tab, 30 d / All time metrics, search, filter pills, day grouping, recap detail | `ClusterNav/Features/RideRecapView.swift`, `RideRecapDetailView.swift`, `HistoryMetrics.swift` | `android/app/.../ui/history/HistoryScreen.kt` | 5 | Not yet tried on phone |
+| Speed and elevation charts with scrubbing, multi-segment recap map | `ClusterNav/Features/RideRecapCharts.swift`, `RideRecapMap.swift` | `android/app/.../ui/history/HistoryScreen.kt` | 5 | Not yet tried on phone |
+| Share as a picture (dark navy gradient PNG, glowing cyan route, privacy trim) | `ClusterNav/Features/RideRecapCardView.swift` | `android/app/.../ui/history/RideRecapCardRenderer.kt` | 5 | Not yet tried on phone |
+| Save recorded ride as reusable route (with or without >= 500 m ends) | `ClusterNav/Features/RideRecapDetailView.swift` | `android/app/.../ui/history/HistoryScreen.kt` | 5 | Not yet tried on phone |
+| Parked bike (auto-save on disconnect, stop wait > 3 m/s, manual save, walk-back intent, background opt-in) | `ClusterNav/Features/ParkedBikeSection.swift`, `ClusterNav/Persistence/ParkedBikeStore.swift` | `android/app/.../persistence/Stage5Stores.kt`, `android/app/.../ui/bike/ParkedBikeSection.kt` | 5 | Not yet tried on phone |
+| Handlebar buttons (HID keyboard remotes + experimental dashboard buttons, recognizer, bindings, learning UI) | `Packages/RideCore/Sources/RideCore/Input/*`, `ClusterNav/Features/HandlebarButtonsView.swift`, `App/HandlebarCoordinator.swift` | `android/core/.../input/*`, `android/app/.../input/HandlebarCoordinator.kt`, `android/app/.../ui/settings/HandlebarButtonsScreen.kt` | 5 | Done (unit tested; not yet tried on hardware) |
 
 ## Group rides (protocol 2)
 
 | Feature | Swift source | Android equivalent | Stage | Status |
 | --- | --- | --- | --- | --- |
-| Group invite, 16 B secret, base64url fragment, HKDF-SHA256 room and key | `Packages/RideCore/Sources/RideCore/Group/GroupInvite.swift` | `android/core/.../group/GroupInvite.kt` | 6 | Pending |
-| Group message v1 JSON codec, AES-256-GCM sealing, 2048 B cap, strict validation | `Packages/RideCore/Sources/RideCore/Group/GroupMessage.swift` | `android/core/.../group/GroupMessage.kt` | 6 | Pending |
-| Group roster (32 max, 25 s stale, 60 s stopped, notes/help dedupe & lifetime, LWW meet/plan, gap) | `Packages/RideCore/Sources/RideCore/Group/GroupRoster.swift` | `android/core/.../group/GroupRoster.kt` | 6 | Pending |
-| Relay protocol 2 frames (`relay <n>`, `got`, `keep`) | `Packages/RideCore/Sources/RideCore/Group/RelayFrame.swift` | `android/core/.../group/RelayFrame.kt` | 6 | Pending |
-| WebSocket transport (`wss://<relayHost>/v1/room/<room>`, backoff, network callback, 8192 B limit, hidden without `relayHost`) | `ClusterNav/Group/GroupTransport.swift` | `android/app/.../group/GroupTransport.kt` | 6 | Pending |
-| Group ride controller (12 h lifetime, cadence 2/6/10 s, manual rejoin, Lead/Sweep separation alert, voice news) | `ClusterNav/Group/GroupRide.swift` | `android/app/.../group/GroupRideController.kt` | 6 | Pending |
-| Group sheet, QR invite, 6 quick messages, meeting point, shared route follow, map friend/edge arrows | `ClusterNav/Features/GroupViews.swift`, `ClusterNav/Group/GroupMapLayer.swift` | `android/app/.../ui/group/GroupSheet.kt`, `android/app/.../map/GroupMapOverlay.kt` | 6 | Pending |
+| Group invite, 16 B secret, base64url fragment, HKDF-SHA256 room and key | `Packages/RideCore/Sources/RideCore/Group/GroupInvite.swift` | `android/core/.../group/GroupInvite.kt` | 6 | Done (unit tested) |
+| Group message v1 JSON codec, AES-256-GCM sealing, 2048 B cap, strict validation | `Packages/RideCore/Sources/RideCore/Group/GroupMessage.swift` | `android/core/.../group/GroupMessage.kt` | 6 | Done (unit tested) |
+| Group roster (32 max, 25 s stale, 60 s stopped, notes/help dedupe & lifetime, LWW meet/plan, gap) | `Packages/RideCore/Sources/RideCore/Group/GroupRoster.swift` | `android/core/.../group/GroupRoster.kt` | 6 | Done (unit tested) |
+| Relay protocol 2 frames (`relay <n>`, `got`, `keep`) | `Packages/RideCore/Sources/RideCore/Group/RelayFrame.swift` | `android/core/.../group/RelayFrame.kt` | 6 | Done (unit tested) |
+| WebSocket transport (`wss://<relayHost>/v1/room/<room>`, backoff, network callback, 8192 B limit, hidden without `relayHost`) | `ClusterNav/Group/GroupTransport.swift` | `android/app/.../group/GroupTransport.kt` | 6 | Not yet tried on phone |
+| Group ride controller (12 h lifetime, cadence 2/6/10 s, manual rejoin, Lead/Sweep separation alert, voice news) | `ClusterNav/Group/GroupRide.swift` | `android/app/.../group/GroupRideController.kt` | 6 | Not yet tried on phone |
+| Group sheet, QR invite, 6 quick messages, meeting point, shared route follow, map friend/edge arrows | `ClusterNav/Features/GroupViews.swift`, `ClusterNav/Group/GroupMapLayer.swift` | `android/app/.../ui/group/GroupSheet.kt`, `OfflineMapView.kt` | 6 | Not yet tried on phone |
 
 ## Around the app
 
 | Feature | Swift source | Android equivalent | Stage | Status |
 | --- | --- | --- | --- | --- |
-| Ongoing Lock Screen navigation notification (turn, arrival, bike status, Road blocked & Skip stop actions, Free Ride chronometer, paused when stale) | `ClusterNavWidgets/RideLiveActivityWidget.swift`, `Shared/RideActivityAttributes.swift`, `Shared/RideActionIntents.swift` | `android/app/.../service/RideNotificationBuilder.kt`, `RideActionReceiver.kt` | 7 | Pending |
-| Home Screen widgets (Parked bike, Quick ride — privacy-minimal snapshot) | `ClusterNavWidgets/QuickWidgets.swift`, `Shared/WidgetSnapshot.swift` | `android/app/.../widgets/*` (Jetpack Glance) | 7 | Pending |
-| App shortcuts (Home, Work, Just ride, Parked bike, Group ride) | Siri AppIntents | `android/app/.../shortcuts/ShortcutsHelper.kt`, `res/xml/shortcuts.xml` | 7 | Pending |
-| Receiving shared places, `geo:`, `n250ride://`, group invites and `.gpx` files | `ClusterNavShare/ShareViewController.swift`, `Shared/ShareInbox.swift` | `MainActivity` intent filters + `IncomingInbox` | 7 | Pending |
-| Two-page onboarding walkthrough | `ClusterNav/Features/OnboardingView.swift` | `android/app/.../ui/onboarding/OnboardingScreen.kt` | 7 | Pending |
-| TalkBack accessibility, large text scaling, reduce motion, dark theme, thermal energy saving | App-wide | Compose semantics, adaptive rows, `RideTheme`, `PowerManager` thermal listener | 7 | Pending |
+| Ongoing Lock Screen navigation notification (turn, arrival, bike status, Road blocked & Skip stop actions, Free Ride chronometer, paused when stale) | `ClusterNavWidgets/RideLiveActivityWidget.swift`, `Shared/RideActivityAttributes.swift`, `Shared/RideActionIntents.swift` | `android/app/.../service/RideNotificationBuilder.kt`, `RideActionReceiver.kt` | 7 | Not yet tried on phone |
+| Home Screen widgets (Parked bike, Quick ride — privacy-minimal snapshot) | `ClusterNavWidgets/QuickWidgets.swift`, `Shared/WidgetSnapshot.swift` | `android/app/.../widgets/*` (Jetpack Glance) | 7 | Not yet tried on phone |
+| App shortcuts (Home, Work, Just ride, Parked bike, Group ride) | Siri AppIntents | `android/app/src/main/res/xml/shortcuts.xml`, `MainActivity.kt` | 7 | Not yet tried on phone |
+| Receiving shared places, `geo:`, `n250ride://`, group invites and `.gpx` files | `ClusterNavShare/ShareViewController.swift`, `Shared/ShareInbox.swift` | `MainActivity.kt` intent filters + `IncomingInbox` | 7 | Not yet tried on phone |
+| Two-page onboarding walkthrough | `ClusterNav/Features/OnboardingView.swift` | `android/app/.../ui/onboarding/OnboardingScreen.kt` | 7 | Not yet tried on phone |
+| TalkBack accessibility, large text scaling, reduce motion, dark theme, thermal energy saving | App-wide | Compose semantics, adaptive layouts, `RideTheme`, `PowerManager` thermal listener | 7 | Not yet tried on phone |
 
 ## Google Play readiness
 
 | Feature | Swift source | Android equivalent | Stage | Status |
 | --- | --- | --- | --- | --- |
-| Prominent disclosure and consent screen before Notification Access settings | Android-only (`docs/android.md`) | `android/app/.../ui/googlemaps/NotificationAccessConsentScreen.kt` | 8 | Pending |
-| Permission rationales (Location, Background Location, Bluetooth, Notifications) | `Info.plist` usage descriptions | In-app rationale dialogs and cards | 8 | Pending |
-| Android backup exclusion rules matching iOS exclusions | `isExcludedFromBackup` | `res/xml/backup_rules.xml`, `res/xml/data_extraction_rules.xml` | 8 | Pending |
-| Privacy policy covering both iPhone and Android | `docs/privacy.html` | Updated `docs/privacy.html` | 8 | Pending |
-| Play Store listing, Data Safety answers, FGS and Notification Listener justifications | `docs/app-store/README.md` | `docs/google-play/README.md` | 8 | Pending |
-| Third-party notices for Android dependencies | `THIRD_PARTY_NOTICES.md` | Updated `THIRD_PARTY_NOTICES.md` and in-app viewer | 8 | Pending |
-| Unsigned release bundle (`.aab`) with R8 rules | `build-unsigned-ipa.yml` | `android/app/build/outputs/bundle/release/app-release.aab` | 8 | Pending |
-| Owner testing guide (home, parked bike, familiar road) | `docs/dashboard-validation.md` | `docs/android-testing.md` | 9 | Pending |
+| Prominent disclosure and consent screen before Notification Access settings | Android-only (`docs/android.md`) | `android/app/.../ui/googlemaps/NotificationAccessConsentScreen.kt` | 8 | Not yet tried on phone |
+| Permission rationales (Location, Background Location, Bluetooth, Notifications) | `Info.plist` usage descriptions | In-app disclosure and rationale cards | 8 | Not yet tried on phone |
+| Android backup exclusion rules matching iOS exclusions | `isExcludedFromBackup` | `res/xml/backup_rules.xml`, `res/xml/data_extraction_rules.xml` | 8 | Done (build checked) |
+| Privacy policy covering both iPhone and Android | `docs/privacy.html` | Updated `docs/privacy.html` | 8 | Done |
+| Play Store listing, Data Safety answers, FGS and Notification Listener justifications | `docs/app-store/README.md` | `docs/google-play/README.md` | 8 | Done |
+| Third-party notices for Android dependencies | `THIRD_PARTY_NOTICES.md` | Updated `THIRD_PARTY_NOTICES.md` and in-app viewer | 8 | Done |
+| Unsigned release bundle (`.aab`) with R8 rules | `build-unsigned-ipa.yml` | `android/app/build/outputs/bundle/release/app-release.aab` | 8 | Done (build checked) |
+| Owner testing guide (home, parked bike, familiar road) | `docs/dashboard-validation.md` | `docs/android-testing.md` | 9 | Done |
 
 ## Differences because there is no Apple Maps on Android
 

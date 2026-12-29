@@ -1,0 +1,106 @@
+package com.clusternav.android.service
+
+import android.app.Notification
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationCompat
+import com.clusternav.android.MainActivity
+import com.clusternav.android.ui.ride.formatDistance
+import com.clusternav.android.ui.ride.maneuverLabel
+import com.clusternav.core.domain.NavigationSnapshot
+import com.clusternav.core.domain.NavigationState
+import com.clusternav.core.session.RideHealth
+
+object RideNotificationBuilder {
+    const val CHANNEL_ID = "clusternav_ride"
+    const val ACTION_ROAD_BLOCKED = "com.clusternav.android.ACTION_ROAD_BLOCKED"
+    const val ACTION_SKIP_STOP = "com.clusternav.android.ACTION_SKIP_STOP"
+
+    fun build(
+        context: Context,
+        snapshot: NavigationSnapshot?,
+        health: RideHealth?,
+        bikeConnected: Boolean,
+        hasStop: Boolean,
+        freeRideStartedAtMs: Long? = null
+    ): Notification {
+        val openApp = PendingIntent.getActivity(
+            context,
+            0,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_directions)
+            .setContentIntent(openApp)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
+
+        val bikeLabel = if (bikeConnected) "Bike connected" else "Bike not connected"
+
+        if (freeRideStartedAtMs != null) {
+            return builder
+                .setContentTitle("Just riding")
+                .setContentText(bikeLabel)
+                .setUsesChronometer(true)
+                .setWhen(freeRideStartedAtMs)
+                .build()
+        }
+
+        // Never show a stale turn arrow or GPS-gap estimate on the Lock Screen.
+        val eligible = health?.directionEligible == true && snapshot != null
+        if (!eligible) {
+            val statusText = health?.primary?.message ?: "Guidance paused"
+            return builder
+                .setContentTitle("ClusterNav · Paused")
+                .setContentText("$statusText · $bikeLabel")
+                .build()
+        }
+
+        if (snapshot.state == NavigationState.Arrived) {
+            return builder
+                .setContentTitle("You have arrived")
+                .setContentText(bikeLabel)
+                .build()
+        }
+
+        val step = snapshot.step
+        val title = if (step != null) {
+            "${formatDistance(step.distanceMetres)} · ${maneuverLabel(step.maneuver, step.roundaboutExit)}"
+        } else {
+            "Navigating"
+        }
+        val detail = buildString {
+            step?.roadText?.takeIf { it.isNotBlank() }?.let { append("$it · ") }
+            snapshot.remainingMetres?.let { append("${formatDistance(it)} left · ") }
+            append(bikeLabel)
+        }
+        builder.setContentTitle(title).setContentText(detail)
+
+        val blockedIntent = PendingIntent.getBroadcast(
+            context,
+            1,
+            Intent(context, RideActionReceiver::class.java).setAction(ACTION_ROAD_BLOCKED),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        builder.addAction(0, "Road blocked", blockedIntent)
+
+        if (hasStop) {
+            val skipIntent = PendingIntent.getBroadcast(
+                context,
+                2,
+                Intent(context, RideActionReceiver::class.java).setAction(ACTION_SKIP_STOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(0, "Skip stop", skipIntent)
+        }
+
+        return builder.build()
+    }
+}

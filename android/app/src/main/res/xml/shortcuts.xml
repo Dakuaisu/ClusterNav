@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="home"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_compass"
+        android:shortcutShortLabel="@string/shortcut_home">
+        <intent
+            android:action="com.clusternav.android.SHORTCUT_HOME"
+            android:targetPackage="com.clusternav.android"
+            android:targetClass="com.clusternav.android.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="work"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_myplaces"
+        android:shortcutShortLabel="@string/shortcut_work">
+        <intent
+            android:action="com.clusternav.android.SHORTCUT_WORK"
+            android:targetPackage="com.clusternav.android"
+            android:targetClass="com.clusternav.android.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="free_ride"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_directions"
+        android:shortcutShortLabel="@string/shortcut_free_ride">
+        <intent
+            android:action="com.clusternav.android.SHORTCUT_FREE_RIDE"
+            android:targetPackage="com.clusternav.android"
+            android:targetClass="com.clusternav.android.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="parked_bike"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_mylocation"
+        android:shortcutShortLabel="@string/shortcut_parked_bike">
+        <intent
+            android:action="com.clusternav.android.SHORTCUT_PARKED_BIKE"
+            android:targetPackage="com.clusternav.android"
+            android:targetClass="com.clusternav.android.MainActivity" />
+    </shortcut>
+</shortcuts>

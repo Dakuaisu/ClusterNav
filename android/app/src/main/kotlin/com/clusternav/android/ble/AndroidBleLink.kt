@@ -515,7 +515,7 @@ class AndroidBleLink(
         payload: ByteArray,
         writeType: Int
     ): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        activeGatt.writeCharacteristic(characteristic, payload, writeType) == BluetoothGatt.GATT_SUCCESS
+        activeGatt.writeCharacteristic(characteristic, payload, writeType) == android.bluetooth.BluetoothStatusCodes.SUCCESS
     } else {
         @Suppress("DEPRECATION")
         characteristic.writeType = writeType
@@ -1051,7 +1051,7 @@ class AndroidBleLink(
         gatt.setCharacteristicNotification(ch, true)
         val cccd = ch.getDescriptor(UUID.fromString(CCCD_UUID)) ?: return false
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            gatt.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == BluetoothGatt.GATT_SUCCESS
+            gatt.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == android.bluetooth.BluetoothStatusCodes.SUCCESS
         } else {
             @Suppress("DEPRECATION")
             cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE

@@ -14,7 +14,9 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import com.clusternav.android.ClusterNavApplication
 import com.clusternav.android.MainActivity
+import com.clusternav.core.domain.BikeLinkState
 
 class RideForegroundService : Service() {
 
@@ -29,9 +31,22 @@ class RideForegroundService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        val title = intent?.getStringExtra(EXTRA_TITLE) ?: "ClusterNav active"
-        val detail = intent?.getStringExtra(EXTRA_DETAIL) ?: "Keeping dashboard link open"
-        val notification = buildNotification(title, detail)
+        val notification = if (intent?.action == ACTION_UPDATE_RIDE) {
+            val app = applicationContext as? ClusterNavApplication
+            val ui = app?.container?.ownNavigation?.ui?.value
+            val bikeReady = app?.container?.bikeLink?.state?.value is BikeLinkState.Ready
+            RideNotificationBuilder.build(
+                context = this,
+                snapshot = ui?.snapshot,
+                health = ui?.health,
+                bikeConnected = bikeReady,
+                hasStop = ui?.activeContext?.itinerary?.stop != null
+            )
+        } else {
+            val title = intent?.getStringExtra(EXTRA_TITLE) ?: "ClusterNav active"
+            val detail = intent?.getStringExtra(EXTRA_DETAIL) ?: "Keeping dashboard link open"
+            buildNotification(title, detail)
+        }
         val fgsType = computeAllowedForegroundServiceType(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
@@ -46,7 +61,7 @@ class RideForegroundService : Service() {
     private fun ensureChannel() {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channel = NotificationChannel(
-            CHANNEL_ID,
+            RideNotificationBuilder.CHANNEL_ID,
             "Active ride & dashboard link",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
@@ -57,7 +72,7 @@ class RideForegroundService : Service() {
     }
 
     private fun buildNotification(title: String, detail: String) =
-        NotificationCompat.Builder(this, CHANNEL_ID)
+        NotificationCompat.Builder(this, RideNotificationBuilder.CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .setContentTitle(title)
             .setContentText(detail)
@@ -76,9 +91,10 @@ class RideForegroundService : Service() {
             .build()
 
     companion object {
-        const val CHANNEL_ID = "clusternav_ride_active"
+        const val CHANNEL_ID = RideNotificationBuilder.CHANNEL_ID
         const val NOTIFICATION_ID = 1001
         const val ACTION_START = "com.clusternav.android.action.START_RIDE_SERVICE"
+        const val ACTION_UPDATE_RIDE = "com.clusternav.android.action.UPDATE_RIDE_NOTIFICATION"
         const val ACTION_STOP = "com.clusternav.android.action.STOP_RIDE_SERVICE"
         const val EXTRA_TITLE = "title"
         const val EXTRA_DETAIL = "detail"
@@ -88,6 +104,13 @@ class RideForegroundService : Service() {
                 action = ACTION_START
                 putExtra(EXTRA_TITLE, title)
                 putExtra(EXTRA_DETAIL, detail)
+            }
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun updateRideNotification(context: Context) {
+            val intent = Intent(context, RideForegroundService::class.java).apply {
+                action = ACTION_UPDATE_RIDE
             }
             ContextCompat.startForegroundService(context, intent)
         }

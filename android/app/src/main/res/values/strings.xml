@@ -1,4 +1,8 @@
 <resources>
     <string name="app_name">ClusterNav</string>
     <string name="notification_listener_label">ClusterNav Google Maps reader</string>
+    <string name="shortcut_home">Home</string>
+    <string name="shortcut_work">Work</string>
+    <string name="shortcut_free_ride">Just ride</string>
+    <string name="shortcut_parked_bike">Parked bike</string>
 </resources>

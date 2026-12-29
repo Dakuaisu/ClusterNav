@@ -6,14 +6,41 @@ import com.clusternav.android.ble.AndroidBleLink
 import com.clusternav.android.ble.BikeLinkController
 import com.clusternav.android.ble.HondaKeyStore
 import com.clusternav.android.googlemaps.GoogleMapsBridge
+import com.clusternav.android.group.GroupRideController
+import com.clusternav.android.input.HandlebarCoordinator
+import com.clusternav.android.location.AndroidLocationSource
+import com.clusternav.android.navigation.OnDeviceRouter
+import com.clusternav.android.navigation.OwnNavigationController
+import com.clusternav.android.navigation.ValhallaEngine
+import com.clusternav.android.packs.OfflinePackStore
+import com.clusternav.android.packs.OkHttpPackDownloader
+import com.clusternav.android.persistence.HeldRoutes
+import com.clusternav.android.persistence.IncomingInbox
+import com.clusternav.android.persistence.ParkedBikeStore
+import com.clusternav.android.persistence.RecoveryStore
+import com.clusternav.android.persistence.RideHistoryStore
+import com.clusternav.android.persistence.RidePlanStore
+import com.clusternav.android.persistence.RideSettingsStore
+import com.clusternav.android.persistence.RideTrackStore
+import com.clusternav.android.persistence.RouteLibrary
+import com.clusternav.android.persistence.SavedPlacesStore
+import com.clusternav.android.places.AndroidPlaceLookup
+import com.clusternav.android.places.ShortLinkExpander
 import com.clusternav.android.status.PhoneStatusProvider
 import com.clusternav.android.ui.bike.BikeReportsStore
+import com.clusternav.android.voice.AndroidVoiceGuide
+import com.clusternav.android.widgets.WidgetSnapshotStore
 import com.clusternav.core.diagnostics.DiagnosticsLog
 import com.clusternav.core.domain.RideClock
 import com.clusternav.core.domain.SystemRideClock
-import com.clusternav.core.guidance.DrivingSidePreference
+import com.clusternav.core.history.RideAbout
+import com.clusternav.core.history.RideSummary
+import com.clusternav.core.history.RideTrack
+import com.clusternav.core.history.TrackPoint
+import com.clusternav.core.input.RiderAction
 import com.clusternav.core.protocol.GeneralStatusProfile
 import com.clusternav.core.session.PhoneStatus
+import com.clusternav.core.session.RideId
 import com.clusternav.core.session.SessionConfiguration
 import com.clusternav.core.session.SessionCoordinator
 import kotlinx.coroutines.CoroutineScope
@@ -26,9 +53,20 @@ class AppContainer(context: Context) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val clock: RideClock = SystemRideClock()
     val diagnosticsLog = DiagnosticsLog(capacity = 500)
+    val settingsStore = RideSettingsStore(appContext)
     val bikeReportsStore = BikeReportsStore(appContext.noBackupFilesDir)
     val hondaKeyStore = HondaKeyStore(appContext)
-    var drivingSidePreference: DrivingSidePreference = DrivingSidePreference.AUTOMATIC
+    val savedPlacesStore = SavedPlacesStore(appContext.filesDir)
+    val ridePlanStore = RidePlanStore(appContext.filesDir)
+    val routeLibrary = RouteLibrary(appContext.filesDir)
+    val historyStore = RideHistoryStore(appContext.noBackupFilesDir)
+    val trackStore = RideTrackStore(appContext.noBackupFilesDir)
+    val parkedBikeStore = ParkedBikeStore(appContext.noBackupFilesDir)
+    val incomingInbox = IncomingInbox(appContext.noBackupFilesDir)
+    val heldRoutes = HeldRoutes(appContext.noBackupFilesDir)
+    val shortLinkExpander = ShortLinkExpander()
+    val handlebarCoordinator = HandlebarCoordinator(appContext, clock)
+
     val coordinator = SessionCoordinator(
         clock = clock,
         configuration = SessionConfiguration(
@@ -40,7 +78,12 @@ class AppContainer(context: Context) {
         )
     ).apply {
         phoneStatus = PhoneStatus(phoneModel = Build.MODEL?.take(24) ?: "Android")
-        onIntentChange = { diagnosticsLog.record(DiagnosticsLog.Event.Dashboard(DiagnosticsLog.DashboardSummary.from(it)), clock.now) }
+        onIntentChange = {
+            diagnosticsLog.record(
+                DiagnosticsLog.Event.Dashboard(DiagnosticsLog.DashboardSummary.from(it)),
+                clock.now
+            )
+        }
     }
     val phoneStatusProvider = PhoneStatusProvider(appContext, clock, coordinator)
     val bikeLink: BikeLinkController = AndroidBleLink(
@@ -56,6 +99,154 @@ class AppContainer(context: Context) {
         context = appContext,
         clock = clock,
         coordinator = coordinator,
-        drivingSideProvider = { drivingSidePreference.resolved() }
+        drivingSideProvider = { settingsStore.settings.value.drivingSide.resolved() }
     )
+    val packDownloader = OkHttpPackDownloader(
+        networkCheck = { OkHttpPackDownloader.currentNetwork(appContext) },
+        context = appContext
+    )
+    val packStore = OfflinePackStore(
+        storageDir = appContext.noBackupFilesDir,
+        catalogueAddress = BuildConfig.PACK_CATALOGUE_URL.takeIf { it.isNotBlank() },
+        transfers = packDownloader,
+        prefsGetter = { prefs.getBoolean("packsUseMobileData", false) },
+        prefsSetter = { prefs.edit().putBoolean("packsUseMobileData", it).apply() },
+        networkProvider = { OkHttpPackDownloader.currentNetwork(appContext) },
+        scope = appScope
+    )
+    val router = OnDeviceRouter(
+        packs = packStore,
+        engine = ValhallaEngine(appContext),
+        scope = appScope
+    )
+    val locationSource = AndroidLocationSource(appContext, clock)
+    val placeLookup = AndroidPlaceLookup(appContext)
+    val voiceGuide = AndroidVoiceGuide(appContext, clock)
+    val recoveryStore = RecoveryStore(
+        storageDir = appContext.noBackupFilesDir,
+        isEnabled = { settingsStore.settings.value.recoveryEnabled }
+    )
+    val groupRide = GroupRideController(appContext, clock, locationSource, voiceGuide, appScope)
+    val ownNavigation = OwnNavigationController(
+        context = appContext,
+        clock = clock,
+        location = locationSource,
+        router = router,
+        packs = packStore,
+        coordinator = coordinator,
+        bikeLink = bikeLink,
+        settingsStore = settingsStore,
+        recoveryStore = recoveryStore,
+        voice = voiceGuide,
+        scope = appScope
+    )
+
+    private var activeTrackPoints = mutableListOf<TrackPoint>()
+    private var activeRideId: RideId? = null
+
+    init {
+        packStore.changeRoutingTiles = { change, done ->
+            router.changeRoutingTiles(change, done)
+        }
+        packStore.start()
+        groupRide.onHelpChanged = { help -> coordinator.groupNeedsHelp = help }
+        bikeLink.onDashboardButton = { event -> handlebarCoordinator.handleDashboardEvent(event) }
+        handlebarCoordinator.onAction = { action -> performRiderAction(action) }
+
+        ownNavigation.onRideStarted = { ctx ->
+            activeRideId = ctx.id
+            activeTrackPoints = mutableListOf()
+            val s = settingsStore.settings.value
+            if (s.rememberDestinations) {
+                savedPlacesStore.recordRecent(ctx.itinerary.final.label, ctx.itinerary.final.coordinate, true)
+            }
+        }
+        ownNavigation.onRideLocationSample = { sample ->
+            if (activeRideId != null && settingsStore.settings.value.recordGpsTracks) {
+                activeTrackPoints.add(
+                    TrackPoint(
+                        latitude = sample.coordinate.latitude,
+                        longitude = sample.coordinate.longitude,
+                        timestampMs = sample.timestampMs,
+                        speedMps = sample.cleanSpeed,
+                        altitudeMetres = sample.cleanAltitude
+                    )
+                )
+            }
+            if (parkedBikeStore.waitingForStop && (sample.cleanSpeed ?: 99.0) <= 1.0) {
+                parkedBikeStore.onStoppedIfWaiting(sample.coordinate, clock.wallNowMs)
+                updateWidgetSnapshot()
+            }
+        }
+        ownNavigation.onRideCompleted = { ctx, startedAtMs, metres ->
+            val nowMs = clock.wallNowMs
+            val elapsedSec = ((nowMs - startedAtMs) / 1000.0).coerceAtLeast(0.0)
+            val s = settingsStore.settings.value
+            if (s.recordRideHistory && elapsedSec >= 60.0) {
+                historyStore.record(
+                    RideSummary(
+                        id = ctx.id,
+                        title = if (s.rememberDestinations) ctx.itinerary.final.label else "Ride",
+                        startedAtMs = startedAtMs,
+                        lastObservedAtMs = nowMs,
+                        activeSeconds = elapsedSec,
+                        estimatedMetres = metres,
+                        outcome = RideSummary.Outcome.COMPLETED,
+                        revision = 1,
+                        consentEpoch = "local",
+                        about = RideAbout(
+                            title = if (s.rememberDestinations) ctx.itinerary.final.label else null,
+                            isFree = false,
+                            inGroup = groupRide.ui.value.active
+                        )
+                    ),
+                    nowMs = nowMs
+                )
+            }
+            if (s.recordGpsTracks && activeTrackPoints.isNotEmpty()) {
+                trackStore.save(RideTrack(ctx.id, activeTrackPoints.toList()))
+            }
+            activeRideId = null
+            activeTrackPoints = mutableListOf()
+        }
+        ownNavigation.onRideEnded = {
+            activeRideId = null
+            activeTrackPoints = mutableListOf()
+        }
+
+        incomingInbox.prune(clock.wallNowMs)
+        updateWidgetSnapshot()
+        diagnosticsLog.record(
+            DiagnosticsLog.Event.AppLaunched(live = !settingsStore.settings.value.simulationMode),
+            clock.now
+        )
+    }
+
+    fun updateWidgetSnapshot() {
+        val parked = parkedBikeStore.parked.value
+        val places = savedPlacesStore.places.value
+        WidgetSnapshotStore.write(
+            context = appContext,
+            parkedLat = parked?.coordinate?.latitude,
+            parkedLon = parked?.coordinate?.longitude,
+            hasHome = places.home != null,
+            hasWork = places.work != null
+        )
+    }
+
+    private fun performRiderAction(action: RiderAction) {
+        when (action) {
+            RiderAction.REPEAT_INSTRUCTION -> ownNavigation.repeatInstruction()
+            RiderAction.SKIP_STOP -> ownNavigation.skipStop()
+            RiderAction.ROAD_BLOCKED -> ownNavigation.blockRoadAhead(500.0)
+            RiderAction.TOGGLE_VOICE -> {
+                settingsStore.update { it.copy(voiceEnabled = !it.voiceEnabled) }
+                ownNavigation.syncVoiceConfig()
+            }
+            RiderAction.RECENTRE_MAP -> ownNavigation.recenter()
+            RiderAction.ZOOM_IN -> ownNavigation.nudgeZoom(-1)
+            RiderAction.ZOOM_OUT -> ownNavigation.nudgeZoom(1)
+            else -> action.note?.let { groupRide.sendQuickNote(it) }
+        }
+    }
 }

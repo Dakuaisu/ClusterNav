@@ -215,7 +215,13 @@ fun BikeScreen(
                                     onClick = { permissionLauncher.launch(requiredPermissions) }
                                 ) { Text("Allow Bluetooth") }
                                 BluetoothUnavailableReason.POWERED_OFF -> Button(
-                                    onClick = { context.startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) }
+                                    onClick = {
+                                        try {
+                                            context.startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+                                        } catch (_: SecurityException) {
+                                            permissionLauncher.launch(requiredPermissions)
+                                        }
+                                    }
                                 ) { Text("Turn on Bluetooth") }
                                 BluetoothUnavailableReason.UNSUPPORTED -> OutlinedButton(
                                     onClick = { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }

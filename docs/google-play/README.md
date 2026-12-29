@@ -1,0 +1,54 @@
+# Google Play preparation notes
+
+Draft submission notes for the Android build of ClusterNav (`com.clusternav.android`). This build is **not yet signed, published, or tested on physical Android phones or motorcycles**.
+
+## Store listing (British English)
+
+- **App name:** ClusterNav
+- **Short description:** Turn-by-turn navigation for motorcycle dashboards. Offline maps or Google Maps.
+- **Full description:**
+  ClusterNav sends clean turn-by-turn directions from your Android phone to a compatible motorcycle dashboard over Bluetooth LE.
+
+  Tested first on the Bajaj Pulsar N250 monochrome LCD cluster. Experimental profiles are also included for Suzuki Ride Connect, TVS Ntorq/Jupiter/Raider, TVS Apache RTR 160 2V (2025), Royal Enfield Tripper Pod, Kawasaki Rideology BLE5, Hero Xpulse 210, Honda RoadSync, MV Agusta, and the project's Open HUD display. Experimental profiles are clearly labelled and have not all been tried on real motorcycles.
+
+  Two ways to navigate:
+  - **ClusterNav navigation:** Downloadable offline vector maps (Protomaps / OpenStreetMap) and on-device motorcycle routing (Valhalla). No paid map keys, no tracking, no accounts.
+  - **Google Maps mode:** Opt-in Notification Access reads live navigation notifications from Google Maps (`com.google.android.apps.maps` only) and forwards the turn arrow, distance, road name and ETA to the cluster.
+
+  Also includes English and Spanish spoken directions, sharp bend warnings, route rehearsal, GPX import and privacy-trimmed export, Free Ride mode, optional local ride history and GPS tracks, parked bike saver, handlebar remote bindings, and encrypted group rides when configured with a relay address.
+
+  No accounts. No ads. No analytics. No tracking.
+
+## Data safety form answers
+
+- **Does your app collect or share any of the required user data types?** No data is collected or sold by the developer.
+- **Is data encrypted in transit?** Yes (HTTPS for offline map catalogue/downloads and short-link expansion; WSS + end-to-end AES-256-GCM for optional group rides).
+- **Can users request that data be deleted?** All data lives on the device and can be deleted inside the app or by uninstalling it.
+- **Optional external traffic disclosures:**
+  - Opening Offline Maps contacts GitHub to fetch the public region list and selected map/routing packs.
+  - Expanding a shortened map link contacts Google or Apple with no cookies.
+  - Optional Android `Geocoder` lookups use the phone's configured geocoding provider.
+  - Optional group rides connect to the build's configured Cloudflare relay (`RELAY_HOST`); payloads are end-to-end encrypted.
+
+## Sensitive permission justifications
+
+### Foreground services (`connectedDevice`, `location`)
+`RideForegroundService` keeps the Bluetooth LE link to the motorcycle dashboard and active GPS turn-by-turn guidance alive while the rider's phone is locked in a pocket or mounted on the handlebars. On Android 14+ (API 34+), the service computes its foreground service type bitmask dynamically from the permissions the rider has actually granted.
+
+### Notification Listener Service (`BIND_NOTIFICATION_LISTENER_SERVICE`)
+Used exclusively when the rider chooses **Google Maps mode**. Before opening Android Settings, `NotificationAccessConsentScreen` presents a prominent in-app disclosure explaining that ClusterNav reads only `com.google.android.apps.maps` notifications on-device to mirror turn arrows, distances, road names and ETAs onto the connected motorcycle dashboard, and clears the dashboard whenever a notification is removed or cannot be parsed. Notification text is never transmitted off the phone. Optional local diagnostic capture is off by default.
+
+### Location (`ACCESS_FINE_LOCATION`, `ACCESS_BACKGROUND_LOCATION`)
+- Fine location is used for active turn-by-turn navigation, Free Ride metrics, sharp bend warnings, optional local ride recording, and optional group rides.
+- Background location is requested only if the rider enables saving their parked bike location while the screen is locked; it records a single spot when the Bluetooth dashboard disconnects after stopping.
+
+### Bluetooth (`BLUETOOTH_SCAN` with `neverForLocation`, `BLUETOOTH_CONNECT`)
+Used strictly to discover and maintain the connection to the rider's motorcycle dashboard or Open HUD display.
+
+## Reviewer walkthrough
+
+1. Complete the 2-page onboarding walkthrough (no sign-in required).
+2. On the **Ride** tab, switch between **ClusterNav** and **Google Maps** modes.
+3. Without downloading a large map pack, tap **Run simulation demo** to exercise live turn arrows, voice prompts, Cockpit HUD and the Ride Health banner.
+4. For **Google Maps mode**, tap **Allow notification access** to inspect the prominent disclosure screen before Android's Notification Access settings.
+5. Open **Settings → Offline maps** to inspect the downloadable region catalogue (currently Delhi NCR and Uttarakhand), and **Settings → Show Diagnostics tab** to unlock the parked bench arrow test screen, Bluetooth console and manual checklist.
