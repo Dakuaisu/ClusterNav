@@ -54,7 +54,7 @@ struct ShareInbox {
     private func files() -> [(url: URL, text: String)] {
         guard let folder, let urls = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return [] }
         return urls.sorted { $0.lastPathComponent < $1.lastPathComponent }.compactMap { url in
-            guard let written = url.lastPathComponent.split(separator: "-").first.flatMap({ Double($0) }) else { return nil }
+            guard let written = Double(url.lastPathComponent.dropLast(37)) else { return nil }
             guard now().timeIntervalSince1970 - written / 1_000 < Self.lifetime else {
                 try? FileManager.default.removeItem(at: url)
                 return nil

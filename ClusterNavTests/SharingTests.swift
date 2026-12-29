@@ -11,6 +11,19 @@ struct SharingTests {
         return url
     }
 
+    /// A negative timestamp must not turn into a date after 1970.
+    @Test func aSharedFileFromBefore1970Expires() throws {
+        var now = Date(timeIntervalSince1970: -20 * 24 * 3_600)
+        let folder = TestStorage.directory(), name = "ClusterNavTests.share.\(UUID())"
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let handoff = ShareInbox(folder: folder, board: name, now: { now })
+        #expect(handoff.put("geo:13.01,77.58") == .kept)
+        #expect(handoff.peek() == ["geo:13.01,77.58"])
+        now += 8 * 24 * 3_600
+        #expect(handoff.peek().isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.appendingPathComponent("shared").path).isEmpty)
+    }
+
     @Test func aFriendsPlanIsSavedAndNothingStarts() async throws {
         let h = RideHarness()
         let plan = RidePlan(name: "Coast", destination: Favourite(label: "Office", coordinate: h.office), stops: [h.fuel],
