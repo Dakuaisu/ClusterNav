@@ -24,7 +24,8 @@ final class RideHarness {
     let fuel = Favourite(label: "Fuel", coordinate: Coordinate(latitude: 12.95, longitude: 77.60)!)
 
     init(storage: URL = TestStorage.directory(), defaults: UserDefaults? = nil, activities: FakeActivitySink? = nil,
-         relay: FakeRelay = FakeRelay(), onDeviceRouter: OnDeviceRouter? = nil) {
+         relay: FakeRelay = FakeRelay(), onDeviceRouter: OnDeviceRouter? = nil, mapPacks: (any MapPackSource)? = nil,
+         makeMapSurface: OfflineMapController.MakeSurface? = nil) {
         groupTransport = FakeGroupTransport(relay: relay)
         relay.clock = relay.clock ?? timers.clock
         self.storage = storage
@@ -36,7 +37,8 @@ final class RideHarness {
                          dependencies: .virtual(timers, storage: storage, calls: calls, speech: speech, audio: audio,
                                                 activities: activities, parking: parking, groupTransport: groupTransport,
                                                 connectivity: connectivity,
-                                                publishWidgets: { [widgets] in widgets.published.append($0) }, onDeviceRouter: onDeviceRouter))
+                                                publishWidgets: { [widgets] in widgets.published.append($0) }, onDeviceRouter: onDeviceRouter, mapPacks: mapPacks,
+                                                makeMapSurface: makeMapSurface))
         model.locationAuthorization = { .authorizedWhenInUse }
     }
 

@@ -25,7 +25,7 @@ extension AppModel {
             voiceEnabled.toggle()
             voiceEnabled ? voice.announce(Self.voiceOn) : voice.confirm(Self.voiceOff)
         case .recentreMap:
-            if !isInBackground() { provider?.recenter() }
+            if !isInBackground() { recenterMap() }
         case .zoomIn: zoomMap(by: -1, isRepeat)
         case .zoomOut: zoomMap(by: 1, isRepeat)
         case .tellGroupFuel, .tellGroupWait, .tellGroupPullOver, .tellGroupGoOn, .tellGroupAllGood:

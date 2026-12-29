@@ -10,11 +10,22 @@ struct RideMap: View {
 
     var body: some View {
         if let provider = model.provider {
-            ProviderMapHost(view: provider.mapHostView)
-                .accessibilityLabel(["Map", Self.hint(for: model)].compactMap { $0 }.joined(separator: ". "))
-                .onAppear { provider.setMapVisible(true) }
-                .onDisappear { provider.setMapVisible(false) }
-                .onChange(of: insets, initial: true) { _, insets in provider.setMapInsets(insets) }
+            Group {
+                if model.offlineMap.isShown, let offline = model.offlineMap.hostView {
+                    ProviderMapHost(view: offline)
+                        .accessibilityIdentifier("offlineMapView")
+                        .onAppear { provider.setOfflineMapVisible(true) }
+                        .onDisappear { provider.setOfflineMapVisible(false) }
+                } else {
+                    ProviderMapHost(view: provider.mapHostView)
+                        .onAppear { provider.setMapVisible(true) }
+                        .onDisappear { provider.setMapVisible(false) }
+                }
+            }
+            .accessibilityLabel([model.offlineMap.isShown ? "Offline map" : "Map", Self.hint(for: model)].compactMap { $0 }.joined(separator: ". "))
+            .onChange(of: insets, initial: true) { _, insets in provider.setMapInsets(insets) }
+            .onAppear { model.offlineMap.rideMapAppeared() }
+            .onDisappear { model.offlineMap.rideMapDisappeared() }
         } else {
             ContentUnavailableView("Map unavailable", systemImage: "map",
                                    description: Text("This build has no live map provider."))
@@ -23,7 +34,15 @@ struct RideMap: View {
 
     /// Nil when the panels already say everything.
     static func hint(for model: AppModel) -> String? {
-        switch model.stage {
+        // Routes can't be tapped there, and Apple's isn't on it.
+        if model.offlineMap.isShown, model.mode == .live {
+            switch model.stage {
+            case .preview where model.offlineMap.lineWithheld, .navigating where model.offlineMap.lineWithheld: return "Apple route - not drawn on the offline map"
+            case .preview: return model.canSuggestStops ? "Hold to add a stop" : nil
+            default: break
+            }
+        }
+        return switch model.stage {
         case .choosing, .confirming: "Long-press to set a destination"
         case .preview where model.mode == .simulation: "Simulation: route not drawn on the map"
         case .preview where model.canSuggestStops: "Tap a route, or hold to add a stop"
@@ -68,6 +87,7 @@ struct MapControls: View {
                 LinkNotice()
                 VStack(spacing: 10) {
                     GroupFriends()
+                    if model.offlineMap.isShown { MapCredit().frame(maxWidth: .infinity, alignment: .leading) }
                     buttons(provider)
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { steadyHeight = $0 }
@@ -87,10 +107,11 @@ struct MapControls: View {
                     .mapGlassSurface(Capsule())
             }
             Spacer(minLength: 0)
-            if !model.group.riders.isEmpty {
+            // Friends aren't drawn on the offline map.
+            if !model.group.riders.isEmpty, !model.offlineMap.isShown {
                 GlassCircleButton(systemImage: model.mapShowsGroup ? "arrow.down.right.and.arrow.up.left"
                                   : "arrow.up.left.and.arrow.down.right") {
-                    if model.mapShowsGroup { provider.recenter() } else { provider.showWholeGroup() }
+                    if model.mapShowsGroup { model.recenterMap() } else { provider.showWholeGroup() }
                 }
                     .accessibilityLabel(model.mapShowsGroup ? "Back to me" : "Show everyone")
                     .accessibilityIdentifier("showGroupButton")
@@ -98,7 +119,7 @@ struct MapControls: View {
             GlassCircleButton(systemImage: model.group.isActive ? "person.2.fill" : "person.2") { model.showingGroup = true }
                 .accessibilityLabel("Group ride")
                 .accessibilityIdentifier("groupButton")
-            GlassCircleButton(systemImage: "location.fill") { provider.recenter() }
+            GlassCircleButton(systemImage: "location.fill") { model.recenterMap() }
                 .accessibilityLabel("Re-centre map")
                 .accessibilityIdentifier("recenterMapButton")
         }

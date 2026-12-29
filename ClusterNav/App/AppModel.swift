@@ -322,6 +322,7 @@ final class AppModel {
     let onDeviceRouter: OnDeviceRouter?
     /// Offline maps, and the routing tiles that come with them.
     let packs: OfflinePackStore
+    let offlineMap: OfflineMapController
     @ObservationIgnored private var legRequest: UUID?
     @ObservationIgnored private var legTimer: TimerToken?
     @ObservationIgnored private var signalRetry: TimerToken?
@@ -528,6 +529,8 @@ final class AppModel {
         connectivity = deps.connectivity
         onDeviceRouter = deps.onDeviceRouter
         packs = deps.packs ?? OfflinePackStore(directory: deps.storage, defaults: defaults)
+        offlineMap = OfflineMapController(packs: deps.mapPacks ?? packs, timers: deps.timers, isOnline: { deps.connectivity.isOnline },
+                                          forced: Self.offlineMapFixture(defaults, storage: deps.storage), makeSurface: deps.makeMapSurface ?? OfflineMapController.mapLibre)
         networkBars = deps.networkBars
         publishWidgets = deps.publishWidgets
         heldRoutes = HeldRoutes(directory: deps.storage, clock: clock)
@@ -699,6 +702,12 @@ final class AppModel {
         provider?.isOffline = { [connectivity, onDeviceRouter] in !connectivity.isOnline && !(onDeviceRouter?.canAnswer ?? false) }
         packs.catalogueAddress = AppConfiguration.packCatalogue(configured: configuration.packCatalogue, override: defaults.string(forKey: "packCatalogueURL"))
         packs.network = packNetwork
+        offlineMap.isInBackground = { [weak self] in self?.isInBackground() ?? false }
+        packs.isMapFileOpen = { [offlineMap] in offlineMap.hasOpened($0) }
+        provider?.onOfflineSceneChange = { [offlineMap] in offlineMap.show($0) }
+        offlineMap.onLongPress = { [weak self] in self?.pickOnMap($0) }
+        offlineMap.onRiderMovedMap = { [weak self] in self?.provider?.mapMovedByRider() }
+        showsOfflineMap = { [offlineMap] in offlineMap.wouldShow }
         packs.start()
         lookForInterruptedRide()
         record(.appLaunched(live: mode == .live))
@@ -1817,6 +1826,7 @@ final class AppModel {
         record(.network(online: online))
         group.networkChanged(online: online)
         packs.network = packNetwork
+        offlineMap.connectivityChanged()
         guard online else { return replanOnDeviceIfNeeded() }
         fetchNextLeg()
         // Off the route, or on the way to one: don't wait for the next try to come round.
@@ -1836,6 +1846,23 @@ final class AppModel {
     }
 
     private static let followingOwnRoute = SpokenLine("No signal. Following a route found on this phone.", "Sin señal. Sigues una ruta calculada en el teléfono.")
+
+    /// On whichever map is up.
+    func recenterMap() { offlineMap.isShown ? provider?.recenterOfflineMap() : provider?.recenter() }
+
+    /// A pack on this Mac, for tests and for looking at the map. Only in the simulator, which can read files here.
+    private static func offlineMapFixture(_ defaults: UserDefaults, storage: URL) -> OfflineMapPack? {
+        #if targetEnvironment(simulator)
+        guard let path = defaults.string(forKey: "offlineMapFixture"), FileManager.default.isReadableFile(atPath: path) else { return nil }
+        let folder = storage.appending(path: "Fixtures"), copy = folder.appending(path: "fixture.pmtiles")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: copy)
+        guard (try? FileManager.default.copyItem(atPath: path, toPath: copy.path)) != nil else { return nil }
+        return OfflineMapPack(id: "fixture", fileURL: copy)
+        #else
+        return nil
+        #endif
+    }
 
     private var packNetwork: PackNetwork {
         guard connectivity.isOnline else { return .offline }
@@ -2789,6 +2816,7 @@ final class AppModel {
     func foregroundSafetyCheck() {
         catchUp()
         openStoresAgain()
+        offlineMap.evaluate()
         // It can only be resumed for a day, and the app may have been waiting for longer.
         if recoveryOffer != nil || recovery.isUnavailable && ride == nil {
             lookForInterruptedRide()

@@ -75,3 +75,34 @@ protocol OfflineMapSurface: AnyObject {
     /// False when it can't be read. The map is of no use then.
     func setStyle(_ json: String) -> Bool
 }
+
+struct OfflineMapPack: Sendable, Equatable {
+    /// Another one for every new file.
+    let id: String
+    let fileURL: URL
+}
+
+@MainActor
+protocol MapPackSource: AnyObject {
+    func mapPack(covering place: Coordinate) -> OfflineMapPack?
+    var onMapPacksChange: (() -> Void)? { get set }
+}
+
+extension OfflinePackStore: MapPackSource {
+    func mapPack(covering place: Coordinate) -> OfflineMapPack? {
+        installedMap(covering: place).map { OfflineMapPack(id: $0.file.lastPathComponent, fileURL: $0.file) }
+    }
+}
+
+enum OfflineMapSwitch {
+    /// Apple's map comes back only then, so that a weak signal doesn't have the two take turns.
+    static let returnDelay: Duration = .seconds(30)
+
+    /// The pack to draw, or nil for Apple's map.
+    @MainActor
+    static func pack(online: Bool, rider: Coordinate?, forced: OfflineMapPack?, packs: MapPackSource) -> OfflineMapPack? {
+        if let forced { return forced }
+        guard !online, let rider else { return nil }
+        return packs.mapPack(covering: rider)
+    }
+}

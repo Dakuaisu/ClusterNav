@@ -39,6 +39,10 @@ struct AppDependencies {
     var onDeviceRouter: OnDeviceRouter?
     /// Nil for a store that fetches nothing.
     var packs: OfflinePackStore?
+    /// Nil for the store above.
+    var mapPacks: (any MapPackSource)?
+    /// Nil for MapLibre's.
+    var makeMapSurface: OfflineMapController.MakeSurface?
 
     static func live() -> AppDependencies {
         let network = MobileNetwork()
