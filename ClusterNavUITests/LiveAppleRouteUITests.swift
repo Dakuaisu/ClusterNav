@@ -47,28 +47,29 @@ final class LiveAppleRouteUITests: XCTestCase {
 
         setPanelSize("Compact", in: app)
         XCTAssertTrue(app.staticTexts["Tap a route, or hold to add a stop"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["recenterMapButton"].exists)
-        sleep(3)
+        XCTAssertTrue(waitUntilHittable(app.buttons["recenterMapButton"]))
         snapshot("5-map-routes", app)
         setPanelSize("Medium", in: app)
 
         let start = app.buttons["startNavigationButton"]
         XCTAssertTrue(start.waitForExistence(timeout: 5))
         start.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["currentTurn"].waitForExistence(timeout: 20))
-        sleep(4)
+        let turn = app.descendants(matching: .any)["currentTurn"]
+        XCTAssertTrue(turn.waitForExistence(timeout: 20))
+        XCTAssertTrue(waitUntilHittable(app.buttons["stopButton"]))
         snapshot("6-navigating", app)
-        sleep(20)
+        let firstTurn = turn.label
+        let progressed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", firstTurn), object: turn)
+        XCTAssertEqual(XCTWaiter.wait(for: [progressed], timeout: 90), .completed)
         snapshot("6b-navigating-later", app)
         XCUIDevice.shared.press(.home)
-        sleep(4)
+        XCTAssertTrue(XCUIApplication(bundleIdentifier: "com.apple.springboard").wait(for: .runningForeground, timeout: 10))
         let island = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         island.name = "8-dynamic-island"
         island.lifetime = .keepAlways
         add(island)
         app.activate()
-        XCTAssertTrue(app.buttons["recenterMapButton"].waitForExistence(timeout: 10))
-        sleep(3)
+        XCTAssertTrue(waitUntilHittable(app.buttons["recenterMapButton"], timeout: 10))
         snapshot("7-map-navigating", app)
         app.buttons["stopButton"].tap()
         let endDialog = app.alerts["End this ride?"]
@@ -82,6 +83,11 @@ final class LiveAppleRouteUITests: XCTestCase {
         XCTAssertTrue(resize.waitForExistence(timeout: 5))
         for _ in 0..<3 where resize.value as? String != size { resize.tap() }
         XCTAssertEqual(resize.value as? String, size)
+    }
+
+    private func waitUntilHittable(_ element: XCUIElement, timeout: TimeInterval = 5) -> Bool {
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: element)
+        return XCTWaiter.wait(for: [ready], timeout: timeout) == .completed
     }
 
     private func reveal(_ element: XCUIElement, in container: XCUIElement, up: Bool = true) -> Bool {

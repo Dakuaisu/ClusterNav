@@ -769,6 +769,13 @@ final class AppModel {
 
     var diagnosticsLocked: Bool { diagnosticsLockReason != nil }
 
+    #if DEBUG
+    var diagnosticFrameIsShowing: Bool {
+        _ = counters.wakes
+        return coordinator.isShowingDiagnosticFrame
+    }
+    #endif
+
     var dashboardDelivery: DashboardDelivery { coordinator.delivery }
 
     /// Closes an open route or ends the ride so the bench tools can be used.
