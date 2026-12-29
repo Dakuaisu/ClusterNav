@@ -6,6 +6,7 @@ What the app can do and how to use it. To install it, see the [README](../README
 - [Where to](#where-to)
 - [Choosing a route](#choosing-a-route)
 - [While riding](#while-riding)
+- [CarPlay](#carplay)
 - [Without signal or GPS](#without-signal-or-gps)
 - [Lock Screen, widgets and Siri](#lock-screen-widgets-and-siri)
 - [GPX routes](#gpx-routes)
@@ -59,6 +60,14 @@ Routes are Apple's car routes, because Apple Maps has no motorcycle profile.
 - **Weather along the route.** Off until you turn it on in **Ride settings**. The preview and ride show hourly forecasts for three to five points, including the ends and, where possible, stops or the highest part of a saved route. Rain, gusts, a large temperature drop and thunderstorms may be spoken once per ride. Similar forecasts are kept in memory for up to 20 minutes; there are no checks while offline or in Simulation mode. Arrival times are estimates, exclude time stopped, and later legs not yet calculated are approximated in a straight line. Forecasts cover only two days and can miss conditions between points; missing data or no warning does not mean the road is safe. Rounded route coordinates and your internet address go to Open-Meteo. Not yet tried on the road.
 - **Road blocked.** Tap the no-entry button and choose how much to avoid: the next 500 m or 2 km. Every later route of the ride stays off that stretch, though crossing the road at a junction is still allowed. If every route uses it, places on either side are tried, up to 2.5 km away; if that fails too, you are told and the route stays. On a divided road there is often no way round until you turn back. The same button has **The road is open again**. On a GPX route you rejoin the line past the blocked part. Not yet tried on the road.
 - **Hot phone.** When iOS reports that the phone is overheating, map animation and Lock Screen updates are reduced until it cools down, and friends in your group see you move every six seconds instead of every two. **Energy saving** in Ride settings does the same at any time.
+
+## CarPlay
+
+**Never run on a CarPlay screen.** The interface is built and tested against fake templates, not a vehicle. It requires Apple's navigation entitlement and a matching manually selected provisioning profile; the ordinary build does not include that entitlement. See [setup](setup.md#optional-carplay-signing).
+
+The intended interface offers Home, Work, favourites, recent places and saved routes, then a choice of routes before starting. It has a separate map with template controls for panning, zooming and following, and shows current guidance, group calls and enabled route warnings. **End** ends the ride immediately; disconnecting CarPlay does not itself end a ride on the phone. Stale guidance is cleared rather than shown as current. At a stop between legs, use the phone to continue the journey.
+
+The app keeps its existing protection against reading inaccessible settings immediately after a restart: unlock the phone once before a CarPlay-only launch. Neither locked-phone launch nor continued map following with the phone screen off has been verified on a device. While CarPlay is active, iOS may report the app as active even with the phone locked: the hidden phone map may still do work, and a failed automatic parked-bike lookup may not explain that Always location could be needed. The CarPlay map uses its own freshness-checked positions.
 
 ## Without signal or GPS
 
