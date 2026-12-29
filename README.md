@@ -55,7 +55,7 @@ ClusterNav is not affiliated with or endorsed by Bajaj Auto, Suzuki, TVS, Royal 
 | --- | --- |
 | **Guidance** | The app's own engine follows the route, finds a new one when you leave it, and handles roundabout exits for left- and right-hand traffic. A position older than 5 s or worse than 50 m pauses the arrows everywhere. |
 | **Voice** | Detailed or concise directions in English or Spanish, through the helmet, earphones or speaker. |
-| **Routes** | Up to three alternatives, a **Twistiest** tag, and options to avoid tolls and highways. On the ride it looks for faster routes, warns about traffic and finds a way round a blocked road. |
+| **Routes** | Up to three alternatives, Fast/Flowing/Twisty route styles, and options to avoid tolls and highways. On the ride it looks for faster routes, warns about traffic and finds a way round a blocked road. |
 | **Round trips** | Find a route back to the start by distance and direction; optionally keep it as a GPX route. Not yet tried on the road. |
 | **Weather** | Optional forecasts along the route, off until enabled. Not yet tried on the road. |
 | **Stops** | Up to eight in a trip, with fuel, food and rest places ranked by the minutes they add. Save a trip as a plan and share it with a friend. |
