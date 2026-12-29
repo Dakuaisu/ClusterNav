@@ -68,6 +68,16 @@ struct RideSettingsView: View {
                     }
 
                     Section {
+                        Toggle("Weather along the route", isOn: $model.weatherAlongRoute)
+                            .disabled(!model.weather.isAvailable)
+                            .accessibilityIdentifier("weatherToggle")
+                    } footer: {
+                        Text(model.weather.isAvailable
+                             ? "Off until you turn it on. Rounded points along your route are sent to Open-Meteo for a forecast. Weather is not checked in simulation or without a connection."
+                             : "This build has no weather service configured.")
+                    }
+
+                    Section {
                         Picker("Driving side", selection: $model.drivingSidePreference) {
                             Text(DrivingSidePreference.automatic.resolved() == .left ? "Auto (Left)" : "Auto (Right)")
                                 .tag(DrivingSidePreference.automatic)
