@@ -32,6 +32,13 @@ struct HazardPacksView: View {
             } footer: {
                 Text("Choose a hazard pack from Files. The original stays where it is.")
             }
+            Section {
+                Text("© OpenStreetMap contributors")
+                    .accessibilityIdentifier("hazardAttribution")
+                Text("Each pack shows the data's date. Not every speed breaker or camera is mapped.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("hazardCoverageNote")
+            }
         }
         .listRowBackground(RideTheme.card)
         .rideListStyle()
