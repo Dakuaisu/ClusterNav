@@ -47,6 +47,8 @@ struct GroupRideFlowTests {
 
     /// It follows the red banner on the phone, also when no route is being ridden.
     @Test func aCallForHelpShowsOnTheDisplayUntilItIsTakenBack() throws {
+        // The display connects afterwards: a link is given up when a write goes unanswered, and joining takes seconds.
+        try joinBoth()
         let transport = RecordingTransport(), driver = try #require(ClusterProfile.openHUD.driver(name: "OpenHUD"))
         let pump = me.model.bike.installValidatedLink(transport, info: .init(navigationWriteMode: .withResponse, statusWriteMode: nil, maximumWriteLength: 20), driver: driver)
         func help() throws -> Bool {
@@ -56,7 +58,6 @@ struct GroupRideFlowTests {
             }
             return try #require(transport.writes.last { $0[0] == 3 }).last == 0x08
         }
-        try joinBoth()
         #expect(try !help())
         friend.model.group.say(.help)
         #expect(try help() && me.model.group.someoneNeedsHelp)
