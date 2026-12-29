@@ -19,7 +19,7 @@ TRY A RIDE WITHOUT MOVING (about 5 minutes)
 A REAL ROUTE
 With Simulation mode off, allow location, search for a place, tap Get routes, accept the notice about Apple's routes, then tap Start. Starting needs a GPS position, so it works best near a window or outdoors.
 Weather along the route is off by default. Enabling it in Ride settings sends rounded route points to Open-Meteo; it does not run in Simulation mode.
-Round trip on the Ride tab finds a loop by distance and direction in live mode; it needs a current GPS position and a connection.
+Round trip in live mode finds a loop by distance and direction with GPS and a connection; a saved-route ride cannot be shared with a group as a plan.
 Ride settings offers Fast, Flowing and Twisty route styles. Apple Maps does not offer the paved-road preference.
 The optional CarPlay interface needs Apple's navigation entitlement and a matching profile. Never run on a CarPlay screen.
 Crash detection is optional and off by default. Rehearsal sends nothing. Never tried on a ride. Thresholds are estimates.
