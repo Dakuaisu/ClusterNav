@@ -32,6 +32,8 @@ li { margin-bottom: .6rem; }
 <tr><td>GPX routes you import or save</td><td>Until you delete them</td></tr>
 <tr><td>Destinations you shared to the app and haven't ridden to</td><td>Up to seven days, unless you remove them first</td></tr>
 <tr><td>The invitation to your last group ride, so that you can rejoin it</td><td>12 hours after you joined, then removed when the app next checks</td></tr>
+<tr><td>Emergency and contact numbers and an optional medical line, only if you enter them</td><td>Until you clear them; excluded from backups when the phone permits it, with a warning if exclusion fails</td></tr>
+<tr><td>Motion and relative-altitude diagnostics, only if you turn on motion tracing</td><td>A short bounded trace stays in memory until you turn tracing off or close the app</td></tr>
 </table>
 <p>Favourites, Home and Work, recent destinations, ride plans, settings and which motorcycle you use are part of your iPhone's own backup, if you make one. Ride history, GPS recordings, routes, the parked spot, places shared to the app, interrupted rides and group invitations are left out of it.</p>
 
@@ -41,6 +43,7 @@ li { margin-bottom: .6rem; }
 <li><strong>Route weather, only if you turn it on.</strong> Approximate points along your route, rounded to two decimal places, and your internet address are sent to Open-Meteo for forecasts. No weather request is made in Simulation mode or while offline. See <a href="https://open-meteo.com/">Open-Meteo</a>.</li>
 <li><strong>Shortened map links.</strong> If you open one, the app asks Google or Apple where it leads. They see the link and your internet address.</li>
 <li><strong>Group rides, only if you join one.</strong> Everyone with the invitation sees the name you enter, your live position, speed and direction, the messages you send, and a meeting point or route you share. This is encrypted on your phone. The server that passes it on can't read it. It keeps your latest messages, still encrypted, only while you are connected, for friends who join later. It runs on Cloudflare, which sees your internet address and when you are connected (<a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's policy</a>). Sharing stops when you leave the group, when your ride ends, or after 12 hours.</li>
+<li><strong>Crash detection, only if you turn it on.</strong> If a possible crash is not cancelled, the app requests help from your current group using the existing group message and position-sharing path. It does not call emergency services or send an SMS automatically. Rehearsal sends nothing. A call, message draft or motion-trace share happens only if you choose it.</li>
 <li><strong>Your motorcycle, only if you connect one.</strong> Over Bluetooth it gets the next turn, distances, arrival time, road names, the time, and your phone's battery level and volume. The app sends nothing to the motorcycle's maker.</li>
 <li><strong>Siri, only if you use it.</strong> Apple handles what you say. The names of your favourites are given to iOS so that Siri recognises them.</li>
 <li><strong>What you share yourself.</strong> Recordings, routes, plans and pictures go only where you send them. A shared route shows where it begins and ends, unless you leave the ends out. The diagnostic log has no locations, road names or people.</li>
@@ -51,8 +54,9 @@ li { margin-bottom: .6rem; }
 <ul>
 <li><strong>Location</strong> is used for directions, with the phone locked too while you ride. If you use them, it is also used for recordings, group rides and remembering where you parked.</li>
 <li><strong>Bluetooth</strong> is only for your motorcycle. Directions work without it.</li>
+<li><strong>Motion and notifications</strong> are used only for optional crash detection. Notifications are requested when you turn it on; motion monitoring starts only during an enabled live ride.</li>
 </ul>
-<p>You can change both at any time in the iPhone's Settings.</p>
+<p>You can change these permissions at any time in the iPhone's Settings.</p>
 
 <h2>Deleting your data</h2>
 <p>You can delete rides, places, routes and plans in the app. Deleting the app removes everything it kept on the phone, with one possible exception: the key a Honda gives your phone when they are paired is in the iOS keychain and may stay. <strong>Bike → Forget this bike</strong> removes it. There is nothing to delete anywhere else, because the developer has no copy.</p>
