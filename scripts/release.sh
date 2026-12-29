@@ -2,6 +2,7 @@
 # Builds the app the way the App Store gets it, and checks the result.
 #
 #   scripts/release.sh check      # an unsigned Release archive: layout, versions, privacy, sizes
+#   scripts/release.sh links      # the pages the app and the listing name: written down, finished, online
 #   scripts/release.sh archive    # the signed archive (needs a paid team)
 #   scripts/release.sh export     # the .ipa from it
 #   scripts/release.sh validate   # Apple's checks, without uploading
@@ -13,6 +14,7 @@
 #      N250_BUNDLE_ID, N250_DEVELOPMENT_TEAM (default: those of Config/Local.xcconfig)
 #      ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH (an App Store Connect API key; default: the account in Xcode)
 #      ASC_USERNAME, ASC_PASSWORD_ITEM (an Apple Account, and the keychain item with its app password)
+#      LINKS_OFFLINE=1 (look only at the files, not at the web)
 #      ALLOW_DIRTY=1  (archive a changed tree, to practise)
 #      DRY_RUN=1      (print the commands instead of running them)
 #      EXTRA_SETTINGS (more build settings, separated by spaces)
@@ -198,6 +200,31 @@ check_identity() {
     || echo "note: the bundle ID is the one in the repository, com.n250ride.app. The App Store needs one of your own."
 }
 
+# Apple opens the privacy policy and the support page during review.
+links() {
+  local bad=0 addresses address name file served status
+  addresses="$(grep -ohE 'https://[^"]+' "$ROOT/ClusterNav/App/WebPages.swift")"
+  [[ "$(wc -l <<< "$addresses" | xargs)" == 2 ]] || fail "expected two addresses in ClusterNav/App/WebPages.swift"
+  served="$(mktemp -t clusternav-page)"
+  while IFS= read -r address; do
+    file="docs/${address##*/}"
+    case "$file" in *privacy*) name="privacy policy" ;; *) name="support page" ;; esac
+    grep -qF "$address" "$ROOT/docs/app-store/README.md" || { echo "$name: $address is not in docs/app-store/README.md" >&2; bad=1; }
+    if [[ ! -f "$ROOT/$file" ]]; then echo "$name: $file does not exist" >&2; bad=1; continue; fi
+    ! grep -qF '[SUPPORT EMAIL]' "$ROOT/$file" || { echo "$name: $file still says [SUPPORT EMAIL]" >&2; bad=1; }
+    [[ "${LINKS_OFFLINE:-}" != 1 ]] || continue
+    status="$(curl -sSL --max-time 20 -o "$served" -w '%{http_code}' "$address" || true)"
+    if [[ "$status" != 200 ]]; then
+      echo "$name: HTTP $status. GitHub Pages is not serving docs/ yet (docs/release.md)." >&2; bad=1
+    elif ! cmp -s "$served" "$ROOT/$file"; then
+      echo "$name: the page served differs from $file. Push, or wait for Pages." >&2; bad=1
+    fi
+  done <<< "$addresses"
+  rm -f "$served"
+  [[ "$bad" == 0 ]] || { echo "LINKS FAILED" >&2; exit 1; }
+  echo "LINKS PASSED${LINKS_OFFLINE:+ (offline)}"
+}
+
 signed_archive() {
   local archive="$OUT/ClusterNav.xcarchive" identity=() words
   number_build
@@ -279,10 +306,11 @@ check() {
 
 case "${1:-}" in
   check) check ;;
+  links) links ;;
   archive) signed_archive ;;
   export) export_ipa ;;
   validate) validate ;;
   upload) upload ;;
-  all) number_build; check; signed_archive; export_ipa; validate; upload ;;
-  *) echo "usage: $0 [check|archive|export|validate|upload|all]" >&2; exit 64 ;;
+  all) number_build; check; links; signed_archive; export_ipa; validate; upload ;;
+  *) echo "usage: $0 [check|links|archive|export|validate|upload|all]" >&2; exit 64 ;;
 esac
