@@ -113,6 +113,8 @@ final class GroupRide {
     @ObservationIgnored private var position: LocationSample? {
         didSet { if knowsPosition != (position != nil) { knowsPosition = position != nil } }
     }
+    @ObservationIgnored private var markedHazards: [MarkedHazard] = []
+    @ObservationIgnored private var lastHazardMark: MonotonicInstant?
     @ObservationIgnored private var note: OutgoingNote?
     /// A call for help, or its taking back, that goes on once the newer message is over.
     @ObservationIgnored private var interrupted: OutgoingNote?
@@ -150,6 +152,11 @@ final class GroupRide {
         let plan: Int64?
         /// Takes the place of a plan the relay kept.
         let clearsKept: Bool
+    }
+
+    private struct MarkedHazard {
+        let hazard: GroupMessage.Hazard
+        let markedAt: MonotonicInstant
     }
 
     private struct OutgoingNote {
@@ -312,6 +319,8 @@ final class GroupRide {
         connection = .offline
         roster = GroupRoster()
         position = nil
+        markedHazards = []
+        lastHazardMark = nil
         (note, interrupted) = (nil, nil)
         lastSent = nil
         warned = []
@@ -336,6 +345,19 @@ final class GroupRide {
         guard isActive else { return }
         position = sample
         if lastSent == nil { sendIfDue() }
+    }
+
+    @discardableResult
+    func mark(_ kind: GroupMessage.HazardKind) -> Bool {
+        guard isActive, let position,
+              lastHazardMark.map({ clock.now.duration(since: $0) >= .seconds(3) }) ?? true else { return false }
+        let pin = GroupMessage.Hazard(kind: kind, at: position.coordinate, age: 0)
+        markedHazards = Array(([MarkedHazard(hazard: pin, markedAt: clock.now)] + markedHazards).prefix(4))
+        lastHazardMark = clock.now
+        let label = kind.rawValue
+        show(connection == .online ? "Marked \(label)" : "Marked \(label) - sends when you're back online")
+        send()
+        return true
     }
 
     /// False when it isn't taken: nothing but "all good" takes the place of a call for help that hasn't got out.
@@ -389,8 +411,15 @@ final class GroupRide {
                                   age: max(clock.wallNow.timeIntervalSince($0.timestamp), 0))
         }
         forgetOldNote()
+        markedHazards.removeAll { clock.now.duration(since: $0.markedAt) >= .seconds(1_800) }
+        let hazards = markedHazards.map { marked in
+            var hazard = marked.hazard
+            hazard.age = max(clock.now.duration(since: marked.markedAt).seconds, 0)
+            return hazard
+        }
         return GroupMessage(rider: membership?.rider ?? UUID(), sent: stamp(), name: name,
-                            position: leaving == true ? nil : current, note: note?.sent, meet: roster.meet, leaving: leaving, role: role)
+                            position: leaving == true ? nil : current, note: note?.sent, meet: roster.meet, leaving: leaving,
+                            role: role, hazards: hazards.isEmpty ? nil : hazards)
     }
 
     private func forgetOldNote() {
@@ -418,27 +447,39 @@ final class GroupRide {
         func seal(_ message: GroupMessage) -> String? {
             (try? message.sealed(for: membership.invite)).flatMap { $0.count <= GroupMessage.maxSealedLength ? $0 : nil }
         }
-        var withPlan: String?
+        var planToSend: GroupMessage.Plan?
         // Until the relay has it, it goes along each time: a busy relay drops messages.
         if let offeredPlan, planIsWaiting || planSentAt.map({ clock.now.duration(since: $0) >= Self.planInterval }) ?? true {
-            var full = message
-            full.plan = offeredPlan
-            withPlan = seal(full)
+            planToSend = offeredPlan
             planSentAt = clock.now
         }
-        // Where the rider is and whether they need help matter more than a plan that won't fit.
-        guard let sealed = withPlan ?? seal(message) else { return }
+        let plans: [GroupMessage.Plan?] = planToSend.map { [$0, nil] } ?? [nil]
+        let pins: [[GroupMessage.Hazard]?] = message.hazards.map { [$0, Array($0.prefix(1)), nil] } ?? [nil]
+        var selected: (sealed: String, hasPlan: Bool)?
+        choose: for plan in plans {
+            for hazards in pins {
+                var candidate = message
+                candidate.plan = plan
+                candidate.hazards = hazards
+                if let sealed = seal(candidate) {
+                    selected = (sealed, plan != nil)
+                    break choose
+                }
+            }
+        }
+        guard let selected else { return }
+        let sealed = selected.sealed
         lastSent = clock.now
         let asks = isWaiting && !confirms
         let clearsKept = keepsOldPlan
         if isWaiting {
             unproven.append(SentMessage(id: RelayFrame.id(of: sealed), ping: asks ? pings + 1 : nil, note: message.note?.id,
-                                        meet: message.meet?.set, plan: withPlan == nil ? nil : offeredPlan?.set, clearsKept: clearsKept))
+                                        meet: message.meet?.set, plan: selected.hasPlan ? offeredPlan?.set : nil, clearsKept: clearsKept))
             // Of a relay that never answers, the newest are enough.
             if unproven.count > Self.maxUnproven { unproven.removeFirst() }
         }
-        let keeps = confirms && (withPlan != nil || clearsKept)
-        if keeps, withPlan != nil { planIsKept = true }
+        let keeps = confirms && (selected.hasPlan || clearsKept)
+        if keeps, selected.hasPlan { planIsKept = true }
         transport.send(keeps ? RelayFrame.keep(sealed) : sealed)
         if asks { ping() }
     }

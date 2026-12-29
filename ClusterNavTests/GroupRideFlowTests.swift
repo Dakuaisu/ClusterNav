@@ -319,6 +319,85 @@ struct GroupRideFlowTests {
         #expect(RideHarness(defaults: me.defaults).model.group.announcesArrivals)
     }
 
+    /// A mark needs a position, and a second glove tap within three seconds is ignored.
+    @Test func hazardMarksNeedAPositionAndIgnoreDoubleTaps() throws {
+        me.model.startGroup()
+        #expect(!me.model.group.mark(.pothole))
+        move(me, to: start)
+        #expect(me.model.group.mark(.pothole))
+        #expect(!me.model.group.mark(.water))
+        wait(3)
+        #expect(me.model.group.mark(.water))
+        let invite = try #require(me.model.group.link.flatMap { GroupInvite(message: $0.absoluteString) })
+        let frame = try #require(me.groupTransport.sent.last)
+        let message = try #require(GroupMessage.open(frame: "0 " + frame.replacingOccurrences(of: "keep ", with: ""),
+                                                     invite: invite, now: me.clock.wallNow)).message
+        #expect(message.hazards?.map(\.kind) == ["water", "pothole"])
+    }
+
+    /// A full shared plan and four pins still send within the relay's message limit.
+    @Test func fourHazardsAndTheLongestPlanFallBackToAFittingMessage() throws {
+        me.model.group.name = String(repeating: "👨‍👩‍👧‍👦", count: 24)
+        me.model.startGroup()
+        move(me, to: start)
+        me.model.group.meet(at: start)
+        me.model.group.say(.fuel)
+        me.model.group.role = .sweep
+        for kind in [GroupMessage.HazardKind.pothole, .gravel, .water, .roadblock] {
+            #expect(me.model.group.mark(kind))
+            wait(3)
+        }
+        let invite = try #require(me.model.group.link.flatMap { GroupInvite(message: $0.absoluteString) })
+        let before = try #require(me.groupTransport.sent.last)
+        let previous = try #require(GroupMessage.open(frame: "0 " + before.replacingOccurrences(of: "keep ", with: ""),
+                                                      invite: invite, now: me.clock.wallNow)).message
+        let hazards = try #require(previous.hazards)
+        #expect(hazards.count == 4)
+        let labels = (0...Itinerary.maxStops).map { _ in GroupMessage.Plan.Place(at: start, label: String(repeating: "\"", count: 60)) }
+        me.model.group.offer(labels)
+        let frame = try #require(me.groupTransport.sent.last)
+        let payload = frame.hasPrefix("keep ") ? String(frame.dropFirst(5)) : frame
+        let sent = try #require(GroupMessage.open(frame: "0 " + payload, invite: invite, now: me.clock.wallNow)).message
+        var full = sent
+        full.plan = me.model.group.offeredPlan
+        full.hazards = hazards
+        #expect(try full.sealed(for: invite).count > GroupMessage.maxSealedLength)
+        var newest = full
+        newest.hazards = Array(hazards.prefix(1))
+        let newestFits = try newest.sealed(for: invite).count <= GroupMessage.maxSealedLength
+        #expect(payload.count <= GroupMessage.maxSealedLength && sent.plan != nil)
+        #expect(sent.hazards?.count ?? 0 == (newestFits ? 1 : 0))
+    }
+
+    /// Marks made offline say they will be sent after the connection returns.
+    @Test func anOfflineHazardExplainsWhenItWillBeSent() {
+        me.model.startGroup()
+        move(me, to: start)
+        me.groupTransport.drop()
+        me.groupTransport.onClose?(nil)
+        #expect(me.model.group.mark(.gravel))
+        #expect(me.model.group.banner?.text.contains("when you're back online") == true)
+    }
+
+    /// Pins carry their elapsed age and stop being sent after thirty minutes.
+    @Test func markedHazardsAgeAndExpire() throws {
+        me.model.startGroup()
+        move(me, to: start)
+        #expect(me.model.group.mark(.pothole))
+        let invite = try #require(me.model.group.link.flatMap { GroupInvite(message: $0.absoluteString) })
+        func latest() throws -> GroupMessage {
+            let frame = try #require(me.groupTransport.sent.last)
+            return try #require(GroupMessage.open(frame: "0 " + frame.replacingOccurrences(of: "keep ", with: ""),
+                                                 invite: invite, now: me.clock.wallNow)).message
+        }
+        me.clock.advance(by: .seconds(10))
+        me.model.group.say(.fuel)
+        #expect(try latest().hazards?.first?.age == 10)
+        me.clock.advance(by: .seconds(1_790))
+        me.model.group.say(.wait)
+        #expect(try latest().hazards == nil)
+    }
+
     @Test func directionsCutGroupNewsAndNewsWaitsForDirections() {
         let speech = FakeSpeech()
         let voice = VoiceGuide(speech: speech, audio: FakeAudio())
