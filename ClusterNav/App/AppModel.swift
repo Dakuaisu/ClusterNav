@@ -646,6 +646,7 @@ final class AppModel {
         group.onMapChange = { [weak self] in
             guard let self else { return }
             provider?.showGroup(group.markers, meeting: group.meetingPoint?.at)
+            provider?.showHazards(group.roster.hazards)
         }
         group.routeProgress = { [weak self] in self?.provider?.riddenLine }
         group.savesEnergy = { [weak self] in self.map { $0.energySaving || $0.isHot } ?? false }

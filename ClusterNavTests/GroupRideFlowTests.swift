@@ -159,6 +159,44 @@ struct GroupRideFlowTests {
         #expect(reusedMeeting === meetingView && (reusedMeeting.annotation as AnyObject?) === nextMeeting)
     }
 
+    /// Hazard markers appear, reuse their view and disappear when the pin expires.
+    @Test func hazardAnnotationsAreShownRemovedAndReused() throws {
+        var roster = GroupRoster()
+        let first = GroupMessage.Hazard(kind: .pothole, at: start, age: 0)
+        roster.addHazard(first, by: "Ravi", rider: UUID(), heldFor: .zero, now: me.clock.now)
+        let pin = try #require(roster.hazards.first)
+        let map = ReusableAnnotationMap(), layer = GroupMapLayer(map: map)
+        layer.showHazards([pin])
+        let annotation = try #require(map.annotations.compactMap { $0 as? HazardAnnotation }.first)
+        let view = layer.view(for: annotation)
+        let identifier = try #require(view.reuseIdentifier)
+        #expect(view.image != nil && view.canShowCallout)
+        map.reusable[identifier] = view
+        let reused = layer.view(for: HazardAnnotation(pin))
+        #expect(reused === view)
+        for kind in GroupMessage.HazardKind.allCases {
+            var each = GroupRoster()
+            each.addHazard(.init(kind: kind, at: start, age: 0), by: "Ravi", rider: UUID(), heldFor: .zero, now: me.clock.now)
+            let candidate = HazardAnnotation(try #require(each.hazards.first))
+            let marker = layer.view(for: candidate)
+            #expect((marker.annotation as AnyObject?) === candidate && candidate.title != nil)
+            #expect(marker.image != nil)
+            #expect(marker.canShowCallout)
+        }
+        layer.showHazards([])
+        #expect(map.annotations.compactMap { $0 as? HazardAnnotation }.isEmpty)
+    }
+
+    /// The app forwards its own pins to the provider and clears them on leaving.
+    @Test func hazardPinsReachTheMapProvider() {
+        me.model.startGroup()
+        move(me, to: start)
+        #expect(me.model.group.mark(.water))
+        #expect(me.spy.hazards.count == 1 && me.spy.hazards.first?.kind == .water)
+        me.model.group.leave()
+        #expect(me.spy.hazards.isEmpty)
+    }
+
     /// A recycled view must not expose the old rider before it is configured again.
     @Test func aFriendAnnotationClearsItsTransientStateForReuse() throws {
         let marker = GroupMarker(id: UUID(), name: "Asha", detail: "Seen 1 min ago", slot: 0,
