@@ -400,4 +400,42 @@ struct GroupRideTests {
         let decoded = try JSONDecoder().decode(GroupMessage.self, from: Data(json.utf8))
         #expect(decoded.rider == ravi && decoded.position != nil && decoded.hazards?.map(\.id) == [id])
     }
+
+    /// The first copy fixes a pin's age and owner, and it outlives its rider.
+    @Test func hazardPinsKeepTheirFirstCopyUntilExpiry() throws {
+        var roster = GroupRoster()
+        let pin = GroupMessage.Hazard(kind: .roadblock, at: at(0, 100), age: 10)
+        var first = message(1)
+        first.hazards = [pin]
+        let events = roster.receive(first, heldFor: .seconds(20), now: time(100))
+        #expect(events.contains(.hazard(pin.id, by: "Ravi", kind: .roadblock)))
+        let saved = try #require(roster.hazards.first)
+        #expect(saved.markedAt == time(70) && saved.by == "Ravi")
+        var changed = pin
+        changed.at = at(0, 500)
+        var again = message(2)
+        again.hazards = [changed]
+        #expect(roster.receive(again, heldFor: .zero, now: time(110)).isEmpty)
+        #expect(roster.hazards.first == saved)
+        _ = roster.receive(message(3, leaving: true), heldFor: .zero, now: time(120))
+        #expect(roster.riders.isEmpty && roster.hazards == [saved])
+        roster.prune(now: time(1_870))
+        #expect(roster.hazards.isEmpty)
+    }
+
+    /// Old pins can be shown without a new announcement, and the roster is bounded.
+    @Test func oldHazardsAreQuietAndTheRosterIsBounded() {
+        var roster = GroupRoster()
+        let old = GroupMessage.Hazard(kind: .water, at: at(0, 100), age: 601)
+        var first = message(1)
+        first.hazards = [old]
+        #expect(roster.receive(first, heldFor: .zero, now: time(1_000)) == [.joined("Ravi")])
+        #expect(roster.hazards.count == 1)
+        for i in 2...70 {
+            var next = message(Int64(i))
+            next.hazards = [GroupMessage.Hazard(kind: .gravel, at: at(0, Double(i)), age: 0)]
+            _ = roster.receive(next, heldFor: .zero, now: time(1_000 + Double(i)))
+        }
+        #expect(roster.hazards.count == 64)
+    }
 }

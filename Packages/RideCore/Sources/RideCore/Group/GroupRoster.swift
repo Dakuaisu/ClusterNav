@@ -1,5 +1,14 @@
 import Foundation
 
+public struct HazardPin: Sendable, Equatable, Identifiable {
+    public let id: UUID
+    public let rider: UUID
+    public let by: String
+    public let kind: GroupMessage.HazardKind
+    public let at: Coordinate
+    public let markedAt: MonotonicInstant
+}
+
 public struct GroupRider: Sendable, Equatable, Identifiable {
     public let id: UUID
     public var name: String
@@ -35,6 +44,7 @@ public struct GroupRoster: Sendable {
         case meet(String)
         case meetCleared(String)
         case plan(String)
+        case hazard(UUID, by: String, kind: GroupMessage.HazardKind)
     }
 
     public static let staleAfter: Duration = .seconds(25)
@@ -49,6 +59,7 @@ public struct GroupRoster: Sendable {
     static let movedMetres = 30.0
 
     public private(set) var riders: [GroupRider] = []
+    public private(set) var hazards: [HazardPin] = []
     public private(set) var meet: GroupMessage.Meet?
     /// Offered by another rider; nil once this rider offers their own.
     public private(set) var plan: GroupMessage.Plan?
@@ -118,7 +129,26 @@ public struct GroupRoster: Sendable {
             meet = new
             if new.at != nil { events.append(.meet(new.by)) } else if had { events.append(.meetCleared(new.by)) }
         }
+        for hazard in message.hazards ?? [] {
+            if addHazard(hazard, by: message.name, rider: message.rider, heldFor: heldFor, now: now),
+               hazard.age + heldFor.seconds <= 600, let kind = GroupMessage.HazardKind(rawValue: hazard.kind) {
+                events.append(.hazard(hazard.id, by: message.name, kind: kind))
+            }
+        }
         return events
+    }
+
+    @discardableResult
+    public mutating func addHazard(_ hazard: GroupMessage.Hazard, by: String, rider: UUID,
+                                   heldFor: Duration, now: MonotonicInstant) -> Bool {
+        let age = hazard.age + heldFor.seconds
+        guard age.isFinite, age >= 0, age < 1_800, let kind = GroupMessage.HazardKind(rawValue: hazard.kind),
+              !hazards.contains(where: { $0.id == hazard.id }) else { return false }
+        if hazards.count >= 64, let oldest = hazards.indices.min(by: { hazards[$0].markedAt < hazards[$1].markedAt }) {
+            hazards.remove(at: oldest)
+        }
+        hazards.append(HazardPin(id: hazard.id, rider: rider, by: by, kind: kind, at: hazard.at, markedAt: now - .seconds(age)))
+        return true
     }
 
     /// This phone's rider set or called off the meeting point.
@@ -138,6 +168,7 @@ public struct GroupRoster: Sendable {
 
     public mutating func prune(now: MonotonicInstant) {
         riders.removeAll { now.duration(since: $0.heardAt) >= Self.forgetAfter }
+        hazards.removeAll { now.duration(since: $0.markedAt) >= .seconds(1_800) }
     }
 }
 

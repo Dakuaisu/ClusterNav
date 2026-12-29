@@ -398,6 +398,29 @@ struct GroupRideFlowTests {
         #expect(try latest().hazards == nil)
     }
 
+    /// A friend's pin is shown on both phones and announced once when approached.
+    @Test func aFriendsHazardIsAnnouncedOnApproachOnce() throws {
+        try joinBoth()
+        move(friend, to: north(100), speed: 0)
+        #expect(friend.model.group.mark(.pothole))
+        #expect(me.model.group.roster.hazards.count == 1 && friend.model.group.roster.hazards.count == 1)
+        #expect(me.speech.texts == ["Ravi marked a pothole ahead"])
+        me.speech.finish()
+        move(me, to: start)
+        #expect(me.speech.texts.last == "Pothole in 100 metres, marked by Ravi.")
+        me.speech.finish()
+        move(me, to: north(10))
+        #expect(me.speech.texts.count == 2)
+    }
+
+    /// A newly received pin behind the rider is shown but not spoken as ahead.
+    @Test func aHazardBehindIsNotSpokenOnFirstSight() throws {
+        try joinBoth()
+        move(friend, to: north(-100), speed: 0)
+        #expect(friend.model.group.mark(.roadblock))
+        #expect(me.model.group.banner?.text == "Ravi marked a roadblock" && me.speech.texts.isEmpty)
+    }
+
     @Test func directionsCutGroupNewsAndNewsWaitsForDirections() {
         let speech = FakeSpeech()
         let voice = VoiceGuide(speech: speech, audio: FakeAudio())
