@@ -34,7 +34,7 @@ struct HazardPackTests {
     /// A generated pack opens without making side files, including when its name needs URL escaping.
     @Test func opensTheFixtureReadOnly() async throws {
         let url = try fixture("road #1.sqlite"), pack = try HazardPack(url: url)
-        let metadata = await pack.metadata
+        let metadata = pack.metadata
         #expect(metadata.region == "Fixture" && metadata.sourceDate == "2026-01-01" && metadata.count == 9)
         #expect(metadata.bounds.contains(try #require(Coordinate(latitude: 0, longitude: 179.9999))))
         let files = try FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)

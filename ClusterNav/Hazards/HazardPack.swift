@@ -78,12 +78,16 @@ actor HazardPack {
 
     static var hasRTree: Bool { sqlite3_compileoption_used("ENABLE_RTREE") != 0 }
     private static let scale = 10_000_000.0
-    let metadata: HazardPackMetadata
+    nonisolated let metadata: HazardPackMetadata
     private let connection: HazardConnection
 
     init(url: URL) throws {
         guard Self.hasRTree else { throw Failure.noRTree }
         guard url.isFileURL else { throw Failure.unreadable }
+        guard let handle = try? FileHandle(forReadingFrom: url) else { throw Failure.unreadable }
+        defer { try? handle.close() }
+        guard let header = try? handle.read(upToCount: 20), header.count == 20,
+              header[18] == 1, header[19] == 1 else { throw Failure.invalid }
         var database: OpaquePointer?
         let name = url.absoluteString + "?immutable=1"
         guard sqlite3_open_v2(name, &database, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil) == SQLITE_OK,
