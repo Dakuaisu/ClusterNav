@@ -78,7 +78,7 @@ Then set the tag the script suggests and push it: the published source has to ma
 
 *Done when* the build appears under **TestFlight** and no email from Apple names a missing API declaration.
 
-An unsigned Release build of 29 December 2026 came to 12.8 MB, of which 5.9 MB is the app's own code and 5.6 MB pictures.
+An unsigned Release build of 29 December 2026 came to 35.6 MB, 16.6 MB zipped: 15.3 MB is the app's own code with the routing library, 8.3 MB the map framework and 5.6 MB pictures.
 
 ## 9. TestFlight
 
