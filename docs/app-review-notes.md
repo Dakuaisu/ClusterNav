@@ -41,6 +41,8 @@ Never asked for by itself. "Save with the phone locked too", under Parked bike o
 
 BLUETOOTH
 iOS asks for it only when the user looks for a motorcycle on the Bike tab. No other feature depends on it. A display that a rider has built to this project's published Open HUD protocol connects in the same way.
+Face ID opens the document vault under Bike > Garage > Documents.
+Speed camera warnings are off unless the user turns them on.
 
 TOOLS FOR CHECKING A DASHBOARD
 Ride settings (the gear) > Advanced > Show Diagnostics tab adds a tab with test frames, a Bluetooth console and a checklist, for a parked motorcycle. They send nothing without one.
@@ -51,7 +53,7 @@ OFFLINE ROUTES AND MAPS
 Two libraries (Valhalla, MapLibre) run on the phone. They use no network.
 
 GROUP RIDES
-These need two phones with the app. One starts a group with the people button on the map, the other opens the invitation. Messages are end-to-end encrypted. Our relay can't read them, writes nothing to storage, and holds each rider's latest messages only while that rider is connected. The key is the part of the invitation after the #, which is never sent to the relay.
+Use two phones with the app. Start a group with the map's people button and open the invitation on the other phone. The relay holds only the latest encrypted messages in memory while each rider is connected. It never gets the key after the invitation's #.
 ```
 
 Before pasting, replace the line in square brackets with the link to the video. The text must stay under 4,000 bytes; `scripts/release.sh check` counts it. The same text goes into TestFlight's Beta App Review notes.
