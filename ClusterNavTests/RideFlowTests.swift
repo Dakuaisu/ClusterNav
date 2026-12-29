@@ -973,6 +973,53 @@ struct BikeSetupTests {
         #expect(!report.shareText.contains(#""dashboard""#) && report.shareText.contains(#""largestWrite" : 244"#))
     }
 
+    /// A bike with a parked check that passed, saved by app version 9.
+    private func checkedBike(_ id: UUID, dashboard: String? = nil, model: String? = nil) throws -> RideHarness {
+        let h = RideHarness()
+        var report = BikeCapabilityReport(appVersion: "9 (9)", calibration: BikeCapabilityReport.calibration, date: Date())
+        (report.gatt, report.clearTransport, report.arrowAppeared, report.stopFrameVisual) = (.pass, .pass, .pass, .pass)
+        report.samples = Dictionary(uniqueKeysWithValues: BikeSetupModel.samples.map { ($0.id, .pass) })
+        (report.dashboard, report.model) = (dashboard, model)
+        try RecordFile<[String: BikeCapabilityReport]>(directory: h.storage, name: "bike-reports.json", schemaVersion: 1, maxBytes: 64 * 1_024)
+            .save([id.uuidString: report])
+        return h
+    }
+
+    /// A parked check can't show whether the arrows go on with the phone locked, or match the road.
+    @Test func whatOnlyARideShowsIsKeptWithTheCheckAndLeavesItsVerdictAlone() throws {
+        let id = UUID(), h = try checkedBike(id)
+        let setup = BikeSetupModel(directory: h.storage, appVersion: "9 (9)", osVersion: "os", phone: "iPhone0,0")
+        let verdict = try #require(setup.savedReport(for: id)).verdict
+        setup.observeRoad(for: id, lockedPhone: .pass)
+        let kept = try #require(BikeSetupModel(directory: h.storage, appVersion: "9 (9)").savedReport(for: id))
+        #expect(kept.lockedPhone == .pass && kept.moving == .notRun && setup.message == nil)
+        #expect(kept.verdict == verdict && verdict == "Works as tested (parked)")
+        #expect(kept.shareText.contains(#""lockedPhone" : "pass""#) && kept.shareText.contains(#""moving" : "notRun""#))
+    }
+
+    @Test func aCheckFromAnotherVersionTakesNoRoadAnswers() throws {
+        let id = UUID(), h = try checkedBike(id)
+        let setup = BikeSetupModel(directory: h.storage, appVersion: "10 (1)")
+        let before = setup.savedReport(for: id)
+        setup.observeRoad(for: id, moving: .pass)
+        #expect(setup.savedReport(for: id) == before)
+        #expect(setup.message == "This check was made with another version of the app. Check the bike again first.")
+    }
+
+    /// The rider can choose another TVS model after the parked check.
+    @Test func aCheckOfAnotherModelTakesNoRoadAnswers() throws {
+        let id = UUID(), h = try checkedBike(id, dashboard: "tvs_ntorq", model: "ntorq")
+        h.model.bike.select(DiscoveredBike(id: id, name: "TVS12345", rssi: -50))
+        h.model.bike.chooseTVSModel(.apache160)
+        #expect(h.model.bike.profile.id.rawValue == "tvs_ntorq" && h.model.bike.checkedModel == "apache160")
+        let setup = BikeSetupModel(directory: h.storage, appVersion: "9 (9)")
+        setup.host = h.model
+        let before = setup.savedReport(for: id)
+        setup.observeRoad(for: id, moving: .pass)
+        #expect(setup.savedReport(for: id) == before)
+        #expect(setup.message == "This check was made for another dashboard or model. Check the bike again first.")
+    }
+
     @Test func aTestArrowIsSentWithADestinationOpenToo() {
         let h = RideHarness()
         let transport = RecordingTransport()

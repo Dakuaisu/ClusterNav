@@ -51,6 +51,9 @@ struct BikeCapabilityReport: Codable, Equatable {
     var stopFrameVisual = SetupObservation.notRun
     var statusVisual = SetupObservation.notRun
     var reconnect = SetupObservation.notRun
+    /// Answered after a ride, because a parked bike can't show them. The verdict, which is about a parked one, ignores them.
+    var lockedPhone = SetupObservation.notRun
+    var moving = SetupObservation.notRun
 
     /// Out of date when the app's calibration changed since, or it sends status packets that weren't there.
     /// What worked beside them works without them too.
@@ -60,7 +63,7 @@ struct BikeCapabilityReport: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case appVersion, calibration, statusProfile, date, gatt, writeMode, maximumWrite, clearTransport, samples,
-             arrowAppeared, stopFrameVisual, statusVisual, reconnect, dashboard, model, osVersion, phone
+             arrowAppeared, stopFrameVisual, statusVisual, reconnect, lockedPhone, moving, dashboard, model, osVersion, phone
     }
 
     init(appVersion: String, calibration: String, statusProfile: String? = nil, date: Date) {
@@ -86,6 +89,8 @@ struct BikeCapabilityReport: Codable, Equatable {
         stopFrameVisual = try c.decode(SetupObservation.self, forKey: .stopFrameVisual)
         statusVisual = try c.decode(SetupObservation.self, forKey: .statusVisual)
         reconnect = try c.decode(SetupObservation.self, forKey: .reconnect)
+        lockedPhone = try c.decodeIfPresent(SetupObservation.self, forKey: .lockedPhone) ?? .notRun
+        moving = try c.decodeIfPresent(SetupObservation.self, forKey: .moving) ?? .notRun
         dashboard = try c.decodeIfPresent(String.self, forKey: .dashboard)
         model = try c.decodeIfPresent(String.self, forKey: .model)
         osVersion = try c.decodeIfPresent(String.self, forKey: .osVersion)
@@ -103,14 +108,15 @@ struct BikeCapabilityReport: Codable, Equatable {
             var largestWrite: Int
             var link, clearBluetooth: SetupObservation
             var samples: [String: SetupObservation]
-            var arrowSeen, clearSeen, statusSeen, reconnect: SetupObservation
+            var arrowSeen, clearSeen, statusSeen, reconnect, lockedPhone, moving: SetupObservation
             var result: String
         }
         let shared = Shared(app: appVersion, ios: osVersion, phone: phone, dashboard: dashboard, model: model,
                             checked: date.formatted(.iso8601.year().month().day()), calibration: calibration, statusPacket: statusProfile ?? "off",
                             writes: writeMode, largestWrite: maximumWrite, link: gatt, clearBluetooth: clearTransport,
                             samples: Dictionary(uniqueKeysWithValues: BikeSetupModel.samples.map { ($0.id, samples[$0.id] ?? .notRun) }),
-                            arrowSeen: arrowAppeared, clearSeen: stopFrameVisual, statusSeen: statusVisual, reconnect: reconnect, result: verdict)
+                            arrowSeen: arrowAppeared, clearSeen: stopFrameVisual, statusSeen: statusVisual, reconnect: reconnect,
+                            lockedPhone: lockedPhone, moving: moving, result: verdict)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return (try? encoder.encode(shared)).map { String(decoding: $0, as: UTF8.self) } ?? ""
@@ -346,6 +352,24 @@ final class BikeSetupModel {
         report.reconnect = observation
     }
 
+    /// What the rider saw on the road, kept with the parked check of the same app version, dashboard and model.
+    func observeRoad(for bike: UUID?, lockedPhone: SetupObservation? = nil, moving: SetupObservation? = nil) {
+        message = nil
+        readAgain()
+        guard let bike, var answered = saved[bike.uuidString] else { return }
+        guard answered.appVersion == appVersion else {
+            return message = "This check was made with another version of the app. Check the bike again first."
+        }
+        if let link = host?.bike, answered.dashboard ?? link.profile.id.rawValue != link.profile.id.rawValue
+            || answered.model ?? link.checkedModel != link.checkedModel {
+            return message = "This check was made for another dashboard or model. Check the bike again first."
+        }
+        answered.lockedPhone = lockedPhone ?? answered.lockedPhone
+        answered.moving = moving ?? answered.moving
+        if step == .report, checkedBike == bike { (report.lockedPhone, report.moving) = (answered.lockedPhone, answered.moving) }
+        keep(answered, for: bike)
+    }
+
     func forget(_ bike: UUID) {
         readAgain()
         saved[bike.uuidString] = nil
@@ -373,6 +397,10 @@ final class BikeSetupModel {
         guard let bike = host?.bike.rememberedBikeID else { return }
         report.date = Date()
         readAgain()
+        keep(report, for: bike)
+    }
+
+    private func keep(_ report: BikeCapabilityReport, for bike: UUID) {
         var updated = saved
         updated[bike.uuidString] = report
         do {

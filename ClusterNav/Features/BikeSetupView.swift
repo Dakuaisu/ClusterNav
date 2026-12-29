@@ -62,6 +62,21 @@ struct BikeSetupView: View {
 
     private func lastCheck(_ saved: BikeCapabilityReport) -> some View {
         Section {
+            Text("Parked checks can't show two things. On a ride with a route running, keep the phone locked for at least 2 minutes and ride through at least five turns. Answer here afterwards, parked.")
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Phone locked: did the arrows carry on?")
+                ObservationPicker(title: "Phone locked: did the arrows carry on?", value: saved.lockedPhone) {
+                    setup.observeRoad(for: model.bike.rememberedBikeID, lockedPhone: $0)
+                }
+                .accessibilityIdentifier("lockedPhonePicker")
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Riding: did every arrow match its turn and count down?")
+                ObservationPicker(title: "Riding: did every arrow match its turn and count down?", value: saved.moving) {
+                    setup.observeRoad(for: model.bike.rememberedBikeID, moving: $0)
+                }
+                .accessibilityIdentifier("movingPicker")
+            }
             ShareLink(item: saved.shareText) { Label("Share the report", systemImage: "square.and.arrow.up") }
                 .accessibilityIdentifier("shareBikeCheck")
             Text(saved.shareText).font(.caption2.monospaced()).textSelection(.enabled)
@@ -70,7 +85,7 @@ struct BikeSetupView: View {
         } header: {
             Text("Last finished check")
         } footer: {
-            Text("The report has the kind of dashboard, your answers, and the app, iOS and iPhone versions. It has no Bluetooth name, serial number or place. Read it before you share it: GitHub issues are public.")
+            Text("The report has the kind of dashboard, your answers, and the app, iOS and iPhone versions. It has no Bluetooth name, serial number or place. Read it before you share it: GitHub issues are public. If the dashboard and the road disagree, follow the road.")
         }
     }
 
