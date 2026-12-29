@@ -186,6 +186,7 @@ final class FakeReminderScheduler: ReminderScheduler {
     var permissionGranted = true
     var permissionRequests = 0
     var requests: [String: ReminderRequest] = [:]
+    var deliveredIDs: [String] = []
     var holdsSchedule = false
     private var held: CheckedContinuation<Void, Never>?
     private var started: CheckedContinuation<Void, Never>?
@@ -206,6 +207,8 @@ final class FakeReminderScheduler: ReminderScheduler {
     }
     func cancel(_ identifiers: [String]) { for id in identifiers { requests.removeValue(forKey: id) } }
     func pending() async -> [String] { Array(requests.keys) }
+    func delivered() async -> [String] { deliveredIDs }
+    func removeDelivered(_ identifiers: [String]) { deliveredIDs.removeAll { identifiers.contains($0) } }
     func waitForSchedule() async {
         if held != nil { return }
         await withCheckedContinuation { started = $0 }

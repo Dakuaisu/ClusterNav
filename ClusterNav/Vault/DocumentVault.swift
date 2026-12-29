@@ -18,6 +18,7 @@ final class DocumentVault {
     private static let idleTime: Duration = .seconds(120)
 
     let folder: URL
+    let reminders: VaultExpiryReminders?
     private(set) var state: State = .empty
     private(set) var documents: [VaultDocument] = []
     private(set) var missingDocuments: Set<UUID> = []
@@ -37,8 +38,9 @@ final class DocumentVault {
     @ObservationIgnored private var sceneIsActive = true
 
     init(directory: URL, keys: any VaultKeyStore, timers: RideTimers, io: RecordIO = .vault,
-         files: FileManager = .default) {
+         files: FileManager = .default, reminders: VaultExpiryReminders? = nil) {
         folder = directory.appendingPathComponent("Vault", isDirectory: true)
+        self.reminders = reminders
         self.keys = keys
         self.timers = timers
         self.io = io
@@ -98,6 +100,7 @@ final class DocumentVault {
             key = candidate
             state = .unlocked
             problem = nil
+            refreshExpiryReminders()
             touch()
             return true
         } catch {
@@ -135,6 +138,16 @@ final class DocumentVault {
         guard state == .unlocked else { return }
         idle?.cancel()
         idle = timers.schedule(after: Self.idleTime) { [weak self] in self?.lock() }
+    }
+
+    func setExpiryReminders(_ on: Bool) async {
+        guard state == .unlocked else { return }
+        await reminders?.setEnabled(on)
+        if state == .unlocked { refreshExpiryReminders() }
+    }
+
+    private func refreshExpiryReminders() {
+        reminders?.refresh(documents.filter { !missingDocuments.contains($0.id) })
     }
 
     func takeBiometricRebindOffer() async -> Bool {
@@ -188,6 +201,7 @@ final class DocumentVault {
         }
         documents.append(document)
         hasSealedFiles = true
+        refreshExpiryReminders()
         touch()
         return document
     }
@@ -213,6 +227,7 @@ final class DocumentVault {
         try writeIndex(remaining, key: key)
         documents = remaining
         missingDocuments.remove(id)
+        refreshExpiryReminders()
         let url = fileURL(id)
         if files.fileExists(atPath: url.path) {
             do { try files.removeItem(at: url) }
@@ -232,6 +247,7 @@ final class DocumentVault {
         do { try writeIndex(updated, key: key) }
         catch { throw VaultError.unavailable }
         documents = updated
+        refreshExpiryReminders()
         touch()
     }
 
@@ -243,6 +259,7 @@ final class DocumentVault {
         do {
             let sealed = try sealedFiles()
             for url in sealed where url.lastPathComponent != "index.sealed" { try files.removeItem(at: url) }
+            await reminders?.cancelAll()
             try await keys.delete()
             if let index = sealed.first(where: { $0.lastPathComponent == "index.sealed" }) { try files.removeItem(at: index) }
             hasSealedFiles = false

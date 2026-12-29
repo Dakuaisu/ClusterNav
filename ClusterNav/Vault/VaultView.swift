@@ -130,6 +130,17 @@ struct VaultView: View {
         } footer: {
             Text("The original stays where it was. Copies stay only on this phone, are not backed up and won't be on a new or reset phone.")
         }
+        if let reminders = model.vault.reminders {
+            Section {
+                Toggle("Expiry reminders", isOn: Binding(get: { reminders.enabled }, set: { on in
+                    Task { await model.vault.setExpiryReminders(on) }
+                }))
+                .accessibilityIdentifier("vaultExpiryRemindersToggle")
+                if let problem = reminders.problem { Text(problem).foregroundStyle(.orange) }
+            } footer: {
+                Text("Reminders can appear while the vault is locked. They show the kind of document, not its title.")
+            }
+        }
     }
 
     private func unlock() {

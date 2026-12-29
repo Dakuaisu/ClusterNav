@@ -15,6 +15,13 @@ protocol ReminderScheduler {
     func schedule(_ request: ReminderRequest) async throws
     func cancel(_ identifiers: [String])
     func pending() async -> [String]
+    func delivered() async -> [String]
+    func removeDelivered(_ identifiers: [String])
+}
+
+extension ReminderScheduler {
+    func delivered() async -> [String] { [] }
+    func removeDelivered(_ identifiers: [String]) {}
 }
 
 @MainActor
@@ -39,5 +46,13 @@ struct SystemReminderScheduler: ReminderScheduler {
 
     func pending() async -> [String] {
         await UNUserNotificationCenter.current().pendingNotificationRequests().map(\.identifier)
+    }
+
+    func delivered() async -> [String] {
+        await UNUserNotificationCenter.current().deliveredNotifications().map(\.request.identifier)
+    }
+
+    func removeDelivered(_ identifiers: [String]) {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: identifiers)
     }
 }
