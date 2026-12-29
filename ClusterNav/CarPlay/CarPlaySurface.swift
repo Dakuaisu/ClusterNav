@@ -1,0 +1,57 @@
+import RideCore
+
+enum CarPlayDestination: Equatable {
+    case place(Favourite)
+    case route(SavedRouteRef)
+}
+
+struct CarPlayPlace: Equatable {
+    let title: String
+    let destination: CarPlayDestination
+}
+
+struct CarPlayPlaceSection: Equatable {
+    let title: String
+    let places: [CarPlayPlace]
+}
+
+struct CarPlayTrip: Equatable {
+    let origin: Coordinate
+    let destination: Coordinate
+    let title: String
+    let choices: [RouteOption]
+}
+
+struct CarPlayMapContent {
+    let line: [Coordinate]
+    let fix: LocationSample?
+    let metresToTurn: Double?
+    let markers: [GroupMarker]
+    let meeting: Coordinate?
+    var isPreview = false
+}
+
+@MainActor
+protocol CarPlaySurfaceDelegate: AnyObject {
+    func showDestinations()
+    func selectDestination(_ destination: CarPlayDestination)
+    func previewRoute(_ id: RouteOption.ID)
+    func startRoute(_ id: RouteOption.ID)
+    func cancelRoute()
+}
+
+@MainActor
+protocol CarPlaySurface: AnyObject {
+    var delegate: (any CarPlaySurfaceDelegate)? { get set }
+    func installRoot(completion: @escaping (Bool) -> Void)
+    func setControls(placesEnabled: Bool, cancelEnabled: Bool)
+    func showPlaces(_ sections: [CarPlayPlaceSection])
+    func showPreview(_ trip: CarPlayTrip)
+    func hidePreview()
+    func beginGuidance(_ trip: CarPlayTrip)
+    func updateGuidance(_ snapshot: NavigationSnapshot?, symbolName: String?)
+    func endGuidance(arrived: Bool)
+    func showNavigationAlert(_ text: String, urgent: Bool)
+    func updateCrashAlert(_ alert: CompanionCrashAlert?)
+    func renderMap(_ content: CarPlayMapContent)
+}
