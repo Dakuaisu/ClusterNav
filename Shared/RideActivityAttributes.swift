@@ -28,6 +28,7 @@ struct RideActivityAttributes: ActivityAttributes {
         var destination: String? = nil
         /// Nil when that isn't known, as in what an older version left on the screen.
         var bikeConnected: Bool? = nil
+        var medicalLine: String? = nil
 
         /// Shown once the position behind the content has expired: never a direction.
         static let stale = ContentState(symbol: "exclamationmark.triangle", headline: "Guidance paused",
@@ -36,9 +37,15 @@ struct RideActivityAttributes: ActivityAttributes {
         /// What to show when the app has stopped updating: a turn must never outlive its
         /// position, and a ride without one must not look as if it were still counted.
         var expired: ContentState {
-            guard let since else { return .stale }
-            return ContentState(symbol: "exclamationmark.triangle", headline: "No updates", detail: "Open ClusterNav",
-                                arrival: nil, remaining: "", warning: true, since: since)
+            var state: ContentState
+            if let since {
+                state = ContentState(symbol: "exclamationmark.triangle", headline: "No updates", detail: "Open ClusterNav",
+                                     arrival: nil, remaining: "", warning: true, since: since)
+            } else {
+                state = .stale
+            }
+            state.medicalLine = medicalLine
+            return state
         }
     }
 
