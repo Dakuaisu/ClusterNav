@@ -6,6 +6,11 @@ import UIKit
 
 @MainActor
 struct AppReviewTests {
+    @Test func motionUsageDescriptionExplainsOptionalCrashDetection() throws {
+        let text = try #require(Bundle.main.infoDictionary?["NSMotionUsageDescription"] as? String)
+        #expect(text.localizedCaseInsensitiveContains("crash") && text.localizedCaseInsensitiveContains("turn"))
+    }
+
     @Test func thePrivacyManifestIsInTheAppAndNamesWhatItUses() throws {
         let url = try #require(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"))
         let plist = try #require(try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil) as? [String: Any])
