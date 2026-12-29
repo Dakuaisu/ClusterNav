@@ -60,6 +60,8 @@ final class BikeConnection: NSObject {
     @ObservationIgnored var onWriteEvent: ((ClusterWriteEvent) -> Void)?
     /// How long the bike took to answer one of the app's own writes.
     @ObservationIgnored var onWriteAnswered: ((_ milliseconds: Int) -> Void)?
+    /// A press on the dashboard's own buttons.
+    @ObservationIgnored var onButton: ((HandlebarEvent) -> Void)?
     /// Just before a link opens, when it is known what kind of dashboard this is.
     @ObservationIgnored var beforeOpening: (() -> Void)?
     @ObservationIgnored private var exploring = false
@@ -718,7 +720,8 @@ final class BikeConnection: NSObject {
     }
 
     /// Pairing may put a code on the dashboard that iOS asks for, which takes a while.
-    private func begin(_ session: any ClusterSession) {
+    /// Tests hand over a session of their own.
+    func begin(_ session: any ClusterSession) {
         let epoch = lifecycle.epoch
         discoveryTimeout?.cancel()
         discoveryTimeout = timers.schedule(after: .seconds(90)) { [weak self] in
@@ -780,6 +783,7 @@ final class BikeConnection: NSObject {
         case .ready:
             stepTimer?.cancel()
             openLink(greeting: driver?.greeting(firstTime: !knowsThisPhone, clock: podClock) ?? [])
+        case .button(let event): onButton?(event)
         case .refuse(let reason):
             endFailedLink(.incompatible(.refused(reason)), cancelPeripheral: true)
         }
@@ -1100,7 +1104,10 @@ extension BikeConnection {
                 if !state.isReady { endFailedLink(.interrupted, cancelPeripheral: true) }
                 return
             }
-            let next = session?.received(bytes, from: characteristic) ?? []
+            let answer = session?.received(bytes, from: characteristic) ?? []
+            // A press never waits behind a step that waits for an answer, and isn't an answer itself.
+            for case .button(let event) in answer { onButton?(event) }
+            let next = answer.filter { if case .button = $0 { false } else { true } }
             // The question was answered in time, even if the next one can't go out just yet.
             if !next.isEmpty { stepTimer?.cancel() }
             return run(next)

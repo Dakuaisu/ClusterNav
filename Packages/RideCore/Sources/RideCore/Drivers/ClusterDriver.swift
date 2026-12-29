@@ -106,6 +106,8 @@ public struct ClusterProfile: Sendable, Equatable {
     public let answersOnPhone: Bool
     /// Services needed besides `service`.
     public var otherServices: [String] = []
+    /// Its session passes presses of its buttons on.
+    public var reportsButtons = false
 
     public static let all: [ClusterProfile] = [.bajaj, .suzuki, .tvs, .tripper, .kawasaki, .hero, .honda, .mvAgusta]
 

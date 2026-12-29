@@ -10,6 +10,8 @@ public enum ClusterStep: Sendable, Equatable {
     /// Remember this bike's key for next time.
     case remember([UInt8])
     case ready
+    /// A button on the bike or its display. Sessions report these only once ready.
+    case button(HandlebarEvent)
     /// Won't work, in words for the rider.
     case refuse(String)
 }

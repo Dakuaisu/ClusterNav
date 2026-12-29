@@ -646,6 +646,7 @@ final class AppModel {
         }
         handlebar.isOnRide = { [weak self] in self?.takesHandlebarPresses ?? false }
         handlebar.onAction = { [weak self] in self?.perform($0) }
+        bike.onButton = { [weak self] in self?.handlebar.dashboard($0) }
         group.onConnection = { [weak self] state, code in
             self?.record(.group(code.map { .closed(code: $0) } ?? {
                 switch state {
@@ -2757,6 +2758,7 @@ final class AppModel {
             lastLinkSummary = link
             record(.link(link))
         }
+        if !bike.state.isReady { handlebar.linkLost() }
         matchStatusProfile()
         if bike.state.isReady != bikeWasReady {
             bikeWasReady = bike.state.isReady
