@@ -19,6 +19,7 @@ final class SpyProvider: LiveNavigationProvider {
     let sdkVersion: String? = nil
     let mapHostView = UIView()
     var supportsTransactionalReplacement = true
+    var capabilities = NavigationCapabilities.none
     var lastFix: AdmittedFix?
 
     /// New-destination calculations (initial, recovery, next leg, replacement).
@@ -57,7 +58,9 @@ final class SpyProvider: LiveNavigationProvider {
 
     var checks: [(request: NavigationRouteRequest, answer: @MainActor (RouteCheck) -> Void)] = []
     var twistySearches: [@MainActor (RouteOption?) -> Void] = []
+    var cancelledTwistySearches = 0
     func findTwistierRoute(_ handle: PreparedRouteHandle, completion: @escaping @MainActor (RouteOption?) -> Void) { twistySearches.append(completion) }
+    func cancelTwistierSearch() { cancelledTwistySearches += 1 }
     var fasterCommitted: [PreparedRouteHandle] = []
     func checkRoute(_ request: NavigationRouteRequest, secondsLeft: Double,
                     completion: @escaping @MainActor (RouteCheck) -> Void) {

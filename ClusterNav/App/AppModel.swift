@@ -107,6 +107,7 @@ final class AppModel {
             }
             if Self.showsDestinations(oldValue), !showsDestinations, linkMessage != nil { linkMessage = nil }
             if case .preview = stage { return }
+            routeStyle.cancel()
             // Its question was about a route that is no longer open.
             heldPlace = nil
             if droppedPin != nil { droppedPin = nil }
@@ -169,7 +170,7 @@ final class AppModel {
     private(set) var joinsNearest = false
     /// Metres left out that way; nil when it makes no difference.
     private(set) var nearestSkips: Double?
-    private(set) var twistySearch: TwistySearch = .idle
+    var twistySearch: TwistySearch { routeStyle.state }
     @ObservationIgnored let stopSearcher = StopSearchCoordinator()
     var linkMessage: String? {
         get { links.message }
@@ -211,6 +212,7 @@ final class AppModel {
         didSet {
             defaults.store(routePreferences, forKey: Self.routePreferencesKey)
             guard routePreferences != oldValue else { return }
+            routeStyle.cancel()
             // A faster route on offer, and later legs already calculated, were for the old choices.
             monitor.dropCheck()
             monitor.withdrawOffer()
@@ -332,6 +334,7 @@ final class AppModel {
     var trafficDelay: Int? { monitor.trafficDelay }
     let weather: RouteWeather
     let loop: LoopCoordinator
+    let routeStyle: RouteStyleCoordinator
     @ObservationIgnored private let monitor: RouteMonitor
     /// The last route failure was only a missing connection, Apple's limit, or no road from there, so it may be tried again.
     @ObservationIgnored private var failedForNow = false
@@ -439,6 +442,11 @@ final class AppModel {
 
     @ObservationIgnored private var operation: Operation?
     @ObservationIgnored private var proposal: Proposal?
+    var routingIsOnline: Bool { connectivity.isOnline }
+    var weatherHasArrived: Bool { arrivalFinalized }
+    var preparedPreview: (handle: PreparedRouteHandle, context: RideContext)? {
+        proposal.map { ($0.handle, $0.context) }
+    }
 
     /// Counted for the energy measurements in Diagnostics.
     private(set) var counters = EnergyCounters()
@@ -550,6 +558,7 @@ final class AppModel {
         voice = VoiceGuide(speech: deps.speech, audio: deps.audio, style: style)
         monitor = RouteMonitor(clock: clock, timers: deps.timers, voice: voice)
         loop = LoopCoordinator(timers: deps.timers)
+        routeStyle = RouteStyleCoordinator(timers: deps.timers)
         weather = RouteWeather(host: configuration.weatherHost, client: deps.weatherClient, clock: clock,
                                timers: deps.timers, voice: voice)
         let chosenVoice = defaults.string(forKey: Self.voiceIdentifierKey)
@@ -1068,48 +1077,6 @@ final class AppModel {
         routeMessage = nil
     }
 
-    var canOfferRoundTrip: Bool {
-        guard stage == .choosing, mode == .live, provider != nil, case .unmetered = routeGate.policy else { return false }
-        return true
-    }
-
-    func findRoundTrips(kilometres: Int, direction: LoopDirection) {
-        guard canOfferRoundTrip, let provider else { return loop.unavailable("Round trips are not available right now.") }
-        guard connectivity.isOnline else { return loop.unavailable("No connection. Try again when you have signal.") }
-        guard termsAccepted else { return loop.unavailable("Accept the navigation notice on the Ride tab first.") }
-        switch locationAuthorization() {
-        case .authorizedAlways, .authorizedWhenInUse: break
-        case .notDetermined:
-            askForLocation()
-            return loop.unavailable("Allow location access, then try again.")
-        default: return loop.unavailable("Location access is off. Enable it in Settings, then try again.")
-        }
-        guard let fix = provider.lastFix, clock.now < fix.expiresAt, fix.sample.horizontalAccuracy <= 50 else {
-            return loop.unavailable("No current GPS fix. Move to open sky and try again.")
-        }
-        loop.start(from: fix.sample.coordinate, distanceMetres: Double(kilometres) * 1_000, direction: direction,
-                   preferences: routePreferences, provider: provider) { [weak self] in
-            self.map { $0.canOfferRoundTrip && $0.connectivity.isOnline } ?? false
-        }
-    }
-
-    @discardableResult
-    func rideRoundTrip(_ id: Int, keep: Bool) -> Bool {
-        guard canOfferRoundTrip, !loop.isSearching, let candidate = loop.candidates.first(where: { $0.id == id }) else { return false }
-        guard let file = try? GPXFile.generated(points: candidate.points, name: "Round trip",
-                                                seconds: candidate.route.expectedTravelSeconds) else {
-            loop.unavailable("That round trip could not be saved.")
-            return false
-        }
-        let result = routes.addGenerated(file, keep: keep, now: clock.wallNow)
-        guard let id = result.id else {
-            loop.unavailable(result.problem ?? "That round trip could not be saved.")
-            return false
-        }
-        rideRoute(SavedRouteRef(id: id))
-        return true
-    }
-
     /// Previews riding along a saved route, with directions to it if it starts elsewhere.
     func rideRoute(_ ref: SavedRouteRef) {
         guard stage == .choosing || isFailed else { return }
@@ -1461,37 +1428,32 @@ final class AppModel {
 
     private func showOptions(_ options: [RouteOption], for pending: PendingDestination) {
         cancelStopSearch()
-        twistySearch = .idle
+        routeStyle.cancel()
         routeOptions = options
         selectedRouteID = options.first?.id
         stage = .preview(pending)
         selectedTab = .ride
-        refreshWeather()
+        let style = proposal?.context.preferences.curviness ?? .fast
+        if mode == .live, style != .fast, proposal?.context.savedRoute == nil,
+           let index = Twistiness.flowing(options.map { ($0.twistiness ?? 0, $0.expectedSeconds) }),
+           options[index].id != selectedRouteID {
+            selectRoute(options[index].id)
+        } else {
+            refreshWeather()
+        }
+        if mode == .live, style == .twisty { searchTwistierRoute(automatically: true) }
         if startsWhenReady {
             startsWhenReady = false
             startNavigation()
         }
     }
 
-    var twistiestRouteID: RouteOption.ID? {
-        Twistiness.standout(routeOptions.map { $0.twistiness ?? 0 }).map { routeOptions[$0].id }
-    }
-
-    var canLookForTwistierRoute: Bool {
-        guard canEditStops, !previewExpired, startStatus != .checking, case .unmetered = routeGate.policy else { return false }
-        return twistySearch != .searching && twistiestRouteID == nil && proposal?.context.preferences.avoidHighways == false
-    }
-
-    func lookForTwistierRoute() {
-        guard canLookForTwistierRoute, let proposal else { return }
-        twistySearch = .searching
-        provider?.findTwistierRoute(proposal.handle) { [weak self] option in
-            guard let self, self.proposal?.handle == proposal.handle, case .preview = stage else { return }
-            twistySearch = option == nil ? .nothing : .idle
-            guard let option else { return }
-            routeOptions.append(option)
-            selectRoute(option.id)
-        }
+    func acceptTwistierRoute(_ option: RouteOption, handle: PreparedRouteHandle, selected: RouteOption.ID?) {
+        guard let proposal, proposal.handle == handle, case .preview = stage, !previewExpired,
+              recalculation == nil, routePreferences == proposal.context.preferences,
+              !routeOptions.contains(where: { $0.id == option.id }) else { return }
+        routeOptions.append(option)
+        if selectedRouteID == selected { selectRoute(option.id) }
     }
 
     /// Chooses between the candidates of the one request already made. No request.
@@ -1711,30 +1673,6 @@ final class AppModel {
     }
 
     // MARK: Traffic and faster routes
-
-    private func refreshWeather() {
-        guard weatherAlongRoute, mode == .live, connectivity.isOnline, weather.isAvailable else { return weather.pause() }
-        if isRiding {
-            guard !arrivalFinalized, let context = ride, let ridden = provider?.riddenLine else { return weather.pause() }
-            let line = ridden.line
-            let points = line.ahead(from: ridden.along, metres: line.length)
-            let seconds = guidance?.remainingSeconds.map { Double($0) }
-                ?? line.seconds * max(line.length - ridden.along, 0) / line.length
-            let elevation = context.isFinalLeg ? context.savedRoute.flatMap { routes.elevation($0) } : nil
-            let elevationLine = context.isFinalLeg ? context.savedRoute.flatMap { routes.followed($0)?.line } : nil
-            weather.update(points: points, seconds: seconds, itinerary: context.itinerary, elevation: elevation,
-                           elevationLine: elevationLine, riding: true)
-            return
-        }
-        guard case .preview = stage, let proposal, let selectedRouteID,
-              let option = routeOptions.first(where: { $0.id == selectedRouteID }),
-              let points = provider?.routeLine(proposal.handle, option: selectedRouteID) else { return weather.pause() }
-        let context = proposal.context
-        let elevation = context.isFinalLeg ? context.savedRoute.flatMap { routes.elevation($0) } : nil
-        let elevationLine = context.isFinalLeg ? context.savedRoute.flatMap { routes.followed($0)?.line } : nil
-        weather.update(points: points, seconds: option.expectedSeconds, itinerary: context.itinerary, elevation: elevation,
-                       elevationLine: elevationLine, riding: false)
-    }
 
     /// Only for a provider that neither charges for requests nor counts them.
     private func scheduleRouteCheck() {

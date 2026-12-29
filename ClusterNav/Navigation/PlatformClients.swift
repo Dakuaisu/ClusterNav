@@ -21,6 +21,8 @@ struct DirectionsQuery: Sendable, Equatable {
     var avoidTolls: Bool
     var avoidHighways: Bool
     var alternatives: Bool
+    var curviness: RouteCurviness = .fast
+    var prefersPaved = false
 }
 
 /// A route candidate as plain values: MapKit objects never leave the client.
