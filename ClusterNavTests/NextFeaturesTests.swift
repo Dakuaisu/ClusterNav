@@ -1,6 +1,7 @@
 import Foundation
 import MapKit
 import RideCore
+import SwiftUI
 import Testing
 @testable import ClusterNav
 
@@ -268,6 +269,24 @@ struct NextFeaturesTests {
         #expect(fixes == 1)
         provider.stop()
         #expect(!location.isRunning)
+    }
+
+    /// The map controls should not be rebuilt just because the clock advanced.
+    @Test func freeRideClockDoesNotRebuildMapControls() async throws {
+        final class Count { var value = 0 }
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let count = Count(), window = UIWindow(windowScene: scene)
+        h.model.startFreeRide()
+        window.rootViewController = UIHostingController(rootView: FreeRideView(coveredTop: .constant(0), coveredBottom: .constant(0),
+                                                                                onControlsEvaluation: { count.value += 1 })
+            .environment(h.model))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        for _ in 0..<100 where count.value == 0 { try await Task.sleep(for: .milliseconds(30)) }
+        try await Task.sleep(for: .milliseconds(250))
+        let before = count.value
+        try await Task.sleep(for: .milliseconds(2_200))
+        #expect(before > 0 && count.value == before)
     }
 
     // MARK: Ride picture

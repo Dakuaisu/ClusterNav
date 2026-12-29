@@ -11,16 +11,21 @@ struct FreeRideView: View {
     @State private var steadyControls: CGFloat = 48
     @Binding var coveredTop: CGFloat
     @Binding var coveredBottom: CGFloat
+    #if DEBUG
+    var onControlsEvaluation: (() -> Void)?
+    #endif
 
     private static let shape = RoundedRectangle(cornerRadius: 30, style: .continuous)
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            VStack(spacing: 10) {
+        VStack(spacing: 10) {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
                 speed(at: context.date)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { coveredTop = $0 }
-                Spacer(minLength: 0)
-                MapControls(steadyHeight: $steadyControls)
+            }
+            Spacer(minLength: 0)
+            mapControls()
+            TimelineView(.periodic(from: .now, by: 1)) { context in
                 card(at: context.date)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
                     .onChange(of: cardHeight + steadyControls + 10, initial: true) { _, covered in coveredBottom = covered }
@@ -32,6 +37,13 @@ struct FreeRideView: View {
         .environment(\.colorScheme, .dark)
         .sheet(isPresented: $showingSettings) { RideSettingsView() }
         .modifier(EndRideQuestion(isPresented: $confirmingEnd))
+    }
+
+    private func mapControls() -> some View {
+        #if DEBUG
+        onControlsEvaluation?()
+        #endif
+        return MapControls(steadyHeight: $steadyControls)
     }
 
     /// Nil rather than an old value.
