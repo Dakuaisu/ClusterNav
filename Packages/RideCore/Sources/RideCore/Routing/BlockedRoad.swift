@@ -38,6 +38,13 @@ public struct BlockedRoad: Sendable, Equatable, Codable {
         return false
     }
 
+    /// Places on it, clear of its ends, for an engine that can be told where not to go.
+    public func samples(spacing: Double = 60, inset: Double = 30) -> [Coordinate] {
+        guard let line = RouteLine(points: points) else { return [] }
+        guard line.length >= 2 * inset, spacing >= 1 else { return [line.point(at: line.length / 2)] }
+        return stride(from: inset, through: line.length - inset, by: spacing).map(line.point)
+    }
+
     /// Where a followed line is clear of it again, when it is still ahead.
     public func end(on line: RouteLine, after progress: Double) -> Double? {
         let ends = [points[0], points[points.count - 1]].compactMap { line.along($0, near: progress, within: Self.sameRoadMetres) }

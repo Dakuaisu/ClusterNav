@@ -70,6 +70,17 @@ struct BlockedRoadTests {
         #expect(steps[0].maneuver == .turnRight && steps[0].road == nil && steps[0].roundaboutExit == nil && steps[1].road == "Main Road")
     }
 
+    /// The crossings at its ends stay open to an engine that is told to keep away from them.
+    @Test func samplesKeepClearOfBothEnds() throws {
+        let samples = blocked.samples()
+        #expect(samples.count == 8, "500 m: at 30, 90 and on to 450")
+        #expect(try #require(samples.first).distance(to: at(0, 1_080)) < 2 && #require(samples.last).distance(to: at(0, 1_500)) < 2)
+        #expect(zip(samples, samples.dropFirst()).allSatisfy { abs($0.distance(to: $1) - 60) < 1 })
+        let short = try #require(BlockedRoad([at(0, 0), at(0, 40)]))
+        #expect(try short.samples().count == 1 && #require(short.samples().first).distance(to: at(0, 20)) < 1, "only its middle")
+        #expect(blocked.samples(spacing: 0).count == 1 && blocked.samples(spacing: .nan).count == 1, "no endless list")
+    }
+
     @Test func aSideRoadIsNotRiddenOnlyToTurnRound() throws {
         // Up the main road, right into a lane, out of it again and on.
         let one = PlannedRoute(steps: [PlannedStep(points: [at(0, 0), at(0, 500)], instructions: "Turn right"),
