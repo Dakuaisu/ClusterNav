@@ -2,6 +2,9 @@
 
 **Decided on 2026-12-29. Nothing has been written yet.**
 
+On 2026-12-30 it was decided to port the whole app, with this as its first part. The task is written down in the
+[prompt for the Android port](android-port-prompt.md).
+
 The first Android app reads the turn-by-turn notification that Google Maps shows while it navigates, and sends the turn to the bike's dashboard. It draws no map and finds no routes. The rider plans and rides with Google Maps as usual.
 
 ## Why this way
