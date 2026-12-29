@@ -280,6 +280,20 @@ struct AppleProviderAdapterTests {
         return map
     }
 
+    /// A long preview should not project thousands of points for each layout or tap.
+    @Test func routePreviewProjectsABoundedNumberOfPoints() throws {
+        let map = try configuredMap()
+        let coordinates = (0...1_000).map { CLLocationCoordinate2D(latitude: origin.latitude + Double($0) / 100_000,
+                                                                  longitude: origin.longitude) }
+        let line = MKPolyline(coordinates: coordinates, count: coordinates.count)
+        let points = RoutePreviewGeometry.screenPoints(for: line, on: map)
+        #expect(points.count <= 200)
+        #expect(points.first == map.convert(line.points()[0].coordinate, toPointTo: map))
+        #expect(points.last == map.convert(line.points()[line.pointCount - 1].coordinate, toPointTo: map))
+        let short = MKPolyline(coordinates: Array(coordinates.prefix(2)), count: 2)
+        #expect(RoutePreviewGeometry.screenPoints(for: short, on: map).count == 2)
+    }
+
     @Test func tappingRouteUsesOverlayIdentityAfterSelectionReordersDrawing() throws {
         let shared = FakeDirections.point(origin, x: 0, y: 100)
         let north = FakeDirections.point(origin, x: 0, y: 500)
