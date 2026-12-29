@@ -102,7 +102,7 @@ public struct RouteLine: Sendable, Equatable {
         // The way to the line is a route already, and it ends where the line is met.
         let along = min(start, steps.isEmpty ? lastStart : length)
         // Its last instruction announces an arrival, but the ride carries on along the line.
-        if let last = steps.indices.last { (steps[last].instructions, steps[last].maneuver) = ("", nil) }
+        if let last = steps.indices.last { steps[last].forgetManeuver() }
         var from = along
         for corner in corners(drivingSide: drivingSide) where corner.along > along + 10 {
             steps.append(PlannedStep(points: slice(from, corner.along), instructions: corner.instructions,

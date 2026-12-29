@@ -33,6 +33,14 @@ struct RouteLineTests {
         GuidanceEngine(route: route, session: SessionID(), generation: RouteGeneration(0))?.maneuvers.map(\.maneuver) ?? []
     }
 
+    /// Its name would be spoken with the first turn of the line.
+    @Test func aLeadInForgetsItsRoadWithItsArrival() {
+        let lead = PlannedRoute(steps: [PlannedStep(points: [at(-300, 0), at(0, 0)], instructions: "", maneuver: .arrival, road: "Home Street", roundaboutExit: 2)],
+                                expectedTravelSeconds: 30)
+        let joint = line.route(from: 0, leadIn: lead, drivingSide: .left).steps[0]
+        #expect(joint.maneuver == nil && joint.road == nil && joint.roundaboutExit == nil && joint.instructions.isEmpty)
+    }
+
     @Test func turnsComeFromTheShapeOfTheLine() throws {
         #expect(maneuvers(line.route(from: 0)) == [.turnRight, .turnLeft, .arrival])
         #expect(maneuvers(line.reversed().route(from: 0)) == [.turnRight, .turnLeft, .arrival])

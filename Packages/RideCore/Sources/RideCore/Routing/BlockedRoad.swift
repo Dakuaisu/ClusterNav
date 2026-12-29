@@ -74,8 +74,7 @@ extension PlannedRoute {
         let second = back > 0 ? other.remainder(of: next, from: back) : next
         guard let last = first.steps.indices.last else { return second }
         // Its instruction announces an arrival; what happens here is known only from the lines.
-        first.steps[last].instructions = ""
-        first.steps[last].maneuver = nil
+        first.steps[last].forgetManeuver()
         if let into = RoutePolyline(first.steps.flatMap(\.points)), let out = RoutePolyline(second.steps.flatMap(\.points)),
            let before = into.bearing(from: into.length - 30, to: into.length), let after = out.bearing(from: 0, to: 30) {
             let angle = RoutePolyline.turn(from: before, to: after)

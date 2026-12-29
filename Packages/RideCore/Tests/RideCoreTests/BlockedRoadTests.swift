@@ -63,6 +63,13 @@ struct BlockedRoadTests {
         #expect(engine.maneuvers.filter { $0.maneuver == .arrival }.map { Int($0.along.rounded()) } == [900])
     }
 
+    @Test func joiningForgetsTheRoadOfTheFirstArrival() {
+        let one = PlannedRoute(steps: [PlannedStep(points: [at(0, 0), at(0, 500)], instructions: "", maneuver: .arrival, road: "Side Street", roundaboutExit: 1)], expectedTravelSeconds: 60)
+        let two = PlannedRoute(steps: [PlannedStep(points: [at(0, 500), at(700, 500)], instructions: "", maneuver: .arrival, road: "Main Road")], expectedTravelSeconds: 90)
+        let steps = one.joined(to: two, drivingSide: .left).steps
+        #expect(steps[0].maneuver == .turnRight && steps[0].road == nil && steps[0].roundaboutExit == nil && steps[1].road == "Main Road")
+    }
+
     @Test func aSideRoadIsNotRiddenOnlyToTurnRound() throws {
         // Up the main road, right into a lane, out of it again and on.
         let one = PlannedRoute(steps: [PlannedStep(points: [at(0, 0), at(0, 500)], instructions: "Turn right"),

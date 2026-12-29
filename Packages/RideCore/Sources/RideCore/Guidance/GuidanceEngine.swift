@@ -7,12 +7,24 @@ public struct PlannedStep: Sendable, Equatable, Codable {
     public var points: [Coordinate]
     public var instructions: String
     /// Already known from the route's source, so there is nothing to classify.
+    /// A roundabout's step ends where the route leaves the ring; which of the two roundabouts it is doesn't matter,
+    /// because traffic goes round as it does where the rider is.
     public var maneuver: Maneuver?
+    /// The road after the maneuver, and the exit to take. Only beside a known `maneuver`; otherwise the text has them.
+    public var road: String?
+    public var roundaboutExit: Int?
 
-    public init(points: [Coordinate], instructions: String, maneuver: Maneuver? = nil) {
+    public init(points: [Coordinate], instructions: String, maneuver: Maneuver? = nil, road: String? = nil, roundaboutExit: Int? = nil) {
         self.points = points
         self.instructions = instructions
         self.maneuver = maneuver
+        self.road = road
+        self.roundaboutExit = roundaboutExit
+    }
+
+    /// Where another stretch follows what was the end, what was to happen there no longer does.
+    public mutating func forgetManeuver() {
+        (instructions, maneuver, road, roundaboutExit) = ("", nil, nil, nil)
     }
 }
 
@@ -186,11 +198,11 @@ public final class GuidanceEngine {
             let instructions = steps[index].instructions
             let along = ends[index]
             guard along > 0 || !instructions.isEmpty else { continue }
+            let next = index + 1 < ends.count ? ends[index + 1] : polyline.length
             if let known = steps[index].maneuver {
-                maneuvers.append(PlannedManeuver(along: along, maneuver: known))
+                maneuvers.append(planned(known, steps[index], along: along, stepAfter: next - along, floor: maneuvers.last?.along ?? 0))
                 continue
             }
-            let next = index + 1 < ends.count ? ends[index + 1] : polyline.length
             let cues = ManeuverClassifier.cues(instructions)
             // Apple's roundabout step ends where the route leaves the ring; the ring is
             // the end of this step. Measure from the road in to the road out.
@@ -224,6 +236,18 @@ public final class GuidanceEngine {
             maneuvers.append(PlannedManeuver(along: polyline.length, maneuver: .arrival))
         }
         return maneuvers
+    }
+
+    /// What the source knows is taken as it is. Only a roundabout's direction and where its ring begins come from the line.
+    private func planned(_ known: Maneuver, _ step: PlannedStep, along: Double, stepAfter: Double, floor: Double) -> PlannedManeuver {
+        guard known == .roundaboutClockwise || known == .roundaboutCounterClockwise else {
+            return PlannedManeuver(along: along, maneuver: known, road: step.road)
+        }
+        let side = configuration.drivingSide
+        let ring = Self.roundabout(polyline, exit: along, floor: floor, stepAfter: stepAfter, drivingSide: side)
+        let (maneuver, direction) = ManeuverClassifier.roundabout(ManeuverClassifier.Cues(), angle: ring?.angle, drivingSide: side)
+        return PlannedManeuver(along: along, maneuver: maneuver, roundaboutDirection: direction, road: step.road, countdownAlong: ring?.entry,
+                               exitNumber: step.roundaboutExit, roundaboutAngleDegrees: ring?.angle)
     }
 
     /// The last fix on the route, unless the rider has since been seen off it or has arrived.
