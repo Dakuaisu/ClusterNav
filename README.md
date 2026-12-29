@@ -252,7 +252,7 @@ The user guide has [the full list](docs/user-guide.md#limits).
 
 ## Acknowledgements and licence
 
-The frame and status encoders for the Bajaj dashboard are a Swift port of [Ride Relay](https://github.com/manov-ik/ride-relay) by Mano K, used under the MIT licence. The packets for other dashboards follow several open projects; see [third-party notices](THIRD_PARTY_NOTICES.md).
+The frame and status encoders for the Bajaj dashboard are a Swift port of [Ride Relay](https://github.com/manov-ik/ride-relay) by Mano K, used under the MIT licence. The packets for other dashboards follow several open projects. Offline maps use OpenStreetMap data with [Valhalla](https://github.com/valhalla/valhalla), [MapLibre Native](https://github.com/maplibre/maplibre-native) and [Protomaps](https://protomaps.com). See [third-party notices](THIRD_PARTY_NOTICES.md).
 
 [@K3rrs0nix](https://github.com/K3rrs0nix/ClusterNav) confirmed the phone status packet on a Pulsar N250 UG 2026, found the Swift 6.3 compiler crash, and showed in their fork that right-hand traffic, Spanish directions and an unsigned build were possible. The code here was written separately.
 

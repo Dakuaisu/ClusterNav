@@ -47,8 +47,8 @@ Ride settings (the gear) > Advanced > Show Diagnostics tab adds a tab with test 
 
 HANDLEBAR REMOTES: optional. During a ride a Bluetooth keyboard-style remote can repeat a direction (press N). No media or volume keys are used.
 
-OFFLINE ROUTES
-A routing library (Valhalla) runs on the phone. It uses no network and no account.
+OFFLINE ROUTES AND MAPS
+Two libraries (Valhalla, MapLibre) run on the phone. They use no network.
 
 GROUP RIDES
 These need two phones with the app. One starts a group with the people button on the map, the other opens the invitation. Messages are end-to-end encrypted. Our relay can't read them, writes nothing to storage, and holds each rider's latest messages only while that rider is connected. The key is the part of the invitation after the #, which is never sent to the relay.

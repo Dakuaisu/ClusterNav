@@ -98,7 +98,7 @@ They show the real app in the simulator, with sample rides, places and friends a
 | Privacy Policy URL | `https://dakuaisu.github.io/ClusterNav/privacy.html` (needs GitHub Pages: **Settings → Pages → Deploy from a branch → main, /docs**) |
 | App Privacy | Data Not Collected, the same as the app's privacy manifest |
 | Age rating | **Messaging and Chat** and **Shared Location**: yes, because of group rides. Everything else: no. It should come out as 4+ |
-| Content rights | Yes, it shows third-party content, and you have the rights: Apple Maps through MapKit |
+| Content rights | Yes, it shows third-party content, and you have the rights: Apple Maps through MapKit, and OpenStreetMap data under its open licence, credited in the app, in a build that offers offline maps |
 | Sign-in required | No |
 | Review attachment | The video named in the review notes |
 | Copyright | `2026` and your legal name |
@@ -129,7 +129,7 @@ Feedback Email: yours. The first build given to an external group goes through B
 
 ## Encryption
 
-App Store Connect doesn't ask about it, because the build answers with `ITSAppUsesNonExemptEncryption` set to `NO`. Every cipher in the app is Apple's own: AES-GCM and HKDF from CryptoKit for group rides, and RSA and AES from Security and CommonCrypto for pairing with a Honda. [Apple needs no documents for that](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/). The fixed XOR in the TVS Apache packets has no key, so it isn't encryption.
+App Store Connect doesn't ask about it, because the build answers with `ITSAppUsesNonExemptEncryption` set to `NO`. Every cipher in the app is Apple's own: AES-GCM and HKDF from CryptoKit for group rides, and RSA and AES from Security and CommonCrypto for pairing with a Honda. [Apple needs no documents for that](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/). The fixed XOR in the TVS Apache packets has no key, so it isn't encryption. The two libraries for offline routes and maps, Valhalla and MapLibre, bring no cipher: neither binary holds one (looked for on 29 December 2026; look again when a version changes).
 
 Apple adds that a [yearly report to the US government](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations) might still be needed for some apps. By our reading of the US export rules it is not due for this one: the source is published, the ciphers are standard ones, and the yearly report covers components, not complete apps. That is a reading, not legal advice. Change the answer if the app ever gets a cipher of its own or from a library.
 
