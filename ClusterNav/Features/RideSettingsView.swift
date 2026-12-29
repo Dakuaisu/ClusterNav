@@ -100,6 +100,8 @@ struct RideSettingsView: View {
                              : "This build has no weather service configured.")
                     }
 
+                    CrashSafetySettings()
+
                     Section {
                         Picker("Driving side", selection: $model.drivingSidePreference) {
                             Text(DrivingSidePreference.automatic.resolved() == .left ? "Auto (Left)" : "Auto (Right)")
