@@ -19,6 +19,7 @@ struct RideSettingsView: View {
                         Picker("Style", selection: $model.voiceStyle) {
                             Text("Detailed").tag(VoiceStyle.detailed)
                             Text("Concise").tag(VoiceStyle.concise)
+                            Text("Essential").tag(VoiceStyle.essential)
                         }
                         .pickerStyle(.segmented)
                         .disabled(!model.voiceEnabled)
@@ -46,7 +47,7 @@ struct RideSettingsView: View {
                     } header: {
                         Text("Voice")
                     } footer: {
-                        Text("Uses whatever audio output the phone has chosen (helmet, earphones or speaker). Concise skips the early 1 km warning and road names. The chime plays only through a headset that has been quiet for a few seconds, to wake it before the first word. With group ride news off, messages from friends, calls for help included, only show on the screen. If your headset disconnects, voice pauses until it's back or you allow the speaker.")
+                        Text("Uses whatever audio output the phone has chosen (helmet, earphones or speaker). Concise skips the early 1 km warning and road names. Essential gives one cue near each turn. The chime plays only through a headset that has been quiet for a few seconds, to wake it before the first word. With group ride news off, messages from friends, calls for help included, only show on the screen. If your headset disconnects, voice pauses until it's back or you allow the speaker.")
                     }
 
                     Section {

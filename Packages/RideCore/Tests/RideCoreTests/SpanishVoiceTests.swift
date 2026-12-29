@@ -13,6 +13,16 @@ struct SpanishVoiceTests {
         GuidanceStep(maneuver: maneuver, roundaboutExit: exit, roundaboutDirection: direction, distanceMetres: metres, roadText: road, sequence: 1)
     }
 
+    /// Essential keeps the chained direction in the chosen language without road names.
+    @Test func essentialSpeaksOneSpanishCue() throws {
+        let style = try #require(VoiceStyle(rawValue: "essential"))
+        var planner = VoicePromptPlanner(style: style, language: .spanish)
+        var current = snapshot(turn(.turnLeft, 200, road: "Calle Mayor"), then: turn(.turnRight, 40))
+        #expect(planner.prompt(for: current) == "En 200 metros, gira a la izquierda, y luego gira a la derecha.")
+        current.step?.distanceMetres = 40
+        #expect(planner.prompt(for: current) == nil)
+    }
+
     @Test func everyStageIsSpoken() {
         var planner = VoicePromptPlanner(language: .spanish)
         let spoken = [1_150, 290, 40].compactMap { planner.prompt(for: snapshot(turn(.turnLeft, $0, road: "Calle Mayor"), then: turn(.turnRight, 60))) }
