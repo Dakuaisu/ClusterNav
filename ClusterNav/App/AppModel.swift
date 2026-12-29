@@ -1780,6 +1780,10 @@ final class AppModel {
 
     /// On disk only for a rider who asked for interrupted rides to be resumed.
     private func saveHeldRoutes() {
+        if let ride {
+            let places = ride.itinerary.stops.map(\.coordinate) + [ride.itinerary.final.coordinate]
+            heldRoutes.keepLegs(among: places, ride: ride.id)
+        }
         if recovery.enabled { heldRoutes.save() }
     }
 

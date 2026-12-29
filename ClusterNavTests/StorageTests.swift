@@ -223,6 +223,43 @@ struct StorageTests {
 
     private func wait(_ h: RideHarness, hours: Int) { h.timers.advance(by: .seconds(hours * 3_600)) }
 
+    /// A skipped stop cannot be part of a later offline leg.
+    @Test func skippingAStopRemovesItsHeldLeg() throws {
+        let h = harness()
+        h.model.recovery.setEnabled(true)
+        h.startRide(stop: h.fuel)
+        let ride = try #require(h.model.ride?.id)
+        let leg = try #require(h.spy.legs.first)
+        leg.answer(FakeDirections.route(from: h.fuel.coordinate))
+        let preferences = h.model.routePreferences
+        #expect(h.model.heldRoutes.leg(from: h.fuel.coordinate, to: h.office, preferences: preferences, ride: ride) != nil)
+        h.wait()
+        h.model.skipStop()
+        h.spy.pendingRoute?(.success(h.spy.options))
+        #expect(h.model.ride?.phase == .toFinal)
+        #expect(h.model.heldRoutes.leg(from: h.fuel.coordinate, to: h.office, preferences: preferences, ride: ride) == nil)
+        h.model.heldRoutes.settle()
+        let reopened = HeldRoutes(directory: storage, clock: h.clock)
+        #expect(reopened.leg(from: h.fuel.coordinate, to: h.office, preferences: preferences, ride: ride) == nil)
+    }
+
+    /// Pruning one ride keeps its remaining legs and cannot affect another ride.
+    @Test func heldLegPruningUsesBothEndpointsAndTheRide() {
+        let clock = ManualClock(), held = HeldRoutes(directory: storage, clock: clock)
+        let ride = RideID(), other = RideID(), preferences = RoutePreferences()
+        let first = office, skipped = Coordinate(latitude: 12.98, longitude: 77.60)!, last = Coordinate(latitude: 12.99, longitude: 77.61)!
+        let route = FakeDirections.route(from: first)
+        held.add(.init(from: first, to: skipped, preferences: preferences, route: route), ride: ride)
+        held.add(.init(from: skipped, to: last, preferences: preferences, route: route), ride: ride)
+        held.add(.init(from: first, to: last, preferences: preferences, route: route), ride: ride)
+        held.keepLegs(among: [first, last], ride: other)
+        #expect(held.leg(from: first, to: skipped, preferences: preferences, ride: ride) != nil)
+        held.keepLegs(among: [first, last], ride: ride)
+        #expect(held.leg(from: first, to: skipped, preferences: preferences, ride: ride) == nil)
+        #expect(held.leg(from: skipped, to: last, preferences: preferences, ride: ride) == nil)
+        #expect(held.leg(from: first, to: last, preferences: preferences, ride: ride) != nil)
+    }
+
     @Test func aRouteForTheWayOnIsNotUsedTheNextDay() {
         let h = harness(), later = FakeDirections.route(from: h.fuel.coordinate)
         h.startRide(stop: h.fuel)

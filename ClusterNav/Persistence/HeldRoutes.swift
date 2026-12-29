@@ -79,6 +79,11 @@ final class HeldRoutes {
         record?.legs.append(leg)
     }
 
+    func keepLegs(among places: [Coordinate], ride: RideID) {
+        guard record?.ride == ride else { return }
+        record?.legs.removeAll { !places.contains($0.from) || !places.contains($0.to) }
+    }
+
     func active(to target: Coordinate, ride: RideID) -> PlannedCandidate? {
         record.flatMap { $0.ride == ride && $0.target == target && isCurrent($0.savedAt) ? $0.active : nil }
     }
