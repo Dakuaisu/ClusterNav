@@ -67,6 +67,13 @@ struct AppDependencies {
            let id = UUID(uuidString: arguments[option + 1]) {
             dependencies.storage = StorageLocation.standard.appendingPathComponent("GarageUITest-\(id.uuidString)", isDirectory: true)
         }
+        #if targetEnvironment(simulator)
+        if let option = arguments.firstIndex(of: "-vaultUITest"), arguments.indices.contains(option + 1),
+           let id = UUID(uuidString: arguments[option + 1]) {
+            dependencies.storage = StorageLocation.standard.appendingPathComponent("VaultUITest-\(id.uuidString)", isDirectory: true)
+            dependencies.vaultKeys = MemoryVaultKeyStore()
+        }
+        #endif
         #endif
         return dependencies
     }

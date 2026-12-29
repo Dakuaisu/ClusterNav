@@ -7,14 +7,14 @@ import UIKit
 
 private final class VaultWriteSpy: @unchecked Sendable {
     private let lock = NSLock()
-    private let forbidden: Data
+    private let forbidden: [Data]
     private var writes: [(URL, Data.WritingOptions)] = []
     private var exclusions: [URL] = []
     private var failsIndex = false
-    init(forbidden: Data) { self.forbidden = forbidden }
+    init(forbidden: [Data]) { self.forbidden = forbidden }
 
     func write(_ data: Data, to url: URL, options: Data.WritingOptions) throws {
-        guard data.range(of: forbidden) == nil else { throw CocoaError(.fileWriteUnknown) }
+        guard !forbidden.contains(where: { data.range(of: $0) != nil }) else { throw CocoaError(.fileWriteUnknown) }
         lock.lock(); writes.append((url, options)); let fail = failsIndex && url.lastPathComponent == "index.sealed"; lock.unlock()
         if fail { throw CocoaError(.fileWriteNoPermission) }
         try data.write(to: url, options: options)
@@ -75,7 +75,7 @@ private actor PausedVaultDeletion: VaultKeyStore {
 }
 
 @MainActor
-struct VaultStorageTests {
+struct DocumentVaultTests {
     private let storage = TestStorage.directory()
     private let secret = Data("private-test-document-never-written-unsealed".utf8)
     private let now = Date(timeIntervalSince1970: 1_700_000_000)
@@ -84,12 +84,13 @@ struct VaultStorageTests {
 
     /// Documents are written sealed, opened from memory and forgotten on lock.
     @Test func documentLifecycleUsesOnlyProtectedSealedWrites() async throws {
-        let keys = FakeVaultKeyStore(), spy = VaultWriteSpy(forbidden: secret), timer = timers()
+        let title = "Private policy title"
+        let keys = FakeVaultKeyStore(), spy = VaultWriteSpy(forbidden: [secret, Data(title.utf8)]), timer = timers()
         let io = RecordIO.vault(write: { try spy.write($0, to: $1, options: $2) }, excludeFromBackup: { spy.exclude($0) })
         let vault = DocumentVault(directory: storage, keys: keys, timers: timer, io: io)
         #expect(vault.state == .empty)
         #expect(await vault.unlock(reason: "Open documents"))
-        let document = try vault.add(secret, kind: .insurance, title: "Insurance", expiry: nil, contentType: .pdf, now: now)
+        let document = try vault.add(secret, kind: .insurance, title: title, expiry: nil, contentType: .pdf, now: now)
         #expect(vault.documents.map(\.id) == [document.id])
         #expect(try vault.open(document.id) == secret)
         #expect(spy.recordedWrites.count == 2 && spy.recordedWrites.allSatisfy { $0.1.contains(.atomic) && $0.1.contains(.completeFileProtection) })
@@ -98,10 +99,13 @@ struct VaultStorageTests {
         #expect(spy.excluded.contains { $0.lastPathComponent == document.id.uuidString.lowercased() + ".sealed" })
         vault.lock()
         #expect(vault.state == .locked && vault.documents.isEmpty)
+        #expect(throws: VaultError.locked) { try vault.open(document.id) }
         #expect(await vault.unlock(reason: "Open documents"))
         #expect(try vault.open(document.id) == secret)
         try vault.delete(document.id)
         #expect(vault.documents.isEmpty)
+        let file = vault.folder.appendingPathComponent(document.id.uuidString.lowercased() + ".sealed")
+        #expect(!FileManager.default.fileExists(atPath: file.path))
         try await vault.deleteAll()
         let existsAfterDelete = try await keys.exists()
         #expect(vault.state == .empty && !existsAfterDelete)
@@ -134,6 +138,24 @@ struct VaultStorageTests {
         #expect(!(await vault.unlock(reason: "Open documents")))
         let existsAfterLoss = try await keys.exists()
         #expect(vault.state == .keyLost && keys.creationCount == 1 && !existsAfterLoss)
+    }
+
+    /// A reopened vault with a lost key keeps the sealed files until explicitly discarded.
+    @Test func lostKeyDocumentsCanBeExplicitlyDiscarded() async throws {
+        let keys = FakeVaultKeyStore(), first = DocumentVault(directory: storage, keys: keys, timers: timers())
+        #expect(await first.unlock(reason: "Open documents"))
+        let item = try first.add(secret, kind: .licence, title: "Private", expiry: nil, contentType: .pdf, now: now)
+        first.lock()
+        try await keys.delete()
+        let reopened = DocumentVault(directory: storage, keys: keys, timers: timers())
+        #expect(!(await reopened.unlock(reason: "Open documents")))
+        #expect(reopened.state == .keyLost && reopened.canDeleteAll)
+        let file = reopened.folder.appendingPathComponent(item.id.uuidString.lowercased() + ".sealed")
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        try await reopened.deleteAll()
+        #expect(reopened.state == .empty && keys.creationCount == 1)
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+        #expect(!FileManager.default.fileExists(atPath: reopened.folder.appendingPathComponent("index.sealed").path))
     }
 
     /// Two minutes without interaction drops the unlocked index and key.
@@ -252,7 +274,7 @@ struct VaultStorageTests {
 
     /// A failed index replacement leaves the previously saved document intact.
     @Test func failedIndexWriteDoesNotReplaceTheSavedList() async throws {
-        let spy = VaultWriteSpy(forbidden: secret), keys = FakeVaultKeyStore()
+        let spy = VaultWriteSpy(forbidden: [secret]), keys = FakeVaultKeyStore()
         let io = RecordIO.vault(write: { try spy.write($0, to: $1, options: $2) }, excludeFromBackup: { spy.exclude($0) })
         let vault = DocumentVault(directory: storage, keys: keys, timers: timers(), io: io)
         #expect(await vault.unlock(reason: "Open documents"))
