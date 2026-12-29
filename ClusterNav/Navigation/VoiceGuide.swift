@@ -200,10 +200,10 @@ final class VoiceGuide {
     }
 
     private func speakLost() {
+        guard enabled, holds.isEmpty, current == nil, let prompt = lost, isCurrent(prompt, speaking: false), let latest else { return }
+        // Not sooner: this runs at every launch, and iOS may take long to say which voices it has.
         planner.language = language
-        guard enabled, holds.isEmpty, current == nil, let prompt = lost,
-              isCurrent(prompt, speaking: false), let latest,
-              let text = planner.resumePrompt(for: latest) else { return }
+        guard let text = planner.resumePrompt(for: latest) else { return }
         lost = nil
         say(VoicePrompt(text: text, priority: .turn, session: prompt.session, generation: prompt.generation,
                         step: prompt.step))

@@ -28,6 +28,14 @@ struct VoiceRecoveryTests {
 
     private let help = SpokenLine("Ravi: needs help", "")
 
+    /// On a new iPad simulator iOS never answered the question, and the app stayed white. The end of a call that never was is part of every launch.
+    @Test func launchingDoesNotWaitForTheSpeechService() {
+        let h = RideHarness()
+        #expect(h.speech.languageQuestions == 0)
+        voice.callChanged(false)
+        #expect(speech.languageQuestions == 0, "nothing was lost, so there is nothing to put into words")
+    }
+
     // MARK: Interruptions
 
     /// iOS promises no word about the end of an interruption.
