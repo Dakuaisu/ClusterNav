@@ -77,6 +77,22 @@ struct GroupRideFlowTests {
         me.model.group.dismissBanner()
         #expect(try !help(), "seen and dismissed")
     }
+    #if DEBUG
+    /// The UI-test relay answers in process and never opens a network connection.
+    @Test func loopbackTransportAcknowledgesWithoutARelay() throws {
+        let transport = LoopbackGroupTransport()
+        var events: [String] = []
+        transport.onOpen = { events.append("open") }
+        transport.onText = { events.append($0) }
+        transport.onAlive = { events.append("ping \($0)") }
+        transport.connect(to: try #require(URL(string: "wss://example.invalid/room")))
+        transport.send("keep 0123456789abcdefmore")
+        transport.ping(4)
+        transport.close(after: nil)
+        transport.send("ignored")
+        #expect(events == ["open", "relay 2", "got 0123456789abcdef", "ping 4"])
+    }
+#endif
 
     @Test func friendsAppearOnEachOthersMapsWithHeadingAndDistance() throws {
         try joinBoth()

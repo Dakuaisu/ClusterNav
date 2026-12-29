@@ -16,6 +16,32 @@ protocol GroupTransport: AnyObject {
     func close(after last: String?)
 }
 
+#if DEBUG
+@MainActor
+final class LoopbackGroupTransport: GroupTransport {
+    var onOpen: (() -> Void)?
+    var onText: ((String) -> Void)?
+    var onAlive: ((Int) -> Void)?
+    var onClose: ((Int?) -> Void)?
+    private var connected = false
+
+    func connect(to url: URL) {
+        connected = true
+        onOpen?()
+        onText?("relay 2")
+    }
+
+    func send(_ text: String) {
+        guard connected else { return }
+        let message = text.hasPrefix("keep ") ? String(text.dropFirst(5)) : text
+        onText?("got \(message.prefix(16))")
+    }
+
+    func ping(_ number: Int) { if connected { onAlive?(number) } }
+    func close(after last: String?) { connected = false }
+}
+#endif
+
 @MainActor
 final class WebSocketGroupTransport: NSObject, GroupTransport, URLSessionWebSocketDelegate {
     var onOpen: (() -> Void)?
