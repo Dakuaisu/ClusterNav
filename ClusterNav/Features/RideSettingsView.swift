@@ -10,6 +10,7 @@ struct RideSettingsView: View {
 
     var body: some View {
         @Bindable var model = model
+        @Bindable var group = model.group
         NavigationStack {
             Form {
                 Group {
@@ -48,6 +49,9 @@ struct RideSettingsView: View {
                         Toggle("Speak group ride news", isOn: $model.speaksGroupNews)
                             .disabled(!model.voiceEnabled)
                             .accessibilityIdentifier("groupVoiceToggle")
+                        Toggle("Announce arrivals", isOn: $group.announcesArrivals)
+                            .disabled(!model.voiceEnabled || !model.speaksGroupNews)
+                            .accessibilityIdentifier("groupArrivalsToggle")
                         LabeledContent("Plays through", value: model.voice.outputDescription)
                         if let reason = model.voice.holdReason {
                             Label(reason, systemImage: "speaker.slash").foregroundStyle(.orange)

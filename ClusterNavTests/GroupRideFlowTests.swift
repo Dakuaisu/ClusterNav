@@ -274,6 +274,51 @@ struct GroupRideFlowTests {
         #expect(me.model.group.banner?.urgent == true && me.speech.texts.isEmpty)
     }
 
+    /// Arrivals are opt-in, spoken once, and use the chosen voice language.
+    @Test(arguments: [SpeechLanguage.english, .spanish]) func arrivalsAreOptInAndSpokenInTheVoiceLanguage(_ language: SpeechLanguage) throws {
+        try joinBoth()
+        me.speech.language = language
+        #expect(!me.model.group.announcesArrivals)
+        me.model.group.meet(at: north(-500))
+        move(friend, to: north(-500), speed: 0)
+        wait(12)
+        #expect(me.speech.texts.isEmpty)
+        me.model.group.announcesArrivals = true
+        wait(2)
+        #expect(me.speech.texts == [language == .spanish ? "Ravi llegó al punto de encuentro" : "Ravi reached the meeting point"])
+        me.speech.finish()
+        wait(12)
+        #expect(me.speech.texts.count == 1)
+    }
+
+    /// A rider's own remaining stop can trigger the same arrival callout.
+    @Test func aFriendAtTheRidersStopIsAnnounced() throws {
+        me.startRide(stop: me.fuel)
+        try joinBoth()
+        me.model.group.announcesArrivals = true
+        move(friend, to: me.fuel.coordinate, speed: 0)
+        wait(12)
+        #expect(me.speech.texts == ["Ravi reached Fuel"])
+    }
+
+    /// Offered and received group plans both supply places for arrivals.
+    @Test(arguments: [true, false]) func aGroupPlanSuppliesArrivalPlaces(_ offeredHere: Bool) throws {
+        try joinBoth()
+        me.model.group.announcesArrivals = true
+        let places = [GroupMessage.Plan.Place(at: north(-500), label: "Fuel")]
+        if offeredHere { me.model.group.offer(places) } else { friend.model.group.offer(places); me.speech.finish() }
+        move(friend, to: north(-500), speed: 0)
+        wait(12)
+        #expect(me.speech.texts.last == "Ravi reached Fuel")
+    }
+
+    /// The opt-in survives reopening the app and is off for a fresh installation.
+    @Test func theArrivalSettingIsKept() {
+        #expect(!me.model.group.announcesArrivals)
+        me.model.group.announcesArrivals = true
+        #expect(RideHarness(defaults: me.defaults).model.group.announcesArrivals)
+    }
+
     @Test func directionsCutGroupNewsAndNewsWaitsForDirections() {
         let speech = FakeSpeech()
         let voice = VoiceGuide(speech: speech, audio: FakeAudio())
@@ -299,7 +344,7 @@ struct GroupRideFlowTests {
         #expect(me.speech.texts.isEmpty, "a red light is not falling behind")
         ride(2_650)
         ride(2_700)
-        #expect(me.speech.texts == ["Ravi is 3 kilometres behind"])
+        #expect(me.speech.texts == ["Ravi is 2.7 kilometres behind"])
         me.speech.finish()
         ride(400)
         ride(2_600)
@@ -315,7 +360,7 @@ struct GroupRideFlowTests {
         for _ in 0..<4 { move(friend, to: north(2_600)); wait(10) }
         #expect(me.speech.texts.isEmpty, "this rider may be right behind them")
         for _ in 0..<3 { move(me, to: start); move(friend, to: north(2_600)); wait(10) }
-        #expect(me.speech.texts == ["You are 3 kilometres behind Ravi, the lead"])
+        #expect(me.speech.texts == ["You are 2.6 kilometres behind Ravi, the lead"])
     }
 
     @Test func aCallForHelpReachesAFriendWhoHadNoSignal() throws {
@@ -514,7 +559,7 @@ struct GroupRideFlowTests {
             move(friend, to: north(-2_600))
             wait(4)
         }
-        #expect(me.speech.texts == ["Ravi is 3 kilometres behind"])
+        #expect(me.speech.texts == ["Ravi is 2.6 kilometres behind"])
         me.speech.finish()
         me.model.group.warnMetres = 5_000
         me.model.group.warnMetres = 1_000

@@ -16,6 +16,56 @@ struct GroupRideTests {
                      note: note, meet: meet, leaving: leaving)
     }
 
+    /// An arrival is once per rider and place until the rider has gone 300 m away.
+    @Test func arrivalsRearmOnlyAfterTheRiderLeaves() {
+        var roster = GroupRoster(), watch = GroupArrivalWatch()
+        let place = GroupArrivalWatch.Place(at: at(0, 0), label: "fuel stop")
+        func arrived(_ now: Double) -> [String] {
+            watch.check(riders: roster.riders, places: [place], now: time(now)).map { "\($0.rider): \($0.place)" }
+        }
+        _ = roster.receive(message(1, at: at(0, 70), speed: 2), heldFor: .zero, now: time(0))
+        #expect(arrived(0) == ["Ravi: fuel stop"] && arrived(1).isEmpty)
+        _ = roster.receive(message(2, at: at(0, 200), speed: 2), heldFor: .zero, now: time(2))
+        #expect(arrived(2).isEmpty)
+        _ = roster.receive(message(3, at: at(0, 350), speed: 8), heldFor: .zero, now: time(3))
+        #expect(arrived(3).isEmpty)
+        _ = roster.receive(message(4, at: at(0, 20), speed: 0), heldFor: .zero, now: time(4))
+        #expect(arrived(4) == ["Ravi: fuel stop"])
+    }
+
+    /// Stale, fast or unknown-speed positions are not evidence of arrival.
+    @Test func arrivalsNeedAFreshSlowPositionAndRespectAccuracy() {
+        var roster = GroupRoster(), watch = GroupArrivalWatch()
+        let place = GroupArrivalWatch.Place(at: at(0, 0), label: "fuel stop")
+        func arrived(_ now: Double) -> Int { watch.check(riders: roster.riders, places: [place], now: time(now)).count }
+        _ = roster.receive(message(1, at: at(0, 70), speed: 3), heldFor: .zero, now: time(0))
+        #expect(arrived(0) == 0)
+        _ = roster.receive(message(2, at: at(0, 70), speed: nil), heldFor: .zero, now: time(1))
+        #expect(arrived(1) == 0)
+        _ = roster.receive(message(3, at: at(0, 70), speed: 0), heldFor: .seconds(30), now: time(40))
+        #expect(arrived(40) == 0)
+        var approximate = message(4, at: at(0, 100), speed: 0)
+        approximate.position?.accuracy = 120
+        _ = roster.receive(approximate, heldFor: .zero, now: time(41))
+        #expect(arrived(41) == 1)
+    }
+
+    /// Low accuracy must not cause repeated arrivals while the rider stays far away.
+    @Test func aWideAccuracyRadiusDoesNotRepeatAtADistance() {
+        var roster = GroupRoster(), watch = GroupArrivalWatch()
+        let place = GroupArrivalWatch.Place(at: at(0, 0), label: "fuel stop")
+        var approximate = message(1, at: at(0, 400), speed: 0)
+        approximate.position?.accuracy = 500
+        _ = roster.receive(approximate, heldFor: .zero, now: time(0))
+        #expect(watch.check(riders: roster.riders, places: [place], now: time(0)).count == 1)
+        #expect(watch.check(riders: roster.riders, places: [place], now: time(1)).isEmpty)
+        #expect(watch.check(riders: roster.riders, places: [place], now: time(2)).isEmpty)
+        _ = roster.receive(message(2, at: at(0, 200), speed: 0), heldFor: .zero, now: time(3))
+        #expect(watch.check(riders: roster.riders, places: [place], now: time(3)).isEmpty)
+        _ = roster.receive(message(3, at: at(0, 50), speed: 0), heldFor: .zero, now: time(4))
+        #expect(watch.check(riders: roster.riders, places: [place], now: time(4)).count == 1)
+    }
+
     @Test func inviteLinksRoundTripInBothForms() throws {
         let link = invite.link(relayHost: "relay.example.dev")
         #expect(GroupInvite(message: link) == invite)

@@ -649,6 +649,11 @@ final class AppModel {
         }
         group.routeProgress = { [weak self] in self?.provider?.riddenLine }
         group.savesEnergy = { [weak self] in self.map { $0.energySaving || $0.isHot } ?? false }
+        group.arrivalPlaces = { [weak self] in
+            guard let ride = self?.ride else { return [] }
+            let stops = ride.phase == .atStop ? Array(ride.itinerary.stops.dropFirst()) : ride.itinerary.stops
+            return stops.map { .init(at: $0.coordinate, label: FavouritesList.normalised($0.label, fallback: $0.coordinate)) }
+        }
         group.speak = { [weak self] line, essential in
             guard let self, speaksGroupNews else { return }
             voice.announce(line, importance: essential ? .essential : .routine)
