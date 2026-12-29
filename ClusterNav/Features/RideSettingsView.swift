@@ -188,6 +188,12 @@ struct RideSettingsView: View {
                             Label("Code from other projects", systemImage: "shippingbox")
                         }
                         .accessibilityIdentifier("noticesLink")
+                        NavigationLink {
+                            MapCreditsView()
+                        } label: {
+                            Label("Map credits", systemImage: "map")
+                        }
+                        .accessibilityIdentifier("mapCreditsLink")
                     } footer: {
                         Text("ClusterNav may be used, changed and shared for non-commercial purposes only.")
                     }
