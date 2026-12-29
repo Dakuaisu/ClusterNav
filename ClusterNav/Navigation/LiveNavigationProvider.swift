@@ -172,6 +172,8 @@ protocol LiveNavigationProvider: AnyObject {
     func setFollowAnimations(_ enabled: Bool)
     /// Off, the map follows the rider at whatever zoom they leave it.
     func setZoomsWithSpeed(_ on: Bool)
+    /// A step closer (negative) or further away on the map that follows the rider. False when the map can't take it now.
+    func zoomMap(by steps: Int) -> Bool
     /// Applies to the route being ridden too.
     func setDrivingSide(_ side: DrivingSide)
     func startGuidance()
@@ -231,6 +233,7 @@ extension LiveNavigationProvider {
     func startRoaming() {}
     func rest() {}
     func setZoomsWithSpeed(_ on: Bool) {}
+    func zoomMap(by steps: Int) -> Bool { false }
     func setDrivingSide(_ side: DrivingSide) {}
     func sharePositions(with handler: ((LocationSample) -> Void)?) {}
     func showGroup(_ markers: [GroupMarker], meeting: Coordinate?) {}

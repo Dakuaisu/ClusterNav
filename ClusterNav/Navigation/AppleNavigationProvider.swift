@@ -127,6 +127,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     private var drivingSide = DrivingSide.left
     /// Set once the app holds the camera itself; until the rider moves off, MapKit does.
     private var camera: FollowCamera?
+    /// The rider's own steps closer or further, for as long as the ride lasts.
+    private var zoomBias = 0
     private var cameraCourse: Double?
     private var cameraMovedAt: MonotonicInstant?
     private var metresToTurn: Double?
@@ -641,6 +643,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         drawRoutes()
         mapView.setUserTrackingMode(.none, animated: false)
         follows = false
+        zoomBias = 0
         cameraCourse = nil
         metresToTurn = nil
         if camera != nil {
@@ -675,9 +678,26 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     func setZoomsWithSpeed(_ on: Bool) {
         guard on != zoomsWithSpeed else { return }
         zoomsWithSpeed = on
+        if !on { zoomBias = 0 }
         guard !on, camera != nil else { return }
         camera = nil
         if follows, guiding || roaming { trackHeading() }
+    }
+
+    /// Before the rider has moved off MapKit holds the map, and the step shows when they do.
+    func zoomMap(by steps: Int) -> Bool {
+        guard guiding || roaming, zoomsWithSpeed, isMapSeen else { return false }
+        var wanted = camera ?? FollowCamera(bias: zoomBias)
+        wanted.nudge(by: steps)
+        zoomBias = wanted.bias
+        if camera != nil { camera = wanted }
+        if follows {
+            if let currentFix { moveCamera(to: currentFix.sample, animated: followAnimations) }
+        } else {
+            showsGroup = false
+            beginFollowing()
+        }
+        return true
     }
 
     private func follow(_ sample: LocationSample) {
@@ -692,7 +712,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         // Saving energy: fewer moves, and none of them drawn out.
         if !followAnimations, let cameraMovedAt, clock.now.duration(since: cameraMovedAt) < .seconds(2) { return }
         cameraMovedAt = clock.now
-        if camera == nil { camera = FollowCamera() }
+        if camera == nil { camera = FollowCamera(bias: zoomBias) }
         camera?.update(speed: speed, metresToTurn: metresToTurn)
         guard isMapSeen else { return }
         moveCamera(to: sample, animated: followAnimations)

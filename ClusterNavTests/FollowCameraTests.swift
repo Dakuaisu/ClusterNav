@@ -90,6 +90,49 @@ struct FollowCameraMapTests {
         #expect(map.camera.centerCoordinateDistance == before)
     }
 
+    @Test func aHandlebarZoomMovesTheMapAndLastsUntilTheRideEnds() throws {
+        let window = try host()
+        defer { window.isHidden = true }
+        provider.startRoaming()
+        var here = ride(60, course: 0)
+        let before = map.camera.centerCoordinateDistance
+        #expect(provider.zoomMap(by: -1))
+        #expect(abs(map.camera.centerCoordinateDistance / before - 2.0 / 3) < 0.07, "at once: \(map.camera.centerCoordinateDistance) after \(before)")
+        here = ride(60, course: 0, seconds: 20, from: here)
+        #expect(abs(map.camera.centerCoordinateDistance / before - 2.0 / 3) < 0.07, "the speed doesn't take it back")
+        #expect(provider.zoomMap(by: -1) && provider.zoomMap(by: -1), "at the limit it stays, and that is no failure")
+        #expect(abs(map.camera.centerCoordinateDistance / before - 4.0 / 9) < 0.05)
+        provider.stop()
+        provider.startRoaming()
+        ride(60, course: 0, from: here)
+        #expect(abs(map.camera.centerCoordinateDistance / before - 1) < 0.07, "a new ride starts without it")
+    }
+
+    /// The rider was looking at something else; a press on the handlebar means the road again.
+    @Test func aHandlebarZoomBringsTheMapBackToTheRider() throws {
+        let window = try host()
+        defer { window.isHidden = true }
+        provider.startRoaming()
+        let here = ride(40, course: 0)
+        provider.showGroup([GroupMarker(id: UUID(), name: "Asha", detail: "", slot: 0, coordinate: start.moved(9_000, towards: 90)!, course: nil, stale: false)], meeting: nil)
+        provider.showWholeGroup()
+        #expect(provider.zoomMap(by: 1) && abs(point(here).x - 196) < 40 && map.camera.centerCoordinateDistance < 2_500)
+    }
+
+    @Test func zoomIsRefusedWithoutARideOrWithTheRidersOwnZoom() throws {
+        let window = try host()
+        defer { window.isHidden = true }
+        #expect(!provider.zoomMap(by: -1), "no ride")
+        provider.startRoaming()
+        ride(60, course: 0)
+        provider.setMapVisible(false)
+        #expect(!provider.zoomMap(by: -1), "nobody sees the map")
+        provider.setMapVisible(true)
+        provider.setZoomsWithSpeed(false)
+        let before = map.camera.centerCoordinateDistance
+        #expect(!provider.zoomMap(by: -1) && map.camera.centerCoordinateDistance == before, "the rider zooms by hand")
+    }
+
     private func host() throws -> UIWindow {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
