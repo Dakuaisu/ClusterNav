@@ -58,7 +58,7 @@ public enum GPXExport {
         for place in plan.stops + [plan.destination] {
             xml += "<rtept \(position(place.coordinate))><name>\(escaped(place.label))</name></rtept>"
         }
-        return xml + "</rte><extensions><cn:plan avoidTolls=\"\(plan.preferences.avoidTolls)\" avoidHighways=\"\(plan.preferences.avoidHighways)\"/></extensions></gpx>"
+        return xml + "</rte><extensions><cn:plan avoidTolls=\"\(plan.preferences.avoidTolls)\" avoidHighways=\"\(plan.preferences.avoidHighways)\" curviness=\"\(plan.preferences.curviness.rawValue)\" prefersPaved=\"\(plan.preferences.prefersPaved)\"/></extensions></gpx>"
     }
 
     /// Nil for any GPX file that isn't a plan from ClusterNav.
@@ -120,7 +120,9 @@ public enum GPXExport {
                     attributes["lon"].flatMap(Double.init).flatMap { Coordinate(latitude: lat, longitude: $0) }
                 }) { places.append((at, "")) } else { isBroken = true }
             } else if path == ["gpx", "extensions", "plan"] {
-                preferences = RoutePreferences(avoidTolls: attributes["avoidTolls"] == "true", avoidHighways: attributes["avoidHighways"] == "true")
+                preferences = RoutePreferences(avoidTolls: attributes["avoidTolls"] == "true", avoidHighways: attributes["avoidHighways"] == "true",
+                                               curviness: attributes["curviness"].flatMap(RouteCurviness.init(rawValue:)) ?? .fast,
+                                               prefersPaved: attributes["prefersPaved"] == "true")
             }
         }
 
