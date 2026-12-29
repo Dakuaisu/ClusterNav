@@ -11,10 +11,13 @@ final class RouteWeather {
         let fetchedAt: MonotonicInstant
     }
 
-    private(set) var forecasts: [WeatherForecast] = []
+    private(set) var forecasts: [WeatherForecast] = [] {
+        didSet { if forecasts != oldValue { onForecastsChanged?() } }
+    }
     private(set) var isLoading = false
     private(set) var isUnavailable = false
     @ObservationIgnored var onRefresh: (() -> Void)?
+    @ObservationIgnored var onForecastsChanged: (() -> Void)?
     @ObservationIgnored var namePlace: (Coordinate) async -> String? = { _ in nil }
     @ObservationIgnored private let host: String?
     @ObservationIgnored private let client: (any WeatherClient)?
