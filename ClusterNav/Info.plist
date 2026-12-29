@@ -66,6 +66,8 @@
 	<string>$(N250_STATUS_PROFILE)</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>ClusterNav connects to your motorcycle's dashboard, or to a display you have fitted, to show turn arrows, distance and arrival time there. Directions on the phone work without it.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>ClusterNav uses Face ID to open the documents you keep in it.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>ClusterNav saves where you parked when the bike is switched off while the phone is locked.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
