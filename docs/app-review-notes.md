@@ -18,6 +18,7 @@ TRY A RIDE WITHOUT MOVING (about 5 minutes)
 
 A REAL ROUTE
 With Simulation mode off, allow location, search for a place, tap Get routes, accept the notice about Apple's routes, then tap Start. Starting needs a GPS position, so it works best near a window or outdoors.
+Weather along the route is off by default. Enabling it in Ride settings sends rounded route points to Open-Meteo; it does not run in Simulation mode.
 
 BACKGROUND MODES
 - Location: directions continue with the phone locked during a ride the user has started.
