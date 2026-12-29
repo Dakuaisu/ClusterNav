@@ -33,7 +33,12 @@ Earth. No outline is in the app or drawn anywhere. A region reaches past its bor
 reach one cell further. How large all this gets is in [What offline routes cost](../../docs/offline-measurements.md).
 
 A set in `sets/` names the map data and the regions. `main` is India with a pack for each state and union territory. It has
-**never been built**: it needs about 25 GB of free disk and more memory than the 16 GB Mac this was written on could spare.
+**never been built** in full: the routing tiles of India alone take 28 GB of memory, more than the 16 GB Mac this was written on
+has.
+`ncr-ut` is the first set for riders: one region with Delhi NCR, Uttarakhand and the plains between them, cut from the data of
+all India. It is online in [clusternav-maps](https://github.com/Dakuaisu/clusternav-maps); a build uses it with
+`N250_PACK_HOST = dakuaisu.github.io/clusternav-maps`.
+
 Neighbouring countries would have to come from the same build (`pbf` takes several addresses); nobody has tried that.
 
 `build.sh main` does all of it. `PARTS=map` leaves out the routing tiles, which take by far the longest.
@@ -42,10 +47,11 @@ Neighbouring countries would have to come from the same build (`pbf` takes sever
 
 | | Cloudflare R2 with a custom domain | GitHub Releases |
 | --- | --- | --- |
-| `N250_PACK_HOST` | A host name on a domain that is a zone in the same Cloudflare account as the bucket | A host that can serve `/v1/catalog.json`: a GitHub Pages user site, or the R2 option. Build with `--base https://github.com/<owner>/<repository>/releases/download/<tag>/` |
+| `N250_PACK_HOST` | A host name on a domain that is a zone in the same Cloudflare account as the bucket | A host that can serve `/v1/catalog.json`, with a folder if it is in one: the GitHub Pages of that repository, `<owner>.github.io/<repository>`, or the R2 option. Build with `--base https://github.com/<owner>/<repository>/releases/download/<tag>/` |
 | Limits | Free: 10 GB stored, 1 million writes and 10 million reads a month, no charge for downloads. `r2.dev` addresses are rate-limited and only for trying out. `wrangler r2 object put` takes files up to 315 MB; larger ones need rclone or another S3 tool | Each file under 2 GiB, 1,000 files a release. A download is redirected to a signed address that lasts about an hour |
 | To set up | The domain as a zone, a bucket, the custom domain on it, an upload tool with its key | A public repository, a release for each build, and the place for the catalogue |
-| Not established | Whether the custom domain answers a range with `206` and an `ETag` | Whether a download that is taken up again after that hour goes on |
+| Not established | Whether the custom domain answers a range with `206` and an `ETag` | - |
+| A download stopped for long | Goes on | Begins again after that hour: the phone asks the old signed address, is refused, and the app starts the file anew |
 | Who sees what | Cloudflare: the internet address and the file | GitHub: the same |
 
 Check either with `curl -sI -H 'Range: bytes=0-126' https://<host>/v1/<a pack file>`: it has to show `206`,
@@ -84,7 +90,7 @@ How often, and on which machine, is up to whoever runs it. No job does it by its
      Data). With Low Data Mode and the switch on: still waiting.
   4. Start one, restart the phone before it ends, leave it locked for longer than it needs, unlock it and open the app. The
      download ends or goes on, and Settings → Privacy → Analytics names no crash.
-  5. On GitHub Releases only: stop one, wait for more than an hour, tap **Download**.
+  5. On GitHub Releases only: stop one, wait for more than an hour, tap **Download**. It begins again from nothing and ends.
   6. On a ride, lock the phone for ten minutes and leave the route in flight mode. A new route has to come: the tiles have to
      be readable with the phone locked. The simulator can't show that.
 
