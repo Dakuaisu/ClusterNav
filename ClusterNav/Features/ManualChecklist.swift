@@ -101,7 +101,20 @@ final class ManualChecklist {
     // MARK: Catalogue
 
     static func sections(statusProfile: GeneralStatusProfile) -> [Section] {
-        [releaseGate(), navigation(), rerouting(), calls(statusProfile), phoneStatus(statusProfile), alerts(), arrows()]
+        [releaseGate(), crashSafety(), navigation(), rerouting(), calls(statusProfile), phoneStatus(statusProfile), alerts(), arrows()]
+    }
+
+    private static func crashSafety() -> Section {
+        Section(title: "Crash safety (not road-validated)",
+                footer: "Never tried on a ride. Thresholds are estimates. Do not stage a crash; these checks do not validate detection.",
+                checks: [
+                    Check(id: "crash.rehearsal", title: "Rehearsal while parked",
+                          expected: "A local countdown, warning and I'm OK action; no group message, call or text.",
+                          howTo: "While parked, use Rehearse the alert in Ride settings and cancel it with I'm OK."),
+                    Check(id: "crash.lockedMotion", title: "Motion while the phone is locked",
+                          expected: "Record whether motion samples continue and whether the trace reports a gap; this is not yet known.",
+                          howTo: "Only during an ordinary safe live ride if the owner chooses: leave any group, enable crash detection and motion tracing, lock the phone, then inspect the trace after stopping safely.")
+                ])
     }
 
     /// How many release-gate checks were observed as expected, of how many.

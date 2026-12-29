@@ -14,6 +14,14 @@ struct ManualChecklistTests {
         #expect(checks.allSatisfy { !$0.steps.isEmpty || $0.howTo != nil })
     }
 
+    @Test func crashChecksRemainExplicitlyUnverifiedAndDoNotRequireAStagedCrash() throws {
+        let section = try #require(sections.first { $0.title == "Crash safety (not road-validated)" })
+        #expect(section.footer.contains("Never tried on a ride. Thresholds are estimates."))
+        #expect(section.checks.map(\.id) == ["crash.rehearsal", "crash.lockedMotion"])
+        #expect(section.checks.allSatisfy { $0.steps.isEmpty && $0.howTo != nil })
+        #expect(section.footer.localizedCaseInsensitiveContains("do not stage a crash"))
+    }
+
     @Test func everyStepIsAWellFormedPacketForItsChannel() {
         for step in steps {
             switch step.target {
