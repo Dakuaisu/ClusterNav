@@ -231,7 +231,7 @@ final class AppModel {
     var warnsOfBends: Bool {
         didSet {
             defaults.set(warnsOfBends, forKey: Self.bendsKey)
-            if !warnsOfBends { monitor.hideBend() }
+            if !warnsOfBends { monitor.hideBend(); updateCompanion() }
         }
     }
     /// Says when the way ahead has become slower, whether or not there is a way around it.
@@ -335,6 +335,7 @@ final class AppModel {
     let weather: RouteWeather
     let loop: LoopCoordinator
     let routeStyle: RouteStyleCoordinator
+    let companion = CompanionCoordinator()
     @ObservationIgnored private let monitor: RouteMonitor
     /// The last route failure was only a missing connection, Apple's limit, or no road from there, so it may be tried again.
     @ObservationIgnored private var failedForNow = false
@@ -444,6 +445,7 @@ final class AppModel {
     @ObservationIgnored private var proposal: Proposal?
     var routingIsOnline: Bool { connectivity.isOnline }
     var weatherHasArrived: Bool { arrivalFinalized }
+    var companionScope: (session: SessionID?, generation: RouteGeneration) { (coordinator.session, coordinator.generation) }
     var preparedPreview: (handle: PreparedRouteHandle, context: RideContext)? {
         proposal.map { ($0.handle, $0.context) }
     }
@@ -629,6 +631,7 @@ final class AppModel {
                                                   session: session, generation: coordinator.generation)
             }
             updateHealth()
+            updateCompanion()
             scheduleWake()
         }
         group.onSharingChange = { [weak self] on in
@@ -640,6 +643,7 @@ final class AppModel {
             guard let self else { return }
             provider?.showGroup(group.markers, meeting: group.meetingPoint?.at)
         }
+        group.onUrgentCallsChanged = { [weak self] in self?.updateCompanion() }
         group.routeProgress = { [weak self] in self?.provider?.riddenLine }
         group.savesEnergy = { [weak self] in self.map { $0.energySaving || $0.isHot } ?? false }
         group.speak = { [weak self] line in
@@ -685,6 +689,7 @@ final class AppModel {
         monitor.onOfferUnanswered = { [weak self] in self?.fasterOfferUnanswered() }
         monitor.onDiscard = { [weak self] in self?.provider?.discardPrepared($0) }
         weather.onRefresh = { [weak self] in self?.refreshWeather() }
+        weather.onForecastsChanged = { [weak self] in self?.updateCompanion() }
         weather.namePlace = { [weak self] place in await self?.namePlace(place) }
         links.staysOnScreen = { [weak self] in self?.showsDestinations ?? true }
         links.canOpen = { [weak self] in self.map { $0.stage == .choosing || $0.isFailed } ?? false }
@@ -1736,6 +1741,7 @@ final class AppModel {
         guidance = nil
         updateNavigationState()
         updateHealth()
+        updateCompanion()
         provider?.guideFromLastFix()
     }
 
@@ -1981,6 +1987,7 @@ final class AppModel {
             liveActivity.start(destination: RideView.title(leg))
             if let item = pending.inboxItem { inbox.consume(item) }
             fixture?.start()
+            updateCompanion()
             scheduleWake()
             return
         }
@@ -2056,6 +2063,7 @@ final class AppModel {
         lastRideFix = nil
         provider?.startGuidance()
         refreshWeather()
+        updateCompanion()
         updateHealth()
         scheduleWake()
     }
@@ -2268,7 +2276,7 @@ final class AppModel {
     }
 
     func stopNavigation(keepingGroup: Bool = false) {
-        if freeRide != nil { return endFreeRide() }
+        if freeRide != nil { companion.end(); return endFreeRide() }
         weather.end()
         monitor.end()
         cancelStopSearch()
@@ -2316,6 +2324,7 @@ final class AppModel {
         startStatus = .idle
         previewExpired = false
         updateHealth()
+        companion.end()
         scheduleWake()
     }
 
@@ -2553,7 +2562,11 @@ final class AppModel {
                 pendingTrackFix = nil
                 tracks.attachNavigation(navigation, timestamp: pending.timestamp)
             }
-            if snapshot.state == .arrived, isRiding { handleArrival() }
+            if snapshot.state == .arrived, isRiding {
+                updateHealth()
+                updateCompanion()
+                handleArrival()
+            }
             updateHealth()
             if isRiding {
                 if let routeApproach {
@@ -2565,6 +2578,7 @@ final class AppModel {
             }
             // After the directions, which would cut it.
             updateBend(snapshot)
+            updateCompanion()
             // This may be the last position for a while, and something has to notice when it is too old.
             scheduleWake()
         }
@@ -2724,6 +2738,7 @@ final class AppModel {
         updateNavigationState()
         updateHealth()
         if isRiding, let guidance { updateLiveActivity(guidance) }
+        updateCompanion()
         scheduleWake()
     }
 
@@ -2793,6 +2808,7 @@ final class AppModel {
         setup.linkSpoke()
         updateHealth()
         if isRiding, let guidance { updateLiveActivity(guidance) }
+        updateCompanion()
         scheduleWake()
     }
 

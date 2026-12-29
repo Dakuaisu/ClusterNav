@@ -99,6 +99,20 @@ struct RouteWeatherTests {
         #expect(h.speech.texts.filter { $0.contains("Rain near Hilltown") }.count == 1)
     }
 
+    @Test func forecastHazardsReachTheCompanionWhenTheRideStarts() async {
+        let h = WeatherHarness()
+        var events: [CompanionFeed.Event] = []
+        h.model.companion.onEvents = { events += $0 }
+        h.model.weatherAlongRoute = true
+        h.preview()
+        await h.settle()
+        h.model.startNavigation()
+        await h.settle()
+        #expect(h.model.companion.state.weather == [.rain] && events.contains(.weather(.rain)))
+        h.model.weatherAlongRoute = false
+        #expect(h.model.companion.state.weather.isEmpty)
+    }
+
     @Test func offOfflineSimulationAndAnEmptyHostNeverRequestWeather() async {
         let off = WeatherHarness()
         off.preview()
