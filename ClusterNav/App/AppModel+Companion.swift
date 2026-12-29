@@ -3,7 +3,9 @@ import RideCore
 extension AppModel {
     func updateCompanion() {
         let scope = companionScope
-        let session = isRiding ? scope.session : nil
+        let crash = crashWatch.companionAlert
+        let session = isRiding ? scope.session : crash.map { SessionID($0.id) }
+        let generation = isRiding ? scope.generation : RouteGeneration(0)
         var hazards: [WeatherHazard] = []
         if isRiding, weatherAlongRoute, let first = weather.forecasts.first {
             for forecast in weather.forecasts {
@@ -11,8 +13,8 @@ extension AppModel {
                 where !hazards.contains(hazard) { hazards.append(hazard) }
             }
         }
-        companion.update(session: session, generation: scope.generation, snapshot: guidance, at: clock.now,
+        companion.update(session: session, generation: generation, snapshot: isRiding ? guidance : nil, at: clock.now,
                          eligible: isRiding && health.directionEligible, bend: bend,
-                         calls: group.companionCalls, weather: hazards)
+                         calls: group.companionCalls, weather: hazards, crash: crash)
     }
 }

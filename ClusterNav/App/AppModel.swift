@@ -318,6 +318,8 @@ final class AppModel {
     let routes: RouteLibrary
     let parked: ParkedBikeStore
     let group: GroupRide
+    let crashWatch: CrashWatch
+    let crashEmergency: CrashEmergencyStore
     @ObservationIgnored private let connectivity: Connectivity
     @ObservationIgnored private let networkBars: @MainActor () -> Int
     @ObservationIgnored private var heatChanged: NotificationToken?
@@ -541,8 +543,14 @@ final class AppModel {
         networkBars = deps.networkBars
         publishWidgets = deps.publishWidgets
         heldRoutes = HeldRoutes(directory: deps.storage, clock: clock)
-        group = GroupRide(relayHost: configuration.groupRelayHost, transport: deps.groupTransport(), clock: clock,
-                          timers: deps.timers, storage: deps.storage, defaults: defaults)
+        let rideGroup = GroupRide(relayHost: configuration.groupRelayHost, transport: deps.groupTransport(), clock: clock,
+                                  timers: deps.timers, storage: deps.storage, defaults: defaults)
+        group = rideGroup
+        crashWatch = CrashWatch(clock: clock, timers: deps.timers, motion: deps.crashMotion ?? NoCrashMotion(),
+                                notifications: deps.crashNotifications ?? NoCrashNotifications(), alarm: deps.crashAlarm ?? NoCrashAlarm(),
+                                defaults: defaults, sendHelp: { [weak rideGroup] in rideGroup?.say(.help) ?? false },
+                                sendAllGood: { [weak rideGroup] in _ = rideGroup?.say(.allGood) })
+        crashEmergency = CrashEmergencyStore(directory: deps.storage)
         let info = Bundle.main.infoDictionary ?? [:]
         setup = BikeSetupModel(directory: deps.storage,
                                appVersion: "\(info["CFBundleShortVersionString"] as? String ?? "?") (\(info["CFBundleVersion"] as? String ?? "?"))")
@@ -612,6 +620,7 @@ final class AppModel {
         provider?.onRerouteNeeded = { [weak self] in self?.requestReroute(.offRoute) }
         provider?.onFix = { [weak self] fix in
             guard let self else { return }
+            crashWatch.receive(fix)
             pendingTrackFix = nil
             noteGap(before: fix)
             lastFixTime = fix.sample.timestamp
@@ -645,6 +654,7 @@ final class AppModel {
             provider?.showGroup(group.markers, meeting: group.meetingPoint?.at)
         }
         group.onUrgentCallsChanged = { [weak self] in self?.updateCompanion() }
+        crashWatch.onChange = { [weak self] in self?.updateCrashPresentation() }
         group.routeProgress = { [weak self] in self?.provider?.riddenLine }
         group.savesEnergy = { [weak self] in self.map { $0.energySaving || $0.isHot } ?? false }
         group.speak = { [weak self] line in
@@ -2062,6 +2072,7 @@ final class AppModel {
         holdRoutes()
         bike.resumeIfGivenUp()
         lastRideFix = nil
+        crashWatch.setRideActive(true)
         provider?.startGuidance()
         refreshWeather()
         updateCompanion()
@@ -2210,6 +2221,7 @@ final class AppModel {
         bike.resumeIfGivenUp()
         liveActivity.startFree(since: now, recording: isRecording)
         lastRideFix = nil
+        crashWatch.setRideActive(true)
         provider.startRoaming()
         updateHealth()
     }
@@ -2277,6 +2289,7 @@ final class AppModel {
     }
 
     func stopNavigation(keepingGroup: Bool = false) {
+        crashWatch.setRideActive(false)
         if freeRide != nil { companion.end(); return endFreeRide() }
         weather.end()
         monitor.end()
@@ -2420,6 +2433,7 @@ final class AppModel {
         cancelStopSearch()
         switch ItineraryPolicy.arrival(ride) {
         case .reachedStop(let next):
+            crashWatch.setRideActive(false)
             // End leg one completely: no calculation, no session, cleared dashboard,
             // nothing spoken for it. A reroute still running for leg one is retired
             // here so its gate ticket can't hold up Continue.
@@ -2445,6 +2459,7 @@ final class AppModel {
             }
             guidance = nil
         case .completed:
+            crashWatch.setRideActive(false)
             arrivalFinalized = true
             // Arrived: any recalculation still running is obsolete and must not commit afterwards.
             retireOperation()
@@ -2755,6 +2770,8 @@ final class AppModel {
     }
 
     func foregroundSafetyCheck() {
+        crashWatch.catchUp()
+        crashWatch.refreshMotionStatus()
         catchUp()
         openStoresAgain()
         // It can only be resumed for a day, and the app may have been waiting for longer.

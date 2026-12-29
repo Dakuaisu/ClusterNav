@@ -36,15 +36,20 @@ struct AppDependencies {
     var publishWidgets: @MainActor (WidgetSnapshot) -> Void = { _ in }
     var groupTransport: @MainActor () -> GroupTransport = { WebSocketGroupTransport() }
     var weatherClient: (any WeatherClient)? = nil
+    var crashMotion: (any CrashMotionClient)? = nil
+    var crashNotifications: (any CrashNotificationClient)? = nil
+    var crashAlarm: (any CrashAlarmClient)? = nil
 
     static func live() -> AppDependencies {
         let network = MobileNetwork()
-        return AppDependencies(clock: SystemRideClock(), timers: SystemRideTimers(), storage: StorageLocation.standard,
+        let clock = SystemRideClock()
+        return AppDependencies(clock: clock, timers: SystemRideTimers(), storage: StorageLocation.standard,
                         calls: CallMonitor(), speech: SystemSpeechClient(), audio: SystemAudioSessionClient(),
                         liveActivities: true, activitySink: ActivityKitSink(),
                         bluetoothWaits: CBManager.authorization == .notDetermined,
                         parking: CoreLocationParkingLocator(), connectivity: PathConnectivity(), networkBars: network.bars, publishWidgets: { snapshot in
                             if snapshot.save() { WidgetCenter.shared.reloadAllTimelines() }
-                        }, weatherClient: OpenMeteoWeatherClient())
+                        }, weatherClient: OpenMeteoWeatherClient(), crashMotion: SystemCrashMotion(clock: clock),
+                        crashNotifications: SystemCrashNotifications(), crashAlarm: SystemCrashAlarm())
     }
 }
