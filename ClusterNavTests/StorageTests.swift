@@ -153,13 +153,14 @@ struct StorageTests {
         #expect(!RecordFile<[String]>.isMissing(denied))
     }
 
-    @Test func aTrackListFromANewerVersionIsKept() throws {
+    @Test func aTrackListFromANewerVersionIsKept() async throws {
         let h = try used(), id = try #require(h.model.ride?.id)
         let index = storage.appendingPathComponent("PrivateRideTracks/index.json"), newer = Data(#"{"schemaVersion":99,"payload":[]}"#.utf8)
         try newer.write(to: index)
         let reopened = RideTrackStore(directory: storage, defaults: defaults)
         #expect(reopened.tracks.map(\.id) == [id] && reopened.problem == nil)
         reopened.closeAbandonedDrafts()
+        await reopened.settle()
         #expect(try Data(contentsOf: index) == newer)
     }
 

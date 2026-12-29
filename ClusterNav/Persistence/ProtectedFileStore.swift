@@ -137,8 +137,8 @@ final class RecordFile<Payload: Codable> {
     }
 
     /// True when the bytes are in place but could not be excluded from backups.
-    nonisolated private static func write(_ payload: Payload, to url: URL, schemaVersion: Int, maxBytes: Int,
-                                          io: RecordIO) throws(StoreError) -> Bool {
+    nonisolated static func write(_ payload: Payload, to url: URL, schemaVersion: Int, maxBytes: Int,
+                                  io: RecordIO) throws(StoreError) -> Bool {
         let data: Data
         do {
             data = try JSONEncoder().encode(Envelope(schemaVersion: schemaVersion, payload: payload))

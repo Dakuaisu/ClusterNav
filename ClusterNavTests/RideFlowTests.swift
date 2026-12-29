@@ -705,7 +705,7 @@ struct RecoveryFlowTests {
         #expect(restarted.model.ride?.id == first.model.ride?.id && restarted.model.ride?.itinerary.final.label == "Office")
     }
 
-    @Test(arguments: [true, false]) func anOfferEndsAfterADayOrWithTheSetting(_ waits: Bool) {
+    @Test(arguments: [true, false]) func anOfferEndsAfterADayOrWithTheSetting(_ waits: Bool) async {
         let storage = TestStorage.directory()
         let defaults = UserDefaults(suiteName: "Recovery-\(UUID())")!
         let first = RideHarness(storage: storage, defaults: defaults)
@@ -722,6 +722,7 @@ struct RecoveryFlowTests {
             restarted.model.foregroundSafetyCheck()
         } else {
             restarted.model.setRecoveryEnabled(false)
+            await restarted.model.tracks.settle()
             #expect(restarted.model.tracks.tracks.first?.endedAt != nil)
         }
         #expect(restarted.model.recoveryOffer == nil && restarted.model.health.primary.kind != .confirmation)

@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import RideCore
+import UIKit
 
 struct RideTrackPoint: Codable, Equatable, Sendable {
     let coordinate: Coordinate
@@ -95,6 +96,10 @@ struct RideTrackMetadata: Codable, Identifiable, Equatable {
     /// Kept only here, not in the track itself.
     var about: RideAbout?
     fileprivate var metricsVersion: Int?
+    /// A finish was queued but its file and index may not both have reached disk.
+    fileprivate var finishing: Bool?
+    /// A damaged payload is not repeatedly decoded at every launch.
+    fileprivate var unreadable: Bool?
 
     fileprivate var needsMetricsBackfill: Bool { (metricsVersion ?? 0) < Self.currentMetricsVersion }
 
@@ -157,6 +162,8 @@ final class RideTrackStore {
     @ObservationIgnored private var hasGap = false
     @ObservationIgnored private var lastFlush: Date?
     @ObservationIgnored private var pendingNavigationFlush: UUID?
+    /// Until the track write succeeds, the disk index must still describe a resumable draft.
+    @ObservationIgnored private var pendingFinishes: [RideID: (token: UUID, draft: RideTrackMetadata)] = [:]
     /// Said again after every recording, because only deleting all tracks gets rid of those files.
     @ObservationIgnored private var unreadableTracks: String?
     /// Something couldn't be opened, which says nothing about what is in it.
@@ -215,17 +222,30 @@ final class RideTrackStore {
         if files != nil { index.removeAll { !stored.contains($0.id) } }
         else if !index.isEmpty { isUnavailable = true }
         var changed = index.count != known
-        for position in index.indices where stored.contains(index[position].id) && index[position].needsMetricsBackfill {
+        unreadable = unreadable || index.contains { $0.unreadable == true }
+        for position in index.indices where stored.contains(index[position].id)
+            && (index[position].needsMetricsBackfill
+                || (index[position].finishing == true || index[position].endedAt == nil) && index[position].unreadable != true) {
             do {
                 guard let track = try trackFile(index[position].id).load() else { continue }
-                index[position].updateMetrics(from: track)
-                changed = true
+                // The app may have stopped after the track was written but before its index was updated.
+                if index[position].finishing == true || index[position].endedAt == nil && track.endedAt != nil {
+                    let about = index[position].about
+                    index[position] = RideTrackMetadata(track)
+                    index[position].about = about
+                    changed = true
+                } else if index[position].needsMetricsBackfill {
+                    index[position].updateMetrics(from: track)
+                    changed = true
+                }
             } catch .unavailable {
                 isUnavailable = true
             } catch {
                 unreadable = true
                 // Do not repeatedly read payloads we cannot decode.
                 index[position].metricsVersion = RideTrackMetadata.currentMetricsVersion
+                index[position].finishing = nil
+                index[position].unreadable = true
                 changed = true
             }
         }
@@ -286,6 +306,7 @@ final class RideTrackStore {
     func resume(_ id: RideID, at now: Date) {
         guard enabled, let epoch = defaults.string(forKey: Self.epochKey) else { return }
         if active?.id != id {
+            writeQueue.sync {}
             let file = trackFile(id)
             guard index.contains(where: { $0.id == id && $0.endedAt == nil }),
                   let track = (try? file.load()) ?? nil, track.endedAt == nil, track.consentEpoch == epoch
@@ -321,13 +342,7 @@ final class RideTrackStore {
     func findHighestPoints() async {
         for id in index.filter({ $0.knowsHighest != true && $0.endedAt != nil }).map(\.id) {
             let url = trackFile(id).url
-            let read = await Task.detached(priority: .utility) { () -> Result<RideTrack?, StoreError> in
-                do throws(StoreError) {
-                    return .success(try RecordFile<RideTrack>.read(url, schemaVersion: 1, maxBytes: Self.maxTrackBytes))
-                } catch {
-                    return .failure(error)
-                }
-            }.value
+            let read = await readAfterWrites(url)
             guard !Task.isCancelled else { return }
             guard let position = index.firstIndex(where: { $0.id == id }) else { continue }
             switch read {
@@ -406,29 +421,53 @@ final class RideTrackStore {
     /// Pause at a stop; no fixes are accepted until a new leg starts.
     func pause() {
         legStartedAt = nil
-        flush()
+        checkpoint(keepAwake: true)
     }
 
     func finish(_ id: RideID, now: Date) {
         guard var track = active, track.id == id, let file = activeFile else { return }
         pendingNavigationFlush = nil
+        let token = UUID(), draft = index.first(where: { $0.id == id }) ?? RideTrackMetadata(track)
+        pendingFinishes[id] = (token, draft)
         track.endedAt = now
         track.complete = !hasGap
-        let saved = write(track, to: file)
-        // The draft on disk has no ending either. It gets one when the next ride begins.
-        if !saved {
-            track.complete = false
-            track.endedAt = nil
-        }
         active = nil
         activeFile = nil
         legStartedAt = nil
         cached = track
         record(track)
         saveIndex()
-        problem = saved ? unreadableTracks : Self.saveFailed
+        problem = unreadableTracks
         publish()
-        makeRoom()
+        let finished = track
+        guard prepareDirectory(), let save = try? file.backgroundSave() else {
+            return finishSaved(finished, token: token, saved: false)
+        }
+        let background = TrackBackgroundTime()
+        writeQueue.async { [weak self] in
+            let saved = (try? save(finished)) != nil
+            DispatchQueue.main.async {
+                defer { background.end() }
+                self?.finishSaved(finished, token: token, saved: saved)
+            }
+        }
+    }
+
+    private func finishSaved(_ track: RideTrack, token: UUID, saved: Bool) {
+        guard pendingFinishes[track.id]?.token == token else { return }
+        pendingFinishes[track.id] = nil
+        guard index.contains(where: { $0.id == track.id }) else { return }
+        if !saved {
+            var incomplete = track
+            incomplete.complete = false
+            incomplete.endedAt = nil
+            if cached?.id == track.id { cached = incomplete }
+            record(incomplete)
+            problem = Self.saveFailed
+        }
+        saveIndex()
+        publish()
+        if active == nil { makeRoom() }
     }
 
     /// Not when a ride begins: one that ends within a minute isn't kept.
@@ -436,7 +475,7 @@ final class RideTrackStore {
         while index.count > Self.maxTracks, let oldest = index.first, delete(oldest.id) {}
     }
 
-    /// Saves now, before returning. For moments with nothing after them, like a pause.
+    /// Saves now, before returning.
     func flush() {
         pendingNavigationFlush = nil
         guard let active, let activeFile else { return }
@@ -445,16 +484,19 @@ final class RideTrackStore {
     }
 
     /// Saves without holding up the ride screen.
-    private func checkpoint() {
+    private func checkpoint(keepAwake: Bool = false) {
         pendingNavigationFlush = nil
         guard let active, let activeFile else { return }
+        let background = keepAwake ? TrackBackgroundTime() : nil
         guard prepareDirectory(), let save = try? activeFile.backgroundSave() else {
+            background?.end()
             return checkpointed(RideTrackMetadata(active), saved: false)
         }
         writeQueue.async { [weak self] in
             let saved = (try? save(active)) != nil
             let metadata = RideTrackMetadata(active)
             DispatchQueue.main.async {
+                defer { background?.end() }
                 // Finished, deleted or replaced meanwhile: that already recorded its own result.
                 guard let self, let live = self.active, live.id == metadata.id else { return }
                 // Fixes that arrived during the save are already counted.
@@ -483,7 +525,7 @@ final class RideTrackStore {
         publish()
     }
 
-    /// Returns once every checkpoint so far is on disk and recorded.
+    /// Returns once queued track operations are on disk and recorded.
     func settle() async {
         await withCheckedContinuation { done in
             writeQueue.async { DispatchQueue.main.async { done.resume() } }
@@ -493,27 +535,44 @@ final class RideTrackStore {
     /// Ends drafts that can no longer be continued (a discarded recovery, changed consent,
     /// a newer ride) at their last recorded point, as incomplete.
     func closeAbandonedDrafts() {
-        var changed = false
-        for entry in index where entry.endedAt == nil && entry.id != active?.id {
-            let file = trackFile(entry.id)
-            guard var track = (try? file.load()) ?? nil else { continue }
-            track.endedAt = track.segments.reversed().lazy.compactMap(\.last).first?.timestamp ?? track.startedAt
-            track.complete = false
-            guard write(track, to: file) else { continue }
-            if cached?.id == track.id { cached = track }
-            record(track)
-            changed = true
-        }
-        if changed {
-            saveIndex()
-            publish()
-            makeRoom()
+        let urls = index.filter { $0.endedAt == nil && $0.id != active?.id }.map { trackFile($0.id).url }
+        guard !urls.isEmpty, prepareDirectory() else { return }
+        let io = io, background = TrackBackgroundTime()
+        writeQueue.async { [weak self] in
+            var closed: [RideTrack] = []
+            for url in urls {
+                guard var track = (try? RecordFile<RideTrack>.read(url, schemaVersion: 1, maxBytes: Self.maxTrackBytes)) ?? nil,
+                      track.endedAt == nil else { continue }
+                track.endedAt = track.segments.reversed().lazy.compactMap(\.last).first?.timestamp ?? track.startedAt
+                track.complete = false
+                guard (try? RecordFile<RideTrack>.write(track, to: url, schemaVersion: 1, maxBytes: Self.maxTrackBytes, io: io)) != nil
+                else { continue }
+                closed.append(track)
+            }
+            DispatchQueue.main.async {
+                defer { background.end() }
+                guard let self else { return }
+                var changed = false
+                for track in closed where self.active?.id != track.id && self.index.contains(where: { $0.id == track.id && $0.endedAt == nil }) {
+                    if self.cached?.id == track.id { self.cached = track }
+                    self.record(track)
+                    changed = true
+                }
+                if changed {
+                    self.saveIndex()
+                    self.publish()
+                    if self.active == nil { self.makeRoom() }
+                }
+            }
         }
     }
 
     func route(_ id: RideID) -> RideTrack? {
         if let active, active.id == id { return active }
-        if cached?.id != id { cached = (try? trackFile(id).load()) ?? nil }
+        if cached?.id != id {
+            writeQueue.sync {}
+            cached = (try? trackFile(id).load()) ?? nil
+        }
         return cached
     }
 
@@ -522,13 +581,25 @@ final class RideTrackStore {
         if let active, active.id == id { return active }
         if let cached, cached.id == id { return cached }
         let url = trackFile(id).url
-        let track = await Task.detached(priority: .userInitiated) {
-            (try? RecordFile<RideTrack>.read(url, schemaVersion: 1, maxBytes: Self.maxTrackBytes)) ?? nil
-        }.value
+        guard case .success(let track?) = await readAfterWrites(url) else { return nil }
         // It may have been deleted while it was being read.
-        guard let track, index.contains(where: { $0.id == id }) else { return nil }
+        guard index.contains(where: { $0.id == id }) else { return nil }
+        if let active, active.id == id { return active }
+        if let cached, cached.id == id { return cached }
         if active?.id != id { cached = track }
         return track
+    }
+
+    private func readAfterWrites(_ url: URL) async -> Result<RideTrack?, StoreError> {
+        await withCheckedContinuation { done in
+            writeQueue.async {
+                do throws(StoreError) {
+                    done.resume(returning: .success(try RecordFile<RideTrack>.read(url, schemaVersion: 1, maxBytes: Self.maxTrackBytes)))
+                } catch {
+                    done.resume(returning: .failure(error))
+                }
+            }
+        }
     }
 
     @discardableResult
@@ -547,6 +618,7 @@ final class RideTrackStore {
             legStartedAt = nil
         }
         if cached?.id == id { cached = nil }
+        pendingFinishes[id] = nil
         index.removeAll { $0.id == id }
         saveIndex()
         publish()
@@ -568,6 +640,7 @@ final class RideTrackStore {
         try? indexFile.delete()
         index = []
         pendingNavigationFlush = nil
+        pendingFinishes.removeAll()
         active = nil
         activeFile = nil
         cached = nil
@@ -613,7 +686,13 @@ final class RideTrackStore {
     /// Best effort: a missing or outdated index is rebuilt from the track files at launch.
     private func saveIndex() {
         guard prepareDirectory() else { return }
-        try? indexFile.save(index)
+        let durable = index.map { entry in
+            guard var draft = pendingFinishes[entry.id]?.draft else { return entry }
+            draft.about = entry.about
+            draft.finishing = true
+            return draft
+        }
+        try? indexFile.save(durable)
     }
 
     private func record(_ track: RideTrack, calculatingMetrics: Bool = true) {
@@ -655,5 +734,21 @@ final class RideTrackStore {
             if moved { try? old.delete() } else { readable = false }
         }
         return readable
+    }
+}
+
+@MainActor
+private final class TrackBackgroundTime {
+    private var task = UIBackgroundTaskIdentifier.invalid
+
+    init() {
+        task = UIApplication.shared.beginBackgroundTask(withName: "Save GPS track") { [weak self] in self?.end() }
+    }
+
+    func end() {
+        guard task != .invalid else { return }
+        let finished = task
+        task = .invalid
+        UIApplication.shared.endBackgroundTask(finished)
     }
 }
