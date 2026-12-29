@@ -1,0 +1,90 @@
+import Foundation
+import RideCore
+import Testing
+@testable import ClusterNav
+
+@MainActor
+final class FakeWatchLink: WatchLink {
+    var isReachable = true
+    var onOkay: ((WatchOkay) -> Void)?
+    var snapshots: [WatchSnapshot] = []
+    var events: [WatchEvent] = []
+    func update(_ snapshot: WatchSnapshot) { snapshots.append(snapshot) }
+    func send(_ event: WatchEvent) { events.append(event) }
+}
+
+@MainActor
+private final class WatchHarness {
+    let timers = ManualRideTimers(clock: ManualClock())
+    let companion = CompanionCoordinator()
+    let link = FakeWatchLink()
+    let motion = FakeCrashMotion()
+    let notifications = FakeCrashNotifications()
+    let alarm = FakeCrashAlarm()
+    let defaults = UserDefaults(suiteName: "WatchCoordinatorTests-\(UUID())")!
+    let session = SessionID()
+    lazy var crash = CrashWatch(clock: timers.clock, timers: timers, motion: motion, notifications: notifications,
+                                alarm: alarm, defaults: defaults, sendHelp: { false }, sendAllGood: {})
+    lazy var watch = WatchCoordinator(companion: companion, clock: timers.clock, crash: crash, link: link)
+
+    func emit(_ maneuver: Maneuver, sequence: Int) {
+        let now = timers.clock.now
+        let step = GuidanceStep(maneuver: maneuver, distanceMetres: 800, sequence: sequence)
+        let snapshot = NavigationSnapshot(session: session, generation: RouteGeneration(0), observedAt: now,
+                                          state: .active, step: step, measurementAt: now)
+        companion.update(session: session, generation: RouteGeneration(0), snapshot: snapshot, at: now,
+                         eligible: true, bend: nil, calls: [], weather: [])
+    }
+}
+
+@MainActor
+struct WatchCoordinatorTests {
+    @Test func contextsUpdateButOnlyReachableTransitionsAreSent() {
+        let h = WatchHarness()
+        _ = h.watch
+        h.link.isReachable = false
+        h.emit(.turnLeft, sequence: 1)
+        #expect(h.link.events.isEmpty)
+        #expect(h.link.snapshots.last?.scope?.session == h.session.raw)
+        #expect(h.link.snapshots.last?.symbol == TurnCard.symbol(for: .turnLeft))
+        h.link.isReachable = true
+        h.timers.advance(by: .seconds(1))
+        h.emit(.turnLeft, sequence: 1)
+        #expect(h.link.events.isEmpty)
+        h.timers.advance(by: .seconds(1))
+        h.emit(.turnRight, sequence: 2)
+        #expect(h.link.events.map(\.cue) == [.right])
+        #expect(h.link.events.last?.snapshot == h.link.snapshots.last)
+        h.companion.end()
+        #expect(h.link.events.last?.cue == .stopped && h.link.snapshots.last?.scope == nil)
+    }
+
+    @Test func okayMustBeFreshAndMatchTheCurrentRealIncident() throws {
+        let h = WatchHarness()
+        _ = h.watch
+        h.crash.setEnabled(true)
+        h.crash.setRideActive(true)
+        h.crash.possibleCrash()
+        let old = try #require(h.crash.incident?.id)
+        h.crash.okay(old)
+        h.crash.possibleCrash()
+        let current = try #require(h.crash.incident?.id)
+        let now = h.timers.clock.wallNow
+        h.link.onOkay?(WatchOkay(incident: old, sentAt: now))
+        h.link.onOkay?(WatchOkay(incident: current, sentAt: now.addingTimeInterval(-5.001)))
+        h.link.onOkay?(WatchOkay(incident: current, sentAt: now.addingTimeInterval(1.001)))
+        #expect(h.crash.incident?.id == current)
+        h.link.onOkay?(WatchOkay(incident: current, sentAt: now))
+        #expect(h.crash.incident == nil)
+    }
+
+    @Test func aWatchActionCannotAcknowledgeARehearsal() throws {
+        let h = WatchHarness()
+        _ = h.watch
+        #expect(h.crash.rehearse())
+        let id = try #require(h.crash.incident?.id)
+        h.link.onOkay?(WatchOkay(incident: id, sentAt: h.timers.clock.wallNow))
+        #expect(h.crash.incident?.id == id)
+        #expect(h.link.snapshots.last?.crash == nil)
+    }
+}
