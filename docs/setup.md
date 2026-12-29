@@ -70,8 +70,8 @@ reinstall and cannot see other usage on your billing account; they are not a zer
 
 ## 5. Bike pairing
 Close the bike maker's own app and disconnect other phones. Bike tab > Scan > pick your bike. Bajaj's one-colour
-dashboards get the phone's battery level in the `legacy55` layout; turn it off with **Phone battery on the dashboard** on
-the Bike tab. Colour Bajaj dashboards get none until you pick a layout with **Status packet** in Diagnostics, while
+dashboards get the phone's battery level and network in the `legacy55` layout; turn it off with **Phone battery and
+network on the dashboard** on the Bike tab. Colour Bajaj dashboards get none until you pick a layout with **Status packet** in Diagnostics, while
 parked. `N250_STATUS_PROFILE` changes the build's default.
 
 ## Regenerating protocol vectors
