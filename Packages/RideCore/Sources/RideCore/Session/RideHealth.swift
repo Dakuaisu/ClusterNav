@@ -114,6 +114,8 @@ public enum RideHealthEvaluator {
                                message: "Location access is off - directions stopped.", action: .openSettings))
         case .none where arrived, .measured where arrived:
             positionOK = true
+        case .measured(let age, _) where age < .zero:
+            fallthrough
         case .none:
             positionOK = false
             if riding {
