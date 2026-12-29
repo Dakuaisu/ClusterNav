@@ -283,6 +283,20 @@ struct StorageTests {
 
     private func wait(_ h: RideHarness, hours: Int) { h.timers.advance(by: .seconds(hours * 3_600)) }
 
+    /// Constructing the holder should not read its file until the first use.
+    @Test func heldRoutesAreReadOnFirstUse() {
+        let clock = ManualClock(), ride = RideID()
+        let reader = HeldRoutes(directory: storage, clock: clock)
+        let writer = HeldRoutes(directory: storage, clock: clock)
+        writer.setActive(FakeDirections.route(from: office), to: office, ride: ride)
+        writer.save()
+        writer.settle()
+        #expect(reader.active(to: office, ride: ride) != nil)
+        writer.clear()
+        writer.settle()
+        #expect(reader.active(to: office, ride: ride) != nil, "the file is read only once")
+    }
+
     /// A skipped stop cannot be part of a later offline leg.
     @Test func skippingAStopRemovesItsHeldLeg() throws {
         let h = harness()
