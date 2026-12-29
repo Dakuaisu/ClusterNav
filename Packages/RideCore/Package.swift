@@ -12,7 +12,8 @@ let package = Package(
         .testTarget(
             name: "RideCoreTests",
             dependencies: ["RideCore"],
-            resources: [.copy("Resources/golden-vectors.json"), .copy("Resources/group-vectors.json"), .copy("Resources/olc")]
+            resources: [.copy("Resources/golden-vectors.json"), .copy("Resources/group-vectors.json"), .copy("Resources/olc"),
+                        .copy("Resources/open-hud")]
         ),
     ]
 )

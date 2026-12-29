@@ -61,6 +61,8 @@ hud_licences() {
 }
 
 hud() {
+  cmp -s "$ROOT/hud/vectors/open-hud-v1.json" "$ROOT/Packages/RideCore/Tests/RideCoreTests/Resources/open-hud/open-hud-v1.json" \
+    || { echo "Open HUD vectors differ: copy hud/vectors/open-hud-v1.json over the RideCore copy" >&2; return 1; }
   hud_licences
 }
 
