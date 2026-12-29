@@ -116,7 +116,7 @@ struct GroupSheet: View {
             }
         }
         .tint(RideTheme.cobalt)
-        .onDisappear { group.dismissOffer() }
+        .onDisappear { pasted = ""; group.dismissOffer() }
     }
 
     /// Why nothing can be done about a group now, or what is wrong with an invitation.
@@ -153,9 +153,16 @@ struct GroupSheet: View {
                     .accessibilityIdentifier("joinGroupButton")
             } else {
                 if group.rejoinable != nil {
-                    Button("Rejoin your last group", systemImage: "arrow.uturn.forward") { model.rejoinGroup() }
-                        .accessibilityIdentifier("rejoinGroupButton")
-                        .swipeActions { Button("Forget it", role: .destructive) { group.forget() } }
+                    HStack {
+                        Button("Rejoin your last group", systemImage: "arrow.uturn.forward") { model.rejoinGroup() }
+                            .accessibilityIdentifier("rejoinGroupButton")
+                        Spacer()
+                        RowMenu(name: "Rejoin your last group") {
+                            Button("Forget it", systemImage: "trash", role: .destructive) { group.forget() }
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                    .swipeActions { Button("Forget it", role: .destructive) { group.forget() } }
                 }
                 Button("Start a group", systemImage: "plus.circle.fill") { model.startGroup() }
                     .accessibilityIdentifier("startGroupButton")
@@ -353,13 +360,16 @@ struct GroupSheet: View {
 }
 
 /// Its own view, so it is drawn once per invite and not each time a friend moves.
-private struct InviteCode: View {
+struct InviteCode: View {
+    @Environment(\.scenePhase) private var scenePhase
     let text: String
     /// Slow to make.
     private static let context = CIContext()
 
+    static func revealsCode(in phase: ScenePhase) -> Bool { phase == .active }
+
     var body: some View {
-        if let code = Self.qrCode(text) {
+        if Self.revealsCode(in: scenePhase), let code = Self.qrCode(text) {
             Image(uiImage: code)
                 .interpolation(.none)
                 .resizable()
@@ -369,6 +379,13 @@ private struct InviteCode: View {
                 .frame(maxWidth: 210)
                 .frame(maxWidth: .infinity)
                 .accessibilityLabel("QR code to join this group")
+                .privacySensitive()
+        } else if !Self.revealsCode(in: scenePhase) {
+            Text("Invite hidden")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 180)
+                .accessibilityIdentifier("groupInviteHidden")
         }
     }
 

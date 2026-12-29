@@ -94,6 +94,13 @@ struct GroupRideFlowTests {
     }
 #endif
 
+    /// An invitation must not be visible in the app switcher's inactive scene.
+    @Test func anInactiveInvitationDoesNotRevealItsCode() {
+        #expect(InviteCode.revealsCode(in: .active))
+        #expect(!InviteCode.revealsCode(in: .inactive))
+        #expect(!InviteCode.revealsCode(in: .background))
+    }
+
     @Test func friendsAppearOnEachOthersMapsWithHeadingAndDistance() throws {
         try joinBoth()
         #expect(me.model.group.riders.map(\.name) == ["Ravi"] && friend.model.group.riders.map(\.name) == ["Asha"])
