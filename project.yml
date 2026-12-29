@@ -206,6 +206,8 @@ targets:
       - path: ClusterNavTests/Fixtures/packs
         type: folder
         buildPhase: resources
+      - path: ClusterNavTests/Fixtures/fixture.pmtiles
+        buildPhase: resources
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

@@ -1,5 +1,6 @@
 import Foundation
 import RideCore
+import UIKit
 
 /// Everything that the offline map draws, as plain values. It knows nothing of where a route came from, because
 /// `line(of:following:)` has already decided what may be drawn.
@@ -60,4 +61,17 @@ struct OfflineMapScene: Sendable, Equatable {
 extension PlannedCandidate {
     /// True only when the phone's own router made it. One of unknown origin counts as Apple's.
     var isDrawableOffApple: Bool { option.source == .onDevice }
+}
+
+/// A map that draws scenes. The app has one, with MapLibre; tests have another.
+@MainActor
+protocol OfflineMapSurface: AnyObject {
+    var view: UIView { get }
+    var onLongPress: ((Coordinate) -> Void)? { get set }
+    var onRiderMovedMap: (() -> Void)? { get set }
+    var onFailure: (() -> Void)? { get set }
+    var onAppearanceChange: ((_ dark: Bool) -> Void)? { get set }
+    func show(_ scene: OfflineMapScene)
+    /// False when it can't be read. The map is of no use then.
+    func setStyle(_ json: String) -> Bool
 }

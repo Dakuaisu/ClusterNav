@@ -720,7 +720,8 @@ https://www.openstreetmap.org/copyright. The scripts that make them are in scrip
 ## Test data from OpenStreetMap (not part of the app)
 
 The app's tests hold a small routing region, Gozo in Malta, and answers worked out from it
-(ClusterNavTests/Fixtures/routing).
+(ClusterNavTests/Fixtures/routing), and a small map of Panaji in Goa, cut from the Protomaps build of 2026-12-28
+(ClusterNavTests/Fixtures/fixture.pmtiles).
 
 Contains information from OpenStreetMap, © OpenStreetMap contributors, made available under the Open Database License 1.0
 (https://opendatacommons.org/licenses/odbl/1-0/). Extract by Geofabrik GmbH.
