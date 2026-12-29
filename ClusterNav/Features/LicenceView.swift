@@ -2,7 +2,7 @@ import SwiftUI
 
 /// One of the repository's licence files, which come with the app.
 struct LicenceView: View {
-    enum File: String { case own = "LICENSE", others = "THIRD_PARTY_NOTICES" }
+    enum File: String { case own = "LICENSE", others = "THIRD_PARTY_NOTICES", offline = "OFFLINE_NOTICES" }
 
     let title: String
     let file: File

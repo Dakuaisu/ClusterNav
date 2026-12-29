@@ -31,6 +31,10 @@ packages:
   LightSwiftUntar:
     url: https://github.com/UInt2048/Light-Swift-Untar
     exactVersion: 1.0.4
+  # Draws the offline map. A binary of 166.5 MB, because its debug symbols come with it.
+  MapLibre:
+    url: https://github.com/maplibre/maplibre-gl-native-distribution
+    exactVersion: 7.1.0
 # Google Navigation SDK (excluded while Apple MapKit is the provider). To re-enable:
 # add these packages and the two app dependencies below, set N250_NAV_PROVIDER = google.
 #  GoogleNavigation:
@@ -54,6 +58,8 @@ targets:
         buildPhase: resources
       - path: THIRD_PARTY_NOTICES.md
         buildPhase: resources
+      - path: OFFLINE_NOTICES.md
+        buildPhase: resources
     dependencies:
       - package: RideCore
       - target: ClusterNavWidgets
@@ -63,6 +69,9 @@ targets:
         product: Valhalla
       - package: ValhallaModels
         product: ValhallaConfigModels
+      # Only ClusterNav/Navigation/OfflineMapView.swift uses it, and the app builds without it.
+      - package: MapLibre
+        product: MapLibre
 #      - package: GoogleNavigation
 #        product: GoogleNavigation
 #      - package: GoogleMaps

@@ -57,6 +57,9 @@ The first build downloads the routing library, 22 MB, that finds routes on the p
 dependencies of the app that name them. The app then has no routes of its own without signal, and one test,
 `theDefaultBuildCanRouteOnThePhone`, fails on purpose.
 
+It also downloads MapLibre Native, 166.5 MB, because the package carries its debug symbols. To build without it, comment out
+the `MapLibre` package and dependency in `project.yml`; the offline map is then left out.
+
 ## 4. Optional: Google navigation (only after GATE-1 and GATE-2 pass)
 Re-enable the commented Google packages and dependencies in `project.yml`, set `N250_NAV_PROVIDER = google`,
 then follow the steps below. The Google adapter code is kept behind `#if canImport(GoogleNavigation)` and

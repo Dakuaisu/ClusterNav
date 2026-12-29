@@ -702,6 +702,15 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
+## Offline map
+
+- MapLibre Native for iOS 7.1.0, BSD 2-Clause (https://github.com/maplibre/maplibre-native)
+- Protomaps basemap design 5.7.2, BSD 3-Clause and CC0, with icons by Mapzen, MIT (https://github.com/protomaps/basemaps)
+- Noto Sans as map lettering, SIL Open Font License 1.1, and the icon sheets, from commit
+  028c18f713baecad011301ff7a69acc39bcc2ae7 (https://github.com/protomaps/basemaps-assets)
+
+Their licence texts are in OFFLINE_NOTICES.md, which comes with the app under Ride settings, Map credits.
+
 ## OpenStreetMap data in offline maps
 
 The maps and routing data the app can download are made from OpenStreetMap data, © OpenStreetMap contributors, and are

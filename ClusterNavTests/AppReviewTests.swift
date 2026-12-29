@@ -111,7 +111,11 @@ struct AppReviewTests {
         for name in ["Mano K", "th4rv4", "Sumedh Sankhe", "davi <davi@agst.dev>", "Google LLC", "END OF TERMS AND CONDITIONS"] {
             #expect(others.contains { $0.text.contains(name) }, "\(name)")
         }
-        #expect((own + others).allSatisfy { !$0.text.contains(/^[#>]|\]\(|[`*\n]/) })
+        let offline = LicenceView.paragraphs(of: .offline)
+        for name in ["OpenStreetMap contributors", "Open Database License", "MapLibre contributors", "Protomaps LLC", "SIL OPEN FONT LICENSE", "Mapzen"] {
+            #expect(offline.contains { $0.text.contains(name) }, "\(name)")
+        }
+        #expect((own + others + offline).allSatisfy { !$0.text.contains(/^[#>]|\]\(|[`*\n]/) })
     }
 
     @Test func theOfflineMapDataIsCredited() {
