@@ -191,6 +191,12 @@ struct ClusterProfileTests {
         #expect(unfinished.opening(hasSession: false) == .undefined)
     }
 
+    /// Change this list only in the commit that records the rider's report; see docs/dashboard-validation.md. Bajaj Ride
+    /// Connect is the dashboard the app was written on, which is why it alone is unmarked.
+    @Test func onlyDashboardsARiderHasConfirmedGoUnmarked() {
+        #expect(ClusterProfile.all.filter { !$0.isExperimental }.map(\.id) == [.bajajOTC])
+    }
+
     @Test func theNameABikeWasPickedByCountsToo() {
         #expect(ClusterProfile.suzuki.driver(names: ["SBM210000000", "BLE Device"]) != nil && ClusterProfile.suzuki.driver(names: ["Smart Scale"]) == nil)
         #expect(ClusterProfile.tripper.driver(names: ["Tripper", "RE_DISP"]) != nil && !ClusterProfile.tripper.accepts(names: []))

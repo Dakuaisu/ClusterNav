@@ -95,7 +95,7 @@ public struct ClusterProfile: Sendable, Equatable {
     public let id: ClusterDriverID
     /// For the rider, such as "Suzuki Ride Connect".
     public let name: String
-    /// Not confirmed with this app on a real bike.
+    /// Not confirmed with this app on a real bike. Changed only as docs/dashboard-validation.md says.
     public let isExperimental: Bool
     /// Bluetooth identifiers, the short form where there is one.
     public let service: String
