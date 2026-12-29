@@ -52,6 +52,10 @@ The app uses **Apple Maps** car routing (no key, no billing). On first use it sh
 ("YOUR USE OF THIS REAL TIME ROUTE GUIDANCE APPLICATION IS AT YOUR SOLE RISK …"). Ride settings → Advanced → Simulation mode
 replays a synthetic route instead, with no route requests.
 
+### Optional CarPlay signing
+
+**Never run on a CarPlay screen.** The ordinary build uses `ClusterNav/ClusterNav.entitlements` and does not include the CarPlay navigation entitlement. After Apple grants that entitlement, create a matching provisioning profile and set `N250_CODE_SIGN_STYLE = Manual`, `N250_APP_PROFILE` to the profile name, and `N250_APP_ENTITLEMENTS = Config/Entitlements/ClusterNav-CarPlay.entitlements` in `Config/Local.xcconfig`. Regenerate with `xcodegen generate`. The entitlement override applies to the iPhone device build, not the simulator; extensions keep their existing signing settings. An entitlement grant, profile, installation and vehicle connection have not been verified here.
+
 ## 4. Optional: Google navigation (only after GATE-1 and GATE-2 pass)
 Re-enable the commented Google packages and dependencies in `project.yml`, set `N250_NAV_PROVIDER = google`,
 then follow the steps below. The Google adapter code is kept behind `#if canImport(GoogleNavigation)` and
