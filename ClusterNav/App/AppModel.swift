@@ -311,6 +311,7 @@ final class AppModel {
     let inbox: IncomingInbox
     let history: RideHistoryStore
     let garage: GarageStore
+    let garageReminders: GarageReminders
     let tracks: RideTrackStore
     let setup: BikeSetupModel
     let routes: RouteLibrary
@@ -536,6 +537,7 @@ final class AppModel {
         links = IncomingLinkRouter(inbox: inbox, clock: clock, timers: deps.timers)
         history = RideHistoryStore(directory: deps.storage, now: now, defaults: defaults)
         garage = GarageStore(directory: deps.storage, now: now)
+        garageReminders = GarageReminders(store: garage, scheduler: deps.reminderScheduler, defaults: defaults)
         tracks = RideTrackStore(directory: deps.storage, defaults: defaults)
         routes = RouteLibrary(directory: deps.storage)
         parked = ParkedBikeStore(directory: deps.storage, defaults: defaults)
@@ -627,6 +629,7 @@ final class AppModel {
             history.add(fix.fix, now: clock.wallNow)
             let now = clock.wallNow
             if mode == .live, isRiding || freeRide != nil {
+                garageReminders.beginRide()
                 garage.add(fix.fix, now: now, connectedBikeID: bike.state.isReady ? bike.rememberedBikeID : nil)
             }
             if freeRide != nil {
@@ -651,6 +654,11 @@ final class AppModel {
             if !on { closeHazardPicker() }
             provider?.sharePositions(with: on ? { [weak self] in self?.group.moved(to: $0) } : nil)
         }
+        garage.onChange = { [weak self] in
+            guard let self else { return }
+            garageReminders.refreshSoon(now: clock.wallNow)
+        }
+        garageReminders.refreshSoon(now: clock.wallNow)
         group.onMapChange = { [weak self] in
             guard let self else { return }
             provider?.showGroup(group.markers, meeting: group.meetingPoint?.at)
@@ -1486,6 +1494,10 @@ final class AppModel {
     var isRiding: Bool {
         if case .navigating = stage { return true }
         return false
+    }
+
+    var showsGarageDueOnRide: Bool {
+        stage == .choosing && garage.dueCount(now: clock.wallNow) > 0
     }
 
     private func beginSimulatedRoute(_ pending: PendingDestination, context: RideContext) {
@@ -2399,6 +2411,7 @@ final class AppModel {
     private func finishRecording(_ id: RideID, _ outcome: RideSummary.Outcome, startedAt: Date?) {
         let now = clock.wallNow
         garage.flush()
+        garageReminders.finishRide(now: now)
         if let startedAt, now.timeIntervalSince(startedAt) < Self.shortestKeptRide {
             if history.isRecording { history.delete(id) }
             if tracks.isRecording { tracks.delete(id) }
@@ -2914,6 +2927,7 @@ final class AppModel {
     private func openStoresAgain() {
         history.reopen(now: clock.wallNow)
         garage.reopen()
+        garageReminders.refreshSoon(now: clock.wallNow)
         inbox.reopen(now: clock.wallNow)
         tracks.reopen()
         routes.reopen()

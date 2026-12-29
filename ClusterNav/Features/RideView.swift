@@ -128,6 +128,12 @@ struct RideView: View {
 
         switch model.stage {
         case .choosing, .confirming:
+            if model.showsGarageDueOnRide {
+                Section {
+                    Label("A service is due or coming up", systemImage: "wrench.and.screwdriver")
+                        .accessibilityIdentifier("garageDueRow")
+                }
+            }
             if model.recoveryOffer != nil { RecoveryPrompt() }
             DestinationPicker(expandPanel: { panelSize = .expanded }, collapsePanel: { panelSize = .compact })
         case .requesting(let pending):

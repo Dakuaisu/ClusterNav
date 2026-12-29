@@ -144,6 +144,16 @@ struct BikeView: View {
                 ParkedBikeSection()
 
                 Section {
+                    Toggle("Service reminders", isOn: Binding(get: { model.garageReminders.enabled }, set: { on in
+                        Task { await model.garageReminders.setEnabled(on, now: model.clock.wallNow) }
+                    }))
+                    .accessibilityIdentifier("serviceRemindersToggle")
+                    if let problem = model.garageReminders.problem { Text(problem).foregroundStyle(.secondary) }
+                } footer: {
+                    Text("Optional local reminders are quiet and never spoken during a ride.")
+                }
+
+                Section {
                     NavigationLink {
                         BikeSetupView()
                     } label: {

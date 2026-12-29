@@ -1,0 +1,43 @@
+import Foundation
+import UserNotifications
+
+struct ReminderRequest: Sendable, Equatable {
+    let id: String
+    let title: String
+    let body: String
+    let fireAt: Date
+    let passive: Bool
+}
+
+@MainActor
+protocol ReminderScheduler {
+    func requestPermission() async -> Bool
+    func schedule(_ request: ReminderRequest) async throws
+    func cancel(_ identifiers: [String])
+    func pending() async -> [String]
+}
+
+@MainActor
+struct SystemReminderScheduler: ReminderScheduler {
+    func requestPermission() async -> Bool {
+        (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])) ?? false
+    }
+
+    func schedule(_ request: ReminderRequest) async throws {
+        let content = UNMutableNotificationContent()
+        content.title = request.title
+        content.body = request.body
+        content.interruptionLevel = request.passive ? .passive : .active
+        let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: request.fireAt)
+        let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
+        try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: request.id, content: content, trigger: trigger))
+    }
+
+    func cancel(_ identifiers: [String]) {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: identifiers)
+    }
+
+    func pending() async -> [String] {
+        await UNUserNotificationCenter.current().pendingNotificationRequests().map(\.identifier)
+    }
+}

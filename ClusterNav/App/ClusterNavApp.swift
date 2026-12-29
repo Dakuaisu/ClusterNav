@@ -164,6 +164,7 @@ struct RootView: View {
                 .tag(AppModel.Tab.ride)
             BikeView()
                 .tabItem { Label("Bike", systemImage: "antenna.radiowaves.left.and.right") }
+                .badge(model.garage.dueCount(now: model.clock.wallNow))
                 .tag(AppModel.Tab.bike)
             NavigationStack { RideHistoryView() }
                 .tabItem { Label("History", systemImage: "clock.arrow.circlepath") }

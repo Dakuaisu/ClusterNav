@@ -131,7 +131,8 @@ extension AppDependencies {
                      speech: FakeSpeech = FakeSpeech(), audio: FakeAudio = FakeAudio()) -> AppDependencies {
         AppDependencies(clock: SystemRideClock(), timers: SystemRideTimers(), storage: storage, calls: calls,
                          speech: speech, audio: audio, liveActivities: false, activitySink: FakeActivitySink(),
-                         startBluetooth: false, parking: FakeParkingLocator(), connectivity: FakeConnectivity())
+                         startBluetooth: false, parking: FakeParkingLocator(), connectivity: FakeConnectivity(),
+                         reminderScheduler: FakeReminderScheduler())
     }
 
     /// Virtual time: nothing happens until the test advances the timers.
@@ -144,12 +145,50 @@ extension AppDependencies {
                         connectivity: Connectivity = FakeConnectivity(), networkBars: Int = 4, radio: FakeRadio? = nil,
                         publishWidgets: @escaping @MainActor (WidgetSnapshot) -> Void = { _ in },
                         onDeviceRouter: OnDeviceRouter? = nil, packs: OfflinePackStore? = nil, mapPacks: (any MapPackSource)? = nil,
-                        makeMapSurface: OfflineMapController.MakeSurface? = nil) -> AppDependencies {
+                         makeMapSurface: OfflineMapController.MakeSurface? = nil,
+                         reminderScheduler: FakeReminderScheduler = FakeReminderScheduler()) -> AppDependencies {
         AppDependencies(clock: timers.clock, timers: timers, storage: storage, calls: calls, speech: speech, audio: audio,
                          liveActivities: activities != nil, activitySink: activities ?? FakeActivitySink(),
                          startBluetooth: radio != nil, radio: radio, parking: parking, connectivity: connectivity,
                          networkBars: { networkBars }, publishWidgets: publishWidgets, groupTransport: { groupTransport },
-                         onDeviceRouter: onDeviceRouter, packs: packs, mapPacks: mapPacks, makeMapSurface: makeMapSurface)
+                         onDeviceRouter: onDeviceRouter, packs: packs, mapPacks: mapPacks, makeMapSurface: makeMapSurface,
+                         reminderScheduler: reminderScheduler)
+    }
+}
+
+@MainActor
+final class FakeReminderScheduler: ReminderScheduler {
+    var permissionGranted = true
+    var permissionRequests = 0
+    var requests: [String: ReminderRequest] = [:]
+    var holdsSchedule = false
+    private var held: CheckedContinuation<Void, Never>?
+    private var started: CheckedContinuation<Void, Never>?
+    private var completed: CheckedContinuation<Void, Never>?
+
+    func requestPermission() async -> Bool { permissionRequests += 1; return permissionGranted }
+    func schedule(_ request: ReminderRequest) async throws {
+        if holdsSchedule {
+            await withCheckedContinuation { continuation in
+                held = continuation
+                started?.resume()
+                started = nil
+            }
+        }
+        requests[request.id] = request
+        completed?.resume()
+        completed = nil
+    }
+    func cancel(_ identifiers: [String]) { for id in identifiers { requests.removeValue(forKey: id) } }
+    func pending() async -> [String] { Array(requests.keys) }
+    func waitForSchedule() async {
+        if held != nil { return }
+        await withCheckedContinuation { started = $0 }
+    }
+    func releaseSchedule() { held?.resume(); held = nil }
+    func waitForCompletion() async {
+        if !requests.isEmpty { return }
+        await withCheckedContinuation { completed = $0 }
     }
 }
 

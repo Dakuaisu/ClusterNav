@@ -43,6 +43,7 @@ struct AppDependencies {
     var mapPacks: (any MapPackSource)?
     /// Nil for MapLibre's.
     var makeMapSurface: OfflineMapController.MakeSurface?
+    var reminderScheduler: any ReminderScheduler = SystemReminderScheduler()
 
     static func live() -> AppDependencies {
         let network = MobileNetwork()

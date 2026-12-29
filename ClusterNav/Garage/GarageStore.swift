@@ -34,6 +34,7 @@ final class GarageStore {
     private var recordingBike: UUID?
     @ObservationIgnored private var lastCheckpoint: Date?
     @ObservationIgnored private var recovering = false
+    @ObservationIgnored var onChange: (() -> Void)?
 
     init(directory: URL, now: Date, io: RecordIO = .real) {
         file = RecordFile(directory: directory, name: "garage.json", schemaVersion: 1, maxBytes: 512 * 1_024, io: io)
@@ -47,6 +48,12 @@ final class GarageStore {
     func estimatedOdometer(for id: UUID) -> Double? {
         guard let bike = bikes.first(where: { $0.id == id }) else { return nil }
         return bike.odometerKm + (recordingBike == id ? accumulator.estimatedMetres / 1_000 : 0)
+    }
+
+    func dueCount(now: Date) -> Int {
+        bikes.reduce(0) { count, bike in
+            count + bike.serviceItems.filter { $0.status(odometerKm: estimatedOdometer(for: bike.id) ?? bike.odometerKm, now: now) != .fine }.count
+        }
     }
 
     private func open() {
@@ -88,6 +95,7 @@ final class GarageStore {
         do {
             try file.save(contents)
             problem = file.backupExclusionFailed ? "The garage was saved, but couldn't be excluded from backups." : nil
+            onChange?()
             return true
         } catch {
             problem = "Couldn't save the garage. Try again."
@@ -215,6 +223,7 @@ final class GarageStore {
             recordingBike = nil
             lastCheckpoint = nil
             (isBlocked, recovering, problem) = (false, false, nil)
+            onChange?()
         } catch {
             problem = "Couldn't remove the stored garage."
         }
