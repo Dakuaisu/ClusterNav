@@ -1,0 +1,122 @@
+name: Dashboard report
+description: How a dashboard behaved with ClusterNav, or one the app doesn't know yet.
+title: "Dashboard report: "
+labels: ["dashboard-report"]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Issues are public. Leave out your name, number plate, serial numbers and where you ride. Do the checks with the
+        bike parked. [Dashboard reports](https://github.com/Dakuaisu/ClusterNav/blob/main/docs/dashboard-validation.md)
+        goes through them step by step. Fill in what you have; the rest can stay empty.
+  - type: dropdown
+    id: dashboard
+    attributes:
+      label: Dashboard
+      description: The "Dashboard" row on the Bike tab.
+      options:
+        - Suzuki Ride Connect
+        - TVS SmartXonnect
+        - Royal Enfield Tripper Pod
+        - Kawasaki Rideology
+        - Hero Xpulse 210
+        - Honda RoadSync
+        - MV Agusta
+        - Bajaj Ride Connect
+        - The app doesn't know it
+        - A bench checklist from the playbook
+    validations:
+      required: true
+  - type: input
+    id: bike
+    attributes:
+      label: Bike
+      description: Make, model, year and country.
+    validations:
+      required: true
+  - type: input
+    id: dash-firmware
+    attributes:
+      label: Dashboard software version
+      description: Only if the bike's own menu shows one.
+  - type: input
+    id: name-prefix
+    attributes:
+      label: Bluetooth name, without its serial number
+      description: >-
+        Copy the "name" line of the Bluetooth services report, or type the name with its last seven characters as x. Keep
+        what comes before them: it names the model.
+      placeholder: SBM21xxxxxxx
+    validations:
+      required: true
+  - type: textarea
+    id: check-report
+    attributes:
+      label: Check this bike report
+      description: >-
+        Bike → Check this bike → Share the report. It has the write mode, the largest write, the clear, the parked arrows,
+        the locked phone and riding.
+      render: json
+  - type: textarea
+    id: gatt-report
+    attributes:
+      label: Bluetooth services report
+      description: >-
+        Bike → Disconnect, then My dashboard isn't supported → Look for dashboards → the bike → Share the report. Read the
+        "name" line first: replace anything that still looks like a serial number or a person's name with x.
+      render: json
+  - type: textarea
+    id: parked
+    attributes:
+      label: Parked arrows
+      description: Which of the four test arrows looked right.
+  - type: textarea
+    id: clear
+    attributes:
+      label: When the arrow should go
+      description: >-
+        What "Navigation off" did, and how many seconds the 60-second test arrow stayed after the phone's Bluetooth was
+        switched off. The page linked above says how.
+  - type: textarea
+    id: locked
+    attributes:
+      label: Phone locked
+      description: For how long, whether the arrows carried on, and whether the bike dropped and came back.
+  - type: textarea
+    id: moving
+    attributes:
+      label: Riding
+      description: >-
+        Distance and number of turns. Did the arrows come in time, did the distance count down, was the arrow gone at the
+        end, and was any arrow wrong?
+  - type: textarea
+    id: photo
+    attributes:
+      label: Photo or short video
+      description: The dashboard showing a test arrow, parked. No number plate, please.
+  - type: textarea
+    id: log
+    attributes:
+      label: Diagnostic log
+      description: Ride settings → Share diagnostic log, before closing the app.
+  - type: textarea
+    id: bench
+    attributes:
+      label: Bench checklist
+      description: Only when a checklist in the playbook asks for it.
+  - type: input
+    id: phone
+    attributes:
+      label: App version, iOS version and iPhone model
+      description: Only without a check report, which has them.
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Before you send
+      options:
+        - label: I did the parked checks with the bike parked.
+          required: true
+        - label: The maker's own app was closed.
+          required: true
+        - label: Nothing here names me or shows a number plate.
+          required: true

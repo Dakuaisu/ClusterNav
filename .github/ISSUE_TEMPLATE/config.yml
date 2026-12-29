@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: How dashboard reports are judged
+    url: https://github.com/Dakuaisu/ClusterNav/blob/main/docs/dashboard-validation.md
+    about: What to check on your bike, and what moves a dashboard from experimental to rider-verified.
