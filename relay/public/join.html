@@ -99,8 +99,20 @@
 <p id="plan-by" class="footer"></p>
 </div>
 <h2>Where everyone is</h2>
+<div id="where">
 <canvas id="sketch" aria-hidden="true" hidden></canvas>
+<div id="map" hidden></div>
+</div>
 <p id="nowhere" class="footer">Nobody has shared a position yet.</p>
+<button id="everyone" class="quiet" hidden>Show everyone</button>
+<div id="map-question" class="card" hidden>
+<h3>Show a map?</h3>
+<p>The map pictures come from OpenFreeMap (tiles.openfreemap.org), a free service of Hyperknot Software in Hungary, kept on Hetzner's servers and delivered through Cloudflare. If you say yes, it sees your internet address, the name of this website, and which area you look at, which is where your group is riding. It gets no names, positions or messages. Without it you still see everyone in the list and on the sketch.</p>
+<button id="map-yes">Show the map</button>
+<button id="map-no" class="quiet">No map</button>
+</div>
+<p id="map-problem" class="problem" role="status"></p>
+<p id="map-answer" class="footer" hidden><span id="map-state"></span> <button id="map-switch" class="link"></button></p>
 <h2>Invite</h2>
 <div id="invite-now">
 <button id="copy" class="quiet">Copy the invitation</button>

@@ -8,7 +8,7 @@ const CONNECTIONS = { connecting: "Connecting…", offline: "No connection" };
 const COPIED_MS = 2_000;
 
 // Everything the page shows. Names and labels come from other people, so they are only ever set as text.
-export function createUi(document) {
+export function createUi(document, { onRider }) {
   const find = (id) => document.getElementById(id);
   let shownRiders = "", drawn = null;
 
@@ -29,19 +29,21 @@ export function createUi(document) {
     const now = JSON.stringify(rows);
     if (now === shownRiders) return;
     shownRiders = now;
-    find("riders").replaceChildren(...rows.map(({ dot, name, detail: text }) => {
-      const row = make("li", "");
-      row.append(make("span", `dot ${dot}`), make("span", "name", name), make("span", "detail", text));
+    find("riders").replaceChildren(...rows.map(({ dot, name, detail: text, centre }) => {
+      const row = make("li", ""), title = make(centre ? "button" : "span", "name", name);
+      if (centre) title.addEventListener("click", () => onRider(centre));
+      row.append(make("span", `dot ${dot}`), title, make("span", "detail", text));
       return row;
     }));
   }
 
-  function rows({ name, riders, me }) {
+  function rows({ name, riders, me }, hasMap) {
     const you = { dot: "me", name: `You · ${name}`, detail: "Not sharing your position" };
     const others = riders.map((rider) => ({
       dot: rider.stale ? "stale" : `slot-${rider.slot % 8}`,
       name: titled(rider),
       detail: detail(rider, me && rider.position ? gap(me, rider.position.at) : null),
+      centre: hasMap && rider.position ? rider.id : undefined,
     }));
     return [you, ...others];
   }
@@ -71,6 +73,15 @@ export function createUi(document) {
     calls.replaceChildren(...lines.map((line) => make("p", "", line)));
   }
 
+  // "ask", "on", "off" or "failed".
+  function showMapState(state) {
+    find("map-question").hidden = state !== "ask";
+    find("map-answer").hidden = state === "ask";
+    setText("map-state", `Map background: ${state === "off" ? "off" : "on"}`);
+    setText("map-switch", state === "off" ? "Turn on" : "Turn off");
+    setText("map-problem", state === "failed" ? "The map didn't load. You still see everyone on the sketch." : "");
+  }
+
   const ui = {
     find,
     setText,
@@ -85,12 +96,12 @@ export function createUi(document) {
       ui.show("stopped");
     },
 
-    showRide(view, { canInvite, isKept }) {
+    showRide(view, { canInvite, isKept, map, mapState }) {
       setText("connection", CONNECTIONS[view.state] ? `${CONNECTIONS[view.state]} · Friends may have moved` : "");
       setText("trouble", view.problem);
       find("unkept").hidden = isKept;
       showBanner(view.banner);
-      const list = rows(view);
+      const list = rows(view, Boolean(map));
       showRiders(view.riders.length ? list : [...list, { dot: "none", name: "Nobody else yet.", detail: "" }]);
       showMeet(view.meet, view.me);
       showPlan(view.plan);
@@ -98,8 +109,11 @@ export function createUi(document) {
       find("invite-later").hidden = canInvite;
       drawn = scene(view.riders, view.meet, view.plan, view.me);
       const isEmpty = drawn.marks.length === 0;
-      [find("sketch").hidden, find("nowhere").hidden] = [isEmpty, !isEmpty];
+      [find("sketch").hidden, find("nowhere").hidden] = [isEmpty || Boolean(map), !isEmpty];
       drawSketch(find("sketch"), drawn);
+      map?.show(drawn);
+      find("everyone").hidden = !map || isEmpty;
+      showMapState(mapState);
     },
 
     redraw() {

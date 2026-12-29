@@ -4,30 +4,67 @@ import { deriveGroup } from "./crypto.js";
 import { appLink, findInvite, inviteLink, secretBytes, takeFragment } from "./invite.js";
 import { looksEmbedded, missing, platform, TOO_OLD } from "./platform.js";
 import { createSession, TICK_MS } from "./session.js";
-import { createStore, holdRide, indexedDbBackend, memoryBackend, rideFor, works } from "./store.js";
+import { createStore, holdRide, indexedDbBackend, mapAllowed, memoryBackend, rideFor, works } from "./store.js";
 import { createTransport } from "./transport.js";
 import { createUi } from "./ui.js";
 
 // The only place the invitation is kept. Never in storage, the title, an error or the address.
 let secret = takeFragment(location, history);
 const INCOMPLETE = "This invitation is incomplete. Ask your friend to send it again.";
-const ui = createUi(document), clock = createClock();
+const ui = createUi(document, { onRider: (id) => map?.centre(id) }), clock = createClock();
 let store, isKept = true, stored = null, group = null, session = null, release = null, ticker = null;
 // A second invitation, opened during a ride.
 let second = null;
 let isJoining = false, isBlocked = false;
+// `mapTry` counts, so that a map that arrives late is not shown after all.
+let prefs = {}, map = null, mapTry = 0, hasFailed = false;
 
 function render() {
   if (!session) return;
   const view = session.view();
   if (view.ended) return ended(view);
-  ui.showRide(view, { canInvite: Boolean(secret), isKept });
+  const mapState = prefs.map === undefined ? "ask" : !mapAllowed(prefs) ? "off" : hasFailed ? "failed" : "on";
+  ui.showRide(view, { canInvite: Boolean(secret), isKept, map, mapState });
+}
+
+function closeMap() {
+  mapTry += 1;
+  map?.remove();
+  [map, hasFailed] = [null, false];
+  ui.find("map").hidden = true;
+}
+
+// The list and the sketch never wait for it.
+async function showMap() {
+  closeMap();
+  const own = mapTry, container = ui.find("map");
+  container.classList.add("opening");
+  container.hidden = false;
+  let opened = null;
+  try {
+    const { openMap } = await import("./map.js");
+    if (own === mapTry) opened = await openMap(container);
+  } catch { /* As if it hadn't loaded. */ }
+  if (own !== mapTry) return opened?.remove();
+  [map, hasFailed] = [opened, !opened];
+  container.hidden = !opened;
+  // Not the whole list: the map has put a class of its own there.
+  container.classList.remove("opening");
+  render();
+}
+
+async function answerMap(answer) {
+  prefs = { map: answer };
+  await store.savePrefs(prefs);
+  if (mapAllowed(prefs)) showMap(); else closeMap();
+  render();
 }
 
 async function ended({ problem, isFull }) {
   clearInterval(ticker);
   release?.();
   [session, release] = [null, null];
+  closeMap();
   if (isBlocked) return;
   stored = await store.loadRide(Date.now());
   if (second) return invited(second);
@@ -83,6 +120,7 @@ async function join(name) {
   ui.find("second").hidden = true;
   ui.show("ride");
   session.start();
+  if (mapAllowed(prefs)) showMap();
   render();
 }
 
@@ -123,6 +161,10 @@ function listen() {
     [stored, group] = [null, null];
     showOutside("");
   });
+  on("everyone", "click", () => map?.fitAll());
+  on("map-yes", "click", () => answerMap("yes"));
+  on("map-no", "click", () => answerMap("no"));
+  on("map-switch", "click", () => answerMap(mapAllowed(prefs) ? "no" : "yes"));
   on("dismiss", "click", () => session?.dismissCalls());
   on("leave", "click", () => session?.leave());
   on("switch", "click", () => session?.leave());
@@ -154,6 +196,7 @@ async function start() {
   isKept = await works(backend);
   store = createStore(isKept ? backend : memoryBackend());
   stored = await store.loadRide(Date.now());
+  prefs = await store.loadPrefs();
   listen();
   if (secret) return invited(secret);
   // A reload has no fragment either, and isn't an invitation that lost its end.

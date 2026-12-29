@@ -20,6 +20,9 @@ export function rideFor(stored, group, name, wallNow) {
   };
 }
 
+// The map's pictures come from somebody else, so silence isn't a yes.
+export const mapAllowed = ({ map }) => map === "yes";
+
 // What the browser keeps: one ride for twelve hours, and whether the visitor wants a map. The key can't be read out, and
 // neither the secret nor the link is ever kept. A browser that refuses loses the ride on a reload, nothing else.
 export function createStore(backend) {
