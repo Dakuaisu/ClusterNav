@@ -1,0 +1,46 @@
+package com.clusternav.core.packs
+
+data class MapPackHeader(
+    val minZoom: Int,
+    val maxZoom: Int,
+    val dataEnd: Long
+) {
+    companion object {
+        const val LENGTH = 127
+        private val MAGIC = "PMTiles".encodeToByteArray()
+
+        fun parse(bytes: ByteArray): MapPackHeader? {
+            if (bytes.size < LENGTH) return null
+            for (i in MAGIC.indices) {
+                if (bytes[i] != MAGIC[i]) return null
+            }
+            if ((bytes[7].toInt() and 0xFF) != 3) return null
+
+            fun readU64Le(offset: Int): Long {
+                var value = 0L
+                for (i in 0 until 8) {
+                    value = value or ((bytes[offset + i].toLong() and 0xFFL) shl (8 * i))
+                }
+                return value
+            }
+
+            val internalCompression = bytes[97].toInt() and 0xFF
+            val tileCompression = bytes[98].toInt() and 0xFF
+            val tileType = bytes[99].toInt() and 0xFF
+            val minZoom = bytes[100].toInt() and 0xFF
+            val maxZoom = bytes[101].toInt() and 0xFF
+            if (internalCompression !in 1..2 || tileCompression !in 1..2 || tileType != 1) return null
+            if (minZoom > maxZoom || maxZoom > 15) return null
+
+            val tileOffset = readU64Le(56)
+            val tileLength = readU64Le(64)
+            if (tileOffset < 0L || tileLength < 0L) return null
+            if (tileOffset > Long.MAX_VALUE - tileLength) return null
+            return MapPackHeader(
+                minZoom = minZoom,
+                maxZoom = maxZoom,
+                dataEnd = tileOffset + tileLength
+            )
+        }
+    }
+}
