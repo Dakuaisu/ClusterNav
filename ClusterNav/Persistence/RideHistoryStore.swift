@@ -146,6 +146,8 @@ final class RideHistoryStore {
     func discardStored() {
         do {
             try file.delete()
+            defaults.removeObject(forKey: Self.optOutPendingKey)
+            defaults.removeObject(forKey: Self.finishPendingKey)
             contents = Contents()
             recording = nil
             isBlocked = false

@@ -149,6 +149,30 @@ struct StorageTests {
 
     private func history(_ now: Date) -> RideHistoryStore { RideHistoryStore(directory: storage, now: now, defaults: defaults) }
 
+    /// A discarded history must not carry pending work into a new one.
+    @Test func discardingHistoryClearsItsPendingFlags() {
+        let store = history(start)
+        defaults.set(true, forKey: "historyOptOutPending")
+        defaults.set("pending ending", forKey: "historyFinishPending")
+        store.discardStored()
+        #expect(defaults.object(forKey: "historyOptOutPending") == nil)
+        #expect(defaults.object(forKey: "historyFinishPending") == nil)
+    }
+
+    /// If the file remains, the pending work must remain with it.
+    @Test func aFailedHistoryDiscardKeepsItsPendingFlags() throws {
+        let store = history(start)
+        store.setEnabled(true)
+        defaults.set(true, forKey: "historyOptOutPending")
+        defaults.set("pending ending", forKey: "historyFinishPending")
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: storage.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: storage.path) }
+        store.discardStored()
+        #expect(store.problem != nil)
+        #expect(defaults.bool(forKey: "historyOptOutPending"))
+        #expect(defaults.string(forKey: "historyFinishPending") == "pending ending")
+    }
+
     @Test func aRideCutOffInItsFirstMinuteKeepsItsKind() {
         let store = history(start), id = RideID()
         store.setEnabled(true)
