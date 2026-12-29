@@ -101,3 +101,75 @@ struct HandlebarPressTests {
         #expect(recognizer.deadline == nil && recognizer.poll().isEmpty && recognizer.handle(HandlebarEvent(.next, .up)).isEmpty)
     }
 }
+
+@Suite("Handlebar bindings")
+struct HandlebarBindingsTests {
+    private func trigger(_ button: HandlebarButton, _ press: HandlebarPress) -> HandlebarBindings.Trigger { .init(button: button, press: press) }
+
+    /// A slip of a glove must not send the group a message or change the route. A keyboard remote times the press itself
+    /// and sends another key for a long one: `B` and `D` on the popular ones.
+    @Test func consequencesAreOnLongPressesOrLongPressKeys() {
+        for (trigger, action) in HandlebarBindings.standard where action == .roadBlocked || action == .skipStop || action.note != nil {
+            if trigger.button.isKey { #expect([.key("b"), .key("d")].contains(trigger.button), "\(trigger)") } else { #expect(trigger.press == .long, "\(trigger)") }
+        }
+        for action in RiderAction.allCases {
+            let word = action.rawValue.lowercased()
+            #expect(!word.contains("help") && !word.contains("end"), "nobody can bind a call for help or the end of a ride: \(word)")
+        }
+    }
+
+    @Test(arguments: [("n", RiderAction.repeatInstruction, "BarButtons"), ("return", .repeatInstruction, "Carpe Iter"), ("c", .recentreMap, "BarButtons, SilverFox"),
+                      ("l", .recentreMap, "Remotek One"), ("d", .skipStop, "BarButtons, held"), ("b", .roadBlocked, "SilverFox, held"),
+                      ("m", .toggleVoice, "Remotek One, twice")])
+    func theStandardKeysAreTheOnesPopularRemotesSend(key: String, action: RiderAction, remote: String) {
+        #expect(HandlebarBindings().action(for: .key(key), .short) == action, "\(remote)")
+    }
+
+    @Test func aRidersChoiceWinsAndNothingCanBeChosen() {
+        var bindings = HandlebarBindings()
+        #expect(bindings.isStandard && bindings.action(for: .select, .long) == .roadBlocked && bindings.action(for: .key("a"), .short) == nil)
+        bindings.set(.tellGroupFuel, for: .key("a"), .short)
+        bindings.set(nil, for: .select, .long)
+        #expect(bindings.action(for: .key("a"), .short) == .tellGroupFuel && bindings.action(for: .select, .long) == nil && !bindings.isStandard)
+        #expect(bindings.action(for: .select, .short) == .repeatInstruction, "the other press keeps its own")
+        #expect(bindings.triggers(dashboard: false).contains(trigger(.key("a"), .short)) && !bindings.triggers(dashboard: false).contains { !$0.button.isKey })
+        #expect(bindings.triggers(dashboard: true).contains(trigger(.select, .long)), "also one that does nothing now")
+        #expect(bindings.triggers(dashboard: true) == bindings.triggers(dashboard: true) && Set(bindings.triggers(dashboard: true)).count == bindings.triggers(dashboard: true).count)
+        bindings.set(nil, for: .key("a"), .short)
+        bindings.set(.roadBlocked, for: .select, .long)
+        #expect(bindings == HandlebarBindings() && bindings.isStandard, "back to the standard leaves nothing behind")
+    }
+
+    @Test func bindingsSurviveStorageAndUnknownWordsFallBack() throws {
+        var bindings = HandlebarBindings()
+        bindings.set(.toggleVoice, for: .key("f6"), .short)
+        bindings.set(nil, for: .key("b"), .short)
+        #expect(try JSONDecoder().decode(HandlebarBindings.self, from: JSONEncoder().encode(bindings)) == bindings)
+        let newer = Data(#"{"changed":{"key.n/short":"openSunroof","key.c/short":"none","nonsense":"toggleVoice"}}"#.utf8)
+        let read = try JSONDecoder().decode(HandlebarBindings.self, from: newer)
+        #expect(read.action(for: .key("n"), .short) == .repeatInstruction && read.action(for: .key("c"), .short) == nil)
+        #expect(!read.triggers(dashboard: true).contains { $0.button.rawValue == "nonsense" })
+    }
+
+    /// By its place on the keyboard, whatever layout the phone is set to.
+    @Test func keysAreNamedByWhatTheRemoteSends() {
+        let expected: [(Int, HandlebarButton?)] = [(0x04, .key("a")), (0x06, .key("c")), (0x1D, .key("z")), (0x1E, .key("1")), (0x27, .key("0")), (0x28, .key("return")),
+                                                   (0x58, .key("return")), (0x29, .key("escape")), (0x2C, .key("space")), (0x2D, .key("-")), (0x56, .key("-")),
+                                                   (0x2E, .key("=")), (0x57, .key("+")), (0x3A, .key("f1")), (0x3F, .key("f6")), (0x45, .key("f12")),
+                                                   (0x4F, .key("right")), (0x50, .key("left")), (0x51, .key("down")), (0x52, .key("up")),
+                                                   (0x2B, nil), (0xE1, nil), (0x03, nil), (0x46, nil), (-1, nil)]
+        for (usage, button) in expected { #expect(HandlebarButton.key(usage: usage) == button, "\(usage)") }
+        #expect(HandlebarButton.key("c").isKey && !HandlebarButton.select.isKey)
+    }
+
+    @Test func everyActionAndButtonHasWordsForTheRider() {
+        #expect(Set(RiderAction.allCases.map(\.title)).count == RiderAction.allCases.count && RiderAction.allCases.allSatisfy { !$0.title.isEmpty && !$0.mayRepeat })
+        #expect([HandlebarButton.select, .key("c"), .key("up"), .key("return"), .key("f6"), .key("="), .key("7")].map(\.name)
+            == ["Select", "C key", "Up arrow key", "Return key", "F6 key", "= key", "7 key"])
+        #expect(RiderAction.allCases.compactMap(\.note).count == 5 && RiderAction.allCases.allSatisfy { $0.note != .help })
+        for action in RiderAction.allCases {
+            let hasConsequences = action == .skipStop || action == .roadBlocked || action.note != nil
+            #expect(action.guardTime == (hasConsequences ? .seconds(5) : .milliseconds(1_500)), "\(action)")
+        }
+    }
+}
