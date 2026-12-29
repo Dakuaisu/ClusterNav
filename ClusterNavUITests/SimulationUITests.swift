@@ -308,6 +308,30 @@ final class SimulationUITests: XCTestCase {
         app.buttons["Done"].tap()
     }
 
+    func testHandlebarButtonsCanBeChangedAndPutBack() {
+        app.buttons["rideSettingsButton"].tap()
+        let link = app.buttons["handlebarButtonsLink"]
+        XCTAssertTrue(reveal(link))
+        link.tap()
+        let last = app.descendants(matching: .any)["lastHandlebarButton"].firstMatch
+        XCTAssertTrue(last.waitForExistence(timeout: 5))
+        XCTAssertTrue(last.label.contains("None yet"), last.label)
+        let picker = app.descendants(matching: .any)["handlebarAction-key.n-short"].firstMatch
+        XCTAssertTrue(reveal(picker))
+        XCTAssertEqual(picker.label, "N key, Repeat the direction")
+        picker.tap()
+        XCTAssertTrue(app.buttons["Nothing"].waitForExistence(timeout: 5))
+        app.buttons["Nothing"].firstMatch.tap()
+        let reset = app.buttons["handlebarResetButton"]
+        XCTAssertTrue(reveal(reset))
+        XCTAssertTrue(reset.isEnabled)
+        reset.tap()
+        expectation(for: NSPredicate(format: "isEnabled == false"), evaluatedWith: reset)
+        waitForExpectations(timeout: 5)
+        XCTAssertTrue(reveal(picker, up: false))
+        XCTAssertEqual(picker.label, "N key, Repeat the direction")
+    }
+
     func testConsolePresetSendsOnTap() {
         app.buttons["Diagnostics"].tap()
         let link = app.buttons["bluetoothConsoleLink"]

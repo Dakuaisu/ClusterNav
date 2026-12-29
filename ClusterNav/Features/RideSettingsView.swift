@@ -94,6 +94,17 @@ struct RideSettingsView: View {
                     }
 
                     Section {
+                        NavigationLink {
+                            HandlebarButtonsView()
+                        } label: {
+                            Label("Handlebar buttons", systemImage: "dpad")
+                        }
+                        .accessibilityIdentifier("handlebarButtonsLink")
+                    } footer: {
+                        Text("For a Bluetooth remote on the handlebar, or the buttons of a dashboard that passes them on.")
+                    }
+
+                    Section {
                         Toggle("Energy saving", isOn: $model.energySaving)
                             .accessibilityIdentifier("energyToggle")
                     } footer: {

@@ -185,6 +185,13 @@ struct HandlebarActionTests {
         #expect(!view.canBecomeFirstResponder)
     }
 
+    /// Nobody should look for a button that their dashboard doesn't have.
+    @Test func dashboardButtonsAreListedOnlyForADashboardThatHasThem() {
+        #expect(!h.model.bike.profile.reportsButtons)
+        let shown = h.model.handlebar.bindings.triggers(dashboard: h.model.bike.profile.reportsButtons)
+        #expect(!shown.isEmpty && shown.allSatisfy { $0.button.isKey })
+    }
+
     @Test func theRidersButtonsAreStillThereNextTime() {
         h.model.handlebar.bindings.set(.toggleVoice, for: .key("f6"), .short)
         h.model.handlebar.usesDashboardButtons = true
