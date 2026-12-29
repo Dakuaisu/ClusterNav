@@ -47,6 +47,25 @@ struct VoiceChoiceTests {
         #expect(RideHarness(defaults: defaults).speech.voiceIdentifier == "Tara")
     }
 
+    /// Directions must not request the Bluetooth hands-free profile.
+    @Test func theVoiceSessionUsesPlaybackWithoutHandsFree() {
+        #expect(SystemAudioSessionClient.category == .playback)
+        #expect(SystemAudioSessionClient.mode == .voicePrompt)
+        #expect(!SystemAudioSessionClient.options.contains(.allowBluetoothHFP))
+    }
+
+    /// A headset already in call mode is identified without changing the route.
+    @Test func callModeFollowsTheCurrentOutput() {
+        let audio = FakeAudio(), voice = VoiceGuide(speech: FakeSpeech(), audio: audio)
+        #expect(voice.outputDescription == "Helmet")
+        audio.isHandsFreeOutput = true
+        audio.onRouteChange?(.other)
+        #expect(voice.outputDescription == "Helmet (call mode)")
+        audio.isHandsFreeOutput = false
+        audio.onRouteChange?(.other)
+        #expect(voice.outputDescription == "Helmet")
+    }
+
     // MARK: Waking the headset
 
     @Test func onlyAHeadsetThatHasBeenQuietGetsAChime() {

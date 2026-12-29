@@ -40,6 +40,7 @@ final class FakeAudio: AudioSessionClient {
     var onReset: (() -> Void)?
     var outputName = "Helmet"
     var isExternalOutput = true
+    var isHandsFreeOutput = false
     var activationSucceeds = true
     private(set) var log: [String] = []
 
@@ -53,12 +54,14 @@ final class FakeAudio: AudioSessionClient {
     func headsetRemoved() {
         outputName = "iPhone"
         isExternalOutput = false
+        isHandsFreeOutput = false
         onRouteChange?(.outputLost)
     }
 
     func headsetConnected() {
         outputName = "Helmet"
         isExternalOutput = true
+        isHandsFreeOutput = false
         onRouteChange?(.outputAdded)
     }
 }

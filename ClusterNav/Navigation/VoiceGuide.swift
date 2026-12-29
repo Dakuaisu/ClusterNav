@@ -43,9 +43,14 @@ protocol AudioSessionClient: AnyObject {
     var onReset: (() -> Void)? { get set }
     var outputName: String { get }
     var isExternalOutput: Bool { get }
+    var isHandsFreeOutput: Bool { get }
     /// Configures for spoken prompts and activates; false when the system refused.
     func activate() -> Bool
     func deactivate()
+}
+
+extension AudioSessionClient {
+    var isHandsFreeOutput: Bool { false }
 }
 
 /// Spoken directions through whatever output the system chose (helmet, earphones,
@@ -74,6 +79,8 @@ final class VoiceGuide {
     private(set) var outputName: String
     /// Earphones or a helmet, not the phone itself.
     private(set) var isExternalOutput: Bool
+    private(set) var isHandsFreeOutput: Bool
+    var outputDescription: String { outputName + (isHandsFreeOutput ? " (call mode)" : "") }
     private(set) var activationFailed = false
     /// Nil for the best one installed.
     var voiceIdentifier: String? {
@@ -132,6 +139,7 @@ final class VoiceGuide {
         planner = VoicePromptPlanner(style: style)
         outputName = audio.outputName
         isExternalOutput = audio.isExternalOutput
+        isHandsFreeOutput = audio.isHandsFreeOutput
         speech.onFinish = { [weak self] in self?.finished($0) }
         audio.onInterruption = { [weak self] began in self?.interruption(began) }
         audio.onRouteChange = { [weak self] in self?.routeChanged($0) }
@@ -446,6 +454,7 @@ final class VoiceGuide {
         let isExternal = audio.isExternalOutput
         isExternalOutput = isExternal
         outputName = audio.outputName
+        isHandsFreeOutput = audio.isHandsFreeOutput
         switch change {
         case .outputLost where wasExternal && !isExternal:
             setHold(.speakerFallback, true)
@@ -587,6 +596,10 @@ final class SystemSpeechClient: NSObject, SpeechClient, AVSpeechSynthesizerDeleg
 
 @MainActor
 final class SystemAudioSessionClient: AudioSessionClient {
+    static let category: AVAudioSession.Category = .playback
+    static let mode: AVAudioSession.Mode = .voicePrompt
+    static let options: AVAudioSession.CategoryOptions = [.duckOthers, .interruptSpokenAudioAndMixWithOthers]
+
     var onInterruption: ((Bool) -> Void)?
     var onRouteChange: ((AudioRouteChange) -> Void)?
     var onReset: (() -> Void)?
@@ -627,11 +640,11 @@ final class SystemAudioSessionClient: AudioSessionClient {
 
     var outputName: String { externalOutput?.portName ?? "iPhone" }
     var isExternalOutput: Bool { externalOutput != nil }
+    var isHandsFreeOutput: Bool { session.currentRoute.outputs.contains { $0.portType == .bluetoothHFP } }
 
     func activate() -> Bool {
         do {
-            try session.setCategory(.playback, mode: .voicePrompt,
-                                    options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
+            try session.setCategory(Self.category, mode: Self.mode, options: Self.options)
             try session.setActive(true)
             active = true
             return true

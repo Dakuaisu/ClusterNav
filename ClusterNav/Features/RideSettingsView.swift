@@ -48,7 +48,7 @@ struct RideSettingsView: View {
                         Toggle("Speak group ride news", isOn: $model.speaksGroupNews)
                             .disabled(!model.voiceEnabled)
                             .accessibilityIdentifier("groupVoiceToggle")
-                        LabeledContent("Plays through", value: model.voice.outputName)
+                        LabeledContent("Plays through", value: model.voice.outputDescription)
                         if let reason = model.voice.holdReason {
                             Label(reason, systemImage: "speaker.slash").foregroundStyle(.orange)
                             if model.voice.holds.contains(.speakerFallback) {
