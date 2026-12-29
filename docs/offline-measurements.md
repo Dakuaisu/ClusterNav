@@ -34,3 +34,31 @@ What follows from it:
 - **Where packs can be built.** The south of India takes a Mac with 16 GB seven minutes. All of India needs more memory and
   about 25 GB of free disk.
 
+## App size and build time
+
+The routing library is `valhalla-mobile` 0.6.6. Built on 2026-12-29 with Xcode 27.2 on the same Mac, with the command that
+GitHub's build uses, from an empty folder. The release build here is not stripped, as it is for the App Store.
+
+| | Without the library | With it | Difference |
+| --- | --- | --- | --- |
+| Debug app, installed | 36,432 KB | 53,480 KB | + 17,048 KB |
+| Debug executable | 25,952,880 bytes | 41,927,808 bytes | + 15,974,928 bytes |
+| Debug app, zipped | 13,498,748 bytes | 17,851,528 bytes | + 4,352,780 bytes |
+| Release app, installed | 24,820 KB | 38,476 KB | + 13,656 KB |
+| Release app, zipped | 10,405,412 bytes | 13,744,262 bytes | + 3,338,850 bytes |
+| Debug build | 31 s | 98 s, of which about 66 s fetch packages | + 67 s |
+
+- The library's package is fetched with the source of Valhalla and sixteen more repositories, 550 MB, though only a 22 MB
+  binary of it is used.
+- On the simulators of iOS 26.0 and 27.2 the engine finds a route from loose tiles. From an empty folder it opens without
+  complaint and then answers every request with code 171, which is why the app checks it with a known route first.
+- It brings time zone data of 1.4 MB, `ValhallaMobile_Valhalla.bundle`.
+
+To be measured on a phone, with a pack installed and in flight mode:
+
+| Trip | Seconds until the routes show | Phone, iOS |
+| --- | --- | --- |
+| about 50 km | | |
+| about 300 km | | |
+| about 1,000 km | | |
+| a new route after leaving one, phone locked | | |
