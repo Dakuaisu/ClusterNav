@@ -1,0 +1,142 @@
+import Foundation
+import Testing
+@testable import RideCore
+
+@Suite("Crash detector")
+struct CrashDetectorTests {
+    private func time(_ milliseconds: Int) -> MonotonicInstant { MonotonicInstant(offset: .milliseconds(milliseconds)) }
+
+    private func motion(_ milliseconds: Int, total: CrashVector = .init(x: 0, y: 0, z: -1),
+                        gravity: CrashVector = .init(x: 0, y: 0, z: -1),
+                        rotation: CrashVector = .init(x: 0, y: 0, z: 0.05)) -> CrashMotionSample {
+        CrashMotionSample(measuredAt: time(milliseconds), totalAccelerationG: total, gravityG: gravity, rotationRadians: rotation)
+    }
+
+    private func fix(_ milliseconds: Int, speed: Double, accuracy: Double = 5) -> AdmittedFix {
+        let sample = LocationSample(coordinate: Coordinate(latitude: 12.97, longitude: 77.59)!, horizontalAccuracy: accuracy,
+                                    timestamp: Date(timeIntervalSince1970: Double(milliseconds) / 1_000), speed: speed)
+        return AdmittedFix(sample: sample, measuredAt: time(milliseconds), expiresAt: time(milliseconds + 5_000))
+    }
+
+    private func replay(preSpeed: Double, impactG: Double, postSpeed: Double, freeFall: Bool = false,
+                        tilted: Bool = false) -> [CrashDetector.Event] {
+        var detector = CrashDetector()
+        var events: [CrashDetector.Event] = []
+        for index in 0...100 {
+            let ms = index * 100
+            if ms.isMultiple(of: 1_000) {
+                events += detector.accept(fix(ms, speed: ms <= 1_000 ? preSpeed : postSpeed), at: time(ms))
+            }
+            if ms == 1_000, freeFall {
+                for before in [920, 960, 990] {
+                    events += detector.accept(motion(before, total: .init(x: 0, y: 0, z: 0)), at: time(before))
+                }
+            }
+            let gravity: CrashVector = tilted && ms >= 2_000 ? .init(x: 1, y: 0, z: 0) : .init(x: 0, y: 0, z: -1)
+            let total: CrashVector = ms == 1_000 ? .init(x: 0, y: 0, z: -impactG) : gravity
+            events += detector.accept(motion(ms, total: total, gravity: gravity), at: time(ms))
+        }
+        return events
+    }
+
+    private func crashes(_ events: [CrashDetector.Event]) -> [CrashEvidence] {
+        events.compactMap { if case .possibleCrash(let evidence) = $0 { evidence } else { nil } }
+    }
+
+    private func peaks(_ events: [CrashDetector.Event]) -> [CrashPeak] {
+        events.compactMap { if case .peak(let peak) = $0 { peak } else { nil } }
+    }
+
+    @Test func aCrashNeedsImpactFreshSpeedLossAndSustainedStillness() throws {
+        let events = replay(preSpeed: 9, impactG: 5, postSpeed: 0, tilted: true)
+        let evidence = try #require(crashes(events).first)
+        #expect(crashes(events).count == 1 && evidence.peakG >= 5)
+        #expect(evidence.speedBeforeMetresPerSecond > 20 / 3.6 && evidence.speedAfterMetresPerSecond <= 1.5)
+        #expect(!evidence.suspectedDrop)
+    }
+
+    @Test func speedBumpsPotholesAndHardBrakingDoNotConfirmACrash() {
+        #expect(crashes(replay(preSpeed: 9, impactG: 2.5, postSpeed: 9)).isEmpty)
+        #expect(crashes(replay(preSpeed: 9, impactG: 5, postSpeed: 9)).isEmpty)
+        #expect(crashes(replay(preSpeed: 9, impactG: 1.2, postSpeed: 0)).isEmpty)
+    }
+
+    @Test func aParkedDropAndAnEjectedPhoneAreMarkedAsDrops() {
+        let parked = replay(preSpeed: 0, impactG: 5, postSpeed: 0, freeFall: true)
+        let ejected = replay(preSpeed: 9, impactG: 5, postSpeed: 0, freeFall: true)
+        #expect(peaks(parked).contains { $0.suspectedDrop } && crashes(parked).isEmpty)
+        #expect(peaks(ejected).contains { $0.suspectedDrop } && crashes(ejected).isEmpty)
+    }
+
+    @Test func aPocketFumbleWithoutRideSpeedIsNotACrash() {
+        #expect(crashes(replay(preSpeed: 1, impactG: 5, postSpeed: 0)).isEmpty)
+    }
+
+    @Test func oldFutureRepeatedAndInaccurateEvidenceCannotAdvanceTheDetector() {
+        var detector = CrashDetector()
+        _ = detector.accept(fix(0, speed: 9), at: time(0))
+        #expect(detector.accept(motion(0, total: .init(x: 0, y: 0, z: -8)), at: time(1_000)).isEmpty)
+        #expect(detector.accept(motion(2_000, total: .init(x: 0, y: 0, z: -8)), at: time(1_000)).isEmpty)
+        #expect(detector.accept(fix(0, speed: 0), at: time(1_000)).isEmpty)
+        #expect(detector.accept(fix(1_000, speed: 0, accuracy: 80), at: time(1_000)).isEmpty)
+        #expect(detector.accept(motion(1_000), at: time(1_000)).isEmpty)
+    }
+
+    @Test func impactMagnitudeHasNoAssumedSensorCeiling() throws {
+        let evidence = try #require(crashes(replay(preSpeed: 9, impactG: 30, postSpeed: 0)).first)
+        #expect(evidence.peakG == 30)
+    }
+
+    @Test func thePeakWindowIncludesOnlyTheFirstHalfSecond() throws {
+        var detector = CrashDetector()
+        _ = detector.accept(fix(0, speed: 9), at: time(0))
+        _ = detector.accept(motion(0), at: time(0))
+        _ = detector.accept(motion(100, total: .init(x: 0, y: 0, z: -4)), at: time(100))
+        _ = detector.accept(motion(300, total: .init(x: 0, y: 0, z: -8)), at: time(300))
+        _ = detector.accept(motion(500), at: time(500))
+        let events = detector.accept(motion(600), at: time(600))
+        let peak = try #require(peaks(events).first)
+        #expect(peak.peakG == 8)
+        #expect(peaks(detector.accept(motion(700, total: .init(x: 0, y: 0, z: -30)), at: time(700))).isEmpty)
+    }
+
+    @Test func motionGapsCannotAccumulateFiveSecondsOfStillness() {
+        var detector = CrashDetector()
+        var events: [CrashDetector.Event] = []
+        for ms in stride(from: 0, through: 1_600, by: 100) {
+            if ms == 0 { events += detector.accept(fix(ms, speed: 9), at: time(ms)) }
+            let total = ms == 1_000 ? CrashVector(x: 0, y: 0, z: -5) : CrashVector(x: 0, y: 0, z: -1)
+            events += detector.accept(motion(ms, total: total), at: time(ms))
+        }
+        for ms in stride(from: 2_000, through: 10_000, by: 1_000) {
+            events += detector.accept(fix(ms, speed: 0), at: time(ms))
+            events += detector.accept(motion(ms), at: time(ms))
+        }
+        #expect(peaks(events).count == 1 && crashes(events).isEmpty)
+    }
+
+    @Test func aFixAtItsExpiryCannotSupplyPreImpactSpeed() throws {
+        var detector = CrashDetector()
+        _ = detector.accept(fix(0, speed: 9), at: time(0))
+        _ = detector.accept(motion(4_900), at: time(4_900))
+        _ = detector.accept(motion(5_000, total: .init(x: 0, y: 0, z: -5)), at: time(5_000))
+        for ms in stride(from: 5_100, through: 5_400, by: 100) {
+            _ = detector.accept(motion(ms), at: time(ms))
+        }
+        let peak = try #require(peaks(detector.accept(motion(5_500), at: time(5_500))).first)
+        #expect(peak.speedBeforeMetresPerSecond == nil)
+    }
+
+    @Test func impactThresholdComesFromTuning() {
+        var tuning = CrashTuning()
+        tuning.impactG = 6
+        var detector = CrashDetector(tuning: tuning)
+        _ = detector.accept(fix(0, speed: 9), at: time(0))
+        var events: [CrashDetector.Event] = []
+        for ms in stride(from: 0, through: 1_000, by: 100) {
+            let total = ms == 100 ? CrashVector(x: 0, y: 0, z: -5) : CrashVector(x: 0, y: 0, z: -1)
+            events += detector.accept(motion(ms, total: total), at: time(ms))
+        }
+        #expect(events.isEmpty)
+    }
+}

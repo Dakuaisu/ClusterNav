@@ -1,0 +1,156 @@
+import Foundation
+
+/// Experimental evidence only; its thresholds have not been validated on a ride.
+public struct CrashDetector: Sendable {
+    public enum Event: Sendable, Equatable {
+        case peak(CrashPeak)
+        case possibleCrash(CrashEvidence)
+    }
+
+    private struct Speed: Sendable {
+        let measuredAt: MonotonicInstant
+        let expiresAt: MonotonicInstant
+        let metresPerSecond: Double
+    }
+
+    private struct EarlierMotion: Sendable {
+        let at: MonotonicInstant
+        let totalG: Double
+        let gravity: CrashVector
+    }
+
+    private struct Candidate: Sendable {
+        let startedAt: MonotonicInstant
+        var peakAt: MonotonicInstant
+        var peakG: Double
+        let beforeSpeed: Double?
+        let suspectedDrop: Bool
+        let referenceGravity: CrashVector?
+        var peakReported = false
+        var stillSince: MonotonicInstant?
+        var tilted = false
+    }
+
+    public let tuning: CrashTuning
+    private var speed: Speed?
+    private var lastMotion: MonotonicInstant?
+    private var filteredAcceleration: Double?
+    private var history: [EarlierMotion] = []
+    private var aboveImpact = false
+    private var candidate: Candidate?
+    private var completed = false
+
+    public init(tuning: CrashTuning = CrashTuning()) { self.tuning = tuning }
+
+    public mutating func reset() { self = CrashDetector(tuning: tuning) }
+
+    public mutating func accept(_ fix: AdmittedFix, at now: MonotonicInstant) -> [Event] {
+        let sample = fix.sample
+        guard fix.measuredAt <= now, now < fix.expiresAt, now.duration(since: fix.measuredAt) < tuning.maximumGPSAge,
+              sample.horizontalAccuracy.isFinite, (0...tuning.maximumPositionAccuracy).contains(sample.horizontalAccuracy),
+              let value = sample.speed, value.isFinite, value >= 0,
+              sample.speedAccuracy.map({ $0 <= tuning.maximumSpeedAccuracy }) ?? true,
+              speed.map({ fix.measuredAt > $0.measuredAt }) ?? true else { return [] }
+        speed = Speed(measuredAt: fix.measuredAt, expiresAt: min(fix.expiresAt, fix.measuredAt + tuning.maximumGPSAge),
+                      metresPerSecond: value)
+        return confirm(at: now)
+    }
+
+    public mutating func accept(_ sample: CrashMotionSample, at now: MonotonicInstant) -> [Event] {
+        let at = sample.measuredAt
+        guard at <= now, now.duration(since: at) < tuning.maximumMotionAge,
+              sample.totalAccelerationG.isFinite, sample.gravityG.isFinite, sample.rotationRadians.isFinite,
+              lastMotion.map({ at > $0 }) ?? true else { return [] }
+        let total = sample.totalAccelerationG.magnitude
+        let linear = (sample.totalAccelerationG - sample.gravityG).magnitude
+        guard linear.isFinite else { return [] }
+        if let lastMotion, at.duration(since: lastMotion) > tuning.maximumMotionGap { candidate?.stillSince = nil }
+        lastMotion = at
+        let alpha = min(max(tuning.filterAlpha, 0), 1)
+        filteredAcceleration = filteredAcceleration.map { $0 + alpha * (linear - $0) } ?? linear
+        history.removeAll { at.duration(since: $0.at) > tuning.beforeImpact }
+
+        var events: [Event] = []
+        if var current = candidate {
+            if at.duration(since: current.startedAt) > tuning.confirmationLimit {
+                candidate = nil
+            } else {
+                if !current.peakReported, total > current.peakG { (current.peakG, current.peakAt) = (total, at) }
+                if !current.peakReported, at.duration(since: current.startedAt) >= tuning.afterImpact {
+                    current.peakReported = true
+                    events.append(.peak(CrashPeak(measuredAt: current.peakAt, peakG: current.peakG,
+                                                  suspectedDrop: current.suspectedDrop, speedBeforeMetresPerSecond: current.beforeSpeed)))
+                }
+                if current.peakReported, current.suspectedDrop || current.beforeSpeed == nil {
+                    candidate = nil
+                } else {
+                    if current.peakReported {
+                        let tilted = current.referenceGravity.map { isTilted(from: $0, to: sample.gravityG) } ?? false
+                        let rotation = sample.rotationRadians.magnitude
+                        let quiet = (filteredAcceleration ?? .infinity) <= tuning.stillAccelerationG
+                        if quiet && (rotation <= tuning.stillRotationRadians || tilted && rotation <= tuning.tiltedRotationRadians) {
+                            if current.stillSince == nil { current.stillSince = at }
+                            current.tilted = current.tilted || tilted
+                        } else {
+                            current.stillSince = nil
+                            current.tilted = false
+                        }
+                    }
+                    candidate = current
+                    events += confirm(at: now)
+                }
+            }
+        } else if !completed, total >= tuning.impactG, !aboveImpact {
+            let before = currentSpeed(at: at).flatMap { $0.metresPerSecond > tuning.minimumRideSpeed ? $0.metresPerSecond : nil }
+            candidate = Candidate(startedAt: at, peakAt: at, peakG: total, beforeSpeed: before,
+                                  suspectedDrop: hasFreeFall(), referenceGravity: history.last?.gravity)
+        }
+        aboveImpact = total >= tuning.impactG
+        history.append(EarlierMotion(at: at, totalG: total, gravity: sample.gravityG))
+        if history.count > max(1, tuning.maximumHistorySamples) { history.removeFirst(history.count - max(1, tuning.maximumHistorySamples)) }
+        return events
+    }
+
+    private mutating func confirm(at now: MonotonicInstant) -> [Event] {
+        guard let current = candidate, current.peakReported, !current.suspectedDrop,
+              let before = current.beforeSpeed, let stillSince = current.stillSince,
+              now.duration(since: current.startedAt) <= tuning.confirmationLimit,
+              now.duration(since: stillSince) >= tuning.stillness,
+              let lastMotion, now >= lastMotion, now.duration(since: lastMotion) <= tuning.maximumMotionGap,
+              let after = currentSpeed(at: now), after.measuredAt >= current.startedAt,
+              after.metresPerSecond <= tuning.maximumStoppedSpeed else { return [] }
+        completed = true
+        candidate = nil
+        return [.possibleCrash(CrashEvidence(measuredAt: current.peakAt, peakG: current.peakG,
+                                             speedBeforeMetresPerSecond: before, speedAfterMetresPerSecond: after.metresPerSecond,
+                                             suspectedDrop: false, tilted: current.tilted))]
+    }
+
+    private func currentSpeed(at now: MonotonicInstant) -> Speed? {
+        guard let speed, speed.measuredAt <= now, now < speed.expiresAt else { return nil }
+        return speed
+    }
+
+    private func hasFreeFall() -> Bool {
+        var start: MonotonicInstant?
+        var previous: MonotonicInstant?
+        for sample in history {
+            if sample.totalG <= tuning.freeFallG {
+                if let previous, sample.at.duration(since: previous) > tuning.maximumMotionGap { start = nil }
+                if start == nil { start = sample.at }
+                if let start, sample.at.duration(since: start) >= tuning.minimumFreeFall { return true }
+                previous = sample.at
+            } else {
+                start = nil
+                previous = nil
+            }
+        }
+        return false
+    }
+
+    private func isTilted(from old: CrashVector, to current: CrashVector) -> Bool {
+        let a = old.magnitude, b = current.magnitude
+        guard a >= tuning.minimumGravityG, b >= tuning.minimumGravityG else { return false }
+        return old.dot(current) / a / b <= tuning.tiltCosine
+    }
+}
