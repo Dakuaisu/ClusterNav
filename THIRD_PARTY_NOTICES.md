@@ -702,6 +702,12 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
+## OpenStreetMap data in offline maps
+
+The maps and routing data the app can download are made from OpenStreetMap data, © OpenStreetMap contributors, and are
+offered under the Open Database License 1.0 (https://opendatacommons.org/licenses/odbl/1-0/). See
+https://www.openstreetmap.org/copyright. The scripts that make them are in scripts/packs.
+
 ## Test data from OpenStreetMap (not part of the app)
 
 The app's tests hold a small routing region, Gozo in Malta, and answers worked out from it

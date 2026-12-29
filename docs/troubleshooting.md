@@ -21,6 +21,8 @@
 | Xcode says that signing needs a development team | Set `N250_DEVELOPMENT_TEAM` in `Config/Local.xcconfig`, then run `xcodegen generate`. |
 | Xcode says that the team has reached its limit of App IDs | A free team gets ten in seven days, and each bundle ID you try takes three. Keep one, or wait. |
 | A handlebar remote does nothing | It must be paired as a keyboard in the iPhone's Settings, ClusterNav must be on the screen with the phone unlocked, and a ride must be on. Ride settings > Handlebar buttons shows the last key it received. |
+| Ride settings has no Offline maps | This build names no server for them: `N250_PACK_HOST` is empty. See [Offline packs](../scripts/packs/README.md). |
+| A download says Waiting for Wi-Fi | Downloads wait for Wi-Fi unless **Use mobile data** is on, and always while Low Data Mode is on. |
 | Free-signed app stops opening | Personal Team builds expire after 7 days. Reconnect and Run from Xcode, or refresh it in the tool that installed it. |
 | Widgets of a sideloaded app show no parked bike or no Home button | The tool didn't give the app and its extensions a shared App Group. Install the `.ipa` again and keep its app extensions. After sharing a place, open the app right away then, because iOS can lose it at any time until you do. The rest of the app is not affected. |
 

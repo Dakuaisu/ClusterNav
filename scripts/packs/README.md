@@ -25,6 +25,7 @@ download or stop it half way. The app takes a list from `127.0.0.1` when it is s
 | --- | --- |
 | `<region>-<date>.pmtiles` | The map, zoom 0 to 14, cut from a daily build of [Protomaps](https://docs.protomaps.com/basemaps/downloads). The build is read once; the app never asks Protomaps for anything |
 | `<region>-r<date>.tar` | Routing tiles for Valhalla 3.9.2, in a plain archive. All of a catalogue's come from one build and can be used together |
+| `LICENCE.txt` | What the files are made from and the licence they are under, for whoever finds them |
 | `catalog.json` | The list, with sizes and checksums. `lib/catalogue.mjs` has its rules |
 
 A region is a list of quarter-degree cells, `regions/<id>.json`, made with `make-cells.mjs` from the outlines of Natural
@@ -54,7 +55,7 @@ Check either with `curl -sI -H 'Range: bytes=0-126' https://<host>/v1/<a pack fi
 
 1. Build with `--previous <the catalogue that is online now>`. It refuses a name that was used before with other bytes: a
    phone may be half way through that file.
-2. Upload every pack file, then `catalog.json` last, with a short cache life.
+2. Upload every pack file and `LICENCE.txt`, then `catalog.json` last, with a short cache life.
 3. Leave the files of the build before it for two weeks, so that downloads which have begun can finish.
 
 How often, and on which machine, is up to whoever runs it. No job does it by itself. For one on a server:
@@ -70,12 +71,35 @@ How often, and on which machine, is up to whoever runs it. No job does it by its
 - [ ] Put `N250_PACK_HOST = <host name>` into `Config/Local.xcconfig`, never into a tracked file, and build the app.
 - [ ] Download Malta on a phone, over Wi-Fi and once stopped half way. Then remove it.
 - [ ] Build `main` on a machine that is large enough and look at the sizes before uploading.
-- [ ] Say in the privacy policy who runs the host, if that is somebody new.
+- [ ] Name the company that hosts the packs in `docs/privacy.html`, with a link to its policy.
+- [ ] Keep the host's request logs off, or unread. Otherwise "Data Not Collected" in `docs/app-store/README.md` is no longer
+      true.
+- [ ] Add to the notes for App Review, which have to stay under 4,000 bytes: "OFFLINE MAPS / Optional. Ride settings > Offline
+      maps lists regions with their sizes; nothing is downloaded until the user taps Download. The files are map and road
+      data, no code."
+- [ ] On a phone, with a pack of 100 MB or more:
+  1. Start a download on Wi-Fi, lock the phone and wait. The region is there when the app is next opened.
+  2. Start one and use another app for all of it. The same.
+  3. With **Use mobile data** off, turn Wi-Fi off before starting: "Waiting for Wi-Fi", and none is used (Settings → Mobile
+     Data). With Low Data Mode and the switch on: still waiting.
+  4. Start one, restart the phone before it ends, leave it locked for longer than it needs, unlock it and open the app. The
+     download ends or goes on, and Settings → Privacy → Analytics names no crash.
+  5. On GitHub Releases only: stop one, wait for more than an hour, tap **Download**.
+  6. On a ride, lock the phone for ten minutes and leave the route in flight mode. A new route has to come: the tiles have to
+     be readable with the phone locked. The simulator can't show that.
 
 ## Licence of the data
 
-The packs hold data from OpenStreetMap, © OpenStreetMap contributors, under the
-[Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Whoever hosts packs passes that data on and has
-to say so: the catalogue carries the line, the app shows the credit on the map and beside the list, and these scripts are how
-anybody can make the same data again. The extracts are from Geofabrik GmbH, the map tiles from the Protomaps basemap, and the
-outlines from Natural Earth, which is in the public domain.
+The packs are made from OpenStreetMap data, © OpenStreetMap contributors, and offered under the
+[Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Whoever hosts packs passes that data on, and this
+is how the licence is kept:
+
+- the catalogue and `LICENCE.txt` beside it say what the files are and under which licence;
+- the scripts here are the method by which anybody can make them again;
+- the app names OpenStreetMap where it offers the packs and where it draws the map.
+
+This follows the guidelines of the OpenStreetMap Foundation. It is no legal advice.
+
+With thanks to Geofabrik GmbH for the extracts, to Protomaps for the daily map build, and to Natural Earth, which is in the
+public domain, for the outlines that choose the cells. Speeds for roads without a sign of their own come from
+[OpenStreetMapSpeeds](https://github.com/OpenStreetMapSpeeds/schema) (MIT, © 2021 OpenStreetMapSpeeds).

@@ -30,15 +30,17 @@ li { margin-bottom: .6rem; }
 <tr><td>The routes of the ride you are on</td><td>Until the ride ends</td></tr>
 <tr><td>The destination and stops of an interrupted ride, <strong>only if you turn on resuming</strong></td><td>24 hours, then removed when the app next checks</td></tr>
 <tr><td>GPX routes you import or save</td><td>Until you delete them</td></tr>
+<tr><td>Offline maps you download</td><td>Until you remove them</td></tr>
 <tr><td>Destinations you shared to the app and haven't ridden to</td><td>Up to seven days, unless you remove them first</td></tr>
 <tr><td>The invitation to your last group ride, so that you can rejoin it</td><td>12 hours after you joined, then removed when the app next checks</td></tr>
 </table>
-<p>Favourites, Home and Work, recent destinations, ride plans, settings and which motorcycle you use are part of your iPhone's own backup, if you make one. Ride history, GPS recordings, routes, the parked spot, places shared to the app, interrupted rides and group invitations are left out of it.</p>
+<p>Favourites, Home and Work, recent destinations, ride plans, settings and which motorcycle you use are part of your iPhone's own backup, if you make one. Ride history, GPS recordings, routes, offline maps, the parked spot, places shared to the app, interrupted rides and group invitations are left out of it.</p>
 
 <h2>What leaves your iPhone</h2>
 <ul>
 <li><strong>Apple Maps.</strong> Your position, what you search for and where you are going are sent to Apple, to show the map, find places and work out routes. During a ride this happens again when you leave the route, and about every five minutes to check the traffic. Without signal, if you have downloaded offline maps, routes are worked out on the phone and nothing is sent. See <a href="https://www.apple.com/legal/privacy/data/en/apple-maps/">Apple Maps &amp; Privacy</a>.</li>
 <li><strong>Shortened map links.</strong> If you open one, the app asks Google or Apple where it leads. They see the link and your internet address.</li>
+<li><strong>Offline maps, only if you download one.</strong> Opening the list and downloading a region fetch files from a server run for this app. It sees your internet address and which regions you download. It is not told where you are, and gets nothing about your rides.</li>
 <li><strong>Group rides, only if you join one.</strong> Everyone with the invitation, in the app or in a browser, sees the name you enter, your live position, speed and direction, the messages you send, and a meeting point or route you share. This is encrypted on your phone. The server that passes it on can't read it. It keeps your latest messages, still encrypted, only while you are connected, for friends who join later. It runs on Cloudflare, which sees your internet address and when you are connected (<a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's policy</a>). Sharing stops when you leave the group, when your ride ends, or after 12 hours.</li>
 <li><strong>Your motorcycle, or a display you built for it, only if you connect one.</strong> Over Bluetooth it gets the next turn, distances, arrival time, road names, the time, and your phone's battery level, the kind of mobile network and volume. A display built to this project's Open HUD protocol also gets a mark for a sharp bend ahead and a mark when someone in your group asks for help, and its link is not encrypted: someone close by with radio equipment could read what it is sent. The app sends nothing to the motorcycle's maker.</li>
 <li><strong>Siri, only if you use it.</strong> Apple handles what you say. The names of your favourites are given to iOS so that Siri recognises them.</li>

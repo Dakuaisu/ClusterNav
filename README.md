@@ -204,6 +204,7 @@ scripts/test.sh app    # app unit tests and UI tests on an iPhone simulator
 scripts/test.sh smoke  # one short simulator flow; reports a runner failure separately from an app failure
 scripts/test.sh relay  # the group ride relay; needs Node.js
 scripts/test.sh hud    # the Open HUD decoder against its golden vectors; needs cc and python3
+scripts/test.sh packs  # the scripts that make offline packs; needs Node.js
 scripts/test.sh all    # core, relay and app
 ```
 
@@ -233,6 +234,7 @@ The user guide has [the full list](docs/user-guide.md#limits).
 | --- | --- |
 | [User guide](docs/user-guide.md) | Every feature, how to use it, and what hasn't been tried yet. |
 | [Setup and device installation](docs/setup.md) | Xcode setup, simulator tests, signing and installing on an iPhone. |
+| [Offline packs](scripts/packs/README.md) | How the downloadable maps and routing data are made, hosted and licensed. |
 | [What offline routes cost](docs/offline-measurements.md) | Sizes and build times of the routing tiles, the maps and the library that finds routes on the phone. |
 | [Contributing](CONTRIBUTING.md) | How to test a change, what needs an issue first, and the licence of contributions. |
 | [Troubleshooting](docs/troubleshooting.md) | Build, test, pairing and dashboard problems, by symptom. |

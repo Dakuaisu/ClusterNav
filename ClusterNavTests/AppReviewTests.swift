@@ -114,6 +114,10 @@ struct AppReviewTests {
         #expect((own + others).allSatisfy { !$0.text.contains(/^[#>]|\]\(|[`*\n]/) })
     }
 
+    @Test func theOfflineMapDataIsCredited() {
+        #expect(LicenceView.paragraphs(of: .others).contains { $0.text.contains("OpenStreetMap contributors") && $0.text.contains("Open Database License") && $0.text.contains("the app can download") })
+    }
+
     /// Somebody trying the app out may well have refused location.
     @Test func aSimulatedRideNeedsNoLocationPermission() {
         let h = RideHarness()

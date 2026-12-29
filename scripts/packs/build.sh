@@ -67,5 +67,11 @@ node -e '
   const day = routingBuild.replace(/(\d{4})(\d\d)(\d\d)/, "$1-$2-$3");
   writeFileSync(`${build}/parts/build.json`, JSON.stringify({ ...(routingBuild && { routing: { build: routingBuild, valhalla: "3.9.2", data: day } }), regions }));
 ' "$HERE" "$SET" "$BUILD" "$ROUTING_BUILD" "$([[ "$PARTS" == *map* ]] && echo "$MAP_BUILD")"
+cat > "$OUT/LICENCE.txt" <<'TEXT'
+Map and routing data © OpenStreetMap contributors, Open Database License 1.0, https://www.openstreetmap.org/copyright
+The files in this folder are made from OpenStreetMap data and are offered under that licence:
+https://opendatacommons.org/licenses/odbl/1-0/
+The scripts that make them: https://github.com/Dakuaisu/ClusterNav/tree/main/scripts/packs
+TEXT
 node "$HERE/make-catalogue.mjs" "$BUILD/parts/build.json" "$OUT" ${CATALOGUE[@]+"${CATALOGUE[@]}"}
 ls -l "$OUT"
