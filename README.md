@@ -58,6 +58,7 @@ ClusterNav is not affiliated with or endorsed by Bajaj Auto, Suzuki, TVS, Royal 
 | **Routes** | Up to three alternatives, Fast/Flowing/Twisty route styles, and options to avoid tolls and highways. On the ride it looks for faster routes, warns about traffic and finds a way round a blocked road. |
 | **Round trips** | Find a route back to the start by distance and direction; optionally keep it as a GPX route. Not yet tried on the road. |
 | **Weather** | Optional forecasts along the route, off until enabled. Not yet tried on the road. |
+| **Crash detection** | Optional experimental aid and local rehearsal; group help is not emergency dispatch. **Never tried on a ride. Thresholds are estimates.** |
 | **Stops** | Up to eight in a trip, with fuel, food and rest places ranked by the minutes they add. Save a trip as a plan and share it with a friend. |
 | **No signal** | The routes of the current ride stay on the phone. In a short GPS gap the phone shows an estimate, marked as one. |
 | **Just ride** | No destination needed: speed, time, distance, altitude, the map and your group. |
