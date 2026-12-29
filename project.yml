@@ -60,6 +60,10 @@ targets:
         buildPhase: resources
       - path: OFFLINE_NOTICES.md
         buildPhase: resources
+      # A folder as it is: the font files share nine names.
+      - path: MapAssets
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: RideCore
       - target: ClusterNavWidgets

@@ -1,0 +1,9 @@
+{
+  "name": "clusternav-map-style",
+  "private": true,
+  "description": "Tooling only: writes the styles of the offline map. Nothing of it is in the app.",
+  "type": "module",
+  "dependencies": {
+    "@protomaps/basemaps": "5.7.2"
+  }
+}

@@ -39,3 +39,6 @@ relay/.wrangler/
 # PlatformIO, for the Open HUD firmware.
 .pio/
 hud/firmware/.vscode/
+
+# Tooling for the offline map style.
+scripts/map-style/node_modules/
