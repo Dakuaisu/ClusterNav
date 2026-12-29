@@ -104,6 +104,34 @@ struct HandlebarActionTests {
         #expect(h.spy.recentres == 1)
     }
 
+    @Test func zoomKeysStepTheMapAndAHeldKeyKeepsGoing() {
+        ride()
+        h.model.isInBackground = { false }
+        let said = h.speech.texts.count
+        press("+")
+        press("-")
+        #expect(h.spy.zooms == [-1, 1] && h.speech.texts.count == said, "the map moving says enough")
+        for _ in 0..<5 {
+            h.timers.advance(by: .milliseconds(100))
+            press("up")
+        }
+        #expect(h.spy.zooms.suffix(5) == [-1, -1, -1, -1, -1])
+        h.spy.zoomAnswer = false
+        h.wait(2)
+        press("f7")
+        h.timers.advance(by: .milliseconds(100))
+        press("f7")
+        #expect(h.spy.zooms.count == 9 && h.speech.texts.count == said + 1 && h.speech.texts.last == "The map can't zoom right now.", "said once, not for every repeat")
+    }
+
+    @Test func zoomIsLeftAloneInTheBackground() {
+        ride()
+        h.model.isInBackground = { true }
+        let said = h.speech.texts.count
+        press("+")
+        #expect(h.spy.zooms.isEmpty && h.speech.texts.count == said)
+    }
+
     /// Some remotes go on sending the key while the button is held.
     @Test func aHeldKeyDoesNotRepeatAnAction() {
         ride()

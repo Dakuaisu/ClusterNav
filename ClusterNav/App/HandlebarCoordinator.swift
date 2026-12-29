@@ -29,7 +29,8 @@ final class HandlebarCoordinator {
     private(set) var isTypingText = false
 
     @ObservationIgnored var isOnRide: () -> Bool = { false }
-    @ObservationIgnored var onAction: ((RiderAction) -> Void)?
+    /// The flag says that the button is being held.
+    @ObservationIgnored var onAction: ((RiderAction, Bool) -> Void)?
 
     private static let bindingsKey = "handlebarBindings"
     private static let dashboardKey = "usesDashboardButtons"
@@ -97,6 +98,6 @@ final class HandlebarCoordinator {
         guard isOnRide(), input.button.isKey || usesDashboardButtons, let action, !input.isRepeat || action.mayRepeat,
               passedOnAt[action].map({ clock.now.duration(since: $0) >= action.guardTime }) ?? true else { return }
         passedOnAt[action] = clock.now
-        onAction?(action)
+        onAction?(action, input.isRepeat)
     }
 }

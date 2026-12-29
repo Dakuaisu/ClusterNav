@@ -133,9 +133,16 @@ struct HandlebarBindingsTests {
 
     @Test(arguments: [("n", RiderAction.repeatInstruction, "BarButtons"), ("return", .repeatInstruction, "Carpe Iter"), ("c", .recentreMap, "BarButtons, SilverFox"),
                       ("l", .recentreMap, "Remotek One"), ("d", .skipStop, "BarButtons, held"), ("b", .roadBlocked, "SilverFox, held"),
-                      ("m", .toggleVoice, "Remotek One, twice")])
+                      ("m", .toggleVoice, "Remotek One, twice"), ("=", .zoomIn, "BarButtons, without Shift"), ("+", .zoomIn, "a number pad"),
+                      ("-", .zoomOut, "BarButtons"), ("f6", .zoomIn, "DMD Remote 2"), ("f7", .zoomOut, "DMD Remote 2"),
+                      ("up", .zoomIn, "WunderLINQ"), ("down", .zoomOut, "WunderLINQ")])
     func theStandardKeysAreTheOnesPopularRemotesSend(key: String, action: RiderAction, remote: String) {
         #expect(HandlebarBindings().action(for: .key(key), .short) == action, "\(remote)")
+    }
+
+    @Test func onlyZoomGoesOnWhileAButtonIsHeld() {
+        #expect(RiderAction.allCases.filter(\.mayRepeat) == [.zoomIn, .zoomOut])
+        #expect(RiderAction.allCases.filter { $0.guardTime == .zero } == [.zoomIn, .zoomOut], "two steps are two taps")
     }
 
     @Test func aRidersChoiceWinsAndNothingCanBeChosen() {
@@ -176,11 +183,11 @@ struct HandlebarBindingsTests {
     }
 
     @Test func everyActionAndButtonHasWordsForTheRider() {
-        #expect(Set(RiderAction.allCases.map(\.title)).count == RiderAction.allCases.count && RiderAction.allCases.allSatisfy { !$0.title.isEmpty && !$0.mayRepeat })
+        #expect(Set(RiderAction.allCases.map(\.title)).count == RiderAction.allCases.count && RiderAction.allCases.allSatisfy { !$0.title.isEmpty })
         #expect([HandlebarButton.select, .key("c"), .key("up"), .key("return"), .key("f6"), .key("="), .key("7")].map(\.name)
             == ["Select", "C key", "Up arrow key", "Return key", "F6 key", "= key", "7 key"])
         #expect(RiderAction.allCases.compactMap(\.note).count == 5 && RiderAction.allCases.allSatisfy { $0.note != .help })
-        for action in RiderAction.allCases {
+        for action in RiderAction.allCases where !action.mayRepeat {
             let hasConsequences = action == .skipStop || action == .roadBlocked || action.note != nil
             #expect(action.guardTime == (hasConsequences ? .seconds(5) : .milliseconds(1_500)), "\(action)")
         }

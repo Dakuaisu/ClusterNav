@@ -39,6 +39,12 @@ final class SpyProvider: LiveNavigationProvider {
         handle == preparedHandle ? line : []
     }
     var shareHandler: ((LocationSample) -> Void)?
+    var zooms: [Int] = []
+    var zoomAnswer = true
+    func zoomMap(by steps: Int) -> Bool {
+        zooms.append(steps)
+        return zoomAnswer
+    }
     var markers: [GroupMarker] = []
     var meeting: Coordinate?
     var riddenLine: (line: RouteLine, along: Double)?

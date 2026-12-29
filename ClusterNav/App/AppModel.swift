@@ -645,7 +645,7 @@ final class AppModel {
             diagnostics.recordWrite(milliseconds: milliseconds, at: self.clock.now)
         }
         handlebar.isOnRide = { [weak self] in self?.takesHandlebarPresses ?? false }
-        handlebar.onAction = { [weak self] in self?.perform($0) }
+        handlebar.onAction = { [weak self] in self?.perform($0, isRepeat: $1) }
         bike.onButton = { [weak self] in self?.handlebar.dashboard($0) }
         group.onConnection = { [weak self] state, code in
             self?.record(.group(code.map { .closed(code: $0) } ?? {

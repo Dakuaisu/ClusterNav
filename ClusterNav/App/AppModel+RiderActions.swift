@@ -12,10 +12,11 @@ extension AppModel {
                                               "Tu llamada de ayuda aún no ha salido, así que no he enviado eso.")
     private static let voiceOn = SpokenLine("Spoken directions on.", "Indicaciones por voz activadas.")
     private static let voiceOff = SpokenLine("Spoken directions off.", "Indicaciones por voz desactivadas.")
+    private static let noZoom = SpokenLine("The map can't zoom right now.", "Ahora no se puede cambiar el zoom del mapa.")
 
     var takesHandlebarPresses: Bool { isRiding || stage == .freeRide }
 
-    func perform(_ action: RiderAction) {
+    func perform(_ action: RiderAction, isRepeat: Bool = false) {
         guard takesHandlebarPresses else { return }
         switch action {
         case .repeatInstruction, .skipStop, .roadBlocked:
@@ -25,9 +26,17 @@ extension AppModel {
             voiceEnabled ? voice.announce(Self.voiceOn) : voice.confirm(Self.voiceOff)
         case .recentreMap:
             if !isInBackground() { provider?.recenter() }
+        case .zoomIn: zoomMap(by: -1, isRepeat)
+        case .zoomOut: zoomMap(by: 1, isRepeat)
         case .tellGroupFuel, .tellGroupWait, .tellGroupPullOver, .tellGroupGoOn, .tellGroupAllGood:
             action.note.map(tellGroup)
         }
+    }
+
+    /// The map answers by moving. Only a fresh press is told that it can't.
+    private func zoomMap(by steps: Int, _ isRepeat: Bool) {
+        guard !isInBackground(), provider?.zoomMap(by: steps) != true, !isRepeat else { return }
+        voice.announce(Self.noZoom)
     }
 
     private func performOnRoute(_ action: RiderAction) {
