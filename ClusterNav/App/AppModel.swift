@@ -239,6 +239,12 @@ final class AppModel {
             scheduleRouteCheck()
         }
     }
+    var weatherAlongRoute: Bool {
+        didSet {
+            defaults.set(weatherAlongRoute, forKey: Self.weatherKey)
+            refreshWeather()
+        }
+    }
     /// An offer that isn't answered is taken. Off, it goes away instead.
     var switchesToFasterRoutes: Bool {
         didSet { defaults.set(switchesToFasterRoutes, forKey: Self.fasterSwitchKey) }
@@ -323,6 +329,7 @@ final class AppModel {
     var fasterRoute: FasterRouteOffer? { monitor.fasterRoute }
     var bend: SharpBend? { monitor.bend }
     var trafficDelay: Int? { monitor.trafficDelay }
+    let weather: RouteWeather
     @ObservationIgnored private let monitor: RouteMonitor
     /// The last route failure was only a missing connection, Apple's limit, or no road from there, so it may be tried again.
     @ObservationIgnored private var failedForNow = false
@@ -483,6 +490,7 @@ final class AppModel {
     private static let fasterKey = "looksForFasterRoutes"
     private static let bendsKey = "warnsOfBends"
     private static let trafficKey = "warnsOfTraffic"
+    private static let weatherKey = "weatherAlongRoute"
     private static let fasterSwitchKey = "switchesToFasterRoutes"
     private static let diagnosticsTabKey = "diagnosticsTabEnabled"
 
@@ -539,6 +547,8 @@ final class AppModel {
         voiceStyle = style
         voice = VoiceGuide(speech: deps.speech, audio: deps.audio, style: style)
         monitor = RouteMonitor(clock: clock, timers: deps.timers, voice: voice)
+        weather = RouteWeather(host: configuration.weatherHost, client: deps.weatherClient, clock: clock,
+                               timers: deps.timers, voice: voice)
         let chosenVoice = defaults.string(forKey: Self.voiceIdentifierKey)
         voiceIdentifier = chosenVoice
         voice.voiceIdentifier = chosenVoice
@@ -554,6 +564,7 @@ final class AppModel {
         looksForFasterRoutes = defaults.object(forKey: Self.fasterKey) as? Bool ?? true
         warnsOfBends = defaults.object(forKey: Self.bendsKey) as? Bool ?? true
         warnsOfTraffic = defaults.object(forKey: Self.trafficKey) as? Bool ?? true
+        weatherAlongRoute = defaults.bool(forKey: Self.weatherKey)
         switchesToFasterRoutes = defaults.object(forKey: Self.fasterSwitchKey) as? Bool ?? true
         diagnosticsTabEnabled = defaults.bool(forKey: Self.diagnosticsTabKey)
         UIDevice.current.isBatteryMonitoringEnabled = true
@@ -661,6 +672,8 @@ final class AppModel {
         monitor.onCheckDue = { [weak self] in self?.checkRoute() }
         monitor.onOfferUnanswered = { [weak self] in self?.fasterOfferUnanswered() }
         monitor.onDiscard = { [weak self] in self?.provider?.discardPrepared($0) }
+        weather.onRefresh = { [weak self] in self?.refreshWeather() }
+        weather.namePlace = { [weak self] place in await self?.namePlace(place) }
         links.staysOnScreen = { [weak self] in self?.showsDestinations ?? true }
         links.canOpen = { [weak self] in self.map { $0.stage == .choosing || $0.isFailed } ?? false }
         links.isRiding = { [weak self] in self?.isRiding ?? false }
@@ -704,6 +717,7 @@ final class AppModel {
         guard stage == .choosing, provider != nil || on, !group.isActive else { return }
         simulationMode = on
         defaults.set(on, forKey: Self.simulationKey)
+        if on { weather.pause() }
     }
 
     /// Why test frames and the console are refused right now, in the rider's words.
@@ -1407,6 +1421,7 @@ final class AppModel {
         selectedRouteID = options.first?.id
         stage = .preview(pending)
         selectedTab = .ride
+        refreshWeather()
         if startsWhenReady {
             startsWhenReady = false
             startNavigation()
@@ -1442,6 +1457,7 @@ final class AppModel {
             guard let proposal, provider?.previewPrepared(proposal.handle, option: id) == true else { return }
         }
         selectedRouteID = id
+        refreshWeather()
     }
 
     func selectPreviewRoute(_ handle: PreparedRouteHandle, option: RouteOption.ID) {
@@ -1527,6 +1543,7 @@ final class AppModel {
             coordinator.beginReroute(id: id, session: session)
         }
         if opensPreview {
+            weather.pause()
             stage = .requesting(pending)
         } else {
             routeOperation = .preparing(reason)
@@ -1599,6 +1616,7 @@ final class AppModel {
         monitor.routeChanged(to: provider?.heldRoute?.option)
         scheduleRouteCheck()
         followStopSearch()
+        if provider?.riddenLine != nil { refreshWeather() }
     }
 
     // MARK: A blocked road
@@ -1648,6 +1666,30 @@ final class AppModel {
     }
 
     // MARK: Traffic and faster routes
+
+    private func refreshWeather() {
+        guard weatherAlongRoute, mode == .live, connectivity.isOnline, weather.isAvailable else { return weather.pause() }
+        if isRiding {
+            guard !arrivalFinalized, let context = ride, let ridden = provider?.riddenLine else { return weather.pause() }
+            let line = ridden.line
+            let points = line.ahead(from: ridden.along, metres: line.length)
+            let seconds = guidance?.remainingSeconds.map { Double($0) }
+                ?? line.seconds * max(line.length - ridden.along, 0) / line.length
+            let elevation = context.isFinalLeg ? context.savedRoute.flatMap { routes.elevation($0) } : nil
+            let elevationLine = context.isFinalLeg ? context.savedRoute.flatMap { routes.followed($0)?.line } : nil
+            weather.update(points: points, seconds: seconds, itinerary: context.itinerary, elevation: elevation,
+                           elevationLine: elevationLine, riding: true)
+            return
+        }
+        guard case .preview = stage, let proposal, let selectedRouteID,
+              let option = routeOptions.first(where: { $0.id == selectedRouteID }),
+              let points = provider?.routeLine(proposal.handle, option: selectedRouteID) else { return weather.pause() }
+        let context = proposal.context
+        let elevation = context.isFinalLeg ? context.savedRoute.flatMap { routes.elevation($0) } : nil
+        let elevationLine = context.isFinalLeg ? context.savedRoute.flatMap { routes.followed($0)?.line } : nil
+        weather.update(points: points, seconds: option.expectedSeconds, itinerary: context.itinerary, elevation: elevation,
+                       elevationLine: elevationLine, riding: false)
+    }
 
     /// Only for a provider that neither charges for requests nor counts them.
     private func scheduleRouteCheck() {
@@ -1773,6 +1815,7 @@ final class AppModel {
     private func connectivityChanged(online: Bool) {
         record(.network(online: online))
         group.networkChanged(online: online)
+        refreshWeather()
         guard online else { return }
         fetchNextLeg()
         // Off the route, or on the way to one: don't wait for the next try to come round.
@@ -2028,6 +2071,7 @@ final class AppModel {
         bike.resumeIfGivenUp()
         lastRideFix = nil
         provider?.startGuidance()
+        refreshWeather()
         updateHealth()
         scheduleWake()
     }
@@ -2077,6 +2121,7 @@ final class AppModel {
     /// Cancel on the preview: back to where the rider came from, nothing requested.
     func cancelPreview() {
         guard case .preview(let pending) = stage else { return }
+        weather.pause()
         if mode == .simulation { return stopNavigation() }
         guard let old = proposal else { return stopNavigation() }
         provider?.discardPrepared(old.handle)
@@ -2240,6 +2285,7 @@ final class AppModel {
 
     func stopNavigation(keepingGroup: Bool = false) {
         if freeRide != nil { return endFreeRide() }
+        weather.end()
         monitor.end()
         cancelStopSearch()
         signalRetry?.cancel()
@@ -2375,6 +2421,7 @@ final class AppModel {
 
     private func handleArrival() {
         guard !arrivalFinalized, let ride else { return }
+        weather.pause()
         monitor.end()
         cancelStopSearch()
         switch ItineraryPolicy.arrival(ride) {

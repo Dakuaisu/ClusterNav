@@ -35,6 +35,7 @@ struct AppDependencies {
     var networkBars: @MainActor () -> Int = { 4 }
     var publishWidgets: @MainActor (WidgetSnapshot) -> Void = { _ in }
     var groupTransport: @MainActor () -> GroupTransport = { WebSocketGroupTransport() }
+    var weatherClient: (any WeatherClient)? = nil
 
     static func live() -> AppDependencies {
         let network = MobileNetwork()
@@ -44,6 +45,6 @@ struct AppDependencies {
                         bluetoothWaits: CBManager.authorization == .notDetermined,
                         parking: CoreLocationParkingLocator(), connectivity: PathConnectivity(), networkBars: network.bars, publishWidgets: { snapshot in
                             if snapshot.save() { WidgetCenter.shared.reloadAllTimelines() }
-                        })
+                        }, weatherClient: OpenMeteoWeatherClient())
     }
 }

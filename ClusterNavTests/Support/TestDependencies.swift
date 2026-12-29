@@ -130,11 +130,13 @@ extension AppDependencies {
                         parking: FakeParkingLocator = FakeParkingLocator(),
                         groupTransport: GroupTransport = FakeGroupTransport(),
                         connectivity: Connectivity = FakeConnectivity(), networkBars: Int = 4, radio: FakeRadio? = nil,
+                        weatherClient: (any WeatherClient)? = nil,
                         publishWidgets: @escaping @MainActor (WidgetSnapshot) -> Void = { _ in }) -> AppDependencies {
         AppDependencies(clock: timers.clock, timers: timers, storage: storage, calls: calls, speech: speech, audio: audio,
                          liveActivities: activities != nil, activitySink: activities ?? FakeActivitySink(),
                          startBluetooth: radio != nil, radio: radio, parking: parking, connectivity: connectivity,
-                         networkBars: { networkBars }, publishWidgets: publishWidgets, groupTransport: { groupTransport })
+                         networkBars: { networkBars }, publishWidgets: publishWidgets, groupTransport: { groupTransport },
+                         weatherClient: weatherClient)
     }
 }
 
