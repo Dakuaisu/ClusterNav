@@ -341,6 +341,7 @@ private fun AppShell(
                             nowMs = container.clock.wallNowMs
                         )
                     }
+                    container.groupRide.leaveGroup()
                     sub = SubScreen.NONE
                 },
                 onBack = { sub = SubScreen.NONE }

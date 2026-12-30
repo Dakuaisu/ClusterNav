@@ -517,6 +517,7 @@ class OwnNavigationController(
     }
 
     fun endRide(userEnded: Boolean = true) {
+        val wasRiding = _ui.value.phase in setOf(OwnRidePhase.NAVIGATING, OwnRidePhase.AT_STOP, OwnRidePhase.ARRIVED)
         val ctx = _ui.value.activeContext
         val ownedSession = sessionId
         val dist = engine?.progressMetres ?: 0.0
@@ -537,7 +538,9 @@ class OwnNavigationController(
                 onRideCompleted?.invoke(ctx, rideStartedAtMs, dist)
             }
         }
-        onRideEnded?.invoke()
+        if (wasRiding) {
+            onRideEnded?.invoke()
+        }
         try {
             com.clusternav.android.service.RideForegroundService.stop(context)
         } catch (_: Exception) {

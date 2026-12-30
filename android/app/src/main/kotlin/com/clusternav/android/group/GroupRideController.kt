@@ -56,12 +56,12 @@ class GroupRideController(
 
     private val transport: GroupTransportPort = transportOverride ?: GroupTransport(context, relayHost, scope)
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val riderId: UUID = run {
+    private var riderId: UUID = run {
         val stored = prefs.getString("riderId", null)
         val parsed = stored?.let { runCatching { UUID.fromString(it) }.getOrNull() }
         parsed ?: UUID.randomUUID().also { prefs.edit().putString("riderId", it.toString()).apply() }
     }
-    private val roster = GroupRoster()
+    private var roster = GroupRoster()
     private var startedAt: MonotonicInstant? = null
     private var lastSentMs: Long = 0L
     private var lastNote: GroupMessage.SentNote? = null
@@ -121,10 +121,21 @@ class GroupRideController(
 
     fun startGroup(invite: GroupInvite = GroupInvite.generate(), name: String = _ui.value.displayName) {
         if (!isAvailable) return
+        val wasSameInvite = _ui.value.invite == invite
+        if (_ui.value.active) {
+            leaveGroup()
+        }
         val cleanName = GroupMessage.cleaned(name).ifBlank { "Rider" }
         prefs.edit().putString("displayName", cleanName).apply()
+        if (!wasSameInvite) {
+            riderId = UUID.randomUUID()
+            prefs.edit().putString("riderId", riderId.toString()).apply()
+            lastSentMs = 0L
+        }
+        roster = GroupRoster()
         startedAt = clock.now
         lastNote = null
+        onHelpChanged?.invoke(false)
         _ui.value = GroupUiState(
             active = true,
             invite = invite,
@@ -156,6 +167,8 @@ class GroupRideController(
         loopJob?.cancel()
         loopJob = null
         startedAt = null
+        lastNote = null
+        roster = GroupRoster()
         onHelpChanged?.invoke(false)
         _ui.value = GroupUiState(displayName = current.displayName)
     }

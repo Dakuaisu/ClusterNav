@@ -213,6 +213,7 @@ class AppContainer(
         ownNavigation.onRideEnded = {
             activeRideId = null
             activeTrackPoints = mutableListOf()
+            groupRide.leaveGroup()
         }
 
         incomingInbox.prune(clock.wallNowMs)
