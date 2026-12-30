@@ -223,6 +223,14 @@ class AppContainer(
         )
     }
 
+    fun setNavigationMode(mode: com.clusternav.core.navigation.NavigationMode) {
+        when (mode) {
+            com.clusternav.core.navigation.NavigationMode.GOOGLE_MAPS -> ownNavigation.stop()
+            com.clusternav.core.navigation.NavigationMode.OWN_NAVIGATION -> googleMapsBridge.stop()
+        }
+        settingsStore.update { it.copy(navigationMode = mode) }
+    }
+
     fun updateWidgetSnapshot() {
         val parked = parkedBikeStore.parked.value
         val places = savedPlacesStore.places.value

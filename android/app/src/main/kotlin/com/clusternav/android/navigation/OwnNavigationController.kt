@@ -245,8 +245,11 @@ class OwnNavigationController(
     }
 
     override fun stop() {
-        if (_ui.value.phase == OwnRidePhase.NAVIGATING || _ui.value.phase == OwnRidePhase.AT_STOP) {
+        val currentPhase = _ui.value.phase
+        if (currentPhase != OwnRidePhase.IDLE) {
             endRide(userEnded = false)
+        } else {
+            retireOperation()
         }
         location.stop()
         tickerJob?.cancel()
@@ -515,14 +518,18 @@ class OwnNavigationController(
 
     fun endRide(userEnded: Boolean = true) {
         val ctx = _ui.value.activeContext
+        val ownedSession = sessionId
         val dist = engine?.progressMetres ?: 0.0
         fixture?.stop()
         fixture = null
         engine = null
         routeLine = null
         retireOperation()
-        coordinator.bend = null
-        coordinator.endSession()
+        if (ownedSession != null && coordinator.session == ownedSession) {
+            coordinator.bend = null
+            coordinator.endSession()
+        }
+        sessionId = null
         voice.stopSpeaking()
         if (userEnded && ctx != null) {
             recoveryStore.clearRide(ctx.id)

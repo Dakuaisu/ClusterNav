@@ -40,6 +40,9 @@ class GoogleMapsBridge(
     private val _captureCount = MutableStateFlow(0)
     val captureCount: StateFlow<Int> = _captureCount.asStateFlow()
 
+    private val _isRunning = MutableStateFlow(false)
+    val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
+
     private val captureBuffer = NotificationCaptureBuffer(capacity = 200)
     private val captureFile = File(context.noBackupFilesDir, "google-maps-capture.jsonl")
 
@@ -49,6 +52,7 @@ class GoogleMapsBridge(
 
     override fun start() {
         active = true
+        _isRunning.value = true
         val newSession = SessionId()
         session = newSession
         generation = RouteGeneration(0)
@@ -61,9 +65,14 @@ class GoogleMapsBridge(
     }
 
     override fun stop() {
+        if (!active) return
         active = false
+        _isRunning.value = false
+        val ownedSession = session
         session = null
-        coordinator.endSession()
+        if (ownedSession != null && coordinator.session == ownedSession) {
+            coordinator.endSession()
+        }
         _state.value = NavigationSourceState(
             mode = NavigationMode.GOOGLE_MAPS,
             state = NavigationState.Stopped,

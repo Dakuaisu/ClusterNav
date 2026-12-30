@@ -437,6 +437,7 @@ private fun AppShell(
                     onOpenNotificationConsent = { sub = SubScreen.NOTIFICATION_CONSENT },
                     onOpenFreeRide = { sub = SubScreen.FREE_RIDE },
                     onOpenGroupSheet = { showGroupSheet = true },
+                    onSelectMode = { mode -> container.setNavigationMode(mode) },
                     groupFriendMarkers = friendMarkers,
                     showGroupButton = container.groupRide.isAvailable
                 )

@@ -49,8 +49,8 @@ fun GoogleMapsScreen(
     val navState by bridge.state.collectAsState()
     val captureEnabled by bridge.captureEnabled.collectAsState()
     val captureCount by bridge.captureCount.collectAsState()
+    val relayActive by bridge.isRunning.collectAsState()
     var accessGranted by remember { mutableStateOf(NotificationAccessHelper.isGranted(context)) }
-    var relayActive by remember { mutableStateOf(navState.state != NavigationState.Idle && navState.state != NavigationState.Stopped) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -138,14 +138,12 @@ fun GoogleMapsScreen(
                                     "Google Maps mode active",
                                     "Waiting for Google Maps navigation"
                                 )
-                                relayActive = true
                             }
                         ) { Text("Start Google Maps mode") }
                     } else {
                         Button(onClick = {
                             bridge.stop()
                             RideForegroundService.stop(context)
-                            relayActive = false
                         }) { Text("Stop") }
                     }
                 }

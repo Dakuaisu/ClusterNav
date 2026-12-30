@@ -94,6 +94,7 @@ fun RideScreen(
     onOpenNotificationConsent: () -> Unit = {},
     onOpenFreeRide: (() -> Unit)? = null,
     onOpenGroupSheet: (() -> Unit)? = null,
+    onSelectMode: (NavigationMode) -> Unit = { mode -> settingsStore.update { it.copy(navigationMode = mode) } },
     groupFriendMarkers: List<MapPin> = emptyList(),
     showGroupButton: Boolean = false
 ) {
@@ -135,14 +136,14 @@ fun RideScreen(
             SingleChoiceSegmentedButtonRow(modifier = Modifier.weight(1f)) {
                 SegmentedButton(
                     selected = settings.navigationMode == NavigationMode.OWN_NAVIGATION,
-                    onClick = { settingsStore.update { it.copy(navigationMode = NavigationMode.OWN_NAVIGATION) } },
+                    onClick = { onSelectMode(NavigationMode.OWN_NAVIGATION) },
                     shape = SegmentedButtonDefaults.itemShape(0, 2)
                 ) {
                     Text("ClusterNav")
                 }
                 SegmentedButton(
                     selected = settings.navigationMode == NavigationMode.GOOGLE_MAPS,
-                    onClick = { settingsStore.update { it.copy(navigationMode = NavigationMode.GOOGLE_MAPS) } },
+                    onClick = { onSelectMode(NavigationMode.GOOGLE_MAPS) },
                     shape = SegmentedButtonDefaults.itemShape(1, 2)
                 ) {
                     Text("Google Maps")
@@ -251,7 +252,7 @@ fun RideScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(
-                        onClick = { settingsStore.update { it.copy(navigationMode = NavigationMode.GOOGLE_MAPS) } },
+                        onClick = { onSelectMode(NavigationMode.GOOGLE_MAPS) },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("Use Google Maps mode")
@@ -436,7 +437,7 @@ fun RideScreen(
                                     Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                                     if (ownState.outsideOfflineMap) {
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Button(onClick = { settingsStore.update { it.copy(navigationMode = NavigationMode.GOOGLE_MAPS) } }) {
+                                            Button(onClick = { onSelectMode(NavigationMode.GOOGLE_MAPS) }) {
                                                 Text("Google Maps mode")
                                             }
                                             OutlinedButton(onClick = onOpenOfflineMaps) {
