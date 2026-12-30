@@ -82,6 +82,7 @@ class AndroidLocationSource(
             val last = manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
             if (last != null) {
                 sampleOf(last)?.let { s ->
+                    // Raw last-known fix may help initial map centring only; never mark it admitted for guidance/health.
                     _latestSample.value = s
                     onSample?.invoke(s)
                 }
@@ -109,11 +110,11 @@ class AndroidLocationSource(
 
     private fun handle(location: Location) {
         val sample = sampleOf(location) ?: return
-        _latestSample.value = sample
-        onSample?.invoke(sample)
         val result = admission.admit(sample, clock.wallNowMs, clock.now)
         if (result is LocationAdmissionResult.Accepted) {
+            _latestSample.value = sample
             _latestFix.value = result.admitted
+            onSample?.invoke(sample)
             onAdmittedFix?.invoke(result.admitted)
         }
     }

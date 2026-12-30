@@ -79,7 +79,7 @@ fun ActiveRideOverlay(
     val estimate = state.labelledEstimate
     val isEstimate = estimate != null
     val shownStep = estimate?.step ?: currentStep
-    val kmh = if (eligible) (state.speedMps * 3.6).roundToInt() else null
+    val kmh = if (eligible) state.speedMps?.let { (it * 3.6).roundToInt() } else null
     val canRepeat = eligible && state.voiceEnabled
 
     RideTheme(darkTheme = true) {

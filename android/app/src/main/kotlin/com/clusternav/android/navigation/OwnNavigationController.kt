@@ -12,8 +12,10 @@ import com.clusternav.android.voice.AndroidVoiceGuide
 import com.clusternav.core.destinations.Coordinate
 import com.clusternav.core.domain.BikeLinkState
 import com.clusternav.core.domain.GuidanceStep
+import com.clusternav.core.domain.MonotonicInstant
 import com.clusternav.core.domain.NavigationSnapshot
 import com.clusternav.core.domain.NavigationState
+import com.clusternav.core.guidance.AdmittedFix
 import com.clusternav.core.protocol.Maneuver
 import com.clusternav.core.domain.RideClock
 import com.clusternav.core.domain.RouteGeneration
@@ -99,7 +101,7 @@ data class OwnRideUiState(
     val blockedRoadsCount: Int = 0,
     val activeContext: RideContext? = null,
     val recoveryOffer: RecoveryOffer? = null,
-    val speedMps: Double = 0.0,
+    val speedMps: Double? = null,
     val altitudeMetres: Double? = null,
     val isSimulating: Boolean = false,
     val isPhoneHot: Boolean = false,
@@ -163,6 +165,8 @@ class OwnNavigationController(
     private var activeRerouteId: UUID? = null
     private var followCamera = FollowCamera()
     private var lastEstimateSpokeForSeq: Int? = null
+    private var lastAdmittedFix: AdmittedFix? = null
+    private var lastSpeedOnRoute: Pair<Double, MonotonicInstant>? = null
     private var rideStartedAtMs: Long = 0L
 
     var onRideCompleted: ((RideContext, Long, Double) -> Unit)? = null
@@ -172,11 +176,10 @@ class OwnNavigationController(
 
     init {
         followCamera = FollowCamera(settingsStore.settings.value.followZoomBias)
-        location.onAdmittedFix = { fix -> onFix(fix.fix, fix.sample) }
+        location.onAdmittedFix = { admitted -> onFix(admitted) }
         location.onSample = { sample ->
             _ui.value = _ui.value.copy(
                 riderSample = sample,
-                speedMps = sample.cleanSpeed ?: _ui.value.speedMps,
                 altitudeMetres = sample.cleanAltitude ?: _ui.value.altitudeMetres
             )
             onRideLocationSample?.invoke(sample)
@@ -440,7 +443,9 @@ class OwnNavigationController(
         engine = createdEngine
         routeLine = RouteLine.of(route)
         lastEstimateSpokeForSeq = null
+        lastSpeedOnRoute = null
         if (isNewRide) {
+            lastAdmittedFix = location.latestFix.value
             rideStartedAtMs = clock.wallNowMs
             coordinator.beginSession(sid)
             recoveryStore.recordCommitted(ctx, rideStartedAtMs, clock.wallNowMs)
@@ -455,7 +460,9 @@ class OwnNavigationController(
             blockedRoadsCount = blockedRoads.size,
             isSimulating = false
         )
-        location.resetAdmission()
+        if (isNewRide) {
+            location.resetAdmission()
+        }
         location.start(includeNetworkFallback = true)
         startTicker()
     }
@@ -484,6 +491,8 @@ class OwnNavigationController(
         } catch (_: Exception) {
         }
         blockedRoads.clear()
+        lastAdmittedFix = null
+        lastSpeedOnRoute = null
         _ui.value = OwnRideUiState(
             riderSample = _ui.value.riderSample,
             recoveryOffer = recoveryStore.pendingOffer(clock.wallNowMs),
@@ -495,7 +504,7 @@ class OwnNavigationController(
     fun blockRoadAhead(metres: Double) {
         val line = routeLine ?: return
         val eng = engine ?: return
-        val blocked = BlockedRoad.on(line, eng.progressMetres, metres, _ui.value.speedMps) ?: return
+        val blocked = BlockedRoad.on(line, eng.progressMetres, metres, lastSpeedOnRoute?.first ?: 0.0) ?: return
         blockedRoads.add(blocked)
         _ui.value = _ui.value.copy(blockedRoadsCount = blockedRoads.size)
         voice.speakLine("Avoiding road ahead. Finding a new route.", "Evitando la vía adelante. Buscando nueva ruta.", interrupt = true)
@@ -606,10 +615,24 @@ class OwnNavigationController(
         )
     }
 
-    private fun onFix(fix: LocationFix, sample: LocationSample) {
+    private fun onFix(admitted: AdmittedFix) {
+        val fix = admitted.fix
+        val sample = admitted.sample
+        lastAdmittedFix = admitted
         val eng = engine ?: return
         if (_ui.value.phase != OwnRidePhase.NAVIGATING) return
         val update = eng.update(fix)
+        if (update.snapshot.state == NavigationState.Active || update.snapshot.state == NavigationState.Arrived) {
+            val speed = sample.cleanSpeed
+            if (speed != null) {
+                lastSpeedOnRoute = speed to admitted.measuredAt
+            } else {
+                val prev = lastSpeedOnRoute
+                if (prev != null && (admitted.measuredAt - prev.second) > SPEED_LIFETIME) {
+                    lastSpeedOnRoute = null
+                }
+            }
+        }
         val bend = if (settingsStore.settings.value.sharpBendWarnings) {
             eng.sharpBend(fix.speed ?: 0.0)
         } else {
@@ -620,7 +643,7 @@ class OwnNavigationController(
         _ui.value = _ui.value.copy(
             cameraDistanceMetres = followCamera.distance,
             cameraPitch = followCamera.pitch,
-            speedMps = sample.cleanSpeed ?: _ui.value.speedMps,
+            speedMps = sample.cleanSpeed,
             altitudeMetres = sample.cleanAltitude ?: _ui.value.altitudeMetres
         )
         handleSnapshot(update.snapshot, estimate = null, bend = bend)
@@ -714,7 +737,8 @@ class OwnNavigationController(
     }
 
     private fun rerouteToTarget(ctx: RideContext) {
-        val origin = location.latestSample.value?.coordinate ?: return
+        val admitted = lastAdmittedFix ?: location.latestFix.value
+        val origin = admitted?.sample?.coordinate ?: return
         val sid = sessionId ?: return
         val rid = UUID.randomUUID()
         activeRerouteId = rid
@@ -725,7 +749,7 @@ class OwnNavigationController(
             destination = ctx.activeTarget.coordinate,
             avoidTolls = s.avoidTolls,
             avoidHighways = s.avoidHighways,
-            heading = location.latestSample.value?.travelCourse,
+            heading = admitted.sample.travelCourse,
             alternatives = false,
             avoiding = blockedRoads.toList()
         )
@@ -734,8 +758,9 @@ class OwnNavigationController(
             coordinator.endReroute(rid)
             if (activeRerouteId == rid) activeRerouteId = null
             if (result is RouteResult.Success && result.value.isNotEmpty()) {
-                val course = location.latestSample.value?.travelCourse
-                val idx = if (course != null && _ui.value.speedMps >= ForwardRoute.LEAST_SPEED) {
+                val course = (lastAdmittedFix ?: location.latestFix.value)?.sample?.travelCourse
+                val speed = lastSpeedOnRoute?.first ?: 0.0
+                val idx = if (course != null && speed >= ForwardRoute.LEAST_SPEED) {
                     ForwardRoute.best(result.value.map { it.route }, course) ?: 0
                 } else {
                     0
@@ -754,14 +779,21 @@ class OwnNavigationController(
         estimating: Boolean,
         phaseOverride: OwnRidePhase = _ui.value.phase
     ): RideHealth {
-        val sample = location.latestSample.value
+        val fix = lastAdmittedFix ?: location.latestFix.value
         val position = when {
             !location.hasFinePermission() && !_ui.value.isSimulating -> RideHealthInput.Position.PermissionDenied
-            _ui.value.isSimulating -> RideHealthInput.Position.Measured(0.seconds, 5.0)
-            sample == null -> RideHealthInput.Position.None
+            _ui.value.isSimulating -> snapshot.measurementAt?.let {
+                RideHealthInput.Position.Measured(clock.now - it, 5.0)
+            } ?: RideHealthInput.Position.None
+            fix == null -> RideHealthInput.Position.None
             else -> {
-                val ageMs = (clock.wallNowMs - sample.timestampMs).coerceAtLeast(0L)
-                RideHealthInput.Position.Measured((ageMs / 1000.0).seconds, sample.horizontalAccuracy)
+                val used = if (phaseOverride == OwnRidePhase.NAVIGATING && snapshot.state == NavigationState.Active) {
+                    snapshot.measurementAt
+                } else {
+                    null
+                }
+                val measured = minOf(used ?: fix.measuredAt, fix.measuredAt)
+                RideHealthInput.Position.Measured(clock.now - measured, fix.sample.horizontalAccuracy)
             }
         }
         val link = when (bikeLink.state.value) {
@@ -815,10 +847,21 @@ class OwnNavigationController(
                 fixture?.tick()
                 val eng = engine
                 if (eng != null) {
-                    val sample = location.latestSample.value
-                    val ageSec = sample?.let { (clock.wallNowMs - it.timestampMs) / 1000.0 } ?: Double.POSITIVE_INFINITY
+                    val fix = lastAdmittedFix ?: location.latestFix.value
+                    val snap = _ui.value.snapshot
+                    val used = if (snap?.state == NavigationState.Active) snap.measurementAt else null
+                    val measured = fix?.let { minOf(used ?: it.measuredAt, it.measuredAt) }
+                    val ageSec = measured?.let { (clock.now - it).secondsDouble } ?: Double.POSITIVE_INFINITY
+                    if (fix == null || clock.now >= fix.expiresAt) {
+                        _ui.value = _ui.value.copy(speedMps = null)
+                    }
                     if (ageSec >= GuidanceEstimate.STARTS_AFTER) {
-                        val est = if (location.hasFinePermission()) eng.estimate(clock.now, _ui.value.speedMps) else null
+                        val knownSpeed = lastSpeedOnRoute?.first
+                        val est = if (location.hasFinePermission() && knownSpeed != null) {
+                            eng.estimate(clock.now, knownSpeed)
+                        } else {
+                            null
+                        }
                         if (est != null) {
                             if ((est.isNear || est.step.distanceMetres <= 500) && lastEstimateSpokeForSeq != est.step.sequence) {
                                 lastEstimateSpokeForSeq = est.step.sequence
@@ -859,5 +902,9 @@ class OwnNavigationController(
                 }
             }
         }
+    }
+
+    companion object {
+        val SPEED_LIFETIME = 10.seconds
     }
 }

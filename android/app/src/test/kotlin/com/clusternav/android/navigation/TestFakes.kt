@@ -133,11 +133,13 @@ fun makeGpsLocation(
     wallTimeMs: Long,
     accuracyM: Float = 8f,
     speedMps: Float? = null,
-    bearingDeg: Float? = null
+    bearingDeg: Float? = null,
+    elapsedNanos: Long = android.os.SystemClock.elapsedRealtimeNanos()
 ): Location = Location(LocationManager.GPS_PROVIDER).apply {
     latitude = lat
     longitude = lon
     time = wallTimeMs
+    elapsedRealtimeNanos = elapsedNanos
     accuracy = accuracyM
     if (speedMps != null) speed = speedMps
     if (bearingDeg != null) bearing = bearingDeg
