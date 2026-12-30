@@ -144,8 +144,30 @@ class GuidanceAndVoiceTests {
         assertNull(RecoveryPolicy.offer(journal, now + RecoveryPolicy.LIFETIME_MS, emptySet()))
 
         val cam = FollowCamera()
+        val slowSpeed = 20.0 / 3.6
+        val fastSpeed = 100.0 / 3.6
+        repeat(15) { cam.update(slowSpeed, metresToTurn = null) }
+        val slowDist = cam.distance
+        val slowPitch = cam.pitch
+        repeat(15) { cam.update(fastSpeed, metresToTurn = null) }
+        assertTrue(cam.distance > slowDist, "Faster speed must pull camera back")
+        assertTrue(cam.pitch > slowPitch, "Faster speed must tilt camera higher")
+        val cruiseDist = cam.distance
+        val cruisePitch = cam.pitch
+        repeat(15) { cam.update(fastSpeed, metresToTurn = 100.0) }
+        assertTrue(cam.distance < cruiseDist, "Approaching turn must bring camera closer")
+        assertTrue(cam.pitch < cruisePitch, "Approaching turn must flatten pitch")
+        val beforeNudge = cam.distance
         assertTrue(cam.nudge(1))
-        assertNotNull(cam.distance)
+        assertEquals(beforeNudge * 1.5, cam.distance, 1e-6)
+        assertTrue(cam.nudge(-1))
+        assertEquals(beforeNudge, cam.distance, 1e-6)
+        assertTrue(cam.nudge(2))
+        assertEquals(FollowCamera.BIAS_LIMIT, cam.bias)
+        assertFalse(cam.nudge(1))
+        assertTrue(cam.nudge(-4))
+        assertEquals(-FollowCamera.BIAS_LIMIT, cam.bias)
+        assertFalse(cam.nudge(-1))
     }
 
     @Test

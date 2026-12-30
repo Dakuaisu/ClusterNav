@@ -1,5 +1,7 @@
 package com.clusternav.core.destinations
 
+import com.clusternav.core.guidance.DrivingSide
+import com.clusternav.core.protocol.Maneuver
 import com.clusternav.core.routing.GPXExport
 import com.clusternav.core.routing.GPXFile
 import com.clusternav.core.routing.RouteLine
@@ -103,8 +105,17 @@ class PlacesAndGpxTests {
             GPXFile.parse(xxe.encodeToByteArray())
         }
 
-        val line = RouteLine.of(pts)!!
-        assertEquals(line.length, line.reversed().length, 1.0)
+        // Multi-corner L-shaped route: 300 m North then 300 m East (10 m spacing).
+        val cornerOrigin = Coordinate.of(28.6000, 77.2000)!!
+        val northLeg = (0..30).map { i -> cornerOrigin.moved(i * 10.0, 0.0)!! }
+        val eastLeg = (1..30).map { i -> northLeg.last().moved(i * 10.0, 90.0)!! }
+        val lShape = RouteLine.of(northLeg + eastLeg)!!
+        val rev = lShape.reversed()
+        assertEquals(lShape.length, rev.length, 1.0)
+        assertEquals(lShape.points.last(), rev.points.first())
+        assertEquals(lShape.points.first(), rev.points.last())
+        assertEquals(listOf(Maneuver.TURN_RIGHT), lShape.corners(DrivingSide.LEFT).map { it.maneuver })
+        assertEquals(listOf(Maneuver.TURN_LEFT), rev.corners(DrivingSide.LEFT).map { it.maneuver })
     }
 
     @Test

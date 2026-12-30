@@ -72,11 +72,16 @@ class ClusterDriverTests {
         val clock = ClusterClock(10, 15, 0)
         val (hs, initial) = TripperHandshake.begin(paired = false, clock = clock)
         assertEquals(TripperHandshake.Step.NeedsPin(wasWrong = false), hs.step)
+        assertEquals(0x29B1, TripperFrame.crc16("123456789".toByteArray()))
         assertTrue(TripperFrame.isValid(initial.single()))
         assertNull(hs.enter("12345"))
         val pinFrame = hs.enter("123456")!!
         assertEquals(TripperHandshake.Step.CheckingPin, hs.step)
         assertTrue(TripperFrame.isValid(pinFrame))
+        val badPayload = pinFrame.copyOf().also { it[2] = (it[2].toInt() xor 0x01).toByte() }
+        val badCrc = pinFrame.copyOf().also { it[pinFrame.lastIndex] = (it[pinFrame.lastIndex].toInt() xor 0x01).toByte() }
+        assertFalse(TripperFrame.isValid(badPayload))
+        assertFalse(TripperFrame.isValid(badCrc))
 
         val badReply = TripperFrame.make(byteArrayOf(0x20, 0x00))
         hs.received(badReply, clock)
@@ -101,13 +106,81 @@ class ClusterDriverTests {
 
     @Test
     fun hondaCryptoExchangeRoundTripAndSerialStripping() {
-        val pair = HondaCrypto.makeKey()!!
-        assertEquals(128, pair.second.size)
-        val proof = HondaCrypto.proof(ByteArray(16) { it.toByte() })!!
-        assertEquals(0x01, proof[0].toInt() and 0xFF)
-        assertEquals(0x00, proof[1].toInt() and 0xFF)
-        val accepted = byteArrayOf(1, 0) + HondaCrypto.aes(javax.crypto.Cipher.ENCRYPT_MODE, ByteArray(16) { it.toByte() }, byteArrayOf(1))!!
-        assertTrue(HondaCrypto.isAccepted(accepted, ByteArray(16) { it.toByte() }))
+        val session = HondaSession(key = null)
+        assertEquals(listOf(ClusterStep.Read(HondaGATT.SECURITY_STATUS)), session.start())
+
+        val exchangeSteps = session.received(byteArrayOf(0), HondaGATT.SECURITY_STATUS)
+        val writePub = exchangeSteps[0] as ClusterStep.Write
+        assertEquals(HondaGATT.SECURITY_CONTROL, writePub.characteristic)
+        assertTrue(writePub.response)
+        assertEquals(0x02, writePub.bytes[0].toInt() and 0xFF)
+        assertEquals(129, writePub.bytes.size)
+        assertEquals(ClusterStep.Read(HondaGATT.SECURITY_ANSWER), exchangeSteps[1])
+
+        // Reconstruct bike-side RSAPublicKey from the 128-byte modulus and encrypt a known AES key + CRC.
+        val modulus = java.math.BigInteger(1, writePub.bytes.copyOfRange(1, 129))
+        val pubKey = java.security.KeyFactory.getInstance("RSA")
+            .generatePublic(java.security.spec.RSAPublicKeySpec(modulus, java.math.BigInteger.valueOf(65537)))
+        val expectedSharedKey = ByteArray(16) { (it * 7 + 3).toByte() }
+        val plain = ByteArray(128)
+        expectedSharedKey.copyInto(plain, destinationOffset = 110)
+        HondaCrypto.crc(expectedSharedKey).copyInto(plain, destinationOffset = 126)
+        val rsa = javax.crypto.Cipher.getInstance("RSA/ECB/NoPadding").apply {
+            init(javax.crypto.Cipher.ENCRYPT_MODE, pubKey)
+        }
+        val encryptedAnswer = rsa.doFinal(plain)
+
+        val proofSteps = session.received(encryptedAnswer, HondaGATT.SECURITY_ANSWER)
+        val proofWrite = proofSteps[0] as ClusterStep.Write
+        assertEquals(HondaGATT.SECURITY_CONTROL, proofWrite.characteristic)
+        assertEquals(0x01, proofWrite.bytes[0].toInt() and 0xFF)
+        assertEquals(0x00, proofWrite.bytes[1].toInt() and 0xFF)
+        val proofPlain = HondaCrypto.aes(
+            javax.crypto.Cipher.DECRYPT_MODE,
+            expectedSharedKey,
+            proofWrite.bytes.copyOfRange(2, proofWrite.bytes.size)
+        )!!
+        assertTrue(proofPlain.contentEquals(byteArrayOf(3) + HondaCrypto.crc(byteArrayOf(3))))
+        assertEquals(ClusterStep.Read(HondaGATT.SECURITY_ANSWER), proofSteps[1])
+
+        val accepted = byteArrayOf(1, 0) + HondaCrypto.aes(javax.crypto.Cipher.ENCRYPT_MODE, expectedSharedKey, byteArrayOf(1))!!
+        val postProof = session.received(accepted, HondaGATT.SECURITY_ANSWER)
+        val remembered = postProof[0] as ClusterStep.Remember
+        assertTrue(remembered.key.contentEquals(expectedSharedKey))
+        assertEquals(ClusterStep.Listen(HondaGATT.ASSIGN), postProof[1])
+        assertEquals(ClusterStep.Listen(HondaGATT.BUTTONS), postProof[2])
+        assertEquals(ClusterStep.Listen(HondaGATT.SCREEN), postProof[3])
+        assertTrue((postProof[4] as ClusterStep.Write).bytes.contentEquals(HondaSession.assignments[0]))
+
+        // Acknowledge all 27 slot assignments.
+        var lastSteps: List<ClusterStep> = emptyList()
+        for (a in HondaSession.assignments) {
+            lastSteps = session.received(byteArrayOf(a[0], a[1], a[2], 1), HondaGATT.ASSIGN)
+        }
+        assertTrue((lastSteps[0] as ClusterStep.Write).bytes.contentEquals(byteArrayOf(3)))
+        assertEquals(ClusterStep.Wait(300), lastSteps[1])
+        assertTrue((lastSteps[2] as ClusterStep.Write).bytes.contentEquals(byteArrayOf(0x0A, 0)))
+        assertEquals(ClusterStep.Timer(5_000), lastSteps[3])
+
+        // Activate screen -> Ready, then press Select button (0x04).
+        assertEquals(listOf(ClusterStep.Ready), session.received(byteArrayOf(0x0A, 0x00, 0x01), HondaGATT.SCREEN))
+        assertEquals(
+            listOf(ClusterStep.Button(com.clusternav.core.input.HandlebarEvent(com.clusternav.core.input.HandlebarButton.select, com.clusternav.core.input.HandlebarEvent.Kind.Tap))),
+            session.received(byteArrayOf(0x04), HondaGATT.BUTTONS)
+        )
+
+        // Corrupted RSA CRC must refuse.
+        val badSession = HondaSession(key = null)
+        badSession.start()
+        val badWrite = badSession.received(byteArrayOf(0), HondaGATT.SECURITY_STATUS)[0] as ClusterStep.Write
+        val badMod = java.math.BigInteger(1, badWrite.bytes.copyOfRange(1, 129))
+        val badPub = java.security.KeyFactory.getInstance("RSA")
+            .generatePublic(java.security.spec.RSAPublicKeySpec(badMod, java.math.BigInteger.valueOf(65537)))
+        val badPlain = plain.copyOf().also { it[127] = (it[127].toInt() xor 0xFF).toByte() }
+        val badEnc = javax.crypto.Cipher.getInstance("RSA/ECB/NoPadding").apply {
+            init(javax.crypto.Cipher.ENCRYPT_MODE, badPub)
+        }.doFinal(badPlain)
+        assertTrue(badSession.received(badEnc, HondaGATT.SECURITY_ANSWER).single() is ClusterStep.Refuse)
 
         assertEquals("Pulsar N250", DashboardReport.withoutSerial("Pulsar N250"))
         assertEquals("SBM21xxxxxxx", DashboardReport.withoutSerial("SBM210123456"))

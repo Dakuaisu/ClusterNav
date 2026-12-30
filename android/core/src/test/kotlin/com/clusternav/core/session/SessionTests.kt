@@ -80,9 +80,13 @@ class SessionTests {
             )
         )
         assertTrue(coordinator.intent is DashboardIntent.Guidance)
+        assertEquals(2, transport.navFrames.size)
+        pump.didCompleteWrite(ClusterChannel.NAVIGATION, true)
         clock.advanceSeconds(5)
         coordinator.tick()
         assertEquals(DashboardIntent.Clear(ClearReason.Stale), coordinator.intent)
+        assertEquals(3, transport.navFrames.size)
+        assertTrue(transport.navFrames.last().contentEquals(TbtFrame.stop()))
     }
 
     @Test
@@ -185,15 +189,22 @@ class SessionTests {
     @Test
     fun diagnosticFrameRefusedDuringSessionAndExpiresWhenIdle() {
         val (clock, coordinator, pair) = makeSetup()
-        val (_, pump) = pair
+        val (transport, pump) = pair
         coordinator.linkReady(pump)
+        pump.didCompleteWrite(ClusterChannel.NAVIGATION, true)
         assertTrue(coordinator.showDiagnosticFrame(TbtFrame.start(), hold = 5.seconds))
         assertTrue(coordinator.isShowingDiagnosticFrame)
+        assertTrue(transport.navFrames.last().contentEquals(TbtFrame.start()))
+        pump.didCompleteWrite(ClusterChannel.NAVIGATION, true)
         clock.advanceSeconds(5)
         coordinator.tick()
         assertFalse(coordinator.isShowingDiagnosticFrame)
+        assertTrue(transport.navFrames.last().contentEquals(TbtFrame.stop()))
+        pump.didCompleteWrite(ClusterChannel.NAVIGATION, true)
 
         coordinator.beginSession(SessionId())
+        val framesBefore = transport.navFrames.size
         assertFalse(coordinator.showDiagnosticFrame(TbtFrame.start()))
+        assertEquals(framesBefore, transport.navFrames.size)
     }
 }

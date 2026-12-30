@@ -8,6 +8,8 @@ import com.clusternav.core.domain.LinkValidationResult
 import com.clusternav.core.domain.ManualClock
 import com.clusternav.core.domain.ReconnectPolicy
 import com.clusternav.core.domain.WriteMode
+import com.clusternav.core.protocol.ClusterIcon
+import com.clusternav.core.protocol.TbtFields
 import com.clusternav.core.protocol.TbtFrame
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -80,13 +82,18 @@ class LinkTests {
         val events = mutableListOf<ClusterWriteEvent>()
         pump.onEvent = { events.add(it) }
 
+        val turnFrame = TbtFrame.encode(
+            TbtFields(TbtFields.FrameType.NAVIGATION, ClusterIcon.TURN_LEFT, true, 250, 4_000, 10, 15, text = "MG Rd")
+        )
+        assertFalse(turnFrame.contentEquals(TbtFrame.stop()))
         pump.submitNavigation(TbtFrame.start())
-        pump.submitNavigation(TbtFrame.stop())
+        pump.submitNavigation(turnFrame)
         assertEquals(1, transport.writes.size)
         pump.submitClear()
         pump.didCompleteWrite(ClusterChannel.NAVIGATION, true)
         assertEquals(2, transport.writes.size)
         assertTrue(transport.writes[1].first.contentEquals(TbtFrame.stop()))
+        assertFalse(transport.writes.any { it.first.contentEquals(turnFrame) })
         pump.didCompleteWrite(ClusterChannel.NAVIGATION, true)
         assertTrue(events.contains(ClusterWriteEvent.ClearAcknowledged))
     }
@@ -131,10 +138,34 @@ class LinkTests {
 
         pump.submitClear()
         pump.submitClear()
+        assertEquals(1, transport.writes.size)
+        assertTrue(transport.writes[0].first.contentEquals(TbtFrame.stop()))
         pump.didCompleteWrite(ClusterChannel.NAVIGATION, true)
         assertFalse(events.contains(ClusterWriteEvent.ClearAcknowledged))
+        assertEquals(2, transport.writes.size)
+        assertTrue(transport.writes[1].first.contentEquals(TbtFrame.stop()))
         pump.didCompleteWrite(ClusterChannel.NAVIGATION, true)
         assertEquals(1, events.count { it == ClusterWriteEvent.ClearAcknowledged })
+
+        // Failed clear auto-retries and never claims ClearAcknowledged until retry succeeds.
+        events.clear()
+        val beforeRetry = transport.writes.size
+        pump.submitClear()
+        pump.didCompleteWrite(ClusterChannel.NAVIGATION, false)
+        assertFalse(events.contains(ClusterWriteEvent.ClearAcknowledged))
+        assertEquals(beforeRetry + 2, transport.writes.size)
+        assertTrue(transport.writes.last().first.contentEquals(TbtFrame.stop()))
+        pump.didCompleteWrite(ClusterChannel.NAVIGATION, true)
+        assertEquals(1, events.count { it == ClusterWriteEvent.ClearAcknowledged })
+
+        // Three consecutive navigation failures emit Unhealthy(3).
+        events.clear()
+        val navFrame = TbtFrame.encode(TbtFields(TbtFields.FrameType.NAVIGATION, ClusterIcon.TURN_RIGHT, true, 120, 1_000, 10, 0))
+        repeat(3) {
+            pump.submitNavigation(navFrame)
+            pump.didCompleteWrite(ClusterChannel.NAVIGATION, false)
+        }
+        assertTrue(events.contains(ClusterWriteEvent.Unhealthy(3)))
     }
 
     @Test
