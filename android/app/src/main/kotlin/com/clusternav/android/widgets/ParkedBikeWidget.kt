@@ -45,7 +45,7 @@ class ParkedBikeWidget : GlanceAppWidget() {
                     )
                 )
                 Text(
-                    if (snap.hasParkedBike) snap.parkedCoords else "Tap to save or view spot",
+                    snap.parkedSummary(),
                     style = TextStyle(color = ColorProvider(androidx.compose.ui.graphics.Color.White))
                 )
             }

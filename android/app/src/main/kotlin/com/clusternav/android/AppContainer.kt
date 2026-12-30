@@ -237,8 +237,8 @@ class AppContainer(
         val places = savedPlacesStore.places.value
         WidgetSnapshotStore.write(
             context = appContext,
-            parkedLat = parked?.coordinate?.latitude,
-            parkedLon = parked?.coordinate?.longitude,
+            parkedAtMs = parked?.savedAtMs,
+            mayHaveMoved = parked?.connectedSince ?: false,
             hasHome = places.home != null,
             hasWork = places.work != null
         )

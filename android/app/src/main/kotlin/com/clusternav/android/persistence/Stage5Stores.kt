@@ -332,7 +332,8 @@ data class ParkedBikeLocation(
     val coordinate: Coordinate,
     val savedAtMs: Long,
     val label: String = "Parked bike",
-    val automatic: Boolean = true
+    val automatic: Boolean = true,
+    val connectedSince: Boolean = false
 )
 
 class ParkedBikeStore(storageDir: File) {

@@ -1,43 +1,54 @@
 package com.clusternav.android.widgets
 
 import android.content.Context
-import java.util.Locale
+import java.text.DateFormat
+import java.util.Date
 
 data class WidgetSnapshot(
-    val hasParkedBike: Boolean,
-    val parkedCoords: String,
-    val hasHome: Boolean,
-    val hasWork: Boolean
-)
+    val parkedAtMs: Long? = null,
+    val mayHaveMoved: Boolean = false,
+    val hasHome: Boolean = false,
+    val hasWork: Boolean = false
+) {
+    val hasParkedBike: Boolean get() = parkedAtMs != null
+
+    fun parkedSummary(): String {
+        val at = parkedAtMs ?: return "Tap to save or view spot"
+        val time = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(at))
+        return if (mayHaveMoved) "Saved $time · May have moved" else "Saved $time"
+    }
+}
 
 object WidgetSnapshotStore {
-    private const val PREFS = "clusternav_widget_snapshot"
+    const val PREFS_NAME = "clusternav_widget_snapshot"
 
     fun write(
         context: Context,
-        parkedLat: Double?,
-        parkedLon: Double?,
+        parkedAtMs: Long?,
+        mayHaveMoved: Boolean = false,
         hasHome: Boolean,
         hasWork: Boolean
     ) {
-        val coords = if (parkedLat != null && parkedLon != null) {
-            String.format(Locale.ROOT, "%.4f, %.4f", parkedLat, parkedLon)
-        } else {
-            ""
-        }
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean("hasParked", parkedLat != null && parkedLon != null)
-            .putString("parkedCoords", coords)
+        val editor = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .remove("parkedCoords")
+            .remove("hasParked")
+            .putBoolean("mayHaveMoved", mayHaveMoved)
             .putBoolean("hasHome", hasHome)
             .putBoolean("hasWork", hasWork)
-            .apply()
+        if (parkedAtMs != null) {
+            editor.putLong("parkedAtMs", parkedAtMs)
+        } else {
+            editor.remove("parkedAtMs")
+        }
+        editor.apply()
     }
 
     fun read(context: Context): WidgetSnapshot {
-        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val p = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val parkedAt = if (p.contains("parkedAtMs")) p.getLong("parkedAtMs", 0L).takeIf { it > 0L } else null
         return WidgetSnapshot(
-            hasParkedBike = p.getBoolean("hasParked", false),
-            parkedCoords = p.getString("parkedCoords", "").orEmpty(),
+            parkedAtMs = parkedAt,
+            mayHaveMoved = p.getBoolean("mayHaveMoved", false),
             hasHome = p.getBoolean("hasHome", false),
             hasWork = p.getBoolean("hasWork", false)
         )
