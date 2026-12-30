@@ -62,6 +62,14 @@ val relayHost = (localProps.getProperty("relayHost") ?: "")
 val packCatalogueUrl = (localProps.getProperty("packCatalogueUrl")
     ?: "https://dakuaisu.github.io/clusternav-maps/v1/catalog.json").trim()
 
+val requestedDebugAbis: List<String>? = when (
+    val raw = providers.gradleProperty("abi").orNull?.trim()
+) {
+    null, "" -> listOf("arm64-v8a")
+    "all" -> null
+    else -> raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { null }
+}
+
 val repoRoot = rootProject.projectDir.parentFile
 
 val syncMapAssets = tasks.register<SyncAssetsDirTask>("syncMapAssets") {
@@ -104,6 +112,14 @@ android {
     }
 
     buildTypes {
+        debug {
+            if (requestedDebugAbis != null) {
+                ndk {
+                    abiFilters.clear()
+                    abiFilters.addAll(requestedDebugAbis)
+                }
+            }
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
