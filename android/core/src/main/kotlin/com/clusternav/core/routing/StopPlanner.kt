@@ -38,4 +38,26 @@ object StopPlanner {
         }
         return order.reversed()
     }
+
+    /** Where a new stop fits with the least extra riding, as the crow flies. */
+    fun bestPosition(
+        stop: Coordinate,
+        among: List<Coordinate>,
+        start: Coordinate,
+        end: Coordinate
+    ): Int {
+        val path = listOf(start) + among + listOf(end)
+        var bestIndex = among.size
+        var bestExtra = Double.POSITIVE_INFINITY
+        for (i in 0 until path.size - 1) {
+            val a = path[i]
+            val b = path[i + 1]
+            val extra = a.distanceTo(stop) + stop.distanceTo(b) - a.distanceTo(b)
+            if (extra < bestExtra) {
+                bestExtra = extra
+                bestIndex = i
+            }
+        }
+        return bestIndex
+    }
 }

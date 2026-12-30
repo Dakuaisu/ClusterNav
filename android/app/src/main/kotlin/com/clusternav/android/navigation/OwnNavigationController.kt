@@ -9,6 +9,7 @@ import com.clusternav.android.location.LocationOwner
 import com.clusternav.android.packs.OfflinePackStore
 import com.clusternav.android.persistence.RecoveryStore
 import com.clusternav.android.persistence.RideSettingsStore
+import com.clusternav.android.persistence.SavedPlacesStore
 import com.clusternav.android.voice.AndroidVoiceGuide
 import com.clusternav.core.destinations.Coordinate
 import com.clusternav.core.domain.BikeLinkState
@@ -81,14 +82,23 @@ import kotlin.time.Duration.Companion.seconds
 
 enum class OwnRidePhase {
     IDLE,
+    CONFIRMING,
     PREVIEW,
     NAVIGATING,
     AT_STOP,
     ARRIVED
 }
 
+data class PendingDestination(
+    val coordinate: Coordinate,
+    val label: String,
+    val provenance: DestinationProvenance = DestinationProvenance.MANUAL,
+    val stops: List<RideDestination> = emptyList()
+)
+
 data class OwnRideUiState(
     val phase: OwnRidePhase = OwnRidePhase.IDLE,
+    val pendingDestination: PendingDestination? = null,
     val destination: RideDestination? = null,
     val stops: List<RideDestination> = emptyList(),
     val candidates: List<PlannedCandidate> = emptyList(),
@@ -317,6 +327,92 @@ class OwnNavigationController(
         location.release(LocationOwner.NAVIGATION)
         tickerJob?.cancel()
         tickerJob = null
+    }
+
+    fun propose(
+        coordinate: Coordinate,
+        label: String,
+        provenance: DestinationProvenance = DestinationProvenance.MANUAL,
+        stops: List<RideDestination> = emptyList()
+    ) {
+        retireOperation()
+        _ui.value = _ui.value.copy(
+            phase = OwnRidePhase.CONFIRMING,
+            pendingDestination = PendingDestination(
+                coordinate = coordinate,
+                label = label.trim(),
+                provenance = provenance,
+                stops = stops.take(Itinerary.MAX_STOPS)
+            ),
+            routeError = null
+        )
+    }
+
+    fun updatePendingLabel(label: String) {
+        val pending = _ui.value.pendingDestination ?: return
+        _ui.value = _ui.value.copy(pendingDestination = pending.copy(label = label))
+    }
+
+    fun confirmDestination(
+        label: String,
+        saveAsFavourite: Boolean = false,
+        shortcut: com.clusternav.android.ui.ride.ShortcutTarget? = null,
+        stops: List<RideDestination> = _ui.value.pendingDestination?.stops.orEmpty(),
+        savedPlacesStore: SavedPlacesStore? = null
+    ) {
+        val pending = _ui.value.pendingDestination ?: return
+        val cleanLabel = label.trim().ifBlank { pending.label.ifBlank { "Destination" } }
+        if (savedPlacesStore != null) {
+            if (saveAsFavourite) {
+                savedPlacesStore.addFavourite(cleanLabel, pending.coordinate)
+            } else {
+                savedPlacesStore.deleteFavouriteAt(pending.coordinate)
+            }
+            when (shortcut) {
+                com.clusternav.android.ui.ride.ShortcutTarget.HOME ->
+                    savedPlacesStore.setHome(cleanLabel, pending.coordinate)
+                com.clusternav.android.ui.ride.ShortcutTarget.WORK ->
+                    savedPlacesStore.setWork(cleanLabel, pending.coordinate)
+                null -> Unit
+            }
+        }
+        val dest = RideDestination(
+            coordinate = pending.coordinate,
+            label = cleanLabel,
+            provenance = pending.provenance
+        )
+        _ui.value = _ui.value.copy(pendingDestination = null)
+        planTo(dest, stops = stops.take(Itinerary.MAX_STOPS))
+    }
+
+    fun cancelDestination() {
+        _ui.value = _ui.value.copy(
+            phase = OwnRidePhase.IDLE,
+            pendingDestination = null
+        )
+    }
+
+    fun changeStops(stops: List<RideDestination>) {
+        val dest = _ui.value.destination ?: return
+        val saved = _ui.value.activeContext?.savedRoute
+        planTo(dest, stops = stops.take(Itinerary.MAX_STOPS), savedRouteRef = saved)
+    }
+
+    fun shorterOrder(
+        stops: List<RideDestination>,
+        destination: Coordinate,
+        start: Coordinate? = location.latestSample.value?.coordinate
+    ): List<RideDestination>? {
+        val origin = start ?: return null
+        if (stops.size <= 1) return null
+        val order = com.clusternav.core.routing.StopPlanner.bestOrder(
+            stops.map { it.coordinate },
+            origin,
+            destination
+        )
+        val reordered = order.map { stops[it] }
+        if (reordered.map { it.id } == stops.map { it.id }) return null
+        return reordered
     }
 
     fun planTo(
@@ -1116,7 +1212,7 @@ class OwnNavigationController(
             else -> RideHealthInput.Voice.Ok
         }
         val phase = when (phaseOverride) {
-            OwnRidePhase.IDLE -> RideHealthInput.Phase.IDLE
+            OwnRidePhase.IDLE, OwnRidePhase.CONFIRMING -> RideHealthInput.Phase.IDLE
             OwnRidePhase.PREVIEW -> if (_ui.value.isCalculating) RideHealthInput.Phase.PREPARING else RideHealthInput.Phase.PREVIEW
             OwnRidePhase.NAVIGATING -> RideHealthInput.Phase.NAVIGATING
             OwnRidePhase.AT_STOP -> RideHealthInput.Phase.AT_STOP

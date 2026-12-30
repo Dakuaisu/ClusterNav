@@ -180,6 +180,42 @@ fun RideScreen(
     var searchResults by remember { mutableStateOf<List<FoundPlace>>(emptyList()) }
     var searchMessage by remember { mutableStateOf<String?>(null) }
     var shortcutSetup by remember { mutableStateOf<ShortcutTarget?>(null) }
+    var editingPreviewStops by remember { mutableStateOf(false) }
+    var previewLongPressedPlace by remember { mutableStateOf<RideDestination?>(null) }
+
+    if (settings.navigationMode == NavigationMode.OWN_NAVIGATION &&
+        ownState.phase == OwnRidePhase.CONFIRMING &&
+        ownState.pendingDestination != null
+    ) {
+        DestinationConfirmationSheet(
+            pending = ownState.pendingDestination!!,
+            start = ownState.riderSample?.coordinate,
+            savedPlacesStore = savedPlacesStore,
+            placeLookup = placeLookup,
+            isSimulating = settings.simulationMode,
+            onConfirm = { lbl, fav, shortcut, stops ->
+                ownNav.confirmDestination(lbl, fav, shortcut, stops, savedPlacesStore)
+            },
+            onCancel = { ownNav.cancelDestination() }
+        )
+        return
+    }
+
+    if (editingPreviewStops && ownState.destination != null) {
+        StopsEditorScreen(
+            start = ownState.riderSample?.coordinate,
+            destination = ownState.destination!!,
+            initialStops = ownState.stops,
+            placeLookup = placeLookup,
+            savedPlacesStore = savedPlacesStore,
+            onConfirm = { updated ->
+                editingPreviewStops = false
+                ownNav.changeStops(updated)
+            },
+            onBack = { editingPreviewStops = false }
+        )
+        return
+    }
 
     shortcutSetup?.let { target ->
         savedPlacesStore?.let { store ->
@@ -278,14 +314,17 @@ fun RideScreen(
                     onLongPress = { coord ->
                         if (ownState.phase != OwnRidePhase.NAVIGATING) {
                             scope.launch {
-                                val name = placeLookup.reverse(coord) ?: "%.5f, %.5f".format(coord.latitude, coord.longitude)
-                                ownNav.planTo(
-                                    RideDestination(
-                                        coordinate = coord,
-                                        label = name,
-                                        provenance = DestinationProvenance.MAP_SELECTION
-                                    )
+                                val name = placeLookup.reverse(coord) ?: String.format(java.util.Locale.ROOT, "%.5f, %.5f", coord.latitude, coord.longitude)
+                                val picked = RideDestination(
+                                    coordinate = coord,
+                                    label = name,
+                                    provenance = DestinationProvenance.MAP_SELECTION
                                 )
+                                if (ownState.phase == OwnRidePhase.PREVIEW) {
+                                    previewLongPressedPlace = picked
+                                } else {
+                                    ownNav.propose(coord, name, DestinationProvenance.MAP_SELECTION)
+                                }
                             }
                         }
                     },
@@ -454,12 +493,10 @@ fun RideScreen(
                                         val parsed = DestinationInputParser.parse(searchText)
                                         if (parsed is DestinationParseResult.Success) {
                                             searchResults = emptyList()
-                                            ownNav.planTo(
-                                                RideDestination(
-                                                    coordinate = parsed.coordinate,
-                                                    label = searchText.trim(),
-                                                    provenance = DestinationProvenance.MANUAL
-                                                )
+                                            ownNav.propose(
+                                                coordinate = parsed.coordinate,
+                                                label = searchText.trim(),
+                                                provenance = DestinationProvenance.MANUAL
                                             )
                                         } else {
                                             scope.launch {
@@ -509,12 +546,10 @@ fun RideScreen(
                                             .clickable {
                                                 searchResults = emptyList()
                                                 searchText = place.title
-                                                ownNav.planTo(
-                                                    RideDestination(
-                                                        coordinate = place.coordinate,
-                                                        label = place.title,
-                                                        provenance = DestinationProvenance.SEARCH_RESULT
-                                                    )
+                                                ownNav.propose(
+                                                    coordinate = place.coordinate,
+                                                    label = place.title,
+                                                    provenance = DestinationProvenance.SEARCH_RESULT
                                                 )
                                             }
                                     ) {
@@ -567,6 +602,25 @@ fun RideScreen(
                             }
                         }
 
+                        previewLongPressedPlace?.let { picked ->
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(picked.label, fontWeight = FontWeight.SemiBold)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(onClick = {
+                                            previewLongPressedPlace = null
+                                            ownNav.changeStops(ownState.stops + picked)
+                                        }) { Text("Add as a stop") }
+                                        OutlinedButton(onClick = {
+                                            previewLongPressedPlace = null
+                                            ownNav.propose(picked.coordinate, picked.label, picked.provenance)
+                                        }) { Text("Ride here instead") }
+                                        TextButton(onClick = { previewLongPressedPlace = null }) { Text("Cancel") }
+                                    }
+                                }
+                            }
+                        }
+
                         if (ownState.candidates.isNotEmpty()) {
                             val twistiest = ownState.twistiestIndex
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -604,6 +658,9 @@ fun RideScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     Button(onClick = { requestStartSelectedRoute() }, modifier = Modifier.weight(1f)) {
                                         Text("Start ride")
+                                    }
+                                    OutlinedButton(onClick = { editingPreviewStops = true }) {
+                                        Text("Add/Edit stops")
                                     }
                                     OutlinedButton(onClick = onOpenRehearsal) {
                                         Text("Rehearse")
