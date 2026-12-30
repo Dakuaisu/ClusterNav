@@ -210,4 +210,163 @@ class AndroidBleOpeningOrderTests {
             link.close()
         }
     }
+
+    @Test
+    fun startScanDoesNotOverwriteActiveConnectionStateAndStopScanRestoresConnectionState() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+        val adapter = (app.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+        shadowOf(adapter).setEnabled(true)
+
+        val prefs = app.getSharedPreferences("scan-guard-test", Context.MODE_PRIVATE).apply { edit().clear().commit() }
+        val bikeMac = "CC:11:22:33:44:55"
+        val clock = ManualClock()
+        val coordinator = SessionCoordinator(clock)
+        val scope = TestScope(StandardTestDispatcher())
+        var callback: BluetoothGattCallback? = null
+        var gatt: BluetoothGatt? = null
+        val link = AndroidBleLink(
+            context = app,
+            scope = scope,
+            clock = clock,
+            coordinator = coordinator,
+            prefs = prefs,
+            hondaKeyStore = HondaKeyStore(app),
+            gattConnector = { device, cb ->
+                callback = cb
+                @Suppress("DEPRECATION")
+                device.connectGatt(app, false, cb, BluetoothDevice.TRANSPORT_LE).also { gatt = it }
+            },
+            mtuRequester = { _, _ -> true },
+            serviceDiscoverer = { true }
+        )
+        try {
+            link.connect(bikeMac)
+            assertEquals(BikeLinkState.Connecting, link.state.value)
+            link.startScan()
+            assertEquals("startScan must not overwrite Connecting state", BikeLinkState.Connecting, link.state.value)
+
+            callback!!.onConnectionStateChange(gatt!!, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+            scope.runCurrent()
+            assertEquals(BikeLinkState.Discovering, link.state.value)
+            link.startScan()
+            assertEquals("startScan must not overwrite Discovering state", BikeLinkState.Discovering, link.state.value)
+
+            link.stopScan()
+            assertEquals(BikeLinkState.Discovering, link.state.value)
+        } finally {
+            link.close()
+        }
+    }
+
+    @Test
+    fun bluetoothPowerBroadcastsUpdateStateWhenRegisteredWithExportedFlag() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+        val adapter = (app.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+        shadowOf(adapter).setEnabled(true)
+
+        val prefs = app.getSharedPreferences("bt-broadcast-test", Context.MODE_PRIVATE).apply { edit().clear().commit() }
+        val clock = ManualClock()
+        val coordinator = SessionCoordinator(clock)
+        val scope = TestScope(StandardTestDispatcher())
+        val link = AndroidBleLink(
+            context = app,
+            scope = scope,
+            clock = clock,
+            coordinator = coordinator,
+            prefs = prefs,
+            hondaKeyStore = HondaKeyStore(app)
+        )
+        try {
+            assertEquals(BikeLinkState.Idle, link.state.value)
+            shadowOf(adapter).setEnabled(false)
+            app.sendBroadcast(
+                android.content.Intent(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED)
+                    .putExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE, android.bluetooth.BluetoothAdapter.STATE_OFF)
+            )
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            scope.runCurrent()
+            assertEquals(
+                BikeLinkState.Unavailable(com.clusternav.core.domain.BluetoothUnavailableReason.POWERED_OFF),
+                link.state.value
+            )
+
+            val btReceivers = shadowOf(app).registeredReceivers.filter {
+                it.intentFilter.hasAction(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED)
+            }
+            assertTrue("Expected ACTION_STATE_CHANGED receiver registered", btReceivers.isNotEmpty())
+            assertTrue(
+                "System Bluetooth broadcast receiver must use RECEIVER_EXPORTED",
+                btReceivers.all { (it.flags and Context.RECEIVER_EXPORTED) != 0 }
+            )
+        } finally {
+            link.close()
+        }
+    }
+
+    @Test
+    fun failedMtuRequestNonSuccessStatusAndTimeoutRetryInsteadOfFallingThroughAtMtu23() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+        val adapter = (app.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+        shadowOf(adapter).setEnabled(true)
+
+        fun runCase(
+            name: String,
+            mtuResult: Boolean,
+            drive: (BluetoothGatt, BluetoothGattCallback, TestScope, ManualClock) -> Unit
+        ) {
+            val prefs = app.getSharedPreferences(name, Context.MODE_PRIVATE).apply { edit().clear().commit() }
+            val bikeMac = "DD:11:22:33:44:55"
+            val clock = ManualClock()
+            val coordinator = SessionCoordinator(clock)
+            val scope = TestScope(StandardTestDispatcher())
+            var callback: BluetoothGattCallback? = null
+            var gatt: BluetoothGatt? = null
+            var discoveredCalls = 0
+            val link = AndroidBleLink(
+                context = app,
+                scope = scope,
+                clock = clock,
+                coordinator = coordinator,
+                prefs = prefs,
+                hondaKeyStore = HondaKeyStore(app),
+                gattConnector = { device, cb ->
+                    callback = cb
+                    @Suppress("DEPRECATION")
+                    device.connectGatt(app, false, cb, BluetoothDevice.TRANSPORT_LE).also { gatt = it }
+                },
+                mtuRequester = { _, _ -> mtuResult },
+                serviceDiscoverer = {
+                    discoveredCalls += 1
+                    true
+                }
+            )
+            try {
+                link.connect(bikeMac)
+                callback!!.onConnectionStateChange(gatt!!, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+                scope.runCurrent()
+                drive(gatt, callback, scope, clock)
+                assertEquals("$name must NOT fall through to service discovery at MTU 23", 0, discoveredCalls)
+                assertTrue(
+                    "$name must retry as Interrupted, got ${link.state.value}",
+                    link.state.value is BikeLinkState.Reconnecting
+                )
+            } finally {
+                link.close()
+            }
+        }
+
+        runCase("mtu-refused", mtuResult = false) { _, _, _, _ -> }
+        runCase("mtu-status-133", mtuResult = true) { g, cb, sc, _ ->
+            cb.onMtuChanged(g, 23, 133)
+            sc.runCurrent()
+        }
+        runCase("mtu-timeout", mtuResult = true) { _, _, sc, clk ->
+            clk.advance(kotlin.time.Duration.parse("5100ms"))
+            sc.advanceTimeBy(5_100L)
+            sc.runCurrent()
+        }
+    }
 }

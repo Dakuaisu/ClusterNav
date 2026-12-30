@@ -273,13 +273,13 @@ class AndroidBleLink(
             context,
             bondReceiver,
             IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED),
-            ContextCompat.RECEIVER_NOT_EXPORTED
+            ContextCompat.RECEIVER_EXPORTED
         )
         ContextCompat.registerReceiver(
             context,
             btStateReceiver,
             IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
-            ContextCompat.RECEIVER_NOT_EXPORTED
+            ContextCompat.RECEIVER_EXPORTED
         )
         refreshAvailability()
     }
@@ -317,8 +317,26 @@ class AndroidBleLink(
             true
         }
 
+    private fun isConnectionActive(): Boolean = when (_state.value) {
+        BikeLinkState.Connecting,
+        is BikeLinkState.Reconnecting,
+        BikeLinkState.Discovering,
+        is BikeLinkState.Ready,
+        is BikeLinkState.NeedsCode,
+        BikeLinkState.CheckingCode,
+        BikeLinkState.NeedsModel -> true
+        else -> false
+    }
+
+    private fun connectionAttemptState(): BikeLinkState = when {
+        discoveryTimeoutJob?.isActive == true || sessionTimeoutJob?.isActive == true -> BikeLinkState.Discovering
+        lifecycle.retryAttempt > 0 -> BikeLinkState.Reconnecting(lifecycle.retryAttempt)
+        else -> BikeLinkState.Connecting
+    }
+
     @SuppressLint("MissingPermission")
     override fun startScan() {
+        if (isConnectionActive()) return
         refreshAvailability()
         if (adapter == null) {
             _state.value = BikeLinkState.Unavailable(BluetoothUnavailableReason.UNSUPPORTED)
@@ -357,11 +375,30 @@ class AndroidBleLink(
         }
         scanning = false
         if (_state.value == BikeLinkState.Scanning) {
-            _state.value = BikeLinkState.Idle
+            _state.value = if (gatt != null || lifecycle.target != null) {
+                connectionAttemptState()
+            } else {
+                BikeLinkState.Idle
+            }
         }
     }
 
     private val scanCallback = object : ScanCallback() {
+        override fun onScanFailed(errorCode: Int) {
+            scope.launch {
+                scanJob?.cancel()
+                scanJob = null
+                scanning = false
+                if (_state.value == BikeLinkState.Scanning) {
+                    _state.value = if (gatt != null || lifecycle.target != null) {
+                        connectionAttemptState()
+                    } else {
+                        BikeLinkState.Idle
+                    }
+                }
+            }
+        }
+
         @SuppressLint("MissingPermission")
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             val device = result.device ?: return
@@ -710,10 +747,7 @@ class AndroidBleLink(
         when (op) {
             is GattOperationQueue.GattOp.ReadRemoteRssi -> Unit
             is GattOperationQueue.GattOp.RequestMtu -> {
-                val activeGatt = gatt ?: return
-                gattQueue.enqueue(
-                    GattOperationQueue.GattOp.DiscoverServices { serviceDiscoverer(activeGatt) }
-                )
+                lifecycle.target?.let { handleLinkEnd(it, BikeLinkLifecycle.EndReason.Interrupted) }
             }
             is GattOperationQueue.GattOp.DiscoverServices -> {
                 lifecycle.target?.let { handleLinkEnd(it, BikeLinkLifecycle.EndReason.Interrupted) }
@@ -782,9 +816,7 @@ class AndroidBleLink(
                             GattOperationQueue.GattOp.RequestMtu { mtuRequester(gatt, 185) }
                         )
                         if (!mtuRequested) {
-                            gattQueue.enqueue(
-                                GattOperationQueue.GattOp.DiscoverServices { serviceDiscoverer(gatt) }
-                            )
+                            handleLinkEnd(deviceId, BikeLinkLifecycle.EndReason.Interrupted)
                         }
                     }
                     newState == BluetoothProfile.STATE_DISCONNECTED || status != BluetoothGatt.GATT_SUCCESS -> {
@@ -799,7 +831,11 @@ class AndroidBleLink(
             scope.launch {
                 if (!lifecycle.owns(deviceId, epoch)) return@launch
                 if (gattQueue.completeMtu() == null) return@launch
-                if (status == BluetoothGatt.GATT_SUCCESS) negotiatedMtu = mtu
+                if (status != BluetoothGatt.GATT_SUCCESS) {
+                    handleLinkEnd(deviceId, BikeLinkLifecycle.EndReason.Interrupted)
+                    return@launch
+                }
+                negotiatedMtu = mtu
                 gattQueue.enqueue(
                     GattOperationQueue.GattOp.DiscoverServices { serviceDiscoverer(gatt) }
                 )
