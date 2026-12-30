@@ -226,4 +226,56 @@ class GoogleMapsCaptureAndNamingTests {
         bridge.stop()
         bridge.clearCapture()
     }
+
+    @Test
+    fun stoppingGoogleMapsEndsCaptureAndClearDeletesNamesAndStopsMatching() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val clock = ManualClock(initialWallMs = 1_767_000_000_000L)
+        val coordinator = SessionCoordinator(clock)
+        val bridge = GoogleMapsBridge(
+            context = app,
+            clock = clock,
+            coordinator = coordinator,
+            drivingSideProvider = { DrivingSide.LEFT }
+        )
+        bridge.clearCapture()
+        bridge.start()
+        bridge.setCaptureEnabled(true)
+
+        val iconBitmap = makeCustomShapeBitmap()
+        val notification = Notification.Builder(app, "nav")
+            .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .setContentTitle("100 m")
+            .setContentText("Park Ave")
+            .setOngoing(true)
+            .setLargeIcon(Icon.createWithBitmap(iconBitmap))
+            .build()
+        val extracted = NotificationExtractor.extractFromNotification(
+            context = app,
+            packageName = GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE,
+            notificationKey = "0|com.google.android.apps.maps|11|null|100",
+            postedAtWallMs = clock.wallNowMs,
+            notification = notification
+        )
+        bridge.onNotificationPosted(extracted.raw, extracted.iconPngBytes)
+        bridge.assignIconLabel(extracted.raw.iconGlyph!!.hash, TurnIconLabel(Maneuver.TURN_LEFT))
+        assertEquals(1, bridge.knownTurnCount.value)
+
+        // Stopping Google Maps mode turns capture off and ignores subsequent notifications.
+        bridge.stop()
+        assertTrue(!bridge.captureEnabled.value)
+        bridge.setCaptureEnabled(true)
+        val prevCount = bridge.captureCount.value
+        bridge.onNotificationPosted(extracted.raw, extracted.iconPngBytes)
+        assertEquals(prevCount, bridge.captureCount.value)
+
+        // Clearing capture deletes persisted icon names and stops matching them.
+        bridge.start()
+        bridge.clearCapture()
+        assertEquals(0, bridge.knownTurnCount.value)
+        assertTrue(!java.io.File(app.noBackupFilesDir, "google-maps-icon-labels.json").exists())
+        bridge.onNotificationPosted(extracted.raw, extracted.iconPngBytes)
+        assertTrue(coordinator.intent is DashboardIntent.Clear)
+        bridge.stop()
+    }
 }

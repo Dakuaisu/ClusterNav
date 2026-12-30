@@ -218,20 +218,22 @@ fun TurnIconCaptureCard(bridge: GoogleMapsBridge) {
                 }
             }
 
-            if (captureCount > 0 || capturedIcons.isNotEmpty()) {
+            if (captureCount > 0 || capturedIcons.isNotEmpty() || knownTurnCount > 0) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = {
-                        val zip = bridge.exportCaptureBundle() ?: return@OutlinedButton
-                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", zip)
-                        val send = Intent(Intent.ACTION_SEND).apply {
-                            type = "application/zip"
-                            putExtra(Intent.EXTRA_SUBJECT, "ClusterNav Google Maps capture")
-                            putExtra(Intent.EXTRA_STREAM, uri)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                        context.startActivity(Intent.createChooser(send, "Share Google Maps capture"))
-                    }) { Text("Share capture (.zip)") }
-                    OutlinedButton(onClick = { bridge.clearCapture() }) { Text("Delete") }
+                    if (captureCount > 0 || capturedIcons.isNotEmpty()) {
+                        OutlinedButton(onClick = {
+                            val zip = bridge.exportCaptureBundle() ?: return@OutlinedButton
+                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", zip)
+                            val send = Intent(Intent.ACTION_SEND).apply {
+                                type = "application/zip"
+                                putExtra(Intent.EXTRA_SUBJECT, "ClusterNav Google Maps capture")
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(Intent.createChooser(send, "Share Google Maps capture"))
+                        }) { Text("Share capture (.zip)") }
+                    }
+                    OutlinedButton(onClick = { bridge.clearCapture() }) { Text("Delete capture & names") }
                 }
             }
         }

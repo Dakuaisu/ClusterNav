@@ -156,6 +156,7 @@ class GoogleMapsBridge(
     }
 
     override fun stop() {
+        setCaptureEnabled(false)
         if (!active) return
         active = false
         _isRunning.value = false
@@ -396,12 +397,22 @@ class GoogleMapsBridge(
     fun clearCapture() {
         captureBuffer.clear()
         iconsMap.clear()
+        userTemplates.clear()
+        iconMatcher = TurnIconMatcher.default()
+        _knownTurnCount.value = 0
         _capturedIcons.value = emptyList()
+        if (labelsFile.exists()) labelsFile.delete()
         if (captureDir.exists()) captureDir.deleteRecursively()
         _captureCount.value = 0
+        lastRawNotification?.let { raw ->
+            if (active) {
+                evaluateAndPublish(raw)
+            }
+        }
     }
 
     fun onNotificationPosted(raw: RawNavigationNotification, iconPngBytes: ByteArray? = null) {
+        if (!active) return
         val result = GoogleMapsNotificationParser.parse(
             notification = raw,
             drivingSide = drivingSideProvider(),
@@ -446,7 +457,6 @@ class GoogleMapsBridge(
             }
         }
 
-        if (!active) return
         publishResult(result, raw.notificationKey, raw.postedAtWallMs)
     }
 

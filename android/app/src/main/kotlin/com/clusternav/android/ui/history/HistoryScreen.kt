@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -122,8 +123,11 @@ fun HistoryScreen(
 
     selectedId?.let { id ->
         val entry = allEntries.firstOrNull { it.id == id }
+        LaunchedEffect(id, entry) {
+            if (entry == null) selectedId = null
+        }
         val ride = entry?.summary
-        val track = remember(id) { trackStore.load(id) }
+        val track = remember(id, entry?.track) { if (entry?.track != null) trackStore.load(id) else null }
         if (entry != null) {
             RideRecapDetailScreen(
                 entry = entry,

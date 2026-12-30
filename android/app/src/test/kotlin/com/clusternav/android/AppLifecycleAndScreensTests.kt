@@ -192,6 +192,7 @@ class AppLifecycleAndScreensTests {
             postedAtWallMs = nowMs,
             notification = notif
         )
+        first.googleMapsBridge.start()
         first.googleMapsBridge.setCaptureEnabled(true)
         first.googleMapsBridge.onNotificationPosted(extracted.raw, extracted.iconPngBytes)
         val iconHash = extracted.raw.iconGlyph!!.hash

@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.clusternav.android.persistence.RideHistoryStore
 import com.clusternav.android.persistence.RideSettingsStore
@@ -173,5 +174,53 @@ class HistoryAndTracksTests {
         composeRule.onNodeWithContentDescription("History settings").performClick()
         composeRule.onNodeWithText("Record ride history").assertIsDisplayed()
         composeRule.onNodeWithText("Record GPS tracks").assertIsDisplayed()
+    }
+
+    @Test
+    fun deletingTrackAndSummaryInsideOpenRecapUpdatesAndClosesRecapImmediately() {
+        val dir = Files.createTempDirectory("history-del-").toFile()
+        val historyStore = RideHistoryStore(dir)
+        val trackStore = RideTrackStore(dir)
+        val routes = RouteLibrary(dir)
+        val nowMs = 1_700_000_000_000L
+        val id = RideId()
+        historyStore.begin(id, startedAtMs = nowMs, nowMs = nowMs, title = "Morning Ride", about = RideAbout(title = "Morning Ride"))
+        historyStore.finish(id, RideSummary.Outcome.COMPLETED, nowMs + 120_000L)
+        trackStore.save(
+            RideTrack(
+                rideId = id,
+                points = listOf(
+                    TrackPoint(28.6000, 77.2000, nowMs, speedMps = 8.0, altitudeMetres = 210.0),
+                    TrackPoint(28.6200, 77.2000, nowMs + 120_000L, speedMps = 10.0, altitudeMetres = 310.0)
+                ),
+                startedAtMs = nowMs,
+                endedAtMs = nowMs + 120_000L,
+                complete = true,
+                about = RideAbout(title = "Morning Ride")
+            )
+        )
+
+        composeRule.setContent {
+            HistoryScreen(
+                historyStore = historyStore,
+                trackStore = trackStore,
+                routeLibrary = routes
+            )
+        }
+
+        composeRule.onNodeWithText("Morning Ride").performClick()
+        composeRule.onNodeWithText("Export GPX").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Delete GPS track").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        // Track-only UI must vanish immediately while summary recap stays open.
+        assertTrue(composeRule.onAllNodes(androidx.compose.ui.test.hasText("Export GPX")).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodes(androidx.compose.ui.test.hasText("Route shape")).fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithText("Delete ride summary").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        // Deleting the last remaining summary closes the recap back to the History list.
+        composeRule.onNodeWithText("History").assertIsDisplayed()
+        composeRule.onNodeWithText("No recorded rides yet. Turn on ride summaries or GPS recording in History settings.").assertIsDisplayed()
     }
 }
