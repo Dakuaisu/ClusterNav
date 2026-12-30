@@ -70,7 +70,7 @@ fun GoogleMapsScreen(
     }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
+        ActivityResultContracts.RequestMultiplePermissions()
     ) {
         beginGoogleMapsMode()
     }
@@ -159,10 +159,21 @@ fun GoogleMapsScreen(
                         Button(
                             enabled = accessGranted,
                             onClick = {
-                                val needsNotifPerm = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-                                    PackageManager.PERMISSION_GRANTED
-                                if (needsNotifPerm) {
+                                val missing = buildList {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                                        PackageManager.PERMISSION_GRANTED
+                                    ) {
+                                        add(Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                                        ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) !=
+                                        PackageManager.PERMISSION_GRANTED
+                                    ) {
+                                        add(Manifest.permission.BLUETOOTH_CONNECT)
+                                    }
+                                }
+                                if (missing.isNotEmpty()) {
                                     showNotificationRationale = true
                                 } else {
                                     beginGoogleMapsMode()
@@ -185,20 +196,38 @@ fun GoogleMapsScreen(
         }
     }
 
-    if (showNotificationRationale && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    if (showNotificationRationale) {
+        val permsToRequest = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                add(Manifest.permission.BLUETOOTH_CONNECT)
+            }
+        }
         AlertDialog(
             onDismissRequest = {
                 showNotificationRationale = false
                 beginGoogleMapsMode()
             },
-            title = { Text("Allow notifications") },
+            title = { Text("Allow notifications and Bluetooth") },
             text = {
-                Text("Shows Google Maps mode status and keeps the dashboard link active while your phone is locked.")
+                Text("Shows Google Maps mode status and keeps the Bluetooth dashboard link active while your phone is locked.")
             },
             confirmButton = {
                 Button(onClick = {
                     showNotificationRationale = false
-                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    if (permsToRequest.isNotEmpty()) {
+                        notificationPermissionLauncher.launch(permsToRequest.toTypedArray())
+                    } else {
+                        beginGoogleMapsMode()
+                    }
                 }) {
                     Text("Allow")
                 }

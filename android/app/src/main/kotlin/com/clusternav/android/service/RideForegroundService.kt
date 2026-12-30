@@ -26,53 +26,68 @@ class RideForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
+        val action = intent?.action
+        if (action == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (action == ACTION_STOP) {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
-        val notification = if (intent?.action == ACTION_UPDATE_RIDE) {
-            val app = applicationContext as? ClusterNavApplication
-            val ui = app?.container?.ownNavigation?.ui?.value
-            val bikeReady = app?.container?.bikeLink?.state?.value is BikeLinkState.Ready
-            RideNotificationBuilder.build(
-                context = this,
-                snapshot = ui?.snapshot,
-                health = ui?.health,
-                bikeConnected = bikeReady,
-                hasStop = ui?.activeContext?.itinerary?.stop != null
-            )
-        } else if (intent?.action == ACTION_START_FREE_RIDE) {
-            val startedAt = intent.getLongExtra(EXTRA_STARTED_AT_MS, System.currentTimeMillis())
-            val recording = intent.getBooleanExtra(EXTRA_RECORDING, false)
-            buildFreeRideNotification(startedAt, recording)
-        } else {
-            val title = intent?.getStringExtra(EXTRA_TITLE) ?: "ClusterNav active"
-            val detail = intent?.getStringExtra(EXTRA_DETAIL) ?: "Keeping dashboard link open"
-            buildNotification(title, detail)
-        }
         val fgsType = computeAllowedForegroundServiceType(this)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && fgsType == 0) {
+            stopSelf()
+            return START_NOT_STICKY
         }
-        return START_STICKY
+        val notification = when (action) {
+            ACTION_UPDATE_RIDE -> buildCurrentRideNotification(this)
+            ACTION_START_FREE_RIDE -> {
+                val startedAt = intent.getLongExtra(EXTRA_STARTED_AT_MS, System.currentTimeMillis())
+                val recording = intent.getBooleanExtra(EXTRA_RECORDING, false)
+                val app = applicationContext as? ClusterNavApplication
+                val bikeReady = app?.container?.bikeLink?.state?.value is BikeLinkState.Ready
+                RideNotificationBuilder.build(
+                    context = this,
+                    snapshot = null,
+                    health = null,
+                    bikeConnected = bikeReady,
+                    hasStop = false,
+                    freeRideStartedAtMs = startedAt,
+                    freeRideRecording = recording
+                )
+            }
+            ACTION_START -> {
+                val title = intent.getStringExtra(EXTRA_TITLE) ?: "ClusterNav active"
+                val detail = intent.getStringExtra(EXTRA_DETAIL) ?: "Keeping dashboard link open"
+                buildNotification(title, detail)
+            }
+            else -> {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (_: SecurityException) {
+            stopSelf()
+            return START_NOT_STICKY
+        } catch (_: IllegalStateException) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        return START_NOT_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun ensureChannel() {
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val channel = NotificationChannel(
-            RideNotificationBuilder.CHANNEL_ID,
-            "Active ride & dashboard link",
-            NotificationManager.IMPORTANCE_LOW
-        ).apply {
-            description = "Keeps turn-by-turn directions and the Bluetooth dashboard link active while the screen is locked."
-            setShowBadge(false)
-        }
-        manager.createNotificationChannel(channel)
+        ensureChannel(this)
     }
 
     private fun buildNotification(title: String, detail: String) =
@@ -80,28 +95,6 @@ class RideForegroundService : Service() {
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .setContentTitle(title)
             .setContentText(detail)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setContentIntent(
-                PendingIntent.getActivity(
-                    this,
-                    0,
-                    Intent(this, MainActivity::class.java),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-            )
-            .build()
-
-    private fun buildFreeRideNotification(startedAtMs: Long, recording: Boolean) =
-        NotificationCompat.Builder(this, RideNotificationBuilder.CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_compass)
-            .setContentTitle("Just ride")
-            .setContentText(if (recording) "Recording your ride" else "Not recording")
-            .setWhen(startedAtMs)
-            .setUsesChronometer(true)
-            .setShowWhen(true)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
@@ -128,36 +121,73 @@ class RideForegroundService : Service() {
         const val EXTRA_STARTED_AT_MS = "started_at_ms"
         const val EXTRA_RECORDING = "recording"
 
+        private fun ensureChannel(context: Context) {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val channel = NotificationChannel(
+                RideNotificationBuilder.CHANNEL_ID,
+                "Active ride & dashboard link",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Keeps turn-by-turn directions and the Bluetooth dashboard link active while the screen is locked."
+                setShowBadge(false)
+            }
+            manager.createNotificationChannel(channel)
+        }
+
+        private fun buildCurrentRideNotification(context: Context): android.app.Notification {
+            val app = context.applicationContext as? ClusterNavApplication
+            val ui = app?.container?.ownNavigation?.ui?.value
+            val bikeReady = app?.container?.bikeLink?.state?.value is BikeLinkState.Ready
+            val fr = ui?.freeRide
+            return RideNotificationBuilder.build(
+                context = context,
+                snapshot = ui?.snapshot,
+                health = ui?.health,
+                bikeConnected = bikeReady,
+                hasStop = ui?.activeContext?.itinerary?.stop != null,
+                freeRideStartedAtMs = fr?.startedAtMs,
+                freeRideRecording = fr?.recording
+            )
+        }
+
         fun start(context: Context, title: String, detail: String) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                computeAllowedForegroundServiceType(context) == 0
+            ) {
+                return
+            }
             val intent = Intent(context, RideForegroundService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_TITLE, title)
                 putExtra(EXTRA_DETAIL, detail)
             }
-            ContextCompat.startForegroundService(context, intent)
+            runCatching { ContextCompat.startForegroundService(context, intent) }
         }
 
         fun startFreeRide(context: Context, startedAtMs: Long, recording: Boolean) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                computeAllowedForegroundServiceType(context) == 0
+            ) {
+                return
+            }
             val intent = Intent(context, RideForegroundService::class.java).apply {
                 action = ACTION_START_FREE_RIDE
                 putExtra(EXTRA_STARTED_AT_MS, startedAtMs)
                 putExtra(EXTRA_RECORDING, recording)
             }
-            ContextCompat.startForegroundService(context, intent)
+            runCatching { ContextCompat.startForegroundService(context, intent) }
         }
 
         fun updateRideNotification(context: Context) {
-            val intent = Intent(context, RideForegroundService::class.java).apply {
-                action = ACTION_UPDATE_RIDE
+            runCatching {
+                ensureChannel(context)
+                val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+                manager.notify(NOTIFICATION_ID, buildCurrentRideNotification(context))
             }
-            ContextCompat.startForegroundService(context, intent)
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, RideForegroundService::class.java).apply {
-                action = ACTION_STOP
-            }
-            context.startService(intent)
+            runCatching { context.stopService(Intent(context, RideForegroundService::class.java)) }
         }
 
         fun computeAllowedForegroundServiceType(context: Context): Int {
@@ -180,7 +210,7 @@ class RideForegroundService : Service() {
             ) == PackageManager.PERMISSION_GRANTED
             if (hasBt) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
             if (hasFine || hasCoarse) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            return if (type != 0) type else ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            return type
         }
     }
 }

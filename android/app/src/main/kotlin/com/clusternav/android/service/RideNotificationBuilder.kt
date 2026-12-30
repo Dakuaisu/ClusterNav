@@ -23,7 +23,8 @@ object RideNotificationBuilder {
         health: RideHealth?,
         bikeConnected: Boolean,
         hasStop: Boolean,
-        freeRideStartedAtMs: Long? = null
+        freeRideStartedAtMs: Long? = null,
+        freeRideRecording: Boolean? = null
     ): Notification {
         val openApp = PendingIntent.getActivity(
             context,
@@ -45,9 +46,15 @@ object RideNotificationBuilder {
         val bikeLabel = if (bikeConnected) "Bike connected" else "Bike not connected"
 
         if (freeRideStartedAtMs != null) {
+            val detail = when (freeRideRecording) {
+                true -> "Recording your ride · $bikeLabel"
+                false -> "Not recording · $bikeLabel"
+                null -> bikeLabel
+            }
             return builder
-                .setContentTitle("Just riding")
-                .setContentText(bikeLabel)
+                .setContentTitle("Just ride")
+                .setContentText(detail)
+                .setShowWhen(true)
                 .setUsesChronometer(true)
                 .setWhen(freeRideStartedAtMs)
                 .build()

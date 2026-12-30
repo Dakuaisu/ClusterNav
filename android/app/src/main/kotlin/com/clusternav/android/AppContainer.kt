@@ -482,7 +482,10 @@ class AppContainer(
     fun setNavigationMode(mode: com.clusternav.core.navigation.NavigationMode) {
         when (mode) {
             com.clusternav.core.navigation.NavigationMode.GOOGLE_MAPS -> ownNavigation.stop()
-            com.clusternav.core.navigation.NavigationMode.OWN_NAVIGATION -> googleMapsBridge.stop()
+            com.clusternav.core.navigation.NavigationMode.OWN_NAVIGATION -> {
+                googleMapsBridge.stop()
+                com.clusternav.android.service.RideForegroundService.stop(appContext)
+            }
         }
         settingsStore.update { it.copy(navigationMode = mode) }
     }

@@ -147,6 +147,7 @@ class FreeRideTests {
     @Test
     fun foregroundServiceBuildsChronometerNotificationForFreeRide() {
         val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
         val startedAt = 1_700_000_000_000L
         val intent = Intent(app, RideForegroundService::class.java).apply {
             action = RideForegroundService.ACTION_START_FREE_RIDE
