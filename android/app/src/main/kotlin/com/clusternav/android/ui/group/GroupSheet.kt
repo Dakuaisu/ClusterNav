@@ -14,10 +14,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -42,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.clusternav.android.group.GroupRideController
 import com.clusternav.android.ui.theme.RidePalette
+import com.clusternav.core.destinations.Coordinate
 import com.clusternav.core.group.GroupMessage
 import com.clusternav.core.input.GroupQuickNote
 import com.google.zxing.BarcodeFormat
@@ -52,11 +55,16 @@ import com.google.zxing.qrcode.QRCodeWriter
 fun GroupSheet(
     controller: GroupRideController,
     onDismiss: () -> Unit,
-    onFollowSharedPlan: ((GroupMessage.Plan) -> Unit)? = null
+    onFollowSharedPlan: ((GroupMessage.Plan) -> Unit)? = null,
+    currentPosition: Coordinate? = null,
+    currentDestination: Pair<Coordinate, String>? = null,
+    currentRoutePlaces: List<Pair<Coordinate, String>> = emptyList(),
+    onRideToMeet: ((Coordinate) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val state by controller.ui.collectAsState()
     var nameInput by remember { mutableStateOf(state.displayName) }
+    var confirmingHelp by remember { mutableStateOf(false) }
 
     ModalBottomSheet(onDismissRequest = {
         controller.dismissOffer()
@@ -117,6 +125,15 @@ fun GroupSheet(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (state.rejoinable != null) {
+                    Button(
+                        onClick = { controller.rejoinGroup() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Rejoin your last group") }
+                    TextButton(onClick = { controller.forgetRejoinable() }) {
+                        Text("Forget last group")
+                    }
+                }
                 Button(
                     onClick = { controller.startGroup(name = nameInput) },
                     modifier = Modifier.fillMaxWidth()
@@ -132,8 +149,44 @@ fun GroupSheet(
                 state.separationWarning?.let {
                     Text(it, color = RidePalette.Warning, fontWeight = FontWeight.SemiBold)
                 }
-                state.latestAlert?.let {
-                    Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                state.latestAlert?.let { alert ->
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                alert,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (state.hasHelpAlert) RidePalette.Danger else MaterialTheme.colorScheme.primary,
+                                fontWeight = if (state.hasHelpAlert) FontWeight.Bold else FontWeight.Normal,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (state.hasHelpAlert) {
+                                TextButton(onClick = { controller.dismissBanner() }) { Text("Dismiss") }
+                            }
+                        }
+                    }
+                }
+
+                if (state.riders.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        state.riders.forEach { rider ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                val title = rider.name + (rider.role?.let { " · ${it.name.lowercase().replaceFirstChar(Char::uppercase)}" } ?: "")
+                                Text(title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                                Text(
+                                    state.riderDistances[rider.id] ?: "Waiting for GPS",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
                 }
 
                 state.inviteLink?.let { link ->
@@ -176,7 +229,62 @@ fun GroupSheet(
                         }
                 }
 
+                Text("Warn when apart", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(0.0 to "Off", 1_000.0 to "1 km", 2_000.0 to "2 km", 5_000.0 to "5 km").forEach { (metres, label) ->
+                        FilterChip(
+                            selected = state.warnMetres == metres,
+                            onClick = { controller.setWarnMetres(metres) },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+
+                Text("Meeting point", style = MaterialTheme.typography.titleSmall)
+                val meetAt = state.meet?.at
+                if (meetAt != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        if (onRideToMeet != null) {
+                            Button(
+                                onClick = {
+                                    onRideToMeet(meetAt)
+                                    onDismiss()
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Ride there") }
+                        }
+                        OutlinedButton(onClick = { controller.clearMeetingPoint() }, modifier = Modifier.weight(1f)) {
+                            Text("Call it off")
+                        }
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        if (currentPosition != null) {
+                            OutlinedButton(
+                                onClick = { controller.setMeetingPoint(currentPosition) },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Meet where I am") }
+                        }
+                        if (currentDestination != null) {
+                            OutlinedButton(
+                                onClick = { controller.setMeetingPoint(currentDestination.first) },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Meet at ${currentDestination.second}") }
+                        }
+                    }
+                }
+
+                if (currentRoutePlaces.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = { controller.sharePlan(currentRoutePlaces) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Share current route") }
+                }
+
                 Text("Quick messages", style = MaterialTheme.typography.titleSmall)
+                if (state.noteIsWaiting) {
+                    Text("Waiting for relay confirmation…", style = MaterialTheme.typography.bodySmall, color = RidePalette.Warning)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(onClick = { controller.sendQuickNote(GroupQuickNote.FUEL) }, modifier = Modifier.weight(1f)) {
                         Text("Fuel")
@@ -196,7 +304,7 @@ fun GroupSheet(
                         Text("All good")
                     }
                     Button(
-                        onClick = { controller.sendQuickNote(GroupQuickNote.HELP) },
+                        onClick = { confirmingHelp = true },
                         colors = ButtonDefaults.buttonColors(containerColor = RidePalette.Danger, contentColor = Color.White),
                         modifier = Modifier.weight(1f)
                     ) {
@@ -254,6 +362,26 @@ fun GroupSheet(
             }
             Spacer(Modifier.height(16.dp))
         }
+    }
+
+    if (confirmingHelp) {
+        AlertDialog(
+            onDismissRequest = { confirmingHelp = false },
+            title = { Text("Ask the group for help?") },
+            text = { Text("Everyone in the group will hear an urgent alert with your name and last position.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmingHelp = false
+                        controller.sendQuickNote(GroupQuickNote.HELP)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = RidePalette.Danger, contentColor = Color.White)
+                ) { Text("Send help alert") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingHelp = false }) { Text("Cancel") }
+            }
+        )
     }
 }
 

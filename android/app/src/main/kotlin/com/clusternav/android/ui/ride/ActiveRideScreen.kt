@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.VolumeUp
@@ -75,7 +76,9 @@ fun ActiveRideOverlay(
     onAddWaitingAsStop: (IncomingItem) -> Unit = {},
     onReplaceWithWaiting: (IncomingItem) -> Unit = {},
     onDiscardWaiting: (IncomingItem) -> Unit = {},
-    onRideBack: () -> Unit = {}
+    onRideBack: () -> Unit = {},
+    showGroupButton: Boolean = false,
+    onOpenGroup: () -> Unit = {}
 ) {
     var showBlockedSheet by remember { mutableStateOf(false) }
     var showDetailsSheet by remember { mutableStateOf(false) }
@@ -408,6 +411,9 @@ fun ActiveRideOverlay(
                         onClick = onRecenter
                     )
                     GloveButton(Icons.Rounded.Block, "Blocked", Modifier.weight(1f)) { showBlockedSheet = true }
+                    if (showGroupButton) {
+                        GloveButton(Icons.Rounded.Group, "Group", Modifier.weight(1f), onClick = onOpenGroup)
+                    }
                     GloveButton(Icons.Rounded.Info, "Details", Modifier.weight(1f)) { showDetailsSheet = true }
                 }
             }

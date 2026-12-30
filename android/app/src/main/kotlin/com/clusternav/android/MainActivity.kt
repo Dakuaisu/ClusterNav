@@ -468,6 +468,7 @@ private fun AppShell(
     }
 
     if (showGroupSheet && container.groupRide.isAvailable) {
+        val ownUi by container.ownNavigation.ui.collectAsState()
         GroupSheet(
             controller = container.groupRide,
             onDismiss = { showGroupSheet = false },
@@ -480,6 +481,16 @@ private fun AppShell(
                     destination = RideDestination(coordinate = dest.at, label = dest.label, provenance = DestinationProvenance.SHARED),
                     stops = stops
                 )
+                tab = MainTab.RIDE
+            },
+            currentPosition = ownUi.riderSample?.coordinate,
+            currentDestination = ownUi.destination?.let { it.coordinate to it.label },
+            currentRoutePlaces = buildList {
+                ownUi.stops.forEach { add(it.coordinate to it.label) }
+                ownUi.destination?.let { add(it.coordinate to it.label) }
+            },
+            onRideToMeet = { coord ->
+                container.ownNavigation.propose(coord, "Meeting point", DestinationProvenance.SHARED)
                 tab = MainTab.RIDE
             }
         )

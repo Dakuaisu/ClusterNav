@@ -31,7 +31,9 @@ import kotlin.math.roundToInt
 fun CockpitView(
     state: OwnRideUiState,
     onExit: () -> Unit,
-    onEndRide: () -> Unit
+    onEndRide: () -> Unit,
+    showGroupButton: Boolean = false,
+    onOpenGroup: () -> Unit = {}
 ) {
     val eligible = state.directionEligible
     val eligibleSnapshot = state.eligibleSnapshot
@@ -119,8 +121,15 @@ fun CockpitView(
                     Text(formatDurationSeconds(it), color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp)
                 }
                 Spacer(Modifier.height(8.dp))
-                FilledTonalButton(onClick = onEndRide) {
-                    Text("End ride")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (showGroupButton) {
+                        FilledTonalButton(onClick = onOpenGroup) {
+                            Text("Group")
+                        }
+                    }
+                    FilledTonalButton(onClick = onEndRide) {
+                        Text("End ride")
+                    }
                 }
             }
         }

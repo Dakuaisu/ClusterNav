@@ -34,9 +34,13 @@ interface GroupTransportPort {
     var onGot: ((String) -> Unit)?
     var onConnected: (() -> Unit)?
     var onDisconnected: ((Int?) -> Unit)?
+    var onPingReply: ((Int) -> Unit)?
+        get() = null
+        set(_) {}
 
     fun connect(roomHex: String)
     fun send(text: String, keep: Boolean = false): Boolean
+    fun ping(number: Int) {}
     fun disconnect()
 }
 
@@ -69,6 +73,11 @@ class GroupTransport(
     override var onGot: ((String) -> Unit)? = null
     override var onConnected: (() -> Unit)? = null
     override var onDisconnected: ((Int?) -> Unit)? = null
+    override var onPingReply: ((Int) -> Unit)? = null
+
+    override fun ping(number: Int) {
+        socket?.send("ping $number")
+    }
 
     override fun connect(roomHex: String) {
         if (relayHost.isBlank()) return
@@ -121,7 +130,11 @@ class GroupTransport(
                     when (val ctrl = RelayFrame.parse(text)) {
                         is RelayFrame.Version -> relayVersion = ctrl.number
                         is RelayFrame.Got -> onGot?.invoke(ctrl.id)
-                        null -> onMessage?.invoke(text)
+                        null -> if (text.startsWith("pong ")) {
+                            text.removePrefix("pong ").toIntOrNull()?.let { onPingReply?.invoke(it) }
+                        } else {
+                            onMessage?.invoke(text)
+                        }
                     }
                 }
             }

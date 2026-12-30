@@ -181,7 +181,9 @@ fun RideScreen(
         CockpitView(
             state = ownState,
             onExit = { ownNav.setCockpitMode(false) },
-            onEndRide = { ownNav.endRide() }
+            onEndRide = { ownNav.endRide() },
+            showGroupButton = showGroupButton && onOpenGroupSheet != null,
+            onOpenGroup = { onOpenGroupSheet?.invoke() }
         )
         return
     }
@@ -443,7 +445,9 @@ fun RideScreen(
                         }
                     },
                     onDiscardWaiting = { item -> incomingInbox?.remove(item.id) },
-                    onRideBack = { ownNav.rideBack() }
+                    onRideBack = { ownNav.rideBack() },
+                    showGroupButton = showGroupButton && onOpenGroupSheet != null,
+                    onOpenGroup = { onOpenGroupSheet?.invoke() }
                 )
             } else {
                 Surface(

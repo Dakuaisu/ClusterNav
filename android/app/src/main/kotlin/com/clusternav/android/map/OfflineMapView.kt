@@ -448,6 +448,35 @@ fun OfflineMapView(
                 }
             }
         )
+        val offscreenFriends = remember(scene.friendMarkers, mapReady, holder.map?.cameraPosition) {
+            val m = holder.map ?: return@remember emptyList()
+            val width = holder.mapView.width.takeIf { it > 0 } ?: return@remember emptyList()
+            val height = holder.mapView.height.takeIf { it > 0 } ?: return@remember emptyList()
+            scene.friendMarkers.filter { it.symbol == "friend" }.mapNotNull { pin ->
+                val pt = runCatching { m.projection.toScreenLocation(LatLng(pin.coordinate.latitude, pin.coordinate.longitude)) }.getOrNull()
+                    ?: return@mapNotNull null
+                if (pt.x in 0f..width.toFloat() && pt.y in 0f..height.toFloat()) null else pin
+            }
+        }
+        if (offscreenFriends.isNotEmpty()) {
+            androidx.compose.foundation.layout.Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 64.dp, end = 10.dp),
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)
+            ) {
+                offscreenFriends.take(3).forEach { pin ->
+                    Text(
+                        text = "↗ ${pin.title}",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        modifier = Modifier
+                            .background(Color(0xCC0F172A), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
         Text(
             text = "Offline map · © OpenStreetMap",
             color = Color.White,
