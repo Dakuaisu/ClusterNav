@@ -30,7 +30,7 @@ final class RouteMonitor {
     @ObservationIgnored private let clock: RideClock
     @ObservationIgnored private let timers: RideTimers
     @ObservationIgnored private let voice: VoiceGuide
-    @ObservationIgnored private var bendSpoken: (along: Double, at: MonotonicInstant)?
+    @ObservationIgnored private var bendSpoken: (along: Double?, at: MonotonicInstant)?
     @ObservationIgnored private var traffic = TrafficWatch()
     @ObservationIgnored private var trafficTimer: TimerToken?
     @ObservationIgnored private var checkRequest: UUID?
@@ -85,6 +85,7 @@ final class RouteMonitor {
         dismissTrafficDelay()
         withdrawOffer()
         bend = nil
+        if let bendSpoken { self.bendSpoken = (nil, bendSpoken.at) }
     }
 
     /// The ride, or this leg of it, is over.
@@ -102,7 +103,7 @@ final class RouteMonitor {
         trafficDelay = minutes
         trafficTimer = timers.schedule(after: AppModel.trafficDelayLifetime) { [weak self] in self?.trafficDelay = nil }
         voice.announce(SpokenLine("Traffic ahead. About \(minutes) minutes more.", "Hay tráfico más adelante. Unos \(minutes) minutos más."),
-                       aboutRoute: true)
+                       aboutRoute: true, importance: .routine)
     }
 
     func dismissTrafficDelay() {
@@ -123,7 +124,7 @@ final class RouteMonitor {
         let spanish = "Hay una ruta más rápida. Ahorra unos \(offer.minutes) minutos." + (tolls ? " Tiene peajes." : "")
         voice.announce(SpokenLine(english + (switches ? " Switching soon, unless you cancel." : ""),
                                   spanish + (switches ? " Cambiaremos pronto, a menos que canceles." : "")),
-                       aboutRoute: true)
+                       aboutRoute: true, importance: switches ? .essential : .routine)
     }
 
     func withdrawOffer() {
@@ -153,7 +154,8 @@ final class RouteMonitor {
               bendSpoken.map({ clock.now.duration(since: $0.at) >= AppModel.bendVoicePause }) ?? true else { return }
         bendSpoken = (next.along, clock.now)
         voice.announce(SpokenLine("\(next.isHairpin ? "Hairpin" : "Sharp bend") \(next.isLeft ? "left" : "right").",
-                                  "Curva \(next.isHairpin ? "muy cerrada" : "cerrada") a la \(next.isLeft ? "izquierda" : "derecha")."), aboutRoute: true)
+                                  "Curva \(next.isHairpin ? "muy cerrada" : "cerrada") a la \(next.isLeft ? "izquierda" : "derecha")."),
+                       aboutRoute: true, whileRelevant: { [weak self] in self?.bend?.along == next.along })
     }
 
     func hideBend() { bend = nil }

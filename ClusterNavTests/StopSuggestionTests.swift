@@ -3,6 +3,14 @@ import RideCore
 import Testing
 @testable import ClusterNav
 
+private final class LegTravelAnswers: @unchecked Sendable {
+    private let lock = NSLock()
+    private var received: [LegTravel?] = []
+
+    func append(_ value: LegTravel?) { lock.lock(); defer { lock.unlock() }; received.append(value) }
+    var values: [LegTravel?] { lock.lock(); defer { lock.unlock() }; return received }
+}
+
 @MainActor
 final class FakeStopFinder: StopFinderClient {
     var found: [StopCandidate]? = []
@@ -50,6 +58,36 @@ struct StopSuggestionTests {
         h.spy.line = [Coordinate(latitude: 12.95, longitude: 77.5946)!, h.office]
         finder.found = [StopCandidate(name: "Near pump", coordinate: near), StopCandidate(name: "Far pump", coordinate: far)]
         finder.seconds = ["\(near.latitude),\(near.longitude)": 900, "\(far.latitude),\(far.longitude)": 250]
+    }
+
+    /// Cancellation can arrive before the continuation is installed.
+    @Test func aCancelledLegAnswersOnceEvenBeforeTheWaitIsInstalled() {
+        let reply = LegTravelReply(), answers = LegTravelAnswers()
+        reply.answer(nil)
+        reply.install { answers.append($0) }
+        #expect(answers.values == [nil])
+        reply.answer(LegTravel(seconds: 10, metres: 100))
+        #expect(answers.values == [nil], "a late MapKit result cannot answer again")
+    }
+
+    /// MapKit may answer after cancellation has already released the waiter.
+    @Test func aCancelledWaitingLegIgnoresALateEstimate() {
+        let reply = LegTravelReply(), answers = LegTravelAnswers()
+        reply.install { answers.append($0) }
+        reply.answer(nil)
+        #expect(answers.values == [nil])
+        reply.answer(LegTravel(seconds: 10, metres: 100))
+        #expect(answers.values == [nil])
+    }
+
+    /// A late cancellation cannot replace a completed estimate either.
+    @Test func aCompletedLegIgnoresLaterAnswers() {
+        let reply = LegTravelReply(), answers = LegTravelAnswers()
+        let estimate = LegTravel(seconds: 10, metres: 100)
+        reply.install { answers.append($0) }
+        reply.answer(estimate)
+        reply.answer(nil)
+        #expect(answers.values == [estimate])
     }
 
     private func preview(stop: Favourite? = nil) {

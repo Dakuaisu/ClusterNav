@@ -30,14 +30,28 @@ final class MeetingPointAnnotation: NSObject, @preconcurrency MKAnnotation {
     }
 }
 
+@MainActor
+final class HazardAnnotation: NSObject, @preconcurrency MKAnnotation {
+    let pin: HazardPin
+    @objc dynamic var coordinate: CLLocationCoordinate2D
+    @objc dynamic var title: String?
+
+    init(_ pin: HazardPin) {
+        self.pin = pin
+        coordinate = CLLocationCoordinate2D(latitude: pin.at.latitude, longitude: pin.at.longitude)
+        title = "\(pin.kind.rawValue.capitalized) - \(pin.by)"
+    }
+}
+
 /// A coloured disc whose arrow points the way the friend is heading, with their name under it.
 @MainActor
 final class FriendAnnotationView: MKAnnotationView {
+    static let reuseID = "GroupFriend"
     private let disc = UIImageView()
     private let label = PaddedLabel()
 
     init(annotation: FriendAnnotation) {
-        super.init(annotation: annotation, reuseIdentifier: nil)
+        super.init(annotation: annotation, reuseIdentifier: Self.reuseID)
         frame = CGRect(x: 0, y: 0, width: 38, height: 38)
         displayPriority = .required
         collisionMode = .none
@@ -61,6 +75,19 @@ final class FriendAnnotationView: MKAnnotationView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        disc.backgroundColor = nil
+        disc.image = nil
+        disc.transform = .identity
+        label.text = nil
+        label.bounds = .zero
+        label.center = .zero
+        alpha = 1
+        isAccessibilityElement = false
+        accessibilityLabel = nil
+    }
 
     func show(_ marker: GroupMarker, mapHeading: Double) {
         disc.backgroundColor = marker.stale ? .systemGray : GroupPalette.uiColor(marker.slot)
@@ -91,10 +118,13 @@ final class FriendAnnotationView: MKAnnotationView {
 /// Friends, the meeting point, and arrows at the edge of the map towards friends outside it.
 @MainActor
 final class GroupMapLayer: UIView {
+    private static let meetingReuseID = "GroupMeeting"
+    private static let hazardReuseID = "GroupHazard"
     var onSelect: ((UUID) -> Void)?
     private weak var map: MKMapView?
     private var friends: [UUID: FriendAnnotation] = [:]
     private var meeting: MeetingPointAnnotation?
+    private var hazards: [UUID: HazardAnnotation] = [:]
     private var edges: [UUID: UIButton] = [:]
 
     static let edgeSize: CGFloat = 46
@@ -160,16 +190,58 @@ final class GroupMapLayer: UIView {
     }
 
     func view(for friend: FriendAnnotation) -> MKAnnotationView {
-        let view = FriendAnnotationView(annotation: friend)
+        let view = (map?.dequeueReusableAnnotationView(withIdentifier: FriendAnnotationView.reuseID) as? FriendAnnotationView)
+            ?? FriendAnnotationView(annotation: friend)
+        view.annotation = friend
         view.show(friend.marker, mapHeading: map?.camera.heading ?? 0)
         return view
     }
 
     func view(for meeting: MeetingPointAnnotation) -> MKAnnotationView {
-        let view = MKMarkerAnnotationView(annotation: meeting, reuseIdentifier: nil)
+        let view = (map?.dequeueReusableAnnotationView(withIdentifier: Self.meetingReuseID) as? MKMarkerAnnotationView)
+            ?? MKMarkerAnnotationView(annotation: meeting, reuseIdentifier: Self.meetingReuseID)
+        view.annotation = meeting
         view.markerTintColor = .systemBlue
         view.glyphImage = UIImage(systemName: "flag.fill")
         view.displayPriority = .required
+        return view
+    }
+
+    func showHazards(_ pins: [HazardPin]) {
+        guard let map else { return }
+        let ids = Set(pins.map(\.id))
+        for (id, annotation) in hazards where !ids.contains(id) {
+            map.removeAnnotation(annotation)
+            hazards[id] = nil
+        }
+        for pin in pins where hazards[pin.id] == nil {
+            let annotation = HazardAnnotation(pin)
+            hazards[pin.id] = annotation
+            map.addAnnotation(annotation)
+        }
+    }
+
+    func view(for hazard: HazardAnnotation) -> MKAnnotationView {
+        let view = map?.dequeueReusableAnnotationView(withIdentifier: Self.hazardReuseID)
+            ?? MKAnnotationView(annotation: hazard, reuseIdentifier: Self.hazardReuseID)
+        view.annotation = hazard
+        let symbol = switch hazard.pin.kind {
+        case .pothole: "circle.dotted"
+        case .gravel: "mountain.2.fill"
+        case .water: "drop.fill"
+        case .police: "shield.fill"
+        case .roadblock: "nosign"
+        }
+        view.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .bold))
+        view.tintColor = .white
+        view.frame = CGRect(x: 0, y: 0, width: 36, height: 36)
+        view.backgroundColor = .systemOrange
+        view.layer.cornerRadius = 18
+        view.centerOffset = CGPoint(x: 0, y: -18)
+        view.displayPriority = .required
+        view.canShowCallout = true
+        view.isAccessibilityElement = true
+        view.accessibilityLabel = hazard.title
         return view
     }
 

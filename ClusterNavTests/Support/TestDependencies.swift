@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import RideCore
 @testable import ClusterNav
@@ -19,10 +20,10 @@ final class FakeSpeech: SpeechClient {
     private(set) var spoken: [(text: String, tag: Int)] = []
     private(set) var stops = 0
 
-    private(set) var chimes = 0
-    func speak(_ text: String, tag: Int, chime: Bool) {
+    private(set) var wakes: [(mode: HeadsetWake, lead: Duration)] = []
+    func speak(_ text: String, tag: Int, wake: HeadsetWake, lead: Duration) {
         spoken.append((text, tag))
-        if chime { chimes += 1 }
+        wakes.append((wake, lead))
     }
     func stop() { stops += 1 }
     private(set) var rebuilds = 0
@@ -40,6 +41,7 @@ final class FakeAudio: AudioSessionClient {
     var onReset: (() -> Void)?
     var outputName = "Helmet"
     var isExternalOutput = true
+    var isHandsFreeOutput = false
     var activationSucceeds = true
     private(set) var log: [String] = []
 
@@ -53,12 +55,14 @@ final class FakeAudio: AudioSessionClient {
     func headsetRemoved() {
         outputName = "iPhone"
         isExternalOutput = false
+        isHandsFreeOutput = false
         onRouteChange?(.outputLost)
     }
 
     func headsetConnected() {
         outputName = "Helmet"
         isExternalOutput = true
+        isHandsFreeOutput = false
         onRouteChange?(.outputAdded)
     }
 }
@@ -128,7 +132,8 @@ extension AppDependencies {
                      speech: FakeSpeech = FakeSpeech(), audio: FakeAudio = FakeAudio()) -> AppDependencies {
         AppDependencies(clock: SystemRideClock(), timers: SystemRideTimers(), storage: storage, calls: calls,
                          speech: speech, audio: audio, liveActivities: false, activitySink: FakeActivitySink(),
-                         startBluetooth: false, parking: FakeParkingLocator(), connectivity: FakeConnectivity())
+                         startBluetooth: false, parking: FakeParkingLocator(), connectivity: FakeConnectivity(),
+                         reminderScheduler: FakeReminderScheduler(), vaultKeys: FakeVaultKeyStore())
     }
 
     /// Virtual time: nothing happens until the test advances the timers.
@@ -141,12 +146,78 @@ extension AppDependencies {
                         connectivity: Connectivity = FakeConnectivity(), networkBars: Int = 4, radio: FakeRadio? = nil,
                         publishWidgets: @escaping @MainActor (WidgetSnapshot) -> Void = { _ in },
                         onDeviceRouter: OnDeviceRouter? = nil, packs: OfflinePackStore? = nil, mapPacks: (any MapPackSource)? = nil,
-                        makeMapSurface: OfflineMapController.MakeSurface? = nil) -> AppDependencies {
+                          makeMapSurface: OfflineMapController.MakeSurface? = nil,
+                          reminderScheduler: FakeReminderScheduler = FakeReminderScheduler(),
+                          vaultKeys: any VaultKeyStore = FakeVaultKeyStore(),
+                          roadAlertQuery: RoadAlerts.Query? = nil) -> AppDependencies {
         AppDependencies(clock: timers.clock, timers: timers, storage: storage, calls: calls, speech: speech, audio: audio,
                          liveActivities: activities != nil, activitySink: activities ?? FakeActivitySink(),
                          startBluetooth: radio != nil, radio: radio, parking: parking, connectivity: connectivity,
                          networkBars: { networkBars }, publishWidgets: publishWidgets, groupTransport: { groupTransport },
-                         onDeviceRouter: onDeviceRouter, packs: packs, mapPacks: mapPacks, makeMapSurface: makeMapSurface)
+                         onDeviceRouter: onDeviceRouter, packs: packs, mapPacks: mapPacks, makeMapSurface: makeMapSurface,
+                         reminderScheduler: reminderScheduler, vaultKeys: vaultKeys, roadAlertQuery: roadAlertQuery)
+    }
+}
+
+final class FakeVaultKeyStore: VaultKeyStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: SymmetricKey?
+    private var creations = 0
+    var biometricState: VaultBiometricState { .unknown }
+
+    private func get() -> SymmetricKey {
+        lock.lock(); defer { lock.unlock() }
+        if let stored { return stored }
+        let key = SymmetricKey(size: .bits256)
+        stored = key
+        creations += 1
+        return key
+    }
+    private func hasKey() -> Bool { lock.lock(); defer { lock.unlock() }; return stored != nil }
+    private func erase() { lock.lock(); defer { lock.unlock() }; stored = nil }
+    var creationCount: Int { lock.lock(); defer { lock.unlock() }; return creations }
+    func key(reason: String) async throws -> SymmetricKey { get() }
+    func exists() async throws -> Bool { hasKey() }
+    func delete() async throws { erase() }
+    func rebind(reason: String) async throws {}
+}
+
+@MainActor
+final class FakeReminderScheduler: ReminderScheduler {
+    var permissionGranted = true
+    var permissionRequests = 0
+    var requests: [String: ReminderRequest] = [:]
+    var deliveredIDs: [String] = []
+    var holdsSchedule = false
+    private var held: CheckedContinuation<Void, Never>?
+    private var started: CheckedContinuation<Void, Never>?
+    private var completed: CheckedContinuation<Void, Never>?
+
+    func requestPermission() async -> Bool { permissionRequests += 1; return permissionGranted }
+    func schedule(_ request: ReminderRequest) async throws {
+        if holdsSchedule {
+            await withCheckedContinuation { continuation in
+                held = continuation
+                started?.resume()
+                started = nil
+            }
+        }
+        requests[request.id] = request
+        completed?.resume()
+        completed = nil
+    }
+    func cancel(_ identifiers: [String]) { for id in identifiers { requests.removeValue(forKey: id) } }
+    func pending() async -> [String] { Array(requests.keys) }
+    func delivered() async -> [String] { deliveredIDs }
+    func removeDelivered(_ identifiers: [String]) { deliveredIDs.removeAll { identifiers.contains($0) } }
+    func waitForSchedule() async {
+        if held != nil { return }
+        await withCheckedContinuation { started = $0 }
+    }
+    func releaseSchedule() { held?.resume(); held = nil }
+    func waitForCompletion() async {
+        if !requests.isEmpty { return }
+        await withCheckedContinuation { completed = $0 }
     }
 }
 

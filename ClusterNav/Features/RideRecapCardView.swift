@@ -101,10 +101,11 @@ struct RideRecapCardView: View {
     }
 
     @MainActor
-    static func picture(_ card: RideCard) -> Data? {
+    static func picture(_ card: RideCard, encode: @escaping @Sendable (UIImage) -> Data? = { $0.pngData() }) async -> Data? {
         let renderer = ImageRenderer(content: RideRecapCardView(card: card).environment(\.dynamicTypeSize, .large))
         renderer.scale = 3
-        return renderer.uiImage?.pngData()
+        guard let image = renderer.uiImage else { return nil }
+        return await Task.detached(priority: .userInitiated) { encode(image) }.value
     }
 }
 
@@ -174,7 +175,9 @@ struct RideRecapCardSheet: View {
                 let hidesEnds = hideEnds
                 let card = await Task.detached(priority: .userInitiated) { [track] in RideCard(track, hidingEnds: hidesEnds) }.value
                 guard !Task.isCancelled else { return }
-                ready = (hidesEnds, card, RideRecapCardView.picture(card))
+                let picture = await RideRecapCardView.picture(card)
+                guard !Task.isCancelled else { return }
+                ready = (hidesEnds, card, picture)
             }
             .navigationTitle("Share as a picture")
             .navigationBarTitleDisplayMode(.inline)

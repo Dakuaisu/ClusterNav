@@ -66,6 +66,7 @@ struct RideView: View {
             .sensoryFeedback(.selection, trigger: model.selectedRouteID) { old, new in
                 old != nil && new != nil && old != new
             }
+            .sensoryFeedback(.warning, trigger: model.roadAlerts.hapticCount)
         }
     }
 
@@ -128,6 +129,12 @@ struct RideView: View {
 
         switch model.stage {
         case .choosing, .confirming:
+            if model.showsGarageDueOnRide {
+                Section {
+                    Label("A service is due or coming up", systemImage: "wrench.and.screwdriver")
+                        .accessibilityIdentifier("garageDueRow")
+                }
+            }
             if model.recoveryOffer != nil { RecoveryPrompt() }
             DestinationPicker(expandPanel: { panelSize = .expanded }, collapsePanel: { panelSize = .compact })
         case .requesting(let pending):

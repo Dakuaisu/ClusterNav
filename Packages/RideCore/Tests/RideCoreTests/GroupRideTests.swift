@@ -16,6 +16,56 @@ struct GroupRideTests {
                      note: note, meet: meet, leaving: leaving)
     }
 
+    /// An arrival is once per rider and place until the rider has gone 300 m away.
+    @Test func arrivalsRearmOnlyAfterTheRiderLeaves() {
+        var roster = GroupRoster(), watch = GroupArrivalWatch()
+        let place = GroupArrivalWatch.Place(at: at(0, 0), label: "fuel stop")
+        func arrived(_ now: Double) -> [String] {
+            watch.check(riders: roster.riders, places: [place], now: time(now)).map { "\($0.rider): \($0.place)" }
+        }
+        _ = roster.receive(message(1, at: at(0, 70), speed: 2), heldFor: .zero, now: time(0))
+        #expect(arrived(0) == ["Ravi: fuel stop"] && arrived(1).isEmpty)
+        _ = roster.receive(message(2, at: at(0, 200), speed: 2), heldFor: .zero, now: time(2))
+        #expect(arrived(2).isEmpty)
+        _ = roster.receive(message(3, at: at(0, 350), speed: 8), heldFor: .zero, now: time(3))
+        #expect(arrived(3).isEmpty)
+        _ = roster.receive(message(4, at: at(0, 20), speed: 0), heldFor: .zero, now: time(4))
+        #expect(arrived(4) == ["Ravi: fuel stop"])
+    }
+
+    /// Stale, fast or unknown-speed positions are not evidence of arrival.
+    @Test func arrivalsNeedAFreshSlowPositionAndRespectAccuracy() {
+        var roster = GroupRoster(), watch = GroupArrivalWatch()
+        let place = GroupArrivalWatch.Place(at: at(0, 0), label: "fuel stop")
+        func arrived(_ now: Double) -> Int { watch.check(riders: roster.riders, places: [place], now: time(now)).count }
+        _ = roster.receive(message(1, at: at(0, 70), speed: 3), heldFor: .zero, now: time(0))
+        #expect(arrived(0) == 0)
+        _ = roster.receive(message(2, at: at(0, 70), speed: nil), heldFor: .zero, now: time(1))
+        #expect(arrived(1) == 0)
+        _ = roster.receive(message(3, at: at(0, 70), speed: 0), heldFor: .seconds(30), now: time(40))
+        #expect(arrived(40) == 0)
+        var approximate = message(4, at: at(0, 100), speed: 0)
+        approximate.position?.accuracy = 120
+        _ = roster.receive(approximate, heldFor: .zero, now: time(41))
+        #expect(arrived(41) == 1)
+    }
+
+    /// Low accuracy must not cause repeated arrivals while the rider stays far away.
+    @Test func aWideAccuracyRadiusDoesNotRepeatAtADistance() {
+        var roster = GroupRoster(), watch = GroupArrivalWatch()
+        let place = GroupArrivalWatch.Place(at: at(0, 0), label: "fuel stop")
+        var approximate = message(1, at: at(0, 400), speed: 0)
+        approximate.position?.accuracy = 500
+        _ = roster.receive(approximate, heldFor: .zero, now: time(0))
+        #expect(watch.check(riders: roster.riders, places: [place], now: time(0)).count == 1)
+        #expect(watch.check(riders: roster.riders, places: [place], now: time(1)).isEmpty)
+        #expect(watch.check(riders: roster.riders, places: [place], now: time(2)).isEmpty)
+        _ = roster.receive(message(2, at: at(0, 200), speed: 0), heldFor: .zero, now: time(3))
+        #expect(watch.check(riders: roster.riders, places: [place], now: time(3)).isEmpty)
+        _ = roster.receive(message(3, at: at(0, 50), speed: 0), heldFor: .zero, now: time(4))
+        #expect(watch.check(riders: roster.riders, places: [place], now: time(4)).count == 1)
+    }
+
     @Test func inviteLinksRoundTripInBothForms() throws {
         let link = invite.link(relayHost: "relay.example.dev")
         #expect(GroupInvite(message: link) == invite)
@@ -308,5 +358,84 @@ struct GroupRideTests {
         full.plan = .init(places: (0...Itinerary.maxStops).map { _ in .init(at: place, label: String(repeating: "\"", count: 60)) },
                           by: name, set: 1_800_000_000_000)
         #expect(try full.sealed(for: invite).count <= GroupMessage.maxSealedLength)
+    }
+
+    /// Pins survive a normal message round trip with coordinates rounded for sharing.
+    @Test func hazardsRoundTripAndOlderMessagesHaveNoField() throws {
+        let place = Coordinate(latitude: 12.1234567, longitude: 77.1234567)!
+        let pin = GroupMessage.Hazard(kind: .pothole, at: place, age: 12)
+        var sent = message(1_800_000_000_000)
+        sent.hazards = [pin]
+        let opened = try #require(GroupMessage.open(frame: "0 " + sent.sealed(for: invite), invite: invite, now: today)).message
+        #expect(opened.hazards == [pin] && pin.at.latitude == 12.12346 && pin.at.longitude == 77.12346)
+        let older = message(1_800_000_000_000)
+        let data = try JSONEncoder().encode(older)
+        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let decoded = try JSONDecoder().decode(GroupMessage.self, from: data)
+        #expect(object["hazards"] == nil && decoded.hazards == nil)
+    }
+
+    /// Unknown kinds and expired or negative ages do not hide valid pins.
+    @Test func onlyKnownRecentHazardsAreKept() throws {
+        var unknown = GroupMessage.Hazard(kind: .pothole, at: at(0, 0), age: 1)
+        unknown.kind = "future"
+        let valid = (0..<5).map { GroupMessage.Hazard(kind: .gravel, at: at(0, Double($0)), age: Double($0)) }
+        let bad = [GroupMessage.Hazard(kind: .water, at: at(0, 0), age: -1),
+                   GroupMessage.Hazard(kind: .police, at: at(0, 0), age: 1_801)]
+        var sent = message(1_800_000_000_000)
+        sent.hazards = [unknown] + bad + valid
+        let opened = try #require(GroupMessage.open(frame: "0 " + sent.sealed(for: invite), invite: invite, now: today)).message
+        #expect(opened.hazards == Array(valid.prefix(4)))
+    }
+
+    /// One malformed pin, including null, must not discard the rider or later pins.
+    @Test func malformedHazardsDoNotHideTheRider() throws {
+        let id = UUID()
+        let json = """
+        {"v":1,"rider":"\(ravi.uuidString)","sent":5,"name":"Ravi",
+         "position":{"at":{"latitude":12.97,"longitude":77.59},"accuracy":5,"age":0},
+         "hazards":[{"id":"\(UUID().uuidString)","kind":"water","at":{"latitude":999,"longitude":0},"age":1},null,
+                    {"id":"\(id.uuidString)","kind":"roadblock","at":{"latitude":12.97,"longitude":77.59},"age":2}]}
+        """
+        let decoded = try JSONDecoder().decode(GroupMessage.self, from: Data(json.utf8))
+        #expect(decoded.rider == ravi && decoded.position != nil && decoded.hazards?.map(\.id) == [id])
+    }
+
+    /// The first copy fixes a pin's age and owner, and it outlives its rider.
+    @Test func hazardPinsKeepTheirFirstCopyUntilExpiry() throws {
+        var roster = GroupRoster()
+        let pin = GroupMessage.Hazard(kind: .roadblock, at: at(0, 100), age: 10)
+        var first = message(1)
+        first.hazards = [pin]
+        let events = roster.receive(first, heldFor: .seconds(20), now: time(100))
+        #expect(events.contains(.hazard(pin.id, by: "Ravi", kind: .roadblock)))
+        let saved = try #require(roster.hazards.first)
+        #expect(saved.markedAt == time(70) && saved.by == "Ravi")
+        var changed = pin
+        changed.at = at(0, 500)
+        var again = message(2)
+        again.hazards = [changed]
+        #expect(roster.receive(again, heldFor: .zero, now: time(110)).isEmpty)
+        #expect(roster.hazards.first == saved)
+        _ = roster.receive(message(3, leaving: true), heldFor: .zero, now: time(120))
+        #expect(roster.riders.isEmpty && roster.hazards == [saved])
+        roster.prune(now: time(1_870))
+        #expect(roster.hazards.isEmpty)
+    }
+
+    /// Old pins can be shown without a new announcement, and the roster is bounded.
+    @Test func oldHazardsAreQuietAndTheRosterIsBounded() {
+        var roster = GroupRoster()
+        let old = GroupMessage.Hazard(kind: .water, at: at(0, 100), age: 601)
+        var first = message(1)
+        first.hazards = [old]
+        #expect(roster.receive(first, heldFor: .zero, now: time(1_000)) == [.joined("Ravi")])
+        #expect(roster.hazards.count == 1)
+        for i in 2...70 {
+            var next = message(Int64(i))
+            next.hazards = [GroupMessage.Hazard(kind: .gravel, at: at(0, Double(i)), age: 0)]
+            _ = roster.receive(next, heldFor: .zero, now: time(1_000 + Double(i)))
+        }
+        #expect(roster.hazards.count == 64)
     }
 }

@@ -11,6 +11,7 @@ What the app can do and how to use it. To install it, see the [README](../README
 - [GPX routes](#gpx-routes)
 - [Just ride](#just-ride)
 - [Group rides](#group-rides)
+- [Road alerts](#road-alerts)
 - [Your bike](#your-bike)
 - [History](#history)
 - [Privacy and problems](#privacy-and-problems)
@@ -49,7 +50,8 @@ Routes are Apple's car routes, because Apple Maps has no motorcycle profile.
 - **Old positions are never shown as directions.** A position older than 5 s or worse than 50 m pauses the arrows on the phone, the dashboard and the Lock Screen.
 - **Cockpit.** Tap the gauge button for a black, high-contrast view of the next turn; tap the map button to go back. The screen stays awake while riding.
 - **Map zoom.** The map is closer in slow streets and before a turn, and further away with more road ahead when fast. Moving the map stops it until you tap the arrow button. Turn it off with **Zoom the map with speed**. With a handlebar remote, + and - (or the up and down keys) move the map up to two steps closer or further than the speed would choose, until the ride ends. They need **Zoom the map with speed** on and the map on the screen. Not yet tried with a remote.
-- **Voice.** Directions are detailed or concise, through the helmet, earphones or speaker. The speaker button repeats the last one, and speech is held when a headset disconnects. The best English voice installed is used, a woman's where there is one, or a Spanish one when the iPhone's language is Spanish. Directions are spoken in the voice's own language; the screens and Siri's answers are in English only. **Ride settings → Voice** lists the others and plays a sample. Apps can't download voices: get an Enhanced or Premium one in the iPhone's Settings under **Accessibility → Spoken Content → Voices**. A short chime wakes a headset that has been quiet for a few seconds; turn it off with **Chime before directions**.
+- **Voice.** Choose Detailed, Concise or Essential. Essential gives one cue near each turn and keeps warnings, rerouting and arrival, but skips routine traffic and group news. The speaker button repeats the last direction, and speech pauses if the headset disconnects. **Ride settings → Voice** lists the installed voices and plays a sample. Get more voices in iPhone Settings under **Accessibility → Spoken Content → Voices**. Directions speak English or Spanish; screens and Siri's answers are in English only. **Essential has not been tried on the road.**
+- **Helmet headsets.** After a quiet spell, **Headset wake** can play a chime, a very quiet tone (**Silent**), or nothing (**Off**). The default is Chime with a 0.6 s lead; you can try 0.2 or 0.3 s while parked. Keep headset firmware current. Look for **Audio Multitasking** on Sena or **Parallel Audio Streaming** on Cardo, which may not work on some iPhones. **Headset wake settings have not been checked on a Cardo or Sena or tried on the road.**
 - **Driving side.** Decides which way round roundabouts go and the side of U-turns. **Auto** follows the region set in the iPhone's settings, not where you are, so choose a side under **Ride settings → Driving side** when you ride in a country that drives on the other one. A change also applies to the ride in progress.
 - **Missed turns.** Off the route, the app finds a new one. Above 20 km/h a route that carries on is preferred to one that turns you round, if it takes less than two minutes longer.
 - **Sharp bends.** The next bend is shown when your speed and the bend's radius would need a strong lean, early enough to brake gently. The sharpest are spoken, at most every 20 seconds. This comes from the line on the map: bends the map doesn't show are missed, so no warning doesn't mean the road is clear. Turn it off in **Ride settings**.
@@ -100,9 +102,15 @@ Tap **Just ride** on the Ride tab for a ride without a destination: live speed, 
 - **Messages.** One tap sends one, such as **Fuel stop** or **Wait for me**. It says **Sent** once the relay has it, not when a friend has read it. **Need help** keeps being sent for ten minutes. You can also set a meeting point.
 - **Friends without the app.** The link opens a page where they enter a name and see everyone. They can share their position, send the same messages and set a meeting point, but only while the page is open and their screen is on; you see them as "Seen … ago" otherwise. Somebody who only watches shows as "Waiting for GPS". The page can't share a route or pick Lead or Sweep. **Not tried on a phone yet.**
 - **Routes and roles.** **Share my route with the group** offers your destination and stops (not GPX lines); friends tap **Follow** to use them. Pick Lead or Sweep under **My place**, and how far apart is worth a warning.
+- **Hazard pins.** While stopped, tap **Hazard** and choose a pin, such as pothole or gravel. Friends using the app can see it and get an approach warning. Pins expire after 30 minutes. **Not tried between phones on the road.**
+- **Arrival callouts.** Turn on **Announce arrivals** under **Speak group ride news** to hear when a friend reaches the meeting point or a stop. This is off by default, and Essential skips these callouts. **Not tried on the road.**
 - **Who sees you.** Everyone with the link sees your live position until you leave, end your ride, or 12 hours pass. Messages are end-to-end encrypted, so the relay can't read them.
 
 Needs mobile data, and is not a way to call emergency services.
+
+## Road alerts
+
+In **Ride settings → Road alerts → Hazard data**, use **Import hazard data** to select a compatible pack from Files. No alerts are available without a pack. Speed breaker alerts are on by default; camera alerts are off. Check local law before enabling cameras. The app can warn by banner, vibration and voice, including in Essential mode. Not every hazard is mapped. **Not tried on the road, including on divided roads.**
 
 ## Your bike
 
@@ -111,6 +119,8 @@ Needs mobile data, and is not a way to call emergency services.
 - **A bike the app doesn't know.** **My dashboard isn't supported** reads its list of Bluetooth services, without sending anything, into a report you can share in the same form.
 - **Parked bike.** The Bike tab shows the last saved spot, with walking directions back to it. It is saved when the bike disconnects during a ride or with the app open. **Save with the phone locked too** asks iOS to allow location always, so that it also works at any other time; that has not been tried on a bike yet. A link lost on the move saves where you next stop, and a spot you saved yourself at the same stop is kept; use **Save where it's parked** otherwise.
 - **Test tools.** For use while parked: a step-by-step bike check, a manual checklist, and a Bluetooth console for seeing what the dashboard really does. **Ride settings → Advanced → Show Diagnostics tab** opens the last two.
+- **Garage.** Open **Bike → Garage** to add a bike, set its odometer and log service and fuel. A selected or linked bike counts live ride distance even with history off. Full fills let the app calculate fuel economy. Service reminders are optional. **Distance counting and reminders have not been tried on the road.**
+- **Documents.** Open **Bike → Garage → Documents** to import a photo or PDF. The original stays where it was. Open the vault with Face ID or your device passcode. Expiry reminders are optional. Copies are sealed on this phone and aren't backed up; a new or reset phone won't have them. **Vault authentication has not been verified on a real iPhone. The vault and reminders have not been tried on the road.**
 
 ## History
 

@@ -101,6 +101,10 @@ final class AppModel {
     private(set) var stage: RideStage = .choosing {
         didSet {
             switch stage {
+            case .navigating, .freeRide: break
+            default: roadAlerts.stop()
+            }
+            switch stage {
             case .confirming, .requesting, .preview: break
             default: startsWhenReady = false
             }
@@ -192,10 +196,16 @@ final class AppModel {
             voice.style = voiceStyle
         }
     }
-    var chimesBeforeDirections: Bool {
+    var headsetWake: HeadsetWake {
         didSet {
-            defaults.set(chimesBeforeDirections, forKey: Self.chimeKey)
-            voice.chimes = chimesBeforeDirections
+            defaults.set(headsetWake.rawValue, forKey: Self.headsetWakeKey)
+            voice.wake = headsetWake
+        }
+    }
+    var wakeLead: Duration {
+        didSet {
+            defaults.set(Int((wakeLead.seconds * 1_000).rounded()), forKey: Self.wakeLeadKey)
+            voice.wakeLead = wakeLead
         }
     }
     /// The voice for spoken directions; nil for the best one installed.
@@ -304,15 +314,22 @@ final class AppModel {
     let recovery: RecoveryStore
     let inbox: IncomingInbox
     let history: RideHistoryStore
+    let garage: GarageStore
+    let garageReminders: GarageReminders
+    let vault: DocumentVault
+    var viewingVaultDocument = false
     let tracks: RideTrackStore
     let setup: BikeSetupModel
     let routes: RouteLibrary
     let parked: ParkedBikeStore
     let group: GroupRide
+    let hazardPacks: HazardPackStore
+    let roadAlerts: RoadAlerts
     @ObservationIgnored private let connectivity: Connectivity
     @ObservationIgnored private let networkBars: @MainActor () -> Int
     @ObservationIgnored private var heatChanged: NotificationToken?
     @ObservationIgnored private var memoryLow: NotificationToken?
+    @ObservationIgnored private var protectedDataAvailable: NotificationToken?
     @ObservationIgnored private let publishWidgets: @MainActor (WidgetSnapshot) -> Void
     @ObservationIgnored private var published: WidgetSnapshot?
     /// A widget asked for a ride without a destination; the rider still has to say yes.
@@ -347,6 +364,8 @@ final class AppModel {
     @ObservationIgnored private var heldPlace: Coordinate?
     @ObservationIgnored private var heldPlaceTimer: TimerToken?
     var showingGroup = false
+    private(set) var showingHazardPicker = false
+    @ObservationIgnored private var hazardPickerTimer: TimerToken?
     /// The map is keeping everyone in the group in view.
     private(set) var mapShowsGroup = false
     /// What happened to the last GPX file opened.
@@ -484,6 +503,8 @@ final class AppModel {
     private static let groupVoiceKey = "speaksGroupNews"
     private static let voiceStyleKey = "voiceStyle"
     private static let chimeKey = "chimesBeforeDirections"
+    private static let headsetWakeKey = "headsetWake"
+    private static let wakeLeadKey = "headsetWakeLeadMilliseconds"
     private static let voiceIdentifierKey = "voiceIdentifier"
     private static let routePreferencesKey = "routePreferences"
     private static let energyKey = "energySaving"
@@ -523,10 +544,15 @@ final class AppModel {
         inbox = IncomingInbox(directory: deps.storage, now: now)
         links = IncomingLinkRouter(inbox: inbox, clock: clock, timers: deps.timers)
         history = RideHistoryStore(directory: deps.storage, now: now, defaults: defaults)
+        garage = GarageStore(directory: deps.storage, now: now, defaults: defaults)
+        garageReminders = GarageReminders(store: garage, scheduler: deps.reminderScheduler, defaults: defaults)
+        let expiryReminders = VaultExpiryReminders(scheduler: deps.reminderScheduler, defaults: defaults, now: { clock.wallNow })
+        vault = DocumentVault(directory: deps.storage, keys: deps.vaultKeys, timers: deps.timers, reminders: expiryReminders)
         tracks = RideTrackStore(directory: deps.storage, defaults: defaults)
         routes = RouteLibrary(directory: deps.storage)
         parked = ParkedBikeStore(directory: deps.storage, defaults: defaults)
         parker = ParkedBikeCoordinator(store: parked, locator: deps.parking, clock: clock)
+        hazardPacks = HazardPackStore(directory: deps.storage)
         connectivity = deps.connectivity
         onDeviceRouter = deps.onDeviceRouter
         packs = deps.packs ?? OfflinePackStore(directory: deps.storage, defaults: defaults)
@@ -553,14 +579,21 @@ final class AppModel {
         let style = defaults.string(forKey: Self.voiceStyleKey).flatMap(VoiceStyle.init(rawValue:)) ?? .detailed
         voiceStyle = style
         voice = VoiceGuide(speech: deps.speech, audio: deps.audio, style: style)
+        roadAlerts = RoadAlerts(store: hazardPacks, defaults: defaults, clock: clock, timers: deps.timers,
+                                voice: voice, now: { .now }, query: deps.roadAlertQuery)
         monitor = RouteMonitor(clock: clock, timers: deps.timers, voice: voice)
         handlebar = HandlebarCoordinator(clock: clock, timers: deps.timers, defaults: defaults)
         let chosenVoice = defaults.string(forKey: Self.voiceIdentifierKey)
         voiceIdentifier = chosenVoice
         voice.voiceIdentifier = chosenVoice
-        let chimes = defaults.object(forKey: Self.chimeKey) as? Bool ?? true
-        chimesBeforeDirections = chimes
-        voice.chimes = chimes
+        let wake = defaults.string(forKey: Self.headsetWakeKey).flatMap(HeadsetWake.init(rawValue:))
+            ?? ((defaults.object(forKey: Self.chimeKey) as? Bool ?? true) ? .chime : .off)
+        headsetWake = wake
+        voice.wake = wake
+        let savedLead = defaults.integer(forKey: Self.wakeLeadKey)
+        let lead: Duration = .milliseconds([200, 300, 600].contains(savedLead) ? savedLead : 600)
+        wakeLead = lead
+        voice.wakeLead = lead
         routePreferences = defaults.data(forKey: Self.routePreferencesKey)
             .flatMap { try? JSONDecoder().decode(RoutePreferences.self, from: $0) } ?? RoutePreferences()
         energySaving = defaults.bool(forKey: Self.energyKey)
@@ -608,6 +641,13 @@ final class AppModel {
             parker.moved(to: fix.sample)
             history.add(fix.fix, now: clock.wallNow)
             let now = clock.wallNow
+            if mode == .live, isRiding || freeRide != nil {
+                garageReminders.beginRide()
+                garage.add(fix.fix, now: now, connectedBikeID: bike.state.isReady ? bike.rememberedBikeID : nil)
+            }
+            if mode == .live, (isRiding && !arrivalFinalized) || freeRide != nil {
+                roadAlerts.moved(to: fix.sample, route: provider?.riddenLine)
+            }
             if freeRide != nil {
                 freeRideTotals.add(fix.fix)
                 freeRide?.metres = freeRideTotals.estimatedMetres
@@ -627,21 +667,36 @@ final class AppModel {
         group.onSharingChange = { [weak self] on in
             guard let self else { return }
             if on { describeRide(inGroup: true) }
+            if !on { closeHazardPicker() }
             provider?.sharePositions(with: on ? { [weak self] in self?.group.moved(to: $0) } : nil)
         }
+        garage.onChange = { [weak self] in
+            guard let self else { return }
+            garageReminders.refreshSoon(now: clock.wallNow)
+        }
+        garageReminders.refreshSoon(now: clock.wallNow)
         group.onMapChange = { [weak self] in
             guard let self else { return }
             provider?.showGroup(group.markers, meeting: group.meetingPoint?.at)
+            provider?.showHazards(group.roster.hazards)
         }
         group.routeProgress = { [weak self] in self?.provider?.riddenLine }
         group.savesEnergy = { [weak self] in self.map { $0.energySaving || $0.isHot } ?? false }
-        group.speak = { [weak self] line in
+        group.arrivalPlaces = { [weak self] in
+            guard let ride = self?.ride else { return [] }
+            let stops = ride.phase == .atStop ? Array(ride.itinerary.stops.dropFirst()) : ride.itinerary.stops
+            return stops.map { .init(at: $0.coordinate, label: FavouritesList.normalised($0.label, fallback: $0.coordinate)) }
+        }
+        group.speak = { [weak self] line, essential in
             guard let self, speaksGroupNews else { return }
-            voice.announce(line)
+            voice.announce(line, importance: essential ? .essential : .routine)
         }
         if dependencies == nil {
             heatChanged = NotificationToken(ProcessInfo.thermalStateDidChangeNotification) { [weak self] _ in
                 MainActor.assumeIsolated { self?.thermalStateChanged(ProcessInfo.processInfo.thermalState) }
+            }
+            protectedDataAvailable = NotificationToken(UIApplication.protectedDataDidBecomeAvailableNotification) { [weak self] _ in
+                MainActor.assumeIsolated { self?.storageBecameAvailable() }
             }
             isHot = [.serious, .critical].contains(ProcessInfo.processInfo.thermalState)
         }
@@ -764,6 +819,13 @@ final class AppModel {
     }
 
     var diagnosticsLocked: Bool { diagnosticsLockReason != nil }
+
+    #if DEBUG
+    var diagnosticFrameIsShowing: Bool {
+        _ = counters.wakes
+        return coordinator.isShowingDiagnosticFrame
+    }
+    #endif
 
     var dashboardDelivery: DashboardDelivery { coordinator.delivery }
 
@@ -1164,6 +1226,25 @@ final class AppModel {
     func joinGroup(_ invite: GroupInvite) { whenLocationIsAllowed { group.join(invite) } }
     func rejoinGroup() { whenLocationIsAllowed { group.rejoin() } }
 
+    func openHazardPicker() {
+        guard group.isActive else { return }
+        hazardPickerTimer?.cancel()
+        showingHazardPicker = true
+        hazardPickerTimer = timers.schedule(after: .seconds(6)) { [weak self] in self?.closeHazardPicker() }
+    }
+
+    func closeHazardPicker() {
+        hazardPickerTimer?.cancel()
+        hazardPickerTimer = nil
+        showingHazardPicker = false
+    }
+
+    @discardableResult
+    func markHazard(_ kind: GroupMessage.HazardKind) -> Bool {
+        defer { closeHazardPicker() }
+        return group.mark(kind)
+    }
+
     private func whenLocationIsAllowed(_ join: () -> Void) {
         guard groupBlocker == nil else { return }
         // Joining doesn't wait for the answer: friends show up either way.
@@ -1285,7 +1366,10 @@ final class AppModel {
 
     /// With the results of checking it, and the key it gave.
     func forgetBike() {
-        if let id = bike.rememberedBikeID { setup.forget(id) }
+        if let id = bike.rememberedBikeID {
+            garage.forgetDashboard(id)
+            setup.forget(id)
+        }
         bike.forgetBike()
     }
 
@@ -1426,6 +1510,10 @@ final class AppModel {
     var isRiding: Bool {
         if case .navigating = stage { return true }
         return false
+    }
+
+    var showsGarageDueOnRide: Bool {
+        stage == .choosing && garage.dueCount(now: clock.wallNow) > 0
     }
 
     private func beginSimulatedRoute(_ pending: PendingDestination, context: RideContext) {
@@ -1649,6 +1737,7 @@ final class AppModel {
         saveHeldRoutes()
         fetchNextLeg()
         monitor.routeChanged(to: provider?.heldRoute?.option)
+        roadAlerts.stop()
         scheduleRouteCheck()
         followStopSearch()
     }
@@ -1780,6 +1869,10 @@ final class AppModel {
 
     /// On disk only for a rider who asked for interrupted rides to be resumed.
     private func saveHeldRoutes() {
+        if let ride {
+            let places = ride.itinerary.stops.map(\.coordinate) + [ride.itinerary.final.coordinate]
+            heldRoutes.keepLegs(among: places, ride: ride.id)
+        }
         if recovery.enabled { heldRoutes.save() }
     }
 
@@ -2299,6 +2392,7 @@ final class AppModel {
 
     private func endFreeRide() {
         guard let ride = freeRide else { return }
+        roadAlerts.stop()
         parker.rideEnds(at: provider?.lastFix?.sample)
         provider?.stop()
         finishRecording(ride.id, .completed, startedAt: ride.startedAt)
@@ -2334,6 +2428,8 @@ final class AppModel {
 
     private func finishRecording(_ id: RideID, _ outcome: RideSummary.Outcome, startedAt: Date?) {
         let now = clock.wallNow
+        garage.flush()
+        garageReminders.finishRide(now: now)
         if let startedAt, now.timeIntervalSince(startedAt) < Self.shortestKeptRide {
             if history.isRecording { history.delete(id) }
             if tracks.isRecording { tracks.delete(id) }
@@ -2345,6 +2441,7 @@ final class AppModel {
 
     func stopNavigation(keepingGroup: Bool = false) {
         if freeRide != nil { return endFreeRide() }
+        roadAlerts.stop()
         monitor.end()
         cancelStopSearch()
         signalRetry?.cancel()
@@ -2499,6 +2596,7 @@ final class AppModel {
             voice.newRoute()
             history.breakSegment()
             history.checkpoint(now: clock.wallNow)
+            garage.flush()
             tracks.pause()
             if mode == .live {
                 recovery.commit(next, startedAt: rideStartedAt ?? clock.wallNow, now: clock.wallNow)
@@ -2509,6 +2607,7 @@ final class AppModel {
             }
             guidance = nil
         case .completed:
+            roadAlerts.stop()
             arrivalFinalized = true
             // Arrived: any recalculation still running is obsolete and must not commit afterwards.
             retireOperation()
@@ -2824,25 +2923,31 @@ final class AppModel {
 
     func foregroundSafetyCheck() {
         catchUp()
-        openStoresAgain()
+        storageBecameAvailable()
         offlineMap.evaluate()
+        // Those for the way on from a stop are too old after a night there.
+        if case .atStop = stage { fetchNextLeg() }
+        // The phone's region may have been changed meanwhile.
+        provider?.setDrivingSide(activeDrivingSide)
+        voice.retryIfAudible()
+        bike.resumeIfGivenUp()
+        group.checkConnection()
+    }
+
+    func storageBecameAvailable() {
+        openStoresAgain()
         // It can only be resumed for a day, and the app may have been waiting for longer.
         if recoveryOffer != nil || recovery.isUnavailable && ride == nil {
             lookForInterruptedRide()
             updateHealth()
         }
-        // Those for the way on from a stop are too old after a night there.
-        if case .atStop = stage { fetchNextLeg() }
-        // The phone's region may have been changed meanwhile.
-        provider?.setDrivingSide(activeDrivingSide)
-        voice.retry()
-        bike.resumeIfGivenUp()
-        group.checkConnection()
     }
 
     /// Whatever couldn't be opened when the app started.
     private func openStoresAgain() {
         history.reopen(now: clock.wallNow)
+        garage.reopen()
+        garageReminders.refreshSoon(now: clock.wallNow)
         inbox.reopen(now: clock.wallNow)
         tracks.reopen()
         routes.reopen()
@@ -2850,6 +2955,7 @@ final class AppModel {
         heldRoutes.reopen()
         packs.reopen()
         packs.network = packNetwork
+        group.reopen()
         if !keepsDestinations { forgetDestinations() }
     }
 

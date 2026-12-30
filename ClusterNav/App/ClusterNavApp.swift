@@ -74,6 +74,7 @@ private struct MainView: View {
             // Also at the start: an app can already be active when it is first drawn.
             .onChange(of: scenePhase, initial: true) { _, phase in
                 if phase == .background, model.mode == .simulation, model.isRiding { SimulatedRideTime.begin() }
+                model.vault.sceneChanged(active: phase == .active, background: phase == .background)
                 guard phase == .active else { return }
                 SimulatedRideTime.end()
                 // Safety first: overdue freshness/clear deadlines are processed before anything new is shown.
@@ -148,6 +149,7 @@ struct RootView: View {
         .onChange(of: model.stage) { _, _ in updateIdleTimer() }
         .onChange(of: model.navigationState) { _, _ in updateIdleTimer() }
         .onChange(of: model.guidance?.state) { _, _ in updateIdleTimer() }
+        .onChange(of: model.viewingVaultDocument) { _, _ in updateIdleTimer() }
         .onChange(of: shortcutHandoff.pending) { _, _ in consumeShortcutsIfActive() }
         .onChange(of: shortcutHandoff.favourite) { _, _ in consumeShortcutsIfActive() }
         .onChange(of: shortcutHandoff.ride) { _, _ in consumeShortcutsIfActive() }
@@ -164,6 +166,7 @@ struct RootView: View {
                 .tag(AppModel.Tab.ride)
             BikeView()
                 .tabItem { Label("Bike", systemImage: "antenna.radiowaves.left.and.right") }
+                .badge(model.garage.dueCount(now: model.clock.wallNow))
                 .tag(AppModel.Tab.bike)
             NavigationStack { RideHistoryView() }
                 .tabItem { Label("History", systemImage: "clock.arrow.circlepath") }
@@ -212,7 +215,7 @@ struct RootView: View {
         } else {
             navigating = false
         }
-        UIApplication.shared.isIdleTimerDisabled = scenePhase == .active && navigating
+        UIApplication.shared.isIdleTimerDisabled = scenePhase == .active && (navigating || model.viewingVaultDocument)
     }
 
     private func consumeShortcutsIfActive() {

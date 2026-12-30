@@ -26,9 +26,8 @@ final class RideRecapUITests: XCTestCase {
         XCTAssertEqual(recording.value as? String, "0")
         attachScreenshot(of: app, named: "recaps-recording-off")
 
-        recording.switches.firstMatch.tap()
         let disclosure = app.alerts["Record GPS tracks?"]
-        XCTAssertTrue(disclosure.waitForExistence(timeout: 5))
+        XCTAssertTrue(openDisclosure(recording, alert: disclosure))
         let message = "Future rides can save precise GPS locations, timestamps and accuracy on this phone, "
             + "along with available speed, altitude, course and navigation and dashboard data, including turn distances, "
             + "states and reasons for clearing the dashboard. Recording starts with your next new ride. "

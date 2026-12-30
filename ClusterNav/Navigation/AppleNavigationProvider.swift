@@ -278,7 +278,10 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     }
 
     private func progress(on follow: FollowedRoute, for reason: RouteReason) -> LineProgress {
-        if reason != .initial, let lineProgress, lineProgress.ref == follow.ref { return lineProgress }
+        if reason != .initial, let lineProgress, lineProgress.ref == follow.ref {
+            if reason == .nextLeg, lineProgress.along == nil { return LineProgress(ref: follow.ref, anywhere: true) }
+            return lineProgress
+        }
         return LineProgress(ref: follow.ref, anywhere: reason != .initial || follow.joinsNearest)
     }
 
@@ -866,6 +869,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         if showsGroup, isMapSeen { fitGroup(animated: followAnimations) }
     }
 
+    func showHazards(_ pins: [HazardPin]) { groupLayer.showHazards(pins) }
+
     func focusOnRider(_ id: UUID) {
         // Friends aren't drawn on the offline map, and framing them would only end the following.
         guard !offlineMapVisible, let place = groupLayer.coordinate(of: id) else { return }
@@ -1185,6 +1190,9 @@ extension AppleNavigationProvider: MKMapViewDelegate {
         }
         if let meeting = annotation as? MeetingPointAnnotation {
             return MainActor.assumeIsolated { groupLayer.view(for: meeting) }
+        }
+        if let hazard = annotation as? HazardAnnotation {
+            return MainActor.assumeIsolated { groupLayer.view(for: hazard) }
         }
         if let pin = annotation as? WaypointAnnotation {
             return MainActor.assumeIsolated { WaypointAnnotationView(pin) }

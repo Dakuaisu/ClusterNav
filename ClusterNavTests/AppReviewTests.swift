@@ -4,6 +4,13 @@ import Testing
 import UIKit
 @testable import ClusterNav
 
+private final class LicenceLoadThread: @unchecked Sendable {
+    private let lock = NSLock()
+    private var main: Bool?
+    func record() { lock.lock(); defer { lock.unlock() }; main = Thread.isMainThread }
+    var wasMain: Bool? { lock.lock(); defer { lock.unlock() }; return main }
+}
+
 @MainActor
 struct AppReviewTests {
     /// Apple refuses an upload that uses one of these APIs without its reason. scripts/privacy-check.sh finds the uses.
@@ -101,6 +108,16 @@ struct AppReviewTests {
     /// Its clause about "any part of the software" would leave the folder's own licence arguable.
     @Test func theOpenHUDFolderIsLeftOutOfTheAppsLicence() {
         #expect(LicenceView.paragraphs(of: .own).first?.text.contains("hud/LICENSE") == true)
+    }
+
+    /// Reading and parsing the bundled licence should not hold up the screen.
+    @Test func licenceParagraphsLoadOffTheMainThread() async {
+        let thread = LicenceLoadThread()
+        let paragraphs = await LicenceView.load(.own) { file in
+            thread.record()
+            return LicenceView.paragraphs(of: file)
+        }
+        #expect(!paragraphs.isEmpty && thread.wasMain == false)
     }
 
     @Test func theLicencesComeWithTheApp() {

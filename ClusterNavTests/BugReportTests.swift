@@ -179,6 +179,7 @@ struct BugReportTests {
         let together = try await settled { $0 > alone }
         #expect(together >= alone + 58)
         h.model.group.say(.fuel)
+        // The banner must not change the steady height even after its animation settles.
         try await Task.sleep(for: .milliseconds(600))
         #expect(h.model.group.banner != nil && covered.heights.last == together)
         h.model.group.leave()
@@ -193,7 +194,11 @@ struct BugReportTests {
         window.rootViewController = UIHostingController(rootView: RideView().environment(h.model))
         window.isHidden = false
         defer { window.isHidden = true }
-        try await Task.sleep(for: .milliseconds(500))
+        let root = try #require(window.rootViewController?.view)
+        for _ in 0..<100 where root.window !== window || root.bounds.isEmpty || root.subviews.isEmpty {
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        #expect(root.window === window && !root.bounds.isEmpty && !root.subviews.isEmpty)
         if question == "place on the map" {
             h.model.propose(h.office, label: "Office")
             h.model.confirmDestination(label: "Office", saveAsFavourite: false)
@@ -259,11 +264,15 @@ struct BugReportTests {
         window.rootViewController = UIHostingController(rootView: Host(toggle: toggle, view: view))
         window.isHidden = false
         defer { window.isHidden = true }
-        try await Task.sleep(for: .milliseconds(200))
+        for _ in 0..<100 where toggle.log.last != true || view.window !== window || view.frame.width == 0 {
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        #expect(toggle.log.last == true && view.window === window && view.frame.width > 0)
         for on in [false, true, false, true] {
             toggle.on = on
             try await Task.sleep(for: .milliseconds(milliseconds))
         }
+        // A delayed disappearance after the final transition must not remove the map.
         try await Task.sleep(for: .milliseconds(800))
         #expect(view.window === window && view.frame.width > 0 && view.alpha == 1 && toggle.log.last == true, "\(toggle.log)")
     }
@@ -278,9 +287,11 @@ struct BugReportTests {
         window.rootViewController = UIHostingController(rootView: BikeView().environment(h.model))
         window.isHidden = false
         defer { window.isHidden = true }
-        try await Task.sleep(for: .milliseconds(800))
         func lists(in view: UIView) -> [UICollectionView] {
             view.subviews.flatMap { ($0 as? UICollectionView).map { [$0] } ?? lists(in: $0) }
+        }
+        for _ in 0..<100 where (lists(in: window).first?.cellForItem(at: IndexPath(item: 0, section: 0))?.frame.height ?? 0) <= 0 {
+            try await Task.sleep(for: .milliseconds(30))
         }
         let list = try #require(lists(in: window).first)
         let card = try #require(list.cellForItem(at: IndexPath(item: 0, section: 0)))

@@ -47,6 +47,25 @@ struct VoiceChoiceTests {
         #expect(RideHarness(defaults: defaults).speech.voiceIdentifier == "Tara")
     }
 
+    /// Directions must not request the Bluetooth hands-free profile.
+    @Test func theVoiceSessionUsesPlaybackWithoutHandsFree() {
+        #expect(SystemAudioSessionClient.category == .playback)
+        #expect(SystemAudioSessionClient.mode == .voicePrompt)
+        #expect(!SystemAudioSessionClient.options.contains(.allowBluetoothHFP))
+    }
+
+    /// A headset already in call mode is identified without changing the route.
+    @Test func callModeFollowsTheCurrentOutput() {
+        let audio = FakeAudio(), voice = VoiceGuide(speech: FakeSpeech(), audio: audio)
+        #expect(voice.outputDescription == "Helmet")
+        audio.isHandsFreeOutput = true
+        audio.onRouteChange?(.other)
+        #expect(voice.outputDescription == "Helmet (call mode)")
+        audio.isHandsFreeOutput = false
+        audio.onRouteChange?(.other)
+        #expect(voice.outputDescription == "Helmet")
+    }
+
     // MARK: Waking the headset
 
     @Test func onlyAHeadsetThatHasBeenQuietGetsAChime() {
@@ -58,7 +77,7 @@ struct VoiceChoiceTests {
             guide.speakSample("In 300 metres, turn left.")
             now += .seconds(2)
             speech.finish()
-            return speech.chimes
+            return speech.wakes.filter { $0.mode == .chime }.count
         }
         #expect(say(after: 0) == 1)
         #expect(say(after: 1) == 1, "still awake")
@@ -66,12 +85,60 @@ struct VoiceChoiceTests {
         audio.isExternalOutput = false
         #expect(say(after: 60) == 2, "the phone's own speaker is never asleep")
         audio.isExternalOutput = true
-        guide.chimes = false
+        guide.wake = .off
         #expect(say(after: 60) == 2)
+    }
+
+    /// A quiet non-zero signal uses the chosen lead only for a sleeping headset.
+    @Test func silentWakeUsesTheChosenLead() {
+        let speech = FakeSpeech(), audio = FakeAudio()
+        var now = ContinuousClock.now
+        let guide = VoiceGuide(speech: speech, audio: audio, now: { now })
+        guide.wake = .silent
+        guide.wakeLead = .milliseconds(300)
+        guide.speakSample("Turn left.")
+        #expect(speech.wakes.last?.mode == .silent && speech.wakes.last?.lead == .milliseconds(300))
+        speech.finish()
+        now += .seconds(1)
+        guide.speakSample("Turn right.")
+        #expect(speech.wakes.last?.mode == .off, "the headset is still awake")
+        speech.finish()
+        now += .seconds(10)
+        audio.isExternalOutput = false
+        guide.speakSample("Turn left.")
+        #expect(speech.wakes.last?.mode == .off, "the phone speaker is not a headset")
+    }
+
+    /// Existing chime preferences remain in force until a wake mode is chosen.
+    @Test func theWakeSettingMigratesAndIsKept() {
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        defaults.set(false, forKey: "chimesBeforeDirections")
+        let h = RideHarness(defaults: defaults)
+        #expect(h.model.headsetWake == .off && h.model.wakeLead == .milliseconds(600))
+        h.model.headsetWake = .silent
+        h.model.wakeLead = .milliseconds(200)
+        let reopened = RideHarness(defaults: defaults)
+        #expect(reopened.model.headsetWake == .silent && reopened.model.wakeLead == .milliseconds(200))
+        let fresh = RideHarness(defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        #expect(fresh.model.headsetWake == .chime && fresh.model.wakeLead == .milliseconds(600))
+        let oldOn = UserDefaults(suiteName: UUID().uuidString)!
+        oldOn.set(true, forKey: "chimesBeforeDirections")
+        #expect(RideHarness(defaults: oldOn).model.headsetWake == .chime)
     }
 
     @Test func theChimeIsARealSound() throws {
         let player = try AVAudioPlayer(data: HeadsetChime.wave)
         #expect(abs(player.duration - HeadsetChime.seconds) < 0.01)
+    }
+
+    /// Silence is a very quiet signal, not zeros that a headset might ignore.
+    @Test func silentWakeIsQuietAndLastsForTheLead() throws {
+        let wave = HeadsetChime.wave(seconds: 0.3, amplitude: 0.001)
+        let player = try AVAudioPlayer(data: wave)
+        let bytes = Array(wave.dropFirst(44))
+        let peaks = stride(from: 0, to: bytes.count - 1, by: 2).map {
+            abs(Int(Int16(bitPattern: UInt16(bytes[$0]) | UInt16(bytes[$0 + 1]) << 8)))
+        }
+        #expect(abs(player.duration - 0.3) < 0.01 && (peaks.max() ?? 0) > 0 && (peaks.max() ?? 0) <= 33)
     }
 }

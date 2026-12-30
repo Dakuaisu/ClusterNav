@@ -1,0 +1,207 @@
+import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct VaultView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var photo: PhotosPickerItem?
+    @State private var importing = false
+    @State private var pending: VaultPendingImport?
+    @State private var editing: VaultDocument?
+    @State private var confirmingDeleteAll = false
+    @State private var showingRebind = false
+    @State private var rebindSucceeded = false
+    @State private var message: String?
+    @State private var importGeneration = 0
+
+    var body: some View {
+        Group {
+            if scenePhase == .active { documentList }
+            else { Color(uiColor: .systemBackground).ignoresSafeArea() }
+        }
+        .navigationTitle("Documents")
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.pdf, .image]) { result in importFile(result) }
+        .sheet(item: $pending) { VaultMetadataSheet(imported: $0) }
+        .sheet(item: $editing) { VaultMetadataSheet(document: $0) }
+        .alert("Delete all documents?", isPresented: $confirmingDeleteAll) {
+            Button("Delete all", role: .destructive) {
+                message = nil
+                rebindSucceeded = false
+                Task {
+                    do { try await model.vault.deleteAll() }
+                    catch { message = "Couldn't remove all documents and their key. Try again." }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes the sealed files and their key from this phone.")
+        }
+        .alert("Biometric settings may have changed", isPresented: $showingRebind) {
+            Button("Try to rebind") {
+                Task {
+                    let succeeded = await model.vault.rebind(reason: "Rebind your documents to the current biometric settings")
+                    rebindSucceeded = succeeded
+                    message = succeeded ? nil : "Unlock the documents again to continue."
+                }
+            }
+            Button("Not now", role: .cancel) {}
+        } message: {
+            Text("You can try to bind the documents to the current Face ID or Touch ID. You may need the device passcode after a change.")
+        }
+        .task(id: photo) { await importPhoto() }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { clearImport() } }
+        .onChange(of: model.vault.state) { _, state in if state != .unlocked { clearImport() } }
+        .onDisappear { clearImport() }
+    }
+
+    private var documentList: some View {
+        List {
+            Group {
+                if let problem = model.vault.problem ?? message {
+                    Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+                }
+                if rebindSucceeded {
+                    Section {
+                        Label(model.vault.state == .unlocked ? "The document key was rebound."
+                              : "The document key was rebound. Unlock the documents again.",
+                              systemImage: "checkmark.circle")
+                    }
+                }
+                switch model.vault.state {
+                case .empty, .locked:
+                    Section {
+                        Text("Documents stay only on this phone and are not in a backup. A new or reset phone won't have them.")
+                        if !model.vault.deletionNeedsRetry {
+                            Button("Unlock documents", systemImage: "lock.open") { unlock() }
+                                .accessibilityIdentifier("vaultUnlockButton")
+                        }
+                    }
+                case .keyLost:
+                    Section {
+                        Text("These documents can no longer be opened on this phone.")
+                            .accessibilityIdentifier("vaultKeyLost")
+                    }
+                case .unlocked:
+                    unlockedSections
+                }
+                if model.vault.canDeleteAll {
+                    Section {
+                        Button("Delete all documents", role: .destructive) { confirmingDeleteAll = true }
+                            .accessibilityIdentifier("deleteAllVaultDocumentsButton")
+                    }
+                }
+            }
+            .listRowBackground(RideTheme.card)
+        }
+        .rideListStyle()
+        .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in model.vault.touch() })
+    }
+
+    @ViewBuilder private var unlockedSections: some View {
+        if model.vault.documents.isEmpty {
+            Section {
+                Text("No documents on this phone yet.").foregroundStyle(.secondary)
+                    .accessibilityIdentifier("vaultEmptyState")
+            }
+        } else {
+            Section("Documents") {
+                ForEach(model.vault.documents) { document in
+                    let id = document.id
+                    HStack {
+                        NavigationLink {
+                            VaultDocumentViewer(id: id)
+                        } label: {
+                            VStack(alignment: .leading) {
+                                Text(document.title)
+                                Text(model.vault.missingDocuments.contains(document.id) ? "File missing" : document.kind.title)
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .disabled(model.vault.missingDocuments.contains(document.id))
+                        RowMenu(name: document.title) {
+                            Button("Edit", systemImage: "pencil") { editing = document }
+                            Button("Delete", systemImage: "trash", role: .destructive) {
+                                do { try model.vault.delete(document.id) }
+                                catch { message = "Couldn't delete the document." }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Section {
+            PhotosPicker("Choose a photo", selection: $photo, matching: .images)
+                .accessibilityIdentifier("vaultPhotoPicker")
+            Button("Choose a PDF or image", systemImage: "folder") { importing = true }
+                .accessibilityIdentifier("vaultFileImportButton")
+            Button("Lock documents", systemImage: "lock") { model.vault.lock() }
+                .accessibilityIdentifier("vaultLockButton")
+        } footer: {
+            Text("The original stays where it was. Copies stay only on this phone, are not backed up and won't be on a new or reset phone.")
+        }
+        if let reminders = model.vault.reminders {
+            Section {
+                Toggle("Expiry reminders", isOn: Binding(get: { reminders.enabled }, set: { on in
+                    Task { await model.vault.setExpiryReminders(on) }
+                }))
+                .accessibilityIdentifier("vaultExpiryRemindersToggle")
+                if let problem = reminders.problem { Text(problem).foregroundStyle(.orange) }
+            } footer: {
+                Text("Reminders can appear while the vault is locked. They show the kind of document, not its title.")
+            }
+        }
+    }
+
+    private func unlock() {
+        message = nil
+        rebindSucceeded = false
+        Task {
+            guard await model.vault.unlock(reason: "Open the documents on this phone") else { return }
+            if await model.vault.takeBiometricRebindOffer(), scenePhase == .active { showingRebind = true }
+        }
+    }
+
+    private func importPhoto() async {
+        guard let photo else { return }
+        let attempt = importGeneration
+        do {
+            guard let data = try await photo.loadTransferable(type: Data.self) else { throw VaultError.invalidImage }
+            guard !Task.isCancelled, attempt == importGeneration, scenePhase == .active, model.vault.state == .unlocked else { return }
+            pending = VaultPendingImport(data: data, contentType: .image)
+            self.photo = nil
+        } catch {
+            if !Task.isCancelled { message = "Couldn't read the photo. Try again." }
+        }
+    }
+
+    private func importFile(_ result: Result<URL, Error>) {
+        let attempt = importGeneration
+        Task {
+            do {
+                let url = try result.get()
+                let imported = try await Task.detached { try VaultFileReader.read(url) }.value
+                guard attempt == importGeneration, scenePhase == .active, model.vault.state == .unlocked else { return }
+                if imported.contentType == .pdf, !VaultPreview.isPDF(imported.data) {
+                    message = "This file isn't a readable PDF."
+                    return
+                }
+                pending = imported
+            } catch VaultError.tooLarge {
+                message = "A document can be at most 15 MB."
+            } catch {
+                message = "Couldn't read that file. Try again."
+            }
+        }
+    }
+
+    private func clearImport() {
+        importGeneration += 1
+        importing = false
+        photo = nil
+        pending = nil
+        editing = nil
+        showingRebind = false
+        confirmingDeleteAll = false
+    }
+}

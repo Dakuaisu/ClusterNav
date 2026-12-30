@@ -145,6 +145,15 @@ struct BikeView: View {
 
                 Section {
                     NavigationLink {
+                        GarageView()
+                    } label: {
+                        Label("Garage", systemImage: "wrench.and.screwdriver")
+                    }
+                    .accessibilityIdentifier("garageLink")
+                }
+
+                Section {
+                    NavigationLink {
                         BikeSetupView()
                     } label: {
                         Label("Check this bike", systemImage: "checklist.checked")

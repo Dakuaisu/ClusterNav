@@ -256,6 +256,7 @@ struct HistoryMetricsTests {
                       now: start.addingTimeInterval(Double(i + 1)))
         }
         store.finish(id, now: start.addingTimeInterval(4))
+        await store.settle()
         #expect(store.tracks.first?.highestMetres == 1_478, "the vague reading doesn't count")
         // As an older version would have left it.
         let file = directory.appendingPathComponent("PrivateRideTracks/index.json")

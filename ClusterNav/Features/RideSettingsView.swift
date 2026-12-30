@@ -10,6 +10,7 @@ struct RideSettingsView: View {
 
     var body: some View {
         @Bindable var model = model
+        @Bindable var group = model.group
         NavigationStack {
             Form {
                 Group {
@@ -19,6 +20,7 @@ struct RideSettingsView: View {
                         Picker("Style", selection: $model.voiceStyle) {
                             Text("Detailed").tag(VoiceStyle.detailed)
                             Text("Concise").tag(VoiceStyle.concise)
+                            Text("Essential").tag(VoiceStyle.essential)
                         }
                         .pickerStyle(.segmented)
                         .disabled(!model.voiceEnabled)
@@ -30,13 +32,27 @@ struct RideSettingsView: View {
                         }
                         .disabled(!model.voiceEnabled)
                         .accessibilityIdentifier("voicePickerLink")
-                        Toggle("Chime before directions", isOn: $model.chimesBeforeDirections)
-                            .disabled(!model.voiceEnabled)
-                            .accessibilityIdentifier("chimeToggle")
+                        Picker("Headset wake", selection: $model.headsetWake) {
+                            Text("Off").tag(HeadsetWake.off)
+                            Text("Silent").tag(HeadsetWake.silent)
+                            Text("Chime").tag(HeadsetWake.chime)
+                        }
+                        .disabled(!model.voiceEnabled)
+                        .accessibilityIdentifier("headsetWakePicker")
+                        Picker("Lead time", selection: $model.wakeLead) {
+                            Text("0.2 s").tag(Duration.milliseconds(200))
+                            Text("0.3 s").tag(Duration.milliseconds(300))
+                            Text("0.6 s").tag(Duration.milliseconds(600))
+                        }
+                        .disabled(!model.voiceEnabled || model.headsetWake == .off)
+                        .accessibilityIdentifier("headsetWakeLeadPicker")
                         Toggle("Speak group ride news", isOn: $model.speaksGroupNews)
                             .disabled(!model.voiceEnabled)
                             .accessibilityIdentifier("groupVoiceToggle")
-                        LabeledContent("Plays through", value: model.voice.outputName)
+                        Toggle("Announce arrivals", isOn: $group.announcesArrivals)
+                            .disabled(!model.voiceEnabled || !model.speaksGroupNews)
+                            .accessibilityIdentifier("groupArrivalsToggle")
+                        LabeledContent("Plays through", value: model.voice.outputDescription)
                         if let reason = model.voice.holdReason {
                             Label(reason, systemImage: "speaker.slash").foregroundStyle(.orange)
                             if model.voice.holds.contains(.speakerFallback) {
@@ -46,7 +62,7 @@ struct RideSettingsView: View {
                     } header: {
                         Text("Voice")
                     } footer: {
-                        Text("Uses whatever audio output the phone has chosen (helmet, earphones or speaker). Concise skips the early 1 km warning and road names. The chime plays only through a headset that has been quiet for a few seconds, to wake it before the first word. With group ride news off, messages from friends, calls for help included, only show on the screen. If your headset disconnects, voice pauses until it's back or you allow the speaker.")
+                        Text("Uses whatever audio output the phone has chosen (helmet, earphones or speaker). Concise skips the early 1 km warning and road names. Essential gives one cue near each turn. Headset wake plays only after a headset has been quiet for a few seconds. Silent uses a very quiet tone; neither mode has been tried on a helmet headset. Open Voice for headset settings and firmware tips. With group ride news off, messages from friends, calls for help included, only show on the screen. If your headset disconnects, voice pauses until it's back or you allow the speaker.")
                     }
 
                     Section {
@@ -99,6 +115,8 @@ struct RideSettingsView: View {
                     } footer: {
                         Text("Shows a bend ahead when your speed would need a strong lean, and says the sharpest aloud. It only knows the shape of the road on the map, so some bends are missed. No warning doesn't mean the road is clear.")
                     }
+
+                    RoadAlertsSection()
 
                     Section {
                         Toggle("Zoom the map with speed", isOn: $model.zoomsWithSpeed)

@@ -57,6 +57,7 @@ final class SpyProvider: LiveNavigationProvider {
     }
     var markers: [GroupMarker] = []
     var meeting: Coordinate?
+    var hazards: [HazardPin] = []
     var riddenLine: (line: RouteLine, along: Double)?
     var approach: RouteApproach?
     var sharpBend: SharpBend?
@@ -87,6 +88,7 @@ final class SpyProvider: LiveNavigationProvider {
         self.markers = markers
         self.meeting = meeting
     }
+    func showHazards(_ pins: [HazardPin]) { hazards = pins }
     var started = 0
     var stops = 0
     var startCheck = StartCheck.ready

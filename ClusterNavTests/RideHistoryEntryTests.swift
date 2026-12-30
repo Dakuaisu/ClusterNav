@@ -53,7 +53,7 @@ struct RideHistoryEntryTests {
         #expect(rows.first { $0.id == second }?.track == nil)
     }
 
-    @Test func checkpointsRestoreMetricsAndRebuildWithoutBridgingGaps() throws {
+    @Test func checkpointsRestoreMetricsAndRebuildWithoutBridgingGaps() async throws {
         let store = RideTrackStore(directory: directory, defaults: defaults)
         let id = RideID()
         let coordinates = [12.97, 12.971, 13.0, 13.001].map { Coordinate(latitude: $0, longitude: 77.59)! }
@@ -73,6 +73,7 @@ struct RideHistoryEntryTests {
         }
         try check(RideTrackStore(directory: directory, defaults: defaults).tracks.first)
         store.finish(id, now: start.addingTimeInterval(12))
+        await store.settle()
         try check(RideTrackStore(directory: directory, defaults: defaults).tracks.first)
         let index = directory.appendingPathComponent("PrivateRideTracks/index.json")
         try FileManager.default.removeItem(at: index)

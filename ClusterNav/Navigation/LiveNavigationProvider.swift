@@ -210,6 +210,7 @@ protocol LiveNavigationProvider: AnyObject {
     /// until this is called with nil.
     func sharePositions(with handler: ((LocationSample) -> Void)?)
     func showGroup(_ markers: [GroupMarker], meeting: Coordinate?)
+    func showHazards(_ pins: [HazardPin])
     func focusOnRider(_ id: UUID)
     func showWholeGroup()
     /// The line being ridden and how far along it the rider is.
@@ -260,6 +261,7 @@ extension LiveNavigationProvider {
     func setDrivingSide(_ side: DrivingSide) {}
     func sharePositions(with handler: ((LocationSample) -> Void)?) {}
     func showGroup(_ markers: [GroupMarker], meeting: Coordinate?) {}
+    func showHazards(_ pins: [HazardPin]) {}
     func focusOnRider(_ id: UUID) {}
     func showWholeGroup() {}
     var riddenLine: (line: RouteLine, along: Double)? { nil }

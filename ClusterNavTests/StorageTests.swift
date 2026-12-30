@@ -68,6 +68,66 @@ struct StorageTests {
         #expect(h.spy.requests.last?.fallback?.route == before.spy.heldRoute?.route)
     }
 
+    /// Protected data can become available while the app remains in the background.
+    @Test func protectedDataAvailabilityReopensTheStores() throws {
+        let before = try used()
+        try lock(true)
+        defer { try? lock(false) }
+        let h = harness(), model = h.model
+        #expect(model.history.isBlocked && model.inbox.isBlocked && model.recovery.isUnavailable)
+        try lock(false)
+        model.storageBecameAvailable()
+        #expect(model.history.rides.map(\.id) == before.model.history.rides.map(\.id) + [before.model.ride!.id])
+        #expect(model.inbox.items.map(\.label) == ["Tea"] && model.parked.spot?.coordinate == office)
+        #expect(model.recoveryOffer != nil)
+    }
+
+    /// A group saved before the phone unlocked should be offered again afterwards.
+    @Test func aGroupUnavailableAtLaunchIsReadAgain() throws {
+        let before = harness()
+        before.model.group.name = "Asha"
+        before.model.group.start()
+        let membership = try #require(before.model.group.membership)
+        let file = storage.appendingPathComponent("group.json")
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) }
+        let reopened = harness()
+        #expect(reopened.model.group.rejoinable == nil)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        reopened.model.foregroundSafetyCheck()
+        #expect(reopened.model.group.rejoinable == membership)
+    }
+
+    /// An unreadable route index must not be replaced by an empty list.
+    @Test func aLockedRouteIndexRefusesChangesUntilItIsReopened() throws {
+        let library = RouteLibrary(directory: storage), route = try hills()
+        #expect(library.add(route, fallbackName: "", now: start) == nil)
+        #expect(library.add(route, fallbackName: "", now: start) == nil)
+        let ids = library.routes.map(\.id), file = storage.appendingPathComponent("routes/index.json")
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) }
+        let blocked = RouteLibrary(directory: storage)
+        #expect(blocked.isBlocked && blocked.add(route, fallbackName: "", now: start) != nil)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        blocked.reopen()
+        #expect(blocked.routes.map(\.id) == ids)
+    }
+
+    /// A blocked record must be reopened by its owner, not overwritten by a later save.
+    @Test func anUnavailableRecordDoesNotReopenItselfOnSave() throws {
+        let original = RecordFile<[String]>(directory: storage, name: "record.json", schemaVersion: 1, maxBytes: 1_024)
+        try original.save(["kept"])
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: original.url.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: original.url.path) }
+        let blocked = RecordFile<[String]>(directory: storage, name: "record.json", schemaVersion: 1, maxBytes: 1_024)
+        _ = try? blocked.load()
+        #expect(blocked.isUnavailable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: original.url.path)
+        #expect(throws: StoreError.self) { try blocked.save(["replacement"]) }
+        #expect(throws: StoreError.self) { _ = try blocked.backgroundSave() }
+        #expect(try RecordFile<[String]>(directory: storage, name: "record.json", schemaVersion: 1, maxBytes: 1_024).load() == ["kept"])
+    }
+
     @Test func aDamagedGroupOrBikeReportMakesRoomForTheNext() throws {
         try FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
         for name in ["group.json", "bike-reports.json"] { try Data("not json".utf8).write(to: storage.appendingPathComponent(name)) }
@@ -81,13 +141,26 @@ struct StorageTests {
         #expect(try reports.load() == [:])
     }
 
-    @Test func aTrackListFromANewerVersionIsKept() throws {
+    /// Missing files can be reported by POSIX directly or through a Cocoa error.
+    @Test func aMissingFileIsNotReportedAsUnavailable() {
+        let missing = NSError(domain: NSPOSIXErrorDomain, code: Int(ENOENT))
+        let wrapped = NSError(domain: NSCocoaErrorDomain, code: NSFileReadUnknownError,
+                              userInfo: [NSUnderlyingErrorKey: missing])
+        let denied = NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))
+        #expect(RecordFile<[String]>.isMissing(CocoaError(.fileReadNoSuchFile)))
+        #expect(RecordFile<[String]>.isMissing(missing))
+        #expect(RecordFile<[String]>.isMissing(wrapped))
+        #expect(!RecordFile<[String]>.isMissing(denied))
+    }
+
+    @Test func aTrackListFromANewerVersionIsKept() async throws {
         let h = try used(), id = try #require(h.model.ride?.id)
         let index = storage.appendingPathComponent("PrivateRideTracks/index.json"), newer = Data(#"{"schemaVersion":99,"payload":[]}"#.utf8)
         try newer.write(to: index)
         let reopened = RideTrackStore(directory: storage, defaults: defaults)
         #expect(reopened.tracks.map(\.id) == [id] && reopened.problem == nil)
         reopened.closeAbandonedDrafts()
+        await reopened.settle()
         #expect(try Data(contentsOf: index) == newer)
     }
 
@@ -136,6 +209,30 @@ struct StorageTests {
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
     private func history(_ now: Date) -> RideHistoryStore { RideHistoryStore(directory: storage, now: now, defaults: defaults) }
+
+    /// A discarded history must not carry pending work into a new one.
+    @Test func discardingHistoryClearsItsPendingFlags() {
+        let store = history(start)
+        defaults.set(true, forKey: "historyOptOutPending")
+        defaults.set("pending ending", forKey: "historyFinishPending")
+        store.discardStored()
+        #expect(defaults.object(forKey: "historyOptOutPending") == nil)
+        #expect(defaults.object(forKey: "historyFinishPending") == nil)
+    }
+
+    /// If the file remains, the pending work must remain with it.
+    @Test func aFailedHistoryDiscardKeepsItsPendingFlags() throws {
+        let store = history(start)
+        store.setEnabled(true)
+        defaults.set(true, forKey: "historyOptOutPending")
+        defaults.set("pending ending", forKey: "historyFinishPending")
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: storage.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: storage.path) }
+        store.discardStored()
+        #expect(store.problem != nil)
+        #expect(defaults.bool(forKey: "historyOptOutPending"))
+        #expect(defaults.string(forKey: "historyFinishPending") == "pending ending")
+    }
 
     @Test func aRideCutOffInItsFirstMinuteKeepsItsKind() {
         let store = history(start), id = RideID()
@@ -186,6 +283,57 @@ struct StorageTests {
     // MARK: The routes of the ride under way
 
     private func wait(_ h: RideHarness, hours: Int) { h.timers.advance(by: .seconds(hours * 3_600)) }
+
+    /// Constructing the holder should not read its file until the first use.
+    @Test func heldRoutesAreReadOnFirstUse() {
+        let clock = ManualClock(), ride = RideID()
+        let reader = HeldRoutes(directory: storage, clock: clock)
+        let writer = HeldRoutes(directory: storage, clock: clock)
+        writer.setActive(FakeDirections.route(from: office), to: office, ride: ride)
+        writer.save()
+        writer.settle()
+        #expect(reader.active(to: office, ride: ride) != nil)
+        writer.clear()
+        writer.settle()
+        #expect(reader.active(to: office, ride: ride) != nil, "the file is read only once")
+    }
+
+    /// A skipped stop cannot be part of a later offline leg.
+    @Test func skippingAStopRemovesItsHeldLeg() throws {
+        let h = harness()
+        h.model.recovery.setEnabled(true)
+        h.startRide(stop: h.fuel)
+        let ride = try #require(h.model.ride?.id)
+        let leg = try #require(h.spy.legs.first)
+        leg.answer(FakeDirections.route(from: h.fuel.coordinate))
+        let preferences = h.model.routePreferences
+        #expect(h.model.heldRoutes.leg(from: h.fuel.coordinate, to: h.office, preferences: preferences, ride: ride) != nil)
+        h.wait()
+        h.model.skipStop()
+        h.spy.pendingRoute?(.success(h.spy.options))
+        #expect(h.model.ride?.phase == .toFinal)
+        #expect(h.model.heldRoutes.leg(from: h.fuel.coordinate, to: h.office, preferences: preferences, ride: ride) == nil)
+        h.model.heldRoutes.settle()
+        let reopened = HeldRoutes(directory: storage, clock: h.clock)
+        #expect(reopened.leg(from: h.fuel.coordinate, to: h.office, preferences: preferences, ride: ride) == nil)
+    }
+
+    /// Pruning one ride keeps its remaining legs and cannot affect another ride.
+    @Test func heldLegPruningUsesBothEndpointsAndTheRide() {
+        let clock = ManualClock(), held = HeldRoutes(directory: storage, clock: clock)
+        let ride = RideID(), other = RideID(), preferences = RoutePreferences()
+        let first = office, skipped = Coordinate(latitude: 12.98, longitude: 77.60)!, last = Coordinate(latitude: 12.99, longitude: 77.61)!
+        let route = FakeDirections.route(from: first)
+        held.add(.init(from: first, to: skipped, preferences: preferences, route: route), ride: ride)
+        held.add(.init(from: skipped, to: last, preferences: preferences, route: route), ride: ride)
+        held.add(.init(from: first, to: last, preferences: preferences, route: route), ride: ride)
+        held.keepLegs(among: [first, last], ride: other)
+        #expect(held.leg(from: first, to: skipped, preferences: preferences, ride: ride) != nil)
+        held.keepLegs(among: [first, last], ride: ride)
+        #expect(held.leg(from: first, to: skipped, preferences: preferences, ride: ride) == nil)
+        #expect(held.leg(from: skipped, to: last, preferences: preferences, ride: ride) == nil)
+        #expect(held.leg(from: first, to: last, preferences: preferences, ride: ride) != nil)
+    }
 
     @Test func aRouteForTheWayOnIsNotUsedTheNextDay() {
         let h = harness(), later = FakeDirections.route(from: h.fuel.coordinate)

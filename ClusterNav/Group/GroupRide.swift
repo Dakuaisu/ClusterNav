@@ -58,6 +58,12 @@ final class GroupRide {
     var name: String {
         didSet { defaults.set(GroupMessage.cleaned(name), forKey: Self.nameKey) }
     }
+    var announcesArrivals: Bool {
+        didSet {
+            defaults.set(announcesArrivals, forKey: Self.arrivalKey)
+            if !announcesArrivals { arrivalWatch = GroupArrivalWatch() }
+        }
+    }
     /// How far apart is worth a warning; 0 turns it off.
     var warnMetres: Double {
         didSet {
@@ -91,9 +97,13 @@ final class GroupRide {
     @ObservationIgnored var onSharingChange: ((Bool) -> Void)?
     /// Riders or the meeting point changed and the map should follow.
     @ObservationIgnored var onMapChange: (() -> Void)?
-    @ObservationIgnored var speak: ((SpokenLine) -> Void)?
+    @ObservationIgnored private var shownMarkers: [GroupMarker] = []
+    @ObservationIgnored private var shownMeeting: Coordinate?
+    @ObservationIgnored private var shownHazards: [HazardPin] = []
+    @ObservationIgnored var speak: ((SpokenLine, _ essential: Bool) -> Void)?
     @ObservationIgnored var routeProgress: () -> (line: RouteLine, along: Double)? = { nil }
     @ObservationIgnored var savesEnergy: () -> Bool = { false }
+    @ObservationIgnored var arrivalPlaces: () -> [GroupArrivalWatch.Place] = { [] }
 
     let relayHost: String?
     @ObservationIgnored private let transport: GroupTransport
@@ -104,6 +114,8 @@ final class GroupRide {
     @ObservationIgnored private var position: LocationSample? {
         didSet { if knowsPosition != (position != nil) { knowsPosition = position != nil } }
     }
+    @ObservationIgnored private var markedHazards: [MarkedHazard] = []
+    @ObservationIgnored private var lastHazardMark: MonotonicInstant?
     @ObservationIgnored private var note: OutgoingNote?
     /// A call for help, or its taking back, that goes on once the newer message is over.
     @ObservationIgnored private var interrupted: OutgoingNote?
@@ -127,6 +139,8 @@ final class GroupRide {
     @ObservationIgnored private var calls: [(rider: UUID, text: String)] = []
     @ObservationIgnored private var warned: Set<UUID> = []
     @ObservationIgnored private var apartSince: [UUID: MonotonicInstant] = [:]
+    @ObservationIgnored private var arrivalWatch = GroupArrivalWatch()
+    @ObservationIgnored private var hazardPlanner = RoadAlertPlanner<UUID>(leastLead: 250)
     @ObservationIgnored private var planSentAt: MonotonicInstant?
     /// The relay has a message with this rider's plan for whoever joins later.
     @ObservationIgnored private var planIsKept = false
@@ -140,6 +154,11 @@ final class GroupRide {
         let plan: Int64?
         /// Takes the place of a plan the relay kept.
         let clearsKept: Bool
+    }
+
+    private struct MarkedHazard {
+        let hazard: GroupMessage.Hazard
+        let markedAt: MonotonicInstant
     }
 
     private struct OutgoingNote {
@@ -174,6 +193,7 @@ final class GroupRide {
     static let groupFull = 4_001
     private static let nameKey = "groupRiderName"
     private static let warnKey = "groupWarnMetres"
+    private static let arrivalKey = "groupAnnouncesArrivals"
 
     init(relayHost: String?, transport: GroupTransport, clock: RideClock, timers: RideTimers, storage: URL,
          defaults: UserDefaults) {
@@ -184,6 +204,7 @@ final class GroupRide {
         self.defaults = defaults
         now = clock.now
         name = defaults.string(forKey: Self.nameKey) ?? ""
+        announcesArrivals = defaults.bool(forKey: Self.arrivalKey)
         warnMetres = defaults.object(forKey: Self.warnKey) as? Double ?? 2_000
         file = RecordFile(directory: storage, name: "group.json", schemaVersion: 1, maxBytes: 10_000)
         if let saved = (try? file.load()) ?? nil {
@@ -207,6 +228,13 @@ final class GroupRide {
     private static func isCurrent(_ membership: Membership, at now: Date) -> Bool {
         // The clock may have been corrected a little since.
         (-300..<lifetime).contains(now.timeIntervalSince(membership.joinedAt))
+    }
+
+    func reopen() {
+        guard file.isUnavailable, membership == nil else { return }
+        if let saved = (try? file.load()) ?? nil {
+            if Self.isCurrent(saved, at: clock.wallNow) { rejoinable = saved } else { try? file.delete() }
+        }
     }
 
     // MARK: Joining and leaving
@@ -293,16 +321,20 @@ final class GroupRide {
         connection = .offline
         roster = GroupRoster()
         position = nil
+        markedHazards = []
+        lastHazardMark = nil
         (note, interrupted) = (nil, nil)
         lastSent = nil
         warned = []
         apartSince = [:]
+        arrivalWatch = GroupArrivalWatch()
+        hazardPlanner = RoadAlertPlanner<UUID>(leastLead: 250)
         offeredPlan = nil
         planIsWaiting = false
         meetIsWaiting = false
         noteIsWaiting = false
         onSharingChange?(false)
-        onMapChange?()
+        showMapChange()
     }
 
     func forget() {
@@ -315,7 +347,25 @@ final class GroupRide {
     func moved(to sample: LocationSample) {
         guard isActive else { return }
         position = sample
+        alertForHazards(from: sample)
         if lastSent == nil { sendIfDue() }
+    }
+
+    @discardableResult
+    func mark(_ kind: GroupMessage.HazardKind) -> Bool {
+        guard isActive, let position,
+              lastHazardMark.map({ clock.now.duration(since: $0) >= .seconds(3) }) ?? true else { return false }
+        let pin = GroupMessage.Hazard(kind: kind, at: position.coordinate, age: 0)
+        markedHazards = Array(([MarkedHazard(hazard: pin, markedAt: clock.now)] + markedHazards).prefix(4))
+        lastHazardMark = clock.now
+        if let rider = membership?.rider {
+            roster.addHazard(pin, by: GroupMessage.cleaned(name), rider: rider, heldFor: .zero, now: clock.now)
+            showMapChange()
+        }
+        let label = kind.rawValue
+        show(connection == .online ? "Marked \(label)" : "Marked \(label) - sends when you're back online")
+        send()
+        return true
     }
 
     /// False when it isn't taken: nothing but "all good" takes the place of a call for help that hasn't got out.
@@ -344,7 +394,7 @@ final class GroupRide {
         meetIsWaiting = true
         roster.setMeet(GroupMessage.Meet(at: place, by: GroupMessage.cleaned(name), set: stamp()))
         send()
-        onMapChange?()
+        showMapChange()
     }
 
     func offer(_ places: [GroupMessage.Plan.Place]) {
@@ -369,8 +419,15 @@ final class GroupRide {
                                   age: max(clock.wallNow.timeIntervalSince($0.timestamp), 0))
         }
         forgetOldNote()
+        markedHazards.removeAll { clock.now.duration(since: $0.markedAt) >= .seconds(1_800) }
+        let hazards = markedHazards.map { marked in
+            var hazard = marked.hazard
+            hazard.age = max(clock.now.duration(since: marked.markedAt).seconds, 0)
+            return hazard
+        }
         return GroupMessage(rider: membership?.rider ?? UUID(), sent: stamp(), name: name,
-                            position: leaving == true ? nil : current, note: note?.sent, meet: roster.meet, leaving: leaving, role: role)
+                            position: leaving == true ? nil : current, note: note?.sent, meet: roster.meet, leaving: leaving,
+                            role: role, hazards: hazards.isEmpty ? nil : hazards)
     }
 
     private func forgetOldNote() {
@@ -398,27 +455,39 @@ final class GroupRide {
         func seal(_ message: GroupMessage) -> String? {
             (try? message.sealed(for: membership.invite)).flatMap { $0.count <= GroupMessage.maxSealedLength ? $0 : nil }
         }
-        var withPlan: String?
+        var planToSend: GroupMessage.Plan?
         // Until the relay has it, it goes along each time: a busy relay drops messages.
         if let offeredPlan, planIsWaiting || planSentAt.map({ clock.now.duration(since: $0) >= Self.planInterval }) ?? true {
-            var full = message
-            full.plan = offeredPlan
-            withPlan = seal(full)
+            planToSend = offeredPlan
             planSentAt = clock.now
         }
-        // Where the rider is and whether they need help matter more than a plan that won't fit.
-        guard let sealed = withPlan ?? seal(message) else { return }
+        let plans: [GroupMessage.Plan?] = planToSend.map { [$0, nil] } ?? [nil]
+        let pins: [[GroupMessage.Hazard]?] = message.hazards.map { [$0, Array($0.prefix(1)), nil] } ?? [nil]
+        var selected: (sealed: String, hasPlan: Bool)?
+        choose: for plan in plans {
+            for hazards in pins {
+                var candidate = message
+                candidate.plan = plan
+                candidate.hazards = hazards
+                if let sealed = seal(candidate) {
+                    selected = (sealed, plan != nil)
+                    break choose
+                }
+            }
+        }
+        guard let selected else { return }
+        let sealed = selected.sealed
         lastSent = clock.now
         let asks = isWaiting && !confirms
         let clearsKept = keepsOldPlan
         if isWaiting {
             unproven.append(SentMessage(id: RelayFrame.id(of: sealed), ping: asks ? pings + 1 : nil, note: message.note?.id,
-                                        meet: message.meet?.set, plan: withPlan == nil ? nil : offeredPlan?.set, clearsKept: clearsKept))
+                                        meet: message.meet?.set, plan: selected.hasPlan ? offeredPlan?.set : nil, clearsKept: clearsKept))
             // Of a relay that never answers, the newest are enough.
             if unproven.count > Self.maxUnproven { unproven.removeFirst() }
         }
-        let keeps = confirms && (withPlan != nil || clearsKept)
-        if keeps, withPlan != nil { planIsKept = true }
+        let keeps = confirms && (selected.hasPlan || clearsKept)
+        if keeps, selected.hasPlan { planIsKept = true }
         transport.send(keeps ? RelayFrame.keep(sealed) : sealed)
         if asks { ping() }
     }
@@ -540,6 +609,7 @@ final class GroupRide {
         }
         scheduleTick()
         roster.prune(now: now)
+        checkArrivals()
         forgetOldNote()
         if let probe, now >= probe.until {
             self.probe = nil
@@ -560,7 +630,7 @@ final class GroupRide {
             }
         }
         warnAboutSeparation()
-        onMapChange?()
+        if markers != shownMarkers || meetingPoint?.at != shownMeeting || roster.hazards != shownHazards { showMapChange() }
     }
 
     private func received(_ frame: String) {
@@ -585,17 +655,28 @@ final class GroupRide {
         heard()
         now = clock.now
         for event in roster.receive(message, heldFor: held, now: now) { announce(event) }
-        onMapChange?()
+        checkArrivals()
+        showMapChange()
+    }
+
+    private func showMapChange() {
+        guard let onMapChange else { return }
+        shownMarkers = markers
+        shownMeeting = meetingPoint?.at
+        shownHazards = roster.hazards
+        onMapChange()
     }
 
     // MARK: News
 
     private func announce(_ event: GroupRoster.Event) {
         let line: SpokenLine
+        var essential = false
         switch event {
         case .joined(let rider): return show("\(Self.called(rider)) joined")
         case .left(let rider): return show("\(Self.called(rider)) left the group")
         case .note(let id, let rider, let kind):
+            essential = kind == .help
             line = SpokenLine("\(Self.called(rider)): \(Self.label(kind))",
                               "\(Self.called(rider, in: .spanish)): \(Self.label(kind, in: .spanish))")
             if kind == .help {
@@ -617,9 +698,18 @@ final class GroupRide {
             offeredPlan = nil
             planIsWaiting = false
             line = SpokenLine("\(Self.called(rider)) shared a route to follow", "\(Self.called(rider, in: .spanish)) compartió una ruta para seguir")
+        case .hazard(let id, let rider, let kind):
+            let words = Self.hazardWords(kind)
+            let article = kind == .pothole || kind == .roadblock ? "a " : ""
+            let text = "\(Self.called(rider)) marked \(article)\(words.english)"
+            show(text)
+            if let pin = roster.hazards.first(where: { $0.id == id }), isAhead(pin) {
+                speak?(SpokenLine(text + " ahead", "\(Self.called(rider, in: .spanish)) marcó \(words.spanish) adelante"), true)
+            }
+            return
         }
         show(line.english)
-        speak?(line)
+        speak?(line, essential)
     }
 
     private func show(_ text: String) {
@@ -643,6 +733,57 @@ final class GroupRide {
         showCalls()
     }
 
+    private static func hazardWords(_ kind: GroupMessage.HazardKind) -> SpokenLine {
+        switch kind {
+        case .pothole: SpokenLine("pothole", "un bache")
+        case .gravel: SpokenLine("gravel", "gravilla")
+        case .water: SpokenLine("water", "agua")
+        case .police: SpokenLine("police", "policía")
+        case .roadblock: SpokenLine("roadblock", "una vía cortada")
+        }
+    }
+
+    private func isAhead(_ pin: HazardPin) -> Bool {
+        guard let position, clock.wallNow.timeIntervalSince(position.timestamp) < GroupRoster.staleAfter.seconds else { return false }
+        if let route = routeProgress(), let along = route.line.along(pin.at, near: route.along, within: 40) {
+            return along > route.along
+        }
+        guard let course = position.course, position.coordinate.distance(to: pin.at) <= 5_000 else { return false }
+        let bearing = position.coordinate.bearing(to: pin.at)
+        let difference = (bearing - course + 540).truncatingRemainder(dividingBy: 360) - 180
+        return abs(difference) <= 60
+    }
+
+    private func alertForHazards(from sample: LocationSample) {
+        let others = roster.hazards.filter { $0.rider != membership?.rider }
+        let candidates = others.map { RoadAlertPlanner<UUID>.Candidate(id: $0.id, at: $0.at) }
+        for alert in hazardPlanner.check(candidates, from: sample, route: routeProgress()) {
+            guard let pin = others.first(where: { $0.id == alert.id }) else { continue }
+            let words = Self.hazardWords(pin.kind)
+            let name = Self.called(pin.by), nombre = Self.called(pin.by, in: .spanish)
+            let line = SpokenLine("\(words.english.capitalized) in \(VoicePromptPlanner.spoken(alert.metres)), marked by \(name).",
+                                  "\(words.spanish.capitalized) en \(VoicePromptPlanner.spoken(alert.metres, in: .spanish)), marcado por \(nombre).")
+            show(line.english)
+            speak?(line, true)
+        }
+    }
+
+    private func checkArrivals() {
+        guard announcesArrivals else { return }
+        var places = arrivalPlaces()
+        if let point = meetingPoint?.at { places.append(.init(at: point, label: "the meeting point")) }
+        places += ((roster.plan?.places ?? []) + (offeredPlan?.places ?? [])).map { .init(at: $0.at, label: $0.label) }
+        var seen: Set<GroupArrivalWatch.Place> = []
+        places = places.filter { seen.insert($0).inserted }
+        for arrival in arrivalWatch.check(riders: roster.riders, places: places, now: now) {
+            let spanishPlace = arrival.place == "the meeting point" ? "al punto de encuentro" : "a \(arrival.place)"
+            let line = SpokenLine("\(Self.called(arrival.rider)) reached \(arrival.place)",
+                                  "\(Self.called(arrival.rider, in: .spanish)) llegó \(spanishPlace)")
+            show(line.english)
+            speak?(line, false)
+        }
+    }
+
     /// Once per separation: a friend far behind, or the lead far ahead.
     private func warnAboutSeparation() {
         let knowsWhere = position.map { clock.wallNow.timeIntervalSince($0.timestamp) < GroupRoster.staleAfter.seconds } ?? false
@@ -662,15 +803,16 @@ final class GroupRide {
             let since = apartSince[rider.id] ?? now
             apartSince[rider.id] = since
             guard now.duration(since: since) >= Self.apartFor, warned.insert(rider.id).inserted else { continue }
-            let far = Int((gap.metres / 1_000).rounded()), plural = gap.metres < 1_500 ? "" : "s"
+            let metres = Int(gap.metres.rounded())
+            let far = VoicePromptPlanner.spoken(metres), lejos = VoicePromptPlanner.spoken(metres, in: .spanish)
             let name = Self.called(rider.name), nombre = Self.called(rider.name, in: .spanish)
             let line = gap.side == .ahead
-                ? SpokenLine("You are \(far) kilometre\(plural) behind \(name), the lead",
-                             "Vas \(far) kilómetro\(plural) detrás de \(nombre), que va al frente")
-                : SpokenLine("\(name)\(rider.role == .sweep ? ", the sweep," : "") is \(far) kilometre\(plural) behind",
-                             "\(nombre)\(rider.role == .sweep ? ", que cierra el grupo," : "") va \(far) kilómetro\(plural) atrás")
+                ? SpokenLine("You are \(far) behind \(name), the lead",
+                             "Vas \(lejos) detrás de \(nombre), que va al frente")
+                : SpokenLine("\(name)\(rider.role == .sweep ? ", the sweep," : "") is \(far) behind",
+                             "\(nombre)\(rider.role == .sweep ? ", que cierra el grupo," : "") va \(lejos) atrás")
             show(line.english)
-            speak?(line)
+            speak?(line, false)
         }
     }
 
