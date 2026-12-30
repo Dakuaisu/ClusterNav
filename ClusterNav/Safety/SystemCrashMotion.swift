@@ -52,8 +52,11 @@ final class SystemCrashMotion: CrashMotionClient {
         guard current != .denied, current != .restricted, current != .unavailable else { onStatus?(current); return }
         let id = UUID()
         generation = id
-        motionTime = MotionTimestampAdmission()
-        altitudeTime = MotionTimestampAdmission()
+        let before = clock.now
+        let baseline = MotionUptimeClock.read()
+        let now = clock.now
+        motionTime.begin(receivedUptime: baseline, before: before, at: now)
+        altitudeTime.begin(receivedUptime: baseline, before: before, at: now)
         reported = nil
         report(current)
         manager.deviceMotionUpdateInterval = 0.02
@@ -87,15 +90,21 @@ final class SystemCrashMotion: CrashMotionClient {
     }
 
     private func receive(_ raw: RawMotion, generation id: UUID) {
-        guard generation == id,
-              let measured = motionTime.accept(timestamp: raw.timestamp, receivedUptime: ProcessInfo.processInfo.systemUptime, at: clock.now) else { return }
+        guard generation == id else { return }
+        let before = clock.now
+        let uptime = MotionUptimeClock.read()
+        let now = clock.now
+        guard let measured = motionTime.accept(timestamp: raw.timestamp, receivedUptime: uptime, before: before, at: now) else { return }
         report(status)
         onSample?(CrashMotionSample(measuredAt: measured, totalAccelerationG: raw.total, gravityG: raw.gravity, rotationRadians: raw.rotation))
     }
 
     private func receiveAltitude(_ height: Double, timestamp: TimeInterval, generation id: UUID) {
-        guard generation == id, height.isFinite,
-              let measured = altitudeTime.accept(timestamp: timestamp, receivedUptime: ProcessInfo.processInfo.systemUptime, at: clock.now) else { return }
+        guard generation == id, height.isFinite else { return }
+        let before = clock.now
+        let uptime = MotionUptimeClock.read()
+        let now = clock.now
+        guard let measured = altitudeTime.accept(timestamp: timestamp, receivedUptime: uptime, before: before, at: now) else { return }
         onAltitude?(height, measured)
     }
 
