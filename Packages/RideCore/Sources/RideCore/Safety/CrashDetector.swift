@@ -33,7 +33,12 @@ public struct CrashDetector: Sendable {
     }
 
     public let tuning: CrashTuning
+    private static let maximumSpeedHistorySamples = 128
     private var speed: Speed?
+    private var earlierSpeeds: [Speed] = []
+    private var firstEvictedSpeed: Speed?
+    private var secondEvictedAt: MonotonicInstant?
+    private var lastEvictedSpeed: Speed?
     private var lastMotion: MonotonicInstant?
     private var filteredAcceleration: Double?
     private var history: [EarlierMotion] = []
@@ -72,6 +77,15 @@ public struct CrashDetector: Sendable {
                 current.tilted = false
             }
             candidate = current
+        }
+        if let speed {
+            earlierSpeeds.append(speed)
+            if earlierSpeeds.count > Self.maximumSpeedHistorySamples {
+                let evicted = earlierSpeeds.removeFirst()
+                if firstEvictedSpeed == nil { firstEvictedSpeed = evicted }
+                else if secondEvictedAt == nil { secondEvictedAt = evicted.measuredAt }
+                lastEvictedSpeed = evicted
+            }
         }
         speed = Speed(measuredAt: fix.measuredAt, expiresAt: min(fix.expiresAt, fix.measuredAt + tuning.maximumGPSAge),
                       metresPerSecond: value)
@@ -129,7 +143,7 @@ public struct CrashDetector: Sendable {
                 }
             }
         } else if !completed, total >= tuning.impactG, !aboveImpact {
-            let before = currentSpeed(at: at).flatMap { $0.metresPerSecond > tuning.minimumRideSpeed ? $0.metresPerSecond : nil }
+            let before = speedAtImpact(at).flatMap { $0.metresPerSecond > tuning.minimumRideSpeed ? $0.metresPerSecond : nil }
             candidate = Candidate(startedAt: at, peakAt: at, peakG: total, beforeSpeed: before,
                                   suspectedDrop: hasFreeFall(), referenceGravity: history.last?.gravity)
         }
@@ -158,6 +172,18 @@ public struct CrashDetector: Sendable {
     private func currentSpeed(at now: MonotonicInstant) -> Speed? {
         guard let speed, speed.measuredAt <= now, now < speed.expiresAt else { return nil }
         return speed
+    }
+
+    private func speedAtImpact(_ at: MonotonicInstant) -> Speed? {
+        let preceding = speed.flatMap { $0.measuredAt <= at ? $0 : nil }
+            ?? earlierSpeeds.last { $0.measuredAt <= at }
+            ?? lastEvictedSpeed.flatMap { $0.measuredAt <= at ? $0 : nil }
+            ?? firstEvictedSpeed.flatMap {
+                $0.measuredAt <= at && (secondEvictedAt.map { at < $0 } ?? true) ? $0 : nil
+            }
+        // An expired newer fix still supersedes an older, longer-lived fix.
+        guard let preceding, at < preceding.expiresAt else { return nil }
+        return preceding
     }
 
     private func hasFreeFall() -> Bool {

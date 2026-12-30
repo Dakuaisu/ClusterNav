@@ -127,6 +127,114 @@ struct CrashDetectorTests {
         #expect(peak.speedBeforeMetresPerSecond == nil)
     }
 
+    @Test func aLaterGPSCallbackDoesNotHideTheLatestPreImpactSpeed() throws {
+        var detector = CrashDetector()
+        _ = detector.accept(fix(0, speed: 8), at: time(0))
+        _ = detector.accept(fix(500, speed: 9), at: time(500))
+        _ = detector.accept(fix(1_000, speed: 0), at: time(1_000))
+        _ = detector.accept(motion(950, total: .init(x: 0, y: 0, z: -5)), at: time(1_000))
+        let peak = try #require(peaks(detector.accept(motion(1_450), at: time(1_450))).first)
+        #expect(peak.speedBeforeMetresPerSecond == 9)
+    }
+
+    @Test func aBackdatedImpactCanStillConfirmWithFreshPostImpactEvidence() {
+        var tuning = CrashTuning()
+        tuning.filterAlpha = 1
+        var detector = CrashDetector(tuning: tuning)
+        _ = detector.accept(fix(0, speed: 9), at: time(0))
+        _ = detector.accept(fix(1_000, speed: 0), at: time(1_000))
+        var events = detector.accept(motion(950, total: .init(x: 0, y: 0, z: -5)), at: time(1_000))
+        for ms in stride(from: 1_100, through: 7_000, by: 100) {
+            if ms.isMultiple(of: 1_000) { events += detector.accept(fix(ms, speed: 0), at: time(ms)) }
+            events += detector.accept(motion(ms), at: time(ms))
+        }
+        #expect(crashes(events).count == 1)
+        #expect(crashes(events).first?.speedBeforeMetresPerSecond == 9)
+    }
+
+    @Test func rejectedGPSCallbacksCannotReplaceValidPreImpactSpeed() throws {
+        var detector = CrashDetector()
+        _ = detector.accept(fix(0, speed: 9), at: time(0))
+        _ = detector.accept(fix(800, speed: 0, accuracy: 80), at: time(800))
+        _ = detector.accept(fix(1_100, speed: 0), at: time(1_000))
+        _ = detector.accept(fix(0, speed: 0), at: time(1_000))
+        _ = detector.accept(motion(950, total: .init(x: 0, y: 0, z: -5)), at: time(1_000))
+        let peak = try #require(peaks(detector.accept(motion(1_450), at: time(1_450))).first)
+        #expect(peak.speedBeforeMetresPerSecond == 9)
+    }
+
+    @Test func aBurstOfLaterFixesDoesNotEraseTheOnlyPreImpactSpeed() throws {
+        var detector = CrashDetector()
+        _ = detector.accept(fix(0, speed: 9), at: time(0))
+        for ms in 101...230 { _ = detector.accept(fix(ms, speed: 0), at: time(ms)) }
+        _ = detector.accept(motion(100, total: .init(x: 0, y: 0, z: -5)), at: time(230))
+        let peak = try #require(peaks(detector.accept(motion(600), at: time(600))).first)
+        #expect(peak.speedBeforeMetresPerSecond == 9)
+    }
+
+    @Test func aBurstOfLaterFixesKeepsTheNewestEvictedPreImpactSpeed() throws {
+        var detector = CrashDetector()
+        _ = detector.accept(fix(0, speed: 8), at: time(0))
+        _ = detector.accept(fix(50, speed: 9), at: time(50))
+        for ms in 101...229 { _ = detector.accept(fix(ms, speed: 0), at: time(ms)) }
+        _ = detector.accept(motion(100, total: .init(x: 0, y: 0, z: -5)), at: time(229))
+        let peak = try #require(peaks(detector.accept(motion(600), at: time(600))).first)
+        #expect(peak.speedBeforeMetresPerSecond == 9)
+    }
+
+    @Test func aHistoryGapCannotReviveAnOlderMovingFix() throws {
+        var detector = CrashDetector()
+        _ = detector.accept(fix(0, speed: 9), at: time(0))
+        _ = detector.accept(fix(50, speed: 0), at: time(50))
+        _ = detector.accept(fix(60, speed: 0), at: time(60))
+        for ms in 101...230 { _ = detector.accept(fix(ms, speed: 0), at: time(ms)) }
+        _ = detector.accept(motion(55, total: .init(x: 0, y: 0, z: -5)), at: time(230))
+        let peak = try #require(peaks(detector.accept(motion(555), at: time(555))).first)
+        #expect(peak.speedBeforeMetresPerSecond == nil)
+    }
+
+    @Test func anEvictedBoundaryInsideAnUnknownGapFailsClosed() throws {
+        var detector = CrashDetector()
+        _ = detector.accept(fix(0, speed: 8), at: time(0))
+        _ = detector.accept(fix(50, speed: 9), at: time(50))
+        _ = detector.accept(fix(60, speed: 9), at: time(60))
+        for ms in 101...230 { _ = detector.accept(fix(ms, speed: 0), at: time(ms)) }
+        _ = detector.accept(motion(50, total: .init(x: 0, y: 0, z: -5)), at: time(230))
+        let peak = try #require(peaks(detector.accept(motion(550), at: time(550))).first)
+        #expect(peak.speedBeforeMetresPerSecond == nil)
+    }
+
+    @Test func aNewerStoppedPreImpactFixCannotFallBackToAnOlderMovingFix() throws {
+        var detector = CrashDetector()
+        _ = detector.accept(fix(0, speed: 9), at: time(0))
+        _ = detector.accept(fix(800, speed: 0), at: time(800))
+        _ = detector.accept(fix(1_000, speed: 0), at: time(1_000))
+        _ = detector.accept(motion(950, total: .init(x: 0, y: 0, z: -5)), at: time(1_000))
+        let peak = try #require(peaks(detector.accept(motion(1_450), at: time(1_450))).first)
+        #expect(peak.speedBeforeMetresPerSecond == nil)
+    }
+
+    @Test func anExpiredNewerPreImpactFixCannotReviveAnOlderFix() throws {
+        var detector = CrashDetector()
+        _ = detector.accept(fix(0, speed: 9), at: time(0))
+        let newer = fix(1_000, speed: 9)
+        let shortLived = AdmittedFix(sample: newer.sample, measuredAt: newer.measuredAt, expiresAt: time(1_200))
+        _ = detector.accept(shortLived, at: time(1_000))
+        _ = detector.accept(fix(1_500, speed: 0), at: time(1_500))
+        _ = detector.accept(motion(1_450, total: .init(x: 0, y: 0, z: -5)), at: time(1_500))
+        let peak = try #require(peaks(detector.accept(motion(1_950), at: time(1_950))).first)
+        #expect(peak.speedBeforeMetresPerSecond == nil)
+    }
+
+    @Test func anExpiredPreImpactFixStaysExpiredAfterANewerCallback() throws {
+        var detector = CrashDetector()
+        _ = detector.accept(fix(0, speed: 9), at: time(0))
+        _ = detector.accept(fix(5_050, speed: 0), at: time(5_050))
+        _ = detector.accept(motion(5_000, total: .init(x: 0, y: 0, z: -5)), at: time(5_050))
+        let peak = try #require(peaks(detector.accept(motion(5_500), at: time(5_500))).first)
+        #expect(peak.speedBeforeMetresPerSecond == nil)
+    }
+
     @Test func impactThresholdComesFromTuning() {
         var tuning = CrashTuning()
         tuning.impactG = 6
