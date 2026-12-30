@@ -472,6 +472,7 @@ final class RideTrackStore {
 
     /// Not when a ride begins: one that ends within a minute isn't kept.
     private func makeRoom() {
+        guard !isUnavailable else { return }
         while index.count > Self.maxTracks, let oldest = index.first, delete(oldest.id) {}
     }
 

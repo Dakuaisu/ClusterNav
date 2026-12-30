@@ -293,6 +293,22 @@ struct RideTrackTests {
         #expect(opened.route(ids[0]) == nil && opened.route(ids[ids.count - 1]) != nil)
     }
 
+    @Test func finishingARideDeletesNothingWhileTheListIsIncomplete() async throws {
+        let ids = try completedTracksBeyondTheLimit()
+        let folder = directory.appendingPathComponent("PrivateRideTracks", isDirectory: true)
+        let locked = folder.appendingPathComponent("\(ids[ids.count - 1]).json")
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: locked.path) }
+        let opened = RideTrackStore(directory: directory, defaults: defaults)
+        opened.setEnabled(true)
+        let ride = RideID(), began = start.addingTimeInterval(1_000_000)
+        opened.begin(ride, startedAt: began)
+        opened.finish(ride, now: began.addingTimeInterval(120))
+        await opened.settle()
+        #expect(opened.isUnavailable)
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("\(ids[0]).json").path))
+    }
+
     @Test func theLongestRecordingCanBeReadBackAsARoute() throws {
         let long = 1.0 / 3
         let navigation = TrackNavigation(state: "active", sequence: 1_000, generation: 100, maneuver: "roundaboutCounterClockwise", stepMetres: 100_000,
