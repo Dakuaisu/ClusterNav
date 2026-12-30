@@ -3,6 +3,7 @@ package com.clusternav.core.packs
 import java.io.File
 import java.io.FileInputStream
 import java.security.MessageDigest
+import java.util.Locale
 
 object FileDigest {
     private const val PIECE_BYTES = 1 shl 20
@@ -17,6 +18,6 @@ object FileDigest {
                 digest.update(buffer, 0, read)
             }
         }
-        return digest.digest().joinToString(separator = "") { "%02x".format(it) }
+        return digest.digest().joinToString(separator = "") { String.format(Locale.ROOT, "%02x", it.toInt() and 0xFF) }
     }
 }

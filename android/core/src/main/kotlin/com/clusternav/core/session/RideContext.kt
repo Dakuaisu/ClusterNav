@@ -3,12 +3,13 @@ package com.clusternav.core.session
 import com.clusternav.core.destinations.Coordinate
 import com.clusternav.core.routing.RoutePreferences
 import kotlinx.serialization.Serializable
+import java.util.Locale
 import java.util.UUID
 
 @Serializable
 @JvmInline
 value class RideId(val raw: String = UUID.randomUUID().toString()) {
-    override fun toString(): String = raw.uppercase()
+    override fun toString(): String = raw.uppercase(Locale.ROOT)
 }
 
 @Serializable

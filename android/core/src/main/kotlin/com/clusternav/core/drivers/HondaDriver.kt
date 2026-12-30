@@ -8,6 +8,7 @@ import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.interfaces.RSAPublicKey
 import java.security.spec.PKCS8EncodedKeySpec
+import java.util.Locale
 import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
 import kotlin.time.Duration
@@ -147,7 +148,7 @@ class HondaSession(private var key: ByteArray?) : ClusterSession {
     }
 
     override fun received(bytes: ByteArray, characteristic: String): List<ClusterStep> {
-        val ch = characteristic.uppercase()
+        val ch = characteristic.uppercase(Locale.ROOT)
         val s = stage
         return when {
             s == Stage.Status && ch == HondaGATT.SECURITY_STATUS -> {

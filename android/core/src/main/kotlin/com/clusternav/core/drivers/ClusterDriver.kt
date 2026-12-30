@@ -13,6 +13,7 @@ import com.clusternav.core.protocol.TbtFrame
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.util.Calendar
+import java.util.Locale
 import java.util.TimeZone
 import kotlin.time.Duration
 
@@ -276,7 +277,7 @@ data class ClusterProfile(
             if (tripper.accepts(name)) return tripper
             if (SuzukiModel.fromName(name) != null) return suzuki
             if (hero.accepts(name)) return hero
-            val upper = name?.uppercase().orEmpty()
+            val upper = name?.uppercase(Locale.ROOT).orEmpty()
             if (upper.contains("IQUBE")) return null
             if (upper.startsWith("KAWASAKI")) return kawasaki
             if (upper.startsWith("HONDA BTU")) return honda
@@ -288,11 +289,11 @@ data class ClusterProfile(
 
     fun accepts(name: String?): Boolean = when (id) {
         ClusterDriverId.BAJAJ_OTC, ClusterDriverId.KAWASAKI, ClusterDriverId.HONDA, ClusterDriverId.OPEN_HUD -> true
-        ClusterDriverId.TVS_NTORQ -> name?.uppercase()?.contains("IQUBE") != true
-        ClusterDriverId.HERO_XPULSE -> name?.uppercase()?.startsWith("MDL01") == true
-        ClusterDriverId.MV_AGUSTA -> name?.uppercase()?.let { it.contains("BRUTALE") || it.startsWith("MV") } == true
+        ClusterDriverId.TVS_NTORQ -> name?.uppercase(Locale.ROOT)?.contains("IQUBE") != true
+        ClusterDriverId.HERO_XPULSE -> name?.uppercase(Locale.ROOT)?.startsWith("MDL01") == true
+        ClusterDriverId.MV_AGUSTA -> name?.uppercase(Locale.ROOT)?.let { it.contains("BRUTALE") || it.startsWith("MV") } == true
         ClusterDriverId.SUZUKI_CONNECT -> SuzukiModel.fromName(name) != null
-        ClusterDriverId.TRIPPER_POD -> name?.trim()?.uppercase() == "RE_DISP"
+        ClusterDriverId.TRIPPER_POD -> name?.trim()?.uppercase(Locale.ROOT) == "RE_DISP"
     }
 
     fun accepts(names: List<String>): Boolean =

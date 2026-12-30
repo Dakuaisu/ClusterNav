@@ -18,7 +18,7 @@ data class GroupInvite(val secret: ByteArray) {
 
     val room: String
         get() = hkdfSha256(secret, "clusternav group room v1".encodeToByteArray(), 16)
-            .joinToString("") { "%02x".format(it) }
+            .joinToString("") { String.format(Locale.ROOT, "%02x", it.toInt() and 0xFF) }
 
     internal val keyBytes: ByteArray
         get() = hkdfSha256(secret, "clusternav group key v1".encodeToByteArray(), 32)

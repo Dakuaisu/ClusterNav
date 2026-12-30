@@ -2,11 +2,12 @@ package com.clusternav.core.domain
 
 import com.clusternav.core.protocol.Maneuver
 import com.clusternav.core.protocol.RoundaboutDirection
+import java.util.Locale
 import java.util.UUID
 
 @JvmInline
 value class SessionId(val raw: UUID = UUID.randomUUID()) {
-    override fun toString(): String = raw.toString().uppercase()
+    override fun toString(): String = raw.toString().uppercase(Locale.ROOT)
 }
 
 @JvmInline

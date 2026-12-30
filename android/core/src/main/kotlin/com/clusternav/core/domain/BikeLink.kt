@@ -121,7 +121,7 @@ object ClusterGATT {
     // Only favourites (0910) and recent calls (0B10) indicate a colour Bajaj cluster;
     // mono N160 also exposes playlist (0510).
     fun isColourBajajCluster(characteristicUuids: Set<String>): Boolean {
-        val upper = characteristicUuids.map { it.uppercase() }.toSet()
+        val upper = characteristicUuids.map { BluetoothUuid.canonical(it) }.toSet()
         return FAVOURITES in upper || RECENT_CALLS in upper
     }
 }

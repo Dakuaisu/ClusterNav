@@ -3,6 +3,7 @@ package com.clusternav.core.drivers
 import com.clusternav.core.protocol.Maneuver
 import java.math.BigDecimal
 import java.text.Normalizer
+import java.util.Locale
 import kotlin.math.round
 import kotlin.math.roundToInt
 import kotlin.time.Duration
@@ -115,7 +116,7 @@ class HeroDriver : ClusterDriver {
         fun navigation(letter: Char, step: Int, clock: ClusterClock?, remaining: Int, road: String): ByteArray {
             val still = letter == 'G' || letter == 'H'
             val time = clock?.let {
-                "%02d%s%02d".format(it.hour12, if (it.isPM) "p" else "a", it.clampedMinute)
+                String.format(Locale.ROOT, "%02d%s%02d", it.hour12, if (it.isPM) "p" else "a", it.clampedMinute)
             } ?: "00a00"
             return frame("1$letter" + (if (still) "000001" else distance(step)) + time + "m000" + remaining(remaining) + "~~~~~04" + road(road))
         }

@@ -3,6 +3,7 @@ package com.clusternav.core.drivers
 import com.clusternav.core.protocol.GeneralStatusEncoder
 import com.clusternav.core.protocol.Maneuver
 import com.clusternav.core.protocol.RoundaboutDirection
+import java.util.Locale
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -39,7 +40,7 @@ data class SuzukiModel(
         )
 
         fun fromName(name: String?): SuzukiModel? {
-            val clean = name?.trim()?.uppercase() ?: return null
+            val clean = name?.trim()?.uppercase(Locale.ROOT) ?: return null
             if (clean.length != 12 || !clean.startsWith("S")) return null
             val rest = clean.drop(1)
             val spec = known.firstOrNull { rest.startsWith(it.code) } ?: return null
@@ -78,9 +79,9 @@ internal object SuzukiFrame {
     fun distance(metres: Int): Pair<String, String> {
         val m = maxOf(metres, 0)
         return when {
-            m < 1_000 -> "%04d".format(m) to "M"
-            m < 100_000 -> "%02d.%d".format(m / 1_000, (m / 100) % 10) to "K"
-            else -> "%04d".format(minOf(m / 1_000, 9_999)) to "K"
+            m < 1_000 -> String.format(Locale.ROOT, "%04d", m) to "M"
+            m < 100_000 -> String.format(Locale.ROOT, "%02d.%d", m / 1_000, (m / 100) % 10) to "K"
+            else -> String.format(Locale.ROOT, "%04d", minOf(m / 1_000, 9_999)) to "K"
         }
     }
 }
@@ -158,7 +159,7 @@ class SuzukiDriver(val model: SuzukiModel) : ClusterDriver {
         SuzukiFrame.put(near.first + near.second, 4, b)
         val timeText = arrival?.let { (h24, m) ->
             val clk = ClusterClock(h24, m, 0)
-            "%02d%02d%s".format(clk.hour12, clk.clampedMinute, if (clk.isPM) "PM" else "AM")
+            String.format(Locale.ROOT, "%02d%02d%s", clk.hour12, clk.clampedMinute, if (clk.isPM) "PM" else "AM")
         } ?: "000000"
         SuzukiFrame.put(timeText, 9, b)
         SuzukiFrame.put(far.first + far.second, 18, b)
@@ -190,7 +191,7 @@ class SuzukiDriver(val model: SuzukiModel) : ClusterDriver {
             } else {
                 (0x30 + signalBars.coerceIn(0, 3)).toByte()
             }
-            SuzukiFrame.put("%02d%02d%02dNN".format(clock.hour12, clock.clampedMinute, clock.clampedSecond), 8, b)
+            SuzukiFrame.put(String.format(Locale.ROOT, "%02d%02d%02dNN", clock.hour12, clock.clampedMinute, clock.clampedSecond), 8, b)
             if (model.family == SuzukiModel.Family.B) {
                 b[21] = 0
                 b[22] = 0

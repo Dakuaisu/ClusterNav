@@ -1,8 +1,10 @@
 package com.clusternav.core.protocol
 
+import java.util.Locale
+
 object HexBytes {
     fun parse(text: String): ByteArray? {
-        val groups = text.lowercase()
+        val groups = text.lowercase(Locale.ROOT)
             .split(' ', '\t', '\n', '\r', ',', ':', '-')
             .filter { it.isNotEmpty() }
             .map { if (it.startsWith("0x")) it.drop(2) else it }
@@ -28,7 +30,7 @@ object HexBytes {
             if (index > 0 && index % step == 0) sb.append(' ')
             val v = b.toInt() and 0xFF
             if (v < 0x10) sb.append('0')
-            sb.append(v.toString(16).uppercase())
+            sb.append(v.toString(16).uppercase(Locale.ROOT))
         }
         return sb.toString()
     }
