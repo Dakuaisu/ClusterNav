@@ -29,14 +29,22 @@ final class SystemWatchLink: NSObject, WatchLink, WCSessionDelegate {
     }
 
     func send(_ event: WatchEvent) {
+        sendMessage(.event(event))
+    }
+
+    func sendSnapshot(_ snapshot: WatchSnapshot) {
+        sendMessage(.snapshot(snapshot))
+    }
+
+    private func sendMessage(_ message: WatchMessage) {
         guard isReachable, let session else { return }
         do {
-            let data = try JSONEncoder().encode(WatchMessage.event(event))
+            let data = try JSONEncoder().encode(message)
             session.sendMessageData(data, replyHandler: nil) { _ in
-                Self.log.error("Watch transition delivery failed")
+                Self.log.error("Watch immediate message delivery failed")
             }
         } catch {
-            Self.log.error("Watch transition encoding failed")
+            Self.log.error("Watch immediate message encoding failed")
         }
     }
 

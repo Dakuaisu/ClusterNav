@@ -6,7 +6,12 @@ protocol WatchLink: AnyObject {
     var isReachable: Bool { get }
     var onOkay: ((WatchOkay) -> Void)? { get set }
     func update(_ snapshot: WatchSnapshot)
+    func sendSnapshot(_ snapshot: WatchSnapshot)
     func send(_ event: WatchEvent)
+}
+
+extension WatchLink {
+    func sendSnapshot(_ snapshot: WatchSnapshot) {}
 }
 
 @MainActor
@@ -65,7 +70,11 @@ final class WatchCoordinator {
     private func send(_ events: [CompanionFeed.Event]) {
         guard link.isReachable, let latest else { return }
         for event in events {
-            link.send(WatchEvent(id: UUID(), sentAt: clock.wallNow, snapshot: latest, cue: Self.cue(for: event)))
+            if case .newStep = event {
+                link.sendSnapshot(latest)
+            } else if let cue = Self.cue(for: event) {
+                link.send(WatchEvent(id: UUID(), sentAt: clock.wallNow, snapshot: latest, cue: cue))
+            }
         }
     }
 
@@ -75,9 +84,10 @@ final class WatchCoordinator {
         crash.okay(okay.incident)
     }
 
-    private static func cue(for event: CompanionFeed.Event) -> WatchCue {
+    private static func cue(for event: CompanionFeed.Event) -> WatchCue? {
         switch event {
-        case .newStep(let step), .approach(let step):
+        case .newStep: nil
+        case .approach(let step):
             switch step.maneuver {
             case .turnLeft, .sharpLeft, .slightLeft, .keepLeft, .forkLeft, .rampLeft, .uTurnLeft: .left
             case .turnRight, .sharpRight, .slightRight, .keepRight, .forkRight, .rampRight, .uTurnRight: .right
