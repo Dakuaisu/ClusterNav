@@ -74,7 +74,11 @@ class AndroidBleLink(
     private val prefs: SharedPreferences,
     private val hondaKeyStore: HondaKeyStore,
     private val onRefreshPhoneStatus: () -> Unit = {},
-    private val reconnectPolicy: ReconnectPolicy = ReconnectPolicy()
+    private val reconnectPolicy: ReconnectPolicy = ReconnectPolicy(),
+    private val gattConnector: (BluetoothDevice, BluetoothGattCallback) -> BluetoothGatt? = { device, callback ->
+        @Suppress("MissingPermission")
+        device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
+    }
 ) : BikeLinkController, ClusterWriteTransport {
 
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
@@ -174,6 +178,31 @@ class AndroidBleLink(
         }
     }
 
+    private val btStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            if (intent?.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
+            when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
+                BluetoothAdapter.STATE_OFF, BluetoothAdapter.STATE_TURNING_OFF -> {
+                    scope.launch {
+                        reconnectJob?.cancel()
+                        connectTimeoutJob?.cancel()
+                        teardownLink()
+                        lifecycle.retire()
+                        _state.value = BikeLinkState.Unavailable(BluetoothUnavailableReason.POWERED_OFF)
+                    }
+                }
+                BluetoothAdapter.STATE_ON -> {
+                    scope.launch {
+                        refreshAvailability()
+                        if (!disconnectRequestedByUser) {
+                            connectRemembered(automatically = true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     init {
         coordinator.onActivity = {
             scheduleNextTick()
@@ -190,6 +219,12 @@ class AndroidBleLink(
             context,
             bondReceiver,
             IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        ContextCompat.registerReceiver(
+            context,
+            btStateReceiver,
+            IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
         refreshAvailability()
@@ -315,6 +350,7 @@ class AndroidBleLink(
             _state.value = BikeLinkState.Unavailable(reason)
             return
         }
+        if (lifecycle.isCurrent(deviceId)) return
         val device = runCatching { adapter?.getRemoteDevice(deviceId) }.getOrNull() ?: return
         disconnectRequestedByUser = false
         reconnectJob?.cancel()
@@ -334,7 +370,11 @@ class AndroidBleLink(
         _rememberedBikeId.value = deviceId
         _rememberedBikeName.value = currentDeviceName
         negotiatedMtu = 23
-        _state.value = BikeLinkState.Connecting
+        _state.value = if (lifecycle.retryAttempt > 0) {
+            BikeLinkState.Reconnecting(lifecycle.retryAttempt)
+        } else {
+            BikeLinkState.Connecting
+        }
         val epoch = begin.epoch
         connectTimeoutJob?.cancel()
         connectTimeoutJob = scope.launch {
@@ -345,11 +385,23 @@ class AndroidBleLink(
                 handleLinkEnd(deviceId, BikeLinkLifecycle.EndReason.Interrupted)
             }
         }
-        gatt = device.connectGatt(context, false, gattCallback(deviceId, epoch), BluetoothDevice.TRANSPORT_LE)
+        gatt = gattConnector(device, gattCallback(deviceId, epoch))
     }
 
     override fun reconnectRemembered() {
+        connectRemembered(automatically = false)
+    }
+
+    override fun connectRemembered(automatically: Boolean) {
         val id = prefs.getString(KEY_BIKE_ID, null) ?: return
+        if (automatically && (disconnectRequestedByUser || _state.value.isReady || lifecycle.isCurrent(id))) {
+            return
+        }
+        val reason = unavailabilityReason()
+        if (reason != null) {
+            _state.value = BikeLinkState.Unavailable(reason)
+            return
+        }
         connect(id)
     }
 
@@ -488,6 +540,7 @@ class AndroidBleLink(
         stopScan()
         teardownLink()
         runCatching { context.unregisterReceiver(bondReceiver) }
+        runCatching { context.unregisterReceiver(btStateReceiver) }
     }
 
     @SuppressLint("MissingPermission")
@@ -606,7 +659,6 @@ class AndroidBleLink(
                 }
                 when {
                     status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED -> {
-                        lifecycle.resetRetryBudget()
                         _state.value = BikeLinkState.Discovering
                         val mtuRequested = gattQueue.enqueue(
                             GattOperationQueue.GattOp.RequestMtu { gatt.requestMtu(185) }
@@ -906,6 +958,7 @@ class AndroidBleLink(
             }
             is LinkValidationResult.Ok -> {
                 if (!lifecycle.validated(deviceId, epoch)) return
+                lifecycle.resetRetryBudget()
                 connectTimeoutJob?.cancel()
                 activeProfile = ClusterProfile.bajaj
                 activeDriver = null
@@ -1129,6 +1182,7 @@ class AndroidBleLink(
         info: ClusterLinkInfo
     ) {
         if (!lifecycle.validated(deviceId, epoch)) return
+        lifecycle.resetRetryBudget()
         connectTimeoutJob?.cancel()
         val createdPump = ClusterWritePump(
             transport = this,
@@ -1203,6 +1257,11 @@ class AndroidBleLink(
         if (disconnectRequestedByUser) {
             lifecycle.retire()
             _state.value = BikeLinkState.Idle
+            return
+        }
+        if (unavailabilityReason() == BluetoothUnavailableReason.POWERED_OFF) {
+            lifecycle.retire()
+            _state.value = BikeLinkState.Unavailable(BluetoothUnavailableReason.POWERED_OFF)
             return
         }
         val action = lifecycle.end(deviceId, reason, reconnectPolicy) ?: return

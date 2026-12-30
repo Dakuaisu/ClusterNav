@@ -228,6 +228,7 @@ class AppContainer(
             DiagnosticsLog.Event.AppLaunched(live = !settingsStore.settings.value.simulationMode),
             clock.now
         )
+        bikeLink.connectRemembered(automatically = true)
     }
 
     fun setRecoveryEnabled(enabled: Boolean) {

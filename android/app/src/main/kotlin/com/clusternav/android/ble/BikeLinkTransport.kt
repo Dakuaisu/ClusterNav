@@ -90,6 +90,9 @@ interface BikeLinkController {
     fun stopScan()
     fun connect(deviceId: String)
     fun reconnectRemembered()
+    fun connectRemembered(automatically: Boolean = true) {
+        reconnectRemembered()
+    }
     fun disconnect()
     fun forgetBike()
     fun clearRecentFrames()
