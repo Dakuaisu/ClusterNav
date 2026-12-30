@@ -44,9 +44,14 @@ import com.clusternav.core.routing.DirectionsQuery
 import com.clusternav.core.routing.ForwardRoute
 import com.clusternav.core.routing.PlannedCandidate
 import com.clusternav.core.routing.RouteLine
+import com.clusternav.core.routing.RouteAuthorization
 import com.clusternav.core.routing.RoutePreferences
 import com.clusternav.core.routing.RouteRequestFailure
+import com.clusternav.core.routing.RouteRequestGate
+import com.clusternav.core.routing.RouteRequestPolicy
 import com.clusternav.core.routing.RouteResult
+import com.clusternav.core.routing.RouteTicket
+import com.clusternav.core.routing.InMemoryUsageCounterStore
 import com.clusternav.core.routing.Twistiness
 import com.clusternav.core.session.DestinationProvenance
 import com.clusternav.core.session.Itinerary
@@ -143,7 +148,12 @@ class OwnNavigationController(
     private val settingsStore: RideSettingsStore,
     private val recoveryStore: RecoveryStore,
     val voice: AndroidVoiceGuide,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    private val routeGate: RouteRequestGate = RouteRequestGate(
+        policy = RouteRequestPolicy.Unmetered,
+        store = InMemoryUsageCounterStore(),
+        clock = clock
+    )
 ) : NavigationSource {
     override val mode: NavigationMode = NavigationMode.OWN_NAVIGATION
 
@@ -162,7 +172,17 @@ class OwnNavigationController(
     private var sessionId: SessionId? = null
     private var generation = RouteGeneration(0)
     private var blockedRoads = mutableListOf<BlockedRoad>()
-    private var activeRerouteId: UUID? = null
+    private data class ActiveRouteOperation(
+        val id: UUID,
+        val ticket: RouteTicket,
+        val target: RideDestination,
+        val context: RideContext,
+        val session: SessionId?,
+        val sourceGeneration: RouteGeneration?,
+        val isPreview: Boolean
+    )
+
+    private var activeOperation: ActiveRouteOperation? = null
     private var followCamera = FollowCamera()
     private var lastEstimateSpokeForSeq: Int? = null
     private var lastAdmittedFix: AdmittedFix? = null
@@ -254,6 +274,7 @@ class OwnNavigationController(
         }
 
         val target = ctx.activeTarget
+        retireOperation()
         if (savedLine != null && stops.isEmpty()) {
             val side = s.drivingSide.resolved()
             val planned = savedLine.route(0.0, drivingSide = side)
@@ -318,10 +339,24 @@ class OwnNavigationController(
             return
         }
 
+        val auth = routeGate.authorize(destinationCount = 1)
+        val ticket = (auth as? RouteAuthorization.Authorized)?.ticket ?: return
+        val opId = UUID.randomUUID()
+        val op = ActiveRouteOperation(
+            id = opId,
+            ticket = ticket,
+            target = target,
+            context = ctx,
+            session = null,
+            sourceGeneration = null,
+            isPreview = true
+        )
+        activeOperation = op
         _ui.value = _ui.value.copy(
             phase = OwnRidePhase.PREVIEW,
             destination = destination,
             stops = stops,
+            candidates = emptyList(),
             isCalculating = true,
             routeError = null,
             outsideOfflineMap = false,
@@ -338,6 +373,17 @@ class OwnNavigationController(
             avoiding = blockedRoads.toList()
         )
         router.route(query) { result ->
+            val currentOp = activeOperation
+            if (currentOp == null || currentOp.id != opId) return@route
+            activeOperation = null
+            routeGate.finish(ticket)
+            val stateNow = _ui.value
+            if (stateNow.phase != OwnRidePhase.PREVIEW ||
+                stateNow.activeContext?.id != op.context.id ||
+                stateNow.destination != op.context.itinerary.final
+            ) {
+                return@route
+            }
             when (result) {
                 is RouteResult.Success -> {
                     _ui.value = _ui.value.copy(
@@ -474,8 +520,7 @@ class OwnNavigationController(
         fixture = null
         engine = null
         routeLine = null
-        activeRerouteId?.let { coordinator.endReroute(it) }
-        activeRerouteId = null
+        retireOperation()
         coordinator.bend = null
         coordinator.endSession()
         voice.stopSpeaking()
@@ -740,13 +785,27 @@ class OwnNavigationController(
         val admitted = lastAdmittedFix ?: location.latestFix.value
         val origin = admitted?.sample?.coordinate ?: return
         val sid = sessionId ?: return
+        val expectedGen = generation
+        retireOperation()
+        val auth = routeGate.authorize(destinationCount = 1)
+        val ticket = (auth as? RouteAuthorization.Authorized)?.ticket ?: return
         val rid = UUID.randomUUID()
-        activeRerouteId = rid
+        val target = ctx.activeTarget
+        val op = ActiveRouteOperation(
+            id = rid,
+            ticket = ticket,
+            target = target,
+            context = ctx,
+            session = sid,
+            sourceGeneration = expectedGen,
+            isPreview = false
+        )
+        activeOperation = op
         coordinator.beginReroute(rid, sid)
         val s = settingsStore.settings.value
         val query = DirectionsQuery(
             origin = origin,
-            destination = ctx.activeTarget.coordinate,
+            destination = target.coordinate,
             avoidTolls = s.avoidTolls,
             avoidHighways = s.avoidHighways,
             heading = admitted.sample.travelCourse,
@@ -755,8 +814,20 @@ class OwnNavigationController(
         )
         val oldEngine = engine
         router.route(query) { result ->
+            val currentOp = activeOperation
+            if (currentOp == null || currentOp.id != rid) return@route
+            activeOperation = null
+            routeGate.finish(ticket)
             coordinator.endReroute(rid)
-            if (activeRerouteId == rid) activeRerouteId = null
+            val stateNow = _ui.value
+            if (stateNow.phase != OwnRidePhase.NAVIGATING ||
+                sessionId != op.session ||
+                coordinator.session != op.session ||
+                generation != op.sourceGeneration ||
+                stateNow.activeContext?.activeTarget != op.target
+            ) {
+                return@route
+            }
             if (result is RouteResult.Success && result.value.isNotEmpty()) {
                 val course = (lastAdmittedFix ?: location.latestFix.value)?.sample?.travelCourse
                 val speed = lastSpeedOnRoute?.first ?: 0.0
@@ -771,6 +842,15 @@ class OwnNavigationController(
                     engine?.takeOver(oldEngine, origin)
                 }
             }
+        }
+    }
+
+    private fun retireOperation() {
+        val op = activeOperation ?: return
+        activeOperation = null
+        routeGate.finish(op.ticket)
+        if (!op.isPreview) {
+            coordinator.endReroute(op.id)
         }
     }
 

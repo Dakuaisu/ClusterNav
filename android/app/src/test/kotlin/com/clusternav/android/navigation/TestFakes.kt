@@ -98,7 +98,7 @@ class FakeRawRouteEngine(
                         "summary": { "length": $lengthKm, "time": $timeSec },
                         "maneuvers": [
                           { "type": 1, "instruction": "Ride north on $street.", "street_names": ["$street"], "begin_shape_index": 0, "end_shape_index": 1, "length": 0.55, "time": 60 },
-                          { "type": 10, "instruction": "Turn right onto Connaught Road.", "street_names": ["Connaught Road"], "begin_shape_index": 1, "end_shape_index": 2, "length": 0.5, "time": 60 },
+                          { "type": 10, "instruction": "Turn right onto $street.", "street_names": ["$street"], "begin_shape_index": 1, "end_shape_index": 2, "length": 0.5, "time": 60 },
                           { "type": 15, "instruction": "Turn left onto Outer Circle.", "street_names": ["Outer Circle"], "begin_shape_index": 2, "end_shape_index": 3, "length": 0.55, "time": 60 },
                           { "type": 4, "instruction": "You have arrived at your destination.", "begin_shape_index": 3, "end_shape_index": 3, "length": 0, "time": 0 }
                         ]
