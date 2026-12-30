@@ -133,14 +133,10 @@ class AndroidBleLink(
     private var pump: ClusterWritePump? = null
     private var activeProfile: ClusterProfile = ClusterProfile.bajaj
     private var activeDriver: ClusterDriver? = null
-    private var activeSession: ClusterSession? = null
+    private var sessionRunner: ClusterSessionRunner? = null
     private var activeLinkInfo: ClusterLinkInfo? = null
     private var tripperHandshake: TripperHandshake? = null
     private var tripperServer: TripperGattServer? = null
-    private var pendingSteps = ArrayDeque<ClusterStep>()
-    private var sessionTimerJob: Job? = null
-    private var sessionStepBusy = false
-    private var sessionIsReady = false
     private var negotiatedMtu: Int = 23
     private var currentDeviceName: String = "Motorcycle"
     private var currentAdvertisedName: String? = null
@@ -542,7 +538,6 @@ class AndroidBleLink(
 
     fun close() {
         tickJob?.cancel()
-        sessionTimerJob?.cancel()
         reconnectJob?.cancel()
         connectTimeoutJob?.cancel()
         stopScan()
@@ -630,12 +625,17 @@ class AndroidBleLink(
                     }
                 }
                 GattOperationQueue.WriteSource.SESSION -> {
-                    lifecycle.target?.let { handleLinkEnd(it, BikeLinkLifecycle.EndReason.Interrupted) }
+                    sessionRunner?.onWriteCompleted(op.uuid, success = false)
+                    if (sessionRunner == null) {
+                        lifecycle.target?.let { handleLinkEnd(it, BikeLinkLifecycle.EndReason.Interrupted) }
+                    }
                 }
                 GattOperationQueue.WriteSource.TRIPPER -> Unit
             }
             is GattOperationQueue.GattOp.ReadCharacteristic -> {
-                if (!op.isSession) {
+                if (op.isSession) {
+                    sessionRunner?.onReadCompleted(op.uuid, bytes = null, success = false)
+                } else {
                     onConsoleEvent?.invoke(ConsoleLinkEvent.Read(op.uuid, null, "Couldn't start Bluetooth read."))
                 }
             }
@@ -728,8 +728,8 @@ class AndroidBleLink(
                 if (completed?.source == GattOperationQueue.WriteSource.TRIPPER) {
                     return@launch
                 }
-                if (completed?.source == GattOperationQueue.WriteSource.SESSION || (activeSession != null && !sessionIsReady)) {
-                    runNextSessionStep(gatt, deviceId, epoch)
+                if (completed?.source == GattOperationQueue.WriteSource.SESSION) {
+                    sessionRunner?.onWriteCompleted(uuid, ok)
                     return@launch
                 }
                 val owner = router.complete(uuid)
@@ -802,9 +802,11 @@ class AndroidBleLink(
         ) {
             scope.launch {
                 if (!lifecycle.owns(deviceId, epoch)) return@launch
-                gattQueue.complete(GattOperationQueue.GattOp.Kind.DESCRIPTOR_WRITE)
-                if (activeSession != null && !sessionIsReady) {
-                    runNextSessionStep(gatt, deviceId, epoch)
+                val completed = gattQueue.complete(GattOperationQueue.GattOp.Kind.DESCRIPTOR_WRITE) as? GattOperationQueue.GattOp.WriteDescriptor
+                val uuid = descriptor.characteristic?.uuid?.toString() ?: completed?.uuid.orEmpty()
+                val ok = status == BluetoothGatt.GATT_SUCCESS
+                if (sessionRunner?.isActive == true) {
+                    sessionRunner?.onDescriptorWrite(uuid, ok)
                 }
             }
         }
@@ -832,10 +834,11 @@ class AndroidBleLink(
         scope.launch {
             if (!lifecycle.owns(deviceId, epoch)) return@launch
             gattQueue.complete(GattOperationQueue.GattOp.Kind.READ)
-            if (status == BluetoothGatt.GATT_SUCCESS && activeSession != null) {
-                val steps = activeSession?.received(value, uuid).orEmpty()
-                enqueueSessionSteps(gatt, deviceId, epoch, steps)
-                if (!sessionIsReady) return@launch
+            val runner = sessionRunner
+            if (runner?.isActive == true) {
+                val ok = status == BluetoothGatt.GATT_SUCCESS
+                runner.onReadCompleted(uuid, if (ok) value else null, ok)
+                if (!runner.isReady) return@launch
             }
             onConsoleEvent?.invoke(
                 ConsoleLinkEvent.Read(uuid, if (status == BluetoothGatt.GATT_SUCCESS) value else null, if (status == BluetoothGatt.GATT_SUCCESS) null else "GATT status $status")
@@ -852,15 +855,14 @@ class AndroidBleLink(
     ) {
         scope.launch {
             if (!lifecycle.owns(deviceId, epoch)) return@launch
+            val runner = sessionRunner
+            if (runner?.isActive == true) {
+                runner.onReceived(value, uuid)
+                return@launch
+            }
             val refusal = activeDriver?.refusal(value)
             if (refusal != null) {
                 handleLinkEnd(deviceId, BikeLinkLifecycle.EndReason.Incompatible(BikeLinkFailure.Refused(refusal)))
-                return@launch
-            }
-            val session = activeSession
-            if (session != null) {
-                val steps = session.received(value, uuid)
-                enqueueSessionSteps(gatt, deviceId, epoch, steps)
             }
         }
     }
@@ -993,7 +995,8 @@ class AndroidBleLink(
                 connectTimeoutJob?.cancel()
                 activeProfile = ClusterProfile.bajaj
                 activeDriver = null
-                activeSession = null
+                sessionRunner?.stop()
+                sessionRunner = null
                 activeLinkInfo = result.info
                 navChar = nav
                 statusChar = status
@@ -1037,13 +1040,68 @@ class AndroidBleLink(
     ) {
         val savedKey = if (profile.id == ClusterDriverId.HONDA) hondaKeyStore.load(deviceId) else null
         val session = driver.session(savedKey)
-        activeSession = session
-        sessionIsReady = false
-        pendingSteps.clear()
+        sessionRunner?.stop()
+        sessionRunner = null
 
         when (profile.opening(hasSession = session != null)) {
             ClusterOpening.SESSION -> {
-                enqueueSessionSteps(gatt, deviceId, epoch, session!!.start())
+                val port = object : ClusterSessionRunner.Port {
+                    override fun characteristicProperties(uuid: String): CharacteristicProperties? =
+                        findCharacteristic(uuid)?.let(::mapProperties)
+
+                    override fun enableNotify(uuid: String): Boolean =
+                        this@AndroidBleLink.enableNotify(gatt, uuid)
+
+                    @SuppressLint("MissingPermission")
+                    override fun read(uuid: String): Boolean {
+                        val ch = findCharacteristic(uuid) ?: return false
+                        return gattQueue.enqueue(
+                            GattOperationQueue.GattOp.ReadCharacteristic(
+                                uuid = BluetoothUuid.canonical(uuid),
+                                isSession = true,
+                                start = { runCatching { gatt.readCharacteristic(ch) }.getOrDefault(false) }
+                            )
+                        )
+                    }
+
+                    override fun write(bytes: ByteArray, uuid: String, mode: WriteMode): Boolean {
+                        val ch = findCharacteristic(uuid) ?: return false
+                        val payload = bytes.copyOf()
+                        val type = if (mode == WriteMode.WITH_RESPONSE) {
+                            BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                        } else {
+                            BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                        }
+                        return gattQueue.enqueue(
+                            GattOperationQueue.GattOp.WriteCharacteristic(
+                                uuid = BluetoothUuid.canonical(uuid),
+                                channel = null,
+                                mode = mode,
+                                source = GattOperationQueue.WriteSource.SESSION,
+                                start = { dispatchWrite(gatt, ch, payload, type) }
+                            )
+                        )
+                    }
+                }
+                val runner = ClusterSessionRunner(
+                    scope = scope,
+                    port = port,
+                    onReady = {
+                        if (lifecycle.owns(deviceId, epoch)) {
+                            markNonBajajReady(gatt, deviceId, epoch, profile, driver, info)
+                        }
+                    },
+                    onRemember = { key -> hondaKeyStore.save(deviceId, key) },
+                    onButton = { event -> onDashboardButton?.invoke(event) },
+                    onIncompatible = { failure ->
+                        handleLinkEnd(deviceId, BikeLinkLifecycle.EndReason.Incompatible(failure))
+                    },
+                    onInterrupted = {
+                        handleLinkEnd(deviceId, BikeLinkLifecycle.EndReason.Interrupted)
+                    }
+                )
+                sessionRunner = runner
+                runner.start(session!!)
             }
             ClusterOpening.LISTEN -> {
                 val notifyUuid = profile.notify
@@ -1103,106 +1161,6 @@ class AndroidBleLink(
         }
     }
 
-    private fun enqueueSessionSteps(
-        gatt: BluetoothGatt,
-        deviceId: String,
-        epoch: Int,
-        steps: List<ClusterStep>
-    ) {
-        for (step in steps) {
-            when (step) {
-                is ClusterStep.Remember -> hondaKeyStore.save(deviceId, step.key)
-                is ClusterStep.Button -> onDashboardButton?.invoke(step.event)
-                is ClusterStep.Refuse -> {
-                    handleLinkEnd(deviceId, BikeLinkLifecycle.EndReason.Incompatible(BikeLinkFailure.Refused(step.reason)))
-                    return
-                }
-                is ClusterStep.Ready -> {
-                    sessionIsReady = true
-                    sessionTimerJob?.cancel()
-                    val driver = activeDriver ?: return
-                    val info = activeLinkInfo ?: return
-                    markNonBajajReady(gatt, deviceId, epoch, activeProfile, driver, info)
-                    return
-                }
-                else -> pendingSteps.addLast(step)
-            }
-        }
-        if (!sessionStepBusy) {
-            runNextSessionStep(gatt, deviceId, epoch)
-        }
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun runNextSessionStep(gatt: BluetoothGatt, deviceId: String, epoch: Int) {
-        if (!lifecycle.owns(deviceId, epoch)) return
-        val step = pendingSteps.removeFirstOrNull() ?: run {
-            sessionStepBusy = false
-            return
-        }
-        sessionStepBusy = true
-        when (step) {
-            is ClusterStep.Listen -> {
-                if (!enableNotify(gatt, step.characteristic)) {
-                    runNextSessionStep(gatt, deviceId, epoch)
-                }
-            }
-            is ClusterStep.Read -> {
-                val ch = findCharacteristic(step.characteristic)
-                val op = ch?.let {
-                    GattOperationQueue.GattOp.ReadCharacteristic(
-                        uuid = step.characteristic.uppercase(),
-                        isSession = true,
-                        start = { runCatching { gatt.readCharacteristic(it) }.getOrDefault(false) }
-                    )
-                }
-                if (op == null || !gattQueue.enqueue(op)) {
-                    runNextSessionStep(gatt, deviceId, epoch)
-                }
-            }
-            is ClusterStep.Write -> {
-                val ch = findCharacteristic(step.characteristic)
-                if (ch == null) {
-                    runNextSessionStep(gatt, deviceId, epoch)
-                    return
-                }
-                val payload = step.bytes.copyOf()
-                val type = if (step.response) BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
-                val op = GattOperationQueue.GattOp.WriteCharacteristic(
-                    uuid = step.characteristic.uppercase(),
-                    channel = null,
-                    mode = if (step.response) WriteMode.WITH_RESPONSE else WriteMode.WITHOUT_RESPONSE,
-                    source = GattOperationQueue.WriteSource.SESSION,
-                    start = { dispatchWrite(gatt, ch, payload, type) }
-                )
-                val ok = gattQueue.enqueue(op)
-                if (!ok) {
-                    runNextSessionStep(gatt, deviceId, epoch)
-                }
-            }
-            is ClusterStep.Wait -> {
-                scope.launch {
-                    delay(step.milliseconds.milliseconds)
-                    if (lifecycle.owns(deviceId, epoch)) runNextSessionStep(gatt, deviceId, epoch)
-                }
-            }
-            is ClusterStep.Timer -> {
-                sessionTimerJob?.cancel()
-                sessionTimerJob = scope.launch {
-                    delay(step.milliseconds.milliseconds)
-                    if (lifecycle.owns(deviceId, epoch) && !sessionIsReady) {
-                        val next = activeSession?.timedOut().orEmpty()
-                        enqueueSessionSteps(gatt, deviceId, epoch, next)
-                    }
-                }
-                runNextSessionStep(gatt, deviceId, epoch)
-            }
-            is ClusterStep.Remember, is ClusterStep.Button, is ClusterStep.Refuse, ClusterStep.Ready -> {
-                runNextSessionStep(gatt, deviceId, epoch)
-            }
-        }
-    }
-
     @SuppressLint("MissingPermission")
     private fun markNonBajajReady(
         gatt: BluetoothGatt,
@@ -1253,13 +1211,18 @@ class AndroidBleLink(
         val ch = findCharacteristic(uuid) ?: return false
         gatt.setCharacteristicNotification(ch, true)
         val cccd = ch.getDescriptor(UUID.fromString(CCCD_UUID)) ?: return false
+        val value = if ((ch.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY) != 0) {
+            BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+        } else {
+            BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
+        }
         return gattQueue.enqueue(
-            GattOperationQueue.GattOp.WriteDescriptor(uuid.uppercase()) {
+            GattOperationQueue.GattOp.WriteDescriptor(BluetoothUuid.canonical(uuid)) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    gatt.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == android.bluetooth.BluetoothStatusCodes.SUCCESS
+                    gatt.writeDescriptor(cccd, value) == android.bluetooth.BluetoothStatusCodes.SUCCESS
                 } else {
                     @Suppress("DEPRECATION")
-                    cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                    cccd.value = value
                     @Suppress("DEPRECATION")
                     gatt.writeDescriptor(cccd)
                 }
@@ -1306,14 +1269,11 @@ class AndroidBleLink(
     }
 
     private fun teardownLink() {
-        sessionTimerJob?.cancel()
         tripperServer?.close()
         tripperServer = null
         tripperHandshake = null
-        activeSession = null
-        sessionIsReady = false
-        sessionStepBusy = false
-        pendingSteps.clear()
+        sessionRunner?.stop()
+        sessionRunner = null
         gattQueue.clear()
         coordinator.linkLost()
         router.reset()
@@ -1355,7 +1315,9 @@ class AndroidBleLink(
         if ((p and BluetoothGattCharacteristic.PROPERTY_READ) != 0) out = out or CharacteristicProperties.READ
         if ((p and BluetoothGattCharacteristic.PROPERTY_WRITE) != 0) out = out or CharacteristicProperties.WRITE
         if ((p and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0) out = out or CharacteristicProperties.WRITE_WITHOUT_RESPONSE
-        if ((p and BluetoothGattCharacteristic.PROPERTY_NOTIFY) != 0) out = out or CharacteristicProperties.NOTIFY
+        if ((p and (BluetoothGattCharacteristic.PROPERTY_NOTIFY or BluetoothGattCharacteristic.PROPERTY_INDICATE)) != 0) {
+            out = out or CharacteristicProperties.NOTIFY
+        }
         return out
     }
 
