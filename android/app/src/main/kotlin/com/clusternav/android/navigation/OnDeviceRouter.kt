@@ -37,7 +37,7 @@ class OnDeviceRouter(
         }
         val requestJson = OnDeviceRouteRequest.json(query)
         executor.execute {
-            val result = runRoute(tiles, requestJson)
+            val result = runRoute(tiles, query, requestJson)
             scope.launch { callback(result) }
         }
     }
@@ -54,11 +54,25 @@ class OnDeviceRouter(
         executor.execute { closeLocked() }
     }
 
-    private fun runRoute(tiles: RoutingTiles, requestJson: String): RouteResult<List<PlannedCandidate>> {
+    private fun runRoute(
+        tiles: RoutingTiles,
+        query: DirectionsQuery,
+        requestJson: String
+    ): RouteResult<List<PlannedCandidate>> {
         return try {
             ensureOpenLocked(tiles)
             val raw = engine.route(requestJson)
-            OnDeviceRouteMapper.result(Result.success(raw))
+            val mapped = OnDeviceRouteMapper.result(Result.success(raw))
+            if (mapped is RouteResult.Success && query.avoiding.isNotEmpty()) {
+                val clear = mapped.value.filter { cand -> query.avoiding.none { it.isUsedBy(cand.line) } }
+                if (clear.isNotEmpty()) {
+                    RouteResult.Success(clear)
+                } else {
+                    RouteResult.Failure(RouteRequestFailure.Blocked)
+                }
+            } else {
+                mapped
+            }
         } catch (err: OnDeviceEngineFailure) {
             OnDeviceRouteMapper.result(Result.failure(err))
         } catch (e: Throwable) {

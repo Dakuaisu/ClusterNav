@@ -808,8 +808,8 @@ class OwnNavigationController(
             destination = target.coordinate,
             avoidTolls = s.avoidTolls,
             avoidHighways = s.avoidHighways,
-            heading = admitted.sample.travelCourse,
-            alternatives = false,
+            heading = if (blockedRoads.isNotEmpty()) null else admitted.sample.travelCourse,
+            alternatives = blockedRoads.isNotEmpty(),
             avoiding = blockedRoads.toList()
         )
         val oldEngine = engine
@@ -828,20 +828,49 @@ class OwnNavigationController(
             ) {
                 return@route
             }
-            if (result is RouteResult.Success && result.value.isNotEmpty()) {
-                val course = (lastAdmittedFix ?: location.latestFix.value)?.sample?.travelCourse
-                val speed = lastSpeedOnRoute?.first ?: 0.0
-                val idx = if (course != null && speed >= ForwardRoute.LEAST_SPEED) {
-                    ForwardRoute.best(result.value.map { it.route }, course) ?: 0
-                } else {
-                    0
+            when (result) {
+                is RouteResult.Success -> {
+                    val allowed = if (blockedRoads.isNotEmpty()) {
+                        result.value.filter { cand -> blockedRoads.none { it.isUsedBy(cand.line) } }
+                    } else {
+                        result.value
+                    }
+                    if (allowed.isEmpty()) {
+                        reportRouteFailure(RouteRequestFailure.Blocked)
+                        return@route
+                    }
+                    val course = (lastAdmittedFix ?: location.latestFix.value)?.sample?.travelCourse
+                    val speed = lastSpeedOnRoute?.first ?: 0.0
+                    val idx = if (course != null && speed >= ForwardRoute.LEAST_SPEED) {
+                        ForwardRoute.best(allowed.map { it.route }, course) ?: 0
+                    } else {
+                        0
+                    }
+                    val chosen = allowed[idx]
+                    _ui.value = _ui.value.copy(routeError = null)
+                    beginNavigationWithRoute(ctx, chosen.route, isNewRide = false)
+                    if (oldEngine != null) {
+                        engine?.takeOver(oldEngine, origin)
+                    }
                 }
-                val chosen = result.value[idx]
-                beginNavigationWithRoute(ctx, chosen.route, isNewRide = false)
-                if (oldEngine != null) {
-                    engine?.takeOver(oldEngine, origin)
-                }
+                is RouteResult.Failure -> reportRouteFailure(result.error)
             }
+        }
+    }
+
+    private fun reportRouteFailure(error: RouteRequestFailure) {
+        val current = _ui.value
+        val updated = current.copy(routeError = error.userMessage)
+        _ui.value = updated
+        updated.snapshot?.let { snap ->
+            _ui.value = _ui.value.copy(health = evaluateHealth(snap, estimating = updated.estimate != null))
+        }
+        if (error is RouteRequestFailure.Blocked) {
+            voice.speakLine(
+                "No way round the blocked road was found.",
+                "No se encontró un desvío para la vía cortada.",
+                interrupt = true
+            )
         }
     }
 

@@ -51,6 +51,7 @@ sealed class RouteRequestFailure(val userMessage: String) {
     data object Network : RouteRequestFailure("No route service available right now.")
     data object NoOfflineMap : RouteRequestFailure("Download an offline map for this region to route without Google Maps.")
     data object NoRoute : RouteRequestFailure("No route could be found between these points.")
+    data object Blocked : RouteRequestFailure("No way round the blocked road was found from here. If you turn back, another route is looked for.")
     data class Unreachable(val reason: String) : RouteRequestFailure(reason)
     data class Other(val detail: String) : RouteRequestFailure("Couldn't find a route ($detail).")
 }
