@@ -93,7 +93,12 @@ class PositionAndPermissionsTests {
             voice = voice,
             scope = testScope
         )
-        val gmBridge = GoogleMapsBridge(app, clock, coordinator) { settingsStore.settings.value.drivingSide.resolved() }
+        val gmBridge = GoogleMapsBridge(
+            context = app,
+            clock = clock,
+            coordinator = coordinator,
+            drivingSideProvider = { settingsStore.settings.value.drivingSide.resolved() }
+        )
         return Harness(settingsStore, packs, raw, router, location, bikeLink, ownNav, gmBridge, dir)
     }
 

@@ -69,7 +69,9 @@ enum class GoogleMapsClearCause {
     EMPTY_TEXT,
     MISSING_DISTANCE,
     UNRECOGNIZED_MANEUVER,
-    LISTENER_DISCONNECTED
+    LISTENER_DISCONNECTED,
+    STALE_UNCHANGED,
+    MOVED_PAST_TURN
 }
 
 sealed class GoogleMapsParseResult {

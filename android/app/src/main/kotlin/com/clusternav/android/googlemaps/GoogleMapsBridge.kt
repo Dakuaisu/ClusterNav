@@ -1,12 +1,15 @@
 package com.clusternav.android.googlemaps
 
 import android.content.Context
+import com.clusternav.android.location.AndroidLocationSource
+import com.clusternav.android.location.LocationOwner
 import com.clusternav.core.diagnostics.NotificationCaptureBuffer
 import com.clusternav.core.domain.NavigationState
 import com.clusternav.core.domain.RideClock
 import com.clusternav.core.domain.RouteGeneration
 import com.clusternav.core.domain.SessionId
 import com.clusternav.core.googlemaps.GoogleMapsClearCause
+import com.clusternav.core.googlemaps.GoogleMapsFreshnessGuard
 import com.clusternav.core.googlemaps.GoogleMapsNotificationParser
 import com.clusternav.core.googlemaps.GoogleMapsParseResult
 import com.clusternav.core.googlemaps.RawNavigationNotification
@@ -18,9 +21,15 @@ import com.clusternav.core.navigation.NavigationMode
 import com.clusternav.core.navigation.NavigationSource
 import com.clusternav.core.navigation.NavigationSourceState
 import com.clusternav.core.session.SessionCoordinator
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -49,7 +58,16 @@ class GoogleMapsBridge(
     private val context: Context,
     private val clock: RideClock,
     private val coordinator: SessionCoordinator,
-    private val drivingSideProvider: () -> DrivingSide
+    private val drivingSideProvider: () -> DrivingSide,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    private val activeNotificationsProvider: () -> List<ExtractedNotification> = {
+        ClusterNotificationListener.activeNotificationsProvider?.invoke().orEmpty()
+    },
+    private val accessCheckProvider: () -> Boolean = {
+        NotificationAccessHelper.isGranted(context)
+    },
+    private val locationSource: AndroidLocationSource? = null,
+    private val pollIntervalMs: Long = 2_000L
 ) : NavigationSource {
     override val mode: NavigationMode = NavigationMode.GOOGLE_MAPS
 
@@ -85,6 +103,8 @@ class GoogleMapsBridge(
     private val _capturedIcons = MutableStateFlow(iconsMap.values.sortedByDescending { it.lastSeenMs })
     val capturedIcons: StateFlow<List<CapturedTurnIcon>> = _capturedIcons.asStateFlow()
 
+    private val freshnessGuard = GoogleMapsFreshnessGuard()
+    private var pollJob: Job? = null
     private var active = false
     private var session: SessionId? = null
     private var generation = RouteGeneration(0)
@@ -96,18 +116,32 @@ class GoogleMapsBridge(
         val newSession = SessionId()
         session = newSession
         generation = RouteGeneration(0)
+        freshnessGuard.clear()
         coordinator.beginSession(newSession)
+        locationSource?.acquire(LocationOwner.GOOGLE_MAPS)
         _state.value = NavigationSourceState(
             mode = NavigationMode.GOOGLE_MAPS,
             state = NavigationState.Idle,
             statusDetail = "Waiting for Google Maps navigation"
         )
+        pollActiveOnce()
+        pollJob?.cancel()
+        pollJob = scope.launch {
+            while (active) {
+                delay(pollIntervalMs)
+                pollActiveOnce()
+            }
+        }
     }
 
     override fun stop() {
         if (!active) return
         active = false
         _isRunning.value = false
+        pollJob?.cancel()
+        pollJob = null
+        locationSource?.release(LocationOwner.GOOGLE_MAPS)
+        freshnessGuard.clear()
         lastRawNotification = null
         val ownedSession = session
         session = null
@@ -119,6 +153,37 @@ class GoogleMapsBridge(
             state = NavigationState.Stopped,
             statusDetail = "Google Maps mode stopped"
         )
+    }
+
+    fun pollActiveOnce() {
+        if (!active) return
+        if (!accessCheckProvider()) {
+            freshnessGuard.clear()
+            lastRawNotification = null
+            clearDashboard(GoogleMapsClearCause.LISTENER_DISCONNECTED)
+            return
+        }
+        val activeItems = activeNotificationsProvider()
+        val match = activeItems.firstNotNullOfOrNull { item ->
+            val parsed = GoogleMapsNotificationParser.parse(
+                notification = item.raw,
+                drivingSide = drivingSideProvider(),
+                timeZone = TimeZone.getDefault(),
+                iconMatcher = iconMatcher
+            )
+            if (parsed is GoogleMapsParseResult.Turn) item to parsed else null
+        }
+        if (match == null) {
+            if (lastRawNotification != null || freshnessGuard.hasActiveTurn) {
+                freshnessGuard.clear()
+                lastRawNotification = null
+                clearDashboard(GoogleMapsClearCause.REMOVED)
+            }
+            return
+        }
+        val (item, turnResult) = match
+        lastRawNotification = item.raw
+        publishTurn(item.raw.notificationKey, turnResult)
     }
 
     fun setCaptureEnabled(enabled: Boolean) {
@@ -263,7 +328,7 @@ class GoogleMapsBridge(
         }
 
         if (!active) return
-        publishResult(result)
+        publishResult(result, raw.notificationKey)
     }
 
     private fun evaluateAndPublish(raw: RawNavigationNotification) {
@@ -274,40 +339,56 @@ class GoogleMapsBridge(
             iconMatcher = iconMatcher
         )
         if (result != GoogleMapsParseResult.Ignored) {
-            publishResult(result)
+            publishResult(result, raw.notificationKey)
         }
     }
 
-    private fun publishResult(result: GoogleMapsParseResult) {
-        val currentSession = session ?: return
+    private fun publishResult(result: GoogleMapsParseResult, notificationKey: String?) {
         when (result) {
             GoogleMapsParseResult.Ignored -> Unit
-            is GoogleMapsParseResult.Clear -> clearDashboard(result.cause)
-            is GoogleMapsParseResult.Turn -> {
-                val now = clock.now
-                val snapshot = result.parsed.toSnapshot(currentSession, generation, now, now)
-                coordinator.receive(snapshot)
-                _state.value = NavigationSourceState(
-                    mode = NavigationMode.GOOGLE_MAPS,
-                    state = snapshot.state,
-                    snapshot = snapshot,
-                    statusDetail = snapshot.step?.let { step ->
-                        "${step.distanceMetres} m · ${step.maneuver.name.lowercase().replace('_', ' ')}"
-                    } ?: snapshot.state::class.simpleName
-                )
+            is GoogleMapsParseResult.Clear -> {
+                freshnessGuard.clear()
+                clearDashboard(result.cause)
             }
+            is GoogleMapsParseResult.Turn -> publishTurn(notificationKey, result)
         }
+    }
+
+    private fun publishTurn(notificationKey: String?, result: GoogleMapsParseResult.Turn) {
+        val currentSession = session ?: return
+        val fix = locationSource?.latestFix?.value
+        val fixCoord = fix?.sample?.coordinate
+        val fixAcc = fix?.sample?.horizontalAccuracy
+        val now = clock.now
+        freshnessGuard.onTurn(notificationKey, result.parsed, now, fixCoord, fixAcc)
+        val staleCause = freshnessGuard.check(now, fixCoord, fixAcc)
+        if (staleCause != null) {
+            clearDashboard(staleCause)
+            return
+        }
+        val snapshot = result.parsed.toSnapshot(currentSession, generation, now, now)
+        coordinator.receive(snapshot)
+        _state.value = NavigationSourceState(
+            mode = NavigationMode.GOOGLE_MAPS,
+            state = snapshot.state,
+            snapshot = snapshot,
+            statusDetail = snapshot.step?.let { step ->
+                "${step.distanceMetres} m · ${step.maneuver.name.lowercase().replace('_', ' ')}"
+            } ?: snapshot.state::class.simpleName
+        )
     }
 
     fun onNotificationRemoved(packageName: String) {
         if (packageName != GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE) return
         if (!active) return
+        freshnessGuard.clear()
         lastRawNotification = null
         clearDashboard(GoogleMapsClearCause.REMOVED)
     }
 
     fun onListenerDisconnected() {
         if (!active) return
+        freshnessGuard.clear()
         clearDashboard(GoogleMapsClearCause.LISTENER_DISCONNECTED)
     }
 
@@ -342,6 +423,8 @@ class GoogleMapsBridge(
         GoogleMapsClearCause.MISSING_DISTANCE -> "No distance in notification; dashboard cleared"
         GoogleMapsClearCause.UNRECOGNIZED_MANEUVER -> "Unrecognised turn; dashboard cleared"
         GoogleMapsClearCause.LISTENER_DISCONNECTED -> "Notification access paused; dashboard cleared"
+        GoogleMapsClearCause.STALE_UNCHANGED -> "Google Maps notification unchanged for 3 minutes; dashboard cleared"
+        GoogleMapsClearCause.MOVED_PAST_TURN -> "Moved past turn distance; dashboard cleared"
     }
 
     private fun applyLabel(icon: CapturedTurnIcon): CapturedTurnIcon =

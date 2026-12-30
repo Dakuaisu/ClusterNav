@@ -12,6 +12,11 @@ class ClusterNotificationListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        activeNotificationsProvider = {
+            runCatching { activeNotifications }.getOrNull().orEmpty()
+                .filter { it.packageName == GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE }
+                .map { NotificationExtractor.extract(this, it) }
+        }
         val active = runCatching { activeNotifications }.getOrNull().orEmpty()
         active.filter { it.packageName == GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE }
             .forEach { onNotificationPosted(it) }
@@ -30,7 +35,13 @@ class ClusterNotificationListener : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
+        activeNotificationsProvider = null
         bridge?.onListenerDisconnected()
         super.onListenerDisconnected()
+    }
+
+    companion object {
+        @Volatile
+        var activeNotificationsProvider: (() -> List<ExtractedNotification>)? = null
     }
 }

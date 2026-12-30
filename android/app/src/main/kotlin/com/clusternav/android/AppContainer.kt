@@ -96,11 +96,14 @@ class AppContainer(
         hondaKeyStore = hondaKeyStore,
         onRefreshPhoneStatus = { phoneStatusProvider.refresh() }
     )
+    val locationSource = AndroidLocationSource(appContext, clock)
     val googleMapsBridge = GoogleMapsBridge(
         context = appContext,
         clock = clock,
         coordinator = coordinator,
-        drivingSideProvider = { settingsStore.settings.value.drivingSide.resolved() }
+        drivingSideProvider = { settingsStore.settings.value.drivingSide.resolved() },
+        scope = appScope,
+        locationSource = locationSource
     )
     val packDownloader = OkHttpPackDownloader(
         networkCheck = { OkHttpPackDownloader.currentNetwork(appContext) },
@@ -120,7 +123,6 @@ class AppContainer(
         engine = ValhallaEngine(appContext),
         scope = appScope
     )
-    val locationSource = AndroidLocationSource(appContext, clock)
     val placeLookup = AndroidPlaceLookup(appContext)
     val voiceGuide = AndroidVoiceGuide(appContext, clock)
     val recoveryStore = RecoveryStore(

@@ -1,7 +1,15 @@
 package com.clusternav.android.ui.googlemaps
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -49,6 +57,22 @@ fun GoogleMapsScreen(
     val navState by bridge.state.collectAsState()
     val relayActive by bridge.isRunning.collectAsState()
     var accessGranted by remember { mutableStateOf(NotificationAccessHelper.isGranted(context)) }
+    var showNotificationRationale by remember { mutableStateOf(false) }
+
+    fun beginGoogleMapsMode() {
+        bridge.start()
+        RideForegroundService.start(
+            context,
+            "Google Maps mode active",
+            "Waiting for Google Maps navigation"
+        )
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        beginGoogleMapsMode()
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -130,12 +154,14 @@ fun GoogleMapsScreen(
                         Button(
                             enabled = accessGranted,
                             onClick = {
-                                bridge.start()
-                                RideForegroundService.start(
-                                    context,
-                                    "Google Maps mode active",
-                                    "Waiting for Google Maps navigation"
-                                )
+                                val needsNotifPerm = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                                    PackageManager.PERMISSION_GRANTED
+                                if (needsNotifPerm) {
+                                    showNotificationRationale = true
+                                } else {
+                                    beginGoogleMapsMode()
+                                }
                             }
                         ) { Text("Start Google Maps mode") }
                     } else {
@@ -149,5 +175,34 @@ fun GoogleMapsScreen(
         }
 
         TurnIconCaptureCard(bridge = bridge)
+    }
+
+    if (showNotificationRationale && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        AlertDialog(
+            onDismissRequest = {
+                showNotificationRationale = false
+                beginGoogleMapsMode()
+            },
+            title = { Text("Allow notifications") },
+            text = {
+                Text("Shows Google Maps mode status and keeps the dashboard link active while your phone is locked.")
+            },
+            confirmButton = {
+                Button(onClick = {
+                    showNotificationRationale = false
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }) {
+                    Text("Allow")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showNotificationRationale = false
+                    beginGoogleMapsMode()
+                }) {
+                    Text("Not now")
+                }
+            }
+        )
     }
 }
