@@ -40,7 +40,9 @@ data class InstalledVoiceInfo(
 
 class AndroidVoiceGuide(
     private val context: Context,
-    private val clock: RideClock
+    private val clock: RideClock,
+    var speechSink: ((text: String, interrupt: Boolean) -> Unit)? = null,
+    var stopSink: (() -> Unit)? = null
 ) : TextToSpeech.OnInitListener {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val chimeExecutor = Executors.newSingleThreadExecutor()
@@ -54,10 +56,12 @@ class AndroidVoiceGuide(
     private var pendingResumeSnapshot: NavigationSnapshot? = null
 
     private var enabled = true
+    private var eligible = false
     private var allowSpeakerFallback = true
     private var selectedVoiceName: String? = null
     private var selectedLanguageCode: String? = null
     private var audioDeviceCallback: AudioDeviceCallback? = null
+    private var speakingTurn = false
 
     private val _heldReason = MutableStateFlow<Pair<String, Boolean>?>(null)
     val heldReason: StateFlow<Pair<String, Boolean>?> = _heldReason.asStateFlow()
@@ -143,7 +147,27 @@ class AndroidVoiceGuide(
             }
     }
 
-    fun handleSnapshot(snapshot: NavigationSnapshot) {
+    fun setEligible(on: Boolean) {
+        eligible = on
+        if (!on) {
+            pendingResumeSnapshot = null
+            if (speakingTurn) {
+                speakingTurn = false
+                stopSpeaking()
+            }
+        }
+    }
+
+    fun handleSnapshot(snapshot: NavigationSnapshot, eligible: Boolean = this.eligible) {
+        this.eligible = eligible
+        if (!eligible && snapshot.state == com.clusternav.core.domain.NavigationState.Active) {
+            pendingResumeSnapshot = null
+            if (speakingTurn) {
+                speakingTurn = false
+                stopSpeaking()
+            }
+            return
+        }
         if (!enabled) return
         val prompt = planner.next(snapshot) ?: return
         if (audioManager.mode == AudioManager.MODE_IN_CALL || audioManager.mode == AudioManager.MODE_RINGTONE) {
@@ -186,36 +210,56 @@ class AndroidVoiceGuide(
         speak(if (currentLanguage == SpeechLanguage.SPANISH) spanish else english, interrupt = interrupt)
     }
 
-    fun repeat(snapshot: NavigationSnapshot) {
-        val text = planner.repeatPrompt(snapshot) ?: return
+    fun repeat(snapshot: NavigationSnapshot, eligible: Boolean = this.eligible): Boolean {
+        if (!enabled || !eligible || _heldReason.value?.second == true) return false
+        val text = planner.repeatPrompt(snapshot) ?: return false
+        speakingTurn = true
         speak(text, interrupt = true)
+        return true
     }
 
     fun preview(text: String) {
+        speakingTurn = false
         speak(text, interrupt = true)
     }
 
     fun allowSpeakerNow() {
         allowSpeakerFallback = true
         _heldReason.value = null
+        if (!eligible) {
+            pendingResumeSnapshot = null
+            return
+        }
         pendingResumeSnapshot?.let { snap ->
             pendingResumeSnapshot = null
-            planner.resumePrompt(snap)?.let { speak(it, interrupt = true) }
+            planner.resumePrompt(snap)?.let {
+                speakingTurn = true
+                speak(it, interrupt = true)
+            }
         }
     }
 
-    fun checkCallEnded(latestSnapshot: NavigationSnapshot?) {
+    fun checkCallEnded(latestSnapshot: NavigationSnapshot?, eligible: Boolean = this.eligible) {
         if (pendingResumeSnapshot == null) return
         if (audioManager.mode != AudioManager.MODE_IN_CALL && audioManager.mode != AudioManager.MODE_RINGTONE) {
             pendingResumeSnapshot = null
             _heldReason.value = null
-            if (enabled && latestSnapshot != null) {
-                planner.resumePrompt(latestSnapshot)?.let { speak(it, interrupt = true) }
+            if (enabled && eligible && latestSnapshot != null) {
+                planner.resumePrompt(latestSnapshot)?.let {
+                    speakingTurn = true
+                    speak(it, interrupt = true)
+                }
             }
         }
     }
 
     fun stopSpeaking() {
+        speakingTurn = false
+        val sink = stopSink
+        if (sink != null) {
+            sink()
+            return
+        }
         try {
             tts?.stop()
         } catch (_: Exception) {
@@ -241,10 +285,16 @@ class AndroidVoiceGuide(
     }
 
     private fun speakPrompt(prompt: VoicePrompt) {
+        speakingTurn = prompt.priority == VoicePrompt.Priority.TURN
         speak(prompt.text, interrupt = prompt.priority == VoicePrompt.Priority.STATUS)
     }
 
     private fun speak(text: String, interrupt: Boolean) {
+        val sink = speechSink
+        if (sink != null) {
+            sink(text, interrupt)
+            return
+        }
         if (!ready) return
         val hasHeadset = hasExternalAudioOutput()
         if (!hasHeadset && !allowSpeakerFallback) {

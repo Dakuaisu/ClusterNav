@@ -73,9 +73,14 @@ fun ActiveRideOverlay(
     var showDetailsSheet by remember { mutableStateOf(false) }
     var showHealthSheet by remember { mutableStateOf(false) }
 
-    val shownStep = state.estimate?.step ?: state.snapshot?.step
-    val isEstimate = state.estimate != null
-    val kmh = (state.speedMps * 3.6).roundToInt()
+    val eligible = state.directionEligible
+    val eligibleSnapshot = state.eligibleSnapshot
+    val currentStep = state.eligibleStep
+    val estimate = state.labelledEstimate
+    val isEstimate = estimate != null
+    val shownStep = estimate?.step ?: currentStep
+    val kmh = if (eligible) (state.speedMps * 3.6).roundToInt() else null
+    val canRepeat = eligible && state.voiceEnabled
 
     RideTheme(darkTheme = true) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -141,8 +146,10 @@ fun ActiveRideOverlay(
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = if (isEstimate && state.estimate?.isNear == true) {
-                                            "Watch ahead"
+                                        text = if (isEstimate && estimate?.isNear == true) {
+                                            "Coming up"
+                                        } else if (isEstimate) {
+                                            "~${formatDistance(shownStep.distanceMetres)}"
                                         } else {
                                             formatDistance(shownStep.distanceMetres)
                                         },
@@ -158,17 +165,29 @@ fun ActiveRideOverlay(
                                 }
                             }
                         } else {
-                            Text(
-                                state.health?.primary?.message ?: "Waiting for guidance…",
-                                color = Color.White,
-                                style = MaterialTheme.typography.titleMedium
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Warning,
+                                    contentDescription = "Guidance paused",
+                                    tint = RidePalette.Warning,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                                Text(
+                                    text = if (eligible) "Waiting for guidance" else "Guidance paused",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    state.snapshot?.followingStep?.takeIf { !isEstimate }?.let { next ->
+                    eligibleSnapshot?.followingStep?.takeIf { currentStep != null && !isEstimate }?.let { next ->
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = RidePalette.OverMap
@@ -195,7 +214,7 @@ fun ActiveRideOverlay(
                         }
                     }
 
-                    state.sharpBend?.let { bend ->
+                    state.sharpBend?.takeIf { currentStep != null && !isEstimate }?.let { bend ->
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = if (bend.isHeavy) Color(0xEEB91C1C) else Color(0xEEB45309)
@@ -261,22 +280,27 @@ fun ActiveRideOverlay(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text("$kmh km/h", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                             Text(
-                                state.altitudeMetres?.let { "${it.roundToInt()} m" } ?: "—",
+                                text = kmh?.let { "$it km/h" } ?: "—",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 20.sp
+                            )
+                            Text(
+                                state.altitudeMetres?.takeIf { eligible }?.let { "${it.roundToInt()} m" } ?: "—",
                                 color = Color.White.copy(alpha = 0.7f),
                                 fontSize = 12.sp
                             )
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                state.snapshot?.remainingSeconds?.let(::formatDurationSeconds) ?: "—",
+                                eligibleSnapshot?.remainingSeconds?.let(::formatDurationSeconds) ?: "—",
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 20.sp
                             )
                             Text(
-                                state.snapshot?.remainingMetres?.let(::formatDistance) ?: "—",
+                                eligibleSnapshot?.remainingMetres?.let(::formatDistance) ?: "—",
                                 color = Color.White.copy(alpha = 0.7f),
                                 fontSize = 12.sp
                             )
@@ -297,13 +321,13 @@ fun ActiveRideOverlay(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    GloveButton(Icons.Rounded.VolumeUp, "Voice", Modifier.weight(1f), onRepeatVoice)
-                    GloveButton(Icons.Rounded.ZoomIn, "Zoom", Modifier.weight(1f), onZoomStep)
+                    GloveButton(Icons.Rounded.VolumeUp, "Voice", Modifier.weight(1f), enabled = canRepeat, onClick = onRepeatVoice)
+                    GloveButton(Icons.Rounded.ZoomIn, "Zoom", Modifier.weight(1f), onClick = onZoomStep)
                     GloveButton(
                         if (state.followRider) Icons.Rounded.CenterFocusStrong else Icons.Rounded.MyLocation,
                         "Centre",
                         Modifier.weight(1f),
-                        onRecenter
+                        onClick = onRecenter
                     )
                     GloveButton(Icons.Rounded.Block, "Blocked", Modifier.weight(1f)) { showBlockedSheet = true }
                     GloveButton(Icons.Rounded.Info, "Details", Modifier.weight(1f)) { showDetailsSheet = true }
@@ -423,22 +447,24 @@ private fun GloveButton(
     icon: ImageVector,
     label: String,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = Color(0xEE182030),
+        color = if (enabled) Color(0xEE182030) else Color(0x88182030),
         modifier = modifier
             .height(58.dp)
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(22.dp))
-            Text(label, color = Color.White, fontSize = 11.sp, maxLines = 1)
+            val tint = if (enabled) Color.White else Color.White.copy(alpha = 0.4f)
+            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
+            Text(label, color = tint, fontSize = 11.sp, maxLines = 1)
         }
     }
 }

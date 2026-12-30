@@ -11,8 +11,10 @@ import com.clusternav.android.persistence.RideSettingsStore
 import com.clusternav.android.voice.AndroidVoiceGuide
 import com.clusternav.core.destinations.Coordinate
 import com.clusternav.core.domain.BikeLinkState
+import com.clusternav.core.domain.GuidanceStep
 import com.clusternav.core.domain.NavigationSnapshot
 import com.clusternav.core.domain.NavigationState
+import com.clusternav.core.protocol.Maneuver
 import com.clusternav.core.domain.RideClock
 import com.clusternav.core.domain.RouteGeneration
 import com.clusternav.core.domain.SessionId
@@ -101,13 +103,31 @@ data class OwnRideUiState(
     val altitudeMetres: Double? = null,
     val isSimulating: Boolean = false,
     val isPhoneHot: Boolean = false,
-    val cockpitMode: Boolean = false
+    val cockpitMode: Boolean = false,
+    val voiceEnabled: Boolean = true
 ) {
     val selectedCandidate: PlannedCandidate?
         get() = candidates.getOrNull(selectedCandidateIndex)
 
     val twistiestIndex: Int?
         get() = Twistiness.standout(candidates.map { it.option.twistiness })
+
+    val directionEligible: Boolean
+        get() = health?.directionEligible == true
+
+    val eligibleSnapshot: NavigationSnapshot?
+        get() = snapshot?.takeIf {
+            directionEligible && (it.state == NavigationState.Active || it.state == NavigationState.Arrived)
+        }
+
+    val eligibleStep: GuidanceStep?
+        get() = eligibleSnapshot
+            ?.takeIf { it.state == NavigationState.Active }
+            ?.step
+            ?.takeIf { it.maneuver != Maneuver.UNSUPPORTED && it.distanceMetres >= 0 }
+
+    val labelledEstimate: GuidanceEstimate?
+        get() = estimate?.takeIf { health?.estimating == true }
 }
 
 class OwnNavigationController(
@@ -188,6 +208,7 @@ class OwnNavigationController(
             languageCode = s.voiceLanguageCode,
             allowSpeakerFallback = s.allowSpeakerFallback
         )
+        _ui.value = _ui.value.copy(voiceEnabled = s.voiceEnabled)
         engine?.setDrivingSide(s.drivingSide.resolved())
     }
 
@@ -566,8 +587,11 @@ class OwnNavigationController(
         _ui.value = _ui.value.copy(cockpitMode = enabled)
     }
 
-    fun repeatInstruction() {
-        _ui.value.snapshot?.let { voice.repeat(it) }
+    fun repeatInstruction(): Boolean {
+        val current = _ui.value
+        if (!current.voiceEnabled || !current.directionEligible) return false
+        val snap = current.eligibleSnapshot ?: return false
+        return voice.repeat(snap, eligible = true)
     }
 
     fun rehearsalSteps(): List<com.clusternav.core.domain.GuidanceStep> {
@@ -610,19 +634,7 @@ class OwnNavigationController(
         estimate: GuidanceEstimate?,
         bend: SharpBend?
     ) {
-        // Never send GPS-gap estimates to the motorcycle dashboard or Lock Screen.
-        if (estimate == null) {
-            coordinator.receive(snapshot)
-        }
-        coordinator.bend = bend?.let {
-            ClusterGuidance.Bend(isLeft = it.isLeft, isHairpin = it.isHairpin)
-        }
-        if (settingsStore.settings.value.voiceEnabled) {
-            voice.handleSnapshot(snapshot)
-            if (bend != null) voice.handleSharpBend(bend)
-            voice.checkCallEnded(snapshot)
-        }
-
+        val hadEstimate = _ui.value.estimate != null
         val ctx = _ui.value.activeContext
         var phase = _ui.value.phase
         if (snapshot.state == NavigationState.Arrived && ctx != null) {
@@ -641,13 +653,53 @@ class OwnNavigationController(
             }
         }
 
-        val health = evaluateHealth(snapshot, estimate != null)
+        // Never send GPS-gap estimates to the motorcycle dashboard or Lock Screen.
+        if (estimate == null) {
+            coordinator.receive(snapshot)
+        } else {
+            coordinator.tick()
+        }
+
+        val healthWithoutEstimate = evaluateHealth(snapshot, estimating = false, phaseOverride = phase)
+        val allowEstimate = phase == OwnRidePhase.NAVIGATING &&
+            !_ui.value.isSimulating &&
+            healthWithoutEstimate.items.any { it.kind == RideHealth.Kind.POSITION }
+        val activeEstimate = estimate?.takeIf { allowEstimate }
+        val health = if (activeEstimate != null) {
+            evaluateHealth(snapshot, estimating = true, phaseOverride = phase)
+        } else {
+            healthWithoutEstimate
+        }
+        val finalEstimate = activeEstimate?.takeIf { health.estimating }
+        val eligible = phase == OwnRidePhase.NAVIGATING && health.directionEligible
+        val shownBend = bend?.takeIf { eligible && snapshot.state == NavigationState.Active }
+
+        coordinator.bend = shownBend?.let {
+            ClusterGuidance.Bend(isLeft = it.isLeft, isHairpin = it.isHairpin)
+        }
+        voice.setEligible(eligible)
+        if (settingsStore.settings.value.voiceEnabled) {
+            voice.handleSnapshot(snapshot, eligible = eligible)
+            if (shownBend != null) voice.handleSharpBend(shownBend)
+            voice.checkCallEnded(snapshot, eligible = eligible)
+        }
+
+        if (hadEstimate && finalEstimate == null && !health.directionEligible && healthWithoutEstimate.items.any { it.kind == RideHealth.Kind.POSITION } && phase == OwnRidePhase.NAVIGATING) {
+            lastEstimateSpokeForSeq = null
+            voice.speakLine(
+                "Directions are paused until GPS is back.",
+                "Indicaciones en pausa hasta que vuelva el GPS.",
+                interrupt = false
+            )
+        }
+
         _ui.value = _ui.value.copy(
             phase = phase,
             snapshot = snapshot,
-            estimate = estimate,
-            sharpBend = bend,
-            health = health
+            estimate = finalEstimate,
+            sharpBend = shownBend,
+            health = health,
+            voiceEnabled = settingsStore.settings.value.voiceEnabled
         )
         _state.value = NavigationSourceState(mode, snapshot.state, snapshot, health.primary.message)
         try {
@@ -697,7 +749,11 @@ class OwnNavigationController(
         }
     }
 
-    private fun evaluateHealth(snapshot: NavigationSnapshot, estimating: Boolean): RideHealth {
+    private fun evaluateHealth(
+        snapshot: NavigationSnapshot,
+        estimating: Boolean,
+        phaseOverride: OwnRidePhase = _ui.value.phase
+    ): RideHealth {
         val sample = location.latestSample.value
         val position = when {
             !location.hasFinePermission() && !_ui.value.isSimulating -> RideHealthInput.Position.PermissionDenied
@@ -721,7 +777,7 @@ class OwnNavigationController(
             }
             else -> RideHealthInput.Voice.Ok
         }
-        val phase = when (_ui.value.phase) {
+        val phase = when (phaseOverride) {
             OwnRidePhase.IDLE -> RideHealthInput.Phase.IDLE
             OwnRidePhase.PREVIEW -> if (_ui.value.isCalculating) RideHealthInput.Phase.PREPARING else RideHealthInput.Phase.PREVIEW
             OwnRidePhase.NAVIGATING -> RideHealthInput.Phase.NAVIGATING
@@ -762,9 +818,9 @@ class OwnNavigationController(
                     val sample = location.latestSample.value
                     val ageSec = sample?.let { (clock.wallNowMs - it.timestampMs) / 1000.0 } ?: Double.POSITIVE_INFINITY
                     if (ageSec >= GuidanceEstimate.STARTS_AFTER) {
-                        val est = eng.estimate(clock.now, _ui.value.speedMps)
+                        val est = if (location.hasFinePermission()) eng.estimate(clock.now, _ui.value.speedMps) else null
                         if (est != null) {
-                            if (lastEstimateSpokeForSeq != est.step.sequence) {
+                            if ((est.isNear || est.step.distanceMetres <= 500) && lastEstimateSpokeForSeq != est.step.sequence) {
                                 lastEstimateSpokeForSeq = est.step.sequence
                                 val line = est.spokenWarning
                                 voice.speakLine(line.english, line.spanish, interrupt = false)
@@ -782,6 +838,7 @@ class OwnNavigationController(
                             handleSnapshot(refreshed, estimate = null, bend = null)
                         }
                     }
+                    coordinator.tick()
                 }
             }
         }

@@ -33,9 +33,13 @@ fun CockpitView(
     onExit: () -> Unit,
     onEndRide: () -> Unit
 ) {
-    val shownStep = state.estimate?.step ?: state.snapshot?.step
-    val isEstimate = state.estimate != null
-    val kmh = (state.speedMps * 3.6).roundToInt()
+    val eligible = state.directionEligible
+    val eligibleSnapshot = state.eligibleSnapshot
+    val currentStep = state.eligibleStep
+    val estimate = state.labelledEstimate
+    val isEstimate = estimate != null
+    val shownStep = estimate?.step ?: currentStep
+    val kmh = if (eligible) (state.speedMps * 3.6).roundToInt() else null
 
     Column(
         modifier = Modifier
@@ -72,7 +76,13 @@ fun CockpitView(
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    text = if (isEstimate && state.estimate?.isNear == true) "Watch" else formatDistance(shownStep.distanceMetres),
+                    text = if (isEstimate && estimate?.isNear == true) {
+                        "Coming up"
+                    } else if (isEstimate) {
+                        "~${formatDistance(shownStep.distanceMetres)}"
+                    } else {
+                        formatDistance(shownStep.distanceMetres)
+                    },
                     color = Color.White,
                     fontSize = 68.sp,
                     fontWeight = FontWeight.Bold
@@ -98,14 +108,14 @@ fun CockpitView(
             verticalAlignment = Alignment.Bottom
         ) {
             Column {
-                Text("$kmh", color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Bold)
+                Text(kmh?.toString() ?: "—", color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Bold)
                 Text("km/h", color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp)
             }
             Column(horizontalAlignment = Alignment.End) {
-                state.snapshot?.remainingMetres?.let {
+                eligibleSnapshot?.remainingMetres?.let {
                     Text(formatDistance(it), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                 }
-                state.snapshot?.remainingSeconds?.let {
+                eligibleSnapshot?.remainingSeconds?.let {
                     Text(formatDurationSeconds(it), color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp)
                 }
                 Spacer(Modifier.height(8.dp))

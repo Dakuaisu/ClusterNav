@@ -54,11 +54,23 @@ object RideNotificationBuilder {
         }
 
         // Never show a stale turn arrow or GPS-gap estimate on the Lock Screen.
-        val eligible = health?.directionEligible == true && snapshot != null
+        val eligible = health?.directionEligible == true &&
+            snapshot != null &&
+            (snapshot.state == NavigationState.Active || snapshot.state == NavigationState.Arrived)
         if (!eligible) {
-            val statusText = health?.primary?.message ?: "Guidance paused"
+            val pausedTitle = when {
+                health?.estimating == true -> "No GPS"
+                snapshot?.state == NavigationState.Rerouting -> "Rerouting…"
+                health?.items?.any { it.kind == RideHealth.Kind.POSITION } == true -> "No GPS"
+                else -> "Paused"
+            }
+            val statusText = if (health?.estimating == true) {
+                "No GPS signal"
+            } else {
+                health?.primary?.message ?: "Guidance paused"
+            }
             return builder
-                .setContentTitle("ClusterNav · Paused")
+                .setContentTitle("ClusterNav · $pausedTitle")
                 .setContentText("$statusText · $bikeLabel")
                 .build()
         }
@@ -70,7 +82,9 @@ object RideNotificationBuilder {
                 .build()
         }
 
-        val step = snapshot.step
+        val step = snapshot.step?.takeIf {
+            it.maneuver != com.clusternav.core.protocol.Maneuver.UNSUPPORTED && it.distanceMetres >= 0
+        }
         val title = if (step != null) {
             "${formatDistance(step.distanceMetres)} · ${maneuverLabel(step.maneuver, step.roundaboutExit)}"
         } else {
