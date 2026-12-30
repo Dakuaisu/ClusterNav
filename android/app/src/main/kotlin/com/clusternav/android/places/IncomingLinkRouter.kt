@@ -8,6 +8,7 @@ import com.clusternav.android.persistence.IncomingStatus
 import com.clusternav.core.destinations.MapLinkParser
 import com.clusternav.core.destinations.MapLinkResult
 import com.clusternav.core.domain.RideClock
+import com.clusternav.core.group.GroupLink
 import com.clusternav.core.session.DestinationProvenance
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +33,7 @@ class IncomingLinkRouter(
 
     fun handleSharedText(raw: String): Boolean {
         val bounded = MapLinkParser.boundedShareText(raw)
+        if (GroupLink.looksLikeInvite(bounded)) return false
         return when (val parsed = MapLinkParser.parse(bounded)) {
             is MapLinkResult.Place -> {
                 val label = parsed.name ?: String.format(

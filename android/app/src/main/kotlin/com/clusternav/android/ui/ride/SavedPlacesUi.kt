@@ -416,6 +416,11 @@ fun ShortcutSetupSheet(
                     label = { Text("Search for ${target.title}") },
                     trailingIcon = {
                         IconButton(onClick = {
+                            if (com.clusternav.core.group.GroupLink.looksLikeInvite(query)) {
+                                results = emptyList()
+                                error = "That looks like a group invitation, not a place."
+                                return@IconButton
+                            }
                             scope.launch {
                                 placeLookup.search(query)
                                     .onSuccess {

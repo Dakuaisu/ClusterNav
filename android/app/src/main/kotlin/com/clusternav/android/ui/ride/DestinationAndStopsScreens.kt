@@ -405,6 +405,11 @@ fun StopsEditorScreen(
                             label = { Text("Search for a stop") },
                             trailingIcon = {
                                 IconButton(onClick = {
+                                    if (com.clusternav.core.group.GroupLink.looksLikeInvite(searchQuery)) {
+                                        searchResults = emptyList()
+                                        error = "That looks like a group invitation, not a place."
+                                        return@IconButton
+                                    }
                                     scope.launch {
                                         placeLookup.search(searchQuery)
                                             .onSuccess { searchResults = it }

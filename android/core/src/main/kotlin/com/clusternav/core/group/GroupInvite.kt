@@ -103,6 +103,13 @@ sealed class GroupLink {
             RegexOption.IGNORE_CASE
         )
         private val relayParamRegex = Regex("(?:^|&)relay=([a-z0-9.-]+)", RegexOption.IGNORE_CASE)
+        private val inviteShapeRegex = Regex(
+            "(?:https?://[a-z0-9.-]+/join(?:\\?|#|\\s|$)|n250ride://(?:group|join)\\b)",
+            RegexOption.IGNORE_CASE
+        )
+
+        fun looksLikeInvite(message: String): Boolean =
+            parse(message) != null || inviteShapeRegex.containsMatchIn(message)
 
         fun parse(message: String, ownRelay: String? = null): GroupLink? {
             var isIncomplete = false

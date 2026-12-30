@@ -118,7 +118,9 @@ fun RideScreen(
     routeLibrary: RouteLibrary? = null,
     ridePlanStore: RidePlanStore? = null,
     groupFriendMarkers: List<MapPin> = emptyList(),
-    showGroupButton: Boolean = false
+    showGroupButton: Boolean = false,
+    relayHost: String? = com.clusternav.android.BuildConfig.RELAY_HOST.takeIf { it.isNotBlank() },
+    onOpenGroupInvite: ((com.clusternav.core.group.GroupLink) -> Unit)? = null
 ) {
     val settings by settingsStore.settings.collectAsState()
     val ownState by ownNav.ui.collectAsState()
@@ -576,10 +578,22 @@ fun RideScreen(
                         fun submitSearchOrLink(raw: String) {
                             val trimmed = raw.trim()
                             if (trimmed.isEmpty()) return
-                            val group = com.clusternav.core.group.GroupLink.parse(trimmed, com.clusternav.android.BuildConfig.RELAY_HOST.takeIf { it.isNotBlank() })
-                            if (group != null && onOpenGroupSheet != null && showGroupButton) {
+                            val group = com.clusternav.core.group.GroupLink.parse(trimmed, relayHost)
+                            if (group != null || com.clusternav.core.group.GroupLink.looksLikeInvite(trimmed)) {
                                 searchResults = emptyList()
-                                onOpenGroupSheet()
+                                if (group != null && onOpenGroupInvite != null && showGroupButton) {
+                                    searchText = ""
+                                    searchMessage = null
+                                    onOpenGroupInvite(group)
+                                } else if (group != null && onOpenGroupSheet != null && showGroupButton) {
+                                    searchMessage = "Open Group ride to use that invitation."
+                                } else {
+                                    searchMessage = if (group == com.clusternav.core.group.GroupLink.Incomplete) {
+                                        "That invitation is incomplete. Ask for it to be sent again."
+                                    } else {
+                                        "Group rides aren't set up in this copy of the app."
+                                    }
+                                }
                                 return
                             }
                             val link = com.clusternav.core.destinations.MapLinkParser.parse(trimmed)

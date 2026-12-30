@@ -238,10 +238,13 @@ class MainActivity : ComponentActivity() {
     private fun consumeSharedText(raw: String) {
         if (!container.settingsStore.settings.value.onboardingDone) return
         val bounded = MapLinkParser.boundedShareText(raw)
-        val group = GroupLink.parse(bounded, BuildConfig.RELAY_HOST.takeIf { it.isNotBlank() })
-        if (group != null && container.groupRide.isAvailable) {
-            container.groupRide.openInvite(group)
-            requestedGroupSheet.value = true
+        if (GroupLink.looksLikeInvite(bounded)) {
+            val group = GroupLink.parse(bounded, BuildConfig.RELAY_HOST.takeIf { it.isNotBlank() })
+            if (group != null && container.groupRide.isAvailable) {
+                container.groupRide.openInvite(group)
+                requestedSub.value = SubScreen.NONE
+                requestedGroupSheet.value = true
+            }
             return
         }
         if (container.incomingLinkRouter.handleSharedText(bounded)) {
@@ -687,7 +690,13 @@ private fun AppShell(
                     routeLibrary = container.routeLibrary,
                     ridePlanStore = container.ridePlanStore,
                     groupFriendMarkers = friendMarkers,
-                    showGroupButton = container.groupRide.isAvailable
+                    showGroupButton = container.groupRide.isAvailable,
+                    relayHost = BuildConfig.RELAY_HOST.takeIf { it.isNotBlank() },
+                    onOpenGroupInvite = { link ->
+                        container.groupRide.openInvite(link)
+                        sub = SubScreen.NONE
+                        showGroupSheet = true
+                    }
                 )
                 MainTab.HISTORY -> HistoryScreen(
                     historyStore = container.historyStore,

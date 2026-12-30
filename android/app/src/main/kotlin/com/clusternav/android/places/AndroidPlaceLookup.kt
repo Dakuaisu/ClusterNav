@@ -5,6 +5,7 @@ import android.location.Address
 import android.location.Geocoder
 import android.os.Build
 import com.clusternav.core.destinations.Coordinate
+import com.clusternav.core.group.GroupLink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -17,14 +18,25 @@ data class FoundPlace(
     val coordinate: Coordinate
 )
 
-class AndroidPlaceLookup(private val context: Context) {
+class AndroidPlaceLookup(
+    private val context: Context,
+    private val searchBackend: (suspend (String, Int) -> Result<List<FoundPlace>>)? = null
+) {
     val isAvailable: Boolean
-        get() = Geocoder.isPresent()
+        get() = searchBackend != null || Geocoder.isPresent()
 
     suspend fun search(query: String, maxResults: Int = 6): Result<List<FoundPlace>> =
         withContext(Dispatchers.IO) {
             val trimmed = query.trim()
             if (trimmed.isEmpty()) return@withContext Result.success(emptyList())
+            if (GroupLink.looksLikeInvite(trimmed)) {
+                return@withContext Result.failure(
+                    IllegalArgumentException("That looks like a group invitation, not a place.")
+                )
+            }
+            if (searchBackend != null) {
+                return@withContext searchBackend.invoke(trimmed, maxResults)
+            }
             if (!Geocoder.isPresent()) {
                 return@withContext Result.failure(
                     IllegalStateException("This phone has no built-in place lookup service. Paste coordinates, a Plus Code or a map link instead.")
