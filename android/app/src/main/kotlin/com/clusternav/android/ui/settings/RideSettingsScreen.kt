@@ -53,6 +53,8 @@ fun RideSettingsScreen(
     onOpenCredits: () -> Unit,
     onOpenLicences: () -> Unit,
     onOpenHandlebarButtons: (() -> Unit)? = null,
+    onSetRecoveryEnabled: ((Boolean) -> Unit)? = null,
+    onSetRememberDestinations: ((Boolean) -> Unit)? = null,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -164,8 +166,9 @@ fun RideSettingsScreen(
             SectionTitle("Privacy & history")
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ToggleRow("Resume interrupted rides", "Keeps destination intent locally for 24 h.", s.recoveryEnabled) {
-                        settingsStore.update { it.copy(recoveryEnabled = !it.recoveryEnabled) }
+                    ToggleRow("Resume interrupted rides", "Keeps destination intent locally for 24 h. Turning this off deletes saved recovery data.", s.recoveryEnabled) {
+                        val next = !s.recoveryEnabled
+                        if (onSetRecoveryEnabled != null) onSetRecoveryEnabled(next) else settingsStore.update { it.copy(recoveryEnabled = next) }
                     }
                     ToggleRow("Record ride history", "Opt-in summaries of rides over 60 seconds.", s.recordRideHistory) {
                         settingsStore.update { it.copy(recordRideHistory = !it.recordRideHistory) }
@@ -173,8 +176,9 @@ fun RideSettingsScreen(
                     ToggleRow("Record GPS tracks", "Separate opt-in route tracks on this phone.", s.recordGpsTracks) {
                         settingsStore.update { it.copy(recordGpsTracks = !it.recordGpsTracks) }
                     }
-                    ToggleRow("Remember destinations", "Save recent destinations locally (max 8).", s.rememberDestinations) {
-                        settingsStore.update { it.copy(rememberDestinations = !it.rememberDestinations) }
+                    ToggleRow("Remember destinations", "Save recent destinations and ride names locally. Turning this off removes those already saved.", s.rememberDestinations) {
+                        val next = !s.rememberDestinations
+                        if (onSetRememberDestinations != null) onSetRememberDestinations(next) else settingsStore.update { it.copy(rememberDestinations = next) }
                     }
                 }
             }

@@ -288,6 +288,8 @@ private fun AppShell(
                 onOpenCredits = { sub = SubScreen.MAP_CREDITS },
                 onOpenLicences = { sub = SubScreen.LICENCES },
                 onOpenHandlebarButtons = { sub = SubScreen.HANDLEBAR_BUTTONS },
+                onSetRecoveryEnabled = { container.setRecoveryEnabled(it) },
+                onSetRememberDestinations = { container.setRememberDestinations(it) },
                 onBack = { sub = SubScreen.NONE }
             )
             return

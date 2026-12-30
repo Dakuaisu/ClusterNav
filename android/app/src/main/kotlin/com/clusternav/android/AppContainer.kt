@@ -217,11 +217,32 @@ class AppContainer(
         }
 
         incomingInbox.prune(clock.wallNowMs)
+        if (!settingsStore.settings.value.recoveryEnabled) {
+            recoveryStore.clearAll()
+            heldRoutes.clearAll()
+        }
         updateWidgetSnapshot()
         diagnosticsLog.record(
             DiagnosticsLog.Event.AppLaunched(live = !settingsStore.settings.value.simulationMode),
             clock.now
         )
+    }
+
+    fun setRecoveryEnabled(enabled: Boolean) {
+        settingsStore.update { it.copy(recoveryEnabled = enabled) }
+        if (!enabled) {
+            recoveryStore.clearAll()
+            heldRoutes.clearAll()
+        }
+        ownNavigation.refreshRecoveryOffer()
+    }
+
+    fun setRememberDestinations(enabled: Boolean) {
+        settingsStore.update { it.copy(rememberDestinations = enabled) }
+        if (!enabled) {
+            savedPlacesStore.clearRecents()
+            historyStore.forgetDestinationNames()
+        }
     }
 
     fun setNavigationMode(mode: com.clusternav.core.navigation.NavigationMode) {

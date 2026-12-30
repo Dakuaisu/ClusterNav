@@ -252,6 +252,33 @@ class RideHistoryStore(storageDir: File) {
         persist(archiveFile, nextArchive)
     }
 
+    fun forgetDestinationNames() {
+        fun scrub(list: List<RideSummary>): Pair<List<RideSummary>, Boolean> {
+            var changed = false
+            val out = list.map { ride ->
+                val cleanTitle = if (ride.about?.isFree == true) "Free ride" else "Ride"
+                val cleanAbout = ride.about?.copy(title = null)
+                if (ride.title != cleanTitle || ride.about?.title != null) {
+                    changed = true
+                    ride.copy(title = cleanTitle, about = cleanAbout)
+                } else {
+                    ride
+                }
+            }
+            return out to changed
+        }
+        val (nextActive, activeChanged) = scrub(_rides.value)
+        if (activeChanged) {
+            _rides.value = nextActive
+            persist(activeFile, nextActive)
+        }
+        val (nextArchive, archiveChanged) = scrub(_archived.value)
+        if (archiveChanged) {
+            _archived.value = nextArchive
+            persist(archiveFile, nextArchive)
+        }
+    }
+
     fun clearAll() {
         _rides.value = emptyList()
         _archived.value = emptyList()
@@ -471,6 +498,11 @@ class HeldRoutes(storageDir: File) {
         val next = _items.value.filterNot { it.id == id }
         _items.value = next
         persist(next)
+    }
+
+    fun clearAll() {
+        _items.value = emptyList()
+        if (file.exists()) file.delete()
     }
 
     private fun load(): List<SavedRoute> = AtomicJsonStore.readTextOrNull(file)?.let {

@@ -55,6 +55,7 @@ class RecoveryStore(
     }
 
     fun clearAll() {
+        suppressed.clear()
         if (file.exists()) file.delete()
     }
 
