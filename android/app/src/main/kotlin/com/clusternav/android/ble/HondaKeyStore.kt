@@ -11,7 +11,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 class HondaKeyStore(context: Context) {
-    private val prefs = context.getSharedPreferences("clusternav_keystore_keys", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun load(deviceId: String): ByteArray? {
         val encoded = prefs.getString(keyName(deviceId), null) ?: return null
@@ -61,6 +61,7 @@ class HondaKeyStore(context: Context) {
     }
 
     companion object {
+        const val PREFS_NAME = "clusternav_keystore_keys"
         private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
         private const val ALIAS = "clusternav_honda_wrapper"
     }

@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
     <exclude domain="root" path="no_backup/" />
+    <exclude domain="file" path="saved-routes.json" />
+    <exclude domain="file" path="routes/" />
     <exclude domain="file" path="ride-history.json" />
     <exclude domain="file" path="ride-archive.json" />
     <exclude domain="file" path="tracks/" />
@@ -8,5 +10,6 @@
     <exclude domain="file" path="parked-bike.json" />
     <exclude domain="file" path="diagnostics/" />
     <exclude domain="sharedpref" path="clusternav_group.xml" />
-    <exclude domain="sharedpref" path="clusternav_honda_keys.xml" />
+    <exclude domain="sharedpref" path="clusternav_keystore_keys.xml" />
+    <exclude domain="sharedpref" path="clusternav_widget_snapshot.xml" />
 </full-backup-content>
