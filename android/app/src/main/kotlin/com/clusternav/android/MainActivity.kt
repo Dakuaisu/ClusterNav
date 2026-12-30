@@ -38,6 +38,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -335,8 +336,8 @@ private fun AppShell(
     val pendingTab by requestedTab.collectAsState()
     val pendingSub by requestedSub.collectAsState()
     val pendingGroup by requestedGroupSheet.collectAsState()
-    var tab by remember { mutableStateOf(MainTab.RIDE) }
-    var sub by remember { mutableStateOf(SubScreen.NONE) }
+    var tab by rememberSaveable { mutableStateOf(MainTab.RIDE) }
+    var sub by rememberSaveable { mutableStateOf(SubScreen.NONE) }
     var handlebarReturnSub by remember { mutableStateOf(SubScreen.SETTINGS) }
     var showGroupSheet by remember { mutableStateOf(false) }
 
