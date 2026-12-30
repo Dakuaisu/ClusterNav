@@ -27,11 +27,24 @@ enum class GroupConnectionState {
     ONLINE
 }
 
+interface GroupTransportPort {
+    val state: StateFlow<GroupConnectionState>
+    val relayVersion: Int
+    var onMessage: ((String) -> Unit)?
+    var onGot: ((String) -> Unit)?
+    var onConnected: (() -> Unit)?
+    var onDisconnected: ((Int?) -> Unit)?
+
+    fun connect(roomHex: String)
+    fun send(text: String, keep: Boolean = false): Boolean
+    fun disconnect()
+}
+
 class GroupTransport(
     private val context: Context,
     private val relayHost: String,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-) {
+) : GroupTransportPort {
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
@@ -47,17 +60,17 @@ class GroupTransport(
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     private val _state = MutableStateFlow(GroupConnectionState.OFFLINE)
-    val state: StateFlow<GroupConnectionState> = _state.asStateFlow()
+    override val state: StateFlow<GroupConnectionState> = _state.asStateFlow()
 
-    var relayVersion: Int = 1
+    override var relayVersion: Int = 1
         private set
 
-    var onMessage: ((String) -> Unit)? = null
-    var onGot: ((String) -> Unit)? = null
-    var onConnected: (() -> Unit)? = null
-    var onDisconnected: ((Int?) -> Unit)? = null
+    override var onMessage: ((String) -> Unit)? = null
+    override var onGot: ((String) -> Unit)? = null
+    override var onConnected: (() -> Unit)? = null
+    override var onDisconnected: ((Int?) -> Unit)? = null
 
-    fun connect(roomHex: String) {
+    override fun connect(roomHex: String) {
         if (relayHost.isBlank()) return
         disconnect()
         room = roomHex
@@ -67,14 +80,14 @@ class GroupTransport(
         openSocket()
     }
 
-    fun send(text: String, keep: Boolean = false): Boolean {
+    override fun send(text: String, keep: Boolean): Boolean {
         val current = socket ?: return false
         val frame = if (keep && relayVersion >= 2) RelayFrame.keep(text) else text
         if (frame.length > MAX_FRAME_BYTES) return false
         return current.send(frame)
     }
 
-    fun disconnect() {
+    override fun disconnect() {
         closedByUser = true
         reconnectJob?.cancel()
         reconnectJob = null

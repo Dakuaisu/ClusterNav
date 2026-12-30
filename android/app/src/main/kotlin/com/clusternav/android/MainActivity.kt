@@ -181,10 +181,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun consumeSharedText(raw: String) {
+        if (!container.settingsStore.settings.value.onboardingDone) return
         val bounded = MapLinkParser.boundedShareText(raw)
         val group = GroupLink.parse(bounded, BuildConfig.RELAY_HOST.takeIf { it.isNotBlank() })
-        if (group is GroupLink.Invitation && container.groupRide.isAvailable) {
-            container.groupRide.startGroup(group.invite)
+        if (group != null && container.groupRide.isAvailable) {
+            container.groupRide.openInvite(group)
             requestedGroupSheet = true
             return
         }

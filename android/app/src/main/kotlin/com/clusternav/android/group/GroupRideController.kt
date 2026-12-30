@@ -8,6 +8,7 @@ import com.clusternav.core.destinations.Coordinate
 import com.clusternav.core.domain.MonotonicInstant
 import com.clusternav.core.domain.RideClock
 import com.clusternav.core.group.GroupInvite
+import com.clusternav.core.group.GroupLink
 import com.clusternav.core.group.GroupMessage
 import com.clusternav.core.group.GroupRider
 import com.clusternav.core.group.GroupRoster
@@ -28,6 +29,8 @@ data class GroupUiState(
     val active: Boolean = false,
     val invite: GroupInvite? = null,
     val inviteLink: String? = null,
+    val offeredInvite: GroupInvite? = null,
+    val inviteProblem: String? = null,
     val displayName: String = "Rider",
     val role: GroupMessage.Role? = null,
     val connection: GroupConnectionState = GroupConnectionState.OFFLINE,
@@ -45,12 +48,14 @@ class GroupRideController(
     private val clock: RideClock,
     private val location: AndroidLocationSource,
     private val voice: AndroidVoiceGuide,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    private val relayHost: String = BuildConfig.RELAY_HOST,
+    transportOverride: GroupTransportPort? = null
 ) {
-    val isAvailable: Boolean get() = BuildConfig.RELAY_HOST.isNotBlank()
+    val isAvailable: Boolean get() = relayHost.isNotBlank()
 
-    private val transport = GroupTransport(context, BuildConfig.RELAY_HOST, scope)
-    private val prefs = context.getSharedPreferences("clusternav_group", Context.MODE_PRIVATE)
+    private val transport: GroupTransportPort = transportOverride ?: GroupTransport(context, relayHost, scope)
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val riderId: UUID = run {
         val stored = prefs.getString("riderId", null)
         val parsed = stored?.let { runCatching { UUID.fromString(it) }.getOrNull() }
@@ -80,6 +85,40 @@ class GroupRideController(
         }
     }
 
+    fun openInvite(link: GroupLink) {
+        if (!isAvailable) return
+        when (link) {
+            is GroupLink.Invitation -> {
+                val mismatch = link.relay?.takeIf {
+                    it.isNotBlank() && !it.equals(relayHost, ignoreCase = true)
+                }?.let { other ->
+                    "Your friends' app uses another relay ($other). You see each other only if yours uses the same one."
+                }
+                val offer = link.invite.takeIf { it != _ui.value.invite }
+                _ui.value = _ui.value.copy(
+                    offeredInvite = offer,
+                    inviteProblem = mismatch
+                )
+            }
+            GroupLink.Incomplete -> {
+                _ui.value = _ui.value.copy(
+                    offeredInvite = null,
+                    inviteProblem = "That invitation is incomplete. Ask for it to be sent again."
+                )
+            }
+        }
+    }
+
+    fun acceptOfferedInvite(name: String = _ui.value.displayName) {
+        val offered = _ui.value.offeredInvite ?: return
+        _ui.value = _ui.value.copy(offeredInvite = null, inviteProblem = null)
+        startGroup(invite = offered, name = name)
+    }
+
+    fun dismissOffer() {
+        _ui.value = _ui.value.copy(offeredInvite = null, inviteProblem = null)
+    }
+
     fun startGroup(invite: GroupInvite = GroupInvite.generate(), name: String = _ui.value.displayName) {
         if (!isAvailable) return
         val cleanName = GroupMessage.cleaned(name).ifBlank { "Rider" }
@@ -89,7 +128,7 @@ class GroupRideController(
         _ui.value = GroupUiState(
             active = true,
             invite = invite,
-            inviteLink = invite.link(BuildConfig.RELAY_HOST),
+            inviteLink = invite.link(relayHost),
             displayName = cleanName,
             role = _ui.value.role,
             connection = GroupConnectionState.CONNECTING
@@ -277,4 +316,8 @@ class GroupRideController(
     }
 
     private fun Double.format1(): String = String.format(java.util.Locale.ROOT, "%.1f", this)
+
+    companion object {
+        const val PREFS_NAME = "clusternav_group"
+    }
 }

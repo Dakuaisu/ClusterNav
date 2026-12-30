@@ -58,7 +58,10 @@ fun GroupSheet(
     val state by controller.ui.collectAsState()
     var nameInput by remember { mutableStateOf(state.displayName) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = {
+        controller.dismissOffer()
+        onDismiss()
+    }) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -67,7 +70,46 @@ fun GroupSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text("Group ride", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            if (!state.active) {
+            state.inviteProblem?.let { warning ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = warning,
+                        color = RidePalette.Warning,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+            val offered = state.offeredInvite
+            if (!state.active && offered != null) {
+                Text(
+                    "Joining shares your name, live position, speed, direction and any messages you send with everyone who has this invitation.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = nameInput,
+                    onValueChange = { nameInput = it },
+                    label = { Text("Your rider name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = { controller.acceptOfferedInvite(nameInput) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Join this group")
+                }
+                OutlinedButton(
+                    onClick = {
+                        controller.dismissOffer()
+                        onDismiss()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Don't join")
+                }
+            } else if (!state.active) {
                 OutlinedTextField(
                     value = nameInput,
                     onValueChange = { nameInput = it },
@@ -159,6 +201,29 @@ fun GroupSheet(
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("Help")
+                    }
+                }
+
+                state.offeredInvite?.let {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("Another invitation", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Button(
+                                onClick = { controller.acceptOfferedInvite(nameInput) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Leave this group and join the other")
+                            }
+                            OutlinedButton(
+                                onClick = { controller.dismissOffer() },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Stay in this one")
+                            }
+                        }
                     }
                 }
 
