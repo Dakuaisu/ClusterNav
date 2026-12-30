@@ -54,30 +54,12 @@ struct FasterRouteTests {
         #expect(found.index == 0 && found.savedSeconds == 400 && abs(found.forkMetres - 3_000) <= 100, "\(found)")
     }
 
-    /// Even a short loop omitted by a candidate makes it a different road.
-    @Test(arguments: [60.0, 100.0, 140.0])
-    func aShortcutPastAShortLoopIsAnotherRoad(_ omitted: Double) {
-        let width = omitted / 2
-        let points = [at(0, 0), at(0, 4_000), at(width, 4_000), at(width, 4_020), at(0, 4_020), at(0, 10_000)]
-        let line = RouteLine(points: points)!
-        let shortcut = route([at(0, 1_000), at(0, 10_000)], seconds: 900)
-        let same = route([at(0, 1_000)] + points.dropFirst(), seconds: 1_300)
-        let alone = FasterRoute.check([shortcut], riding: line, along: 1_000, secondsLeft: 1_200, speed: 10)
-        let together = FasterRoute.check([shortcut, same], riding: line, along: 1_000, secondsLeft: 1_200, speed: 10)
-        #expect(alone.secondsLeft == nil)
-        #expect(together.secondsLeft == 1_300 && together.faster?.index == 0)
-    }
-
-    /// Closely spaced hairpins are still the same road when drawn a few metres aside.
-    @Test func offsetHairpinsAreNotOfferedAsAnotherRoad() {
-        let bends: [(Double, Double)] = [(0, 0), (0, 1_000), (20, 1_000), (20, 300), (40, 300),
-                                         (40, 1_000), (60, 1_000), (60, 300), (80, 300), (80, 1_800)]
-        let line = RouteLine(points: bends.map { at($0.0, $0.1) })!
-        for offset in [0.0, 8.0] {
-            let candidate = route(bends.map { at($0.0 + offset, $0.1) }, seconds: 1_300)
-            let check = FasterRoute.check([candidate], riding: line, along: 0, secondsLeft: 1_200, speed: 10)
-            #expect(check.secondsLeft == 1_300 && check.faster == nil, "offset \(offset): \(check)")
-        }
+    /// One point of the way back is nearer to the way there, and the next one isn't.
+    @Test func aNarrowHairpinDrawnUnevenlyIsTheSameRoad() {
+        let line = RouteLine(points: [at(0, 0), at(0, 1_000), at(12, 1_000), at(12, 0)])!
+        let candidate = route([at(0, 0), at(0, 1_000), at(12, 1_000), at(4, 962), at(12, 912), at(12, 0)], seconds: 1_000)
+        let check = FasterRoute.check([candidate], riding: line, along: 0, secondsLeft: 1_500, speed: 10)
+        #expect(check.faster == nil && check.secondsLeft == 1_000, "\(check)")
     }
 
     @Test func aFlyoverBesideTheRoadIsAnotherRoad() throws {

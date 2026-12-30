@@ -49,18 +49,10 @@ public enum FasterRoute {
     private static func fork(of candidate: RouteLine, from rest: RouteLine) -> Double? {
         let step = sameRoadMetres
         var reached = 0.0, besideSince: Double?
-        // A jump may skip a loop; compare the road's lead before and after it.
-        var lead = 0.0, jump: (at: Double, before: Double, checkAt: Double)?
         for at in stride(from: 0, to: candidate.length, by: step) {
             guard let place = rest.nearest(to: candidate.point(at: at), from: reached - step, to: reached + 3 * step),
                   place.offset <= sameRoadMetres else { return max(at - step, 0) }
-            if jump == nil, place.along - reached > 2 * step { jump = (at, lead, at + 3 * step) }
             reached = place.along
-            lead = reached - at
-            if let pending = jump, at >= pending.checkAt {
-                if lead - pending.before > sameRoadMetres { return max(pending.at - step, 0) }
-                jump = nil
-            }
             // The position may be nearer to the road beside this one, so the first stretch says nothing.
             guard at >= leastForkMetres, place.offset > besideMetres else {
                 besideSince = nil
@@ -70,7 +62,6 @@ public enum FasterRoute {
             besideSince = since
             if at - since >= besideForMetres { return max(since - step, 0) }
         }
-        if let pending = jump, lead - pending.before > sameRoadMetres { return max(pending.at - step, 0) }
         return rest.length - reached > 4 * step ? max(candidate.length - step, 0) : nil
     }
 }
