@@ -128,8 +128,10 @@ object RideRecapCardRenderer {
 
         val dir = File(context.cacheDir, "shares").apply { mkdirs() }
         val outFile = File(dir, spec.fileName)
-        FileOutputStream(outFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 95, out)
+        com.clusternav.android.persistence.SafeFileIO.writeWithTempReplace(outFile) { tmp ->
+            FileOutputStream(tmp).use { out ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 95, out)
+            }
         }
         bmp.recycle()
         return outFile

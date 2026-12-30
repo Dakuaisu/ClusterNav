@@ -4,6 +4,9 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 object TileArchive {
     sealed class Problem(message: String) : Exception(message) {
@@ -83,8 +86,20 @@ object TileArchive {
                         }
                     }
                     finish(part)
-                    if (target.exists() && !target.delete()) throw Problem.Storage()
-                    if (!part.renameTo(target)) throw Problem.Storage()
+                    try {
+                        Files.move(
+                            part.toPath(),
+                            target.toPath(),
+                            StandardCopyOption.REPLACE_EXISTING,
+                            StandardCopyOption.ATOMIC_MOVE
+                        )
+                    } catch (_: AtomicMoveNotSupportedException) {
+                        Files.move(
+                            part.toPath(),
+                            target.toPath(),
+                            StandardCopyOption.REPLACE_EXISTING
+                        )
+                    }
                 } catch (e: Throwable) {
                     part.delete()
                     throw e

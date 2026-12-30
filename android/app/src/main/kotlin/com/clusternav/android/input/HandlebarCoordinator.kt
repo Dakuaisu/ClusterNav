@@ -2,6 +2,7 @@ package com.clusternav.android.input
 
 import android.content.Context
 import android.view.KeyEvent
+import com.clusternav.android.persistence.SafeFileIO
 import com.clusternav.core.domain.MonotonicInstant
 import com.clusternav.core.domain.RideClock
 import com.clusternav.core.input.HandlebarBindings
@@ -24,6 +25,9 @@ class HandlebarCoordinator(
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val recognizer = HandlebarRecognizer(clock)
     private val lastActionAt = mutableMapOf<RiderAction, MonotonicInstant>()
+
+    private val _problem = MutableStateFlow<String?>(null)
+    val problem: StateFlow<String?> = _problem.asStateFlow()
 
     private val _bindings = MutableStateFlow(loadBindings())
     val bindings: StateFlow<HandlebarBindings> = _bindings.asStateFlow()
@@ -63,15 +67,19 @@ class HandlebarCoordinator(
         val next = _bindings.value.setting(action, button, press)
         _bindings.value = next
         try {
-            file.parentFile?.mkdirs()
-            file.writeText(json.encodeToString(HandlebarBindings.serializer(), next))
+            SafeFileIO.writeTextAtomic(file, json.encodeToString(HandlebarBindings.serializer(), next))
+            _problem.value = null
         } catch (_: Exception) {
+            _problem.value = "Couldn't save handlebar button settings."
         }
     }
 
     fun resetBindings() {
         _bindings.value = HandlebarBindings()
-        file.delete()
+        _problem.value = null
+        if (file.exists() && !file.delete()) {
+            _problem.value = "Couldn't remove handlebar button settings."
+        }
     }
 
     private fun processEvent(event: HandlebarEvent) {
@@ -93,10 +101,11 @@ class HandlebarCoordinator(
     }
 
     private fun loadBindings(): HandlebarBindings {
-        if (!file.exists()) return HandlebarBindings()
         return try {
-            json.decodeFromString(HandlebarBindings.serializer(), file.readText())
+            val text = SafeFileIO.readTextAtomic(file) ?: return HandlebarBindings()
+            json.decodeFromString(HandlebarBindings.serializer(), text)
         } catch (_: Exception) {
+            _problem.value = "Couldn't read saved handlebar button settings."
             HandlebarBindings()
         }
     }

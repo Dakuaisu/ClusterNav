@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.clusternav.android.BuildConfig
 import com.clusternav.android.ble.BikeLinkController
+import com.clusternav.android.persistence.SafeFileIO
 import com.clusternav.core.domain.BikeLinkState
 import com.clusternav.core.domain.WriteMode
 import com.clusternav.core.protocol.ClusterIcon
@@ -51,6 +52,9 @@ import com.clusternav.core.setup.BikeCapabilityReport
 import com.clusternav.core.setup.BikeSetupCatalog
 import com.clusternav.core.setup.BikeSetupStep
 import com.clusternav.core.setup.SetupObservation
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -60,22 +64,37 @@ class BikeReportsStore(directory: File) {
     private val file = File(directory, "bike-reports.json")
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
 
+    private val _problem = MutableStateFlow<String?>(null)
+    val problem: StateFlow<String?> = _problem.asStateFlow()
+
     fun load(): Map<String, BikeCapabilityReport> = runCatching {
-        if (!file.isFile) return emptyMap()
-        json.decodeFromString<Map<String, BikeCapabilityReport>>(file.readText())
-    }.getOrDefault(emptyMap())
+        val text = SafeFileIO.readTextAtomic(file) ?: return emptyMap()
+        json.decodeFromString<Map<String, BikeCapabilityReport>>(text)
+    }.getOrElse {
+        _problem.value = "Couldn't read saved bike reports."
+        emptyMap()
+    }
 
     fun save(bikeId: String, report: BikeCapabilityReport) {
-        val updated = load().toMutableMap()
-        updated[bikeId] = report
-        file.parentFile?.mkdirs()
-        file.writeText(json.encodeToString(updated))
+        try {
+            val updated = load().toMutableMap()
+            updated[bikeId] = report
+            SafeFileIO.writeTextAtomic(file, json.encodeToString(updated))
+            _problem.value = null
+        } catch (_: Exception) {
+            _problem.value = "Couldn't save the bike report on this phone."
+        }
     }
 
     fun delete(bikeId: String) {
-        val updated = load().toMutableMap()
-        if (updated.remove(bikeId) != null) {
-            file.writeText(json.encodeToString(updated))
+        try {
+            val updated = load().toMutableMap()
+            if (updated.remove(bikeId) != null) {
+                SafeFileIO.writeTextAtomic(file, json.encodeToString(updated))
+            }
+            _problem.value = null
+        } catch (_: Exception) {
+            _problem.value = "Couldn't delete the bike report."
         }
     }
 }

@@ -340,7 +340,7 @@ fun RideRecapDetailScreen(
                         }
                         val xml = GPXExport.trimmedRide(trimmed.points, trimmed.gaps)
                         val file = File(File(context.cacheDir, "shares").apply { mkdirs() }, "ClusterNav-ride.gpx")
-                        file.writeText(xml)
+                        com.clusternav.android.persistence.SafeFileIO.writeWithTempReplace(file) { it.writeText(xml) }
                         shareFile(context, file, "application/gpx+xml", "Share trimmed GPX")
                     },
                     modifier = Modifier.fillMaxWidth()

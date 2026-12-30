@@ -1,5 +1,6 @@
 package com.clusternav.android.packs
 
+import com.clusternav.android.persistence.SafeFileIO
 import com.clusternav.core.packs.PackCells
 import com.clusternav.core.packs.PackRegion
 import com.clusternav.core.packs.RoutingBuild
@@ -105,11 +106,7 @@ class PackFolder(baseDir: File) {
 
     fun move(from: File, to: File) {
         to.parentFile?.let(::make)
-        if (to.exists()) to.delete()
-        if (!from.renameTo(to)) {
-            from.copyTo(to, overwrite = true)
-            from.delete()
-        }
+        SafeFileIO.moveReplaceAtomic(from, to)
     }
 
     data class Listed(val tiles: Map<String, Long>) {
@@ -140,21 +137,14 @@ class PackFolder(baseDir: File) {
             val src = File(staged, tile.path)
             if (dest.exists() && dest.length() == tile.bytes) continue
             dest.parentFile?.let(::make)
-            if (dest.exists()) dest.delete()
-            if (!src.renameTo(dest)) {
-                src.copyTo(dest, overwrite = true)
-                src.delete()
-            }
+            SafeFileIO.moveReplaceAtomic(src, dest)
         }
         val listFile = list(region, buildId)
         listFile.parentFile?.let(::make)
-        val tmp = File(listFile.parentFile, "${listFile.name}.tmp")
-        tmp.writeText(tiles.joinToString("\n", postfix = "\n") { "${it.path}\t${it.bytes}" })
-        if (listFile.exists()) listFile.delete()
-        if (!tmp.renameTo(listFile)) {
-            tmp.copyTo(listFile, overwrite = true)
-            tmp.delete()
-        }
+        SafeFileIO.writeTextAtomic(
+            listFile,
+            tiles.joinToString("\n", postfix = "\n") { "${it.path}\t${it.bytes}" }
+        )
         staged.deleteRecursively()
     }
 

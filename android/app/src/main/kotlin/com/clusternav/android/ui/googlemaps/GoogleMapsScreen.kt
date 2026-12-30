@@ -56,6 +56,7 @@ fun GoogleMapsScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val navState by bridge.state.collectAsState()
     val relayActive by bridge.isRunning.collectAsState()
+    val storageProblem by bridge.problem.collectAsState()
     var accessGranted by remember { mutableStateOf(NotificationAccessHelper.isGranted(context)) }
     var showNotificationRationale by remember { mutableStateOf(false) }
 
@@ -175,6 +176,9 @@ fun GoogleMapsScreen(
         }
 
         TurnIconCaptureCard(bridge = bridge)
+        storageProblem?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
     }
 
     if (showNotificationRationale && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

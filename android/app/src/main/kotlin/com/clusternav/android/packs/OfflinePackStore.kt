@@ -2,6 +2,7 @@ package com.clusternav.android.packs
 
 import android.content.Context
 import android.os.StatFs
+import com.clusternav.android.persistence.SafeFileIO
 import com.clusternav.core.destinations.Coordinate
 import com.clusternav.core.packs.FileDigest
 import com.clusternav.core.packs.MapPackHeader
@@ -1018,14 +1019,7 @@ class OfflinePackStore(
         }
 
         private fun writeAtomic(target: File, text: String) {
-            target.parentFile?.let { if (!it.exists()) it.mkdirs() }
-            val tmp = File(target.parentFile, "${target.name}.tmp")
-            tmp.writeText(text)
-            if (target.exists()) target.delete()
-            if (!tmp.renameTo(target)) {
-                tmp.copyTo(target, overwrite = true)
-                tmp.delete()
-            }
+            SafeFileIO.writeTextAtomic(target, text)
         }
     }
 }

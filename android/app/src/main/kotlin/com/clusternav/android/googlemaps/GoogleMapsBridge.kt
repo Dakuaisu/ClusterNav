@@ -3,6 +3,7 @@ package com.clusternav.android.googlemaps
 import android.content.Context
 import com.clusternav.android.location.AndroidLocationSource
 import com.clusternav.android.location.LocationOwner
+import com.clusternav.android.persistence.SafeFileIO
 import com.clusternav.core.diagnostics.NotificationCaptureBuffer
 import com.clusternav.core.domain.NavigationState
 import com.clusternav.core.domain.RideClock
@@ -86,6 +87,9 @@ class GoogleMapsBridge(
 
     private val _isRunning = MutableStateFlow(false)
     val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
+
+    private val _problem = MutableStateFlow<String?>(null)
+    val problem: StateFlow<String?> = _problem.asStateFlow()
 
     private val captureBuffer = NotificationCaptureBuffer(capacity = 200)
     private val captureDir = File(context.noBackupFilesDir, "google-maps-capture")
@@ -476,17 +480,15 @@ class GoogleMapsBridge(
     }
 
     private fun writeAtomicBytes(target: File, bytes: ByteArray) {
-        target.parentFile?.mkdirs()
-        val tmp = File(target.parentFile, "${target.name}.tmp")
-        tmp.writeBytes(bytes)
-        moveReplace(tmp, target)
+        try {
+            SafeFileIO.writeWithTempReplace(target) { tmp -> tmp.writeBytes(bytes) }
+            _problem.value = null
+        } catch (_: Exception) {
+            _problem.value = "Couldn't save Google Maps capture data on this phone."
+        }
     }
 
     private fun moveReplace(tmp: File, target: File) {
-        try {
-            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-        } catch (_: Exception) {
-            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-        }
+        SafeFileIO.moveReplaceAtomic(tmp, target)
     }
 }

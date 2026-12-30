@@ -7,6 +7,9 @@ import com.clusternav.core.session.RecoveryPolicy
 import com.clusternav.core.session.RideContext
 import com.clusternav.core.session.RideId
 import com.clusternav.core.session.RideIntent
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
 import java.io.File
 
@@ -18,11 +21,15 @@ class RecoveryStore(
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val suppressed = mutableSetOf<RideId>()
 
+    private val _problem = MutableStateFlow<String?>(null)
+    val problem: StateFlow<String?> = _problem.asStateFlow()
+
     fun load(): RecoveryJournal {
-        if (!file.exists()) return RecoveryJournal()
         return try {
-            json.decodeFromString(RecoveryJournal.serializer(), file.readText())
+            val text = SafeFileIO.readTextAtomic(file) ?: return RecoveryJournal()
+            json.decodeFromString(RecoveryJournal.serializer(), text)
         } catch (_: Exception) {
+            _problem.value = "Couldn't read saved recovery state."
             RecoveryJournal()
         }
     }
@@ -56,20 +63,18 @@ class RecoveryStore(
 
     fun clearAll() {
         suppressed.clear()
-        if (file.exists()) file.delete()
+        _problem.value = null
+        if (file.exists() && !file.delete()) {
+            _problem.value = "Couldn't remove saved recovery state."
+        }
     }
 
     private fun save(journal: RecoveryJournal) {
         try {
-            file.parentFile?.mkdirs()
-            val tmp = File(file.parentFile, "${file.name}.tmp")
-            tmp.writeText(json.encodeToString(RecoveryJournal.serializer(), journal))
-            if (file.exists()) file.delete()
-            if (!tmp.renameTo(file)) {
-                tmp.copyTo(file, overwrite = true)
-                tmp.delete()
-            }
+            SafeFileIO.writeTextAtomic(file, json.encodeToString(RecoveryJournal.serializer(), journal))
+            _problem.value = null
         } catch (_: Exception) {
+            _problem.value = "Couldn't save ride recovery state on this phone."
         }
     }
 }

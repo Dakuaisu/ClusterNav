@@ -96,4 +96,27 @@ class PacksTests {
         assertTrue(!TileArchive.isTile("2/000/123/../../x.gph"))
         assertTrue(!TileArchive.isTile("3/000/000.gph"))
     }
+
+    @Test
+    fun tileArchiveReplacesExistingTileAtomicallyAndPreservesOnTruncatedEntry(@TempDir tempDir: Path) {
+        val out = File(tempDir.toFile(), "tiles")
+        val existing = File(out, "0/000/001.gph").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(9, 8, 7))
+        }
+        val tar = File(tempDir.toFile(), "truncated.tar")
+        val header = ByteArray(512)
+        "0/000/001.gph".encodeToByteArray().copyInto(header, 0)
+        "00000000010\u0000".encodeToByteArray().copyInto(header, 124) // claims 8 bytes
+        header[156] = '0'.code.toByte()
+        "        ".encodeToByteArray().copyInto(header, 148)
+        val sum = header.sumOf { it.toInt() and 0xFF }
+        "%06o\u0000 ".format(sum).encodeToByteArray().copyInto(header, 148)
+        tar.writeBytes(header + byteArrayOf(1, 2, 3)) // truncated
+
+        assertThrows(TileArchive.Problem.Truncated::class.java) {
+            TileArchive.unpack(tar, out)
+        }
+        assertTrue(byteArrayOf(9, 8, 7).contentEquals(existing.readBytes()))
+    }
 }

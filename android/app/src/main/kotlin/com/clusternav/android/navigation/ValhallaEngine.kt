@@ -1,6 +1,7 @@
 package com.clusternav.android.navigation
 
 import android.content.Context
+import com.clusternav.android.persistence.SafeFileIO
 import com.clusternav.core.routing.OnDeviceEngineFailure
 import com.valhalla.valhalla.Valhalla
 import com.valhalla.valhalla.ValhallaException
@@ -20,14 +21,7 @@ class ValhallaEngine(private val context: Context) : RawRouteEngine {
         close()
         val configFile = File(context.noBackupFilesDir, "valhalla-config.json")
         val json = buildConfigJson(tileDirectory, cacheBytes)
-        val tmp = File(configFile.parentFile, "${configFile.name}.tmp")
-        tmp.parentFile?.mkdirs()
-        tmp.writeText(json)
-        if (configFile.exists()) configFile.delete()
-        if (!tmp.renameTo(configFile)) {
-            tmp.copyTo(configFile, overwrite = true)
-            tmp.delete()
-        }
+        SafeFileIO.writeWithTempReplace(configFile) { tmp -> tmp.writeText(json) }
         engine = translated { Valhalla(configFile.absolutePath) }
     }
 

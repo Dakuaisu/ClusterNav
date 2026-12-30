@@ -26,30 +26,18 @@ internal object AtomicJsonStore {
     val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     fun write(target: File, content: String) {
-        target.parentFile?.let { if (!it.exists()) it.mkdirs() }
-        val tmp = File(target.parentFile, "${target.name}.tmp")
-        tmp.writeText(content)
-        if (target.exists()) target.delete()
-        if (!tmp.renameTo(target)) {
-            tmp.copyTo(target, overwrite = true)
-            tmp.delete()
-        }
+        SafeFileIO.writeTextAtomic(target, content)
     }
 
-    fun readTextOrNull(file: File): String? = if (file.exists()) {
-        try {
-            file.readText()
-        } catch (_: Exception) {
-            null
-        }
-    } else {
-        null
-    }
+    fun readTextOrNull(file: File): String? = SafeFileIO.readTextAtomic(file)
 }
 
 class SavedPlacesStore(storageDir: File) {
     private val placesFile = File(storageDir, "saved-places.json")
     private val favouritesFile = File(storageDir, "favourites.json")
+
+    private val _problem = MutableStateFlow<String?>(null)
+    val problem: StateFlow<String?> = _problem.asStateFlow()
 
     private val _places = MutableStateFlow(loadPlaces())
     val places: StateFlow<SavedPlaces> = _places.asStateFlow()
@@ -94,39 +82,47 @@ class SavedPlacesStore(storageDir: File) {
         saveFavourites(next)
     }
 
-    private fun loadPlaces(): SavedPlaces = AtomicJsonStore.readTextOrNull(placesFile)?.let {
-        try {
+    private fun loadPlaces(): SavedPlaces = try {
+        AtomicJsonStore.readTextOrNull(placesFile)?.let {
             AtomicJsonStore.json.decodeFromString(SavedPlaces.serializer(), it)
-        } catch (_: Exception) {
-            null
-        }
-    } ?: SavedPlaces()
+        } ?: SavedPlaces()
+    } catch (_: Exception) {
+        _problem.value = "Couldn't read saved places."
+        SavedPlaces()
+    }
 
     private fun savePlaces(value: SavedPlaces) {
         try {
             AtomicJsonStore.write(placesFile, AtomicJsonStore.json.encodeToString(SavedPlaces.serializer(), value))
+            _problem.value = null
         } catch (_: Exception) {
+            _problem.value = "Couldn't save places on this phone."
         }
     }
 
-    private fun loadFavourites(): FavouritesList = AtomicJsonStore.readTextOrNull(favouritesFile)?.let {
-        try {
+    private fun loadFavourites(): FavouritesList = try {
+        AtomicJsonStore.readTextOrNull(favouritesFile)?.let {
             AtomicJsonStore.json.decodeFromString(FavouritesList.serializer(), it)
-        } catch (_: Exception) {
-            null
-        }
-    } ?: FavouritesList()
+        } ?: FavouritesList()
+    } catch (_: Exception) {
+        _problem.value = "Couldn't read saved favourites."
+        FavouritesList()
+    }
 
     private fun saveFavourites(value: FavouritesList) {
         try {
             AtomicJsonStore.write(favouritesFile, AtomicJsonStore.json.encodeToString(FavouritesList.serializer(), value))
+            _problem.value = null
         } catch (_: Exception) {
+            _problem.value = "Couldn't save favourites on this phone."
         }
     }
 }
 
 class RidePlanStore(storageDir: File) {
     private val file = File(storageDir, "ride-plans.json")
+    private val _problem = MutableStateFlow<String?>(null)
+    val problem: StateFlow<String?> = _problem.asStateFlow()
     private val _plans = MutableStateFlow(load())
     val plans: StateFlow<RidePlanList> = _plans.asStateFlow()
 
@@ -163,7 +159,9 @@ class RidePlanStore(storageDir: File) {
     private fun persist(value: RidePlanList) {
         try {
             AtomicJsonStore.write(file, AtomicJsonStore.json.encodeToString(RidePlanList.serializer(), value))
+            _problem.value = null
         } catch (_: Exception) {
+            _problem.value = "Couldn't save ride plans on this phone."
         }
     }
 }
@@ -181,6 +179,8 @@ data class SavedRoute(
 
 class RouteLibrary(storageDir: File) {
     private val file = File(storageDir, "saved-routes.json")
+    private val _problem = MutableStateFlow<String?>(null)
+    val problem: StateFlow<String?> = _problem.asStateFlow()
     private val _routes = MutableStateFlow(load())
     val routes: StateFlow<List<SavedRoute>> = _routes.asStateFlow()
 
@@ -213,7 +213,9 @@ class RouteLibrary(storageDir: File) {
                     value
                 )
             )
+            _problem.value = null
         } catch (_: Exception) {
+            _problem.value = "Couldn't save routes on this phone."
         }
     }
 }
@@ -221,6 +223,9 @@ class RouteLibrary(storageDir: File) {
 class RideHistoryStore(storageDir: File) {
     private val activeFile = File(storageDir, "ride-history.json")
     private val archiveFile = File(storageDir, "ride-archive.json")
+
+    private val _problem = MutableStateFlow<String?>(null)
+    val problem: StateFlow<String?> = _problem.asStateFlow()
 
     private val _rides = MutableStateFlow(load(activeFile))
     val rides: StateFlow<List<RideSummary>> = _rides.asStateFlow()
@@ -307,13 +312,17 @@ class RideHistoryStore(storageDir: File) {
                     value
                 )
             )
+            _problem.value = null
         } catch (_: Exception) {
+            _problem.value = "Couldn't save ride history on this phone."
         }
     }
 }
 
 class RideTrackStore(storageDir: File) {
     private val dir = File(storageDir, "tracks")
+    private val _problem = MutableStateFlow<String?>(null)
+    val problem: StateFlow<String?> = _problem.asStateFlow()
 
     fun save(track: RideTrack) {
         if (track.points.isEmpty()) return
@@ -324,7 +333,9 @@ class RideTrackStore(storageDir: File) {
                 File(dir, "${track.rideId.raw}.json"),
                 AtomicJsonStore.json.encodeToString(RideTrack.serializer(), capped)
             )
+            _problem.value = null
         } catch (_: Exception) {
+            _problem.value = "Couldn't save GPS track on this phone."
         }
         pruneOld()
     }
@@ -481,6 +492,8 @@ data class IncomingItem(
 
 class IncomingInbox(storageDir: File) {
     private val file = File(storageDir, "incoming-inbox.json")
+    private val _problem = MutableStateFlow<String?>(null)
+    val problem: StateFlow<String?> = _problem.asStateFlow()
     private val _items = MutableStateFlow(load())
     val items: StateFlow<List<IncomingItem>> = _items.asStateFlow()
 
@@ -526,7 +539,9 @@ class IncomingInbox(storageDir: File) {
                     value
                 )
             )
+            _problem.value = null
         } catch (_: Exception) {
+            _problem.value = "Couldn't save waiting places on this phone."
         }
     }
 
@@ -538,6 +553,8 @@ class IncomingInbox(storageDir: File) {
 
 class HeldRoutes(storageDir: File) {
     private val file = File(storageDir, "held-routes.json")
+    private val _problem = MutableStateFlow<String?>(null)
+    val problem: StateFlow<String?> = _problem.asStateFlow()
     private val _items = MutableStateFlow(load())
     val items: StateFlow<List<SavedRoute>> = _items.asStateFlow()
 
@@ -578,7 +595,9 @@ class HeldRoutes(storageDir: File) {
                     value
                 )
             )
+            _problem.value = null
         } catch (_: Exception) {
+            _problem.value = "Couldn't save active route for recovery."
         }
     }
 }
