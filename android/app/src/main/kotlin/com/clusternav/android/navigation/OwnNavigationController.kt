@@ -1777,6 +1777,7 @@ class OwnNavigationController(
         val follow = activeFollow
         val side = settingsStore.settings.value.drivingSide.resolved()
         var spliceJoinAlong: Double? = null
+        var reachJoinCoord: Coordinate? = null
         var routeDestination = ctx.activeTarget.coordinate
         if (follow != null) {
             if (blockedRoads.isEmpty()) {
@@ -1797,6 +1798,9 @@ class OwnNavigationController(
                             )
                             return
                         }
+                        spliceJoinAlong = join.along
+                        routeDestination = join.coordinate
+                        reachJoinCoord = join.coordinate
                     }
                 }
             } else {
@@ -1904,7 +1908,16 @@ class OwnNavigationController(
                         takeOverFrom = oldEngine?.let { it to origin }
                     )
                 }
-                is RouteResult.Failure -> reportRouteFailure(result.error)
+                is RouteResult.Failure -> {
+                    val joinCoord = reachJoinCoord
+                    if (follow != null && joinCoord != null && blockedRoads.isEmpty()) {
+                        activeApproaching = true
+                        _ui.value = _ui.value.copy(
+                            routeApproach = RouteApproach.between(origin, joinCoord)
+                        )
+                    }
+                    reportRouteFailure(result.error)
+                }
             }
         }
     }
