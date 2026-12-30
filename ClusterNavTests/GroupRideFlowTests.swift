@@ -373,6 +373,35 @@ struct GroupRideFlowTests {
         #expect(message.hazards?.map(\.kind) == ["water", "pothole"])
     }
 
+    /// Without GPS the last place may be a kilometre back.
+    @Test func anOldPositionCannotBeMarked() {
+        me.model.startGroup()
+        move(me, to: start)
+        wait(6)
+        #expect(!me.model.group.mark(.pothole) && me.model.group.roster.hazards.isEmpty)
+        #expect(me.model.group.banner?.text == "No current position. Nothing was marked.")
+        move(me, to: start, speed: 0)
+        wait(20)
+        #expect(me.model.group.mark(.pothole), "standing still, new positions may not come")
+        move(me, to: start, speed: 0)
+        wait(31)
+        #expect(!me.model.group.mark(.gravel))
+    }
+
+    @Test func aHazardPassedWhileWaitingIsNotSpoken() throws {
+        try joinBoth()
+        move(me, to: start)
+        me.model.group.speak = { [voice = me.model.voice] line, importance, relevant in
+            voice.announce(line, importance: importance, whileRelevant: relevant)
+        }
+        me.model.voice.announce(SpokenLine("Something long.", ""))
+        move(friend, to: north(100), speed: 0)
+        #expect(friend.model.group.mark(.gravel))
+        move(me, to: north(150))
+        me.speech.finish()
+        #expect(me.speech.texts == ["Something long."])
+    }
+
     /// A full shared plan and four pins still send within the relay's message limit.
     @Test func fourHazardsAndTheLongestPlanFallBackToAFittingMessage() throws {
         me.model.group.name = String(repeating: "👨‍👩‍👧‍👦", count: 24)
@@ -382,6 +411,7 @@ struct GroupRideFlowTests {
         me.model.group.say(.fuel)
         me.model.group.role = .sweep
         for kind in [GroupMessage.HazardKind.pothole, .gravel, .water, .roadblock] {
+            move(me, to: start)
             #expect(me.model.group.mark(kind))
             wait(3)
         }
@@ -469,6 +499,7 @@ struct GroupRideFlowTests {
         wait(1)
         #expect(!me.model.showingHazardPicker)
         me.model.openHazardPicker()
+        move(me, to: start)
         #expect(me.model.markHazard(.water) && !me.model.showingHazardPicker)
         #expect(friend.model.group.roster.hazards.contains { $0.kind == .water })
     }

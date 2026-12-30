@@ -220,6 +220,21 @@ struct RoadAlertsTests {
         #expect(h.speech.texts == ["Rumble strips ahead."])
     }
 
+    /// Off the route its progress stands still, and says nothing about what lies ahead.
+    @Test func progressCountsOnlyWhileOnTheRoute() throws {
+        let h = RideHarness()
+        h.startRide()
+        h.spy.riddenLine = (try #require(RouteLine(points: [h.office, FakeDirections.point(h.office, x: 0, y: 9_000)])), 100)
+        h.emit()
+        #expect(h.model.progressOnRoute?.along == 100)
+        h.clock.advance(by: .seconds(1))
+        h.spy.lastFix = AdmittedFix(sample: LocationSample(coordinate: h.office, horizontalAccuracy: 5, timestamp: h.clock.wallNow),
+                                    measuredAt: h.clock.now, expiresAt: h.clock.now + .seconds(5))
+        #expect(h.model.progressOnRoute == nil, "the turn is held from an earlier position")
+        h.emit(.rerouting)
+        #expect(h.model.progressOnRoute == nil)
+    }
+
     /// Preview and an ended ride cannot query the local hazard database.
     @Test func appQueriesOnlyDuringALiveRide() async {
         let lookup = RoadAlertLookup()
@@ -230,6 +245,7 @@ struct RoadAlertsTests {
             let fix = AdmittedFix(sample: sample, measuredAt: h.clock.now, expiresAt: h.clock.now + .seconds(5))
             h.spy.lastFix = fix
             h.spy.onFix?(fix)
+            h.spy.onFixHandled?(fix)
         }
         sendFix(); await h.model.roadAlerts.settle()
         #expect(await lookup.calls == 0)
@@ -251,6 +267,7 @@ struct RoadAlertsTests {
         let fix = AdmittedFix(sample: sample, measuredAt: h.clock.now, expiresAt: h.clock.now + .seconds(5))
         h.spy.lastFix = fix
         h.spy.onFix?(fix)
+        h.spy.onFixHandled?(fix)
         await h.model.roadAlerts.settle()
         #expect(await lookup.calls == 1)
         h.model.stopNavigation()
@@ -269,6 +286,7 @@ struct RoadAlertsTests {
         let fix = AdmittedFix(sample: sample, measuredAt: h.clock.now, expiresAt: h.clock.now + .seconds(5))
         h.spy.lastFix = fix
         h.spy.onFix?(fix)
+        h.spy.onFixHandled?(fix)
         await lookup.waitForCall()
         h.emit(.arrived)
         await lookup.release()

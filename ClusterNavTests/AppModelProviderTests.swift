@@ -12,6 +12,7 @@ final class SpyProvider: LiveNavigationProvider {
     var onLongPress: ((Coordinate) -> Void)?
     var onRerouteNeeded: (() -> Void)?
     var onFix: ((AdmittedFix) -> Void)?
+    var onFixHandled: ((AdmittedFix) -> Void)?
     var onPreviewRouteSelection: ((PreparedRouteHandle, RouteOption.ID) -> Void)?
     var onGroupViewChange: ((Bool) -> Void)?
     var isOffline: () -> Bool = { false }

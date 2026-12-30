@@ -100,7 +100,9 @@ final class GroupRide {
     @ObservationIgnored private var shownMarkers: [GroupMarker] = []
     @ObservationIgnored private var shownMeeting: Coordinate?
     @ObservationIgnored private var shownHazards: [HazardPin] = []
-    @ObservationIgnored var speak: ((SpokenLine, _ essential: Bool) -> Void)?
+    @ObservationIgnored var speak: ((SpokenLine, VoiceGuide.Importance, _ whileRelevant: (() -> Bool)?) -> Void)?
+    /// Nil while the rider isn't on the route: what is ahead on it isn't ahead of them.
+    @ObservationIgnored var progressOnRoute: () -> (line: RouteLine, along: Double)? = { nil }
     @ObservationIgnored var routeProgress: () -> (line: RouteLine, along: Double)? = { nil }
     @ObservationIgnored var savesEnergy: () -> Bool = { false }
     @ObservationIgnored var arrivalPlaces: () -> [GroupArrivalWatch.Place] = { [] }
@@ -355,6 +357,11 @@ final class GroupRide {
     func mark(_ kind: GroupMessage.HazardKind) -> Bool {
         guard isActive, let position,
               lastHazardMark.map({ clock.now.duration(since: $0) >= .seconds(3) }) ?? true else { return false }
+        let stands = position.speed.map { $0 < 1 } ?? false
+        guard FixRequirement(maxAge: stands ? 30 : 5, maxAccuracy: 50).accepts(position, now: clock.wallNow) else {
+            show("No current position. Nothing was marked.")
+            return false
+        }
         let pin = GroupMessage.Hazard(kind: kind, at: position.coordinate, age: 0)
         markedHazards = Array(([MarkedHazard(hazard: pin, markedAt: clock.now)] + markedHazards).prefix(4))
         lastHazardMark = clock.now
@@ -671,12 +678,12 @@ final class GroupRide {
 
     private func announce(_ event: GroupRoster.Event) {
         let line: SpokenLine
-        var essential = false
+        var importance = VoiceGuide.Importance.routine
         switch event {
         case .joined(let rider): return show("\(Self.called(rider)) joined")
         case .left(let rider): return show("\(Self.called(rider)) left the group")
         case .note(let id, let rider, let kind):
-            essential = kind == .help
+            if kind == .help { importance = .urgent }
             line = SpokenLine("\(Self.called(rider)): \(Self.label(kind))",
                               "\(Self.called(rider, in: .spanish)): \(Self.label(kind, in: .spanish))")
             if kind == .help {
@@ -704,12 +711,12 @@ final class GroupRide {
             let text = "\(Self.called(rider)) marked \(article)\(words.english)"
             show(text)
             if let pin = roster.hazards.first(where: { $0.id == id }), isAhead(pin) {
-                speak?(SpokenLine(text + " ahead", "\(Self.called(rider, in: .spanish)) marcó \(words.spanish) adelante"), true)
+                speak?(SpokenLine(text + " ahead", "\(Self.called(rider, in: .spanish)) marcó \(words.spanish) adelante"), .essential) { [weak self] in self?.isAhead(pin) ?? false }
             }
             return
         }
         show(line.english)
-        speak?(line, essential)
+        speak?(line, importance, nil)
     }
 
     private func show(_ text: String) {
@@ -745,7 +752,7 @@ final class GroupRide {
 
     private func isAhead(_ pin: HazardPin) -> Bool {
         guard let position, clock.wallNow.timeIntervalSince(position.timestamp) < GroupRoster.staleAfter.seconds else { return false }
-        if let route = routeProgress(), let along = route.line.along(pin.at, near: route.along, within: 40) {
+        if let route = progressOnRoute(), let along = route.line.along(pin.at, near: route.along, within: 40) {
             return along > route.along
         }
         guard let course = position.course, position.coordinate.distance(to: pin.at) <= 5_000 else { return false }
@@ -757,14 +764,14 @@ final class GroupRide {
     private func alertForHazards(from sample: LocationSample) {
         let others = roster.hazards.filter { $0.rider != membership?.rider }
         let candidates = others.map { RoadAlertPlanner<UUID>.Candidate(id: $0.id, at: $0.at) }
-        for alert in hazardPlanner.check(candidates, from: sample, route: routeProgress()) {
+        for alert in hazardPlanner.check(candidates, from: sample, route: progressOnRoute()) {
             guard let pin = others.first(where: { $0.id == alert.id }) else { continue }
             let words = Self.hazardWords(pin.kind)
             let name = Self.called(pin.by), nombre = Self.called(pin.by, in: .spanish)
             let line = SpokenLine("\(words.english.capitalized) in \(VoicePromptPlanner.spoken(alert.metres)), marked by \(name).",
                                   "\(words.spanish.capitalized) en \(VoicePromptPlanner.spoken(alert.metres, in: .spanish)), marcado por \(nombre).")
             show(line.english)
-            speak?(line, true)
+            speak?(line, .essential) { [weak self] in self?.isAhead(pin) ?? false }
         }
     }
 
@@ -780,7 +787,7 @@ final class GroupRide {
             let line = SpokenLine("\(Self.called(arrival.rider)) reached \(arrival.place)",
                                   "\(Self.called(arrival.rider, in: .spanish)) llegó \(spanishPlace)")
             show(line.english)
-            speak?(line, false)
+            speak?(line, .routine, nil)
         }
     }
 
@@ -812,7 +819,7 @@ final class GroupRide {
                 : SpokenLine("\(name)\(rider.role == .sweep ? ", the sweep," : "") is \(far) behind",
                              "\(nombre)\(rider.role == .sweep ? ", que cierra el grupo," : "") va \(lejos) atrás")
             show(line.english)
-            speak?(line, false)
+            speak?(line, .routine, nil)
         }
     }
 

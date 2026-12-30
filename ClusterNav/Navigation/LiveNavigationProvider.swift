@@ -137,6 +137,8 @@ protocol LiveNavigationProvider: AnyObject {
     var onRerouteNeeded: (() -> Void)? { get set }
     /// Every accepted, genuinely new position while guiding.
     var onFix: ((AdmittedFix) -> Void)? { get set }
+    /// The same position once more, after guidance has used it.
+    var onFixHandled: ((AdmittedFix) -> Void)? { get set }
     /// A route tapped on the map. The owner decides whether this preview is still eligible for selection.
     var onPreviewRouteSelection: ((PreparedRouteHandle, RouteOption.ID) -> Void)? { get set }
     /// Whether the map now keeps the whole group in view.

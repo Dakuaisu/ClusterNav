@@ -18,6 +18,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     var onLongPress: ((Coordinate) -> Void)?
     var onRerouteNeeded: (() -> Void)?
     var onFix: ((AdmittedFix) -> Void)?
+    var onFixHandled: ((AdmittedFix) -> Void)?
     var onPreviewRouteSelection: ((PreparedRouteHandle, RouteOption.ID) -> Void)?
 
     let name = "Apple Maps"
@@ -935,6 +936,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         guard roaming || guiding && active != nil else { return }
         onFix?(fix)
         if !roaming { guide(fix) }
+        onFixHandled?(fix)
     }
 
     private func guide(_ fix: AdmittedFix) {

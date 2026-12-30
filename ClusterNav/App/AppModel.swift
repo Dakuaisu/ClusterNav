@@ -645,9 +645,6 @@ final class AppModel {
                 garageReminders.beginRide()
                 garage.add(fix.fix, now: now, connectedBikeID: bike.state.isReady ? bike.rememberedBikeID : nil)
             }
-            if mode == .live, (isRiding && !arrivalFinalized) || freeRide != nil {
-                roadAlerts.moved(to: fix.sample, route: provider?.riddenLine)
-            }
             if freeRide != nil {
                 freeRideTotals.add(fix.fix)
                 freeRide?.metres = freeRideTotals.estimatedMetres
@@ -663,6 +660,11 @@ final class AppModel {
             }
             updateHealth()
             scheduleWake()
+        }
+        // After the directions, which would cut a warning that has just begun.
+        provider?.onFixHandled = { [weak self] fix in
+            guard let self, mode == .live, (isRiding && !arrivalFinalized) || freeRide != nil else { return }
+            roadAlerts.moved(to: fix.sample, route: progressOnRoute)
         }
         group.onSharingChange = { [weak self] on in
             guard let self else { return }
@@ -680,6 +682,7 @@ final class AppModel {
             provider?.showGroup(group.markers, meeting: group.meetingPoint?.at)
             provider?.showHazards(group.roster.hazards)
         }
+        group.progressOnRoute = { [weak self] in self?.progressOnRoute }
         group.routeProgress = { [weak self] in self?.provider?.riddenLine }
         group.savesEnergy = { [weak self] in self.map { $0.energySaving || $0.isHot } ?? false }
         group.arrivalPlaces = { [weak self] in
@@ -687,9 +690,9 @@ final class AppModel {
             let stops = ride.phase == .atStop ? Array(ride.itinerary.stops.dropFirst()) : ride.itinerary.stops
             return stops.map { .init(at: $0.coordinate, label: FavouritesList.normalised($0.label, fallback: $0.coordinate)) }
         }
-        group.speak = { [weak self] line, essential in
+        group.speak = { [weak self] line, importance, relevant in
             guard let self, speaksGroupNews else { return }
-            voice.announce(line, importance: essential ? .essential : .routine)
+            voice.announce(line, importance: importance, whileRelevant: relevant)
         }
         if dependencies == nil {
             heatChanged = NotificationToken(ProcessInfo.thermalStateDidChangeNotification) { [weak self] _ in
@@ -2701,6 +2704,12 @@ final class AppModel {
     }
 
     // MARK: Snapshots
+
+    /// Only while the last position was on the route: off it, the progress stands still.
+    var progressOnRoute: (line: RouteLine, along: Double)? {
+        guard isRiding, guidance?.state == .active, let measured = guidance?.measurementAt, measured == provider?.lastFix?.measuredAt else { return nil }
+        return provider?.riddenLine
+    }
 
     private func receive(_ snapshot: NavigationSnapshot) {
         counters.snapshots += 1
