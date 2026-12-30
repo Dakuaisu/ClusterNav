@@ -42,6 +42,7 @@ import java.nio.file.StandardCopyOption
 import java.util.TimeZone
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.time.Duration.Companion.milliseconds
 
 @Serializable
 data class CapturedTurnIcon(
@@ -124,7 +125,6 @@ class GoogleMapsBridge(
         val newSession = SessionId()
         session = newSession
         generation = RouteGeneration(0)
-        freshnessGuard.clear()
         coordinator.beginSession(newSession)
         locationSource?.acquire(LocationOwner.GOOGLE_MAPS)
         _state.value = NavigationSourceState(
@@ -149,8 +149,6 @@ class GoogleMapsBridge(
         pollJob?.cancel()
         pollJob = null
         locationSource?.release(LocationOwner.GOOGLE_MAPS)
-        freshnessGuard.clear()
-        activeNavNotificationKey = null
         lastRawNotification = null
         val ownedSession = session
         session = null
@@ -167,9 +165,6 @@ class GoogleMapsBridge(
     fun pollActiveOnce() {
         if (!active) return
         if (!accessCheckProvider()) {
-            freshnessGuard.clear()
-            activeNavNotificationKey = null
-            lastRawNotification = null
             clearDashboard(GoogleMapsClearCause.LISTENER_DISCONNECTED)
             return
         }
@@ -195,7 +190,7 @@ class GoogleMapsBridge(
         val (item, turnResult) = match
         lastRawNotification = item.raw
         activeNavNotificationKey = item.raw.notificationKey
-        publishTurn(item.raw.notificationKey, turnResult)
+        publishTurn(item.raw.notificationKey, item.raw.postedAtWallMs, turnResult)
     }
 
     fun setCaptureEnabled(enabled: Boolean) {
@@ -347,7 +342,7 @@ class GoogleMapsBridge(
         }
 
         if (!active) return
-        publishResult(result, raw.notificationKey)
+        publishResult(result, raw.notificationKey, raw.postedAtWallMs)
     }
 
     private fun evaluateAndPublish(raw: RawNavigationNotification) {
@@ -358,28 +353,33 @@ class GoogleMapsBridge(
             iconMatcher = iconMatcher
         )
         if (result != GoogleMapsParseResult.Ignored) {
-            publishResult(result, raw.notificationKey)
+            publishResult(result, raw.notificationKey, raw.postedAtWallMs)
         }
     }
 
-    private fun publishResult(result: GoogleMapsParseResult, notificationKey: String?) {
+    private fun publishResult(result: GoogleMapsParseResult, notificationKey: String?, postedAtWallMs: Long) {
         when (result) {
             GoogleMapsParseResult.Ignored -> Unit
             is GoogleMapsParseResult.Clear -> {
                 freshnessGuard.clear()
                 clearDashboard(result.cause)
             }
-            is GoogleMapsParseResult.Turn -> publishTurn(notificationKey, result)
+            is GoogleMapsParseResult.Turn -> publishTurn(notificationKey, postedAtWallMs, result)
         }
     }
 
-    private fun publishTurn(notificationKey: String?, result: GoogleMapsParseResult.Turn) {
+    private fun publishTurn(notificationKey: String?, postedAtWallMs: Long, result: GoogleMapsParseResult.Turn) {
         val currentSession = session ?: return
         val fix = locationSource?.latestFix?.value
         val fixCoord = fix?.sample?.coordinate
         val fixAcc = fix?.sample?.horizontalAccuracy
         val now = clock.now
-        freshnessGuard.onTurn(notificationKey, result.parsed, now, fixCoord, fixAcc)
+        val postedAge = if (postedAtWallMs > 0L) {
+            (clock.wallNowMs - postedAtWallMs).coerceAtLeast(0L).milliseconds
+        } else {
+            0L.milliseconds
+        }
+        freshnessGuard.onTurn(notificationKey, result.parsed, now, fixCoord, fixAcc, postedAge = postedAge)
         val staleCause = freshnessGuard.check(now, fixCoord, fixAcc)
         if (staleCause != null) {
             clearDashboard(staleCause)
@@ -401,18 +401,16 @@ class GoogleMapsBridge(
 
     fun onNotificationRemoved(packageName: String, key: String? = null) {
         if (packageName != GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE) return
-        if (!active) return
         if (key != null && activeNavNotificationKey != null && key != activeNavNotificationKey) return
         freshnessGuard.clear()
         activeNavNotificationKey = null
         lastRawNotification = null
+        if (!active) return
         clearDashboard(GoogleMapsClearCause.REMOVED)
     }
 
     fun onListenerDisconnected() {
         if (!active) return
-        freshnessGuard.clear()
-        activeNavNotificationKey = null
         clearDashboard(GoogleMapsClearCause.LISTENER_DISCONNECTED)
     }
 

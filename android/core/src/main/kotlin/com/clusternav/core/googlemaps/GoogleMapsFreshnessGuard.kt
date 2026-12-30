@@ -27,7 +27,8 @@ class GoogleMapsFreshnessGuard(
         parsed: ParsedGoogleMapsTurn,
         now: MonotonicInstant,
         fix: Coordinate?,
-        fixAccuracy: Double?
+        fixAccuracy: Double?,
+        postedAge: Duration = Duration.ZERO
     ) {
         val signature = buildString {
             append(parsed.state::class.simpleName)
@@ -41,15 +42,11 @@ class GoogleMapsFreshnessGuard(
             append(parsed.step?.distanceMetres ?: "")
             append('|')
             append(parsed.step?.roadText.orEmpty())
-            append('|')
-            append(parsed.remainingMetres ?: "")
-            append('|')
-            append(parsed.remainingSeconds ?: "")
         }
         if (lastChangedAt == null || key != lastKey || signature != lastSignature) {
             lastKey = key
             lastSignature = signature
-            lastChangedAt = now
+            lastChangedAt = now - postedAge.coerceAtLeast(Duration.ZERO)
             lastStepMetres = parsed.step?.distanceMetres
             anchor = fix
             anchorAccuracy = fixAccuracy

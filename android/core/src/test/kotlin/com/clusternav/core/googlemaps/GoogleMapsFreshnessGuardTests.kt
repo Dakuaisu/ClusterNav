@@ -53,4 +53,56 @@ class GoogleMapsFreshnessGuardTests {
         val far = Coordinate.of(28.6030, 77.2000)!!
         assertEquals(GoogleMapsClearCause.MOVED_PAST_TURN, guard.check(clock.now, far, 10.0))
     }
+
+    @Test
+    fun tripCountdownDoesNotRenewFreshnessButTurnRoadOrDistanceDoes() {
+        val clock = ManualClock()
+        val guard = GoogleMapsFreshnessGuard()
+        val start = Coordinate.of(28.6000, 77.2000)!!
+
+        guard.onTurn("k1", turn(2_000, road = "NH 48").copy(remainingMetres = 5_000, remainingSeconds = 600), clock.now, start, 10.0)
+        clock.advance(120.seconds)
+        guard.onTurn("k1", turn(2_000, road = "NH 48").copy(remainingMetres = 4_200, remainingSeconds = 480), clock.now, start, 10.0)
+        clock.advance(60.seconds)
+        guard.onTurn("k1", turn(2_000, road = "NH 48").copy(remainingMetres = 3_900, remainingSeconds = 420), clock.now, start, 10.0)
+        assertEquals(GoogleMapsClearCause.STALE_UNCHANGED, guard.check(clock.now, start, 10.0))
+
+        // Changing road name renews freshness.
+        guard.onTurn("k1", turn(2_000, road = "Ring Rd").copy(remainingMetres = 3_900, remainingSeconds = 420), clock.now, start, 10.0)
+        assertNull(guard.check(clock.now, start, 10.0))
+
+        // Wait 180s again, then verify changing maneuver renews freshness.
+        clock.advance(180.seconds)
+        assertEquals(GoogleMapsClearCause.STALE_UNCHANGED, guard.check(clock.now, start, 10.0))
+        guard.onTurn(
+            "k1",
+            ParsedGoogleMapsTurn(
+                state = NavigationState.Active,
+                step = GuidanceStep(Maneuver.TURN_LEFT, distanceMetres = 2_000, roadText = "Ring Rd"),
+                remainingMetres = 3_900,
+                remainingSeconds = 420
+            ),
+            clock.now,
+            start,
+            10.0
+        )
+        assertNull(guard.check(clock.now, start, 10.0))
+
+        // Wait 180s again, then verify changing step distance renews freshness.
+        clock.advance(180.seconds)
+        assertEquals(GoogleMapsClearCause.STALE_UNCHANGED, guard.check(clock.now, start, 10.0))
+        guard.onTurn(
+            "k1",
+            ParsedGoogleMapsTurn(
+                state = NavigationState.Active,
+                step = GuidanceStep(Maneuver.TURN_LEFT, distanceMetres = 1_500, roadText = "Ring Rd"),
+                remainingMetres = 3_900,
+                remainingSeconds = 420
+            ),
+            clock.now,
+            start,
+            10.0
+        )
+        assertNull(guard.check(clock.now, start, 10.0))
+    }
 }

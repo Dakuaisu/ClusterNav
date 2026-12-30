@@ -173,4 +173,73 @@ class GoogleMapsPollingTests {
         assertTrue(coordinator.intent is DashboardIntent.Clear)
         bridge.stop()
     }
+
+    @Test
+    fun restartingModeDoesNotReviveStaleOrMovedPastTurnAndRemovalWhileStoppedClearsGuard() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val clock = ManualClock(initialWallMs = 1_767_000_000_000L)
+        val coordinator = SessionCoordinator(clock, SessionConfiguration(freshness = 5.seconds))
+        val location = AndroidLocationSource(app, clock)
+        val lm = shadowOf(app.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
+        lm.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        val scope = TestScope(StandardTestDispatcher())
+
+        val startWall = clock.wallNowMs
+        var activeList = listOf(navNotification("200 m", "Turn left onto High St", startWall, subText = "10 min · 3.1 km · 14:30"))
+
+        val bridge = GoogleMapsBridge(
+            context = app,
+            clock = clock,
+            coordinator = coordinator,
+            drivingSideProvider = { DrivingSide.LEFT },
+            scope = scope,
+            activeNotificationsProvider = { activeList },
+            accessCheckProvider = { true },
+            locationSource = location
+        )
+
+        val baseNanos = SystemClock.elapsedRealtimeNanos() + 2_000_000_000L
+        bridge.start()
+        lm.simulateLocation(makeGpsLocation(28.6000, 77.2000, clock.wallNowMs, accuracyM = 10f, elapsedNanos = baseNanos))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(coordinator.intent is DashboardIntent.Guidance)
+
+        // Advance 180 s with countdown changes only -> must become STALE_UNCHANGED.
+        clock.advance(120.seconds)
+        activeList = listOf(navNotification("200 m", "Turn left onto High St", clock.wallNowMs, subText = "8 min · 2.5 km · 14:30"))
+        scope.advanceTimeBy(2_000L)
+        scope.runCurrent()
+        assertTrue(coordinator.intent is DashboardIntent.Guidance)
+
+        clock.advance(60.seconds)
+        activeList = listOf(navNotification("200 m", "Turn left onto High St", clock.wallNowMs, subText = "7 min · 2.2 km · 14:30"))
+        scope.advanceTimeBy(2_000L)
+        scope.runCurrent()
+        assertTrue("Expected clear after 180s unchanged turn", coordinator.intent is DashboardIntent.Clear)
+
+        // Stopping and restarting mode must NOT revive the stale notification.
+        bridge.stop()
+        bridge.start()
+        assertTrue("Restarting mode must keep stale notification cleared", coordinator.intent is DashboardIntent.Clear)
+
+        // Genuine removal while stopped clears guard so re-posting the same turn works on restart.
+        bridge.stop()
+        bridge.onNotificationRemoved(GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE, "nav-key")
+        activeList = listOf(navNotification("200 m", "Turn left onto High St", clock.wallNowMs, subText = "7 min · 2.2 km · 14:30"))
+        bridge.start()
+        assertTrue("Re-posting after genuine removal must show guidance", coordinator.intent is DashboardIntent.Guidance)
+
+        // Move past turn -> cleared; stop/start must stay cleared.
+        clock.advance(2.seconds)
+        lm.simulateLocation(makeGpsLocation(28.6030, 77.2000, clock.wallNowMs, accuracyM = 10f, elapsedNanos = baseNanos + 182_000_000_000L))
+        shadowOf(Looper.getMainLooper()).idle()
+        scope.advanceTimeBy(2_000L)
+        scope.runCurrent()
+        assertTrue(coordinator.intent is DashboardIntent.Clear)
+        bridge.stop()
+        bridge.start()
+        assertTrue("Restarting mode must keep moved-past turn cleared", coordinator.intent is DashboardIntent.Clear)
+        bridge.stop()
+    }
 }
