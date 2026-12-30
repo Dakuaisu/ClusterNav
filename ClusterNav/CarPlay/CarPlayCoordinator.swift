@@ -60,6 +60,7 @@ final class CarPlayCoordinator: CarPlaySurfaceDelegate {
         connected = false
         ready = false
         connectionID = nil
+        surface.revalidateNavigationAlerts()
         if let eventObserver { model.companion.removeEventObserver(eventObserver) }
         if let stateObserver { model.companion.removeStateObserver(stateObserver) }
         eventObserver = nil
@@ -246,7 +247,7 @@ final class CarPlayCoordinator: CarPlaySurfaceDelegate {
                     return Self.bendText(current)
                 })
             case .groupSOS(let call):
-                surface.showNavigationAlert(urgent: true, currentText: currentAlert { state in
+                surface.showGroupSOS(currentText: currentAlert(sameGeneration: false) { state in
                     state.calls.first { $0.id == call.id }?.text
                 })
             case .weather(let hazard):
@@ -283,13 +284,14 @@ final class CarPlayCoordinator: CarPlaySurfaceDelegate {
         activeTrip = nil
     }
 
-    private func currentAlert(_ text: @escaping (CompanionFeed.State) -> String?) -> () -> String? {
+    private func currentAlert(sameGeneration: Bool = true, _ text: @escaping (CompanionFeed.State) -> String?) -> () -> String? {
         let session = model.companion.state.session
         let generation = model.companion.state.generation
+        let connection = connectionID
         return { [weak self] in
-            guard let self, connected, ready else { return nil }
+            guard let self, connected, ready, connectionID == connection else { return nil }
             let state = model.companion.state
-            guard state.session == session, state.generation == generation else { return nil }
+            guard state.session == session, !sameGeneration || state.generation == generation else { return nil }
             return text(state)
         }
     }

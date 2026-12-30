@@ -428,6 +428,99 @@ struct CarPlayCoordinatorTests {
         coordinator.disconnect()
     }
 
+    @Test func aQueuedGroupSOSSharesTheRideSessionAcrossReroutes() throws {
+        let h = RideHarness()
+        h.spy.riddenLine = (try #require(RouteLine(points: [h.spy.origin, h.office], seconds: 1_200)), 0)
+        h.startRide()
+        h.emit()
+        let surface = FakeCarPlaySurface()
+        surface.holdsCurrentAlerts = true
+        let coordinator = CarPlaySceneBootstrap.connect(surface: surface) { h.model }
+        let id = UUID()
+        let call = CompanionCall(id: id, text: "Ravi needs help")
+        h.model.companion.update(session: h.session, generation: RouteGeneration(0), snapshot: nil, at: h.clock.now,
+                                 eligible: true, bend: nil, calls: [call], weather: [])
+        #expect(surface.queuedAlerts.count == 1)
+        let renamed = CompanionCall(id: id, text: "Ravi S needs help")
+        h.model.companion.update(session: h.session, generation: RouteGeneration(1), snapshot: nil, at: h.clock.now,
+                                 eligible: true, bend: nil, calls: [renamed], weather: [])
+        #expect(surface.queuedAlerts.count == 1)
+        surface.flushCurrentAlerts()
+        #expect(surface.alerts.filter { $0.text == renamed.text && $0.urgent }.count == 1)
+        coordinator.disconnect()
+    }
+
+    @Test func aRerouteStillInvalidatesThePreviousRoutesQueuedBend() throws {
+        let h = RideHarness()
+        h.spy.riddenLine = (try #require(RouteLine(points: [h.spy.origin, h.office], seconds: 1_200)), 0)
+        h.startRide()
+        h.emit()
+        let surface = FakeCarPlaySurface()
+        surface.holdsCurrentAlerts = true
+        let coordinator = CarPlaySceneBootstrap.connect(surface: surface) { h.model }
+        let bend = SharpBend(isLeft: true, isHairpin: false, distanceMetres: 50, isHeavy: true, along: 900)
+        h.timers.advance(by: .seconds(1))
+        let first = NavigationSnapshot(session: h.session, generation: RouteGeneration(0), observedAt: h.clock.now, state: .active,
+                                       measurementAt: h.clock.now)
+        h.model.companion.update(session: h.session, generation: RouteGeneration(0), snapshot: first, at: h.clock.now,
+                                 eligible: true, bend: bend, calls: [], weather: [])
+        let previous = try #require(surface.queuedAlerts.first?.currentText)
+        let rerouted = NavigationSnapshot(session: h.session, generation: RouteGeneration(1), observedAt: h.clock.now, state: .active,
+                                          measurementAt: h.clock.now)
+        h.model.companion.update(session: h.session, generation: RouteGeneration(1), snapshot: rerouted, at: h.clock.now,
+                                 eligible: true, bend: bend, calls: [], weather: [])
+        #expect(previous() == nil)
+        surface.flushCurrentAlerts()
+        #expect(surface.alerts.filter { $0.text.contains("Sharp bend") }.count == 1)
+        coordinator.disconnect()
+    }
+
+    @Test func aQueuedGroupSOSDoesNotCrossIntoANewRideSession() throws {
+        let h = RideHarness()
+        h.spy.riddenLine = (try #require(RouteLine(points: [h.spy.origin, h.office], seconds: 1_200)), 0)
+        h.startRide()
+        h.emit()
+        let surface = FakeCarPlaySurface()
+        surface.holdsCurrentAlerts = true
+        let coordinator = CarPlaySceneBootstrap.connect(surface: surface) { h.model }
+        let call = CompanionCall(id: UUID(), text: "Ravi needs help")
+        h.model.companion.update(session: h.session, generation: RouteGeneration(0), snapshot: nil, at: h.clock.now,
+                                 eligible: true, bend: nil, calls: [call], weather: [])
+        let previous = try #require(surface.queuedAlerts.first?.currentText)
+        h.model.companion.update(session: SessionID(), generation: RouteGeneration(0), snapshot: nil, at: h.clock.now,
+                                 eligible: true, bend: nil, calls: [call], weather: [])
+        #expect(previous() == nil)
+        #expect(surface.queuedAlerts.count == 1)
+        surface.flushCurrentAlerts()
+        #expect(surface.alerts.filter { $0.text == call.text }.count == 1)
+        coordinator.disconnect()
+    }
+
+    @Test func aQueuedGroupSOSCannotAppearAfterDisconnect() throws {
+        let h = RideHarness()
+        h.spy.riddenLine = (try #require(RouteLine(points: [h.spy.origin, h.office], seconds: 1_200)), 0)
+        h.startRide()
+        h.emit()
+        let surface = FakeCarPlaySurface()
+        surface.holdsCurrentAlerts = true
+        let coordinator = CarPlaySceneBootstrap.connect(surface: surface) { h.model }
+        let call = CompanionCall(id: UUID(), text: "Ravi needs help")
+        h.model.companion.update(session: h.session, generation: RouteGeneration(0), snapshot: nil, at: h.clock.now,
+                                 eligible: true, bend: nil, calls: [call], weather: [])
+        let previous = try #require(surface.queuedAlerts.first?.currentText)
+        coordinator.disconnect()
+        #expect(previous() == nil)
+        surface.flushCurrentAlerts()
+        #expect(surface.alerts.isEmpty)
+        coordinator.connect()
+        h.model.companion.update(session: h.session, generation: RouteGeneration(0), snapshot: nil, at: h.clock.now,
+                                 eligible: true, bend: nil, calls: [call], weather: [])
+        #expect(previous() == nil)
+        surface.flushCurrentAlerts()
+        #expect(surface.alerts.filter { $0.text == call.text }.count == 1)
+        coordinator.disconnect()
+    }
+
     @Test func withdrawnSOSReappearingQueuesOnlyTheNewAlert() throws {
         let h = RideHarness()
         h.spy.riddenLine = (try #require(RouteLine(points: [h.spy.origin, h.office], seconds: 1_200)), 0)
