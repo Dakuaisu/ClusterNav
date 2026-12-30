@@ -7,6 +7,7 @@ import com.clusternav.android.ble.BikeLinkController
 import com.clusternav.android.location.AndroidLocationSource
 import com.clusternav.android.location.LocationOwner
 import com.clusternav.android.packs.OfflinePackStore
+import com.clusternav.android.persistence.HeldRoutes
 import com.clusternav.android.persistence.RecoveryStore
 import com.clusternav.android.persistence.RidePlanStore
 import com.clusternav.android.persistence.RideSettingsStore
@@ -198,7 +199,8 @@ class OwnNavigationController(
         clock = clock
     ),
     private val routeLibrary: RouteLibrary? = null,
-    private val ridePlanStore: RidePlanStore? = null
+    private val ridePlanStore: RidePlanStore? = null,
+    private val heldRoutes: HeldRoutes? = null
 ) : NavigationSource {
     override val mode: NavigationMode = NavigationMode.OWN_NAVIGATION
 
@@ -262,6 +264,7 @@ class OwnNavigationController(
     var onRideLocationSample: ((LocationSample) -> Unit)? = null
     var onRideAdmittedFix: ((AdmittedFix) -> Unit)? = null
     var onRideStarted: ((RideContext) -> Unit)? = null
+    var onRideResumed: ((RideContext, Long) -> Unit)? = null
     var onRideArrived: ((RideContext) -> Unit)? = null
     var onRideEnded: (() -> Unit)? = null
     var onRideEndedKeepingGroup: (() -> Unit)? = null
@@ -828,21 +831,24 @@ class OwnNavigationController(
         destination: RideDestination,
         stops: List<RideDestination> = emptyList(),
         savedRouteRef: SavedRouteRef? = null,
-        savedLine: RouteLine? = null
+        savedLine: RouteLine? = null,
+        overrideContext: RideContext? = null,
+        preserveBlockedRoads: Boolean = false
     ) {
         val s = settingsStore.settings.value
-        val ctx = RideContext.of(
+        val ctx = overrideContext ?: RideContext.of(
             id = RideId(),
             itinerary = Itinerary(final = destination, stops = stops),
             preferences = RoutePreferences(s.avoidTolls, s.avoidHighways),
             savedRoute = savedRouteRef
         ) ?: return
 
-        blockedRoads.clear()
+        if (!preserveBlockedRoads) blockedRoads.clear()
         if (s.simulationMode && savedLine == null) {
             startSimulationPreview(ctx)
             return
         }
+        recoveryStore.recordPendingStart(ctx, reason = "initial", nowMs = clock.wallNowMs)
 
         val target = ctx.activeTarget
         retireOperation()
@@ -1107,10 +1113,13 @@ class OwnNavigationController(
         lastSpeedOnRoute = null
         if (isNewRide) {
             lastAdmittedFix = location.latestFix.value
-            rideStartedAtMs = clock.wallNowMs
+            if (rideStartedAtMs <= 0L) rideStartedAtMs = clock.wallNowMs
             coordinator.beginSession(sid)
             recoveryStore.recordCommitted(ctx, rideStartedAtMs, clock.wallNowMs)
+            heldRoutes?.holdActive(ctx.id, route.steps.flatMap { it.points }, blockedRoads.toList(), clock.wallNowMs)
             onRideStarted?.invoke(ctx)
+        } else {
+            heldRoutes?.holdActive(ctx.id, route.steps.flatMap { it.points }, blockedRoads.toList(), clock.wallNowMs)
         }
         _ui.value = _ui.value.copy(
             phase = OwnRidePhase.NAVIGATING,
@@ -1164,11 +1173,13 @@ class OwnNavigationController(
         sessionId = null
         voice.stopSpeaking()
         if (userEnded && ctx != null && !_ui.value.isSimulating) {
-            recoveryStore.clearRide(ctx.id)
+            recoveryStore.clearRide(ctx.id, clock.wallNowMs)
+            heldRoutes?.clearRide(ctx.id)
             if (dist >= 100.0) {
                 onRideCompleted?.invoke(ctx, rideStartedAtMs, dist)
             }
         }
+        rideStartedAtMs = 0L
         if (wasRiding) {
             if (keepingGroup && onRideEndedKeepingGroup != null) {
                 onRideEndedKeepingGroup?.invoke()
@@ -1199,6 +1210,9 @@ class OwnNavigationController(
         val eng = engine ?: return
         val blocked = BlockedRoad.on(line, eng.progressMetres, metres, lastSpeedOnRoute?.first ?: 0.0) ?: return
         blockedRoads.add(blocked)
+        _ui.value.activeContext?.let { ctx ->
+            heldRoutes?.holdActive(ctx.id, routeLine?.points.orEmpty(), blockedRoads.toList(), clock.wallNowMs)
+        }
         _ui.value = _ui.value.copy(blockedRoadsCount = blockedRoads.size)
         voice.speakLine("Avoiding road ahead. Finding a new route.", "Evitando la vía adelante. Buscando nueva ruta.", interrupt = true)
         requestReroute()
@@ -1206,6 +1220,9 @@ class OwnNavigationController(
 
     fun reopenBlockedRoads() {
         blockedRoads.clear()
+        _ui.value.activeContext?.let { ctx ->
+            heldRoutes?.holdActive(ctx.id, routeLine?.points.orEmpty(), emptyList(), clock.wallNowMs)
+        }
         _ui.value = _ui.value.copy(blockedRoadsCount = 0)
         requestReroute()
     }
@@ -1254,17 +1271,55 @@ class OwnNavigationController(
 
     fun resumeRecoveryOffer() {
         val offer = _ui.value.recoveryOffer ?: return
+        if (settingsStore.settings.value.simulationMode) return
         val ctx = when (offer) {
             is RecoveryOffer.Resume -> offer.intent.context
             is RecoveryOffer.UnfinishedStart -> offer.pending.context
         }
-        _ui.value = _ui.value.copy(recoveryOffer = null)
-        planTo(ctx.itinerary.final, ctx.itinerary.stops, ctx.savedRoute)
+        val origStartMs = when (offer) {
+            is RecoveryOffer.Resume -> offer.intent.startedAtMs
+            is RecoveryOffer.UnfinishedStart -> offer.pending.recordedAtMs
+        }
+        settingsStore.update {
+            it.copy(avoidTolls = ctx.preferences.avoidTolls, avoidHighways = ctx.preferences.avoidHighways)
+        }
+        blockedRoads.clear()
+        heldRoutes?.blockedFor(ctx.id, clock.wallNowMs)?.let { blockedRoads.addAll(it) }
+        rideStartedAtMs = origStartMs
+        _ui.value = _ui.value.copy(recoveryOffer = null, blockedRoadsCount = blockedRoads.size)
+
+        if (ctx.phase == LegPhase.AT_STOP) {
+            _ui.value = _ui.value.copy(
+                phase = OwnRidePhase.AT_STOP,
+                activeContext = ctx,
+                destination = ctx.itinerary.final,
+                stops = ctx.itinerary.stops,
+                blockedRoadsCount = blockedRoads.size,
+                routeError = null,
+                isSimulating = false
+            )
+            onRideResumed?.invoke(ctx, origStartMs)
+            return
+        }
+
+        onRideResumed?.invoke(ctx, origStartMs)
+        val savedRef = ctx.savedRoute
+        if (savedRef != null) {
+            rideRoute(savedRef, joinsNearest = true)
+        } else {
+            planTo(
+                destination = ctx.itinerary.final,
+                stops = ctx.itinerary.stops,
+                overrideContext = ctx,
+                preserveBlockedRoads = true
+            )
+        }
     }
 
     fun discardRecoveryOffer() {
         val offer = _ui.value.recoveryOffer ?: return
-        recoveryStore.clearRide(offer.rideId)
+        recoveryStore.clearRide(offer.rideId, clock.wallNowMs)
+        heldRoutes?.clearRide(offer.rideId)
         _ui.value = _ui.value.copy(recoveryOffer = null)
     }
 
@@ -1421,7 +1476,8 @@ class OwnNavigationController(
                 }
                 ItineraryPolicy.Arrival.Completed -> {
                     phase = OwnRidePhase.ARRIVED
-                    recoveryStore.clearRide(ctx.id)
+                    recoveryStore.clearRide(ctx.id, clock.wallNowMs)
+                    heldRoutes?.clearRide(ctx.id)
                     if (!_ui.value.isSimulating) {
                         onRideArrived?.invoke(ctx)
                         onRideCompleted?.invoke(ctx, rideStartedAtMs, engine?.progressMetres ?: 0.0)

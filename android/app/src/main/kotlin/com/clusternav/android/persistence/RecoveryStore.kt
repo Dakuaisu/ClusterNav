@@ -10,6 +10,8 @@ import com.clusternav.core.session.RideIntent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
 
@@ -18,63 +20,203 @@ class RecoveryStore(
     private val isEnabled: () -> Boolean
 ) {
     private val file = File(storageDir, "recovery-journal.json")
+    private val finishedFile = File(storageDir, "recovery-finished.json")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-    private val suppressed = mutableSetOf<RideId>()
+
+    @Serializable
+    private data class WrappedJournal(
+        val schemaVersion: Int = RecoveryJournal.SCHEMA_VERSION,
+        val journal: RecoveryJournal = RecoveryJournal()
+    )
+
+    @Serializable
+    private data class FinishedRide(
+        val rideId: String,
+        val atMs: Long
+    )
+
+    private var _isBlocked = false
+    val isBlocked: Boolean get() = _isBlocked
+
+    var onDiscard: (() -> Unit)? = null
 
     private val _problem = MutableStateFlow<String?>(null)
     val problem: StateFlow<String?> = _problem.asStateFlow()
 
-    fun load(): RecoveryJournal {
+    init {
+        if (!isEnabled()) {
+            runCatching { finishedFile.delete() }
+        } else {
+            // Inspect existing journal immediately so isBlocked is accurate before writes.
+            loadInternal()
+        }
+    }
+
+    fun load(): RecoveryJournal = loadInternal()
+
+    private fun loadInternal(): RecoveryJournal {
+        if (!file.exists()) {
+            _isBlocked = false
+            return RecoveryJournal()
+        }
+        if (file.length() > MAX_BYTES) {
+            _isBlocked = true
+            _problem.value = "The saved ride was too large. Discard it to continue."
+            return RecoveryJournal()
+        }
+        val text = SafeFileIO.readTextAtomic(file)
+        if (text == null) {
+            _isBlocked = true
+            _problem.value = "The saved ride can't be opened right now."
+            return RecoveryJournal()
+        }
+        if (text.toByteArray(Charsets.UTF_8).size > MAX_BYTES) {
+            _isBlocked = true
+            _problem.value = "The saved ride was too large. Discard it to continue."
+            return RecoveryJournal()
+        }
         return try {
-            val text = SafeFileIO.readTextAtomic(file) ?: return RecoveryJournal()
-            json.decodeFromString(RecoveryJournal.serializer(), text)
+            val wrapped = json.decodeFromString(WrappedJournal.serializer(), text)
+            if (wrapped.schemaVersion != RecoveryJournal.SCHEMA_VERSION) {
+                _isBlocked = true
+                _problem.value = "A saved ride from a newer version can't be read. Discard it to continue."
+                RecoveryJournal()
+            } else {
+                _isBlocked = false
+                _problem.value = null
+                wrapped.journal
+            }
         } catch (_: Exception) {
-            _problem.value = "Couldn't read saved recovery state."
-            RecoveryJournal()
+            // Fall back to unwrapped legacy journal ONLY if it decodes cleanly with at least one known field.
+            try {
+                if (text.contains("\"lastCommitted\"") || text.contains("\"pendingStart\"")) {
+                    val legacy = json.decodeFromString(RecoveryJournal.serializer(), text)
+                    _isBlocked = false
+                    _problem.value = null
+                    legacy
+                } else {
+                    _isBlocked = true
+                    _problem.value = "The saved ride was damaged. Discard it to continue."
+                    RecoveryJournal()
+                }
+            } catch (_: Exception) {
+                _isBlocked = true
+                _problem.value = "The saved ride was damaged. Discard it to continue."
+                RecoveryJournal()
+            }
         }
     }
 
     fun pendingOffer(nowMs: Long): RecoveryOffer? {
         if (!isEnabled()) return null
-        return RecoveryPolicy.offer(load(), nowMs, suppressed)
+        val journal = loadInternal()
+        if (_isBlocked) return null
+        val pruned = pruneExpired(journal, nowMs)
+        if (pruned != journal) {
+            if (pruned.isEmpty) {
+                runCatching { file.delete() }
+            } else {
+                save(pruned)
+            }
+        }
+        return RecoveryPolicy.offer(pruned, nowMs, finishedIds(nowMs))
     }
 
     fun recordCommitted(context: RideContext, startedAtMs: Long, nowMs: Long) {
         if (!isEnabled()) return
-        val current = load()
-        save(current.copy(lastCommitted = RideIntent(context, startedAtMs, nowMs), pendingStart = null))
+        loadInternal()
+        if (_isBlocked) return
+        save(RecoveryJournal(lastCommitted = RideIntent(context, startedAtMs, nowMs), pendingStart = null))
     }
 
     fun recordPendingStart(context: RideContext, reason: String, nowMs: Long) {
         if (!isEnabled()) return
-        val current = load()
+        val current = pruneExpired(loadInternal(), nowMs)
+        if (_isBlocked) return
         save(current.copy(pendingStart = PendingStart(context, reason, nowMs)))
     }
 
-    fun clearRide(rideId: RideId) {
-        suppressed.add(rideId)
-        val current = load()
+    fun clearPendingStart(nowMs: Long) {
+        if (!isEnabled()) return
+        val current = loadInternal()
+        if (_isBlocked || current.pendingStart == null) return
+        val updated = current.copy(pendingStart = null)
+        if (updated.isEmpty) {
+            runCatching { file.delete() }
+        } else {
+            save(updated)
+        }
+    }
+
+    fun clearRide(rideId: RideId, nowMs: Long = System.currentTimeMillis()) {
+        val currentFinished = loadFinished(nowMs).filterNot { it.rideId == rideId.raw } +
+            FinishedRide(rideId.raw, nowMs)
+        saveFinished(currentFinished)
+        val current = loadInternal()
+        if (_isBlocked) return
         val updated = current.copy(
             lastCommitted = current.lastCommitted?.takeUnless { it.context.id == rideId },
             pendingStart = current.pendingStart?.takeUnless { it.context.id == rideId }
         )
-        if (updated.isEmpty) clearAll() else save(updated)
+        if (updated.isEmpty) {
+            runCatching { file.delete() }
+        } else {
+            save(updated)
+        }
     }
 
+    fun discard() = clearAll()
+
     fun clearAll() {
-        suppressed.clear()
+        _isBlocked = false
         _problem.value = null
+        onDiscard?.invoke()
+        runCatching { finishedFile.delete() }
         if (file.exists() && !file.delete()) {
             _problem.value = "Couldn't remove saved recovery state."
         }
     }
 
+    private fun pruneExpired(journal: RecoveryJournal, nowMs: Long): RecoveryJournal {
+        val committed = journal.lastCommitted?.takeIf { RecoveryPolicy.isCurrent(it.checkpointAtMs, nowMs) }
+        val pending = journal.pendingStart?.takeIf { RecoveryPolicy.isCurrent(it.recordedAtMs, nowMs) }
+        return RecoveryJournal(lastCommitted = committed, pendingStart = pending)
+    }
+
+    private fun loadFinished(nowMs: Long): List<FinishedRide> {
+        val text = SafeFileIO.readTextAtomic(finishedFile) ?: return emptyList()
+        val parsed = runCatching {
+            json.decodeFromString(ListSerializer(FinishedRide.serializer()), text)
+        }.getOrNull() ?: return emptyList()
+        return parsed.filter { RecoveryPolicy.isCurrent(it.atMs, nowMs) }
+    }
+
+    private fun finishedIds(nowMs: Long): Set<RideId> =
+        loadFinished(nowMs).map { RideId(it.rideId) }.toSet()
+
+    private fun saveFinished(list: List<FinishedRide>) {
+        runCatching {
+            SafeFileIO.writeTextAtomic(
+                finishedFile,
+                json.encodeToString(ListSerializer(FinishedRide.serializer()), list)
+            )
+        }
+    }
+
     private fun save(journal: RecoveryJournal) {
+        if (_isBlocked) return
         try {
-            SafeFileIO.writeTextAtomic(file, json.encodeToString(RecoveryJournal.serializer(), journal))
+            SafeFileIO.writeTextAtomic(
+                file,
+                json.encodeToString(WrappedJournal.serializer(), WrappedJournal(journal = journal))
+            )
             _problem.value = null
         } catch (_: Exception) {
             _problem.value = "Couldn't save ride recovery state on this phone."
         }
+    }
+
+    companion object {
+        const val MAX_BYTES = 64 * 1024
     }
 }

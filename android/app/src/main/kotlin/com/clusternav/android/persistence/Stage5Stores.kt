@@ -16,6 +16,7 @@ import com.clusternav.core.history.RideSummary
 import com.clusternav.core.history.RideTrack
 import com.clusternav.core.history.RideTrackMetadata
 import com.clusternav.core.history.TrackPoint
+import com.clusternav.core.routing.BlockedRoad
 import com.clusternav.core.routing.ElevationProfile
 import com.clusternav.core.routing.GPXExport
 import com.clusternav.core.routing.GPXFile
@@ -1389,17 +1390,60 @@ class IncomingInbox(storageDir: File) {
     }
 }
 
+@Serializable
+data class HeldRideRecord(
+    val rideId: RideId,
+    val savedAtMs: Long,
+    val activePoints: List<Coordinate> = emptyList(),
+    val blockedRoads: List<BlockedRoad> = emptyList()
+)
+
 class HeldRoutes(storageDir: File) {
     private val file = File(storageDir, "held-routes.json")
+    private val activeFile = File(storageDir, "held-active.json")
     private val _problem = MutableStateFlow<String?>(null)
     val problem: StateFlow<String?> = _problem.asStateFlow()
     private val _items = MutableStateFlow(load())
     val items: StateFlow<List<SavedRoute>> = _items.asStateFlow()
+    private var activeRecord: HeldRideRecord? = loadActive()
 
     fun hold(route: SavedRoute) {
         val next = (listOf(route) + _items.value).take(5)
         _items.value = next
         persist(next)
+    }
+
+    fun holdActive(rideId: RideId, points: List<Coordinate>, blockedRoads: List<BlockedRoad>, nowMs: Long) {
+        val record = HeldRideRecord(
+            rideId = rideId,
+            savedAtMs = nowMs,
+            activePoints = points,
+            blockedRoads = blockedRoads
+        )
+        activeRecord = record
+        try {
+            AtomicJsonStore.write(activeFile, AtomicJsonStore.json.encodeToString(HeldRideRecord.serializer(), record))
+            _problem.value = null
+        } catch (_: Exception) {
+            _problem.value = "Couldn't save active route for recovery."
+        }
+    }
+
+    fun activeFor(rideId: RideId, nowMs: Long): HeldRideRecord? {
+        val rec = activeRecord ?: return null
+        if (rec.rideId != rideId) return null
+        val ageMs = nowMs - rec.savedAtMs
+        return if (ageMs in -300_000L until LIFETIME_MS) rec else null
+    }
+
+    fun blockedFor(rideId: RideId, nowMs: Long): List<BlockedRoad> =
+        activeFor(rideId, nowMs)?.blockedRoads.orEmpty()
+
+    fun clearRide(rideId: RideId) {
+        if (activeRecord?.rideId == rideId) {
+            activeRecord = null
+            if (activeFile.exists()) activeFile.delete()
+        }
     }
 
     fun clear(id: String) {
@@ -1410,13 +1454,23 @@ class HeldRoutes(storageDir: File) {
 
     fun clearAll() {
         _items.value = emptyList()
+        activeRecord = null
         if (file.exists()) file.delete()
+        if (activeFile.exists()) activeFile.delete()
+    }
+
+    private fun loadActive(): HeldRideRecord? = AtomicJsonStore.readTextOrNull(activeFile)?.let {
+        try {
+            AtomicJsonStore.json.decodeFromString(HeldRideRecord.serializer(), it)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun load(): List<SavedRoute> = AtomicJsonStore.readTextOrNull(file)?.let {
         try {
             AtomicJsonStore.json.decodeFromString(
-                kotlinx.serialization.builtins.ListSerializer(SavedRoute.serializer()),
+                ListSerializer(SavedRoute.serializer()),
                 it
             )
         } catch (_: Exception) {
@@ -1429,7 +1483,7 @@ class HeldRoutes(storageDir: File) {
             AtomicJsonStore.write(
                 file,
                 AtomicJsonStore.json.encodeToString(
-                    kotlinx.serialization.builtins.ListSerializer(SavedRoute.serializer()),
+                    ListSerializer(SavedRoute.serializer()),
                     value
                 )
             )
@@ -1437,5 +1491,9 @@ class HeldRoutes(storageDir: File) {
         } catch (_: Exception) {
             _problem.value = "Couldn't save active route for recovery."
         }
+    }
+
+    companion object {
+        const val LIFETIME_MS: Long = 24L * 3_600L * 1_000L
     }
 }

@@ -160,7 +160,8 @@ class AppContainer(
         voice = voiceGuide,
         scope = appScope,
         routeLibrary = routeLibrary,
-        ridePlanStore = ridePlanStore
+        ridePlanStore = ridePlanStore,
+        heldRoutes = heldRoutes
     )
     val incomingLinkRouter = IncomingLinkRouter(
         inbox = incomingInbox,
@@ -180,6 +181,7 @@ class AppContainer(
             router.changeRoutingTiles(change, done)
         }
         packStore.start()
+        recoveryStore.onDiscard = { heldRoutes.clearAll() }
         savedPlacesStore.onChanged = { updateWidgetSnapshot() }
         parkedBikeStore.onChange = { updateWidgetSnapshot() }
         locationSource.addSampleListener { sample -> parkedBikeCoordinator.moved(sample) }
@@ -255,6 +257,26 @@ class AppContainer(
         }
         ownNavigation.onRideArrived = { ctx ->
             if (activeRideId == ctx.id) activeRideArrived = true
+        }
+        ownNavigation.onRideResumed = { ctx, startedAtMs ->
+            val s = settingsStore.settings.value
+            if (!s.simulationMode) {
+                activeRideId = ctx.id
+                activeRideArrived = false
+                activeRideStartedAtMs = startedAtMs
+                val title = if (s.rememberDestinations) ctx.itinerary.final.label else "Ride"
+                val about = RideAbout(
+                    title = if (s.rememberDestinations) ctx.itinerary.final.label else null,
+                    isFree = false,
+                    inGroup = groupRide.ui.value.active
+                )
+                if (s.recordRideHistory) {
+                    historyStore.resume(ctx.id, startedAtMs, 0.0, 0.0, clock.wallNowMs, title = title, about = about)
+                }
+                if (s.recordGpsTracks) {
+                    trackStore.resume(ctx.id)
+                }
+            }
         }
         ownNavigation.onRideCompleted = { ctx, startedAtMs, _ ->
             if (!settingsStore.settings.value.simulationMode && !ownNavigation.ui.value.isSimulating) {
