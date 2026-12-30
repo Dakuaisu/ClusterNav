@@ -7,7 +7,7 @@ enum VaultPreview {
     case pdf(PDFDocument)
     case image(UIImage)
 
-    static func isPDF(_ data: Data) -> Bool { PDFDocument(data: data) != nil }
+    static func isPDF(_ data: Data) -> Bool { PDFDocument(data: data).map { !$0.isLocked } ?? false }
 
     static func make(_ data: Data, contentType: VaultDocument.ContentType) -> VaultPreview? {
         switch contentType {

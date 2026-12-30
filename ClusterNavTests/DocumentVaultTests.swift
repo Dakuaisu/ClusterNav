@@ -114,8 +114,8 @@ struct DocumentVaultTests {
         let document = try vault.add(secret, kind: .insurance, title: title, expiry: nil, contentType: .pdf, now: now)
         #expect(vault.documents.map(\.id) == [document.id])
         #expect(try vault.open(document.id) == secret)
-        #expect(spy.recordedWrites.count == 2 && spy.recordedWrites.allSatisfy { $0.1.contains(.atomic) && $0.1.contains(.completeFileProtection) })
-        #expect(spy.recordedWrites.map { $0.0.lastPathComponent } == [document.id.uuidString.lowercased() + ".sealed", "index.sealed"])
+        #expect(spy.recordedWrites.count == 3 && spy.recordedWrites.allSatisfy { $0.1.contains(.atomic) && $0.1.contains(.completeFileProtection) })
+        #expect(spy.recordedWrites.map { $0.0.lastPathComponent } == ["index.sealed", document.id.uuidString.lowercased() + ".sealed", "index.sealed"])
         #expect(spy.excluded.contains(vault.folder) && spy.excluded.contains { $0.lastPathComponent == "index.sealed" })
         #expect(spy.excluded.contains { $0.lastPathComponent == document.id.uuidString.lowercased() + ".sealed" })
         vault.lock()
@@ -147,6 +147,29 @@ struct DocumentVaultTests {
         #expect(await vault.unlock(reason: "Open documents"))
         #expect(!FileManager.default.fileExists(atPath: orphan.path) && !FileManager.default.fileExists(atPath: malformed.path)
                 && vault.documents.count == 1)
+    }
+
+    /// Cut off between the two, a first document without a list would shut the vault for good.
+    @Test func theListIsThereBeforeTheFirstDocument() async throws {
+        let spy = VaultWriteSpy(forbidden: [secret])
+        let io = RecordIO(write: { try spy.write($0, to: $1, options: [.atomic]) }, excludeFromBackup: { spy.exclude($0) })
+        let vault = DocumentVault(directory: storage, keys: FakeVaultKeyStore(), timers: timers(), io: io)
+        #expect(await vault.unlock(reason: "Open documents"))
+        _ = try vault.add(secret, kind: .licence, title: "Licence", expiry: nil, contentType: .pdf, now: now)
+        #expect(spy.recordedWrites.first?.0.lastPathComponent == "index.sealed")
+    }
+
+    @Test func aDamagedListCanBeDiscarded() async throws {
+        let keys = FakeVaultKeyStore(), vault = DocumentVault(directory: storage, keys: keys, timers: timers())
+        #expect(await vault.unlock(reason: "Open documents"))
+        _ = try vault.add(secret, kind: .licence, title: "Licence", expiry: nil, contentType: .pdf, now: now)
+        vault.lock()
+        try Data("damaged".utf8).write(to: vault.folder.appendingPathComponent("index.sealed"))
+        #expect(!(await vault.unlock(reason: "Open documents")))
+        #expect(vault.state == .locked && vault.canDeleteAll && vault.problem?.contains("damaged") == true)
+        try await vault.deleteAll()
+        #expect(vault.state == .empty)
+        #expect(await vault.unlock(reason: "Open documents"))
     }
 
     /// Losing the key must not create a replacement over existing sealed files.

@@ -24,7 +24,9 @@ final class DocumentVault {
     private(set) var missingDocuments: Set<UUID> = []
     private(set) var problem: String?
     private(set) var deletionNeedsRetry = false
-    var canDeleteAll: Bool { state == .unlocked || state == .keyLost || deletionNeedsRetry }
+    /// The key opened, and the list of documents didn't.
+    private(set) var listIsDamaged = false
+    var canDeleteAll: Bool { state == .unlocked || state == .keyLost || deletionNeedsRetry || listIsDamaged }
 
     @ObservationIgnored private let keys: any VaultKeyStore
     @ObservationIgnored private let timers: RideTimers
@@ -59,6 +61,7 @@ final class DocumentVault {
     func unlock(reason: String) async -> Bool {
         guard !deleting, !deletionNeedsRetry, sceneIsActive, !Task.isCancelled else { return false }
         invalidateUnlock()
+        listIsDamaged = false
         let attempt = generation
         do {
             let sealed = try sealedFiles()
@@ -82,14 +85,17 @@ final class DocumentVault {
             guard generation == attempt, sceneIsActive, !Task.isCancelled else { return false }
             let indexURL = folder.appendingPathComponent("index.sealed")
             let indexExists = sealed.contains { $0.lastPathComponent == indexURL.lastPathComponent }
-            guard indexExists || sealed.isEmpty else { throw VaultError.corrupt }
             let index: Index
             if indexExists {
                 let data = try read(indexURL, limit: Self.maxIndexBytes + 28)
-                let plain = try VaultCrypto.open(data, using: candidate, id: VaultCrypto.indexID, purpose: .index)
-                index = try JSONDecoder().decode(Index.self, from: plain)
+                do {
+                    let plain = try VaultCrypto.open(data, using: candidate, id: VaultCrypto.indexID, purpose: .index)
+                    index = try JSONDecoder().decode(Index.self, from: plain)
+                } catch { throw VaultError.corrupt }
                 guard index.schemaVersion == 1 else { throw VaultError.unsupportedSchema }
                 guard valid(index) else { throw VaultError.corrupt }
+            } else if !sealed.isEmpty {
+                throw VaultError.corrupt
             } else {
                 index = Index(schemaVersion: 1, documents: [])
             }
@@ -118,6 +124,11 @@ final class DocumentVault {
             documents = []
             missingDocuments = []
             state = hasSealedFiles ? .locked : .empty
+            if case VaultError.corrupt = error {
+                listIsDamaged = true
+                problem = "The list of documents is damaged, so they can't be opened. You can delete them all and start again."
+                return false
+            }
             problem = hasSealedFiles ? "Couldn't open the documents. Check the phone's passcode and try again."
                 : "Documents need a device passcode. Check that one is set and try again."
             return false
@@ -208,6 +219,8 @@ final class DocumentVault {
         try prepareFolder()
         let url = fileURL(document.id)
         do {
+            // Cut off after a first document without a list, the vault couldn't be opened again.
+            if !files.fileExists(atPath: folder.appendingPathComponent("index.sealed").path) { try writeIndex([], key: key) }
             try io.write(sealed, url)
             try io.excludeFromBackup(url)
             try writeIndex(documents + [document], key: key)
@@ -280,6 +293,7 @@ final class DocumentVault {
             if let index = sealed.first(where: { $0.lastPathComponent == "index.sealed" }) { try files.removeItem(at: index) }
             hasSealedFiles = false
             deletionNeedsRetry = false
+            listIsDamaged = false
             state = .empty
             problem = nil
         } catch {
@@ -330,6 +344,7 @@ final class DocumentVault {
 
     private func writeIndex(_ documents: [VaultDocument], key: SymmetricKey) throws {
         let plain = try JSONEncoder().encode(Index(schemaVersion: 1, documents: documents))
+        guard plain.count <= Self.maxIndexBytes else { throw VaultError.tooLarge }
         let sealed = try VaultCrypto.seal(plain, using: key, id: VaultCrypto.indexID, purpose: .index)
         let url = folder.appendingPathComponent("index.sealed")
         try io.write(sealed, url)

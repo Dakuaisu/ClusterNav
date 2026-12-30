@@ -32,7 +32,7 @@ struct VaultDocumentViewer: View {
         }
         .navigationTitle(document?.title ?? "Documents")
         .navigationBarTitleDisplayMode(.inline)
-        .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in model.vault.touch() })
+        .onAnyTouch { model.vault.touch() }
         .onAppear { show() }
         .onDisappear { clear() }
         .onChange(of: document == nil) { _, hidden in

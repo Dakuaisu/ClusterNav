@@ -95,7 +95,7 @@ struct VaultView: View {
             .listRowBackground(RideTheme.card)
         }
         .rideListStyle()
-        .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in model.vault.touch() })
+        .onAnyTouch { model.vault.touch() }
     }
 
     @ViewBuilder private var unlockedSections: some View {
@@ -138,7 +138,7 @@ struct VaultView: View {
             Button("Lock documents", systemImage: "lock") { model.vault.lock() }
                 .accessibilityIdentifier("vaultLockButton")
         } footer: {
-            Text("The original stays where it was. Copies stay only on this phone, are not backed up and won't be on a new or reset phone.")
+            Text("The original stays where it was. Copies stay only on this phone, are not backed up and won't be on a new or reset phone. Turning off the phone's passcode makes them unreadable for good.")
         }
         if let reminders = model.vault.reminders {
             Section {
@@ -183,7 +183,7 @@ struct VaultView: View {
                 let imported = try await Task.detached { try VaultFileReader.read(url) }.value
                 guard attempt == importGeneration, scenePhase == .active, model.vault.state == .unlocked else { return }
                 if imported.contentType == .pdf, !VaultPreview.isPDF(imported.data) {
-                    message = "This file isn't a readable PDF."
+                    message = "This PDF can't be read. If it has a password, remove that first."
                     return
                 }
                 pending = imported

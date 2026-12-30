@@ -29,7 +29,7 @@ struct VaultMetadataSheet: View {
                 form
             }
         }
-        .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in model.vault.touch() })
+        .onAnyTouch { model.vault.touch() }
         .onChange(of: model.vault.state) { _, state in if state != .unlocked { dismiss() } }
         .onChange(of: scenePhase) { _, phase in if phase != .active { dismiss() } }
     }
@@ -45,7 +45,7 @@ struct VaultMetadataSheet: View {
             if hasExpiry { DatePicker("Expires", selection: $expiry, displayedComponents: .date).accessibilityIdentifier("vaultExpiryPicker") }
             if let problem { Text(problem).foregroundStyle(.orange) }
             if imported != nil {
-                Text("The original stays where it was. This copy stays only on this phone and is not in a backup. A new or reset phone won't have it.")
+                Text("The original stays where it was. This copy stays only on this phone and is not in a backup. A new or reset phone won't have it, and turning off the phone's passcode makes it unreadable for good.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
