@@ -69,7 +69,7 @@ fun NotificationAccessConsentScreen(
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Text(
-                        "• Optional diagnostic capture is off by default and only writes a local file if you explicitly enable it in Diagnostics.",
+                        "• Optional diagnostic capture is off by default and only writes a local file if you explicitly enable it in Google Maps mode or Diagnostics.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }

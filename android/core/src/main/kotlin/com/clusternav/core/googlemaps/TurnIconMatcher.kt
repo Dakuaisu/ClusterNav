@@ -207,6 +207,14 @@ class TurnIconMatcher(
                 segment(0.50, 0.16, 0.31, 0.35, 0.07)
                 segment(0.50, 0.16, 0.69, 0.35, 0.07)
             },
+            archetype(Maneuver.STRAIGHT) {
+                // Clean-room dashed-stem straight arrow (e.g. departure indicator with separated lower dots/dashes).
+                segment(0.50, 0.16, 0.28, 0.40, 0.06)
+                segment(0.50, 0.16, 0.72, 0.40, 0.06)
+                segment(0.50, 0.20, 0.50, 0.62, 0.055)
+                segment(0.50, 0.73, 0.50, 0.78, 0.055)
+                segment(0.50, 0.87, 0.50, 0.92, 0.055)
+            },
             archetype(Maneuver.TURN_LEFT) {
                 segment(0.62, 0.85, 0.62, 0.40, 0.075)
                 segment(0.62, 0.40, 0.24, 0.40, 0.075)

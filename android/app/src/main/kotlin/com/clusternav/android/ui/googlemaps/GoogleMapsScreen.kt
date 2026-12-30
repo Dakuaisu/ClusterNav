@@ -138,17 +138,21 @@ fun GoogleMapsScreen(
 
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val detail = navState.statusDetail ?: "Waiting for Google Maps"
                 Text(
-                    text = navState.statusDetail ?: "Waiting for Google Maps",
+                    text = detail,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
                 val step = navState.snapshot?.step
                 if (step != null) {
-                    Text(
-                        text = "${step.distanceMetres} m · ${step.maneuver.name.lowercase().replace('_', ' ')}${step.roadText?.let { " onto $it" }.orEmpty()}",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
+                    val stepLine = "${step.distanceMetres} m · ${step.maneuver.name.lowercase().replace('_', ' ')}${step.roadText?.let { " onto $it" }.orEmpty()}"
+                    if (!detail.equals(stepLine, ignoreCase = true)) {
+                        Text(
+                            text = stepLine,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!relayActive) {

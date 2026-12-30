@@ -154,4 +154,30 @@ class TurnIconMatcherTests {
         assertEquals(4_600, parsed.parsed.remainingMetres)
         assertEquals(780, parsed.parsed.remainingSeconds)
     }
+
+    @Test
+    fun matchesDashedStemStraightArrowFromRealGoogleMaps2646() {
+        val observed = TurnIconGlyph.fromHexBits(
+            hex = "000000001800003c00007e0000ff0080ff01c0ff03e0ff07f0990f601806001800001800001800001800001800001800000000001800001800000000000000001800001800000000",
+            hash = "cb0bd0367e5a0e8d"
+        )!!
+        val proceduralDashed = TurnIconGlyph.fromArgb(
+            64,
+            64,
+            renderBitmap(64, 64) { set ->
+                drawLine(64, 64, 32.0, 10.0, 18.0, 26.0, 3.8, set)
+                drawLine(64, 64, 32.0, 10.0, 46.0, 26.0, 3.8, set)
+                drawLine(64, 64, 32.0, 12.0, 32.0, 40.0, 3.5, set)
+                drawLine(64, 64, 32.0, 47.0, 32.0, 50.0, 3.5, set)
+                drawLine(64, 64, 32.0, 56.0, 32.0, 59.0, 3.5, set)
+            }
+        )!!
+        val matcher = TurnIconMatcher.default()
+        val m1 = matcher.match(observed)
+        val m2 = matcher.match(proceduralDashed)
+        assertNotNull(m1)
+        assertEquals(Maneuver.STRAIGHT, m1!!.label.maneuver)
+        assertNotNull(m2)
+        assertEquals(Maneuver.STRAIGHT, m2!!.label.maneuver)
+    }
 }

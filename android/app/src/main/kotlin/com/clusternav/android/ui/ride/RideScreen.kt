@@ -338,6 +338,10 @@ fun RideScreen(
                     packFile = activePackFile,
                     scene = scene,
                     modifier = Modifier.fillMaxSize(),
+                    creditBottomPadding = if (
+                        ownState.phase == OwnRidePhase.NAVIGATING ||
+                        ownState.phase == OwnRidePhase.FREE_RIDE
+                    ) 182.dp else 10.dp,
                     onLongPress = { coord ->
                         if (ownState.phase != OwnRidePhase.NAVIGATING) {
                             scope.launch {
@@ -360,50 +364,58 @@ fun RideScreen(
                     onSelectAlternative = { idx -> ownNav.selectCandidate(idx) }
                 )
             } else {
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.TopCenter
                 ) {
-                    Icon(
-                        Icons.Rounded.Map,
-                        contentDescription = null,
-                        modifier = Modifier.size(56.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        "No offline map downloaded yet",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "Download an offline region for on-device routing, or switch to Google Maps mode.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Button(onClick = onOpenOfflineMaps, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Rounded.Download, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Download offline maps")
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = { onSelectMode(NavigationMode.GOOGLE_MAPS) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Use Google Maps mode")
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    TextButton(onClick = { ownNav.startSimulationRide() }) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Run simulation demo")
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Map,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(28.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "No offline map downloaded yet",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        "Download an offline region for on-device routing, or switch to Google Maps mode.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(onClick = onOpenOfflineMaps, modifier = Modifier.weight(1f)) {
+                                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Offline maps")
+                                }
+                                OutlinedButton(
+                                    onClick = { onSelectMode(NavigationMode.GOOGLE_MAPS) },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Google Maps")
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -898,12 +910,10 @@ fun RideScreen(
                                 }
                             }
                         }
-                        if (activePackFile != null) {
-                            TextButton(onClick = { ownNav.startSimulationRide() }) {
-                                Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                                Spacer(Modifier.width(4.dp))
-                                Text("Run simulation demo")
-                            }
+                        TextButton(onClick = { ownNav.startSimulationRide() }) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                            Spacer(Modifier.width(4.dp))
+                            Text("Run simulation demo")
                         }
                         ownState.freeRideMessage?.let { msg ->
                             Text(msg, style = MaterialTheme.typography.bodySmall, color = RidePalette.Warning)

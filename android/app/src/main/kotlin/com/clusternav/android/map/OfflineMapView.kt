@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -419,6 +420,7 @@ fun OfflineMapView(
     packFile: File,
     scene: OfflineMapScene,
     modifier: Modifier = Modifier,
+    creditBottomPadding: Dp = 10.dp,
     onLongPress: (Coordinate) -> Unit = {},
     onUserMovedMap: () -> Unit = {},
     onFailure: () -> Unit = {},
@@ -534,7 +536,7 @@ fun OfflineMapView(
             fontSize = 11.sp,
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = 10.dp, bottom = 10.dp)
+                .padding(start = 10.dp, bottom = creditBottomPadding)
                 .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
                 .clickable(onClick = onCreditsClick)
                 .padding(horizontal = 8.dp, vertical = 4.dp)

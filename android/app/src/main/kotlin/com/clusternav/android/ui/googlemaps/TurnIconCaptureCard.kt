@@ -84,7 +84,7 @@ fun TurnIconCaptureCard(bridge: GoogleMapsBridge) {
                 Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                     Text("Capture Google Maps notifications", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "Off by default. Saves notification details and turn-icon pictures locally ($captureCount entries, ${capturedIcons.size} icons) so you can name icons on this phone and share a zip bundle.",
+                        "Off by default. Saves notification details and turn-icon pictures locally ($captureCount ${if (captureCount == 1) "entry" else "entries"}, ${capturedIcons.size} ${if (capturedIcons.size == 1) "icon" else "icons"}) so you can name icons on this phone and share a zip bundle.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -125,7 +125,10 @@ fun TurnIconCaptureCard(bridge: GoogleMapsBridge) {
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold
                                 )
-                                val sample = listOfNotNull(icon.sampleTitle, icon.sampleText).joinToString(" · ")
+                                val sample = listOfNotNull(icon.sampleTitle, icon.sampleText)
+                                    .map { it.trim() }
+                                    .filter { it.isNotEmpty() }
+                                    .joinToString(" · ")
                                 Text(
                                     text = sample.ifBlank { icon.hash },
                                     style = MaterialTheme.typography.bodySmall,

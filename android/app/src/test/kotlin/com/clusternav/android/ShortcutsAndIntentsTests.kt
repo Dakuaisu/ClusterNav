@@ -151,4 +151,65 @@ class ShortcutsAndIntentsTests {
             nav.shutdown()
         }
     }
+
+    @Test
+    fun openDeepLinkQueuesMidRideInsteadOfHijackingAndFormatHelpersHandleZeroAndEmptyPacksShowDemo() {
+        assertEquals("0 min", com.clusternav.android.ui.ride.formatDurationSeconds(0))
+        assertEquals("1 min", com.clusternav.android.ui.ride.formatDurationSeconds(20))
+        assertEquals("0 MB", OfflinePackStore.formatBytes(0L))
+
+        val app = ApplicationProvider.getApplicationContext<Application>() as ClusterNavApplication
+        val c = app.container
+        c.settingsStore.update { it.copy(onboardingDone = true, simulationMode = true) }
+        c.ownNavigation.startSimulationRide()
+        assertEquals(OwnRidePhase.NAVIGATING, c.ownNavigation.ui.value.phase)
+        val beforeCount = c.incomingInbox.items.value.size
+        var switchedTab: MainTab? = null
+        MainActivity.dispatchDeepLink(
+            Uri.parse("n250ride://open?ll=30.3256,78.0437&name=Clock%20Tower"),
+            c,
+            IntentHandlerTarget(onTab = { switchedTab = it }, onOpenGroup = {})
+        )
+        assertEquals(OwnRidePhase.NAVIGATING, c.ownNavigation.ui.value.phase)
+        assertEquals(beforeCount + 1, c.incomingInbox.items.value.size)
+        assertEquals("Clock Tower", c.incomingInbox.items.value.first().label)
+        assertEquals(null, switchedTab)
+        c.ownNavigation.endRide()
+
+        val dir = Files.createTempDirectory("empty-pack-demo-").toFile()
+        val clock = ManualClock()
+        val scope = TestScope(StandardTestDispatcher())
+        val settings = RideSettingsStore(app)
+        val packs = OfflinePackStore(File(dir, "packs"), catalogueAddress = null, scope = scope)
+        val router = OnDeviceRouter(FakeRoutingPackSource(FakeRawRouteEngine.sampleTiles(File(dir, "tiles"))), FakeRawRouteEngine(), scope)
+        val coord = SessionCoordinator(clock)
+        val bike = ScriptedBikeTransport(clock, coord)
+        val nav = OwnNavigationController(
+            app, clock, AndroidLocationSource(app, clock), router, packs, coord, bike,
+            settings, RecoveryStore(File(dir, "rec")) { false },
+            AndroidVoiceGuide(app, clock, speechSink = { _, _ -> }, stopSink = {}), scope
+        )
+        try {
+            composeRule.setContent {
+                RideScreen(
+                    settingsStore = settings,
+                    ownNav = nav,
+                    googleMapsBridge = GoogleMapsBridge(app, clock, coord, drivingSideProvider = { DrivingSide.LEFT }, scope = scope),
+                    packStore = packs,
+                    placeLookup = AndroidPlaceLookup(app),
+                    bikeLink = bike,
+                    onOpenOfflineMaps = {},
+                    onOpenSettings = {},
+                    onOpenRehearsal = {},
+                    onOpenCredits = {},
+                    onOpenBikeTab = {},
+                    savedPlacesStore = SavedPlacesStore(dir)
+                )
+            }
+            composeRule.onNodeWithText("No offline map downloaded yet").assertIsDisplayed()
+            composeRule.onNodeWithText("Run simulation demo").assertIsDisplayed()
+        } finally {
+            nav.shutdown()
+        }
+    }
 }

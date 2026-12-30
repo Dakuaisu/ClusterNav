@@ -132,15 +132,18 @@ object GoogleMapsNotificationParser {
             notification.isPromotedOngoing ||
             notification.iconGlyph != null
 
-        val title = notification.title?.trim()?.takeIf { it.isNotEmpty() }
-            ?: notification.titleBig?.trim()?.takeIf { it.isNotEmpty() }
-            ?: notification.shortCriticalText?.trim().orEmpty()
-        val text = notification.text?.trim().orEmpty()
-        val bigText = notification.bigText?.trim().orEmpty()
-        val subText = notification.subText?.trim()?.takeIf { it.isNotEmpty() }
-            ?: notification.summaryText?.trim().orEmpty()
-        val infoText = notification.infoText?.trim().orEmpty()
-        val extraLines = notification.textLines.map { it.trim() }.filter { it.isNotEmpty() }
+        fun norm(s: String?): String =
+            s?.replace(Regex("[\u00A0\u2007\u2009\u202F]"), " ")?.trim().orEmpty()
+
+        val title = norm(notification.title).takeIf { it.isNotEmpty() }
+            ?: norm(notification.titleBig).takeIf { it.isNotEmpty() }
+            ?: norm(notification.shortCriticalText)
+        val text = norm(notification.text)
+        val bigText = norm(notification.bigText)
+        val subText = norm(notification.subText).takeIf { it.isNotEmpty() }
+            ?: norm(notification.summaryText)
+        val infoText = norm(notification.infoText)
+        val extraLines = notification.textLines.map { norm(it) }.filter { it.isNotEmpty() }
 
         val combined = buildList {
             if (title.isNotEmpty()) add(title)
@@ -206,7 +209,17 @@ object GoogleMapsNotificationParser {
             )
         }
 
-        if (stepMetres == null) {
+        val departureRegex = Regex("""^head\s+(north|south|east|west|northeast|northwest|southeast|southwest|straight|toward)\b""", RegexOption.IGNORE_CASE)
+        val hasTripSummary = summary.remainingMetres != null || summary.remainingSeconds != null
+        val departureCandidate = text.ifEmpty { bigText }
+        val isDepartureWithoutDistance = stepMetres == null &&
+            title.isEmpty() &&
+            hasTripSummary &&
+            departureRegex.containsMatchIn(departureCandidate)
+
+        val effectiveStepMetres = stepMetres ?: if (isDepartureWithoutDistance) {
+            0
+        } else {
             return if (hasNavMeta) {
                 GoogleMapsParseResult.Clear(GoogleMapsClearCause.MISSING_DISTANCE)
             } else {
@@ -214,7 +227,11 @@ object GoogleMapsNotificationParser {
             }
         }
 
-        val instructionText = stepDistanceAndRemainder.second.orEmpty()
+        val instructionText = if (isDepartureWithoutDistance) {
+            departureCandidate
+        } else {
+            stepDistanceAndRemainder.second.orEmpty()
+        }
         val textClassified = if (instructionText.isNotEmpty()) {
             classifyManeuver(instructionText, drivingSide)
         } else {
@@ -240,7 +257,7 @@ object GoogleMapsNotificationParser {
             instructionText.substringBefore('·').substringBefore('•').trim()
                 .takeIf { it.isNotEmpty() && !isOnlyTripSummary(it) }
         }
-        val remMetres = summary.remainingMetres ?: stepMetres
+        val remMetres = summary.remainingMetres ?: effectiveStepMetres
         val remSeconds = summary.remainingSeconds
         val etaMs = summary.etaMs ?: remSeconds?.let { notification.postedAtWallMs + it * 1000L }
 
@@ -251,7 +268,7 @@ object GoogleMapsNotificationParser {
                     maneuver = maneuver,
                     roundaboutExit = roundaboutExit,
                     roundaboutDirection = roundaboutDirection,
-                    distanceMetres = stepMetres,
+                    distanceMetres = effectiveStepMetres,
                     roadText = road
                 ),
                 remainingMetres = remMetres,

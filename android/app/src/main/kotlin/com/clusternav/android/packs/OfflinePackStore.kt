@@ -1013,6 +1013,7 @@ class OfflinePackStore(
         }
 
         fun formatBytes(bytes: Long): String = when {
+            bytes <= 0L -> "0 MB"
             bytes >= 1_000_000_000L -> String.format(Locale.ROOT, "%.1f GB", bytes / 1_000_000_000.0)
             bytes >= 1_000_000L -> String.format(Locale.ROOT, "%.0f MB", bytes / 1_000_000.0)
             else -> String.format(Locale.ROOT, "%.0f KB", maxOf(bytes / 1_000.0, 1.0))

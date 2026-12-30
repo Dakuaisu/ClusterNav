@@ -282,17 +282,33 @@ class MainActivity : ComponentActivity() {
                         !ll.isNullOrBlank() -> {
                             val parsed = com.clusternav.core.destinations.DestinationInputParser.parse(ll)
                             if (parsed is com.clusternav.core.destinations.DestinationParseResult.Success) {
-                                container.ownNavigation.propose(
-                                    coordinate = parsed.coordinate,
-                                    label = name.ifBlank { ll },
-                                    provenance = DestinationProvenance.SHARED
-                                )
-                                target.onTab(MainTab.RIDE)
+                                val resolvedName = name.ifBlank { ll }
+                                if (container.ownNavigation.ui.value.phase == com.clusternav.android.navigation.OwnRidePhase.NAVIGATING) {
+                                    container.incomingInbox.add(
+                                        com.clusternav.android.persistence.IncomingItem(
+                                            text = uri.toString(),
+                                            receivedAtMs = container.clock.wallNowMs,
+                                            coordinate = parsed.coordinate,
+                                            label = resolvedName,
+                                            provenance = DestinationProvenance.SHARED
+                                        ),
+                                        nowMs = container.clock.wallNowMs
+                                    )
+                                } else {
+                                    container.ownNavigation.propose(
+                                        coordinate = parsed.coordinate,
+                                        label = resolvedName,
+                                        provenance = DestinationProvenance.SHARED
+                                    )
+                                    target.onTab(MainTab.RIDE)
+                                }
                             }
                         }
                         !link.isNullOrBlank() -> {
                             container.incomingLinkRouter.handleSharedText(link)
-                            target.onTab(MainTab.RIDE)
+                            if (container.ownNavigation.ui.value.phase != com.clusternav.android.navigation.OwnRidePhase.NAVIGATING) {
+                                target.onTab(MainTab.RIDE)
+                            }
                         }
                     }
                 }

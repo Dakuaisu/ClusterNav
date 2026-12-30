@@ -29,6 +29,7 @@ fun formatDistance(metres: Int): String = when {
 }
 
 fun formatDurationSeconds(seconds: Int): String {
+    if (seconds <= 0) return "0 min"
     val totalMinutes = maxOf((seconds + 30) / 60, 1)
     val hours = totalMinutes / 60
     val minutes = totalMinutes % 60

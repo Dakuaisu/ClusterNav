@@ -221,4 +221,37 @@ class GoogleMapsNotificationParserTests {
         coordinator.endSession()
         assertTrue(coordinator.intent is DashboardIntent.Clear)
     }
+
+    @Test
+    fun handlesRealGoogleMaps2646DepartureWithEmptyTitleAndTripSummary() {
+        val departure = RawNavigationNotification(
+            packageName = GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE,
+            postedAtWallMs = baseMs,
+            isOngoing = true,
+            title = "",
+            text = "Head southwest",
+            subText = "48 min · 32\u00A0km · 11:35\u202Fpm ETA",
+            category = "navigation"
+        )
+        val parsed = GoogleMapsNotificationParser.parse(departure, DrivingSide.LEFT, ist) as GoogleMapsParseResult.Turn
+        assertEquals(NavigationState.Active, parsed.parsed.state)
+        assertEquals(Maneuver.STRAIGHT, parsed.parsed.step?.maneuver)
+        assertEquals(0, parsed.parsed.step?.distanceMetres)
+        assertEquals(32_000, parsed.parsed.remainingMetres)
+        assertEquals(2_880, parsed.parsed.remainingSeconds)
+
+        // Non-departure turn with missing distance must still clear safely.
+        val missingTurnDist = departure.copy(text = "Turn left onto MG Road")
+        assertEquals(
+            GoogleMapsParseResult.Clear(GoogleMapsClearCause.MISSING_DISTANCE),
+            GoogleMapsNotificationParser.parse(missingTurnDist, DrivingSide.LEFT, ist)
+        )
+
+        // Departure phrase without any trip summary must still clear safely.
+        val noSummary = departure.copy(subText = null)
+        assertEquals(
+            GoogleMapsParseResult.Clear(GoogleMapsClearCause.MISSING_DISTANCE),
+            GoogleMapsNotificationParser.parse(noSummary, DrivingSide.LEFT, ist)
+        )
+    }
 }
