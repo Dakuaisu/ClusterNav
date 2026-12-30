@@ -130,6 +130,7 @@ class MainActivity : ComponentActivity() {
 
     @android.annotation.SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        container.handlebarCoordinator.isTypingText = { currentFocus is android.widget.EditText }
         if (container.handlebarCoordinator.handleKeyEvent(event)) return true
         return super.dispatchKeyEvent(event)
     }

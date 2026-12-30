@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.clusternav.android.input.HandlebarCoordinator
+import com.clusternav.core.input.HandlebarButton
 import com.clusternav.core.input.HandlebarPress
 import com.clusternav.core.input.RiderAction
 
@@ -49,10 +50,10 @@ fun HandlebarButtonsScreen(
 ) {
     val bindings by coordinator.bindings.collectAsState()
     val lastPressed by coordinator.lastPressed.collectAsState()
-    var learning by remember { mutableStateOf(false) }
+    val usesDashboard by coordinator.usesDashboardButtons.collectAsState()
 
-    DisposableEffect(learning) {
-        coordinator.learningMode = learning
+    DisposableEffect(coordinator) {
+        coordinator.learningMode = true
         onDispose { coordinator.learningMode = false }
     }
 
@@ -86,78 +87,127 @@ fun HandlebarButtonsScreen(
         ) {
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Listen for button presses", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    "Press any Bluetooth remote key or dashboard button to see it recognised without triggering actions.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(checked = learning, onCheckedChange = { learning = it })
-                        }
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Press a button on the remote or the dashboard to see what it sends, then choose what it does. Off a ride, a press is only shown here.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            lastPressed?.let { (btn, press) ->
+                                "Last button: ${btn.displayName} · ${if (press == HandlebarPress.LONG) "long press" else "short press"}"
+                            } ?: "Last button: None yet",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (lastPressed != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.Medium
+                        )
                         lastPressed?.let { (btn, press) ->
-                            Text(
-                                "Last press: ${btn.displayName} (${if (press == HandlebarPress.LONG) "long" else "short"})",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary
+                            ActionPickerRow(
+                                label = "It does",
+                                current = bindings.action(btn, press),
+                                onSelect = { action -> coordinator.setBinding(action, btn, press) }
                             )
                         }
                     }
                 }
             }
-            items(triggers, key = { it.stored }) { trigger ->
-                var expanded by remember { mutableStateOf(false) }
-                val current = bindings.action(trigger.button, trigger.press)
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(trigger.button.displayName, fontWeight = FontWeight.SemiBold)
+
+            if (includeDashboardButtons) {
+                item {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Use the dashboard's buttons",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Switch(
+                                    checked = usesDashboard,
+                                    onCheckedChange = { coordinator.setUsesDashboardButtons(it) }
+                                )
+                            }
                             Text(
-                                if (trigger.press == HandlebarPress.LONG) "Long press" else "Short press",
+                                "Experimental: off by default. Buttons do something only during a ride.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Column {
-                            OutlinedButton(onClick = { expanded = true }) {
-                                Text(current?.title ?: "Nothing")
-                            }
-                            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                                DropdownMenuItem(
-                                    text = { Text("Nothing") },
-                                    onClick = {
-                                        expanded = false
-                                        coordinator.setBinding(null, trigger.button, trigger.press)
-                                    }
-                                )
-                                RiderAction.entries.forEach { action ->
-                                    DropdownMenuItem(
-                                        text = { Text(action.title) },
-                                        onClick = {
-                                            expanded = false
-                                            coordinator.setBinding(action, trigger.button, trigger.press)
-                                        }
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
             }
+
+            items(triggers, key = { it.stored }) { trigger ->
+                BindingCard(
+                    button = trigger.button,
+                    press = trigger.press,
+                    current = bindings.action(trigger.button, trigger.press),
+                    onSelect = { action -> coordinator.setBinding(action, trigger.button, trigger.press) }
+                )
+            }
             item { Spacer(Modifier.height(16.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun BindingCard(
+    button: HandlebarButton,
+    press: HandlebarPress,
+    current: RiderAction?,
+    onSelect: (RiderAction?) -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            ActionPickerRow(
+                label = button.displayName + if (press == HandlebarPress.LONG) " (long press)" else " (short press)",
+                current = current,
+                onSelect = onSelect
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActionPickerRow(
+    label: String,
+    current: RiderAction?,
+    onSelect: (RiderAction?) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        Column {
+            OutlinedButton(onClick = { expanded = true }) {
+                Text(current?.title ?: "Nothing")
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                DropdownMenuItem(
+                    text = { Text("Nothing") },
+                    onClick = {
+                        expanded = false
+                        onSelect(null)
+                    }
+                )
+                RiderAction.entries.forEach { action ->
+                    DropdownMenuItem(
+                        text = { Text(action.title) },
+                        onClick = {
+                            expanded = false
+                            onSelect(action)
+                        }
+                    )
+                }
+            }
         }
     }
 }

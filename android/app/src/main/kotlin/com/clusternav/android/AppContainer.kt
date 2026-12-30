@@ -71,7 +71,7 @@ class AppContainer(
     val incomingInbox = IncomingInbox(appContext.noBackupFilesDir)
     val heldRoutes = HeldRoutes(appContext.noBackupFilesDir)
     val shortLinkExpander = ShortLinkExpander()
-    val handlebarCoordinator = HandlebarCoordinator(appContext, clock)
+    val handlebarCoordinator = HandlebarCoordinator(appContext, clock, appScope)
 
     val coordinator = SessionCoordinator(
         clock = clock,
@@ -191,6 +191,7 @@ class AppContainer(
                 if (!wasBikeReady && ready) {
                     parkedBikeCoordinator.bikeConnected()
                 } else if (wasBikeReady && !ready) {
+                    handlebarCoordinator.linkLost()
                     parkedBikeCoordinator.bikeLeft(
                         recent = locationSource.latestSample.value,
                         duringRide = ownNavigation.ui.value.phase == OwnRidePhase.NAVIGATING ||
@@ -202,6 +203,10 @@ class AppContainer(
         }
         groupRide.onHelpChanged = { help -> coordinator.groupNeedsHelp = help }
         bikeLink.onDashboardButton = { event -> handlebarCoordinator.handleDashboardEvent(event) }
+        handlebarCoordinator.isOnRide = {
+            ownNavigation.ui.value.phase == OwnRidePhase.NAVIGATING ||
+                ownNavigation.ui.value.phase == OwnRidePhase.FREE_RIDE
+        }
         handlebarCoordinator.onAction = { action -> performRiderAction(action) }
 
         ownNavigation.onRideStarted = { ctx ->
@@ -416,16 +421,34 @@ class AppContainer(
     private fun performRiderAction(action: RiderAction) {
         when (action) {
             RiderAction.REPEAT_INSTRUCTION -> ownNavigation.repeatInstruction()
-            RiderAction.SKIP_STOP -> ownNavigation.skipStop()
+            RiderAction.SKIP_STOP -> {
+                ownNavigation.skipStop()
+                voiceGuide.speakLine("Skipping stop.", "Saltando parada.")
+            }
             RiderAction.ROAD_BLOCKED -> ownNavigation.blockRoadAhead(500.0)
             RiderAction.TOGGLE_VOICE -> {
-                settingsStore.update { it.copy(voiceEnabled = !it.voiceEnabled) }
+                val nowOn = !settingsStore.settings.value.voiceEnabled
+                settingsStore.update { it.copy(voiceEnabled = nowOn) }
                 ownNavigation.syncVoiceConfig()
+                if (nowOn) voiceGuide.speakLine("Voice guidance on.", "Voz activada.")
             }
-            RiderAction.RECENTRE_MAP -> ownNavigation.recenter()
-            RiderAction.ZOOM_IN -> ownNavigation.nudgeZoom(-1)
-            RiderAction.ZOOM_OUT -> ownNavigation.nudgeZoom(1)
-            else -> action.note?.let { groupRide.sendQuickNote(it) }
+            RiderAction.RECENTRE_MAP -> {
+                ownNavigation.recenter()
+                voiceGuide.speakLine("Map centred.", "Mapa centrado.")
+            }
+            RiderAction.ZOOM_IN -> {
+                ownNavigation.nudgeZoom(-1)
+                voiceGuide.speakLine("Zoomed in.", "Acercado.")
+            }
+            RiderAction.ZOOM_OUT -> {
+                ownNavigation.nudgeZoom(1)
+                voiceGuide.speakLine("Zoomed out.", "Alejado.")
+            }
+            else -> action.note?.let { note ->
+                if (groupRide.sendQuickNote(note)) {
+                    voiceGuide.speakLine("Message sent to group.", "Mensaje enviado al grupo.")
+                }
+            }
         }
     }
 }

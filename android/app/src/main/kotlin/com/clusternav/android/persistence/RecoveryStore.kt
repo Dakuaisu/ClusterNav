@@ -64,7 +64,7 @@ class RecoveryStore(
             _problem.value = "The saved ride was too large. Discard it to continue."
             return RecoveryJournal()
         }
-        val text = SafeFileIO.readTextAtomic(file)
+        val text = runCatching { SafeFileIO.readTextAtomic(file) }.getOrNull()
         if (text == null) {
             _isBlocked = true
             _problem.value = "The saved ride can't be opened right now."

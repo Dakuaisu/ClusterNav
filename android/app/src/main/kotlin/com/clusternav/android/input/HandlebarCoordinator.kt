@@ -11,20 +11,29 @@ import com.clusternav.core.input.HandlebarEvent
 import com.clusternav.core.input.HandlebarPress
 import com.clusternav.core.input.HandlebarRecognizer
 import com.clusternav.core.input.RiderAction
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import java.io.File
 
 class HandlebarCoordinator(
     context: Context,
-    private val clock: RideClock
+    private val clock: RideClock,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 ) {
     private val file = File(context.noBackupFilesDir, "handlebar-bindings.json")
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val recognizer = HandlebarRecognizer(clock)
     private val lastActionAt = mutableMapOf<RiderAction, MonotonicInstant>()
+    private var pollJob: Job? = null
 
     private val _problem = MutableStateFlow<String?>(null)
     val problem: StateFlow<String?> = _problem.asStateFlow()
@@ -35,32 +44,57 @@ class HandlebarCoordinator(
     private val _lastPressed = MutableStateFlow<Pair<HandlebarButton, HandlebarPress>?>(null)
     val lastPressed: StateFlow<Pair<HandlebarButton, HandlebarPress>?> = _lastPressed.asStateFlow()
 
+    private val _usesDashboardButtons = MutableStateFlow(prefs.getBoolean(KEY_USES_DASHBOARD, false))
+    val usesDashboardButtons: StateFlow<Boolean> = _usesDashboardButtons.asStateFlow()
+
     var learningMode: Boolean = false
+    var isOnRide: () -> Boolean = { false }
+    var isTypingText: () -> Boolean = { false }
     var onAction: ((RiderAction) -> Unit)? = null
 
+    fun setUsesDashboardButtons(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_USES_DASHBOARD, enabled).apply()
+        _usesDashboardButtons.value = enabled
+        if (!enabled) linkLost()
+    }
+
     fun handleKeyEvent(event: KeyEvent): Boolean {
+        if (event.isShiftPressed || event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) {
+            return false
+        }
+        if (!learningMode && (!isOnRide() || isTypingText())) {
+            return false
+        }
         val button = buttonForKeyCode(event.keyCode) ?: return false
         return when (event.action) {
             KeyEvent.ACTION_DOWN -> {
                 if (event.repeatCount == 0) {
                     processEvent(HandlebarEvent(button, HandlebarEvent.Kind.Down))
                 }
-                learningMode || onAction != null
+                true
             }
             KeyEvent.ACTION_UP -> {
                 processEvent(HandlebarEvent(button, HandlebarEvent.Kind.Up))
-                learningMode || onAction != null
+                true
             }
             else -> false
         }
     }
 
     fun handleDashboardEvent(event: HandlebarEvent) {
+        if (!learningMode && (!_usesDashboardButtons.value || !isOnRide())) return
         processEvent(event)
     }
 
     fun poll() {
         recognizer.poll().forEach { input -> dispatch(input.button, input.press, input.isRepeat) }
+        schedulePollIfNeeded()
+    }
+
+    fun linkLost() {
+        pollJob?.cancel()
+        pollJob = null
+        recognizer.reset()
     }
 
     fun setBinding(action: RiderAction?, button: HandlebarButton, press: HandlebarPress) {
@@ -86,11 +120,24 @@ class HandlebarCoordinator(
         recognizer.handle(event).forEach { input ->
             dispatch(input.button, input.press, input.isRepeat)
         }
+        schedulePollIfNeeded()
+    }
+
+    private fun schedulePollIfNeeded() {
+        pollJob?.cancel()
+        pollJob = null
+        val deadline = recognizer.deadline ?: return
+        val delayMs = (deadline - clock.now).inWholeMilliseconds.coerceAtLeast(1L)
+        pollJob = scope.launch {
+            delay(delayMs)
+            poll()
+        }
     }
 
     private fun dispatch(button: HandlebarButton, press: HandlebarPress, isRepeat: Boolean) {
         _lastPressed.value = button to press
         if (learningMode) return
+        if (!isOnRide()) return
         val action = _bindings.value.action(button, press) ?: return
         if (isRepeat && !action.mayRepeat) return
         val now = clock.now
@@ -111,23 +158,26 @@ class HandlebarCoordinator(
     }
 
     companion object {
+        const val PREFS_NAME = "clusternav_handlebar"
+        const val KEY_USES_DASHBOARD = "usesDashboardButtons"
+
         fun buttonForKeyCode(keyCode: Int): HandlebarButton? = when (keyCode) {
+            in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z ->
+                HandlebarButton.key(('a' + (keyCode - KeyEvent.KEYCODE_A)).toString())
+            in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 ->
+                HandlebarButton.key(('0' + (keyCode - KeyEvent.KEYCODE_0)).toString())
+            in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F12 ->
+                HandlebarButton.key("f${1 + (keyCode - KeyEvent.KEYCODE_F1)}")
+            KeyEvent.KEYCODE_SPACE -> HandlebarButton.key("space")
+            KeyEvent.KEYCODE_ESCAPE -> HandlebarButton.key("escape")
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> HandlebarButton.key("return")
             KeyEvent.KEYCODE_DPAD_UP -> HandlebarButton.key("up")
             KeyEvent.KEYCODE_DPAD_DOWN -> HandlebarButton.key("down")
             KeyEvent.KEYCODE_DPAD_LEFT -> HandlebarButton.key("left")
             KeyEvent.KEYCODE_DPAD_RIGHT -> HandlebarButton.key("right")
-            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> HandlebarButton.key("return")
-            KeyEvent.KEYCODE_N -> HandlebarButton.key("n")
-            KeyEvent.KEYCODE_C -> HandlebarButton.key("c")
-            KeyEvent.KEYCODE_L -> HandlebarButton.key("l")
-            KeyEvent.KEYCODE_D -> HandlebarButton.key("d")
-            KeyEvent.KEYCODE_B -> HandlebarButton.key("b")
-            KeyEvent.KEYCODE_M -> HandlebarButton.key("m")
             KeyEvent.KEYCODE_PLUS, KeyEvent.KEYCODE_NUMPAD_ADD -> HandlebarButton.key("+")
             KeyEvent.KEYCODE_EQUALS -> HandlebarButton.key("=")
             KeyEvent.KEYCODE_MINUS, KeyEvent.KEYCODE_NUMPAD_SUBTRACT -> HandlebarButton.key("-")
-            KeyEvent.KEYCODE_F6 -> HandlebarButton.key("f6")
-            KeyEvent.KEYCODE_F7 -> HandlebarButton.key("f7")
             else -> null
         }
     }
