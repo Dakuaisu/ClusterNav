@@ -55,6 +55,7 @@ public struct CrashDetector: Sendable {
 
     public mutating func accept(_ fix: AdmittedFix, at now: MonotonicInstant) -> [Event] {
         let sample = fix.sample
+        expireMeasuredStop(at: now)
         let previous = stoppedSpeed(at: now)
         if previous == nil {
             candidate?.stoppedSince = nil
@@ -117,6 +118,7 @@ public struct CrashDetector: Sendable {
         guard at <= now, now.duration(since: at) < tuning.maximumMotionAge,
               sample.totalAccelerationG.isFinite, sample.gravityG.isFinite, sample.rotationRadians.isFinite,
               lastMotion.map({ at > $0 }) ?? true else { return [] }
+        expireMeasuredStop(at: now)
         let total = sample.totalAccelerationG.magnitude
         let linear = (sample.totalAccelerationG - sample.gravityG).magnitude
         guard linear.isFinite else { return [] }
@@ -207,7 +209,7 @@ public struct CrashDetector: Sendable {
         if let measured = currentSpeed(at: now) { return measured }
         guard let inferred = candidate?.positions.current(at: now) else { return nil }
         return Speed(measuredAt: inferred.measuredAt, expiresAt: inferred.expiresAt,
-                     metresPerSecond: inferred.upperMetresPerSecond)
+                     metresPerSecond: inferred.trendMetresPerSecond)
     }
 
     private mutating func acceptPosition(_ fix: AdmittedFix, at now: MonotonicInstant, previous: Speed?) -> [Event] {
@@ -221,9 +223,7 @@ public struct CrashDetector: Sendable {
         if fix.sample.horizontalAccuracy > 0, current.lastPosition.map({ fix.measuredAt > $0.measuredAt }) ?? true {
             current.lastPosition = fix
         }
-        let inferred = current.positions.accept(fix, at: now, maximumAge: tuning.maximumGPSAge,
-                                                maximumAccuracy: tuning.maximumPositionAccuracy,
-                                                maximumStoppedSpeed: tuning.maximumStoppedSpeed)
+        let inferred = current.positions.accept(fix, at: now, tuning: tuning)
         if moved || (current.positions.lastObservationRejected && !measuredStopped) {
             if moved { current.measuredStopPosition = nil }
             current.stoppedSince = nil
@@ -246,6 +246,14 @@ public struct CrashDetector: Sendable {
         }
         candidate = current
         return confirm(at: now)
+    }
+
+    private mutating func expireMeasuredStop(at now: MonotonicInstant) {
+        guard candidate?.measuredStopPosition != nil, currentSpeed(at: now) == nil else { return }
+        candidate?.measuredStopPosition = nil
+        candidate?.stoppedSince = nil
+        candidate?.stillSince = nil
+        candidate?.tilted = false
     }
 
     private func credibleMovement(from previous: AdmittedFix?, to fix: AdmittedFix, at now: MonotonicInstant) -> Bool {
