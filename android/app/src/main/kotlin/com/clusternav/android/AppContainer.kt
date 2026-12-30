@@ -11,7 +11,10 @@ import com.clusternav.android.input.HandlebarCoordinator
 import com.clusternav.android.location.AndroidLocationSource
 import com.clusternav.android.navigation.OnDeviceRouter
 import com.clusternav.android.navigation.OwnNavigationController
+import com.clusternav.android.navigation.OwnRidePhase
 import com.clusternav.android.navigation.ValhallaEngine
+import com.clusternav.android.parked.AndroidParkingLocator
+import com.clusternav.android.parked.ParkedBikeCoordinator
 import com.clusternav.android.packs.OfflinePackStore
 import com.clusternav.android.packs.OkHttpPackDownloader
 import com.clusternav.android.persistence.HeldRoutes
@@ -45,6 +48,7 @@ import com.clusternav.core.session.SessionCoordinator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class AppContainer(
     context: Context,
@@ -125,6 +129,18 @@ class AppContainer(
     )
     val placeLookup = AndroidPlaceLookup(appContext)
     val voiceGuide = AndroidVoiceGuide(appContext, clock)
+    val parkedBikeCoordinator = ParkedBikeCoordinator(
+        store = parkedBikeStore,
+        locator = AndroidParkingLocator(appContext, locationSource, clock, appScope),
+        clock = clock,
+        autoSaveEnabled = { settingsStore.settings.value.parkedAutoSave },
+        hasLocationPermission = { locationSource.hasFinePermission() },
+        hasBackgroundPermission = { locationSource.hasBackgroundPermission() },
+        isInBackground = { !isAppInForeground }
+    )
+    @Volatile
+    var isAppInForeground: Boolean = true
+    private var wasBikeReady = false
     val recoveryStore = RecoveryStore(
         storageDir = appContext.noBackupFilesDir,
         isEnabled = { settingsStore.settings.value.recoveryEnabled }
@@ -152,6 +168,22 @@ class AppContainer(
             router.changeRoutingTiles(change, done)
         }
         packStore.start()
+        parkedBikeStore.onChange = { updateWidgetSnapshot() }
+        locationSource.addSampleListener { sample -> parkedBikeCoordinator.moved(sample) }
+        appScope.launch {
+            bikeLink.state.collect { linkState ->
+                val ready = linkState.isReady
+                if (!wasBikeReady && ready) {
+                    parkedBikeCoordinator.bikeConnected()
+                } else if (wasBikeReady && !ready) {
+                    parkedBikeCoordinator.bikeLeft(
+                        recent = locationSource.latestSample.value,
+                        duringRide = ownNavigation.ui.value.phase == OwnRidePhase.NAVIGATING
+                    )
+                }
+                wasBikeReady = ready
+            }
+        }
         groupRide.onHelpChanged = { help -> coordinator.groupNeedsHelp = help }
         bikeLink.onDashboardButton = { event -> handlebarCoordinator.handleDashboardEvent(event) }
         handlebarCoordinator.onAction = { action -> performRiderAction(action) }
@@ -175,10 +207,6 @@ class AppContainer(
                         altitudeMetres = sample.cleanAltitude
                     )
                 )
-            }
-            if (parkedBikeStore.waitingForStop && (sample.cleanSpeed ?: 99.0) <= 1.0) {
-                parkedBikeStore.onStoppedIfWaiting(sample.coordinate, clock.wallNowMs)
-                updateWidgetSnapshot()
             }
         }
         ownNavigation.onRideCompleted = { ctx, startedAtMs, metres ->
@@ -215,6 +243,7 @@ class AppContainer(
         ownNavigation.onRideEnded = {
             activeRideId = null
             activeTrackPoints = mutableListOf()
+            parkedBikeCoordinator.rideEnds(locationSource.latestSample.value)
             groupRide.leaveGroup()
         }
 

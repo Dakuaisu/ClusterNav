@@ -27,6 +27,7 @@ data class RideSettings(
     val recordRideHistory: Boolean = false,
     val recordGpsTracks: Boolean = false,
     val rememberDestinations: Boolean = false,
+    val parkedAutoSave: Boolean = true,
     val parkedBackgroundSave: Boolean = false,
     val notificationCaptureEnabled: Boolean = false,
     val onboardingDone: Boolean = false,
@@ -69,6 +70,7 @@ class RideSettingsStore(context: Context) {
         recordRideHistory = prefs.getBoolean("recordRideHistory", false),
         recordGpsTracks = prefs.getBoolean("recordGpsTracks", false),
         rememberDestinations = prefs.getBoolean("rememberDestinations", false),
+        parkedAutoSave = prefs.getBoolean("parkedAutoSave", true),
         parkedBackgroundSave = prefs.getBoolean("parkedBackgroundSave", false),
         notificationCaptureEnabled = prefs.getBoolean("notificationCaptureEnabled", false),
         onboardingDone = prefs.getBoolean("onboardingDone", false),
@@ -95,6 +97,7 @@ class RideSettingsStore(context: Context) {
             .putBoolean("recordRideHistory", s.recordRideHistory)
             .putBoolean("recordGpsTracks", s.recordGpsTracks)
             .putBoolean("rememberDestinations", s.rememberDestinations)
+            .putBoolean("parkedAutoSave", s.parkedAutoSave)
             .putBoolean("parkedBackgroundSave", s.parkedBackgroundSave)
             .putBoolean("notificationCaptureEnabled", s.notificationCaptureEnabled)
             .putBoolean("onboardingDone", s.onboardingDone)

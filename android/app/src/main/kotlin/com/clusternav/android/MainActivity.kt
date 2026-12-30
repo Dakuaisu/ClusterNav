@@ -116,7 +116,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        container.isAppInForeground = true
         container.bikeLink.connectRemembered(automatically = true)
+    }
+
+    override fun onStop() {
+        container.isAppInForeground = false
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -493,7 +499,8 @@ private fun AppShell(
                             parkedStore = container.parkedBikeStore,
                             locationSource = container.locationSource,
                             settingsStore = container.settingsStore,
-                            clock = container.clock
+                            clock = container.clock,
+                            coordinator = container.parkedBikeCoordinator
                         )
                     }
                 }

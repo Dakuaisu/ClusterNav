@@ -1,28 +1,45 @@
 package com.clusternav.android.ui.bike
 
+import android.Manifest
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.clusternav.android.location.AndroidLocationSource
+import com.clusternav.android.parked.ParkedBikeCoordinator
 import com.clusternav.android.persistence.ParkedBikeStore
 import com.clusternav.android.persistence.RideSettingsStore
 import com.clusternav.core.domain.RideClock
@@ -35,13 +52,39 @@ fun ParkedBikeSection(
     parkedStore: ParkedBikeStore,
     locationSource: AndroidLocationSource,
     settingsStore: RideSettingsStore,
-    clock: RideClock
+    clock: RideClock,
+    coordinator: ParkedBikeCoordinator? = null
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val parked by parkedStore.parked.collectAsState()
+    val problem by parkedStore.problem.collectAsState()
     val settings by settingsStore.settings.collectAsState()
+    val isLocating by (coordinator?.isLocating?.collectAsState() ?: remember { mutableStateOf(false) })
     val latestSample by locationSource.latestSample.collectAsState()
-    val timeFmt = SimpleDateFormat("d MMM, HH:mm", Locale.UK)
+    var bgGranted by remember { mutableStateOf(locationSource.hasBackgroundPermission()) }
+    var showBgDisclosure by remember { mutableStateOf(false) }
+    val timeFmt = remember { SimpleDateFormat("d MMM, HH:mm", Locale.UK) }
+
+    val bgPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        bgGranted = granted || locationSource.hasBackgroundPermission()
+        settingsStore.update { it.copy(parkedBackgroundSave = bgGranted) }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                bgGranted = locationSource.hasBackgroundPermission()
+                if (settings.parkedBackgroundSave != bgGranted) {
+                    settingsStore.update { it.copy(parkedBackgroundSave = bgGranted) }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -53,11 +96,19 @@ fun ParkedBikeSection(
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium
                 )
+                val accText = current.accuracyMetres?.let { " · ±${it.toInt()} m" }.orEmpty()
                 Text(
-                    "Saved ${timeFmt.format(Date(current.savedAtMs))} · ${if (current.automatic) "automatic" else "manual"}",
+                    "Saved ${timeFmt.format(Date(current.savedAtMs))} · ${if (current.automatic) "automatic" else "manual"}$accText",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (current.connectedSince) {
+                    Text(
+                        "Your bike connected since this spot was saved — it may have moved.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = {
                         val uri = Uri.parse(
@@ -85,33 +136,94 @@ fun ParkedBikeSection(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+
+            problem?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+
             OutlinedButton(
                 onClick = {
-                    val coord = latestSample?.coordinate ?: return@OutlinedButton
-                    parkedStore.saveManual(coord, clock.wallNowMs)
+                    if (coordinator != null) {
+                        coordinator.saveHere()
+                    } else {
+                        val coord = latestSample?.coordinate ?: return@OutlinedButton
+                        parkedStore.saveManual(coord, clock.wallNowMs)
+                    }
                 },
-                enabled = latestSample != null
+                enabled = !isLocating && (coordinator != null || latestSample != null)
             ) {
-                Text("Save current spot")
+                if (isLocating) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text("Save where it's parked")
             }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Save in background", style = MaterialTheme.typography.titleSmall)
+                    Text("Save automatically", style = MaterialTheme.typography.titleSmall)
                     Text(
-                        "Needs background location permission so disconnect saves while the screen is locked.",
+                        "Remember the spot when your bike disconnects.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Switch(
-                    checked = settings.parkedBackgroundSave,
-                    onCheckedChange = { enabled -> settingsStore.update { it.copy(parkedBackgroundSave = enabled) } }
+                    checked = settings.parkedAutoSave,
+                    onCheckedChange = { enabled -> settingsStore.update { it.copy(parkedAutoSave = enabled) } }
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Save with the phone locked too", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Uses background location only when the bike disconnects so the parked spot can be saved with the screen off.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = settings.parkedBackgroundSave && bgGranted,
+                    onCheckedChange = { enabled ->
+                        if (!enabled) {
+                            settingsStore.update { it.copy(parkedBackgroundSave = false) }
+                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !locationSource.hasBackgroundPermission()) {
+                            showBgDisclosure = true
+                        } else {
+                            bgGranted = true
+                            settingsStore.update { it.copy(parkedBackgroundSave = true) }
+                        }
+                    }
                 )
             }
         }
+    }
+
+    if (showBgDisclosure && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        AlertDialog(
+            onDismissRequest = { showBgDisclosure = false },
+            title = { Text("Allow background location?") },
+            text = {
+                Text("ClusterNav only reads background location briefly when your motorcycle disconnects while the phone is locked, so it can save where you parked. It never sends this spot anywhere.")
+            },
+            confirmButton = {
+                Button(onClick = {
+                    showBgDisclosure = false
+                    bgPermissionLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                }) { Text("Allow") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBgDisclosure = false }) { Text("Not now") }
+            }
+        )
     }
 }

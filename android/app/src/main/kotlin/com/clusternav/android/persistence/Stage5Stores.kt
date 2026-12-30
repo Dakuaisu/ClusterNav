@@ -6,6 +6,7 @@ import com.clusternav.core.destinations.FavouritesList
 import com.clusternav.core.destinations.RidePlan
 import com.clusternav.core.destinations.RidePlanList
 import com.clusternav.core.destinations.SavedPlaces
+import com.clusternav.core.guidance.LocationSample
 import com.clusternav.core.history.RideHistoryPolicy
 import com.clusternav.core.history.RideSummary
 import com.clusternav.core.history.RideTrack
@@ -360,7 +361,8 @@ data class ParkedBikeLocation(
     val savedAtMs: Long,
     val label: String = "Parked bike",
     val automatic: Boolean = true,
-    val connectedSince: Boolean = false
+    val connectedSince: Boolean = false,
+    val accuracyMetres: Double? = null
 )
 
 class ParkedBikeStore(storageDir: File) {
@@ -368,8 +370,50 @@ class ParkedBikeStore(storageDir: File) {
     private val _parked = MutableStateFlow(load())
     val parked: StateFlow<ParkedBikeLocation?> = _parked.asStateFlow()
 
+    private val _problem = MutableStateFlow<String?>(null)
+    val problem: StateFlow<String?> = _problem.asStateFlow()
+
+    var onChange: (() -> Unit)? = null
+
     var waitingForStop: Boolean = false
         private set
+
+    fun save(sample: LocationSample, manual: Boolean) {
+        val current = _parked.value
+        if (!manual &&
+            current != null &&
+            !current.automatic &&
+            !current.connectedSince &&
+            current.coordinate.distanceTo(sample.coordinate) < SAME_STOP_METRES
+        ) {
+            return
+        }
+        waitingForStop = false
+        saveInternal(
+            ParkedBikeLocation(
+                coordinate = sample.coordinate,
+                savedAtMs = sample.timestampMs,
+                label = "Parked bike",
+                automatic = !manual,
+                connectedSince = false,
+                accuracyMetres = sample.horizontalAccuracy.takeIf { it.isFinite() && it >= 0.0 }
+            )
+        )
+    }
+
+    fun bikeConnected() {
+        val current = _parked.value ?: return
+        if (current.connectedSince) return
+        saveInternal(current.copy(connectedSince = true))
+    }
+
+    fun missed(manual: Boolean, needsBackground: Boolean = false) {
+        _problem.value = when {
+            manual -> "Couldn't get your position. Try again under open sky."
+            needsBackground -> "The bike disconnected while the phone was locked, when Android gives this app no background location."
+            else -> "Couldn't get your position when the bike disconnected."
+        }
+    }
 
     fun markDisconnect(lastSpeedMps: Double?, coordinate: Coordinate?, nowMs: Long) {
         if (lastSpeedMps != null && lastSpeedMps > 3.0) {
@@ -378,33 +422,38 @@ class ParkedBikeStore(storageDir: File) {
         }
         waitingForStop = false
         if (coordinate != null) {
-            save(ParkedBikeLocation(coordinate, nowMs, automatic = true))
+            saveInternal(ParkedBikeLocation(coordinate, nowMs, automatic = true))
         }
     }
 
     fun onStoppedIfWaiting(coordinate: Coordinate, nowMs: Long) {
         if (!waitingForStop) return
         waitingForStop = false
-        save(ParkedBikeLocation(coordinate, nowMs, automatic = true))
+        saveInternal(ParkedBikeLocation(coordinate, nowMs, automatic = true))
     }
 
     fun saveManual(coordinate: Coordinate, nowMs: Long, note: String = "Parked bike") {
         waitingForStop = false
-        save(ParkedBikeLocation(coordinate, nowMs, note.ifBlank { "Parked bike" }, automatic = false))
+        saveInternal(ParkedBikeLocation(coordinate, nowMs, note.ifBlank { "Parked bike" }, automatic = false))
     }
 
     fun clear() {
         waitingForStop = false
         _parked.value = null
+        _problem.value = null
         file.delete()
+        onChange?.invoke()
     }
 
-    private fun save(value: ParkedBikeLocation) {
+    private fun saveInternal(value: ParkedBikeLocation) {
         _parked.value = value
+        _problem.value = null
         try {
             AtomicJsonStore.write(file, AtomicJsonStore.json.encodeToString(ParkedBikeLocation.serializer(), value))
         } catch (_: Exception) {
+            _problem.value = "Couldn't save the parked spot on this phone."
         }
+        onChange?.invoke()
     }
 
     private fun load(): ParkedBikeLocation? = AtomicJsonStore.readTextOrNull(file)?.let {
@@ -413,6 +462,10 @@ class ParkedBikeStore(storageDir: File) {
         } catch (_: Exception) {
             null
         }
+    }
+
+    companion object {
+        const val SAME_STOP_METRES = 150.0
     }
 }
 
