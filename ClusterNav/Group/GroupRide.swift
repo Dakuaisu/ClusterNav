@@ -117,6 +117,8 @@ final class GroupRide {
         didSet { if knowsPosition != (position != nil) { knowsPosition = position != nil } }
     }
     @ObservationIgnored private var markedHazards: [MarkedHazard] = []
+    /// A long plan took the place of some pins, so the next message is theirs.
+    @ObservationIgnored private var pinsAreWaiting = false
     @ObservationIgnored private var lastHazardMark: MonotonicInstant?
     @ObservationIgnored private var note: OutgoingNote?
     /// A call for help, or its taking back, that goes on once the newer message is over.
@@ -324,6 +326,7 @@ final class GroupRide {
         roster = GroupRoster()
         position = nil
         markedHazards = []
+        pinsAreWaiting = false
         lastHazardMark = nil
         (note, interrupted) = (nil, nil)
         lastSent = nil
@@ -446,7 +449,7 @@ final class GroupRide {
 
     private func sendIfDue() {
         let moving = position.map { ($0.speed ?? 2) > 1 } ?? false
-        let interval: Duration = isWaiting ? Self.tickInterval : moving ? (savesEnergy() ? .seconds(6) : .seconds(2)) : .seconds(10)
+        let interval: Duration = isWaiting || pinsAreWaiting ? Self.tickInterval : moving ? (savesEnergy() ? .seconds(6) : .seconds(2)) : .seconds(10)
         // Half a tick of slack, or every other tick would be skipped.
         if let lastSent, clock.now.duration(since: lastSent) + .seconds(1) <= interval { return }
         send()
@@ -466,23 +469,27 @@ final class GroupRide {
         // Until the relay has it, it goes along each time: a busy relay drops messages.
         if let offeredPlan, planIsWaiting || planSentAt.map({ clock.now.duration(since: $0) >= Self.planInterval }) ?? true {
             planToSend = offeredPlan
-            planSentAt = clock.now
         }
-        let plans: [GroupMessage.Plan?] = planToSend.map { [$0, nil] } ?? [nil]
         let pins: [[GroupMessage.Hazard]?] = message.hazards.map { [$0, Array($0.prefix(1)), nil] } ?? [nil]
-        var selected: (sealed: String, hasPlan: Bool)?
-        choose: for plan in plans {
+        var choices: [(plan: GroupMessage.Plan?, pins: [[GroupMessage.Hazard]?])] = [(nil, pins)]
+        if let planToSend {
+            choices = pinsAreWaiting ? [(planToSend, [pins[0]]), (nil, pins)] : [(planToSend, pins), (nil, pins)]
+        }
+        var selected: (sealed: String, hasPlan: Bool, pins: Int)?
+        choose: for (plan, pins) in choices {
             for hazards in pins {
                 var candidate = message
                 candidate.plan = plan
                 candidate.hazards = hazards
                 if let sealed = seal(candidate) {
-                    selected = (sealed, plan != nil)
+                    selected = (sealed, plan != nil, hazards?.count ?? 0)
                     break choose
                 }
             }
         }
         guard let selected else { return }
+        if planToSend != nil, selected.hasPlan || !pinsAreWaiting { planSentAt = clock.now }
+        pinsAreWaiting = selected.hasPlan && selected.pins < message.hazards?.count ?? 0
         let sealed = selected.sealed
         lastSent = clock.now
         let asks = isWaiting && !confirms

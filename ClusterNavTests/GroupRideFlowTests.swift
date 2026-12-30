@@ -437,6 +437,26 @@ struct GroupRideFlowTests {
         #expect(sent.hazards?.count ?? 0 == (newestFits ? 1 : 0))
     }
 
+    /// The plan is sent again and again until the relay has it, and there is no room for the pins beside it.
+    @Test func pinsAndALongPlanTakeTurns() throws {
+        me.model.group.name = String(repeating: "👨‍👩‍👧‍👦", count: 24)
+        me.model.startGroup()
+        move(me, to: start, speed: 0)
+        let invite = try #require(me.model.group.link.flatMap { GroupInvite(message: $0.absoluteString) })
+        me.model.group.offer((0...Itinerary.maxStops).map { _ in .init(at: start, label: String(repeating: "\"", count: 60)) })
+        for kind in [GroupMessage.HazardKind.pothole, .gravel, .water, .roadblock] {
+            move(me, to: start, speed: 0)
+            #expect(me.model.group.mark(kind))
+            wait(3)
+        }
+        let before = me.groupTransport.sent.count
+        wait(12)
+        let sent = me.groupTransport.sent.dropFirst(before).compactMap { frame in
+            GroupMessage.open(frame: "0 " + frame.replacingOccurrences(of: "keep ", with: ""), invite: invite, now: me.clock.wallNow)?.message
+        }
+        #expect(sent.contains { $0.hazards?.count == 4 } && sent.contains { $0.plan != nil }, "\(sent.map { ($0.plan != nil, $0.hazards?.count ?? 0) })")
+    }
+
     /// Marks made offline say they will be sent after the connection returns.
     @Test func anOfflineHazardExplainsWhenItWillBeSent() {
         me.model.startGroup()

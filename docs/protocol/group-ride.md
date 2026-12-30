@@ -26,7 +26,7 @@ For the secret `000102…0f` (`AAECAwQFBgcICQoLDA0ODw`), the room is `df27bf2661
 
 The app connects again after every other close, waiting 1, 2, 4, 8, 16 and then 30 s, and from the beginning once the relay has been heard.
 
-**Message.** JSON. Each one carries the rider's current state. A plan or some hazard pins may be left out to fit the size limit.
+**Message.** JSON. Each one carries the rider's current state. A plan or some hazard pins may be left out to fit the size limit; when a plan leaves out pins, the next message carries them instead.
 
 | Field | Meaning |
 | --- | --- |
