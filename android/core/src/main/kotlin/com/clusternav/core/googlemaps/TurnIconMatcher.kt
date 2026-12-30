@@ -98,6 +98,7 @@ class TurnIconMatcher(
         var bestScore = -1.0
         var bestLabel: TurnIconLabel? = null
         var bestHash: String? = null
+        var bestTemplateGlyph: TurnIconGlyph? = null
         val bestByLabel = HashMap<TurnIconLabel, Double>()
 
         for ((templateGlyph, meta) in candidates) {
@@ -109,6 +110,7 @@ class TurnIconMatcher(
                 bestScore = score
                 bestLabel = label
                 bestHash = hash
+                bestTemplateGlyph = templateGlyph
             }
         }
         val chosen = bestLabel ?: return null
@@ -117,6 +119,16 @@ class TurnIconMatcher(
             .filter { it.key != chosen }
             .maxOfOrNull { it.value } ?: 0.0
         if (bestScore - second < minMargin) return null
+
+        val opp = opposite(chosen)
+        if (opp != null) {
+            val oppScore = bestByLabel[opp] ?: 0.0
+            if (bestScore - oppScore < OPPOSITE_SIDE_MARGIN) return null
+            if (bestTemplateGlyph != null) {
+                val mirroredScore = glyph.mirroredHorizontally().iou(bestTemplateGlyph, maxShift = 1)
+                if (bestScore - mirroredScore < OPPOSITE_SIDE_MARGIN) return null
+            }
+        }
         return Triple(chosen, bestHash, bestScore)
     }
 
@@ -125,6 +137,39 @@ class TurnIconMatcher(
         const val USER_SHAPE_MARGIN = 0.08
         const val BUILTIN_SHAPE_THRESHOLD = 0.72
         const val BUILTIN_SHAPE_MARGIN = 0.10
+        const val OPPOSITE_SIDE_MARGIN = 0.18
+
+        fun opposite(label: TurnIconLabel): TurnIconLabel? {
+            val oppManeuver = when (label.maneuver) {
+                Maneuver.TURN_LEFT -> Maneuver.TURN_RIGHT
+                Maneuver.TURN_RIGHT -> Maneuver.TURN_LEFT
+                Maneuver.SLIGHT_LEFT -> Maneuver.SLIGHT_RIGHT
+                Maneuver.SLIGHT_RIGHT -> Maneuver.SLIGHT_LEFT
+                Maneuver.SHARP_LEFT -> Maneuver.SHARP_RIGHT
+                Maneuver.SHARP_RIGHT -> Maneuver.SHARP_LEFT
+                Maneuver.U_TURN_LEFT -> Maneuver.U_TURN_RIGHT
+                Maneuver.U_TURN_RIGHT -> Maneuver.U_TURN_LEFT
+                Maneuver.KEEP_LEFT -> Maneuver.KEEP_RIGHT
+                Maneuver.KEEP_RIGHT -> Maneuver.KEEP_LEFT
+                Maneuver.FORK_LEFT -> Maneuver.FORK_RIGHT
+                Maneuver.FORK_RIGHT -> Maneuver.FORK_LEFT
+                Maneuver.RAMP_LEFT -> Maneuver.RAMP_RIGHT
+                Maneuver.RAMP_RIGHT -> Maneuver.RAMP_LEFT
+                Maneuver.ROUNDABOUT_CLOCKWISE -> Maneuver.ROUNDABOUT_COUNTER_CLOCKWISE
+                Maneuver.ROUNDABOUT_COUNTER_CLOCKWISE -> Maneuver.ROUNDABOUT_CLOCKWISE
+                else -> return null
+            }
+            val oppDir = when (label.roundaboutDirection) {
+                RoundaboutDirection.LEFT -> RoundaboutDirection.RIGHT
+                RoundaboutDirection.RIGHT -> RoundaboutDirection.LEFT
+                RoundaboutDirection.SLIGHT_LEFT -> RoundaboutDirection.SLIGHT_RIGHT
+                RoundaboutDirection.SLIGHT_RIGHT -> RoundaboutDirection.SLIGHT_LEFT
+                RoundaboutDirection.SHARP_LEFT -> RoundaboutDirection.SHARP_RIGHT
+                RoundaboutDirection.SHARP_RIGHT -> RoundaboutDirection.SHARP_LEFT
+                else -> label.roundaboutDirection
+            }
+            return TurnIconLabel(oppManeuver, label.roundaboutExit, oppDir)
+        }
 
         private val defaultBuiltIns: List<Pair<TurnIconGlyph, TurnIconLabel>> by lazy {
             buildGeometricArchetypes()
@@ -179,7 +224,7 @@ class TurnIconMatcher(
                 }
             }
 
-            fun arc(cx: Double, cy: Double, r: Double, startRad: Double, endRad: Double, stroke: Double, steps: Int = 24) {
+            fun arc(cx: Double, cy: Double, r: Double, startRad: Double, endRad: Double, stroke: Double, steps: Int = 32) {
                 var px = cx + r * cos(startRad)
                 var py = cy + r * sin(startRad)
                 for (i in 1..steps) {
@@ -192,104 +237,173 @@ class TurnIconMatcher(
                 }
             }
 
+            fun filledTriangle(x0: Double, y0: Double, x1: Double, y1: Double, x2: Double, y2: Double) {
+                fun edge(px: Double, py: Double, ax: Double, ay: Double, bx: Double, by: Double): Double =
+                    (px - bx) * (ay - by) - (ax - bx) * (py - by)
+                val sx0 = x0 * size; val sy0 = y0 * size
+                val sx1 = x1 * size; val sy1 = y1 * size
+                val sx2 = x2 * size; val sy2 = y2 * size
+                for (y in 0 until size) {
+                    for (x in 0 until size) {
+                        val px = x + 0.5
+                        val py = y + 0.5
+                        val d1 = edge(px, py, sx0, sy0, sx1, sy1)
+                        val d2 = edge(px, py, sx1, sy1, sx2, sy2)
+                        val d3 = edge(px, py, sx2, sy2, sx0, sy0)
+                        val hasNeg = (d1 < 0.0) || (d2 < 0.0) || (d3 < 0.0)
+                        val hasPos = (d1 > 0.0) || (d2 > 0.0) || (d3 > 0.0)
+                        if (!(hasNeg && hasPos)) {
+                            pixels[y * size + x] = 0xFFFFFFFF.toInt()
+                        }
+                    }
+                }
+            }
+
+            fun filledTeardrop(cx: Double, cy: Double, radius: Double, tipX: Double, tipY: Double) {
+                circle(cx, cy, radius)
+                filledTriangle(cx - radius * 0.93, cy + radius * 0.40, cx + radius * 0.93, cy + radius * 0.40, tipX, tipY)
+            }
+
             fun toGlyph(): TurnIconGlyph? = TurnIconGlyph.fromArgb(size, size, pixels)
         }
 
-        private fun archetype(maneuver: Maneuver, draw: Canvas.() -> Unit): Pair<TurnIconGlyph, TurnIconLabel>? {
+        private fun archetype(
+            maneuver: Maneuver,
+            roundaboutDirection: RoundaboutDirection? = null,
+            draw: Canvas.() -> Unit
+        ): Pair<TurnIconGlyph, TurnIconLabel>? {
             val canvas = Canvas(64)
             canvas.draw()
-            return canvas.toGlyph()?.let { it to TurnIconLabel(maneuver) }
+            return canvas.toGlyph()?.let { it to TurnIconLabel(maneuver, roundaboutDirection = roundaboutDirection) }
         }
 
         private fun buildGeometricArchetypes(): List<Pair<TurnIconGlyph, TurnIconLabel>> = listOfNotNull(
+            // Straight: solid stem + filled triangle head.
             archetype(Maneuver.STRAIGHT) {
-                segment(0.50, 0.85, 0.50, 0.22, 0.075)
-                segment(0.50, 0.16, 0.31, 0.35, 0.07)
-                segment(0.50, 0.16, 0.69, 0.35, 0.07)
+                segment(0.50, 0.86, 0.50, 0.35, 0.065)
+                filledTriangle(0.50, 0.15, 0.26, 0.41, 0.74, 0.41)
             },
+            // Straight: dashed-stem departure indicator matching observed tablet capture cb0bd0367e5a0e8d.
             archetype(Maneuver.STRAIGHT) {
-                // Clean-room dashed-stem straight arrow (e.g. departure indicator with separated lower dots/dashes).
                 segment(0.50, 0.16, 0.28, 0.40, 0.06)
                 segment(0.50, 0.16, 0.72, 0.40, 0.06)
                 segment(0.50, 0.20, 0.50, 0.62, 0.055)
                 segment(0.50, 0.73, 0.50, 0.78, 0.055)
                 segment(0.50, 0.87, 0.50, 0.92, 0.055)
             },
+            // Turn left: short right stem, rounded elbow, long top bar, large filled head (from tablet live capture).
             archetype(Maneuver.TURN_LEFT) {
-                segment(0.62, 0.85, 0.62, 0.40, 0.075)
-                segment(0.62, 0.40, 0.24, 0.40, 0.075)
-                segment(0.20, 0.40, 0.36, 0.24, 0.07)
-                segment(0.20, 0.40, 0.36, 0.56, 0.07)
+                segment(0.74, 0.82, 0.74, 0.44, 0.065)
+                arc(0.58, 0.44, 0.16, 0.0, -PI / 2.0, 0.065)
+                segment(0.58, 0.28, 0.36, 0.28, 0.065)
+                filledTriangle(0.15, 0.28, 0.41, 0.09, 0.41, 0.47)
+            },
+            archetype(Maneuver.TURN_LEFT) {
+                // Tight L-corner variant.
+                segment(0.66, 0.85, 0.66, 0.36, 0.07)
+                segment(0.66, 0.36, 0.28, 0.36, 0.07)
+                filledTriangle(0.16, 0.36, 0.40, 0.17, 0.40, 0.55)
+            },
+            // Turn right: exact horizontal mirror of turn left.
+            archetype(Maneuver.TURN_RIGHT) {
+                segment(0.26, 0.82, 0.26, 0.44, 0.065)
+                arc(0.42, 0.44, 0.16, PI, PI * 1.5, 0.065)
+                segment(0.42, 0.28, 0.64, 0.28, 0.065)
+                filledTriangle(0.85, 0.28, 0.59, 0.09, 0.59, 0.47)
             },
             archetype(Maneuver.TURN_RIGHT) {
-                segment(0.38, 0.85, 0.38, 0.40, 0.075)
-                segment(0.38, 0.40, 0.76, 0.40, 0.075)
-                segment(0.80, 0.40, 0.64, 0.24, 0.07)
-                segment(0.80, 0.40, 0.64, 0.56, 0.07)
+                segment(0.34, 0.85, 0.34, 0.36, 0.07)
+                segment(0.34, 0.36, 0.72, 0.36, 0.07)
+                filledTriangle(0.84, 0.36, 0.60, 0.17, 0.60, 0.55)
             },
             archetype(Maneuver.SLIGHT_LEFT) {
-                segment(0.60, 0.86, 0.60, 0.54, 0.07)
-                segment(0.60, 0.54, 0.30, 0.24, 0.07)
-                segment(0.26, 0.20, 0.49, 0.22, 0.065)
-                segment(0.26, 0.20, 0.28, 0.43, 0.065)
+                segment(0.62, 0.86, 0.62, 0.54, 0.065)
+                segment(0.62, 0.54, 0.32, 0.26, 0.065)
+                filledTriangle(0.20, 0.15, 0.47, 0.20, 0.24, 0.42)
             },
             archetype(Maneuver.SLIGHT_RIGHT) {
-                segment(0.40, 0.86, 0.40, 0.54, 0.07)
-                segment(0.40, 0.54, 0.70, 0.24, 0.07)
-                segment(0.74, 0.20, 0.51, 0.22, 0.065)
-                segment(0.74, 0.20, 0.72, 0.43, 0.065)
+                segment(0.38, 0.86, 0.38, 0.54, 0.065)
+                segment(0.38, 0.54, 0.68, 0.26, 0.065)
+                filledTriangle(0.80, 0.15, 0.53, 0.20, 0.76, 0.42)
             },
             archetype(Maneuver.SHARP_LEFT) {
-                segment(0.66, 0.84, 0.66, 0.28, 0.07)
-                segment(0.66, 0.28, 0.24, 0.64, 0.07)
-                segment(0.20, 0.68, 0.25, 0.44, 0.065)
-                segment(0.20, 0.68, 0.44, 0.66, 0.065)
+                segment(0.68, 0.85, 0.68, 0.28, 0.065)
+                segment(0.68, 0.28, 0.30, 0.60, 0.065)
+                filledTriangle(0.18, 0.72, 0.25, 0.43, 0.46, 0.66)
             },
             archetype(Maneuver.SHARP_RIGHT) {
-                segment(0.34, 0.84, 0.34, 0.28, 0.07)
-                segment(0.34, 0.28, 0.76, 0.64, 0.07)
-                segment(0.80, 0.68, 0.75, 0.44, 0.065)
-                segment(0.80, 0.68, 0.56, 0.66, 0.065)
+                segment(0.32, 0.85, 0.32, 0.28, 0.065)
+                segment(0.32, 0.28, 0.70, 0.60, 0.065)
+                filledTriangle(0.82, 0.72, 0.75, 0.43, 0.54, 0.66)
             },
             archetype(Maneuver.U_TURN_LEFT) {
-                segment(0.68, 0.86, 0.68, 0.40, 0.07)
-                arc(0.50, 0.40, 0.18, 0.0, -PI, 0.07)
-                segment(0.32, 0.40, 0.32, 0.72, 0.07)
-                segment(0.32, 0.78, 0.17, 0.61, 0.065)
-                segment(0.32, 0.78, 0.47, 0.61, 0.065)
+                segment(0.69, 0.85, 0.69, 0.36, 0.062)
+                arc(0.50, 0.36, 0.19, 0.0, -PI, 0.062)
+                segment(0.31, 0.36, 0.31, 0.61, 0.062)
+                filledTriangle(0.31, 0.84, 0.12, 0.57, 0.50, 0.57)
             },
             archetype(Maneuver.U_TURN_RIGHT) {
-                segment(0.32, 0.86, 0.32, 0.40, 0.07)
-                arc(0.50, 0.40, 0.18, PI, 0.0, 0.07)
-                segment(0.68, 0.40, 0.68, 0.72, 0.07)
-                segment(0.68, 0.78, 0.53, 0.61, 0.065)
-                segment(0.68, 0.78, 0.83, 0.61, 0.065)
+                segment(0.31, 0.85, 0.31, 0.36, 0.062)
+                arc(0.50, 0.36, 0.19, PI, 0.0, 0.062)
+                segment(0.69, 0.36, 0.69, 0.61, 0.062)
+                filledTriangle(0.69, 0.84, 0.50, 0.57, 0.88, 0.57)
             },
             archetype(Maneuver.KEEP_LEFT) {
-                segment(0.52, 0.86, 0.52, 0.50, 0.07)
-                segment(0.52, 0.50, 0.28, 0.24, 0.07)
-                segment(0.24, 0.20, 0.46, 0.21, 0.065)
-                segment(0.24, 0.20, 0.25, 0.42, 0.065)
-                segment(0.52, 0.50, 0.74, 0.28, 0.04)
+                segment(0.52, 0.86, 0.52, 0.52, 0.062)
+                segment(0.52, 0.52, 0.72, 0.32, 0.042)
+                segment(0.52, 0.52, 0.31, 0.30, 0.062)
+                filledTriangle(0.19, 0.17, 0.45, 0.21, 0.23, 0.44)
             },
             archetype(Maneuver.KEEP_RIGHT) {
-                segment(0.48, 0.86, 0.48, 0.50, 0.07)
-                segment(0.48, 0.50, 0.72, 0.24, 0.07)
-                segment(0.76, 0.20, 0.54, 0.21, 0.065)
-                segment(0.76, 0.20, 0.75, 0.42, 0.065)
-                segment(0.48, 0.50, 0.26, 0.28, 0.04)
+                segment(0.48, 0.86, 0.48, 0.52, 0.062)
+                segment(0.48, 0.52, 0.28, 0.32, 0.042)
+                segment(0.48, 0.52, 0.69, 0.30, 0.062)
+                filledTriangle(0.81, 0.17, 0.55, 0.21, 0.77, 0.44)
             },
             archetype(Maneuver.MERGE) {
-                segment(0.28, 0.84, 0.50, 0.52, 0.065)
-                segment(0.72, 0.84, 0.50, 0.52, 0.065)
-                segment(0.50, 0.52, 0.50, 0.22, 0.07)
-                segment(0.50, 0.16, 0.33, 0.33, 0.065)
-                segment(0.50, 0.16, 0.67, 0.33, 0.065)
+                segment(0.28, 0.85, 0.50, 0.54, 0.062)
+                segment(0.72, 0.85, 0.50, 0.54, 0.062)
+                segment(0.50, 0.54, 0.50, 0.30, 0.065)
+                filledTriangle(0.50, 0.14, 0.28, 0.38, 0.72, 0.38)
+            },
+            // Arrival: filled teardrop pin (plus hollow-centre variant).
+            archetype(Maneuver.ARRIVAL) {
+                filledTeardrop(0.50, 0.35, 0.23, 0.50, 0.86)
             },
             archetype(Maneuver.ARRIVAL) {
                 circle(0.50, 0.36, 0.22, hollowRadius = 0.09)
                 segment(0.32, 0.48, 0.50, 0.84, 0.07)
                 segment(0.68, 0.48, 0.50, 0.84, 0.07)
+            },
+            // Roundabout CW (left-hand traffic): thin ring, thicker active path & outward arrowhead.
+            archetype(Maneuver.ROUNDABOUT_CLOCKWISE, RoundaboutDirection.LEFT) {
+                arc(0.50, 0.52, 0.21, 0.0, 2.0 * PI, 0.040)
+                segment(0.50, 0.90, 0.50, 0.73, 0.062)
+                arc(0.50, 0.52, 0.21, PI / 2.0, PI, 0.065)
+                segment(0.29, 0.52, 0.22, 0.52, 0.062)
+                filledTriangle(0.07, 0.52, 0.26, 0.36, 0.26, 0.68)
+            },
+            archetype(Maneuver.ROUNDABOUT_CLOCKWISE, RoundaboutDirection.STRAIGHT) {
+                arc(0.50, 0.54, 0.20, 0.0, 2.0 * PI, 0.040)
+                segment(0.50, 0.90, 0.50, 0.74, 0.062)
+                arc(0.50, 0.54, 0.20, PI / 2.0, 1.5 * PI, 0.065)
+                segment(0.50, 0.34, 0.50, 0.26, 0.062)
+                filledTriangle(0.50, 0.10, 0.34, 0.29, 0.66, 0.29)
+            },
+            // Roundabout CCW (right-hand traffic): exact horizontal mirror of CW.
+            archetype(Maneuver.ROUNDABOUT_COUNTER_CLOCKWISE, RoundaboutDirection.RIGHT) {
+                arc(0.50, 0.52, 0.21, 0.0, 2.0 * PI, 0.040)
+                segment(0.50, 0.90, 0.50, 0.73, 0.062)
+                arc(0.50, 0.52, 0.21, PI / 2.0, 0.0, 0.065)
+                segment(0.71, 0.52, 0.78, 0.52, 0.062)
+                filledTriangle(0.93, 0.52, 0.74, 0.36, 0.74, 0.68)
+            },
+            archetype(Maneuver.ROUNDABOUT_COUNTER_CLOCKWISE, RoundaboutDirection.STRAIGHT) {
+                arc(0.50, 0.54, 0.20, 0.0, 2.0 * PI, 0.040)
+                segment(0.50, 0.90, 0.50, 0.74, 0.062)
+                arc(0.50, 0.54, 0.20, PI / 2.0, -0.5 * PI, 0.065)
+                segment(0.50, 0.34, 0.50, 0.26, 0.062)
+                filledTriangle(0.50, 0.10, 0.34, 0.29, 0.66, 0.29)
             }
         )
     }

@@ -66,6 +66,20 @@ class TurnIconGlyph(
         return sb.toString()
     }
 
+    fun mirroredHorizontally(): TurnIconGlyph {
+        val out = ByteArray(BYTE_COUNT)
+        for (y in 0 until SIZE) {
+            for (x in 0 until SIZE) {
+                if (get(x, y)) {
+                    val mx = SIZE - 1 - x
+                    val idx = y * SIZE + mx
+                    out[idx ushr 3] = (out[idx ushr 3].toInt() or (1 shl (idx and 7))).toByte()
+                }
+            }
+        }
+        return TurnIconGlyph(out, sha256ShortHex(out))
+    }
+
     override fun equals(other: Any?): Boolean =
         other is TurnIconGlyph && bits.contentEquals(other.bits)
 
@@ -107,10 +121,16 @@ class TurnIconGlyph(
             val mask = BooleanArray(total)
             var fgCount = 0
             if (transparentCount >= 4 && opaqueCount >= 4) {
-                for (i in 0 until total) {
-                    if (((pixels[i] ushr 24) and 0xFF) >= 128) {
-                        mask[i] = true
-                        fgCount++
+                val badgeMask = extractBadgeForeground(width, height, pixels, opaqueCount)
+                if (badgeMask != null) {
+                    badgeMask.first.copyInto(mask)
+                    fgCount = badgeMask.second
+                } else {
+                    for (i in 0 until total) {
+                        if (((pixels[i] ushr 24) and 0xFF) >= 128) {
+                            mask[i] = true
+                            fgCount++
+                        }
                     }
                 }
             } else {
@@ -220,6 +240,78 @@ class TurnIconGlyph(
             }
             if (onCount == 0 || onCount == SIZE * SIZE) return null
             return TurnIconGlyph(bits, sha256ShortHex(bits))
+        }
+
+        private fun extractBadgeForeground(
+            width: Int,
+            height: Int,
+            pixels: IntArray,
+            opaqueCount: Int
+        ): Pair<BooleanArray, Int>? {
+            var opMinX = width
+            var opMinY = height
+            var opMaxX = -1
+            var opMaxY = -1
+            for (y in 0 until height) {
+                for (x in 0 until width) {
+                    if (((pixels[y * width + x] ushr 24) and 0xFF) >= 128) {
+                        if (x < opMinX) opMinX = x
+                        if (y < opMinY) opMinY = y
+                        if (x > opMaxX) opMaxX = x
+                        if (y > opMaxY) opMaxY = y
+                    }
+                }
+            }
+            if (opMaxX < opMinX || opMaxY < opMinY) return null
+            val boxArea = (opMaxX - opMinX + 1).toDouble() * (opMaxY - opMinY + 1).toDouble()
+            if (opaqueCount.toDouble() / boxArea < 0.65) return null
+
+            val rs = ArrayList<Int>()
+            val gs = ArrayList<Int>()
+            val bs = ArrayList<Int>()
+            for (y in opMinY..opMaxY) {
+                for (x in opMinX..opMaxX) {
+                    val idx = y * width + x
+                    if (((pixels[idx] ushr 24) and 0xFF) < 128) continue
+                    val onEdge = x == 0 || y == 0 || x == width - 1 || y == height - 1 ||
+                        ((pixels[idx - 1] ushr 24) and 0xFF) < 128 ||
+                        ((pixels[idx + 1] ushr 24) and 0xFF) < 128 ||
+                        ((pixels[idx - width] ushr 24) and 0xFF) < 128 ||
+                        ((pixels[idx + width] ushr 24) and 0xFF) < 128
+                    if (onEdge) {
+                        val c = pixels[idx]
+                        rs.add((c ushr 16) and 0xFF)
+                        gs.add((c ushr 8) and 0xFF)
+                        bs.add(c and 0xFF)
+                    }
+                }
+            }
+            if (rs.isEmpty()) return null
+            rs.sort()
+            gs.sort()
+            bs.sort()
+            val bgR = rs[rs.size / 2].toDouble()
+            val bgG = gs[gs.size / 2].toDouble()
+            val bgB = bs[bs.size / 2].toDouble()
+            val bgLum = 0.299 * bgR + 0.587 * bgG + 0.114 * bgB
+
+            val badgeMask = BooleanArray(width * height)
+            var count = 0
+            for (i in 0 until width * height) {
+                val c = pixels[i]
+                if (((c ushr 24) and 0xFF) < 128) continue
+                val r = ((c ushr 16) and 0xFF).toDouble()
+                val g = ((c ushr 8) and 0xFF).toDouble()
+                val b = (c and 0xFF).toDouble()
+                val lum = 0.299 * r + 0.587 * g + 0.114 * b
+                val dist = sqrt((r - bgR) * (r - bgR) + (g - bgG) * (g - bgG) + (b - bgB) * (b - bgB))
+                if (kotlin.math.abs(lum - bgLum) >= 40.0 || dist >= 50.0) {
+                    badgeMask[i] = true
+                    count++
+                }
+            }
+            if (count < 4 || count > (opaqueCount * 0.70).toInt()) return null
+            return badgeMask to count
         }
 
         fun sha256ShortHex(bytes: ByteArray): String {

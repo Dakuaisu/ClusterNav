@@ -180,4 +180,228 @@ class TurnIconMatcherTests {
         assertNotNull(m2)
         assertEquals(Maneuver.STRAIGHT, m2!!.label.maneuver)
     }
+
+    private fun filledPolyTriangle(
+        w: Int,
+        h: Int,
+        ax: Double, ay: Double,
+        bx: Double, by: Double,
+        cx: Double, cy: Double,
+        set: (Int, Int) -> Unit
+    ) {
+        fun sign(px: Double, py: Double, x1: Double, y1: Double, x2: Double, y2: Double): Double =
+            (px - x2) * (y1 - y2) - (x1 - x2) * (py - y2)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val px = x + 0.5
+                val py = y + 0.5
+                val d1 = sign(px, py, ax, ay, bx, by)
+                val d2 = sign(px, py, bx, by, cx, cy)
+                val d3 = sign(px, py, cx, cy, ax, ay)
+                val hasNeg = (d1 < 0) || (d2 < 0) || (d3 < 0)
+                val hasPos = (d1 > 0) || (d2 > 0) || (d3 > 0)
+                if (!(hasNeg && hasPos)) set(x, y)
+            }
+        }
+    }
+
+    private fun drawArc(
+        w: Int,
+        h: Int,
+        cx: Double, cy: Double,
+        r: Double,
+        startRad: Double,
+        endRad: Double,
+        stroke: Double,
+        set: (Int, Int) -> Unit
+    ) {
+        val steps = 32
+        var px = cx + r * kotlin.math.cos(startRad)
+        var py = cy + r * kotlin.math.sin(startRad)
+        for (i in 1..steps) {
+            val t = startRad + (endRad - startRad) * (i.toDouble() / steps)
+            val nx = cx + r * kotlin.math.cos(t)
+            val ny = cy + r * kotlin.math.sin(t)
+            drawLine(w, h, px, py, nx, ny, stroke, set)
+            px = nx
+            py = ny
+        }
+    }
+
+    private fun renderBadge(
+        size: Int,
+        fg: Int,
+        bg: Int,
+        roundedBadgeBg: Boolean,
+        draw: (set: (Int, Int) -> Unit, dimSet: (Int, Int) -> Unit) -> Unit
+    ): IntArray {
+        val outer = if (roundedBadgeBg) 0x00000000 else bg
+        val pixels = IntArray(size * size) { outer }
+        if (roundedBadgeBg) {
+            val pad = (size * 0.04).toInt()
+            val rad = size * 0.20
+            for (y in pad until size - pad) {
+                for (x in pad until size - pad) {
+                    val cx = x.coerceIn(pad + rad.toInt(), (size - pad - rad.toInt()).coerceAtLeast(pad + rad.toInt()))
+                    val cy = y.coerceIn(pad + rad.toInt(), (size - pad - rad.toInt()).coerceAtLeast(pad + rad.toInt()))
+                    if (kotlin.math.hypot((x - cx).toDouble(), (y - cy).toDouble()) <= rad) {
+                        pixels[y * size + x] = bg
+                    }
+                }
+            }
+        }
+        val dim = if (roundedBadgeBg || ((bg ushr 24) and 0xFF) == 0xFF) {
+            blendColor(fg, bg, 0.55)
+        } else {
+            fg
+        }
+        draw(
+            { x, y -> if (x in 0 until size && y in 0 until size) pixels[y * size + x] = fg },
+            { x, y -> if (x in 0 until size && y in 0 until size) pixels[y * size + x] = dim }
+        )
+        return pixels
+    }
+
+    private fun blendColor(fg: Int, bg: Int, alpha: Double): Int {
+        val fr = (fg ushr 16) and 0xFF
+        val fgC = (fg ushr 8) and 0xFF
+        val fb = fg and 0xFF
+        val br = (bg ushr 16) and 0xFF
+        val bgC = (bg ushr 8) and 0xFF
+        val bb = bg and 0xFF
+        val r = (fr * alpha + br * (1.0 - alpha)).toInt().coerceIn(0, 255)
+        val g = (fgC * alpha + bgC * (1.0 - alpha)).toInt().coerceIn(0, 255)
+        val b = (fb * alpha + bb * (1.0 - alpha)).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    private fun independentGoogleShapes(size: Int): List<Pair<Maneuver, (set: (Int, Int) -> Unit, dimSet: (Int, Int) -> Unit) -> Unit>> {
+        val s = size.toDouble()
+        return listOf(
+            // Google-style turn left: short right stem, rounded top-right elbow, long top bar, big filled head.
+            Maneuver.TURN_LEFT to { set, _ ->
+                drawLine(size, size, s * 0.74, s * 0.82, s * 0.74, s * 0.44, s * 0.065, set)
+                drawArc(size, size, s * 0.58, s * 0.44, s * 0.16, 0.0, -kotlin.math.PI / 2.0, s * 0.065, set)
+                drawLine(size, size, s * 0.58, s * 0.28, s * 0.36, s * 0.28, s * 0.065, set)
+                filledPolyTriangle(size, size, s * 0.15, s * 0.28, s * 0.41, s * 0.09, s * 0.41, s * 0.47, set)
+            },
+            Maneuver.TURN_RIGHT to { set, _ ->
+                drawLine(size, size, s * 0.26, s * 0.82, s * 0.26, s * 0.44, s * 0.065, set)
+                drawArc(size, size, s * 0.42, s * 0.44, s * 0.16, kotlin.math.PI, kotlin.math.PI * 1.5, s * 0.065, set)
+                drawLine(size, size, s * 0.42, s * 0.28, s * 0.64, s * 0.28, s * 0.065, set)
+                filledPolyTriangle(size, size, s * 0.85, s * 0.28, s * 0.59, s * 0.09, s * 0.59, s * 0.47, set)
+            },
+            Maneuver.STRAIGHT to { set, _ ->
+                drawLine(size, size, s * 0.50, s * 0.86, s * 0.50, s * 0.35, s * 0.065, set)
+                filledPolyTriangle(size, size, s * 0.50, s * 0.15, s * 0.26, s * 0.41, s * 0.74, s * 0.41, set)
+            },
+            Maneuver.U_TURN_LEFT to { set, _ ->
+                drawLine(size, size, s * 0.69, s * 0.85, s * 0.69, s * 0.36, s * 0.062, set)
+                drawArc(size, size, s * 0.50, s * 0.36, s * 0.19, 0.0, -kotlin.math.PI, s * 0.062, set)
+                drawLine(size, size, s * 0.31, s * 0.36, s * 0.31, s * 0.61, s * 0.062, set)
+                filledPolyTriangle(size, size, s * 0.31, s * 0.84, s * 0.12, s * 0.57, s * 0.50, s * 0.57, set)
+            },
+            Maneuver.U_TURN_RIGHT to { set, _ ->
+                drawLine(size, size, s * 0.31, s * 0.85, s * 0.31, s * 0.36, s * 0.062, set)
+                drawArc(size, size, s * 0.50, s * 0.36, s * 0.19, kotlin.math.PI, 0.0, s * 0.062, set)
+                drawLine(size, size, s * 0.69, s * 0.36, s * 0.69, s * 0.61, s * 0.062, set)
+                filledPolyTriangle(size, size, s * 0.69, s * 0.84, s * 0.50, s * 0.57, s * 0.88, s * 0.57, set)
+            },
+            Maneuver.KEEP_LEFT to { set, dimSet ->
+                drawLine(size, size, s * 0.52, s * 0.86, s * 0.52, s * 0.52, s * 0.062, set)
+                drawLine(size, size, s * 0.52, s * 0.52, s * 0.72, s * 0.32, s * 0.042, dimSet)
+                drawLine(size, size, s * 0.52, s * 0.52, s * 0.31, s * 0.30, s * 0.062, set)
+                filledPolyTriangle(size, size, s * 0.19, s * 0.17, s * 0.45, s * 0.21, s * 0.23, s * 0.44, set)
+            },
+            Maneuver.KEEP_RIGHT to { set, dimSet ->
+                drawLine(size, size, s * 0.48, s * 0.86, s * 0.48, s * 0.52, s * 0.062, set)
+                drawLine(size, size, s * 0.48, s * 0.52, s * 0.28, s * 0.32, s * 0.042, dimSet)
+                drawLine(size, size, s * 0.48, s * 0.52, s * 0.69, s * 0.30, s * 0.062, set)
+                filledPolyTriangle(size, size, s * 0.81, s * 0.17, s * 0.55, s * 0.21, s * 0.77, s * 0.44, set)
+            },
+            Maneuver.ARRIVAL to { set, _ ->
+                // Filled teardrop pin (no hollow centre).
+                val cx = s * 0.50
+                val cy = s * 0.35
+                val r = s * 0.23
+                for (y in 0 until size) {
+                    for (x in 0 until size) {
+                        if (kotlin.math.hypot(x + 0.5 - cx, y + 0.5 - cy) <= r) set(x, y)
+                    }
+                }
+                filledPolyTriangle(size, size, s * 0.285, s * 0.44, s * 0.715, s * 0.44, s * 0.50, s * 0.86, set)
+            },
+            Maneuver.ROUNDABOUT_CLOCKWISE to { set, dimSet ->
+                // CW ring (left-hand traffic), thicker active entry + left arc + outward left arrow.
+                drawArc(size, size, s * 0.50, s * 0.52, s * 0.21, 0.0, 2.0 * kotlin.math.PI, s * 0.040, dimSet)
+                drawLine(size, size, s * 0.50, s * 0.90, s * 0.50, s * 0.73, s * 0.062, set)
+                drawArc(size, size, s * 0.50, s * 0.52, s * 0.21, kotlin.math.PI / 2.0, kotlin.math.PI, s * 0.065, set)
+                drawLine(size, size, s * 0.29, s * 0.52, s * 0.22, s * 0.52, s * 0.062, set)
+                filledPolyTriangle(size, size, s * 0.07, s * 0.52, s * 0.26, s * 0.36, s * 0.26, s * 0.68, set)
+            },
+            Maneuver.ROUNDABOUT_COUNTER_CLOCKWISE to { set, dimSet ->
+                // CCW ring (right-hand traffic), thicker active entry + right arc + outward right arrow.
+                drawArc(size, size, s * 0.50, s * 0.52, s * 0.21, 0.0, 2.0 * kotlin.math.PI, s * 0.040, dimSet)
+                drawLine(size, size, s * 0.50, s * 0.90, s * 0.50, s * 0.73, s * 0.062, set)
+                drawArc(size, size, s * 0.50, s * 0.52, s * 0.21, kotlin.math.PI / 2.0, 0.0, s * 0.065, set)
+                drawLine(size, size, s * 0.71, s * 0.52, s * 0.78, s * 0.52, s * 0.062, set)
+                filledPolyTriangle(size, size, s * 0.93, s * 0.52, s * 0.74, s * 0.36, s * 0.74, s * 0.68, set)
+            }
+        )
+    }
+
+    @Test
+    fun recognizesGoogleProportionedTurnsAcrossSizesAndLightDarkAndBadgeSchemes() {
+        val matcher = TurnIconMatcher.default()
+        val sizes = listOf(24, 36, 48, 64, 96, 128, 192)
+        val schemes = listOf(
+            Triple(0xFFFFFFFF.toInt(), 0x00000000, false),          // white on transparent
+            Triple(0xFFFFFFFF.toInt(), 0xFF0F6B4E.toInt(), false),  // white on dark green
+            Triple(0xFF1F1F1F.toInt(), 0xFFFFFFFF.toInt(), false),  // dark on white
+            Triple(0xFFFFFFFF.toInt(), 0xFF0F6B4E.toInt(), true)    // white inside rounded green badge
+        )
+        for (size in sizes) {
+            for ((fg, bg, badge) in schemes) {
+                for ((expected, drawer) in independentGoogleShapes(size)) {
+                    val pixels = renderBadge(size, fg, bg, badge, drawer)
+                    val glyph = TurnIconGlyph.fromArgb(size, size, pixels)
+                    assertNotNull(glyph, "Glyph null for $expected size=$size badge=$badge")
+                    val result = matcher.match(glyph!!)
+                    assertEquals(
+                        expected,
+                        result?.label?.maneuver,
+                        "Failed $expected at size=$size fg=${fg.toUInt().toString(16)} bg=${bg.toUInt().toString(16)} badge=$badge"
+                    )
+                    // Mirrored glyph must NEVER match the same sided maneuver.
+                    val mirrored = glyph.mirroredHorizontally()
+                    val mirroredMatch = matcher.match(mirrored)?.label?.maneuver
+                    if (expected != Maneuver.STRAIGHT && expected != Maneuver.ARRIVAL && expected != Maneuver.MERGE) {
+                        assertNotEquals(
+                            expected,
+                            mirroredMatch,
+                            "Mirrored $expected matched same side at size=$size"
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun rejectsAmbiguousSymmetricLeftRightForkWithWideOppositeSideMargin() {
+        assertTrue(TurnIconMatcher.OPPOSITE_SIDE_MARGIN >= 0.18)
+        val matcher = TurnIconMatcher.default()
+        // Symmetric T-junction pointing both left and right equally: must NOT guess a side!
+        val tJunction = TurnIconGlyph.fromArgb(
+            64,
+            64,
+            renderBitmap(64, 64) { set ->
+                drawLine(64, 64, 32.0, 56.0, 32.0, 20.0, 4.5, set)
+                drawLine(64, 64, 12.0, 20.0, 52.0, 20.0, 4.5, set)
+                filledPolyTriangle(64, 64, 6.0, 20.0, 20.0, 10.0, 20.0, 30.0, set)
+                filledPolyTriangle(64, 64, 58.0, 20.0, 44.0, 10.0, 44.0, 30.0, set)
+            }
+        )!!
+        assertNull(matcher.match(tJunction), "Ambiguous symmetric T-junction must return null")
+    }
 }
