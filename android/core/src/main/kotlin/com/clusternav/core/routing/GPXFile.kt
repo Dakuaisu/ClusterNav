@@ -5,9 +5,11 @@ import com.clusternav.core.destinations.FavouritesList
 import com.clusternav.core.domain.roundHalfAwayFromZero
 import kotlinx.serialization.Serializable
 import org.xml.sax.Attributes
+import org.xml.sax.EntityResolver
 import org.xml.sax.InputSource
 import org.xml.sax.helpers.DefaultHandler
 import java.io.ByteArrayInputStream
+import java.io.StringReader
 import java.time.Instant
 import javax.xml.XMLConstants
 import javax.xml.parsers.SAXParserFactory
@@ -85,6 +87,7 @@ data class GPXFile(
 
         fun parse(data: ByteArray): GPXFile {
             if (data.size > MAX_BYTES) throw Problem.TooLarge()
+            if (containsForbiddenDtd(data)) throw Problem.Unreadable()
             val reader = Reader()
             try {
                 val factory = SAXParserFactory.newInstance()
@@ -102,7 +105,10 @@ data class GPXFile(
                     }
                 }
                 val parser = factory.newSAXParser()
-                parser.parse(InputSource(ByteArrayInputStream(data)), reader)
+                val xmlReader = parser.xmlReader
+                xmlReader.entityResolver = EntityResolver { _, _ -> InputSource(StringReader("")) }
+                xmlReader.contentHandler = reader
+                xmlReader.parse(InputSource(ByteArrayInputStream(data)))
             } catch (_: Exception) {
                 throw Problem.Unreadable()
             }
@@ -145,6 +151,35 @@ data class GPXFile(
                 waypoints = RouteWaypoint.along(line, distance, reader.waypoints)
             )
         }
+
+        private fun containsForbiddenDtd(data: ByteArray): Boolean {
+            return containsAsciiIgnoreCase(data, DOCTYPE_BYTES) || containsAsciiIgnoreCase(data, ENTITY_BYTES)
+        }
+
+        private fun containsAsciiIgnoreCase(haystack: ByteArray, needleLower: ByteArray): Boolean {
+            val limit = haystack.size - needleLower.size
+            if (limit < 0) return false
+            var i = 0
+            while (i <= limit) {
+                if (haystack[i] == '<'.code.toByte()) {
+                    var matched = true
+                    for (j in 1 until needleLower.size) {
+                        val b = haystack[i + j].toInt() and 0xFF
+                        val lower = if (b in 'A'.code..'Z'.code) b + 32 else b
+                        if (lower != (needleLower[j].toInt() and 0xFF)) {
+                            matched = false
+                            break
+                        }
+                    }
+                    if (matched) return true
+                }
+                i++
+            }
+            return false
+        }
+
+        private val DOCTYPE_BYTES = "<!doctype".toByteArray(Charsets.US_ASCII)
+        private val ENTITY_BYTES = "<!entity".toByteArray(Charsets.US_ASCII)
 
         internal fun thinned(segments: List<List<Coordinate>>): List<List<Coordinate>> {
             var spacing = MINIMUM_SPACING_METRES

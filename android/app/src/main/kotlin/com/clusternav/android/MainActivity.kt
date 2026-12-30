@@ -236,20 +236,28 @@ class MainActivity : ComponentActivity() {
         requestedGroupSheet.value = false
         requestedTab.value = MainTab.RIDE
         lifecycleScope.launch {
-            try {
-                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                if (bytes == null) {
-                    container.ownNavigation.setRouteMessage("That file couldn't be opened.")
-                    return@launch
+            val outcome = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                when (val read = com.clusternav.android.persistence.GpxUriReader.readBounded(contentResolver, uri)) {
+                    is com.clusternav.android.persistence.GpxReadResult.TooLarge ->
+                        com.clusternav.android.persistence.RouteLibrary.problemMessage(GPXFile.Problem.TooLarge()) to null
+                    is com.clusternav.android.persistence.GpxReadResult.Unreadable ->
+                        "That file couldn't be opened." to null
+                    is com.clusternav.android.persistence.GpxReadResult.Ok -> {
+                        val fallback = uri.lastPathSegment
+                            ?.substringAfterLast('/')
+                            ?.substringBeforeLast('.')
+                            ?.ifBlank { "Imported route" }
+                            ?: "Imported route"
+                        null to (read.bytes to fallback)
+                    }
                 }
-                val fallback = uri.lastPathSegment
-                    ?.substringAfterLast('/')
-                    ?.substringBeforeLast('.')
-                    ?.ifBlank { "Imported route" }
-                    ?: "Imported route"
+            }
+            val (err, payload) = outcome
+            if (err != null) {
+                container.ownNavigation.setRouteMessage(err)
+            } else if (payload != null) {
+                val (bytes, fallback) = payload
                 container.ownNavigation.importGpxBytes(bytes, fallback)
-            } catch (_: Exception) {
-                container.ownNavigation.setRouteMessage("That file couldn't be opened.")
             }
         }
     }

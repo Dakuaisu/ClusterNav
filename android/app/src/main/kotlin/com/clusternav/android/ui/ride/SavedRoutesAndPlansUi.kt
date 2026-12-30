@@ -37,7 +37,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -156,6 +160,7 @@ fun SavedRoutesSection(
     val routes by routeLibrary.routes.collectAsState()
     val problem by routeLibrary.problem.collectAsState()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var expandedId by remember { mutableStateOf<String?>(null) }
     var renamingId by remember { mutableStateOf<String?>(null) }
     var renameText by remember { mutableStateOf("") }
@@ -163,20 +168,24 @@ fun SavedRoutesSection(
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        try {
-            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            if (bytes == null) {
-                onImportError("That file couldn't be opened.")
-            } else {
-                val displayName = uri.lastPathSegment
-                    ?.substringAfterLast('/')
-                    ?.substringBeforeLast('.')
-                    ?.ifBlank { "GPX route" }
-                    ?: "GPX route"
-                onImportBytes(bytes, displayName)
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                com.clusternav.android.persistence.GpxUriReader.readBounded(context.contentResolver, uri)
             }
-        } catch (_: Exception) {
-            onImportError("That file couldn't be opened.")
+            when (result) {
+                is com.clusternav.android.persistence.GpxReadResult.TooLarge ->
+                    onImportError(RouteLibrary.problemMessage(com.clusternav.core.routing.GPXFile.Problem.TooLarge()))
+                is com.clusternav.android.persistence.GpxReadResult.Unreadable ->
+                    onImportError("That file couldn't be opened.")
+                is com.clusternav.android.persistence.GpxReadResult.Ok -> {
+                    val displayName = uri.lastPathSegment
+                        ?.substringAfterLast('/')
+                        ?.substringBeforeLast('.')
+                        ?.ifBlank { "GPX route" }
+                        ?: "GPX route"
+                    onImportBytes(result.bytes, displayName)
+                }
+            }
         }
     }
 

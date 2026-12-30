@@ -410,4 +410,38 @@ class SavedRoutesAndPlansTests {
         composeRule.onNodeWithText("Ride back the same way").assertIsDisplayed().performClick()
         assertTrue(rodeBack)
     }
+
+    @Test
+    fun gpxUriReaderStopsAtMaxBytesAndGpxFileRejectsDoctypeAndEntity() {
+        var bytesRead = 0L
+        val endless = object : java.io.InputStream() {
+            override fun read(): Int {
+                bytesRead += 1
+                return 'x'.code
+            }
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                b.fill('x'.code.toByte(), off, off + len)
+                bytesRead += len
+                return len
+            }
+        }
+        val res = com.clusternav.android.persistence.GpxUriReader.readBoundedStream(endless, maxBytes = 1024)
+        assertTrue("Expected TooLarge for oversized GPX stream", res is com.clusternav.android.persistence.GpxReadResult.TooLarge)
+        assertTrue("Must stop reading immediately past maxBytes + 1, read=$bytesRead", bytesRead <= 1025L)
+
+        val small = java.io.ByteArrayInputStream("hello".toByteArray(Charsets.UTF_8))
+        val ok = com.clusternav.android.persistence.GpxUriReader.readBoundedStream(small, maxBytes = 1024)
+        assertTrue(ok is com.clusternav.android.persistence.GpxReadResult.Ok)
+        assertEquals("hello", String((ok as com.clusternav.android.persistence.GpxReadResult.Ok).bytes, Charsets.UTF_8))
+
+        val doctype = """<!doctype gpx><gpx version="1.1"></gpx>""".toByteArray(Charsets.UTF_8)
+        assertTrue(
+            kotlin.runCatching { GPXFile.parse(doctype) }.exceptionOrNull() is GPXFile.Problem.Unreadable
+        )
+        val entity = """<?xml version="1.0"?><!ENTITY x "y"><gpx version="1.1"></gpx>""".toByteArray(Charsets.UTF_8)
+        assertTrue(
+            kotlin.runCatching { GPXFile.parse(entity) }.exceptionOrNull() is GPXFile.Problem.Unreadable
+        )
+    }
 }
