@@ -37,6 +37,23 @@ final class GarageUITests: XCTestCase {
         screenshot.name = "garage-consumption"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+
+        let options = app.buttons["options-fuel at \(1_300.0.formatted()) km"]
+        for _ in 0..<5 where !options.isHittable { app.swipeUp() }
+        options.tap()
+        app.buttons["Edit"].firstMatch.tap()
+        enter("1200", in: app.textFields["garageFuelOdometerField"])
+        app.buttons["saveGarageFuelButton"].tap()
+        let corrected = NSPredicate(format: "label CONTAINS '20'")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: corrected, object: consumption)], timeout: 10), .completed)
+
+        let delete = app.buttons["deleteGarageBikeButton"]
+        for _ in 0..<8 where !delete.isHittable { app.swipeDown() }
+        delete.tap()
+        let alert = app.alerts["Delete Tourer?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        alert.buttons["Delete"].tap()
+        XCTAssertTrue(app.staticTexts["No bikes in your garage yet."].waitForExistence(timeout: 10))
     }
 
     private func addFuel(_ app: XCUIApplication, odometer: String) {

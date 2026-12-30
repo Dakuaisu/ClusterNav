@@ -198,6 +198,26 @@ final class GarageStore {
     }
 
     @discardableResult
+    func renameBike(_ id: UUID, to name: String) -> Bool {
+        change { value in
+            guard !name.isEmpty, let index = value.bikes.firstIndex(where: { $0.id == id }) else { return false }
+            value.bikes[index].name = name
+            return true
+        }
+    }
+
+    @discardableResult
+    func removeBike(_ id: UUID) -> Bool {
+        guard flush() else { return false }
+        return change { value in
+            guard let index = value.bikes.firstIndex(where: { $0.id == id }) else { return false }
+            value.bikes.remove(at: index)
+            if value.selectedBikeID == id { value.selectedBikeID = value.bikes.first?.id }
+            return true
+        }
+    }
+
+    @discardableResult
     func selectBike(_ id: UUID) -> Bool {
         guard flush() else { return false }
         return change { value in
@@ -227,6 +247,33 @@ final class GarageStore {
                   value.bikes[index].addFuel(entry) else { return false }
             value.bikes[index].odometerKm = entry.odometerKm
             value.bikes[index].odometerSetAt = entry.date
+            return true
+        }
+    }
+
+    @discardableResult
+    func updateFuel(_ entry: FuelEntry, on id: UUID) -> Bool {
+        guard flush() else { return false }
+        return change { value in
+            guard let index = value.bikes.firstIndex(where: { $0.id == id }) else { return false }
+            return value.bikes[index].updateFuel(entry)
+        }
+    }
+
+    @discardableResult
+    func removeFuel(_ entry: UUID, from id: UUID) -> Bool {
+        change { value in
+            guard let index = value.bikes.firstIndex(where: { $0.id == id }) else { return false }
+            return value.bikes[index].removeFuel(entry)
+        }
+    }
+
+    @discardableResult
+    func removeService(_ service: UUID, from id: UUID) -> Bool {
+        change { value in
+            guard let bike = value.bikes.firstIndex(where: { $0.id == id }),
+                  let item = value.bikes[bike].serviceItems.firstIndex(where: { $0.id == service }) else { return false }
+            value.bikes[bike].serviceItems.remove(at: item)
             return true
         }
     }

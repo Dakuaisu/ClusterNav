@@ -52,6 +52,48 @@ struct GarageStoreTests {
         #expect(reopened.bikes == [first] && reopened.selectedBikeID == first.id)
     }
 
+    @Test func aMistypedFillCanBeCorrected() throws {
+        let store = GarageStore(directory: storage, now: start), first = bike()
+        #expect(store.addBike(first))
+        for (km, day) in [(1_100.0, 1.0), (13_000, 2)] {
+            #expect(store.addFuel(FuelEntry(date: start.addingTimeInterval(day * 86_400), odometerKm: km, litres: 10, cost: 100, isFull: true), to: first.id))
+        }
+        var wrong = try #require(store.selectedBike?.fuelEntries.last)
+        wrong.odometerKm = 1_300
+        #expect(store.updateFuel(wrong, on: first.id))
+        #expect(store.selectedBike?.odometerKm == 1_300 && store.selectedBike?.recentFuelAverage?.kilometresPerLitre == 20)
+        var early = try #require(store.selectedBike?.fuelEntries.first)
+        early.odometerKm = 1_301
+        #expect(!store.updateFuel(early, on: first.id), "later than the next one")
+        #expect(store.removeFuel(wrong.id, from: first.id))
+        let reopened = GarageStore(directory: storage, now: start)
+        #expect(reopened.selectedBike?.fuelEntries.map(\.odometerKm) == [1_100])
+    }
+
+    @Test func anOdometerSetByHandIsNotMovedByCorrectingAFill() throws {
+        let store = GarageStore(directory: storage, now: start), first = bike()
+        #expect(store.addBike(first))
+        #expect(store.addFuel(FuelEntry(date: start, odometerKm: 1_100, litres: 10, cost: 100, isFull: true), to: first.id))
+        #expect(store.setOdometer(1_500, on: first.id, now: start.addingTimeInterval(60)))
+        var entry = try #require(store.selectedBike?.fuelEntries.last)
+        entry.odometerKm = 1_200
+        #expect(store.updateFuel(entry, on: first.id) && store.selectedBike?.odometerKm == 1_500)
+    }
+
+    @Test func bikesCanBeRenamedAndDeleted() throws {
+        let store = GarageStore(directory: storage, now: start), first = bike(), second = bike("Commuter")
+        #expect(store.addBike(first) && store.addBike(second))
+        #expect(store.renameBike(first.id, to: "Pulsar") && !store.renameBike(first.id, to: ""))
+        #expect(store.selectedBike?.name == "Pulsar")
+        for second in 0...5 { store.add(fix(Double(second) * 20, at: second), now: start.addingTimeInterval(Double(second))) }
+        #expect(store.removeBike(first.id) && store.selectedBikeID == second.id)
+        store.add(fix(0, at: 20), now: start.addingTimeInterval(20))
+        let service = try #require(store.selectedBike?.serviceItems.first)
+        #expect(store.removeService(service.id, from: second.id) && store.removeBike(second.id))
+        let reopened = GarageStore(directory: storage, now: start)
+        #expect(reopened.bikes.isEmpty && reopened.selectedBikeID == nil && !reopened.isBlocked)
+    }
+
     /// An unreadable file is not replaced by an apparently empty garage.
     @Test func lockedGarageCanBeReopenedWithoutOverwritingIt() throws {
         let store = GarageStore(directory: storage, now: start), first = bike()

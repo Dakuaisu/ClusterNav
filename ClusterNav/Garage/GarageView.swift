@@ -6,6 +6,11 @@ struct GarageView: View {
     @State private var bikeForm: GarageBikeForm?
     @State private var showingOdometer = false
     @State private var showingFuel = false
+    @State private var editingFuel: FuelEntry?
+    @State private var removingFuel: FuelEntry?
+    @State private var renaming = false
+    @State private var newName = ""
+    @State private var confirmingRemoval = false
     @State private var showingService = false
     @State private var confirmingDiscard = false
 
@@ -75,6 +80,34 @@ struct GarageView: View {
                 GarageFuelSheet(bike: bike, estimate: model.garage.estimatedOdometer(for: bike.id) ?? bike.odometerKm)
             }
         }
+        .sheet(item: $editingFuel) { entry in
+            if let bike = model.garage.selectedBike { GarageFuelSheet(bike: bike, editing: entry) }
+        }
+        .alert("Delete this fuel entry?", isPresented: Binding(get: { removingFuel != nil }, set: { if !$0 { removingFuel = nil } }), presenting: removingFuel) { entry in
+            Button("Delete", role: .destructive) {
+                if let bike = model.garage.selectedBike { model.garage.removeFuel(entry.id, from: bike.id) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("The odometer stays as it is. Use Set odometer if it is wrong.")
+        }
+        .alert("Rename bike", isPresented: $renaming) {
+            TextField("Bike name", text: $newName)
+            Button("Save") {
+                if let bike = model.garage.selectedBike {
+                    model.garage.renameBike(bike.id, to: newName.trimmingCharacters(in: .whitespacesAndNewlines))
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert("Delete \(model.garage.selectedBike?.name ?? "bike")?", isPresented: $confirmingRemoval) {
+            Button("Delete", role: .destructive) {
+                if let bike = model.garage.selectedBike { model.garage.removeBike(bike.id) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes its service and fuel records from this phone. Your documents and the dashboard connection stay.")
+        }
         .sheet(isPresented: $showingService) {
             if let bike = model.garage.selectedBike {
                 GarageServiceSheet(bike: bike, estimate: model.garage.estimatedOdometer(for: bike.id) ?? bike.odometerKm)
@@ -98,6 +131,10 @@ struct GarageView: View {
             LabeledContent("Estimated odometer", value: "\(GarageFormat.number(model.garage.estimatedOdometer(for: bike.id) ?? bike.odometerKm)) km")
             Button("Set odometer") { showingOdometer = true }
                 .accessibilityIdentifier("setGarageOdometerButton")
+            Button("Rename") { (newName, renaming) = (bike.name, true) }
+                .accessibilityIdentifier("renameGarageBikeButton")
+            Button("Delete bike", role: .destructive) { confirmingRemoval = true }
+                .accessibilityIdentifier("deleteGarageBikeButton")
         } footer: {
             Text("Distance is estimated from GPS, not read from the bike. Set the odometer to correct it.")
         }
@@ -113,13 +150,21 @@ struct GarageView: View {
                     .accessibilityIdentifier("garageConsumption")
             }
             ForEach(bike.fuelEntries.reversed()) { entry in
-                VStack(alignment: .leading) {
-                    Text(entry.date, style: .date)
-                    Text("\(GarageFormat.number(entry.odometerKm)) km · \(GarageFormat.number(entry.litres)) L · \(GarageFormat.currency(entry.cost))\(entry.isFull ? " · full" : "")")
-                        .font(.footnote).foregroundStyle(.secondary)
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text(entry.date, style: .date)
+                        Text("\(GarageFormat.number(entry.odometerKm)) km · \(GarageFormat.number(entry.litres)) L · \(GarageFormat.currency(entry.cost))\(entry.isFull ? " · full" : "")")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    RowMenu(name: "fuel at \(GarageFormat.number(entry.odometerKm)) km") {
+                        Button("Edit", systemImage: "pencil") { editingFuel = entry }
+                        Button("Delete", systemImage: "trash", role: .destructive) { removingFuel = entry }
+                    }
                 }
             }
             Button("Add fuel", systemImage: "plus") { showingFuel = true }
+                .disabled(bike.fuelEntries.count >= GarageStore.maxFuelEntries)
                 .accessibilityIdentifier("addGarageFuelButton")
         }
     }
@@ -143,6 +188,10 @@ private struct GarageServiceRow: View {
                 Spacer()
                 Button("Done") { model.garage.completeService(item.id, on: bike.id, now: model.clock.wallNow) }
                     .accessibilityIdentifier("garageServiceDone-\(item.id.uuidString)")
+                    .buttonStyle(.borderless)
+                RowMenu(name: item.kind.title) {
+                    Button("Delete", systemImage: "trash", role: .destructive) { model.garage.removeService(item.id, from: bike.id) }
+                }
             }
             if item.kind == .engineOil {
                 Stepper(value: Binding(get: { Int(item.everyKm ?? 5_000) },

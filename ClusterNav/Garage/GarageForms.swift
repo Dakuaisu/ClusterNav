@@ -7,6 +7,11 @@ enum GarageFormat {
         value.formatted(.number.precision(.fractionLength(0...2)))
     }
 
+    /// As it can be typed: no grouping.
+    static func editable(_ value: Double) -> String {
+        value.formatted(.number.grouping(.never).precision(.fractionLength(0...3)))
+    }
+
     static func currency(_ value: Double) -> String {
         guard let code = Locale.current.currency?.identifier else { return number(value) }
         return value.formatted(.currency(code: code))
@@ -109,16 +114,30 @@ struct GarageFuelSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let bike: GarageBike
+    private let editing: FuelEntry?
     @State private var reading: String
-    @State private var litres = ""
-    @State private var cost = ""
-    @State private var date = Date()
-    @State private var full = true
+    @State private var litres: String
+    @State private var cost: String
+    @State private var date: Date
+    @State private var full: Bool
     @State private var problem: String?
 
     init(bike: GarageBike, estimate: Double) {
-        self.bike = bike
+        (self.bike, editing) = (bike, nil)
         _reading = State(initialValue: String(estimate))
+        _litres = State(initialValue: "")
+        _cost = State(initialValue: "")
+        _date = State(initialValue: Date())
+        _full = State(initialValue: true)
+    }
+
+    init(bike: GarageBike, editing entry: FuelEntry) {
+        (self.bike, editing) = (bike, entry)
+        _reading = State(initialValue: GarageFormat.editable(entry.odometerKm))
+        _litres = State(initialValue: GarageFormat.editable(entry.litres))
+        _cost = State(initialValue: GarageFormat.editable(entry.cost))
+        _date = State(initialValue: entry.date)
+        _full = State(initialValue: entry.isFull)
     }
 
     var body: some View {
@@ -135,7 +154,7 @@ struct GarageFuelSheet: View {
                     .accessibilityIdentifier("garageFuelDatePicker")
                 if let problem { Text(problem).foregroundStyle(.orange) }
             }
-            .navigationTitle("Add fuel")
+            .navigationTitle(editing == nil ? "Add fuel" : "Edit fuel")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -151,8 +170,10 @@ struct GarageFuelSheet: View {
             problem = "Enter the odometer, litres and cost."
             return
         }
-        let entry = FuelEntry(date: date, odometerKm: odometer, litres: litres, cost: cost, isFull: full)
-        if model.garage.addFuel(entry, to: bike.id) { dismiss() }
-        else { problem = model.garage.problem ?? "Check the amounts and use an odometer no lower than the previous entry." }
+        let entry = FuelEntry(id: editing?.id ?? UUID(), date: date, odometerKm: odometer, litres: litres, cost: cost, isFull: full)
+        let saved = editing == nil ? model.garage.addFuel(entry, to: bike.id) : model.garage.updateFuel(entry, on: bike.id)
+        if saved { return dismiss() }
+        problem = model.garage.problem ?? (editing == nil ? "Check the amounts and use an odometer no lower than the previous entry."
+            : "Check the amounts and use an odometer between the entries before and after.")
     }
 }

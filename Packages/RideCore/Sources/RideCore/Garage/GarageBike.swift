@@ -55,6 +55,29 @@ public struct GarageBike: Sendable, Equatable, Codable, Identifiable {
         return true
     }
 
+    /// False when the reading doesn't fit between the entries around it. The odometer follows when it still rests on this
+    /// entry, with the distance ridden since.
+    public mutating func updateFuel(_ entry: FuelEntry) -> Bool {
+        guard let index = fuelEntries.firstIndex(where: { $0.id == entry.id }),
+              entry.odometerKm.isFinite, entry.odometerKm >= 0,
+              entry.litres.isFinite, entry.litres > 0, entry.cost.isFinite, entry.cost >= 0,
+              index == 0 || entry.odometerKm >= fuelEntries[index - 1].odometerKm,
+              index == fuelEntries.count - 1 || entry.odometerKm <= fuelEntries[index + 1].odometerKm else { return false }
+        let old = fuelEntries[index]
+        fuelEntries[index] = entry
+        if index == fuelEntries.count - 1, odometerSetAt == old.date {
+            odometerKm = max(odometerKm + entry.odometerKm - old.odometerKm, 0)
+            odometerSetAt = entry.date
+        }
+        return true
+    }
+
+    public mutating func removeFuel(_ id: UUID) -> Bool {
+        guard let index = fuelEntries.firstIndex(where: { $0.id == id }) else { return false }
+        fuelEntries.remove(at: index)
+        return true
+    }
+
     public var tanks: [FuelTank] {
         var previous: FuelEntry?
         var litres = 0.0, cost = 0.0
