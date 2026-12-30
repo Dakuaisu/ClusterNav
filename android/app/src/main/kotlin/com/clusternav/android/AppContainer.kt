@@ -56,7 +56,8 @@ import kotlinx.coroutines.launch
 
 class AppContainer(
     context: Context,
-    val clock: RideClock = AndroidRideClock()
+    val clock: RideClock = AndroidRideClock(),
+    relayHost: String = BuildConfig.RELAY_HOST
 ) {
     val appContext: Context = context.applicationContext
     val prefs = appContext.getSharedPreferences("clusternav_prefs", Context.MODE_PRIVATE)
@@ -149,7 +150,7 @@ class AppContainer(
         storageDir = appContext.noBackupFilesDir,
         isEnabled = { settingsStore.settings.value.recoveryEnabled }
     )
-    val groupRide = GroupRideController(appContext, clock, locationSource, voiceGuide, appScope)
+    val groupRide = GroupRideController(appContext, clock, locationSource, voiceGuide, appScope, relayHost = relayHost)
     val ownNavigation = OwnNavigationController(
         context = appContext,
         clock = clock,

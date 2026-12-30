@@ -1,12 +1,16 @@
 package com.clusternav.android.group
 
 import android.app.Application
+import android.net.Uri
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
+import com.clusternav.android.AppContainer
+import com.clusternav.android.IntentHandlerTarget
+import com.clusternav.android.MainActivity
 import com.clusternav.android.ble.ScriptedBikeTransport
 import com.clusternav.android.googlemaps.GoogleMapsBridge
 import com.clusternav.android.location.AndroidLocationSource
@@ -172,5 +176,29 @@ class InvitationPrivacyTests {
         } finally {
             nav.shutdown()
         }
+    }
+
+    @Test
+    fun n250rideGroupDeepLinkWithOtherRelayOpensJoinPromptWithWarningAndClosesOverlay() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val container = AppContainer(app, ManualClock(), relayHost = "mine.example.com")
+        var openedGroup = false
+        var closedOverlay = false
+        MainActivity.dispatchDeepLink(
+            Uri.parse(deepInvite),
+            container,
+            IntentHandlerTarget(
+                onTab = {},
+                onOpenGroup = { openedGroup = true },
+                onCloseOverlay = { closedOverlay = true }
+            )
+        )
+        assertTrue("Expected GroupSheet to open", openedGroup)
+        assertTrue("Expected covering overlay to close", closedOverlay)
+        assertEquals(GroupInvite.fromSecretText(secret), container.groupRide.ui.value.offeredInvite)
+        val problem = container.groupRide.ui.value.inviteProblem
+        assertNotNull("Expected other-relay warning", problem)
+        assertTrue("Expected warning to mention other.example.com, got: $problem", problem!!.contains("other.example.com"))
+        assertFalse("Must never auto-join", container.groupRide.ui.value.active)
     }
 }

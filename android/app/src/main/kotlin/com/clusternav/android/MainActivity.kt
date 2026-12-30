@@ -103,7 +103,8 @@ internal enum class SubScreen {
 
 internal data class IntentHandlerTarget(
     val onTab: (MainTab) -> Unit,
-    val onOpenGroup: () -> Unit
+    val onOpenGroup: () -> Unit,
+    val onCloseOverlay: () -> Unit = {}
 )
 
 internal fun previousSubScreen(
@@ -174,7 +175,11 @@ class MainActivity : ComponentActivity() {
         val action = intent.action ?: return
         val target = IntentHandlerTarget(
             onTab = { requestedTab.value = it },
-            onOpenGroup = { requestedGroupSheet.value = true }
+            onOpenGroup = {
+                requestedSub.value = SubScreen.NONE
+                requestedGroupSheet.value = true
+            },
+            onCloseOverlay = { requestedSub.value = SubScreen.NONE }
         )
         when (action) {
             "com.clusternav.android.SHORTCUT_HOME" -> dispatchDeepLink(Uri.parse("n250ride://home"), container, target)
@@ -239,7 +244,7 @@ class MainActivity : ComponentActivity() {
         if (!container.settingsStore.settings.value.onboardingDone) return
         val bounded = MapLinkParser.boundedShareText(raw)
         if (GroupLink.looksLikeInvite(bounded)) {
-            val group = GroupLink.parse(bounded, BuildConfig.RELAY_HOST.takeIf { it.isNotBlank() })
+            val group = GroupLink.parse(bounded, container.groupRide.relayHost.takeIf { it.isNotBlank() })
             if (group != null && container.groupRide.isAvailable) {
                 container.groupRide.openInvite(group)
                 requestedSub.value = SubScreen.NONE
@@ -256,6 +261,16 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         internal fun dispatchDeepLink(uri: Uri, container: AppContainer, target: IntentHandlerTarget) {
+            val ownRelay = container.groupRide.relayHost.takeIf { it.isNotBlank() }
+            val inviteLink = GroupLink.parse(uri.toString(), ownRelay)
+            if (inviteLink != null) {
+                if (container.groupRide.isAvailable) {
+                    container.groupRide.openInvite(inviteLink)
+                    target.onCloseOverlay()
+                    target.onOpenGroup()
+                }
+                return
+            }
             val host = uri.host?.lowercase(java.util.Locale.ROOT).orEmpty()
             when (host) {
                 "home" -> {
@@ -284,10 +299,16 @@ class MainActivity : ComponentActivity() {
                 }
                 "join" -> {
                     val frag = uri.fragment ?: return
-                    val relay = BuildConfig.RELAY_HOST.takeIf { it.isNotBlank() }
-                    val parsed = GroupLink.parse("https://${relay ?: "relay.disabled.invalid"}/join#$frag", relay)
+                    val queryRelay = uri.getQueryParameter("relay")?.takeIf { it.isNotBlank() }
+                    val candidate = if (queryRelay != null) {
+                        "n250ride://group?relay=$queryRelay#$frag"
+                    } else {
+                        "https://${ownRelay ?: "relay.disabled.invalid"}/join#$frag"
+                    }
+                    val parsed = GroupLink.parse(candidate, ownRelay)
                     if (parsed != null && container.groupRide.isAvailable) {
                         container.groupRide.openInvite(parsed)
+                        target.onCloseOverlay()
                         target.onOpenGroup()
                     }
                 }
@@ -410,6 +431,7 @@ private fun AppShell(
     }
     LaunchedEffect(pendingGroup) {
         if (pendingGroup) {
+            sub = SubScreen.NONE
             showGroupSheet = true
             requestedGroupSheet.value = false
         }
@@ -691,7 +713,7 @@ private fun AppShell(
                     ridePlanStore = container.ridePlanStore,
                     groupFriendMarkers = friendMarkers,
                     showGroupButton = container.groupRide.isAvailable,
-                    relayHost = BuildConfig.RELAY_HOST.takeIf { it.isNotBlank() },
+                    relayHost = container.groupRide.relayHost.takeIf { it.isNotBlank() },
                     onOpenGroupInvite = { link ->
                         container.groupRide.openInvite(link)
                         sub = SubScreen.NONE

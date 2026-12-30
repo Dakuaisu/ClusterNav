@@ -77,7 +77,7 @@ class GroupRideController(
     private val location: AndroidLocationSource,
     private val voice: AndroidVoiceGuide,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
-    private val relayHost: String = BuildConfig.RELAY_HOST,
+    val relayHost: String = BuildConfig.RELAY_HOST,
     transportOverride: GroupTransportPort? = null,
     private val storageDir: File = context.noBackupFilesDir
 ) {
