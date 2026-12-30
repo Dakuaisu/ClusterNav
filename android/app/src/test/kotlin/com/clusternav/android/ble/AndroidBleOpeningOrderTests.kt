@@ -96,7 +96,9 @@ class AndroidBleOpeningOrderTests {
                 writtenDescriptors.add(value.copyOf())
                 true
             },
-            servicesProvider = { listOf(svc) }
+            servicesProvider = { listOf(svc) },
+            mtuRequester = { _, _ -> true },
+            serviceDiscoverer = { true }
         )
 
         var coordinatorReadyAtReadyTransition = false

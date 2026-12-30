@@ -19,6 +19,7 @@ import com.clusternav.core.domain.NavigationState
 import com.clusternav.core.domain.SessionId
 import com.clusternav.core.protocol.Maneuver
 import com.clusternav.core.protocol.TbtFrame
+import com.clusternav.core.session.DashboardDelivery
 import com.clusternav.core.session.SessionCoordinator
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -100,7 +101,9 @@ class AndroidBlePumpQueueTests {
                 rssiReader = {
                     rssiReads += 1
                     true
-                }
+                },
+                mtuRequester = { _, _ -> true },
+                serviceDiscoverer = { true }
             )
         }
 
@@ -275,6 +278,125 @@ class AndroidBlePumpQueueTests {
             assertTrue(
                 "Expected refused clear to retry automatically when deadline fires",
                 h.writtenFrames.any { it.second.contentEquals(TbtFrame.stop()) }
+            )
+        } finally {
+            h.close()
+        }
+    }
+
+    @Test
+    fun lostRssiCallbackTimesOutAndUnblocksSubsequentTurnWrite() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val h = BajajHarness(app, "pump-queue-lost-rssi")
+        try {
+            h.connectToReadyWithRssiInFlight()
+            h.writtenFrames.clear()
+
+            val sessionId = SessionId()
+            h.coordinator.beginSession(sessionId)
+            h.coordinator.receive(
+                NavigationSnapshot(
+                    session = sessionId,
+                    generation = h.coordinator.generation,
+                    observedAt = h.clock.now,
+                    state = NavigationState.Active,
+                    step = GuidanceStep(maneuver = Maneuver.TURN_LEFT, distanceMetres = 200, roadText = "MG Rd"),
+                    remainingMetres = 1_500,
+                    remainingSeconds = 120
+                )
+            )
+            // Never deliver onReadRemoteRssi; advance past 3 s op timeout.
+            h.clock.advance(3_100.milliseconds)
+            h.scope.advanceTimeBy(3_100L)
+            h.scope.runCurrent()
+
+            val navWrites = h.writtenFrames.filter { it.first == ClusterGATT.NAVIGATION }
+            assertTrue(
+                "Expected lost ReadRemoteRssi to time out and unblock navigation write",
+                navWrites.isNotEmpty()
+            )
+        } finally {
+            h.close()
+        }
+    }
+
+    @Test
+    fun spuriousWrongUuidWriteCallbackDoesNotCompletePumpWrite() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val h = BajajHarness(app, "pump-queue-wrong-uuid")
+        try {
+            h.link.connect(h.mac)
+            h.cb.onConnectionStateChange(h.gatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+            h.scope.runCurrent()
+            h.cb.onMtuChanged(h.gatt, 185, BluetoothGatt.GATT_SUCCESS)
+            h.scope.runCurrent()
+            h.cb.onServicesDiscovered(h.gatt, BluetoothGatt.GATT_SUCCESS)
+            h.scope.runCurrent()
+            assertTrue(h.link.state.value.isReady)
+            assertFalse("Initial clear must still be pending", h.coordinator.clearAcknowledged)
+
+            // Spurious callback arrives for STATUS characteristic while NAVIGATION clear is in flight.
+            h.cb.onCharacteristicWrite(h.gatt, h.statusCh, BluetoothGatt.GATT_SUCCESS)
+            h.scope.runCurrent()
+            assertFalse(
+                "Wrong-UUID write callback must NOT complete pump's NAVIGATION clear",
+                h.coordinator.clearAcknowledged
+            )
+            assertTrue(h.coordinator.delivery == DashboardDelivery.CLEAR_PENDING)
+            // Matching UUID callback still completes the in-flight NAVIGATION clear (proving wrong-UUID didn't pop it).
+            h.cb.onCharacteristicWrite(h.gatt, h.navCh, BluetoothGatt.GATT_SUCCESS)
+            h.scope.runCurrent()
+            assertTrue(h.coordinator.clearAcknowledged)
+        } finally {
+            h.close()
+        }
+    }
+
+    @Test
+    fun rawWriteWithoutResponseCallbackDoesNotTouchPumpOrRouter() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val h = BajajHarness(app, "pump-queue-raw-wwr")
+        try {
+            h.connectToReadyWithRssiInFlight()
+            h.cb.onReadRemoteRssi(h.gatt, -60, BluetoothGatt.GATT_SUCCESS)
+            h.scope.runCurrent()
+            // Start a fresh session + clear so coordinator is waiting for CLEAR_PENDING?
+            // Actually send raw WWR on NAV while coordinator clearAcknowledged is true; clear must NOT fire again.
+            val events = mutableListOf<com.clusternav.core.link.ClusterWriteEvent>()
+            h.link.onWriteEvent = { events.add(it) }
+            val sessionId = SessionId()
+            h.coordinator.beginSession(sessionId)
+            h.coordinator.receive(
+                NavigationSnapshot(
+                    session = sessionId,
+                    generation = h.coordinator.generation,
+                    observedAt = h.clock.now,
+                    state = NavigationState.Active,
+                    step = GuidanceStep(maneuver = Maneuver.TURN_LEFT, distanceMetres = 200, roadText = "MG Rd"),
+                    remainingMetres = 1_500,
+                    remainingSeconds = 120
+                )
+            )
+            // Complete start(), leave turn frame in flight? No, test while raw WWR is inFlight in gattQueue!
+            h.cb.onCharacteristicWrite(h.gatt, h.navCh, BluetoothGatt.GATT_SUCCESS)
+            h.scope.runCurrent()
+            h.cb.onCharacteristicWrite(h.gatt, h.navCh, BluetoothGatt.GATT_SUCCESS)
+            h.scope.runCurrent()
+            // Now bus is idle; enqueue a raw WWR to NAVIGATION, then submit Clear (held by busy queue), then complete raw WWR.
+            val err = h.link.rawWrite(byteArrayOf(0x01, 0x02), ClusterGATT.NAVIGATION, withResponse = false)
+            assertTrue("Expected raw WWR write to succeed, got $err", err == null)
+            events.clear()
+            h.coordinator.endSession()
+            assertFalse("Clear must not be acknowledged before it is even sent", h.coordinator.clearAcknowledged)
+            h.cb.onCharacteristicWrite(h.gatt, h.navCh, BluetoothGatt.GATT_SUCCESS)
+            h.scope.runCurrent()
+            assertFalse(
+                "RAW WWR completion callback must NOT falsely acknowledge pump's clear",
+                h.coordinator.clearAcknowledged
+            )
+            assertFalse(
+                "RAW WWR completion callback must NOT emit ClearAcknowledged",
+                events.contains(com.clusternav.core.link.ClusterWriteEvent.ClearAcknowledged)
             )
         } finally {
             h.close()

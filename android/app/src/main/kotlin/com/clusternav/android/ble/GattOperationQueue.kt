@@ -1,7 +1,13 @@
 package com.clusternav.android.ble
 
+import com.clusternav.core.domain.BluetoothUuid
+import com.clusternav.core.domain.MonotonicInstant
+import com.clusternav.core.domain.RideClock
 import com.clusternav.core.domain.WriteMode
 import com.clusternav.core.link.ClusterChannel
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Serializes all Android `BluetoothGatt` operations so strictly one operation is in flight
@@ -9,11 +15,16 @@ import com.clusternav.core.link.ClusterChannel
  * MTU request, service discovery, or RSSI read per connection.
  */
 class GattOperationQueue(
+    private val clock: RideClock,
     private val onIdle: () -> Unit = {},
-    private val onDeferredFailure: (GattOp) -> Unit = {}
+    private val onDeferredFailure: (GattOp) -> Unit = {},
+    private val onTimeout: (GattOp) -> Unit = {},
+    private val onOpStarted: () -> Unit = {}
 ) {
     sealed class GattOp {
+        val id: Long = nextOpId.incrementAndGet()
         abstract val kind: Kind
+        abstract val timeout: Duration
         abstract val start: () -> Boolean
 
         enum class Kind {
@@ -25,21 +36,32 @@ class GattOperationQueue(
             READ_RSSI
         }
 
-        class RequestMtu(override val start: () -> Boolean) : GattOp() {
+        class RequestMtu(
+            override val timeout: Duration = 5.seconds,
+            override val start: () -> Boolean
+        ) : GattOp() {
             override val kind = Kind.MTU
         }
 
-        class DiscoverServices(override val start: () -> Boolean) : GattOp() {
+        class DiscoverServices(
+            override val timeout: Duration = 15.seconds,
+            override val start: () -> Boolean
+        ) : GattOp() {
             override val kind = Kind.DISCOVER_SERVICES
         }
 
-        class WriteDescriptor(val uuid: String, override val start: () -> Boolean) : GattOp() {
+        class WriteDescriptor(
+            val uuid: String,
+            override val timeout: Duration = 3.seconds,
+            override val start: () -> Boolean
+        ) : GattOp() {
             override val kind = Kind.DESCRIPTOR_WRITE
         }
 
         class ReadCharacteristic(
             val uuid: String,
             val isSession: Boolean,
+            override val timeout: Duration = 3.seconds,
             override val start: () -> Boolean
         ) : GattOp() {
             override val kind = Kind.READ
@@ -50,13 +72,22 @@ class GattOperationQueue(
             val channel: ClusterChannel?,
             val mode: WriteMode,
             val source: WriteSource,
+            val rawId: Int? = null,
+            override val timeout: Duration = 3.seconds,
             override val start: () -> Boolean
         ) : GattOp() {
             override val kind = Kind.WRITE
         }
 
-        class ReadRemoteRssi(override val start: () -> Boolean) : GattOp() {
+        class ReadRemoteRssi(
+            override val timeout: Duration = 3.seconds,
+            override val start: () -> Boolean
+        ) : GattOp() {
             override val kind = Kind.READ_RSSI
+        }
+
+        companion object {
+            private val nextOpId = AtomicLong(0L)
         }
     }
 
@@ -70,21 +101,29 @@ class GattOperationQueue(
     private val pending = ArrayDeque<GattOp>()
     var inFlight: GattOp? = null
         private set
+    private var inFlightStartedAt: MonotonicInstant? = null
 
     val isBusy: Boolean
         get() = inFlight != null || pending.isNotEmpty()
 
+    val nextDeadline: MonotonicInstant?
+        get() {
+            val op = inFlight ?: return null
+            val started = inFlightStartedAt ?: return null
+            return started + op.timeout
+        }
+
     /**
      * Dispatches immediately if the GATT bus is completely idle; returns `false` without
-     * queueing if busy or if Android rejected the initiation. Used for
-     * [WriteMode.WITHOUT_RESPONSE] pump writes so [ClusterWritePump] never reports a
-     * clear as handed off before Android actually accepts it.
+     * queueing if busy or if Android rejected the initiation.
      */
     fun tryDispatchImmediate(op: GattOp): Boolean {
         if (isBusy) return false
         val started = runCatching { op.start() }.getOrDefault(false)
         if (!started) return false
         inFlight = op
+        inFlightStartedAt = clock.now
+        onOpStarted()
         return true
     }
 
@@ -97,26 +136,60 @@ class GattOperationQueue(
             val started = runCatching { op.start() }.getOrDefault(false)
             if (!started) return false
             inFlight = op
+            inFlightStartedAt = clock.now
+            onOpStarted()
             return true
         }
         pending.addLast(op)
         return true
     }
 
-    /**
-     * Marks the active GATT operation of [kind] completed, advances the queue, and notifies
-     * [onIdle] once the bus is free again. Returns the completed [GattOp] (if matched).
-     */
-    fun complete(kind: GattOp.Kind): GattOp? {
-        val current = inFlight
-        if (current == null || current.kind != kind) return null
+    fun completeWrite(uuid: String): GattOp.WriteCharacteristic? =
+        completeIf { it is GattOp.WriteCharacteristic && BluetoothUuid.matches(it.uuid, uuid) }
+            as? GattOp.WriteCharacteristic
+
+    fun completeRead(uuid: String): GattOp.ReadCharacteristic? =
+        completeIf { it is GattOp.ReadCharacteristic && BluetoothUuid.matches(it.uuid, uuid) }
+            as? GattOp.ReadCharacteristic
+
+    fun completeDescriptorWrite(uuid: String): GattOp.WriteDescriptor? =
+        completeIf {
+            it is GattOp.WriteDescriptor &&
+                (uuid.isEmpty() || BluetoothUuid.matches(it.uuid, uuid))
+        } as? GattOp.WriteDescriptor
+
+    fun completeMtu(): GattOp.RequestMtu? =
+        completeIf { it is GattOp.RequestMtu } as? GattOp.RequestMtu
+
+    fun completeDiscoverServices(): GattOp.DiscoverServices? =
+        completeIf { it is GattOp.DiscoverServices } as? GattOp.DiscoverServices
+
+    fun completeReadRssi(): GattOp.ReadRemoteRssi? =
+        completeIf { it is GattOp.ReadRemoteRssi } as? GattOp.ReadRemoteRssi
+
+    private fun completeIf(matches: (GattOp) -> Boolean): GattOp? {
+        val current = inFlight ?: return null
+        if (!matches(current)) return null
         inFlight = null
+        inFlightStartedAt = null
+        drain()
+        return current
+    }
+
+    fun tick(): GattOp? {
+        val current = inFlight ?: return null
+        val started = inFlightStartedAt ?: return null
+        if (clock.now < started + current.timeout) return null
+        inFlight = null
+        inFlightStartedAt = null
+        onTimeout(current)
         drain()
         return current
     }
 
     fun clear() {
         inFlight = null
+        inFlightStartedAt = null
         pending.clear()
     }
 
@@ -126,6 +199,8 @@ class GattOperationQueue(
             val started = runCatching { next.start() }.getOrDefault(false)
             if (started) {
                 inFlight = next
+                inFlightStartedAt = clock.now
+                onOpStarted()
                 return
             }
             onDeferredFailure(next)

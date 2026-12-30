@@ -25,7 +25,7 @@ class GattOperationQueueTests {
         val dispatched = mutableListOf<String>()
         var acceptNextWrite = true
         lateinit var pump: ClusterWritePump
-        val queue = GattOperationQueue(onIdle = { pump.transportReadyForWriteWithoutResponse() })
+        val queue = GattOperationQueue(clock = clock, onIdle = { pump.transportReadyForWriteWithoutResponse() })
 
         val transport = object : ClusterWriteTransport {
             override fun maximumWriteLength(mode: WriteMode): Int = 185
@@ -77,14 +77,14 @@ class GattOperationQueueTests {
         assertFalse(events.contains(ClusterWriteEvent.ClearHandedOff))
 
         // Descriptor completes -> packet 1 dispatches, bus flips busy again, NOT ClearHandedOff yet.
-        queue.complete(GattOperationQueue.GattOp.Kind.DESCRIPTOR_WRITE)
+        queue.completeDescriptorWrite("cccd")
         assertEquals(listOf("cccd", "write:48"), dispatched)
         assertFalse(transport.canSendWriteWithoutResponse)
         assertFalse(events.contains(ClusterWriteEvent.ClearHandedOff))
 
         // Refuse packet 2 -> ClearHandedOff must NEVER fire.
         acceptNextWrite = false
-        queue.complete(GattOperationQueue.GattOp.Kind.WRITE)
+        queue.completeWrite("nav")
         assertFalse(events.contains(ClusterWriteEvent.ClearHandedOff))
         assertTrue(events.contains(ClusterWriteEvent.Failed(ClusterChannel.NAVIGATION)))
 
@@ -95,15 +95,17 @@ class GattOperationQueueTests {
         clock.advance(retryDeadline!! - clock.now)
         pump.tick()
         assertFalse(events.contains(ClusterWriteEvent.ClearHandedOff))
-        queue.complete(GattOperationQueue.GattOp.Kind.WRITE)
+        queue.completeWrite("nav")
         assertTrue(events.contains(ClusterWriteEvent.ClearHandedOff))
     }
 
     @Test
     fun deferredWithResponseFailureReportsFailureAndResumesIdleCallback() {
+        val clock = ManualClock()
         val failures = mutableListOf<GattOperationQueue.GattOp>()
         var idleCount = 0
         val queue = GattOperationQueue(
+            clock = clock,
             onIdle = { idleCount++ },
             onDeferredFailure = { failures.add(it) }
         )
@@ -119,8 +121,48 @@ class GattOperationQueueTests {
                 )
             )
         )
-        queue.complete(GattOperationQueue.GattOp.Kind.READ_RSSI)
+        queue.completeReadRssi()
         assertEquals(1, failures.size)
+        assertFalse(queue.isBusy)
+        assertEquals(1, idleCount)
+    }
+
+    @Test
+    fun lostCallbackTimesOutAndUnblocksNextOperation() {
+        val clock = ManualClock()
+        val timedOut = mutableListOf<GattOperationQueue.GattOp>()
+        var idleCount = 0
+        val started = mutableListOf<String>()
+        val queue = GattOperationQueue(
+            clock = clock,
+            onIdle = { idleCount++ },
+            onTimeout = { timedOut.add(it) }
+        )
+        assertTrue(queue.enqueue(GattOperationQueue.GattOp.ReadRemoteRssi {
+            started.add("rssi")
+            true
+        }))
+        assertTrue(queue.enqueue(GattOperationQueue.GattOp.WriteCharacteristic(
+            uuid = "nav",
+            channel = ClusterChannel.NAVIGATION,
+            mode = WriteMode.WITH_RESPONSE,
+            source = GattOperationQueue.WriteSource.PUMP,
+            start = {
+                started.add("nav")
+                true
+            }
+        )))
+        clock.advance(kotlin.time.Duration.parse("2s"))
+        assertTrue(queue.tick() == null)
+        clock.advance(kotlin.time.Duration.parse("1s"))
+        val expired = queue.tick()
+        assertTrue(expired is GattOperationQueue.GattOp.ReadRemoteRssi)
+        assertEquals(1, timedOut.size)
+        assertEquals(listOf("rssi", "nav"), started)
+        // Wrong UUID write callback must NOT complete nav write.
+        assertTrue(queue.completeWrite("status") == null)
+        assertTrue(queue.isBusy)
+        assertTrue(queue.completeWrite("nav") != null)
         assertFalse(queue.isBusy)
         assertEquals(1, idleCount)
     }

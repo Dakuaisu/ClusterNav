@@ -42,6 +42,18 @@ class WriteCompletionRouter(
     fun isPending(id: Int): Boolean =
         raw.values.any { id in it }
 
+    fun cancelRaw(id: Int): Boolean {
+        val it = raw.entries.iterator()
+        while (it.hasNext()) {
+            val entry = it.next()
+            if (entry.value.remove(id)) {
+                if (entry.value.isEmpty()) it.remove()
+                return true
+            }
+        }
+        return false
+    }
+
     fun complete(characteristic: String): Owner {
         val key = BluetoothUuid.canonical(characteristic)
         val queue = raw[key]
