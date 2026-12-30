@@ -1166,10 +1166,16 @@ class OwnNavigationController(
         val guidedPoints = route.steps.flatMap { it.points }
         routeLine = RouteLine.of(route)
         activeFollow = follow
-        activeJoinAlong = joinAlong
-        activeApproaching = approach != null
-        if (isNewRide && follow != null) {
-            lineProgressAlong = if (approach != null) null else joinAlong
+        if (follow == null) {
+            activeApproaching = false
+            activeJoinAlong = 0.0
+            lineProgressAlong = null
+        } else {
+            activeJoinAlong = joinAlong
+            activeApproaching = approach != null
+            if (isNewRide) {
+                lineProgressAlong = if (approach != null) null else joinAlong
+            }
         }
         lastEstimateSpokeForSeq = null
         lastSpeedOnRoute = null
@@ -1203,7 +1209,11 @@ class OwnNavigationController(
             followRider = true,
             blockedRoadsCount = blockedRoads.size,
             isSimulating = false,
-            routeApproach = approach,
+            routeApproach = if (follow == null) null else approach,
+            nearestSkips = if (follow == null) null else _ui.value.nearestSkips,
+            joinsNearest = if (follow == null) false else _ui.value.joinsNearest,
+            activeElevation = if (follow == null) null else _ui.value.activeElevation,
+            activeWaypoints = if (follow == null) emptyList() else _ui.value.activeWaypoints,
             routeBack = null
         )
         _state.value = NavigationSourceState(mode, NavigationState.Idle, null, clearedHealth.primary.message)
@@ -1642,25 +1652,36 @@ class OwnNavigationController(
         val admitted = lastAdmittedFix ?: location.latestFix.value
         val origin = admitted?.sample?.coordinate ?: return
         val follow = activeFollow
+        val side = settingsStore.settings.value.drivingSide.resolved()
+        var spliceJoinAlong: Double? = null
+        var routeDestination = ctx.activeTarget.coordinate
         if (follow != null) {
-            val side = settingsStore.settings.value.drivingSide.resolved()
-            when (val join = follow.line.join(origin, progress = lineProgressAlong, resuming = false)) {
-                is RouteLine.Join.OnLine -> {
-                    val onLineRoute = follow.line.route(join.along, leadIn = null, drivingSide = side)
-                    activeApproaching = false
-                    activeJoinAlong = join.along
-                    lineProgressAlong = join.along
-                    beginNavigationWithRoute(ctx, onLineRoute, isNewRide = false, follow = follow, joinAlong = join.along, approach = null)
-                    return
-                }
-                is RouteLine.Join.Reach -> {
-                    if (!router.canRoute(origin, join.coordinate)) {
-                        activeApproaching = true
-                        _ui.value = _ui.value.copy(
-                            routeApproach = RouteApproach.between(origin, join.coordinate)
-                        )
+            if (blockedRoads.isEmpty()) {
+                when (val join = follow.line.join(origin, progress = lineProgressAlong, resuming = false)) {
+                    is RouteLine.Join.OnLine -> {
+                        val onLineRoute = follow.line.route(join.along, leadIn = null, drivingSide = side)
+                        activeApproaching = false
+                        activeJoinAlong = join.along
+                        lineProgressAlong = join.along
+                        beginNavigationWithRoute(ctx, onLineRoute, isNewRide = false, follow = follow, joinAlong = join.along, approach = null)
                         return
                     }
+                    is RouteLine.Join.Reach -> {
+                        if (!router.canRoute(origin, join.coordinate)) {
+                            activeApproaching = true
+                            _ui.value = _ui.value.copy(
+                                routeApproach = RouteApproach.between(origin, join.coordinate)
+                            )
+                            return
+                        }
+                    }
+                }
+            } else {
+                val after = maxOf(lineProgressAlong ?: 0.0, 0.0)
+                val pastBlockAlong = blockedRoads.mapNotNull { it.endOn(follow.line, after) }.maxOrNull()
+                if (pastBlockAlong != null && pastBlockAlong < follow.line.length - 5.0) {
+                    spliceJoinAlong = pastBlockAlong
+                    routeDestination = follow.line.pointAt(pastBlockAlong)
                 }
             }
         }
@@ -1685,7 +1706,7 @@ class OwnNavigationController(
         val s = settingsStore.settings.value
         val query = DirectionsQuery(
             origin = origin,
-            destination = target.coordinate,
+            destination = routeDestination,
             avoidTolls = s.avoidTolls,
             avoidHighways = s.avoidHighways,
             heading = if (blockedRoads.isNotEmpty()) null else admitted.sample.travelCourse,
@@ -1727,10 +1748,28 @@ class OwnNavigationController(
                         0
                     }
                     val chosen = allowed[idx]
+                    val finalRoute = if (follow != null && spliceJoinAlong != null) {
+                        follow.line.route(spliceJoinAlong, leadIn = chosen.route, drivingSide = side)
+                    } else {
+                        chosen.route
+                    }
+                    val nextFollow = when {
+                        follow != null && spliceJoinAlong != null -> follow
+                        follow != null && blockedRoads.isNotEmpty() -> null
+                        else -> activeFollow
+                    }
+                    val nextJoinAlong = when {
+                        nextFollow != null && spliceJoinAlong != null -> spliceJoinAlong
+                        nextFollow != null -> activeJoinAlong
+                        else -> 0.0
+                    }
                     beginNavigationWithRoute(
                         ctx = ctx,
-                        route = chosen.route,
+                        route = finalRoute,
                         isNewRide = false,
+                        follow = nextFollow,
+                        joinAlong = nextJoinAlong,
+                        approach = null,
                         takeOverFrom = oldEngine?.let { it to origin }
                     )
                 }
@@ -1767,14 +1806,16 @@ class OwnNavigationController(
             coordinator.beginReroute(rid, currentSession)
         }
         val s = settingsStore.settings.value
+        val finalChanged = nextContext.itinerary.final != _ui.value.activeContext?.itinerary?.final
+        val activeAvoid = if (finalChanged) emptyList() else blockedRoads.toList()
         val query = DirectionsQuery(
             origin = origin,
             destination = target.coordinate,
             avoidTolls = s.avoidTolls,
             avoidHighways = s.avoidHighways,
-            heading = if (blockedRoads.isNotEmpty()) null else admitted.sample.travelCourse,
-            alternatives = blockedRoads.isNotEmpty(),
-            avoiding = blockedRoads.toList()
+            heading = if (activeAvoid.isNotEmpty()) null else admitted.sample.travelCourse,
+            alternatives = activeAvoid.isNotEmpty(),
+            avoiding = activeAvoid
         )
         router.route(query) { result ->
             val currentOp = activeOperation
@@ -1796,13 +1837,17 @@ class OwnNavigationController(
                         reportRouteFailure(RouteRequestFailure.NoRoute)
                         return@route
                     }
+                    if (finalChanged) {
+                        blockedRoads.clear()
+                    }
+                    val keepFollow = activeFollow?.takeIf { nextContext.savedRoute != null && nextContext.isFinalLeg }
                     recoveryStore.recordCommitted(nextContext, rideStartedAtMs, clock.wallNowMs)
                     beginNavigationWithRoute(
                         ctx = nextContext,
                         route = chosen.route,
                         isNewRide = false,
-                        follow = activeFollow?.takeIf { nextContext.savedRoute != null && nextContext.isFinalLeg },
-                        joinAlong = activeJoinAlong,
+                        follow = keepFollow,
+                        joinAlong = if (keepFollow != null) activeJoinAlong else 0.0,
                         approach = null
                     )
                 }
