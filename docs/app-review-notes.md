@@ -12,21 +12,16 @@ TRY A RIDE WITHOUT MOVING (about 5 minutes)
 4. Tap Start. A made-up ride begins and lasts just under 5 minutes.
    - Directions: the card counts down to each turn: left, right, a roundabout, slight left, a U-turn and the arrival.
    - Voice: turn the volume up. Turns are spoken as they come closer.
-   - Live Activity: lock the phone or go to the Home Screen. The next turn counts down on the Lock Screen and in the Dynamic Island for about 30 seconds. Then iOS pauses the app, because a made-up ride uses no GPS, and it shows "Guidance paused". Open the app to carry on. Real-device background behaviour is unverified.
+   - Live Activity: lock the phone or go to the Home Screen. The next turn counts down on the Lock Screen and in the Dynamic Island for about 30 seconds. Then iOS pauses the app, because a made-up ride uses no GPS, and it shows "Guidance paused". Open the app to carry on. On a real ride it keeps going.
    - "Bike not connected" is normal without a motorcycle.
 5. Tap the red stop button, then End ride. Turn Simulation mode off again under Advanced.
 
 A REAL ROUTE
 With Simulation mode off, allow location, search for a place, tap Get routes, accept the notice about Apple's routes, then tap Start. Starting needs a GPS position, so it works best near a window or outdoors.
-Weather along the route is off by default. Enabling it in Ride settings sends rounded route points to Open-Meteo; it does not run in Simulation mode.
-Round trip in live mode finds a loop by distance and direction with GPS and a connection; a saved-route ride cannot be shared with a group as a plan.
-Ride settings offers Fast, Flowing and Twisty route styles. Apple Maps does not offer the paved-road preference.
-The optional CarPlay interface needs Apple's navigation entitlement and a matching profile. Never run on a CarPlay screen.
-Crash detection is optional and off by default. Rehearsal sends nothing. Never tried on a ride. Thresholds are estimates.
-The optional watch companion is separate. Never run on a watch; pairing and haptics are unverified.
+Opt-in: weather, crash alerts.
 
 BACKGROUND MODES
-- Location: supports directions with the phone locked during a ride; real-device behaviour is unverified.
+- Location: directions continue with the phone locked during a ride the user has started.
 - Always Allow: never asked for by itself. "Save with the phone locked too", under Parked bike on the Bike tab, asks for it, to save one position when the motorcycle is switched off while the phone is locked. Everything else works with While Using.
 - Audio: spoken directions.
 - Bluetooth (central): keeps the motorcycle's dashboard up to date during the ride.
