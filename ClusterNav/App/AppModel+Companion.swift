@@ -4,7 +4,7 @@ extension AppModel {
     func updateCompanion() {
         let scope = companionScope
         let crash = crashWatch.companionAlert
-        let session = isRiding ? scope.session : crash.map { SessionID($0.id) }
+        let session = isRiding ? scope.session : (freeRide.map { SessionID($0.id.raw) } ?? crash.map { SessionID($0.id) })
         let generation = isRiding ? scope.generation : RouteGeneration(0)
         var hazards: [WeatherHazard] = []
         if isRiding, weatherAlongRoute, let first = weather.forecasts.first {

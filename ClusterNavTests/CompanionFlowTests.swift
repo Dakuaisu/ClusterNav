@@ -70,4 +70,41 @@ struct CompanionFlowTests {
         #expect(events.contains(.arrival) && events.last == .stopped)
         #expect(h.model.companion.state.session == nil)
     }
+
+    @Test func justRideHasAStableCompanionScopeUntilItEnds() throws {
+        let h = RideHarness()
+        h.model.startFreeRide()
+        let ride = try #require(h.model.freeRide)
+        let session = try #require(h.model.companion.state.session)
+        #expect(session == SessionID(ride.id.raw) && h.model.companion.state.generation == RouteGeneration(0))
+        #expect(h.model.companion.state.navigation == nil)
+        h.model.updateCompanion()
+        #expect(h.model.companion.state.session == session)
+        var events: [CompanionFeed.Event] = []
+        h.model.companion.onEvents = { events += $0 }
+        h.model.stopNavigation()
+        #expect(h.model.companion.state.session == nil && events.last == .stopped)
+    }
+
+    @Test func justRideReceivesAndWithdrawsAGroupSOSWithoutDirections() throws {
+        let relay = FakeRelay()
+        let rider = RideHarness(relay: relay)
+        let friend = RideHarness(relay: relay)
+        rider.model.group.name = "Asha"
+        friend.model.group.name = "Ravi"
+        rider.model.startGroup()
+        friend.model.joinGroup(try #require(rider.model.group.membership?.invite))
+        rider.model.startFreeRide()
+        let session = try #require(rider.model.companion.state.session)
+        var events: [CompanionFeed.Event] = []
+        rider.model.companion.onEvents = { events += $0 }
+        friend.model.group.say(.help)
+        let call = try #require(rider.model.companion.state.calls.first)
+        #expect(call.text == "Ravi: needs help" && events.contains(.groupSOS(call)))
+        #expect(rider.model.companion.state.session == session && rider.model.companion.state.navigation == nil)
+        friend.model.group.say(.allGood)
+        #expect(rider.model.companion.state.calls.isEmpty && rider.model.companion.state.session == session)
+        rider.model.stopNavigation()
+        #expect(rider.model.companion.state.session == nil && events.last == .stopped)
+    }
 }

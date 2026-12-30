@@ -2232,6 +2232,7 @@ final class AppModel {
         crashWatch.setRideActive(true)
         provider.startRoaming()
         updateHealth()
+        updateCompanion()
     }
 
     private var freeRideBlocker: String? {
