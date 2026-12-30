@@ -169,7 +169,8 @@ class AppContainer(
         scope = appScope,
         routeLibrary = routeLibrary,
         ridePlanStore = ridePlanStore,
-        heldRoutes = heldRoutes
+        heldRoutes = heldRoutes,
+        incomingInbox = incomingInbox
     )
     val incomingLinkRouter = IncomingLinkRouter(
         inbox = incomingInbox,

@@ -464,17 +464,17 @@ fun RideScreen(
                     onAddWaitingAsStop = { item ->
                         item.coordinate?.let { c ->
                             ownNav.addStopWhileRiding(
-                                RideDestination(coordinate = c, label = item.label ?: "Stop", provenance = item.provenance)
+                                RideDestination(coordinate = c, label = item.label ?: "Stop", provenance = item.provenance),
+                                inboxItemId = item.id
                             )
-                            incomingInbox?.consume(item.id)
                         }
                     },
                     onReplaceWithWaiting = { item ->
                         item.coordinate?.let { c ->
                             ownNav.replaceDestinationWhileRiding(
-                                RideDestination(coordinate = c, label = item.label ?: "Destination", provenance = item.provenance)
+                                RideDestination(coordinate = c, label = item.label ?: "Destination", provenance = item.provenance),
+                                inboxItemId = item.id
                             )
-                            incomingInbox?.consume(item.id)
                         }
                     },
                     onDiscardWaiting = { item -> incomingInbox?.remove(item.id) },

@@ -8,6 +8,8 @@ import com.clusternav.android.location.AndroidLocationSource
 import com.clusternav.android.location.LocationOwner
 import com.clusternav.android.packs.OfflinePackStore
 import com.clusternav.android.persistence.HeldRoutes
+import com.clusternav.android.persistence.IncomingInbox
+import com.clusternav.android.persistence.IncomingStatus
 import com.clusternav.android.persistence.RecoveryStore
 import com.clusternav.android.persistence.RidePlanStore
 import com.clusternav.android.persistence.RideSettingsStore
@@ -115,7 +117,8 @@ data class PendingDestination(
     val coordinate: Coordinate,
     val label: String,
     val provenance: DestinationProvenance = DestinationProvenance.MANUAL,
-    val stops: List<RideDestination> = emptyList()
+    val stops: List<RideDestination> = emptyList(),
+    val inboxItemId: String? = null
 )
 
 data class OwnRideUiState(
@@ -202,7 +205,8 @@ class OwnNavigationController(
     ),
     private val routeLibrary: RouteLibrary? = null,
     private val ridePlanStore: RidePlanStore? = null,
-    private val heldRoutes: HeldRoutes? = null
+    private val heldRoutes: HeldRoutes? = null,
+    private val incomingInbox: IncomingInbox? = null
 ) : NavigationSource {
     override val mode: NavigationMode = NavigationMode.OWN_NAVIGATION
 
@@ -228,7 +232,8 @@ class OwnNavigationController(
         val context: RideContext,
         val session: SessionId?,
         val sourceGeneration: RouteGeneration?,
-        val isPreview: Boolean
+        val isPreview: Boolean,
+        val inboxItemId: String? = null
     )
 
     private data class WaitingPlan(
@@ -258,6 +263,7 @@ class OwnNavigationController(
     private var previewFollow: FollowedRoute? = null
     private var previewJoinAlong: Double = 0.0
     private var previewApproach: RouteApproach? = null
+    private var previewInboxItemId: String? = null
     private var freeRideAccumulator: com.clusternav.core.history.RideAccumulator? = null
     private var freeRideLastSampleMs: Long = 0L
     private var lastNavStateLogged: NavigationState? = null
@@ -422,8 +428,16 @@ class OwnNavigationController(
         coordinate: Coordinate,
         label: String,
         provenance: DestinationProvenance = DestinationProvenance.MANUAL,
-        stops: List<RideDestination> = emptyList()
+        stops: List<RideDestination> = emptyList(),
+        inboxItemId: String? = null
     ) {
+        val prevPendingId = _ui.value.pendingDestination?.inboxItemId
+        if (prevPendingId != null && prevPendingId != inboxItemId) {
+            incomingInbox?.setStatus(prevPendingId, IncomingStatus.PENDING)
+        }
+        if (previewInboxItemId != null && previewInboxItemId != inboxItemId) {
+            restorePreviewInboxItem()
+        }
         retireOperation()
         _ui.value = _ui.value.copy(
             phase = OwnRidePhase.CONFIRMING,
@@ -431,7 +445,8 @@ class OwnNavigationController(
                 coordinate = coordinate,
                 label = label.trim(),
                 provenance = provenance,
-                stops = stops.take(Itinerary.MAX_STOPS)
+                stops = stops.take(Itinerary.MAX_STOPS),
+                inboxItemId = inboxItemId
             ),
             routeError = null
         )
@@ -470,6 +485,7 @@ class OwnNavigationController(
             label = cleanLabel,
             provenance = pending.provenance
         )
+        previewInboxItemId = pending.inboxItemId
         _ui.value = _ui.value.copy(pendingDestination = null)
         planTo(dest, stops = stops.take(Itinerary.MAX_STOPS))
     }
@@ -477,6 +493,10 @@ class OwnNavigationController(
     fun cancelDestination() {
         cancelPendingRoute()
         retireOperation()
+        _ui.value.pendingDestination?.inboxItemId?.let {
+            incomingInbox?.setStatus(it, IncomingStatus.PENDING)
+        }
+        restorePreviewInboxItem()
         resumingRideId = null
         resumingStartedAtMs = 0L
         previewFollow = null
@@ -960,6 +980,7 @@ class OwnNavigationController(
         if (!router.canRoute(origin, target.coordinate)) {
             cancelPendingRoute()
             retireOperation()
+            restorePreviewInboxItem()
             _ui.value = _ui.value.copy(
                 phase = OwnRidePhase.PREVIEW,
                 destination = destination,
@@ -998,6 +1019,7 @@ class OwnNavigationController(
                     com.clusternav.core.routing.RouteRequestDenial.InvalidDestinationCount -> DiagnosticsLog.RouteRequestSummary.DENIED_INVALID
                 }
                 onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.RouteRequest(denial))
+                restorePreviewInboxItem()
                 return
             }
         }
@@ -1057,6 +1079,7 @@ class OwnNavigationController(
                 }
                 is RouteResult.Failure -> {
                     onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.RouteRequest(routeFailureSummary(result.error)))
+                    restorePreviewInboxItem()
                     _ui.value = _ui.value.copy(
                         isCalculating = false,
                         candidates = emptyList(),
@@ -1197,6 +1220,7 @@ class OwnNavigationController(
         coordinator.bend = null
         voice.newRoute()
         if (isNewRide) {
+            consumePreviewInboxItem()
             lastAdmittedFix = location.latestFix.value
             val isResuming = resumingRideId == ctx.id
             if (isResuming) {
@@ -1310,6 +1334,10 @@ class OwnNavigationController(
         previewFollow = null
         previewJoinAlong = 0.0
         previewApproach = null
+        _ui.value.pendingDestination?.inboxItemId?.let {
+            incomingInbox?.setStatus(it, IncomingStatus.PENDING)
+        }
+        restorePreviewInboxItem()
         cancelPendingRoute()
         retireOperation()
         if (ownedSession != null && coordinator.session == ownedSession) {
@@ -1395,29 +1423,41 @@ class OwnNavigationController(
         }
     }
 
-    fun addStopWhileRiding(stop: RideDestination): String? {
-        val ctx = _ui.value.activeContext ?: return "No active ride."
+    fun addStopWhileRiding(stop: RideDestination, inboxItemId: String? = null): String? {
+        val ctx = _ui.value.activeContext ?: run {
+            inboxItemId?.let { incomingInbox?.setStatus(it, IncomingStatus.PENDING) }
+            return "No active ride."
+        }
         return when (val outcome = ItineraryPolicy.addStop(stop, ctx)) {
             is ItineraryPolicy.Outcome.Success -> {
-                requestReplacementRoute(outcome.context, expectedPhase = OwnRidePhase.NAVIGATING)
+                requestReplacementRoute(outcome.context, expectedPhase = OwnRidePhase.NAVIGATING, inboxItemId = inboxItemId)
                 null
             }
-            is ItineraryPolicy.Outcome.Failure -> when (outcome.refusal) {
-                ItineraryPolicy.Refusal.TOO_MANY_STOPS -> "Up to 8 stops can be added."
-                ItineraryPolicy.Refusal.WRONG_PHASE -> "Finish or continue from your current stop first."
+            is ItineraryPolicy.Outcome.Failure -> {
+                inboxItemId?.let { incomingInbox?.setStatus(it, IncomingStatus.PENDING) }
+                when (outcome.refusal) {
+                    ItineraryPolicy.Refusal.TOO_MANY_STOPS -> "Up to 8 stops can be added."
+                    ItineraryPolicy.Refusal.WRONG_PHASE -> "Finish or continue from your current stop first."
+                }
             }
         }
     }
 
-    fun replaceDestinationWhileRiding(destination: RideDestination): String? {
-        val ctx = _ui.value.activeContext ?: return "No active ride."
+    fun replaceDestinationWhileRiding(destination: RideDestination, inboxItemId: String? = null): String? {
+        val ctx = _ui.value.activeContext ?: run {
+            inboxItemId?.let { incomingInbox?.setStatus(it, IncomingStatus.PENDING) }
+            return "No active ride."
+        }
         val next = RideContext.of(
             id = ctx.id,
             itinerary = Itinerary(final = destination, stops = emptyList()),
             preferences = ctx.preferences,
             savedRoute = null
-        ) ?: return "Invalid destination."
-        requestReplacementRoute(next, expectedPhase = OwnRidePhase.NAVIGATING)
+        ) ?: run {
+            inboxItemId?.let { incomingInbox?.setStatus(it, IncomingStatus.PENDING) }
+            return "Invalid destination."
+        }
+        requestReplacementRoute(next, expectedPhase = OwnRidePhase.NAVIGATING, inboxItemId = inboxItemId)
         return null
     }
 
@@ -1852,25 +1892,42 @@ class OwnNavigationController(
         }
     }
 
-    private fun requestReplacementRoute(nextContext: RideContext, expectedPhase: OwnRidePhase) {
-        if (_ui.value.phase != expectedPhase) return
+    private fun requestReplacementRoute(
+        nextContext: RideContext,
+        expectedPhase: OwnRidePhase,
+        inboxItemId: String? = null
+    ) {
+        if (inboxItemId != null) {
+            incomingInbox?.setStatus(inboxItemId, IncomingStatus.RESERVED)
+        }
+        if (_ui.value.phase != expectedPhase) {
+            inboxItemId?.let { incomingInbox?.setStatus(it, IncomingStatus.PENDING) }
+            return
+        }
         val admitted = lastAdmittedFix ?: location.latestFix.value
         val origin = admitted?.sample?.coordinate
         if (origin == null) {
+            inboxItemId?.let { incomingInbox?.setStatus(it, IncomingStatus.PENDING) }
             reportRouteFailure(RouteRequestFailure.Other("Waiting for GPS position"))
             return
         }
         val currentSession = sessionId
         val expectedGen = generation
         if (!canDispatchOrQueue(isExplicit = true) {
-                requestReplacementRoute(nextContext, expectedPhase)
+                requestReplacementRoute(nextContext, expectedPhase, inboxItemId)
             }
         ) {
+            if (!routeGatePolicyAllows()) {
+                inboxItemId?.let { incomingInbox?.setStatus(it, IncomingStatus.PENDING) }
+            }
             return
         }
         retireOperation()
         val auth = routeGate.authorize(destinationCount = 1)
-        val ticket = (auth as? RouteAuthorization.Authorized)?.ticket ?: return
+        val ticket = (auth as? RouteAuthorization.Authorized)?.ticket ?: run {
+            inboxItemId?.let { incomingInbox?.setStatus(it, IncomingStatus.PENDING) }
+            return
+        }
         val rid = UUID.randomUUID()
         val target = nextContext.activeTarget
         val op = ActiveRouteOperation(
@@ -1880,7 +1937,8 @@ class OwnNavigationController(
             context = nextContext,
             session = currentSession,
             sourceGeneration = expectedGen,
-            isPreview = expectedPhase == OwnRidePhase.AT_STOP
+            isPreview = expectedPhase == OwnRidePhase.AT_STOP,
+            inboxItemId = inboxItemId
         )
         activeOperation = op
         if (expectedPhase == OwnRidePhase.NAVIGATING && currentSession != null) {
@@ -1911,13 +1969,18 @@ class OwnNavigationController(
                 expectedPhase == OwnRidePhase.AT_STOP ||
                     (sessionId == op.session && coordinator.session == op.session && generation == op.sourceGeneration)
                 )
-            if (!stillValid) return@route
+            if (!stillValid) {
+                op.inboxItemId?.let { incomingInbox?.setStatus(it, IncomingStatus.PENDING) }
+                return@route
+            }
             when (result) {
                 is RouteResult.Success -> {
                     val chosen = result.value.firstOrNull() ?: run {
+                        op.inboxItemId?.let { incomingInbox?.setStatus(it, IncomingStatus.PENDING) }
                         reportRouteFailure(RouteRequestFailure.NoRoute)
                         return@route
                     }
+                    op.inboxItemId?.let { incomingInbox?.consume(it) }
                     if (finalChanged) {
                         blockedRoads.clear()
                     }
@@ -1932,7 +1995,10 @@ class OwnNavigationController(
                         approach = null
                     )
                 }
-                is RouteResult.Failure -> reportRouteFailure(result.error)
+                is RouteResult.Failure -> {
+                    op.inboxItemId?.let { incomingInbox?.setStatus(it, IncomingStatus.PENDING) }
+                    reportRouteFailure(result.error)
+                }
             }
         }
     }
@@ -2000,9 +2066,22 @@ class OwnNavigationController(
         return true
     }
 
+    private fun restorePreviewInboxItem() {
+        val id = previewInboxItemId ?: return
+        previewInboxItemId = null
+        incomingInbox?.setStatus(id, IncomingStatus.PENDING)
+    }
+
+    private fun consumePreviewInboxItem() {
+        val id = previewInboxItemId ?: return
+        previewInboxItemId = null
+        incomingInbox?.consume(id)
+    }
+
     private fun retireOperation() {
         val op = activeOperation ?: return
         activeOperation = null
+        op.inboxItemId?.let { incomingInbox?.setStatus(it, IncomingStatus.PENDING) }
         routeGate.finish(op.ticket)
         onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.RouteRequest(DiagnosticsLog.RouteRequestSummary.CANCELLED))
         if (!op.isPreview) {

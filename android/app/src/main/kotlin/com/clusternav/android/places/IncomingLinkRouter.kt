@@ -98,7 +98,8 @@ class IncomingLinkRouter(
         ownNav.propose(
             coordinate = coord,
             label = item.label ?: String.format(Locale.ROOT, "%.5f, %.5f", coord.latitude, coord.longitude),
-            provenance = item.provenance
+            provenance = item.provenance,
+            inboxItemId = item.id
         )
     }
 
