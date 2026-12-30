@@ -19,6 +19,7 @@ struct WatchSnapshot: Codable, Equatable, Sendable {
     let distance: String?
     let guidanceExpiresAt: Date?
     var crash: WatchCrash?
+    var confirmedArrival: Bool? = nil
 
     func positionIsFresh(at now: Date) -> Bool {
         guard scope != nil, let guidanceExpiresAt else { return false }
@@ -31,6 +32,21 @@ struct WatchSnapshot: Codable, Equatable, Sendable {
 
     func currentCrash(at now: Date) -> WatchCrash? {
         WatchTiming.isFresh(capturedAt, at: now) ? crash : nil
+    }
+
+    var directionAccessibilityLabel: String {
+        switch symbol {
+        case "arrow.turn.up.left", "arrow.up.left": "Turn left"
+        case "arrow.turn.up.right", "arrow.up.right": "Turn right"
+        case "arrow.uturn.left": "U-turn left"
+        case "arrow.uturn.right": "U-turn right"
+        case "arrow.triangle.merge": "Merge"
+        case "arrow.triangle.turn.up.right.circle": "Roundabout"
+        case "ferry": "Ferry"
+        case "flag.checkered": confirmedArrival == true ? "Arrived" : "Approaching destination"
+        case "arrow.up": "Continue straight"
+        default: "Follow directions on the phone"
+        }
     }
 }
 

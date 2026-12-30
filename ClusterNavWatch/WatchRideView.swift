@@ -50,7 +50,7 @@ struct WatchRideView: View {
                   let symbol = snapshot.symbol, let distance = snapshot.distance {
             Image(systemName: symbol)
                 .font(.system(size: 48, weight: .bold))
-                .accessibilityLabel(directionLabel(symbol))
+                .accessibilityLabel(snapshot.directionAccessibilityLabel)
                 .accessibilityIdentifier("watchDirection")
             Text(distance).font(.title2.bold()).monospacedDigit()
         } else {
@@ -67,18 +67,4 @@ struct WatchRideView: View {
         }
     }
 
-    private func directionLabel(_ symbol: String) -> String {
-        switch symbol {
-        case "arrow.turn.up.left", "arrow.up.left": "Turn left"
-        case "arrow.turn.up.right", "arrow.up.right": "Turn right"
-        case "arrow.uturn.left": "U-turn left"
-        case "arrow.uturn.right": "U-turn right"
-        case "arrow.triangle.merge": "Merge"
-        case "arrow.triangle.turn.up.right.circle": "Roundabout"
-        case "ferry": "Ferry"
-        case "flag.checkered": "Arrived"
-        case "arrow.up": "Continue straight"
-        default: "Follow directions on the phone"
-        }
-    }
 }

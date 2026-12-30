@@ -68,6 +68,17 @@ struct WatchMessageTests {
         #expect(!state.guidanceIsFresh(at: now.addingTimeInterval(5)))
     }
 
+    @Test func olderSnapshotsWithoutArrivalConfirmationStayApproaching() throws {
+        let old = WatchSnapshot(stream: UUID(), revision: 1, capturedAt: now,
+                                scope: WatchScope(session: UUID(), generation: 0), symbol: "flag.checkered",
+                                distance: "200 m", guidanceExpiresAt: now.addingTimeInterval(5), crash: nil)
+        let data = try JSONEncoder().encode(old)
+        let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(object["confirmedArrival"] == nil)
+        let decoded = try JSONDecoder().decode(WatchSnapshot.self, from: data)
+        #expect(decoded.confirmedArrival == nil && decoded.directionAccessibilityLabel == "Approaching destination")
+    }
+
     @Test func expiredGuidanceCannotProduceAFreshlyDeliveredTurnCue() {
         var inbox = WatchInbox()
         let event = WatchEvent(id: UUID(), sentAt: now.addingTimeInterval(4.9), snapshot: snapshot(), cue: .left)
