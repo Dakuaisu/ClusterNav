@@ -24,6 +24,7 @@ import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
 import com.clusternav.core.domain.BikeLinkFailure
 import com.clusternav.core.domain.BikeLinkState
+import com.clusternav.core.domain.BluetoothUuid
 import com.clusternav.core.domain.BluetoothUnavailableReason
 import com.clusternav.core.domain.CharacteristicProperties
 import com.clusternav.core.domain.ClusterGATT
@@ -894,12 +895,22 @@ class AndroidBleLink(
             validateBajajServices(gatt, deviceId, epoch, bajajService)
             return
         }
-        val matchingProfile = ClusterProfile.all
+        val matched = ClusterProfile.all
             .filter { it.id != ClusterDriverId.BAJAJ_OTC }
-            .firstOrNull { profile ->
-                gatt.services.orEmpty().any { uuidMatches(it.uuid.toString(), profile.service) }
+            .firstNotNullOfOrNull { profile ->
+                val svc = gatt.services.orEmpty().firstOrNull { uuidMatches(it.uuid.toString(), profile.service) }
+                if (svc != null) profile to svc else null
             }
-        if (matchingProfile == null) {
+        if (matched == null) {
+            handleLinkEnd(deviceId, BikeLinkLifecycle.EndReason.Incompatible(BikeLinkFailure.ServiceNotFound))
+            return
+        }
+        val (matchingProfile, matchingService) = matched
+        val allServices = gatt.services.orEmpty()
+        val hasAllOtherServices = matchingProfile.otherServices.all { required ->
+            allServices.any { uuidMatches(it.uuid.toString(), required) }
+        }
+        if (!hasAllOtherServices) {
             handleLinkEnd(deviceId, BikeLinkLifecycle.EndReason.Incompatible(BikeLinkFailure.ServiceNotFound))
             return
         }
@@ -913,8 +924,11 @@ class AndroidBleLink(
             )
             return
         }
-        val writeChar = findCharacteristic(matchingProfile.write)
-        val notifyChar = matchingProfile.notify?.let(::findCharacteristic)
+        val serviceChars = matchingService.characteristics.orEmpty()
+        val writeChar = serviceChars.firstOrNull { uuidMatches(it.uuid.toString(), matchingProfile.write) }
+        val notifyChar = matchingProfile.notify?.let { target ->
+            serviceChars.firstOrNull { uuidMatches(it.uuid.toString(), target) }
+        }
         val validation = matchingProfile.validate(
             write = writeChar?.let(::mapProperties),
             notify = notifyChar?.let(::mapProperties),
@@ -929,7 +943,7 @@ class AndroidBleLink(
                 activeLinkInfo = validation.info
                 navChar = writeChar
                 statusChar = null
-                router = WriteCompletionRouter(mapOf(matchingProfile.write.uppercase() to ClusterChannel.NAVIGATION))
+                router = WriteCompletionRouter(mapOf(BluetoothUuid.canonical(matchingProfile.write) to ClusterChannel.NAVIGATION))
 
                 val driver = matchingProfile.driver(names, tvsModel = _selectedTvsModel.value)
                 if (matchingProfile.id == ClusterDriverId.TVS_NTORQ && driver == null) {
@@ -1254,19 +1268,13 @@ class AndroidBleLink(
     }
 
     private fun findCharacteristic(uuid: String): BluetoothGattCharacteristic? {
-        val target = uuid.uppercase()
+        val target = BluetoothUuid.canonical(uuid)
         charCache[target]?.let { return it }
-        return charCache.entries.firstOrNull { uuidMatches(it.key, target) }?.value
+        return charCache.entries.firstOrNull { BluetoothUuid.matches(it.key, target) }?.value
     }
 
-    private fun uuidMatches(full: String, shortOrFull: String): Boolean {
-        val a = full.uppercase()
-        val b = shortOrFull.uppercase()
-        if (a == b) return true
-        if (b.length == 4 && a == "0000$b-0000-1000-8000-00805F9B34FB") return true
-        if (a.length == 4 && b == "0000$a-0000-1000-8000-00805F9B34FB") return true
-        return false
-    }
+    private fun uuidMatches(full: String, shortOrFull: String): Boolean =
+        BluetoothUuid.matches(full, shortOrFull)
 
     private fun handleLinkEnd(deviceId: String, reason: BikeLinkLifecycle.EndReason) {
         connectTimeoutJob?.cancel()

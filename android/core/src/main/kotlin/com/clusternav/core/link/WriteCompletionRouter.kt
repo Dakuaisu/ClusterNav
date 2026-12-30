@@ -1,5 +1,6 @@
 package com.clusternav.core.link
 
+import com.clusternav.core.domain.BluetoothUuid
 import com.clusternav.core.domain.ClusterGATT
 
 class WriteCompletionRouter(
@@ -19,12 +20,12 @@ class WriteCompletionRouter(
         data object ChannelBusy : BeginResult()
     }
 
-    private val channels: Map<String, ClusterChannel> = channels.mapKeys { it.key.uppercase() }
+    private val channels: Map<String, ClusterChannel> = channels.mapKeys { BluetoothUuid.canonical(it.key) }
     private val raw = HashMap<String, ArrayDeque<Int>>()
     private var nextId = 0
 
     fun beginRaw(characteristic: String, pumpBusyOn: ClusterChannel?): BeginResult {
-        val key = characteristic.uppercase()
+        val key = BluetoothUuid.canonical(characteristic)
         val channel = channels[key]
         if (channel != null && channel == pumpBusyOn) return BeginResult.ChannelBusy
         nextId += 1
@@ -33,7 +34,7 @@ class WriteCompletionRouter(
     }
 
     fun hasRawPending(characteristic: String): Boolean =
-        raw[characteristic.uppercase()]?.isNotEmpty() == true
+        raw[BluetoothUuid.canonical(characteristic)]?.isNotEmpty() == true
 
     fun holds(channel: ClusterChannel): Boolean =
         channels.any { (uuid, ch) -> ch == channel && hasRawPending(uuid) }
@@ -42,7 +43,7 @@ class WriteCompletionRouter(
         raw.values.any { id in it }
 
     fun complete(characteristic: String): Owner {
-        val key = characteristic.uppercase()
+        val key = BluetoothUuid.canonical(characteristic)
         val queue = raw[key]
         if (queue != null && queue.isNotEmpty()) {
             val id = queue.removeFirst()
@@ -57,9 +58,9 @@ class WriteCompletionRouter(
     }
 
     companion object {
-        fun channelFor(characteristic: String): ClusterChannel? = when (characteristic.uppercase()) {
-            ClusterGATT.NAVIGATION -> ClusterChannel.NAVIGATION
-            ClusterGATT.GENERAL_STATUS -> ClusterChannel.STATUS
+        fun channelFor(characteristic: String): ClusterChannel? = when (BluetoothUuid.canonical(characteristic)) {
+            BluetoothUuid.canonical(ClusterGATT.NAVIGATION) -> ClusterChannel.NAVIGATION
+            BluetoothUuid.canonical(ClusterGATT.GENERAL_STATUS) -> ClusterChannel.STATUS
             else -> null
         }
     }
