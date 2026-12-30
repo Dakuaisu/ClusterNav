@@ -70,6 +70,14 @@ class QuickRideWidget : GlanceAppWidget() {
                         ),
                         style = TextStyle(color = ColorProvider(androidx.compose.ui.graphics.Color.White))
                     )
+                    Spacer(GlanceModifier.width(12.dp))
+                    Text(
+                        "Group",
+                        modifier = GlanceModifier.clickable(
+                            actionStartActivity(intentFor("com.clusternav.android.SHORTCUT_GROUP"))
+                        ),
+                        style = TextStyle(color = ColorProvider(androidx.compose.ui.graphics.Color.White))
+                    )
                 }
             }
         }

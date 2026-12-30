@@ -1,9 +1,17 @@
 package com.clusternav.android
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.KeyEvent
+import androidx.core.content.IntentCompat
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -23,6 +31,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,14 +74,14 @@ import com.clusternav.core.session.RideDestination
 import com.clusternav.core.session.RideId
 import kotlinx.coroutines.launch
 
-private enum class MainTab(val label: String) {
+internal enum class MainTab(val label: String) {
     RIDE("Ride"),
     HISTORY("History"),
     BIKE("Bike"),
     DIAGNOSTICS("Diagnostics")
 }
 
-private enum class SubScreen {
+internal enum class SubScreen {
     NONE,
     BIKE_CHECK,
     UNSUPPORTED_REPORT,
@@ -88,25 +97,31 @@ private enum class SubScreen {
     NOTIFICATION_CONSENT
 }
 
+internal data class IntentHandlerTarget(
+    val onTab: (MainTab) -> Unit,
+    val onOpenGroup: () -> Unit
+)
+
 class MainActivity : ComponentActivity() {
     private val container: AppContainer
         get() = (application as ClusterNavApplication).container
 
-    private var requestedTab: MainTab? = null
-    private var requestedSub: SubScreen? = null
-    private var requestedGroupSheet = false
+    private val requestedTab = MutableStateFlow<MainTab?>(null)
+    private val requestedSub = MutableStateFlow<SubScreen?>(null)
+    private val requestedGroupSheet = MutableStateFlow(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        syncGroupDynamicShortcut(this, container.groupRide.isAvailable)
         handleIncomingIntent(intent)
         setContent {
             RideTheme {
                 AppShell(
                     container = container,
-                    initialTab = requestedTab ?: MainTab.RIDE,
-                    initialSub = requestedSub ?: SubScreen.NONE,
-                    openGroupOnLaunch = requestedGroupSheet
+                    requestedTab = requestedTab,
+                    requestedSub = requestedSub,
+                    requestedGroupSheet = requestedGroupSheet
                 )
             }
         }
@@ -125,6 +140,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleIncomingIntent(intent)
     }
 
@@ -138,53 +154,65 @@ class MainActivity : ComponentActivity() {
     private fun handleIncomingIntent(intent: Intent?) {
         intent ?: return
         val action = intent.action ?: return
+        val target = IntentHandlerTarget(
+            onTab = { requestedTab.value = it },
+            onOpenGroup = { requestedGroupSheet.value = true }
+        )
         when (action) {
-            "com.clusternav.android.SHORTCUT_HOME" -> {
-                container.savedPlacesStore.places.value.home?.let { home ->
-                    container.ownNavigation.planTo(
-                        RideDestination(coordinate = home.coordinate, label = home.label, provenance = DestinationProvenance.SAVED)
-                    )
-                }
-                requestedTab = MainTab.RIDE
-            }
-            "com.clusternav.android.SHORTCUT_WORK" -> {
-                container.savedPlacesStore.places.value.work?.let { work ->
-                    container.ownNavigation.planTo(
-                        RideDestination(coordinate = work.coordinate, label = work.label, provenance = DestinationProvenance.SAVED)
-                    )
-                }
-                requestedTab = MainTab.RIDE
-            }
-            "com.clusternav.android.SHORTCUT_FREE_RIDE" -> {
-                requestedTab = MainTab.RIDE
-                val records = container.settingsStore.settings.value.recordRideHistory ||
-                    container.settingsStore.settings.value.recordGpsTracks
-                if (records) container.ownNavigation.startFreeRide() else container.ownNavigation.askAboutFreeRide()
-            }
-            "com.clusternav.android.SHORTCUT_PARKED_BIKE" -> requestedTab = MainTab.BIKE
+            "com.clusternav.android.SHORTCUT_HOME" -> dispatchDeepLink(Uri.parse("n250ride://home"), container, target)
+            "com.clusternav.android.SHORTCUT_WORK" -> dispatchDeepLink(Uri.parse("n250ride://work"), container, target)
+            "com.clusternav.android.SHORTCUT_FREE_RIDE" -> dispatchDeepLink(Uri.parse("n250ride://ride"), container, target)
+            "com.clusternav.android.SHORTCUT_PARKED_BIKE" -> dispatchDeepLink(Uri.parse("n250ride://bike"), container, target)
+            "com.clusternav.android.SHORTCUT_GROUP" -> dispatchDeepLink(Uri.parse("n250ride://group"), container, target)
             Intent.ACTION_SEND -> {
+                val stream = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                if (stream != null && isGpxIntent(intent.type, stream)) {
+                    importGpxFromUri(stream)
+                    return
+                }
                 val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
                 consumeSharedText(text)
             }
             Intent.ACTION_VIEW -> {
                 val data = intent.data ?: return
-                if (intent.type == "application/gpx+xml" || data.toString().endsWith(".gpx", ignoreCase = true)) {
-                    lifecycleScope.launch {
-                        try {
-                            val bytes = contentResolver.openInputStream(data)?.use { it.readBytes() } ?: return@launch
-                            val fallback = data.lastPathSegment
-                                ?.substringAfterLast('/')
-                                ?.substringBeforeLast('.')
-                                ?.ifBlank { "Imported route" }
-                                ?: "Imported route"
-                            container.ownNavigation.importGpxBytes(bytes, fallback)
-                            requestedTab = MainTab.RIDE
-                        } catch (_: Exception) {
-                        }
-                    }
+                if (data.scheme.equals("n250ride", ignoreCase = true)) {
+                    if (!container.settingsStore.settings.value.onboardingDone) return
+                    dispatchDeepLink(data, container, target)
+                    return
+                }
+                if (isGpxIntent(intent.type, data)) {
+                    importGpxFromUri(data)
                 } else {
                     consumeSharedText(data.toString())
                 }
+            }
+        }
+    }
+
+    private fun isGpxIntent(mimeType: String?, uri: Uri): Boolean {
+        val m = mimeType?.lowercase(java.util.Locale.ROOT).orEmpty()
+        val path = uri.toString().lowercase(java.util.Locale.ROOT)
+        return m in setOf("application/gpx+xml", "application/xml", "text/xml", "application/octet-stream") ||
+            path.endsWith(".gpx")
+    }
+
+    private fun importGpxFromUri(uri: Uri) {
+        requestedTab.value = MainTab.RIDE
+        lifecycleScope.launch {
+            try {
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                if (bytes == null) {
+                    container.ownNavigation.setRouteMessage("That file couldn't be opened.")
+                    return@launch
+                }
+                val fallback = uri.lastPathSegment
+                    ?.substringAfterLast('/')
+                    ?.substringBeforeLast('.')
+                    ?.ifBlank { "Imported route" }
+                    ?: "Imported route"
+                container.ownNavigation.importGpxBytes(bytes, fallback)
+            } catch (_: Exception) {
+                container.ownNavigation.setRouteMessage("That file couldn't be opened.")
             }
         }
     }
@@ -195,12 +223,94 @@ class MainActivity : ComponentActivity() {
         val group = GroupLink.parse(bounded, BuildConfig.RELAY_HOST.takeIf { it.isNotBlank() })
         if (group != null && container.groupRide.isAvailable) {
             container.groupRide.openInvite(group)
-            requestedGroupSheet = true
+            requestedGroupSheet.value = true
             return
         }
         if (container.incomingLinkRouter.handleSharedText(bounded)) {
             if (container.ownNavigation.ui.value.phase != com.clusternav.android.navigation.OwnRidePhase.NAVIGATING) {
-                requestedTab = MainTab.RIDE
+                requestedTab.value = MainTab.RIDE
+            }
+        }
+    }
+
+    companion object {
+        internal fun dispatchDeepLink(uri: Uri, container: AppContainer, target: IntentHandlerTarget) {
+            val host = uri.host?.lowercase(java.util.Locale.ROOT).orEmpty()
+            when (host) {
+                "home" -> {
+                    container.savedPlacesStore.places.value.home?.let { home ->
+                        container.ownNavigation.planTo(
+                            RideDestination(coordinate = home.coordinate, label = home.label, provenance = DestinationProvenance.SAVED)
+                        )
+                    }
+                    target.onTab(MainTab.RIDE)
+                }
+                "work" -> {
+                    container.savedPlacesStore.places.value.work?.let { work ->
+                        container.ownNavigation.planTo(
+                            RideDestination(coordinate = work.coordinate, label = work.label, provenance = DestinationProvenance.SAVED)
+                        )
+                    }
+                    target.onTab(MainTab.RIDE)
+                }
+                "bike" -> target.onTab(MainTab.BIKE)
+                "group" -> if (container.groupRide.isAvailable) target.onOpenGroup()
+                "ride" -> {
+                    target.onTab(MainTab.RIDE)
+                    val records = container.settingsStore.settings.value.recordRideHistory ||
+                        container.settingsStore.settings.value.recordGpsTracks
+                    if (records) container.ownNavigation.startFreeRide() else container.ownNavigation.askAboutFreeRide()
+                }
+                "join" -> {
+                    val frag = uri.fragment ?: return
+                    val relay = BuildConfig.RELAY_HOST.takeIf { it.isNotBlank() }
+                    val parsed = GroupLink.parse("https://${relay ?: "relay.disabled.invalid"}/join#$frag", relay)
+                    if (parsed != null && container.groupRide.isAvailable) {
+                        container.groupRide.openInvite(parsed)
+                        target.onOpenGroup()
+                    }
+                }
+                "open" -> {
+                    val ll = uri.getQueryParameter("ll")
+                    val name = uri.getQueryParameter("name")?.trim().orEmpty()
+                    val link = uri.getQueryParameter("link")
+                    when {
+                        !ll.isNullOrBlank() -> {
+                            val parsed = com.clusternav.core.destinations.DestinationInputParser.parse(ll)
+                            if (parsed is com.clusternav.core.destinations.DestinationParseResult.Success) {
+                                container.ownNavigation.propose(
+                                    coordinate = parsed.coordinate,
+                                    label = name.ifBlank { ll },
+                                    provenance = DestinationProvenance.SHARED
+                                )
+                                target.onTab(MainTab.RIDE)
+                            }
+                        }
+                        !link.isNullOrBlank() -> {
+                            container.incomingLinkRouter.handleSharedText(link)
+                            target.onTab(MainTab.RIDE)
+                        }
+                    }
+                }
+            }
+        }
+
+        internal fun syncGroupDynamicShortcut(context: Context, available: Boolean) {
+            runCatching {
+                if (available) {
+                    val intent = Intent(context, MainActivity::class.java).apply {
+                        action = "com.clusternav.android.SHORTCUT_GROUP"
+                    }
+                    val info = ShortcutInfoCompat.Builder(context, "group")
+                        .setShortLabel("Group ride")
+                        .setLongLabel("Start or join a group ride")
+                        .setIcon(IconCompat.createWithResource(context, android.R.drawable.ic_menu_share))
+                        .setIntent(intent)
+                        .build()
+                    ShortcutManagerCompat.pushDynamicShortcut(context, info)
+                } else {
+                    ShortcutManagerCompat.removeDynamicShortcuts(context, listOf("group"))
+                }
             }
         }
     }
@@ -209,15 +319,37 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AppShell(
     container: AppContainer,
-    initialTab: MainTab,
-    initialSub: SubScreen,
-    openGroupOnLaunch: Boolean
+    requestedTab: MutableStateFlow<MainTab?>,
+    requestedSub: MutableStateFlow<SubScreen?>,
+    requestedGroupSheet: MutableStateFlow<Boolean>
 ) {
     val settings by container.settingsStore.settings.collectAsState()
     val groupState by container.groupRide.ui.collectAsState()
-    var tab by remember { mutableStateOf(initialTab) }
-    var sub by remember { mutableStateOf(initialSub) }
-    var showGroupSheet by remember { mutableStateOf(openGroupOnLaunch) }
+    val pendingTab by requestedTab.collectAsState()
+    val pendingSub by requestedSub.collectAsState()
+    val pendingGroup by requestedGroupSheet.collectAsState()
+    var tab by remember { mutableStateOf(MainTab.RIDE) }
+    var sub by remember { mutableStateOf(SubScreen.NONE) }
+    var showGroupSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(pendingTab) {
+        pendingTab?.let {
+            tab = it
+            requestedTab.value = null
+        }
+    }
+    LaunchedEffect(pendingSub) {
+        pendingSub?.let {
+            sub = it
+            requestedSub.value = null
+        }
+    }
+    LaunchedEffect(pendingGroup) {
+        if (pendingGroup) {
+            showGroupSheet = true
+            requestedGroupSheet.value = false
+        }
+    }
 
     androidx.compose.runtime.DisposableEffect(container) {
         container.ownNavigation.onFreeRideSaved = { tab = MainTab.HISTORY }

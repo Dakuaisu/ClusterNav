@@ -530,42 +530,88 @@ fun RideScreen(
                             )
                         }
 
-                        OutlinedTextField(
-                            value = searchText,
-                            onValueChange = {
-                                searchText = it
-                                searchMessage = null
-                            },
-                            label = { Text("Search, coords or Plus Code") },
-                            trailingIcon = {
-                                IconButton(
-                                    onClick = {
-                                        val parsed = DestinationInputParser.parse(searchText)
-                                        if (parsed is DestinationParseResult.Success) {
-                                            searchResults = emptyList()
-                                            ownNav.propose(
-                                                coordinate = parsed.coordinate,
-                                                label = searchText.trim(),
-                                                provenance = DestinationProvenance.MANUAL
-                                            )
-                                        } else {
-                                            scope.launch {
-                                                placeLookup.search(searchText)
-                                                    .onSuccess {
-                                                        searchResults = it
-                                                        if (it.isEmpty()) searchMessage = "No matching place found."
-                                                    }
-                                                    .onFailure { searchMessage = it.message }
-                                            }
-                                        }
-                                    }
-                                ) {
-                                    Icon(Icons.Rounded.Search, contentDescription = "Find destination")
+                        val androidContext = androidx.compose.ui.platform.LocalContext.current
+                        fun submitSearchOrLink(raw: String) {
+                            val trimmed = raw.trim()
+                            if (trimmed.isEmpty()) return
+                            val group = com.clusternav.core.group.GroupLink.parse(trimmed, com.clusternav.android.BuildConfig.RELAY_HOST.takeIf { it.isNotBlank() })
+                            if (group != null && onOpenGroupSheet != null && showGroupButton) {
+                                searchResults = emptyList()
+                                onOpenGroupSheet()
+                                return
+                            }
+                            val link = com.clusternav.core.destinations.MapLinkParser.parse(trimmed)
+                            when (link) {
+                                is com.clusternav.core.destinations.MapLinkResult.Place -> {
+                                    searchResults = emptyList()
+                                    ownNav.propose(
+                                        coordinate = link.coordinate,
+                                        label = link.name ?: String.format(java.util.Locale.ROOT, "%.5f, %.5f", link.coordinate.latitude, link.coordinate.longitude),
+                                        provenance = DestinationProvenance.SHARED
+                                    )
+                                    return
                                 }
-                            },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                                is com.clusternav.core.destinations.MapLinkResult.NeedsExpansion -> {
+                                    if (incomingLinkRouter != null) {
+                                        searchResults = emptyList()
+                                        incomingLinkRouter.handleSharedText(trimmed)
+                                        return
+                                    }
+                                }
+                                null -> Unit
+                            }
+                            val parsed = DestinationInputParser.parse(trimmed)
+                            if (parsed is DestinationParseResult.Success) {
+                                searchResults = emptyList()
+                                ownNav.propose(
+                                    coordinate = parsed.coordinate,
+                                    label = trimmed,
+                                    provenance = DestinationProvenance.MANUAL
+                                )
+                            } else {
+                                scope.launch {
+                                    placeLookup.search(trimmed)
+                                        .onSuccess {
+                                            searchResults = it
+                                            if (it.isEmpty()) searchMessage = "No matching place found."
+                                        }
+                                        .onFailure { searchMessage = it.message }
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = searchText,
+                                onValueChange = {
+                                    searchText = it
+                                    searchMessage = null
+                                },
+                                label = { Text("Search, coords or link") },
+                                trailingIcon = {
+                                    IconButton(onClick = { submitSearchOrLink(searchText) }) {
+                                        Icon(Icons.Rounded.Search, contentDescription = "Find destination")
+                                    }
+                                },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            AssistChip(
+                                onClick = {
+                                    val cm = androidContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                    val text = cm?.primaryClip?.getItemAt(0)?.coerceToText(androidContext)?.toString()?.trim().orEmpty()
+                                    if (text.isNotEmpty()) {
+                                        searchText = text
+                                        submitSearchOrLink(text)
+                                    }
+                                },
+                                label = { Text("Paste") }
+                            )
+                        }
 
                         savedPlacesStore?.let { store ->
                             SavedPlacesPillsRow(

@@ -1,0 +1,154 @@
+package com.clusternav.android
+
+import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.test.core.app.ApplicationProvider
+import com.clusternav.android.ble.ScriptedBikeTransport
+import com.clusternav.android.googlemaps.GoogleMapsBridge
+import com.clusternav.android.location.AndroidLocationSource
+import com.clusternav.android.navigation.FakeRawRouteEngine
+import com.clusternav.android.navigation.FakeRoutingPackSource
+import com.clusternav.android.navigation.OnDeviceRouter
+import com.clusternav.android.navigation.OwnNavigationController
+import com.clusternav.android.navigation.OwnRidePhase
+import com.clusternav.android.packs.OfflinePackStore
+import com.clusternav.android.persistence.RecoveryStore
+import com.clusternav.android.persistence.RideSettingsStore
+import com.clusternav.android.persistence.SavedPlacesStore
+import com.clusternav.android.places.AndroidPlaceLookup
+import com.clusternav.android.ui.ride.RideScreen
+import com.clusternav.android.voice.AndroidVoiceGuide
+import com.clusternav.core.destinations.Coordinate
+import com.clusternav.core.domain.ManualClock
+import com.clusternav.core.group.GroupInvite
+import com.clusternav.core.guidance.DrivingSide
+import com.clusternav.core.session.SessionCoordinator
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import java.nio.file.Files
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w411dp-h915dp-xxhdpi")
+class ShortcutsAndIntentsTests {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun deepLinksHandleAllN250RideRoutesAndDynamicGroupShortcut() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val container = (app as ClusterNavApplication).container
+        container.settingsStore.update { it.copy(onboardingDone = true, simulationMode = true) }
+        container.savedPlacesStore.setHome("My Home", Coordinate.of(28.61, 77.21)!!)
+        container.savedPlacesStore.setWork("My Office", Coordinate.of(28.65, 77.25)!!)
+
+        var tab: MainTab? = null
+        var openGroup = false
+        val target = IntentHandlerTarget(
+            onTab = { tab = it },
+            onOpenGroup = { openGroup = true }
+        )
+
+        // n250ride://bike
+        MainActivity.dispatchDeepLink(Uri.parse("n250ride://bike"), container, target)
+        assertEquals(MainTab.BIKE, tab)
+
+        // n250ride://group
+        MainActivity.dispatchDeepLink(Uri.parse("n250ride://group"), container, target)
+        assertEquals(container.groupRide.isAvailable, openGroup)
+
+        // n250ride://home
+        tab = null
+        MainActivity.dispatchDeepLink(Uri.parse("n250ride://home"), container, target)
+        assertEquals(MainTab.RIDE, tab)
+        assertEquals("My Home", container.ownNavigation.ui.value.destination?.label)
+
+        // n250ride://open?ll=28.63,77.23&name=Cafe
+        tab = null
+        MainActivity.dispatchDeepLink(Uri.parse("n250ride://open?ll=28.63,77.23&name=Cafe"), container, target)
+        assertEquals(MainTab.RIDE, tab)
+        assertEquals(OwnRidePhase.CONFIRMING, container.ownNavigation.ui.value.phase)
+        assertEquals("Cafe", container.ownNavigation.ui.value.pendingDestination?.label)
+
+        // n250ride://join#<secret>
+        openGroup = false
+        val inviteLink = GroupInvite.generate().link("relay.example.invalid")
+        val fragment = inviteLink.substringAfter('#')
+        MainActivity.dispatchDeepLink(Uri.parse("n250ride://join#$fragment"), container, target)
+        assertTrue(openGroup || !container.groupRide.isAvailable)
+
+        // Dynamic group shortcut helper executes cleanly
+        MainActivity.syncGroupDynamicShortcut(app, container.groupRide.isAvailable)
+        val ids = ShortcutManagerCompat.getDynamicShortcuts(app).map { it.id }
+        if (container.groupRide.isAvailable) {
+            assertTrue(ids.contains("group"))
+        } else {
+            assertTrue(!ids.contains("group"))
+        }
+    }
+
+    @Test
+    fun pasteButtonParsesMapLinkDirectlyFromClipboardInRideScreen() {
+        val dir = Files.createTempDirectory("paste-link-").toFile()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val clock = ManualClock()
+        val scope = TestScope(StandardTestDispatcher())
+        val settings = RideSettingsStore(app)
+        val packs = OfflinePackStore(File(dir, "packs"), catalogueAddress = null, scope = scope)
+        val router = OnDeviceRouter(FakeRoutingPackSource(FakeRawRouteEngine.sampleTiles(File(dir, "tiles"))), FakeRawRouteEngine(), scope)
+        val location = AndroidLocationSource(app, clock)
+        val coord = SessionCoordinator(clock)
+        val bike = ScriptedBikeTransport(clock, coord)
+        val recovery = RecoveryStore(File(dir, "rec")) { false }
+        val voice = AndroidVoiceGuide(app, clock, speechSink = { _, _ -> }, stopSink = {})
+        val nav = OwnNavigationController(app, clock, location, router, packs, coord, bike, settings, recovery, voice, scope)
+        val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("map", "https://maps.google.com/?q=28.6448,77.2167"))
+
+        try {
+            composeRule.setContent {
+                RideScreen(
+                    settingsStore = settings,
+                    ownNav = nav,
+                    googleMapsBridge = GoogleMapsBridge(app, clock, coord, drivingSideProvider = { DrivingSide.LEFT }, scope = scope),
+                    packStore = packs,
+                    placeLookup = AndroidPlaceLookup(app),
+                    bikeLink = bike,
+                    onOpenOfflineMaps = {},
+                    onOpenSettings = {},
+                    onOpenRehearsal = {},
+                    onOpenCredits = {},
+                    onOpenBikeTab = {},
+                    savedPlacesStore = SavedPlacesStore(dir)
+                )
+            }
+            composeRule.onNodeWithText("Paste").assertIsDisplayed().performClick()
+            composeRule.waitForIdle()
+            assertEquals(OwnRidePhase.CONFIRMING, nav.ui.value.phase)
+            assertNotNull(nav.ui.value.pendingDestination)
+            assertEquals(28.6448, nav.ui.value.pendingDestination!!.coordinate.latitude, 0.001)
+        } finally {
+            nav.shutdown()
+        }
+    }
+}
