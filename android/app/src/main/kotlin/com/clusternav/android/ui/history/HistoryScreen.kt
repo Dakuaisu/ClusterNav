@@ -343,7 +343,14 @@ private fun HistorySettingsScreen(
                 Text("Record ride history", modifier = Modifier.weight(1f))
                 Switch(
                     checked = settings.recordRideHistory,
-                    onCheckedChange = { on -> settingsStore.update { it.copy(recordRideHistory = on) } }
+                    onCheckedChange = { on ->
+                        settingsStore.update { it.copy(recordRideHistory = on) }
+                        if (!on && historyStore.isRecording) {
+                            historyStore.rides.value.firstOrNull { it.outcome == RideSummary.Outcome.INTERRUPTED }?.let {
+                                historyStore.discardActive(it.id)
+                            }
+                        }
+                    }
                 )
             }
             Row(
@@ -417,7 +424,7 @@ fun RideRecapDetailScreen(
     onArchive: (() -> Unit)?,
     onDeleteSummary: (() -> Unit)?,
     onDeleteTrack: (() -> Unit)?,
-    onSaveRoute: (SavedRoute) -> Unit,
+    onSaveRoute: (SavedRoute) -> String?,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -599,16 +606,16 @@ fun RideRecapDetailScreen(
                     }
                     val dateLabel = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
                         .format(Date(entry.startedAtMs))
-                    onSaveRoute(
+                    val err = onSaveRoute(
                         SavedRoute(
                             name = "Ride on $dateLabel",
                             points = trimmed.points,
                             gaps = trimmed.gaps,
-                            distanceMetres = entry.estimatedMetres,
+                            distanceMetres = trimmed.distanceMetres,
                             createdAtMs = entry.startedAtMs
                         )
                     )
-                    statusMessage = "Saved trimmed route to your route library."
+                    statusMessage = err ?: "Saved trimmed route to your route library."
                 }) { Text("Leave out at least 500 m at each end") }
             },
             dismissButton = {
@@ -617,7 +624,7 @@ fun RideRecapDetailScreen(
                         choosingSaveTrim = false
                         val dateLabel = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
                             .format(Date(entry.startedAtMs))
-                        onSaveRoute(
+                        val err = onSaveRoute(
                             SavedRoute(
                                 name = "Ride on $dateLabel",
                                 points = track.coordinates,
@@ -626,7 +633,7 @@ fun RideRecapDetailScreen(
                                 createdAtMs = entry.startedAtMs
                             )
                         )
-                        statusMessage = "Saved to your route library."
+                        statusMessage = err ?: "Saved to your route library."
                     }) { Text("Save the whole ride") }
                     TextButton(onClick = { choosingSaveTrim = false }) { Text("Cancel") }
                 }

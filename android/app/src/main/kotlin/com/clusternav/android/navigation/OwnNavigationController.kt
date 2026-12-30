@@ -1135,7 +1135,6 @@ class OwnNavigationController(
         if (_ui.value.phase != OwnRidePhase.IDLE) {
             endRide(userEnded = false)
         }
-        val side = settingsStore.settings.value.drivingSide.resolved()
         val dest = RideDestination(
             coordinate = Coordinate.of(28.6139, 77.2090)!!,
             label = "Demo destination",
@@ -1147,6 +1146,10 @@ class OwnNavigationController(
     }
 
     private fun startSimulationPreview(ctx: RideContext) {
+        cancelPendingRoute()
+        retireOperation()
+        fixture?.stop()
+        fixture = null
         clearWaitingPlan()
         _ui.value = _ui.value.copy(
             phase = OwnRidePhase.PREVIEW,
@@ -1162,6 +1165,10 @@ class OwnNavigationController(
     }
 
     private fun beginSimulationNavigation(ctx: RideContext) {
+        cancelPendingRoute()
+        retireOperation()
+        fixture?.stop()
+        fixture = null
         clearWaitingPlan()
         val sid = SessionId()
         sessionId = sid
@@ -1366,9 +1373,7 @@ class OwnNavigationController(
         if (userEnded && ctx != null && !_ui.value.isSimulating) {
             recoveryStore.clearRide(ctx.id, clock.wallNowMs)
             heldRoutes?.clearRide(ctx.id)
-            if (dist >= 100.0) {
-                onRideCompleted?.invoke(ctx, rideStartedAtMs, dist)
-            }
+            onRideCompleted?.invoke(ctx, rideStartedAtMs, dist)
         }
         rideStartedAtMs = 0L
         resumingRideId = null

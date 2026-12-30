@@ -264,6 +264,19 @@ data class RideHistoryArchive(
             ids = (ids + ride.id).takeLast(1_000)
         )
     }
+
+    fun removing(ride: RideSummary): RideHistoryArchive {
+        if (ride.id !in ids) return this
+        val d = if (ride.estimatedMetres.isFinite()) maxOf(ride.estimatedMetres, 0.0) else 0.0
+        val s = if (ride.activeSeconds.isFinite()) maxOf(ride.activeSeconds, 0.0) else 0.0
+        return RideHistoryArchive(
+            rides = (rides - 1).coerceAtLeast(0),
+            metres = (metres - d).coerceAtLeast(0.0),
+            seconds = (seconds - s).coerceAtLeast(0.0),
+            longestMetres = if (rides <= 1) 0.0 else longestMetres,
+            ids = ids.filterNot { it == ride.id }
+        )
+    }
 }
 
 data class RideHistoryEntry(

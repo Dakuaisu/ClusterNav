@@ -223,4 +223,117 @@ class HistoryAndTracksTests {
         composeRule.onNodeWithText("History").assertIsDisplayed()
         composeRule.onNodeWithText("No recorded rides yet. Turn on ride summaries or GPS recording in History settings.").assertIsDisplayed()
     }
+
+    @Test
+    fun shortDistanceRideOverOneMinuteCappedTrackArchiveDeleteAndTrimmedDistanceWorkCorrectly() {
+        val dir = Files.createTempDirectory("hist-29-").toFile()
+        val nowMs = 1_700_000_000_000L
+
+        // 1. Track hitting MAX_POINTS_PER_TRACK finishes with complete == false
+        val tracks = RideTrackStore(dir)
+        val capId = RideId()
+        tracks.begin(capId, startedAtMs = nowMs)
+        repeat(RideTrack.MAX_POINTS_PER_TRACK + 1) { i ->
+            tracks.add(
+                capId,
+                TrackPoint(28.6000 + i * 0.00001, 77.2000, timestampMs = nowMs + i * 1_000L),
+                nowMs = nowMs + i * 1_000L
+            )
+        }
+        tracks.finish(capId, endedAtMs = nowMs + 30_000_000L, complete = true)
+        assertFalse("Track cut at MAX_POINTS_PER_TRACK must NOT be marked complete", tracks.load(capId)!!.complete)
+
+        // 2. Deleting an archived ride decrements archiveTotals
+        val history = RideHistoryStore(dir)
+        val archId = RideId()
+        history.begin(archId, startedAtMs = nowMs, nowMs = nowMs, title = "Old Ride")
+        val f0 = MonotonicInstant(1.seconds)
+        history.add(archId, LocationFix(Coordinate.of(28.6000, 77.2000)!!, 5.0, f0, speed = 10.0), nowMs)
+        history.add(archId, LocationFix(Coordinate.of(28.6100, 77.2000)!!, 5.0, f0 + 90.seconds, speed = 10.0), nowMs + 90_000L)
+        history.finish(archId, RideSummary.Outcome.COMPLETED, nowMs + 90_000L)
+        history.archive(archId)
+        assertEquals(1, history.archiveTotals.value.rides)
+        history.delete(archId)
+        assertEquals("Deleting an archived ride must update archiveTotals.rides", 0, history.archiveTotals.value.rides)
+        assertEquals(0.0, history.archiveTotals.value.metres, 0.01)
+
+        // 3. Ride over 1 min and under 100 m still fires onRideCompleted
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        val lm = org.robolectric.Shadows.shadowOf(app.getSystemService(android.content.Context.LOCATION_SERVICE) as android.location.LocationManager)
+        lm.setProviderEnabled(android.location.LocationManager.GPS_PROVIDER, true)
+        val clock = com.clusternav.core.domain.ManualClock(initialWallMs = nowMs)
+        val scope = kotlinx.coroutines.test.TestScope(kotlinx.coroutines.test.StandardTestDispatcher())
+        val settings = RideSettingsStore(app).apply { update { it.copy(simulationMode = false) } }
+        val tiles = com.clusternav.android.navigation.FakeRawRouteEngine.sampleTiles(java.io.File(dir, "tiles"))
+        val router = com.clusternav.android.navigation.OnDeviceRouter(
+            com.clusternav.android.navigation.FakeRoutingPackSource(tiles),
+            com.clusternav.android.navigation.FakeRawRouteEngine(),
+            scope
+        )
+        val location = com.clusternav.android.location.AndroidLocationSource(app, clock)
+        val coord = com.clusternav.core.session.SessionCoordinator(clock)
+        val bike = com.clusternav.android.ble.ScriptedBikeTransport(clock, coord)
+        val recovery = com.clusternav.android.persistence.RecoveryStore(java.io.File(dir, "rec")) { false }
+        val voice = com.clusternav.android.voice.AndroidVoiceGuide(app, clock, speechSink = { _, _ -> }, stopSink = {})
+        val nav = com.clusternav.android.navigation.OwnNavigationController(
+            app, clock, location, router,
+            com.clusternav.android.packs.OfflinePackStore(java.io.File(dir, "packs"), null, scope = scope),
+            coord, bike, settings, recovery, voice, scope
+        )
+        var completedCalled = false
+        nav.onRideCompleted = { _, _, _ -> completedCalled = true }
+        try {
+            location.acquire(com.clusternav.android.location.LocationOwner.PLANNING)
+            val baseNanos = android.os.SystemClock.elapsedRealtimeNanos() + 2_000_000_000L
+            lm.simulateLocation(com.clusternav.android.navigation.makeGpsLocation(28.6000, 77.2000, clock.wallNowMs, accuracyM = 8f, elapsedNanos = baseNanos))
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            nav.planTo(com.clusternav.core.session.RideDestination(coordinate = Coordinate.of(28.6100, 77.2050)!!, label = "Nearby", provenance = com.clusternav.core.session.DestinationProvenance.MANUAL))
+            val deadline = System.currentTimeMillis() + 3_000L
+            while (nav.ui.value.candidates.isEmpty() && System.currentTimeMillis() < deadline) {
+                scope.testScheduler.runCurrent()
+                Thread.sleep(20)
+            }
+            nav.startSelectedRoute()
+            clock.advance(75.seconds)
+            nav.endRide(userEnded = true)
+            assertTrue("Ride > 60 s under 100 m must invoke onRideCompleted", completedCalled)
+        } finally {
+            nav.shutdown()
+        }
+
+        // 4. Route library full error surfaced in HistoryScreen when saving a ride as route
+        val library = RouteLibrary(java.io.File(dir, "lib"))
+        val p0 = Coordinate.of(28.6000, 77.2000)!!
+        val p1 = Coordinate.of(28.6300, 77.2000)!!
+        repeat(RouteLibrary.MAX_ROUTES) { i ->
+            library.add(
+                com.clusternav.android.persistence.SavedRoute(
+                    name = "R$i",
+                    points = listOf(p0, p1),
+                    distanceMetres = 3_300.0,
+                    createdAtMs = nowMs + i
+                )
+            )
+        }
+        val fullRideId = RideId()
+        val pts = (0..40).map { i ->
+            TrackPoint(28.6000 + i * 0.0010, 77.2000, nowMs + i * 3_000L, speedMps = 10.0)
+        }
+        tracks.save(RideTrack(fullRideId, pts, startedAtMs = nowMs, endedAtMs = nowMs + 120_000L, complete = true, about = RideAbout(title = "Full Check")))
+        composeRule.setContent {
+            HistoryScreen(historyStore = history, trackStore = tracks, routeLibrary = library)
+        }
+        composeRule.onNodeWithText("Full Check").performClick()
+        composeRule.onNodeWithText("Save as a route to ride again").performScrollTo().performClick()
+        composeRule.onNodeWithText("Save the whole ride").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("You already have 30 saved routes. Remove one first.").performScrollTo().assertIsDisplayed()
+        // 5. GPXExport.withoutEnds returns trimmed distanceMetres
+        val fullCoords = pts.mapNotNull { it.coordinate }
+        val trimmed = com.clusternav.core.routing.GPXExport.withoutEnds(fullCoords, emptyList(), emptyList(), java.util.UUID(1L, 2L))
+        assertNotNull(trimmed)
+        assertTrue("Trimmed distance (${trimmed!!.distanceMetres}) must be shorter than full (~4447 m)", trimmed.distanceMetres in 2_000.0..3_500.0)
+        dir.deleteRecursively()
+    }
 }

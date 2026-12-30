@@ -369,17 +369,21 @@ class RouteLibrary(storageDir: File) {
         }
     }
 
-    fun add(route: SavedRoute) {
-        if (_isBlocked.value) return
+    fun add(route: SavedRoute): String? {
+        if (_isBlocked.value) return _problem.value ?: "Couldn't save routes on this phone."
         val uuid = runCatching { UUID.fromString(route.id) }.getOrNull() ?: UUID.randomUUID()
         val id = uuid.toString()
+        val alreadyExists = _routes.value.any { it.id == id }
+        if (!alreadyExists && _routes.value.size >= MAX_ROUTES) {
+            return "You already have $MAX_ROUTES saved routes. Remove one first."
+        }
         val pts = route.points
         if (pts.isNotEmpty()) {
             try {
                 writeLine(id, pts)
             } catch (_: Exception) {
                 _problem.value = "Couldn't save routes on this phone."
-                return
+                return "Couldn't save routes on this phone."
             }
         }
         val entry = route.copy(
@@ -393,8 +397,12 @@ class RouteLibrary(storageDir: File) {
             }
         )
         val next = (listOf(entry) + _routes.value.filterNot { it.id == id }).take(MAX_ROUTES)
-        if (persistIndex(next)) {
+        return if (persistIndex(next)) {
             _routes.value = next
+            null
+        } else {
+            if (!alreadyExists && pts.isNotEmpty()) runCatching { lineFile(id).delete() }
+            "Couldn't save routes on this phone."
         }
     }
 
@@ -761,10 +769,17 @@ class RideHistoryStore(storageDir: File) {
     }
 
     fun delete(id: RideId) {
+        if (recording?.id == id) recording = null
+        val archivedItem = _archived.value.firstOrNull { it.id == id }
         val nextActive = _rides.value.filterNot { it.id == id }
         val nextArchive = _archived.value.filterNot { it.id == id }
         _rides.value = nextActive
         _archived.value = nextArchive
+        if (archivedItem != null) {
+            val updatedTotals = _archiveTotals.value.removing(archivedItem)
+            _archiveTotals.value = updatedTotals
+            persistArchiveTotals(updatedTotals)
+        }
         persist(activeFile, nextActive)
         persist(archiveFile, nextArchive)
     }
@@ -884,6 +899,7 @@ class RideTrackStore(storageDir: File) {
     private var activePoints = mutableListOf<TrackPoint>()
     private var lastCheckpointMs: Long = 0L
     private var breakNextPoint = false
+    private var hitLimit = false
 
     init {
         loadIndex()
@@ -964,6 +980,7 @@ class RideTrackStore(storageDir: File) {
         activePoints = mutableListOf()
         lastCheckpointMs = startedAtMs
         breakNextPoint = false
+        hitLimit = false
     }
 
     fun resume(rideId: RideId) {
@@ -976,12 +993,14 @@ class RideTrackStore(storageDir: File) {
         activePoints = existing.points.toMutableList()
         lastCheckpointMs = existing.points.lastOrNull()?.timestampMs ?: existing.startedAtMs
         breakNextPoint = true
+        hitLimit = false
     }
 
     fun add(rideId: RideId, point: TrackPoint, nowMs: Long) {
         val current = active ?: return
         if (current.rideId != rideId) return
         if (activePoints.size >= RideTrack.MAX_POINTS_PER_TRACK) {
+            hitLimit = true
             active = current.copy(complete = false)
             return
         }
@@ -1023,8 +1042,9 @@ class RideTrackStore(storageDir: File) {
         if (current.rideId != rideId) return
         active = null
         val capped = activePoints.takeLast(RideTrack.MAX_POINTS_PER_TRACK)
-        val finalComplete = complete && activePoints.size <= RideTrack.MAX_POINTS_PER_TRACK
+        val finalComplete = complete && !hitLimit
         activePoints = mutableListOf()
+        hitLimit = false
         if (capped.isEmpty()) return
         val finalTrack = current.copy(points = capped, endedAtMs = endedAtMs, complete = finalComplete)
         writeTrack(finalTrack)
@@ -1080,6 +1100,7 @@ class RideTrackStore(storageDir: File) {
         if (active?.rideId == rideId) {
             active = null
             activePoints = mutableListOf()
+            hitLimit = false
         }
         File(dir, "${rideId.raw}.json").delete()
         val next = _tracks.value.filterNot { it.rideId == rideId }
@@ -1090,6 +1111,7 @@ class RideTrackStore(storageDir: File) {
     fun clearAll() {
         active = null
         activePoints = mutableListOf()
+        hitLimit = false
         dir.deleteRecursively()
         _tracks.value = emptyList()
     }

@@ -18,7 +18,8 @@ import javax.xml.parsers.SAXParserFactory
 data class TrimmedRoute(
     val points: List<Coordinate>,
     val gaps: List<Int>,
-    val waypoints: List<RouteWaypoint>
+    val waypoints: List<RouteWaypoint>,
+    val distanceMetres: Double = 0.0
 )
 
 object GPXExport {
@@ -95,7 +96,7 @@ object GPXExport {
         if (kept.size <= 1 || length < metres) return null
         val keptWaypoints = waypoints.filter { !isHidden(it.at) && it.alongMetres >= leftOut }
             .map { it.copy(name = "", alongMetres = it.alongMetres - leftOut) }
-        return TrimmedRoute(kept, keptGaps, keptWaypoints)
+        return TrimmedRoute(kept, keptGaps, keptWaypoints, distanceMetres = length)
     }
 
     fun hiddenMetres(id: UUID, atLeastMetres: Double): Pair<Double, Double> {
