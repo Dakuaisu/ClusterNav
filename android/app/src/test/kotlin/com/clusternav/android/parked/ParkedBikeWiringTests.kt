@@ -187,4 +187,38 @@ class ParkedBikeWiringTests {
         assertTrue(timedOut)
         assertFalse(location.activeOwners.contains(LocationOwner.PARKED_LOCATE))
     }
+
+    @Test
+    fun backgroundDisconnectHonoursParkedBackgroundSwitchEvenWhenPermissionGranted() {
+        val dir = createTempDirectory("parked-switch-").toFile()
+        try {
+            val clock = ManualClock(initialWallMs = 1_767_000_000_000L)
+            val store = ParkedBikeStore(dir)
+            val locator = FakeParkingLocator(result = sample(28.6100, 77.2100, clock.wallNowMs, acc = 8.0))
+            var bgSwitch = false
+            val coord = ParkedBikeCoordinator(
+                store = store,
+                locator = locator,
+                clock = clock,
+                autoSaveEnabled = { true },
+                hasLocationPermission = { true },
+                hasBackgroundPermission = { true },
+                isInBackground = { true },
+                backgroundSaveEnabled = { bgSwitch }
+            )
+
+            // Switch OFF in background -> MUST NOT call locator.locate even with permission granted.
+            coord.bikeLeft(null, duringRide = false)
+            assertEquals("locator must not be invoked when parkedBackgroundSave is off", 0, locator.calls)
+            assertNotNull(store.problem.value)
+
+            // Switch ON in background -> invokes locator.locate and saves spot.
+            bgSwitch = true
+            coord.bikeLeft(null, duringRide = false)
+            assertEquals(1, locator.calls)
+            assertNotNull(store.parked.value)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

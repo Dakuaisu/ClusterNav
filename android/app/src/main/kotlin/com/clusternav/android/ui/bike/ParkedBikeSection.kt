@@ -1,9 +1,11 @@
 package com.clusternav.android.ui.bike
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import com.clusternav.android.MainActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -77,8 +79,8 @@ fun ParkedBikeSection(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 bgGranted = locationSource.hasBackgroundPermission()
-                if (settings.parkedBackgroundSave != bgGranted) {
-                    settingsStore.update { it.copy(parkedBackgroundSave = bgGranted) }
+                if (settingsStore.settings.value.parkedBackgroundSave && !bgGranted) {
+                    settingsStore.update { it.copy(parkedBackgroundSave = false) }
                 }
             }
         }
@@ -121,7 +123,27 @@ fun ParkedBikeSection(
                                 current.coordinate.longitude
                             )
                         )
-                        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                        val chooser = Intent.createChooser(Intent(Intent.ACTION_VIEW, uri), "Walk back to parked bike").apply {
+                            putExtra(
+                                Intent.EXTRA_EXCLUDE_COMPONENTS,
+                                arrayOf(ComponentName(context, MainActivity::class.java))
+                            )
+                        }
+                        runCatching {
+                            context.startActivity(chooser)
+                        }.onFailure {
+                            val webUri = Uri.parse(
+                                String.format(
+                                    Locale.ROOT,
+                                    "https://www.openstreetmap.org/?mlat=%f&mlon=%f#map=18/%f/%f",
+                                    current.coordinate.latitude,
+                                    current.coordinate.longitude,
+                                    current.coordinate.latitude,
+                                    current.coordinate.longitude
+                                )
+                            )
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, webUri)) }
+                        }
                     }) {
                         Text("Walk back")
                     }

@@ -114,7 +114,8 @@ class ParkedBikeCoordinator(
     private val autoSaveEnabled: () -> Boolean,
     private val hasLocationPermission: () -> Boolean,
     private val hasBackgroundPermission: () -> Boolean,
-    private val isInBackground: () -> Boolean = { false }
+    private val isInBackground: () -> Boolean = { false },
+    private val backgroundSaveEnabled: () -> Boolean = { true }
 ) {
     private val _isLocating = MutableStateFlow(false)
     val isLocating: StateFlow<Boolean> = _isLocating.asStateFlow()
@@ -183,7 +184,15 @@ class ParkedBikeCoordinator(
             return
         }
         val inBg = isInBackground()
-        val needsBg = !manual && !hasBackgroundPermission() && inBg
+        val needsBg = !manual && inBg && !hasBackgroundPermission()
+        if (inBg && !manual && (!backgroundSaveEnabled() || !hasBackgroundPermission())) {
+            if (fallback != null) {
+                store.save(fallback, manual = false)
+            } else {
+                store.missed(manual = false, needsBackground = needsBg)
+            }
+            return
+        }
         _isLocating.value = true
         locatesForRider = manual
         locator.locate(inBackground = inBg) { sample ->

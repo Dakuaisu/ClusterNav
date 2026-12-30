@@ -338,4 +338,58 @@ class PositionAndPermissionsTests {
             h.dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun idleAndPlanningOwnersStopUpdatesInBackgroundWhileNavigationAndGroupContinue() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        )
+        val clock = ManualClock(initialWallMs = 1_700_000_000_000L)
+        val location = AndroidLocationSource(app, clock)
+        val lm = shadowOf(app.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
+        lm.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        var seen = 0
+        val token = location.addSampleListener { seen++ }
+        val baseNanos = SystemClock.elapsedRealtimeNanos() + 2_000_000_000L
+
+        location.acquire(LocationOwner.RIDE_TAB)
+        location.acquire(LocationOwner.PLANNING)
+        lm.simulateLocation(makeGpsLocation(28.6000, 77.2000, clock.wallNowMs, accuracyM = 8f, elapsedNanos = baseNanos))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, seen)
+
+        // Going to background stops RIDE_TAB / PLANNING updates.
+        location.setForeground(false)
+        clock.advance(3.seconds)
+        lm.simulateLocation(makeGpsLocation(28.6010, 77.2000, clock.wallNowMs, accuracyM = 8f, elapsedNanos = baseNanos + 3_000_000_000L))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("Idle/planning must not receive background fixes", 1, seen)
+
+        // Adding NAVIGATION keeps receiving fixes in background.
+        location.acquire(LocationOwner.NAVIGATION)
+        clock.advance(3.seconds)
+        lm.simulateLocation(makeGpsLocation(28.6020, 77.2000, clock.wallNowMs, accuracyM = 8f, elapsedNanos = baseNanos + 6_000_000_000L))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, seen)
+
+        // Releasing NAVIGATION drops back to stopped while still in background.
+        location.release(LocationOwner.NAVIGATION)
+        clock.advance(3.seconds)
+        lm.simulateLocation(makeGpsLocation(28.6030, 77.2000, clock.wallNowMs, accuracyM = 8f, elapsedNanos = baseNanos + 9_000_000_000L))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, seen)
+
+        // Returning to foreground resumes RIDE_TAB / PLANNING updates.
+        location.setForeground(true)
+        clock.advance(3.seconds)
+        lm.simulateLocation(makeGpsLocation(28.6040, 77.2000, clock.wallNowMs, accuracyM = 8f, elapsedNanos = baseNanos + 12_000_000_000L))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(3, seen)
+
+        location.removeSampleListener(token)
+        location.release(LocationOwner.RIDE_TAB)
+        location.release(LocationOwner.PLANNING)
+    }
 }

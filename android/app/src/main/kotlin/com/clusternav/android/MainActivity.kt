@@ -149,11 +149,13 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         container.isAppInForeground = true
+        container.locationSource.setForeground(true)
         container.bikeLink.connectRemembered(automatically = true)
     }
 
     override fun onStop() {
         container.isAppInForeground = false
+        container.locationSource.setForeground(false)
         super.onStop()
     }
 

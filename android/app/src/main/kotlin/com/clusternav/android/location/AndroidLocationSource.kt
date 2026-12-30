@@ -39,6 +39,8 @@ class AndroidLocationSource(
     private val admission = LocationAdmission()
     private var running = false
     private var legacyStarted = false
+    private var inForeground = true
+    var parkedBackgroundAllowed: () -> Boolean = { false }
 
     private val _activeOwners = MutableStateFlow<Set<LocationOwner>>(emptySet())
     val activeOwnersFlow: StateFlow<Set<LocationOwner>> = _activeOwners.asStateFlow()
@@ -104,11 +106,40 @@ class AndroidLocationSource(
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
 
+    fun setForeground(foreground: Boolean) {
+        if (inForeground == foreground) return
+        inForeground = foreground
+        if (shouldRunUpdates()) {
+            startUpdatesIfNeeded()
+        } else {
+            stopUpdatesInternal()
+        }
+    }
+
+    private fun shouldRunUpdates(): Boolean {
+        if (!_permissionGranted.value) return false
+        if (legacyStarted) return true
+        val owners = _activeOwners.value
+        if (owners.isEmpty()) return false
+        if (inForeground) return true
+        return owners.any { owner ->
+            when (owner) {
+                LocationOwner.NAVIGATION,
+                LocationOwner.FREE_RIDE,
+                LocationOwner.GROUP,
+                LocationOwner.GOOGLE_MAPS -> true
+                LocationOwner.PARKED_LOCATE -> parkedBackgroundAllowed() && hasBackgroundPermission()
+                LocationOwner.RIDE_TAB,
+                LocationOwner.PLANNING -> false
+            }
+        }
+    }
+
     fun refreshPermission() {
         _permissionGranted.value = hasFinePermission()
-        if (_permissionGranted.value && (_activeOwners.value.isNotEmpty() || legacyStarted)) {
+        if (shouldRunUpdates()) {
             startUpdatesIfNeeded()
-        } else if (!_permissionGranted.value && running) {
+        } else if (running) {
             stopUpdatesInternal()
         }
     }
@@ -117,15 +148,12 @@ class AndroidLocationSource(
         val updated = _activeOwners.value + owner
         _activeOwners.value = updated
         refreshPermission()
-        if (_permissionGranted.value) {
-            startUpdatesIfNeeded()
-        }
     }
 
     fun release(owner: LocationOwner) {
         val updated = _activeOwners.value - owner
         _activeOwners.value = updated
-        if (updated.isEmpty() && !legacyStarted) {
+        if (!shouldRunUpdates()) {
             stopUpdatesInternal()
         }
     }
@@ -134,14 +162,11 @@ class AndroidLocationSource(
     fun start(includeNetworkFallback: Boolean = false) {
         legacyStarted = true
         refreshPermission()
-        if (_permissionGranted.value) {
-            startUpdatesIfNeeded()
-        }
     }
 
     fun stop() {
         legacyStarted = false
-        if (_activeOwners.value.isEmpty()) {
+        if (!shouldRunUpdates()) {
             stopUpdatesInternal()
         }
     }
@@ -160,17 +185,15 @@ class AndroidLocationSource(
                     Looper.getMainLooper()
                 )
             }
-            val lastGps = runCatching { manager.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull()
-            val initial = lastGps ?: if (_latestSample.value == null) {
-                runCatching { manager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) }.getOrNull()
-            } else {
-                null
-            }
-            if (initial != null) {
-                sampleOf(initial)?.let { s ->
-                    // Raw last-known fix may help initial map centring only; never mark it admitted for guidance/health.
-                    _latestSample.value = s
-                    notifySample(s)
+            if (_latestSample.value == null && inForeground) {
+                val lastGps = runCatching { manager.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull()
+                val initial = lastGps ?: runCatching { manager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) }.getOrNull()
+                if (initial != null) {
+                    sampleOf(initial)?.let { s ->
+                        // Raw last-known fix may help initial map centring only; never mark it admitted for guidance/health.
+                        _latestSample.value = s
+                        notifySample(s)
+                    }
                 }
             }
         } catch (_: SecurityException) {

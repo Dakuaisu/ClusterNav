@@ -144,7 +144,8 @@ class AppContainer(
         autoSaveEnabled = { settingsStore.settings.value.parkedAutoSave },
         hasLocationPermission = { locationSource.hasFinePermission() },
         hasBackgroundPermission = { locationSource.hasBackgroundPermission() },
-        isInBackground = { !isAppInForeground }
+        isInBackground = { !isAppInForeground },
+        backgroundSaveEnabled = { settingsStore.settings.value.parkedBackgroundSave }
     )
     @Volatile
     var isAppInForeground: Boolean = true
@@ -183,6 +184,7 @@ class AppContainer(
     private var activeRideStartedAtMs = 0L
 
     init {
+        locationSource.parkedBackgroundAllowed = { settingsStore.settings.value.parkedBackgroundSave }
         trackStore.closeAbandonedDrafts()
         packStore.changeRoutingTiles = { change, done ->
             router.changeRoutingTiles(change, done)
