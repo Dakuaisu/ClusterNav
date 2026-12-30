@@ -566,9 +566,7 @@ class OwnNavigationController(
         val ctx = _ui.value.activeContext ?: return
         val outcome = ItineraryPolicy.skipStop(ctx)
         if (outcome is ItineraryPolicy.Outcome.Success) {
-            _ui.value = _ui.value.copy(activeContext = outcome.context, stops = outcome.context.itinerary.stops)
-            recoveryStore.recordCommitted(outcome.context, rideStartedAtMs, clock.wallNowMs)
-            rerouteToTarget(outcome.context)
+            requestReplacementRoute(outcome.context, expectedPhase = OwnRidePhase.NAVIGATING)
         }
     }
 
@@ -576,13 +574,7 @@ class OwnNavigationController(
         val ctx = _ui.value.activeContext ?: return
         val outcome = ItineraryPolicy.continueJourney(ctx)
         if (outcome is ItineraryPolicy.Outcome.Success) {
-            _ui.value = _ui.value.copy(
-                phase = OwnRidePhase.NAVIGATING,
-                activeContext = outcome.context,
-                stops = outcome.context.itinerary.stops
-            )
-            recoveryStore.recordCommitted(outcome.context, rideStartedAtMs, clock.wallNowMs)
-            rerouteToTarget(outcome.context)
+            requestReplacementRoute(outcome.context, expectedPhase = OwnRidePhase.AT_STOP)
         }
     }
 
@@ -590,9 +582,7 @@ class OwnNavigationController(
         val ctx = _ui.value.activeContext ?: return "No active ride."
         return when (val outcome = ItineraryPolicy.addStop(stop, ctx)) {
             is ItineraryPolicy.Outcome.Success -> {
-                _ui.value = _ui.value.copy(activeContext = outcome.context, stops = outcome.context.itinerary.stops)
-                recoveryStore.recordCommitted(outcome.context, rideStartedAtMs, clock.wallNowMs)
-                rerouteToTarget(outcome.context)
+                requestReplacementRoute(outcome.context, expectedPhase = OwnRidePhase.NAVIGATING)
                 null
             }
             is ItineraryPolicy.Outcome.Failure -> when (outcome.refusal) {
@@ -709,6 +699,11 @@ class OwnNavigationController(
             when (val arrival = ItineraryPolicy.arrival(ctx)) {
                 is ItineraryPolicy.Arrival.ReachedStop -> {
                     phase = OwnRidePhase.AT_STOP
+                    retireOperation()
+                    engine = null
+                    routeLine = null
+                    sessionId = null
+                    coordinator.endSession()
                     _ui.value = _ui.value.copy(activeContext = arrival.context, stops = arrival.context.itinerary.stops)
                     recoveryStore.recordCommitted(arrival.context, rideStartedAtMs, clock.wallNowMs)
                 }
@@ -852,6 +847,100 @@ class OwnNavigationController(
                     if (oldEngine != null) {
                         engine?.takeOver(oldEngine, origin)
                     }
+                }
+                is RouteResult.Failure -> reportRouteFailure(result.error)
+            }
+        }
+    }
+
+    private fun requestReplacementRoute(nextContext: RideContext, expectedPhase: OwnRidePhase) {
+        val admitted = lastAdmittedFix ?: location.latestFix.value
+        val origin = admitted?.sample?.coordinate
+        if (origin == null) {
+            reportRouteFailure(RouteRequestFailure.Other("Waiting for GPS position"))
+            return
+        }
+        val currentSession = sessionId
+        val expectedGen = generation
+        retireOperation()
+        val auth = routeGate.authorize(destinationCount = 1)
+        val ticket = (auth as? RouteAuthorization.Authorized)?.ticket ?: return
+        val rid = UUID.randomUUID()
+        val target = nextContext.activeTarget
+        val op = ActiveRouteOperation(
+            id = rid,
+            ticket = ticket,
+            target = target,
+            context = nextContext,
+            session = currentSession,
+            sourceGeneration = expectedGen,
+            isPreview = expectedPhase == OwnRidePhase.AT_STOP
+        )
+        activeOperation = op
+        if (expectedPhase == OwnRidePhase.NAVIGATING && currentSession != null) {
+            coordinator.beginReroute(rid, currentSession)
+        }
+        val s = settingsStore.settings.value
+        val query = DirectionsQuery(
+            origin = origin,
+            destination = target.coordinate,
+            avoidTolls = s.avoidTolls,
+            avoidHighways = s.avoidHighways,
+            heading = if (blockedRoads.isNotEmpty()) null else admitted.sample.travelCourse,
+            alternatives = blockedRoads.isNotEmpty(),
+            avoiding = blockedRoads.toList()
+        )
+        router.route(query) { result ->
+            val currentOp = activeOperation
+            if (currentOp == null || currentOp.id != rid) return@route
+            activeOperation = null
+            routeGate.finish(ticket)
+            if (expectedPhase == OwnRidePhase.NAVIGATING && currentSession != null) {
+                coordinator.endReroute(rid)
+            }
+            val stateNow = _ui.value
+            val stillValid = stateNow.phase == expectedPhase && (
+                expectedPhase == OwnRidePhase.AT_STOP ||
+                    (sessionId == op.session && coordinator.session == op.session && generation == op.sourceGeneration)
+                )
+            if (!stillValid) return@route
+            when (result) {
+                is RouteResult.Success -> {
+                    val chosen = result.value.firstOrNull() ?: run {
+                        reportRouteFailure(RouteRequestFailure.NoRoute)
+                        return@route
+                    }
+                    val newSession = SessionId()
+                    val newGen = RouteGeneration(0)
+                    val side = settingsStore.settings.value.drivingSide.resolved()
+                    val newEngine = GuidanceEngine.create(
+                        route = chosen.route,
+                        session = newSession,
+                        generation = newGen,
+                        configuration = GuidanceEngineConfiguration(drivingSide = side)
+                    ) ?: run {
+                        reportRouteFailure(RouteRequestFailure.NoRoute)
+                        return@route
+                    }
+                    sessionId = newSession
+                    generation = newGen
+                    engine = newEngine
+                    routeLine = RouteLine.of(chosen.route)
+                    lastEstimateSpokeForSeq = null
+                    lastSpeedOnRoute = null
+                    coordinator.beginSession(newSession)
+                    _ui.value = _ui.value.copy(
+                        phase = OwnRidePhase.NAVIGATING,
+                        activeContext = nextContext,
+                        destination = nextContext.itinerary.final,
+                        stops = nextContext.itinerary.stops,
+                        followRider = true,
+                        routeError = null,
+                        isSimulating = false
+                    )
+                    recoveryStore.recordCommitted(nextContext, rideStartedAtMs, clock.wallNowMs)
+                    location.start(includeNetworkFallback = true)
+                    startTicker()
                 }
                 is RouteResult.Failure -> reportRouteFailure(result.error)
             }
