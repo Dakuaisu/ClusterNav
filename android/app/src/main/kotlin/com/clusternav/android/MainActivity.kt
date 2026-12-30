@@ -510,6 +510,9 @@ private fun AppShell(
                 },
                 onSetRecoveryEnabled = { container.setRecoveryEnabled(it) },
                 onSetRememberDestinations = { container.setRememberDestinations(it) },
+                onRoutePreferencesChanged = { tolls, highways ->
+                    container.ownNavigation.updateRoutePreferences(tolls, highways)
+                },
                 onBack = { sub = SubScreen.NONE }
             )
             return

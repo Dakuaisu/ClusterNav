@@ -55,6 +55,7 @@ fun RideSettingsScreen(
     onOpenHandlebarButtons: (() -> Unit)? = null,
     onSetRecoveryEnabled: ((Boolean) -> Unit)? = null,
     onSetRememberDestinations: ((Boolean) -> Unit)? = null,
+    onRoutePreferencesChanged: ((Boolean, Boolean) -> Unit)? = null,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -139,10 +140,20 @@ fun RideSettingsScreen(
                         settingsStore.update { it.copy(sharpBendWarnings = !it.sharpBendWarnings) }
                     }
                     ToggleRow("Avoid tolls", "Soft preference on calculated routes.", s.avoidTolls) {
-                        settingsStore.update { it.copy(avoidTolls = !it.avoidTolls) }
+                        val nextTolls = !s.avoidTolls
+                        if (onRoutePreferencesChanged != null) {
+                            onRoutePreferencesChanged(nextTolls, s.avoidHighways)
+                        } else {
+                            settingsStore.update { it.copy(avoidTolls = nextTolls) }
+                        }
                     }
                     ToggleRow("Avoid highways", "Soft preference on calculated routes.", s.avoidHighways) {
-                        settingsStore.update { it.copy(avoidHighways = !it.avoidHighways) }
+                        val nextHighways = !s.avoidHighways
+                        if (onRoutePreferencesChanged != null) {
+                            onRoutePreferencesChanged(s.avoidTolls, nextHighways)
+                        } else {
+                            settingsStore.update { it.copy(avoidHighways = nextHighways) }
+                        }
                     }
                 }
             }

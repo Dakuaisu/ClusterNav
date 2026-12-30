@@ -491,8 +491,9 @@ class AppContainer(
         when (action) {
             RiderAction.REPEAT_INSTRUCTION -> ownNavigation.repeatInstruction()
             RiderAction.SKIP_STOP -> {
-                ownNavigation.skipStop()
-                voiceGuide.speakLine("Skipping stop.", "Saltando parada.")
+                if (ownNavigation.skipStop()) {
+                    voiceGuide.speakLine("Skipping stop.", "Saltando parada.")
+                }
             }
             RiderAction.ROAD_BLOCKED -> ownNavigation.blockRoadAhead(500.0)
             RiderAction.TOGGLE_VOICE -> {

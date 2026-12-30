@@ -239,6 +239,8 @@ class OwnNavigationController(
     )
 
     private var activeOperation: ActiveRouteOperation? = null
+    private var pendingRouteJob: Job? = null
+    private var pendingRouteAction: (() -> Unit)? = null
     private var waitingPlan: WaitingPlan? = null
     private var sampleListenerId: UUID? = null
     private var fixListenerId: UUID? = null
@@ -402,6 +404,7 @@ class OwnNavigationController(
         if (currentPhase != OwnRidePhase.IDLE) {
             endRide(userEnded = false)
         } else {
+            cancelPendingRoute()
             retireOperation()
         }
         waitingPlan = null
@@ -470,6 +473,7 @@ class OwnNavigationController(
     }
 
     fun cancelDestination() {
+        cancelPendingRoute()
         retireOperation()
         previewFollow = null
         previewJoinAlong = 0.0
@@ -638,6 +642,12 @@ class OwnNavigationController(
         }
 
         if (reachCoord != null && origin != null && router.canRoute(origin, reachCoord)) {
+            if (!canDispatchOrQueue(isExplicit = true) { rideRoute(ref, joinsNearest) }) {
+                if (!routeGatePolicyAllows()) {
+                    applyCandidate(leadIn = null, approach = RouteApproach.between(origin, reachCoord))
+                }
+                return
+            }
             val auth = routeGate.authorize(destinationCount = 1)
             val ticket = (auth as? RouteAuthorization.Authorized)?.ticket
             if (ticket != null) {
@@ -883,9 +893,9 @@ class OwnNavigationController(
         }
         recoveryStore.recordPendingStart(ctx, reason = "initial", nowMs = clock.wallNowMs)
 
-        val target = ctx.activeTarget
-        retireOperation()
         if (savedLine != null && stops.isEmpty()) {
+            cancelPendingRoute()
+            retireOperation()
             val side = s.drivingSide.resolved()
             val planned = savedLine.route(0.0, drivingSide = side)
             val candidate = PlannedCandidate(
@@ -955,8 +965,11 @@ class OwnNavigationController(
             return
         }
         waitingPlan = null
+        val target = ctx.activeTarget
 
         if (!router.canRoute(origin, target.coordinate)) {
+            cancelPendingRoute()
+            retireOperation()
             _ui.value = _ui.value.copy(
                 phase = OwnRidePhase.PREVIEW,
                 destination = destination,
@@ -972,6 +985,13 @@ class OwnNavigationController(
             return
         }
 
+        if (!canDispatchOrQueue(isExplicit = true) {
+                planTo(destination, stops, savedRouteRef, savedLine, overrideContext, preserveBlockedRoads)
+            }
+        ) {
+            return
+        }
+        retireOperation()
         val auth = routeGate.authorize(destinationCount = 1)
         val ticket = when (auth) {
             is RouteAuthorization.Authorized -> {
@@ -1254,6 +1274,7 @@ class OwnNavigationController(
         previewFollow = null
         previewJoinAlong = 0.0
         previewApproach = null
+        cancelPendingRoute()
         retireOperation()
         if (ownedSession != null && coordinator.session == ownedSession) {
             coordinator.bend = null
@@ -1304,7 +1325,7 @@ class OwnNavigationController(
         }
         _ui.value = _ui.value.copy(blockedRoadsCount = blockedRoads.size)
         voice.speakLine("Avoiding road ahead. Finding a new route.", "Evitando la vía adelante. Buscando nueva ruta.", interrupt = true)
-        requestReroute()
+        requestReroute(isExplicit = true)
     }
 
     fun reopenBlockedRoads() {
@@ -1313,14 +1334,17 @@ class OwnNavigationController(
             heldRoutes?.holdActive(ctx.id, routeLine?.points.orEmpty(), emptyList(), clock.wallNowMs)
         }
         _ui.value = _ui.value.copy(blockedRoadsCount = 0)
-        requestReroute()
+        requestReroute(isExplicit = true)
     }
 
-    fun skipStop() {
-        val ctx = _ui.value.activeContext ?: return
+    fun skipStop(): Boolean {
+        val ctx = _ui.value.activeContext ?: return false
         val outcome = ItineraryPolicy.skipStop(ctx)
-        if (outcome is ItineraryPolicy.Outcome.Success) {
+        return if (outcome is ItineraryPolicy.Outcome.Success) {
             requestReplacementRoute(outcome.context, expectedPhase = OwnRidePhase.NAVIGATING)
+            true
+        } else {
+            false
         }
     }
 
@@ -1643,12 +1667,12 @@ class OwnNavigationController(
         }
     }
 
-    private fun requestReroute() {
+    private fun requestReroute(isExplicit: Boolean = false) {
         val ctx = _ui.value.activeContext ?: return
-        rerouteToTarget(ctx)
+        rerouteToTarget(ctx, isExplicit = isExplicit)
     }
 
-    private fun rerouteToTarget(ctx: RideContext) {
+    private fun rerouteToTarget(ctx: RideContext, isExplicit: Boolean = false) {
         val admitted = lastAdmittedFix ?: location.latestFix.value
         val origin = admitted?.sample?.coordinate ?: return
         val follow = activeFollow
@@ -1687,6 +1711,14 @@ class OwnNavigationController(
         }
         val sid = sessionId ?: return
         val expectedGen = generation
+        if (!canDispatchOrQueue(isExplicit = isExplicit) {
+                if (_ui.value.phase == OwnRidePhase.NAVIGATING && _ui.value.activeContext?.id == ctx.id) {
+                    rerouteToTarget(ctx, isExplicit = true)
+                }
+            }
+        ) {
+            return
+        }
         retireOperation()
         val auth = routeGate.authorize(destinationCount = 1)
         val ticket = (auth as? RouteAuthorization.Authorized)?.ticket ?: return
@@ -1779,6 +1811,7 @@ class OwnNavigationController(
     }
 
     private fun requestReplacementRoute(nextContext: RideContext, expectedPhase: OwnRidePhase) {
+        if (_ui.value.phase != expectedPhase) return
         val admitted = lastAdmittedFix ?: location.latestFix.value
         val origin = admitted?.sample?.coordinate
         if (origin == null) {
@@ -1787,6 +1820,12 @@ class OwnNavigationController(
         }
         val currentSession = sessionId
         val expectedGen = generation
+        if (!canDispatchOrQueue(isExplicit = true) {
+                requestReplacementRoute(nextContext, expectedPhase)
+            }
+        ) {
+            return
+        }
         retireOperation()
         val auth = routeGate.authorize(destinationCount = 1)
         val ticket = (auth as? RouteAuthorization.Authorized)?.ticket ?: return
@@ -1870,6 +1909,53 @@ class OwnNavigationController(
                 interrupt = true
             )
         }
+    }
+
+    private fun cancelPendingRoute() {
+        pendingRouteJob?.cancel()
+        pendingRouteJob = null
+        pendingRouteAction = null
+    }
+
+    private fun routeGatePolicyAllows(): Boolean {
+        val p = routeGate.policy
+        if (p is RouteRequestPolicy.Disabled) return false
+        if (p is RouteRequestPolicy.Metered) {
+            val u = routeGate.usage
+            if (u.dayCount >= p.limits.perDay || u.monthCount >= p.limits.perMonth) return false
+        }
+        return true
+    }
+
+    private fun canDispatchOrQueue(isExplicit: Boolean, retry: () -> Unit): Boolean {
+        if (!routeGatePolicyAllows()) {
+            return false
+        }
+        val remaining = routeGate.cooldown
+        if (remaining > kotlin.time.Duration.ZERO) {
+            if (!isExplicit) return false
+            pendingRouteAction = retry
+            pendingRouteJob?.cancel()
+            val waitMs = remaining.inWholeMilliseconds.coerceAtLeast(1L)
+            pendingRouteJob = scope.launch {
+                delay(waitMs)
+                val next = pendingRouteAction ?: return@launch
+                pendingRouteAction = null
+                pendingRouteJob = null
+                val stillLeft = routeGate.cooldown
+                if (stillLeft <= kotlin.time.Duration.ZERO || stillLeft < remaining) {
+                    next()
+                }
+            }
+            return false
+        }
+        if (!isExplicit && activeOperation != null) {
+            return false
+        }
+        if (isExplicit) {
+            cancelPendingRoute()
+        }
+        return true
     }
 
     private fun retireOperation() {
@@ -2021,6 +2107,7 @@ class OwnNavigationController(
     }
 
     fun shutdown() {
+        cancelPendingRoute()
         tickerJob?.cancel()
         sampleListenerId?.let { location.removeSampleListener(it) }
         fixListenerId?.let { location.removeAdmittedFixListener(it) }
