@@ -34,6 +34,7 @@ public struct CrashTuning: Sendable {
     public var minimumFreeFall: Duration = .milliseconds(30)
     public var beforeImpact: Duration = .milliseconds(100)
     public var afterImpact: Duration = .milliseconds(500)
+    public var maximumRelatedLandingDelay: Duration = .seconds(2)
     public var filterAlpha = 0.2
     public var minimumRideSpeed = 20.0 / 3.6
     public var maximumStoppedSpeed = 1.5

@@ -635,6 +635,57 @@ struct CrashDetectorTests {
         #expect(confirmedAt == [8_000])
     }
 
+    @Test(arguments: [3_100, 6_000])
+    func anUnrelatedLaterDropDoesNotConfirmAnEarlierPothole(landing: Int) {
+        var tuning = CrashTuning()
+        tuning.filterAlpha = 1
+        var detector = CrashDetector(tuning: tuning)
+        var events: [CrashDetector.Event] = []
+        for ms in stride(from: 0, through: 12_000, by: 100) {
+            if ms.isMultiple(of: 1_000), ms <= 5_000 || ms >= 7_000 {
+                events += detector.accept(fix(ms, speed: ms <= 5_000 ? 9 : 0), at: time(ms))
+            }
+            if ms == landing {
+                for before in [landing - 80, landing - 40, landing - 10] {
+                    events += detector.accept(motion(before, total: .init(x: 0, y: 0, z: 0)), at: time(before))
+                }
+            }
+            let strength = ms == 1_000 ? 4.0 : ms == landing ? 7.0 : 1.0
+            events += detector.accept(motion(ms, total: .init(x: 0, y: 0, z: -strength)), at: time(ms))
+        }
+        #expect(peaks(events).map(\.measuredAt) == [time(1_000), time(landing)])
+        #expect(peaks(events).last?.suspectedDrop == true)
+        #expect(crashes(events).isEmpty)
+    }
+
+    @Test(arguments: [1_200, 1_300, 1_400])
+    func relatedLandingWindowComesFromTuning(window: Int) {
+        var tuning = CrashTuning()
+        tuning.filterAlpha = 1
+        tuning.maximumRelatedLandingDelay = .milliseconds(window)
+        var detector = CrashDetector(tuning: tuning)
+        var events: [CrashDetector.Event] = []
+        for ms in stride(from: 0, through: 9_000, by: 100) {
+            if ms.isMultiple(of: 1_000) {
+                events += detector.accept(fix(ms, speed: ms <= 2_000 ? 9 : 0), at: time(ms))
+            }
+            if ms == 2_300 {
+                for before in [2_220, 2_260, 2_290] {
+                    events += detector.accept(motion(before, total: .init(x: 0, y: 0, z: 0)), at: time(before))
+                }
+            }
+            let strength = ms == 1_000 ? 5.0 : ms == 2_300 ? 7.0 : 1.0
+            events += detector.accept(motion(ms, total: .init(x: 0, y: 0, z: -strength)), at: time(ms))
+        }
+        if window < 1_300 {
+            #expect(peaks(events).map(\.measuredAt) == [time(1_000), time(2_300)])
+            #expect(peaks(events).last?.suspectedDrop == true && crashes(events).isEmpty)
+        } else {
+            #expect(peaks(events).map(\.measuredAt) == [time(1_000)])
+            #expect(crashes(events).map(\.measuredAt) == [time(1_000)])
+        }
+    }
+
     @Test func aPocketFumbleWithoutRideSpeedIsNotACrash() {
         #expect(crashes(replay(preSpeed: 1, impactG: 5, postSpeed: 0)).isEmpty)
     }
