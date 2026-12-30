@@ -181,7 +181,11 @@ class SavedRoutesAndPlansTests {
         assertTrue(lib.leading(added.ends!!.first()).contains(revRef))
 
         assertTrue(lib.gpx(added.id, withoutEnds = false)!!.contains("Chai Stop"))
-        assertNotNull(lib.gpx(added.id, withoutEnds = true))
+        val trimmedGpx = lib.gpx(added.id, withoutEnds = true)
+        assertNotNull(trimmedGpx)
+        assertFalse("Trimmed GPX must not carry route name", trimmedGpx!!.contains("Morning Ridge"))
+        assertFalse("Trimmed GPX must not carry waypoint name", trimmedGpx.contains("Chai Stop"))
+        assertFalse("Trimmed GPX must not carry any <name> element", trimmedGpx.contains("<name>"))
 
         val plan = RidePlan(
             name = "Weekend Loop",

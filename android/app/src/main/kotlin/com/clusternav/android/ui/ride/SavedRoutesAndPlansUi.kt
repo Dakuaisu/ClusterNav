@@ -252,7 +252,7 @@ fun SavedRoutesSection(
                                         onClick = {
                                             val trimmed = routeLibrary.gpx(route.id, withoutEnds = true)
                                             if (trimmed != null) {
-                                                shareGpxContent(context, route.name, trimmed)
+                                                shareGpxContent(context, "Route", trimmed)
                                             } else {
                                                 onImportError("Too little is left of this route without its ends.")
                                             }

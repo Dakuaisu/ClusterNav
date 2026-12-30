@@ -94,7 +94,7 @@ object GPXExport {
         }
         if (kept.size <= 1 || length < metres) return null
         val keptWaypoints = waypoints.filter { !isHidden(it.at) && it.alongMetres >= leftOut }
-            .map { it.copy(alongMetres = it.alongMetres - leftOut) }
+            .map { it.copy(name = "", alongMetres = it.alongMetres - leftOut) }
         return TrimmedRoute(kept, keptGaps, keptWaypoints)
     }
 

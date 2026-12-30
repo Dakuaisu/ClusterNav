@@ -497,7 +497,7 @@ class RouteLibrary(storageDir: File) {
             return GPXExport.route(route.name, pts, route.gaps, route.waypoints)
         }
         val trimmed = GPXExport.withoutEnds(pts, route.gaps, route.waypoints, uuid) ?: return null
-        return GPXExport.route(route.name, trimmed.points, trimmed.gaps, trimmed.waypoints)
+        return GPXExport.route("", trimmed.points, trimmed.gaps, trimmed.waypoints)
     }
 
     private fun lineFile(id: String): File = File(directory, "$id.json")
