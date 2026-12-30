@@ -158,7 +158,9 @@ class AppContainer(
         settingsStore = settingsStore,
         recoveryStore = recoveryStore,
         voice = voiceGuide,
-        scope = appScope
+        scope = appScope,
+        routeLibrary = routeLibrary,
+        ridePlanStore = ridePlanStore
     )
     val incomingLinkRouter = IncomingLinkRouter(
         inbox = incomingInbox,
@@ -254,6 +256,11 @@ class AppContainer(
             activeTrackPoints = mutableListOf()
             parkedBikeCoordinator.rideEnds(locationSource.latestSample.value)
             groupRide.leaveGroup()
+        }
+        ownNavigation.onRideEndedKeepingGroup = {
+            activeRideId = null
+            activeTrackPoints = mutableListOf()
+            parkedBikeCoordinator.rideEnds(locationSource.latestSample.value)
         }
 
         incomingInbox.prune(clock.wallNowMs)

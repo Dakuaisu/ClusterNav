@@ -75,7 +75,9 @@ import com.clusternav.android.packs.OfflinePackStore
 import com.clusternav.android.persistence.IncomingInbox
 import com.clusternav.android.persistence.IncomingItem
 import com.clusternav.android.persistence.IncomingStatus
+import com.clusternav.android.persistence.RidePlanStore
 import com.clusternav.android.persistence.RideSettingsStore
+import com.clusternav.android.persistence.RouteLibrary
 import com.clusternav.android.persistence.SavedPlacesStore
 import com.clusternav.android.places.AndroidPlaceLookup
 import com.clusternav.android.places.FoundPlace
@@ -112,6 +114,8 @@ fun RideScreen(
     savedPlacesStore: SavedPlacesStore? = null,
     incomingInbox: IncomingInbox? = null,
     incomingLinkRouter: IncomingLinkRouter? = null,
+    routeLibrary: RouteLibrary? = null,
+    ridePlanStore: RidePlanStore? = null,
     groupFriendMarkers: List<MapPin> = emptyList(),
     showGroupButton: Boolean = false
 ) {
@@ -188,6 +192,9 @@ fun RideScreen(
     var shortcutSetup by remember { mutableStateOf<ShortcutTarget?>(null) }
     var editingPreviewStops by remember { mutableStateOf(false) }
     var previewLongPressedPlace by remember { mutableStateOf<RideDestination?>(null) }
+    var savingPlan by remember { mutableStateOf(false) }
+    var planNameInput by remember { mutableStateOf("") }
+    var planSaveMessage by remember { mutableStateOf<String?>(null) }
 
     if (settings.navigationMode == NavigationMode.OWN_NAVIGATION &&
         ownState.phase == OwnRidePhase.CONFIRMING &&
@@ -287,6 +294,9 @@ fun RideScreen(
                 val pins = buildList {
                     ownState.stops.forEachIndexed { idx, stop ->
                         add(MapPin("stop-$idx", stop.coordinate, stop.label, "stop"))
+                    }
+                    ownState.activeWaypoints.forEachIndexed { idx, wp ->
+                        add(MapPin("wp-$idx", wp.at, wp.name.ifBlank { wp.kind.name }, "waypoint"))
                     }
                     ownState.destination?.let {
                         add(MapPin("dest", it.coordinate, it.label, "default"))
@@ -424,7 +434,8 @@ fun RideScreen(
                             incomingInbox?.consume(item.id)
                         }
                     },
-                    onDiscardWaiting = { item -> incomingInbox?.remove(item.id) }
+                    onDiscardWaiting = { item -> incomingInbox?.remove(item.id) },
+                    onRideBack = { ownNav.rideBack() }
                 )
             } else {
                 Surface(
@@ -615,6 +626,21 @@ fun RideScreen(
                             Card(modifier = Modifier.fillMaxWidth()) {
                                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                                    if (routeLibrary != null && ownState.savedRoutesLeadingToDestination.isNotEmpty()) {
+                                        Text(
+                                            "Your own routes there",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        ownState.savedRoutesLeadingToDestination.forEach { ref ->
+                                            OutlinedButton(
+                                                onClick = { ownNav.rideRoute(ref) },
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Text(routeLibrary.name(ref).ifBlank { "Saved route" })
+                                            }
+                                        }
+                                    }
                                     if (ownState.outsideOfflineMap) {
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             Button(onClick = { onSelectMode(NavigationMode.GOOGLE_MAPS) }) {
@@ -682,6 +708,42 @@ fun RideScreen(
                                         }
                                     }
                                 }
+                                ownState.routeApproach?.let { approach ->
+                                    Card(modifier = Modifier.fillMaxWidth()) {
+                                        Text(
+                                            "No directions to this route from here. It is ${formatDistance(approach.metres.toInt())} to the ${approach.compass}. You can start now: turns begin when you reach it.",
+                                            color = RidePalette.Warning,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier.padding(12.dp)
+                                        )
+                                    }
+                                }
+                                ownState.nearestSkips?.let { skips ->
+                                    Card(modifier = Modifier.fillMaxWidth()) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text("Join at the nearest point", fontWeight = FontWeight.SemiBold)
+                                                Text(
+                                                    "Leaves out the first ${formatDistance(skips.toInt())}. Off, the way to the beginning of the route is shown.",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            androidx.compose.material3.Switch(
+                                                checked = ownState.joinsNearest,
+                                                onCheckedChange = { ownNav.joinRouteAtNearest(it) }
+                                            )
+                                        }
+                                    }
+                                }
+                                ownState.activeElevation?.let { ElevationProfileCard(it) }
+                                if (ownState.activeWaypoints.isNotEmpty()) {
+                                    RouteWaypointsCard(ownState.activeWaypoints)
+                                }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     Button(onClick = { requestStartSelectedRoute() }, modifier = Modifier.weight(1f)) {
                                         Text("Start ride")
@@ -691,6 +753,40 @@ fun RideScreen(
                                     }
                                     OutlinedButton(onClick = onOpenRehearsal) {
                                         Text("Rehearse")
+                                    }
+                                }
+                                if (ridePlanStore != null && ownState.activeContext?.savedRoute == null) {
+                                    if (savingPlan) {
+                                        Card(modifier = Modifier.fillMaxWidth()) {
+                                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                OutlinedTextField(
+                                                    value = planNameInput,
+                                                    onValueChange = { planNameInput = it },
+                                                    label = { Text("Plan name") },
+                                                    singleLine = true,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    Button(onClick = {
+                                                        val err = ownNav.savePlan(planNameInput)
+                                                        planSaveMessage = err ?: "Saved in your ride plans."
+                                                        if (err == null) savingPlan = false
+                                                    }) { Text("Save") }
+                                                    TextButton(onClick = { savingPlan = false }) { Text("Cancel") }
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        TextButton(onClick = {
+                                            planNameInput = ownState.destination?.label.orEmpty()
+                                            planSaveMessage = null
+                                            savingPlan = true
+                                        }) {
+                                            Text("Save as a ride plan")
+                                        }
+                                    }
+                                    planSaveMessage?.let {
+                                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                             }
@@ -767,6 +863,25 @@ fun RideScreen(
                                     }
                                 }
                             }
+                        }
+
+                        if (searchResults.isEmpty() && ridePlanStore != null) {
+                            RidePlansSection(
+                                planStore = ridePlanStore,
+                                onUsePlan = { ownNav.usePlan(it) },
+                                onDeletePlan = { ownNav.deletePlan(it) }
+                            )
+                        }
+
+                        if (searchResults.isEmpty() && routeLibrary != null) {
+                            SavedRoutesSection(
+                                routeLibrary = routeLibrary,
+                                routeMessage = ownState.routeMessage,
+                                onImportBytes = { bytes, name -> ownNav.importGpxBytes(bytes, name) },
+                                onImportError = { msg -> ownNav.setRouteMessage(msg) },
+                                onRideRoute = { ref -> ownNav.rideRoute(ref) },
+                                onClearMessage = { ownNav.clearRouteMessage() }
+                            )
                         }
 
                         if (searchResults.isEmpty() && savedPlacesStore != null) {

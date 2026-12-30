@@ -11,13 +11,21 @@ import com.clusternav.core.history.RideHistoryPolicy
 import com.clusternav.core.history.RideSummary
 import com.clusternav.core.history.RideTrack
 import com.clusternav.core.history.TrackPoint
+import com.clusternav.core.routing.ElevationProfile
+import com.clusternav.core.routing.GPXExport
+import com.clusternav.core.routing.GPXFile
+import com.clusternav.core.routing.RouteLine
 import com.clusternav.core.routing.RouteWaypoint
 import com.clusternav.core.session.DestinationProvenance
 import com.clusternav.core.session.RideId
+import com.clusternav.core.session.SavedRouteRef
+import com.clusternav.android.navigation.FollowedRoute
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.UUID
@@ -202,52 +210,362 @@ class RidePlanStore(storageDir: File) {
 data class SavedRoute(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
-    val points: List<Coordinate>,
+    val points: List<Coordinate> = emptyList(),
     val gaps: List<Int> = emptyList(),
     val waypoints: List<RouteWaypoint> = emptyList(),
     val distanceMetres: Double,
-    val createdAtMs: Long
-)
+    val createdAtMs: Long = 0L,
+    val longestGapMetres: Double = 0.0,
+    val recordedSeconds: Double? = null,
+    val elevation: ElevationProfile? = null,
+    val ends: List<Coordinate>? = null,
+    val hasMiddle: Boolean? = null
+) {
+    val importedAtMs: Long get() = createdAtMs
+    val canShareWithoutEnds: Boolean get() = hasMiddle ?: (distanceMetres >= 2_500.0)
+}
 
 class RouteLibrary(storageDir: File) {
-    private val file = File(storageDir, "saved-routes.json")
+    private val directory = File(storageDir, "routes")
+    private val indexFile = File(directory, "index.json")
+    private val legacyFile = File(storageDir, "saved-routes.json")
     private val _problem = MutableStateFlow<String?>(null)
     val problem: StateFlow<String?> = _problem.asStateFlow()
-    private val _routes = MutableStateFlow(load())
+    private val _isBlocked = MutableStateFlow(false)
+    val isBlocked: Boolean get() = _isBlocked.value
+    val isDiscardable: Boolean get() = _isBlocked.value
+    private val _routes = MutableStateFlow<List<SavedRoute>>(emptyList())
     val routes: StateFlow<List<SavedRoute>> = _routes.asStateFlow()
+    private var cached: Pair<String, RouteLine>? = null
+
+    init {
+        open()
+    }
+
+    private fun open() {
+        if (!directory.exists()) directory.mkdirs()
+        if (!indexFile.exists() && legacyFile.exists()) {
+            migrateLegacy()
+            return
+        }
+        if (!indexFile.exists()) {
+            _routes.value = emptyList()
+            _isBlocked.value = false
+            _problem.value = null
+            removeForgottenLines()
+            return
+        }
+        val text = AtomicJsonStore.readTextOrNull(indexFile)
+        if (text == null) {
+            _isBlocked.value = true
+            _problem.value = "Saved routes can't be read. Discard them to save new ones."
+            return
+        }
+        try {
+            val loaded = AtomicJsonStore.json.decodeFromString(
+                kotlinx.serialization.builtins.ListSerializer(SavedRoute.serializer()),
+                text
+            )
+            _routes.value = loaded
+            _isBlocked.value = false
+            _problem.value = null
+            removeForgottenLines()
+        } catch (_: Exception) {
+            _isBlocked.value = true
+            _problem.value = "Saved routes can't be read. Discard them to save new ones."
+        }
+    }
+
+    private fun migrateLegacy() {
+        val text = AtomicJsonStore.readTextOrNull(legacyFile) ?: return
+        try {
+            val legacy = AtomicJsonStore.json.decodeFromString(
+                kotlinx.serialization.builtins.ListSerializer(SavedRoute.serializer()),
+                text
+            )
+            val migrated = mutableListOf<SavedRoute>()
+            for (route in legacy.take(MAX_ROUTES)) {
+                val id = runCatching { UUID.fromString(route.id) }.getOrNull()?.toString() ?: UUID.randomUUID().toString()
+                val pts = route.points
+                if (pts.size >= 2) {
+                    writeLine(id, pts)
+                    val ends = listOf(pts.first(), pts.last())
+                    val entry = route.copy(
+                        id = id,
+                        points = emptyList(),
+                        ends = route.ends ?: ends,
+                        hasMiddle = route.hasMiddle ?: (GPXExport.withoutEnds(pts, route.gaps, emptyList(), UUID.fromString(id)) != null)
+                    )
+                    migrated.add(entry)
+                }
+            }
+            if (persistIndex(migrated)) {
+                _routes.value = migrated
+                _isBlocked.value = false
+                _problem.value = null
+                runCatching { legacyFile.delete() }
+                removeForgottenLines()
+            }
+        } catch (_: Exception) {
+            _isBlocked.value = true
+            _problem.value = "Saved routes can't be read. Discard them to save new ones."
+        }
+    }
+
+    fun discardStored() {
+        try {
+            if (directory.exists()) directory.deleteRecursively()
+            directory.mkdirs()
+            _routes.value = emptyList()
+            cached = null
+            _isBlocked.value = false
+            _problem.value = null
+        } catch (_: Exception) {
+            _problem.value = "Couldn't remove the saved routes."
+        }
+    }
+
+    fun add(file: GPXFile, fallbackName: String, nowMs: Long): String? {
+        if (_isBlocked.value) return _problem.value ?: "Couldn't save the route on this phone."
+        if (_routes.value.size >= MAX_ROUTES) {
+            return "You already have $MAX_ROUTES saved routes. Remove one first."
+        }
+        val cleanFallback = fallbackName.trim().ifEmpty { "GPX route" }.take(FavouritesList.MAX_LABEL_LENGTH)
+        val uuid = UUID.randomUUID()
+        val id = uuid.toString()
+        val route = SavedRoute(
+            id = id,
+            name = (file.name?.trim()?.takeIf { it.isNotEmpty() } ?: cleanFallback).take(FavouritesList.MAX_LABEL_LENGTH),
+            points = emptyList(),
+            gaps = file.gaps,
+            waypoints = file.waypoints,
+            distanceMetres = file.distanceMetres,
+            createdAtMs = nowMs,
+            longestGapMetres = file.longestGapMetres,
+            recordedSeconds = file.recordedSeconds,
+            elevation = file.elevation,
+            ends = listOf(file.points.first(), file.points.last()),
+            hasMiddle = GPXExport.withoutEnds(file.points, file.gaps, emptyList(), uuid) != null
+        )
+        return try {
+            writeLine(id, file.points)
+            val next = listOf(route) + _routes.value
+            if (!persistIndex(next)) {
+                runCatching { lineFile(id).delete() }
+                "Couldn't save the route on this phone."
+            } else {
+                _routes.value = next
+                null
+            }
+        } catch (_: Exception) {
+            runCatching { lineFile(id).delete() }
+            "Couldn't save the route on this phone."
+        }
+    }
 
     fun add(route: SavedRoute) {
-        val next = (listOf(route) + _routes.value.filterNot { it.id == route.id }).take(50)
-        _routes.value = next
-        persist(next)
+        if (_isBlocked.value) return
+        val uuid = runCatching { UUID.fromString(route.id) }.getOrNull() ?: UUID.randomUUID()
+        val id = uuid.toString()
+        val pts = route.points
+        if (pts.isNotEmpty()) {
+            try {
+                writeLine(id, pts)
+            } catch (_: Exception) {
+                _problem.value = "Couldn't save routes on this phone."
+                return
+            }
+        }
+        val entry = route.copy(
+            id = id,
+            points = emptyList(),
+            ends = route.ends ?: if (pts.size >= 2) listOf(pts.first(), pts.last()) else null,
+            hasMiddle = route.hasMiddle ?: if (pts.size >= 2) {
+                GPXExport.withoutEnds(pts, route.gaps, emptyList(), uuid) != null
+            } else {
+                null
+            }
+        )
+        val next = (listOf(entry) + _routes.value.filterNot { it.id == id }).take(MAX_ROUTES)
+        if (persistIndex(next)) {
+            _routes.value = next
+        }
     }
 
-    fun remove(id: String) {
+    fun rename(id: String, to: String) {
+        val clean = to.trim()
+        if (clean.isEmpty()) return
+        val next = _routes.value.map {
+            if (it.id == id) it.copy(name = clean.take(FavouritesList.MAX_LABEL_LENGTH)) else it
+        }
+        if (next != _routes.value && persistIndex(next)) {
+            _routes.value = next
+        }
+    }
+
+    fun remove(id: String) = delete(id)
+
+    fun delete(id: String) {
         val next = _routes.value.filterNot { it.id == id }
+        if (!persistIndex(next)) return
         _routes.value = next
-        persist(next)
+        if (cached?.first == id) cached = null
+        runCatching { lineFile(id).delete() }
     }
 
-    private fun load(): List<SavedRoute> = AtomicJsonStore.readTextOrNull(file)?.let {
-        try {
-            AtomicJsonStore.json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(SavedRoute.serializer()), it)
+    fun leading(to: Coordinate): List<SavedRouteRef> = _routes.value.mapNotNull { route ->
+        val ends = route.ends ?: return@mapNotNull null
+        if (ends.size != 2) return@mapNotNull null
+        val uuid = runCatching { UUID.fromString(route.id) }.getOrNull() ?: return@mapNotNull null
+        when {
+            ends[1].distanceTo(to) <= SAME_END_METRES -> SavedRouteRef(uuid.toString(), reversed = false)
+            ends[0].distanceTo(to) <= SAME_END_METRES -> SavedRouteRef(uuid.toString(), reversed = true)
+            else -> null
+        }
+    }
+
+    fun name(ref: SavedRouteRef): String {
+        val base = _routes.value.firstOrNull { it.id == ref.id }?.name.orEmpty()
+        return if (ref.reversed) "$base, in reverse" else base
+    }
+
+    fun elevation(ref: SavedRouteRef): ElevationProfile? =
+        _routes.value.firstOrNull { it.id == ref.id }?.elevation?.let {
+            if (ref.reversed) it.reversed else it
+        }
+
+    fun waypoints(ref: SavedRouteRef): List<RouteWaypoint> {
+        val route = _routes.value.firstOrNull { it.id == ref.id } ?: return emptyList()
+        val pins = route.waypoints
+        if (pins.isEmpty() || !ref.reversed) return pins
+        return pins.reversed().map {
+            it.copy(alongMetres = maxOf(route.distanceMetres - it.alongMetres, 0.0))
+        }
+    }
+
+    fun followed(ref: SavedRouteRef): FollowedRoute? {
+        val route = _routes.value.firstOrNull { it.id == ref.id } ?: return null
+        val line = if (cached?.first == ref.id) {
+            cached!!.second
+        } else {
+            val pts = pointsOf(ref.id) ?: return null
+            val built = RouteLine.of(pts, seconds = route.recordedSeconds, gaps = route.gaps) ?: return null
+            cached = ref.id to built
+            built
+        }
+        return FollowedRoute(
+            ref = ref,
+            name = route.name,
+            line = if (ref.reversed) line.reversed() else line,
+            waypoints = waypoints(ref)
+        )
+    }
+
+    fun pointsOf(id: String): List<Coordinate>? {
+        val text = AtomicJsonStore.readTextOrNull(lineFile(id)) ?: return null
+        return try {
+            val values = AtomicJsonStore.json.decodeFromString(
+                ListSerializer(Double.serializer()),
+                text
+            )
+            if (values.size % 2 != 0) return null
+            val pts = ArrayList<Coordinate>(values.size / 2)
+            var i = 0
+            while (i < values.size) {
+                val c = Coordinate.of(values[i], values[i + 1]) ?: return null
+                pts.add(c)
+                i += 2
+            }
+            pts
         } catch (_: Exception) {
             null
         }
-    } ?: emptyList()
+    }
 
-    private fun persist(value: List<SavedRoute>) {
-        try {
-            AtomicJsonStore.write(
-                file,
-                AtomicJsonStore.json.encodeToString(
-                    kotlinx.serialization.builtins.ListSerializer(SavedRoute.serializer()),
-                    value
-                )
+    fun gpx(id: String, withoutEnds: Boolean): String? {
+        val route = _routes.value.firstOrNull { it.id == id } ?: return null
+        val pts = pointsOf(id) ?: return null
+        if (pts.size < 2) return null
+        val uuid = runCatching { UUID.fromString(id) }.getOrNull() ?: return null
+        if (!withoutEnds) {
+            return GPXExport.route(route.name, pts, route.gaps, route.waypoints)
+        }
+        val trimmed = GPXExport.withoutEnds(pts, route.gaps, route.waypoints, uuid) ?: return null
+        return GPXExport.route(route.name, trimmed.points, trimmed.gaps, trimmed.waypoints)
+    }
+
+    private fun lineFile(id: String): File = File(directory, "$id.json")
+
+    private fun writeLine(id: String, points: List<Coordinate>) {
+        if (!directory.exists()) directory.mkdirs()
+        val flat = ArrayList<Double>(points.size * 2)
+        for (p in points) {
+            flat.add(p.latitude)
+            flat.add(p.longitude)
+        }
+        AtomicJsonStore.write(
+            lineFile(id),
+            AtomicJsonStore.json.encodeToString(
+                ListSerializer(Double.serializer()),
+                flat
             )
-            _problem.value = null
-        } catch (_: Exception) {
-            _problem.value = "Couldn't save routes on this phone."
+        )
+    }
+
+    private fun persistIndex(value: List<SavedRoute>): Boolean = try {
+        if (!directory.exists()) directory.mkdirs()
+        AtomicJsonStore.write(
+            indexFile,
+            AtomicJsonStore.json.encodeToString(
+                kotlinx.serialization.builtins.ListSerializer(SavedRoute.serializer()),
+                value
+            )
+        )
+        _problem.value = null
+        true
+    } catch (_: Exception) {
+        _problem.value = "Couldn't update your saved routes."
+        false
+    }
+
+    private fun removeForgottenLines() {
+        val known = _routes.value.map { it.id }.toSet()
+        val files = directory.listFiles() ?: return
+        for (f in files) {
+            if (!f.name.endsWith(".json") || f.name == "index.json") continue
+            val stem = f.name.removeSuffix(".json")
+            val isUuid = runCatching { UUID.fromString(stem) }.isSuccess
+            if (isUuid && stem !in known) {
+                runCatching { f.delete() }
+            }
+        }
+    }
+
+    sealed class Contents {
+        data class Route(val file: GPXFile) : Contents()
+        data class Plan(val plan: RidePlan) : Contents()
+    }
+
+    companion object {
+        const val MAX_ROUTES = 30
+        const val SAME_END_METRES = 800.0
+
+        fun read(bytes: ByteArray): Result<Contents> {
+            if (bytes.size > GPXFile.MAX_BYTES) return Result.failure(GPXFile.Problem.TooLarge())
+            GPXExport.readPlan(bytes)?.let { return Result.success(Contents.Plan(it)) }
+            return try {
+                Result.success(Contents.Route(GPXFile.parse(bytes)))
+            } catch (p: GPXFile.Problem) {
+                Result.failure(p)
+            }
+        }
+
+        fun problemMessage(problem: GPXFile.Problem): String = when (problem) {
+            is GPXFile.Problem.TooLarge -> "That file is too large to import."
+            is GPXFile.Problem.Unreadable -> "That file couldn't be read as GPX."
+            is GPXFile.Problem.NoLine -> "That file has no track or route to follow."
+            is GPXFile.Problem.TooSparse ->
+                "That file only has points far apart, so it doesn't show which roads to take. Export it as a track instead."
         }
     }
 }

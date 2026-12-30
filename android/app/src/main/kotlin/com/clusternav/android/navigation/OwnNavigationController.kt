@@ -8,8 +8,17 @@ import com.clusternav.android.location.AndroidLocationSource
 import com.clusternav.android.location.LocationOwner
 import com.clusternav.android.packs.OfflinePackStore
 import com.clusternav.android.persistence.RecoveryStore
+import com.clusternav.android.persistence.RidePlanStore
 import com.clusternav.android.persistence.RideSettingsStore
+import com.clusternav.android.persistence.RouteLibrary
 import com.clusternav.android.persistence.SavedPlacesStore
+import com.clusternav.android.persistence.SavedRoute
+import com.clusternav.core.destinations.Favourite
+import com.clusternav.core.destinations.FavouritesList
+import com.clusternav.core.destinations.RidePlan
+import com.clusternav.core.destinations.RidePlanList
+import com.clusternav.core.routing.ElevationProfile
+import com.clusternav.core.routing.RouteWaypoint
 import com.clusternav.android.voice.AndroidVoiceGuide
 import com.clusternav.core.destinations.Coordinate
 import com.clusternav.core.domain.BikeLinkState
@@ -123,7 +132,15 @@ data class OwnRideUiState(
     val isPhoneHot: Boolean = false,
     val cockpitMode: Boolean = false,
     val voiceEnabled: Boolean = true,
-    val waitingForLocationPermission: Boolean = false
+    val waitingForLocationPermission: Boolean = false,
+    val routeApproach: RouteApproach? = null,
+    val nearestSkips: Double? = null,
+    val joinsNearest: Boolean = false,
+    val activeElevation: ElevationProfile? = null,
+    val activeWaypoints: List<RouteWaypoint> = emptyList(),
+    val routeBack: SavedRouteRef? = null,
+    val routeMessage: String? = null,
+    val savedRoutesLeadingToDestination: List<SavedRouteRef> = emptyList()
 ) {
     val selectedCandidate: PlannedCandidate?
         get() = candidates.getOrNull(selectedCandidateIndex)
@@ -165,7 +182,9 @@ class OwnNavigationController(
         policy = RouteRequestPolicy.Unmetered,
         store = InMemoryUsageCounterStore(),
         clock = clock
-    )
+    ),
+    private val routeLibrary: RouteLibrary? = null,
+    private val ridePlanStore: RidePlanStore? = null
 ) : NavigationSource {
     override val mode: NavigationMode = NavigationMode.OWN_NAVIGATION
 
@@ -210,6 +229,13 @@ class OwnNavigationController(
     private var lastAdmittedFix: AdmittedFix? = null
     private var lastSpeedOnRoute: Pair<Double, MonotonicInstant>? = null
     private var rideStartedAtMs: Long = 0L
+    private var activeFollow: FollowedRoute? = null
+    private var activeJoinAlong: Double = 0.0
+    private var activeApproaching: Boolean = false
+    private var lineProgressAlong: Double? = null
+    private var previewFollow: FollowedRoute? = null
+    private var previewJoinAlong: Double = 0.0
+    private var previewApproach: RouteApproach? = null
 
     val locationGrantedFlow: StateFlow<Boolean>
         get() = location.permissionGranted
@@ -220,6 +246,7 @@ class OwnNavigationController(
     var onRideLocationSample: ((LocationSample) -> Unit)? = null
     var onRideStarted: ((RideContext) -> Unit)? = null
     var onRideEnded: (() -> Unit)? = null
+    var onRideEndedKeepingGroup: (() -> Unit)? = null
 
     init {
         followCamera = FollowCamera(settingsStore.settings.value.followZoomBias)
@@ -386,11 +413,277 @@ class OwnNavigationController(
     }
 
     fun cancelDestination() {
+        retireOperation()
+        previewFollow = null
+        previewJoinAlong = 0.0
+        previewApproach = null
         _ui.value = _ui.value.copy(
             phase = OwnRidePhase.IDLE,
-            pendingDestination = null
+            pendingDestination = null,
+            destination = null,
+            stops = emptyList(),
+            candidates = emptyList(),
+            routeError = null,
+            routeApproach = null,
+            nearestSkips = null,
+            joinsNearest = false,
+            activeElevation = null,
+            activeWaypoints = emptyList(),
+            savedRoutesLeadingToDestination = emptyList()
         )
     }
+
+    fun clearRouteMessage() {
+        _ui.value = _ui.value.copy(routeMessage = null)
+    }
+
+    fun importGpxBytes(bytes: ByteArray, fallbackName: String): String {
+        val library = routeLibrary ?: run {
+            val msg = "Saved routes aren't available."
+            _ui.value = _ui.value.copy(routeMessage = msg)
+            return msg
+        }
+        val result = RouteLibrary.read(bytes)
+        val msg = result.fold(
+            onSuccess = { contents ->
+                when (contents) {
+                    is RouteLibrary.Contents.Plan -> {
+                        val added = ridePlanStore?.addImported(contents.plan)
+                        if (added == null) {
+                            "You already have ${RidePlanList.MAX_PLANS} ride plans. Delete one first."
+                        } else {
+                            "Saved $added in your ride plans."
+                        }
+                    }
+                    is RouteLibrary.Contents.Route -> {
+                        library.add(contents.file, fallbackName, clock.wallNowMs)
+                            ?: "Saved ${contents.file.name ?: fallbackName}. Tap it to see it on the map."
+                    }
+                }
+            },
+            onFailure = { err ->
+                if (err is com.clusternav.core.routing.GPXFile.Problem) {
+                    RouteLibrary.problemMessage(err)
+                } else {
+                    "That file couldn't be read as GPX."
+                }
+            }
+        )
+        _ui.value = _ui.value.copy(routeMessage = msg)
+        return msg
+    }
+
+    fun setRouteMessage(message: String?) {
+        _ui.value = _ui.value.copy(routeMessage = message)
+    }
+
+    fun rideRoute(ref: SavedRouteRef, joinsNearest: Boolean = false) {
+        val s = settingsStore.settings.value
+        if (s.simulationMode) {
+            _ui.value = _ui.value.copy(routeMessage = "Turn off Simulation mode to ride a saved route.")
+            return
+        }
+        val library = routeLibrary ?: run {
+            _ui.value = _ui.value.copy(routeMessage = "That route couldn't be opened.")
+            return
+        }
+        val follow = library.followed(ref)?.copy(joinsNearest = joinsNearest) ?: run {
+            _ui.value = _ui.value.copy(routeMessage = "That route couldn't be opened.")
+            return
+        }
+        val end = follow.line.points.lastOrNull() ?: run {
+            _ui.value = _ui.value.copy(routeMessage = "That route couldn't be opened.")
+            return
+        }
+        val displayName = library.name(ref).ifBlank { follow.name }
+        val dest = RideDestination(
+            coordinate = end,
+            label = displayName,
+            provenance = DestinationProvenance.SAVED
+        )
+        val ctx = RideContext.of(
+            id = RideId(),
+            itinerary = Itinerary(final = dest),
+            preferences = RoutePreferences(s.avoidTolls, s.avoidHighways),
+            savedRoute = ref
+        ) ?: return
+        retireOperation()
+        blockedRoads.clear()
+        val origin = location.latestSample.value?.coordinate
+        val side = s.drivingSide.resolved()
+        val elev = library.elevation(ref)
+        val pins = follow.waypoints
+
+        val skips = if (!joinsNearest && origin != null) {
+            val baseJoin = follow.line.join(origin, progress = null, resuming = false)
+            if (baseJoin is RouteLine.Join.Reach && baseJoin.along == 0.0) {
+                val near = follow.line.join(origin, progress = null, resuming = true)
+                val along = when (near) {
+                    is RouteLine.Join.OnLine -> near.along
+                    is RouteLine.Join.Reach -> near.along
+                }
+                if (along >= 500.0 && follow.line.length - along >= 500.0) along else null
+            } else {
+                null
+            }
+        } else {
+            null
+        }
+
+        val join = origin?.let { follow.line.join(it, progress = null, resuming = joinsNearest) }
+        val joinAlong = when (join) {
+            is RouteLine.Join.OnLine -> join.along
+            is RouteLine.Join.Reach -> join.along
+            null -> 0.0
+        }
+        val reachCoord = (join as? RouteLine.Join.Reach)?.coordinate
+        previewFollow = follow
+        previewJoinAlong = joinAlong
+
+        fun applyCandidate(leadIn: PlannedCandidate?, approach: RouteApproach?) {
+            val planned = follow.line.route(joinAlong, leadIn = leadIn?.route, drivingSide = side)
+            val metres = maxOf(follow.line.length - joinAlong, 0.0) + (leadIn?.option?.distanceMetres ?: 0.0)
+            val candidate = PlannedCandidate(
+                route = planned,
+                line = planned.steps.flatMap { it.points }.ifEmpty { follow.line.points },
+                option = com.clusternav.core.routing.RouteOption(
+                    id = 0,
+                    name = follow.name,
+                    distanceMetres = metres,
+                    expectedSeconds = planned.expectedTravelSeconds,
+                    hasTolls = leadIn?.option?.hasTolls ?: false,
+                    hasHighways = leadIn?.option?.hasHighways ?: false,
+                    twistiness = Twistiness.score(planned),
+                    source = leadIn?.option?.source ?: com.clusternav.core.routing.RouteSource.SAVED
+                )
+            )
+            previewApproach = approach
+            _ui.value = _ui.value.copy(
+                phase = OwnRidePhase.PREVIEW,
+                destination = dest,
+                stops = emptyList(),
+                candidates = listOf(candidate),
+                selectedCandidateIndex = 0,
+                isCalculating = false,
+                routeError = null,
+                routeMessage = null,
+                outsideOfflineMap = false,
+                activeContext = ctx,
+                blockedRoadsCount = 0,
+                isSimulating = false,
+                routeApproach = approach,
+                nearestSkips = skips,
+                joinsNearest = joinsNearest,
+                activeElevation = elev,
+                activeWaypoints = pins,
+                savedRoutesLeadingToDestination = emptyList()
+            )
+        }
+
+        if (reachCoord != null && origin != null && router.canRoute(origin, reachCoord)) {
+            val auth = routeGate.authorize(destinationCount = 1)
+            val ticket = (auth as? RouteAuthorization.Authorized)?.ticket
+            if (ticket != null) {
+                val opId = UUID.randomUUID()
+                val op = ActiveRouteOperation(opId, ticket, dest, ctx, null, null, isPreview = true)
+                activeOperation = op
+                _ui.value = _ui.value.copy(
+                    phase = OwnRidePhase.PREVIEW,
+                    destination = dest,
+                    stops = emptyList(),
+                    candidates = emptyList(),
+                    isCalculating = true,
+                    routeError = null,
+                    routeMessage = null,
+                    activeContext = ctx,
+                    isSimulating = false,
+                    routeApproach = null,
+                    nearestSkips = skips,
+                    joinsNearest = joinsNearest,
+                    activeElevation = elev,
+                    activeWaypoints = pins,
+                    savedRoutesLeadingToDestination = emptyList()
+                )
+                router.route(
+                    DirectionsQuery(
+                        origin = origin,
+                        destination = reachCoord,
+                        avoidTolls = s.avoidTolls,
+                        avoidHighways = s.avoidHighways,
+                        alternatives = false
+                    )
+                ) { result ->
+                    val currentOp = activeOperation
+                    if (currentOp == null || currentOp.id != opId) return@route
+                    activeOperation = null
+                    routeGate.finish(ticket)
+                    if (result is RouteResult.Success && result.value.isNotEmpty()) {
+                        applyCandidate(result.value.first(), approach = null)
+                    } else {
+                        applyCandidate(leadIn = null, approach = RouteApproach.between(origin, reachCoord))
+                    }
+                }
+                return
+            }
+        }
+
+        val approach = if (reachCoord != null && origin != null) RouteApproach.between(origin, reachCoord) else null
+        applyCandidate(leadIn = null, approach = approach)
+    }
+
+    fun joinRouteAtNearest(nearest: Boolean) {
+        val current = _ui.value
+        val ref = current.activeContext?.savedRoute ?: return
+        if (current.phase != OwnRidePhase.PREVIEW || nearest == current.joinsNearest) return
+        rideRoute(ref, joinsNearest = nearest)
+    }
+
+    fun rideBack() {
+        val back = _ui.value.routeBack ?: return
+        endRide(userEnded = true, keepingGroup = true)
+        rideRoute(back, joinsNearest = false)
+    }
+
+    fun savePlan(name: String): String? {
+        val current = _ui.value
+        val ctx = current.activeContext ?: return "Open a route preview first."
+        if (current.phase != OwnRidePhase.PREVIEW) return "Open a route preview first."
+        if (ctx.savedRoute != null) return "This route is already saved."
+        val store = ridePlanStore ?: return "Ride plans aren't available."
+        fun toFav(d: RideDestination) = Favourite(
+            label = FavouritesList.normalised(d.label, d.coordinate),
+            coordinate = d.coordinate
+        )
+        val plan = RidePlan(
+            name = name,
+            destination = toFav(ctx.itinerary.final),
+            stops = ctx.itinerary.stops.map(::toFav),
+            preferences = ctx.preferences
+        )
+        return if (store.save(plan)) null else "You already have ${RidePlanList.MAX_PLANS} ride plans. Delete one first."
+    }
+
+    fun deletePlan(id: String) {
+        ridePlanStore?.remove(id)
+    }
+
+    fun usePlan(plan: RidePlan) {
+        settingsStore.update {
+            it.copy(avoidTolls = plan.preferences.avoidTolls, avoidHighways = plan.preferences.avoidHighways)
+        }
+        val finalDest = RideDestination(
+            coordinate = plan.destination.coordinate,
+            label = plan.destination.label,
+            provenance = DestinationProvenance.SAVED
+        )
+        val planStops = plan.stops.map {
+            RideDestination(coordinate = it.coordinate, label = it.label, provenance = DestinationProvenance.SAVED)
+        }
+        planTo(finalDest, stops = planStops)
+    }
+
+    fun savedRoutesLeadingTo(coordinate: Coordinate): List<SavedRouteRef> =
+        routeLibrary?.leading(coordinate).orEmpty()
 
     fun changeStops(stops: List<RideDestination>) {
         val dest = _ui.value.destination ?: return
@@ -518,7 +811,8 @@ class OwnNavigationController(
                 routeError = RouteRequestFailure.NoOfflineMap.userMessage,
                 outsideOfflineMap = true,
                 activeContext = ctx,
-                isSimulating = false
+                isSimulating = false,
+                savedRoutesLeadingToDestination = if (savedRouteRef == null) savedRoutesLeadingTo(target.coordinate) else emptyList()
             )
             return
         }
@@ -583,7 +877,12 @@ class OwnNavigationController(
                         isCalculating = false,
                         candidates = emptyList(),
                         routeError = result.error.userMessage,
-                        outsideOfflineMap = result.error is RouteRequestFailure.NoOfflineMap
+                        outsideOfflineMap = result.error is RouteRequestFailure.NoOfflineMap,
+                        savedRoutesLeadingToDestination = if (op.context.savedRoute == null) {
+                            savedRoutesLeadingTo(op.target.coordinate)
+                        } else {
+                            emptyList()
+                        }
                     )
                 }
             }
@@ -604,7 +903,10 @@ class OwnNavigationController(
             return
         }
         val candidate = current.selectedCandidate ?: return
-        beginNavigationWithRoute(ctx, candidate.route, isNewRide = true)
+        val follow = if (ctx.savedRoute != null) previewFollow else null
+        val joinAlong = if (follow != null) previewJoinAlong else 0.0
+        val approach = if (follow != null) previewApproach else null
+        beginNavigationWithRoute(ctx, candidate.route, isNewRide = true, follow = follow, joinAlong = joinAlong, approach = approach)
     }
 
     fun startSimulationRide() {
@@ -656,7 +958,14 @@ class OwnNavigationController(
         startTicker()
     }
 
-    private fun beginNavigationWithRoute(ctx: RideContext, route: PlannedRoute, isNewRide: Boolean) {
+    private fun beginNavigationWithRoute(
+        ctx: RideContext,
+        route: PlannedRoute,
+        isNewRide: Boolean,
+        follow: FollowedRoute? = activeFollow,
+        joinAlong: Double = activeJoinAlong,
+        approach: RouteApproach? = null
+    ) {
         val side = settingsStore.settings.value.drivingSide.resolved()
         val sid = if (isNewRide) SessionId() else (sessionId ?: SessionId())
         val gen = if (isNewRide) RouteGeneration(0) else coordinator.replaceRoute()
@@ -672,6 +981,12 @@ class OwnNavigationController(
         ) ?: return
         engine = createdEngine
         routeLine = RouteLine.of(route)
+        activeFollow = follow
+        activeJoinAlong = joinAlong
+        activeApproaching = approach != null
+        if (isNewRide && follow != null) {
+            lineProgressAlong = if (approach != null) null else joinAlong
+        }
         lastEstimateSpokeForSeq = null
         lastSpeedOnRoute = null
         if (isNewRide) {
@@ -688,7 +1003,9 @@ class OwnNavigationController(
             stops = ctx.itinerary.stops,
             followRider = true,
             blockedRoadsCount = blockedRoads.size,
-            isSimulating = false
+            isSimulating = false,
+            routeApproach = approach,
+            routeBack = null
         )
         if (isNewRide) {
             location.resetAdmission()
@@ -707,7 +1024,7 @@ class OwnNavigationController(
         startTicker()
     }
 
-    fun endRide(userEnded: Boolean = true) {
+    fun endRide(userEnded: Boolean = true, keepingGroup: Boolean = false) {
         val wasRiding = _ui.value.phase in setOf(OwnRidePhase.NAVIGATING, OwnRidePhase.AT_STOP, OwnRidePhase.ARRIVED)
         val ctx = _ui.value.activeContext
         val ownedSession = sessionId
@@ -716,6 +1033,13 @@ class OwnNavigationController(
         fixture = null
         engine = null
         routeLine = null
+        activeFollow = null
+        activeApproaching = false
+        activeJoinAlong = 0.0
+        lineProgressAlong = null
+        previewFollow = null
+        previewJoinAlong = 0.0
+        previewApproach = null
         retireOperation()
         if (ownedSession != null && coordinator.session == ownedSession) {
             coordinator.bend = null
@@ -730,7 +1054,11 @@ class OwnNavigationController(
             }
         }
         if (wasRiding) {
-            onRideEnded?.invoke()
+            if (keepingGroup && onRideEndedKeepingGroup != null) {
+                onRideEndedKeepingGroup?.invoke()
+            } else {
+                onRideEnded?.invoke()
+            }
         }
         try {
             com.clusternav.android.service.RideForegroundService.stop(context)
@@ -872,7 +1200,39 @@ class OwnNavigationController(
         lastAdmittedFix = admitted
         val eng = engine ?: return
         if (_ui.value.phase != OwnRidePhase.NAVIGATING) return
+        val follow = activeFollow
+        if (activeApproaching && follow != null) {
+            val side = settingsStore.settings.value.drivingSide.resolved()
+            when (val joined = follow.line.join(sample.coordinate, progress = lineProgressAlong, resuming = true)) {
+                is RouteLine.Join.OnLine -> {
+                    val onLineRoute = follow.line.route(joined.along, leadIn = null, drivingSide = side)
+                    val ctx = _ui.value.activeContext
+                    if (ctx != null) {
+                        activeApproaching = false
+                        activeJoinAlong = joined.along
+                        lineProgressAlong = joined.along
+                        beginNavigationWithRoute(ctx, onLineRoute, isNewRide = false, follow = follow, joinAlong = joined.along, approach = null)
+                        val joinedUpdate = engine?.update(fix)
+                        if (joinedUpdate != null) {
+                            handleSnapshot(joinedUpdate.snapshot, estimate = null, bend = null)
+                        }
+                    }
+                    return
+                }
+                is RouteLine.Join.Reach -> {
+                    _ui.value = _ui.value.copy(
+                        routeApproach = RouteApproach.between(sample.coordinate, joined.coordinate)
+                    )
+                    return
+                }
+            }
+        }
         val update = eng.update(fix)
+        if (follow != null && (update.snapshot.state == NavigationState.Active || update.snapshot.state == NavigationState.Arrived)) {
+            val remaining = (routeLine?.length ?: eng.progressMetres) - eng.progressMetres
+            val along = follow.line.length - remaining
+            if (along >= activeJoinAlong) lineProgressAlong = along
+        }
         if (update.snapshot.state == NavigationState.Active || update.snapshot.state == NavigationState.Arrived) {
             val speed = sample.cleanSpeed
             if (speed != null) {
@@ -927,6 +1287,9 @@ class OwnNavigationController(
                     phase = OwnRidePhase.ARRIVED
                     recoveryStore.clearRide(ctx.id)
                     onRideCompleted?.invoke(ctx, rideStartedAtMs, engine?.progressMetres ?: 0.0)
+                    ctx.savedRoute?.let { ref ->
+                        _ui.value = _ui.value.copy(routeBack = SavedRouteRef(ref.id, reversed = !ref.reversed))
+                    }
                 }
                 ItineraryPolicy.Arrival.Ignored -> Unit
             }
@@ -995,6 +1358,29 @@ class OwnNavigationController(
     private fun rerouteToTarget(ctx: RideContext) {
         val admitted = lastAdmittedFix ?: location.latestFix.value
         val origin = admitted?.sample?.coordinate ?: return
+        val follow = activeFollow
+        if (follow != null) {
+            val side = settingsStore.settings.value.drivingSide.resolved()
+            when (val join = follow.line.join(origin, progress = lineProgressAlong, resuming = false)) {
+                is RouteLine.Join.OnLine -> {
+                    val onLineRoute = follow.line.route(join.along, leadIn = null, drivingSide = side)
+                    activeApproaching = false
+                    activeJoinAlong = join.along
+                    lineProgressAlong = join.along
+                    beginNavigationWithRoute(ctx, onLineRoute, isNewRide = false, follow = follow, joinAlong = join.along, approach = null)
+                    return
+                }
+                is RouteLine.Join.Reach -> {
+                    if (!router.canRoute(origin, join.coordinate)) {
+                        activeApproaching = true
+                        _ui.value = _ui.value.copy(
+                            routeApproach = RouteApproach.between(origin, join.coordinate)
+                        )
+                        return
+                    }
+                }
+            }
+        }
         val sid = sessionId ?: return
         val expectedGen = generation
         retireOperation()

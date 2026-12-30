@@ -1,0 +1,425 @@
+package com.clusternav.android.ui.ride
+
+import android.content.Context
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AltRoute
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import com.clusternav.android.persistence.RidePlanStore
+import com.clusternav.android.persistence.RouteLibrary
+import com.clusternav.android.persistence.SavedRoute
+import com.clusternav.core.destinations.RidePlan
+import com.clusternav.core.routing.ElevationProfile
+import com.clusternav.core.routing.GPXExport
+import com.clusternav.core.routing.RouteWaypoint
+import com.clusternav.core.session.SavedRouteRef
+import java.io.File
+import java.util.Locale
+import kotlin.math.roundToInt
+
+fun shareGpxContent(context: Context, name: String, gpxXml: String): Boolean = try {
+    val shares = File(context.cacheDir, "shares").apply { mkdirs() }
+    val safe = name.replace(Regex("[/\\\\:?%*|\"<>\\p{Cntrl}\\r\\n]+"), " ")
+        .trim()
+        .trim('.')
+        .ifEmpty { "Route" }
+    val file = File(shares, "$safe.gpx")
+    file.writeText(gpxXml)
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "application/gpx+xml"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(intent, "Share $safe").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    true
+} catch (_: Exception) {
+    false
+}
+
+fun savedRouteDetailLine(route: SavedRoute): String {
+    var detail = formatDistance(route.distanceMetres.roundToInt())
+    val climb = route.elevation?.ascent
+    if (climb != null && climb >= 50.0) {
+        detail += " · ${climb.roundToInt()} m of climbing"
+    }
+    if (route.waypoints.isNotEmpty()) {
+        val count = route.waypoints.size
+        detail += " · $count ${if (count == 1) "pin" else "pins"}"
+    }
+    return if (route.longestGapMetres > 500.0) {
+        "$detail · has a ${formatDistance(route.longestGapMetres.roundToInt())} gap with no road shown"
+    } else {
+        detail
+    }
+}
+
+@Composable
+fun RidePlansSection(
+    planStore: RidePlanStore,
+    onUsePlan: (RidePlan) -> Unit,
+    onDeletePlan: (String) -> Unit
+) {
+    val planList by planStore.plans.collectAsState()
+    if (planList.items.isEmpty()) return
+    val context = LocalContext.current
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Ride plans", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        planList.items.forEach { plan ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onUsePlan(plan) }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Rounded.Bookmark, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(plan.name, fontWeight = FontWeight.Medium)
+                        Text(
+                            plan.summary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(onClick = { shareGpxContent(context, plan.name, GPXExport.plan(plan)) }) {
+                        Icon(Icons.Rounded.Share, contentDescription = "Share ${plan.name}")
+                    }
+                    IconButton(onClick = { onDeletePlan(plan.id) }) {
+                        Icon(Icons.Rounded.Delete, contentDescription = "Delete ${plan.name}")
+                    }
+                }
+            }
+        }
+        Text(
+            "A plan keeps the destination, stops and route choices. Sharing sends the places and their names; a friend opens the file in ClusterNav.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+fun SavedRoutesSection(
+    routeLibrary: RouteLibrary,
+    routeMessage: String?,
+    onImportBytes: (ByteArray, String) -> Unit,
+    onImportError: (String) -> Unit,
+    onRideRoute: (SavedRouteRef) -> Unit,
+    onClearMessage: () -> Unit = {}
+) {
+    val routes by routeLibrary.routes.collectAsState()
+    val problem by routeLibrary.problem.collectAsState()
+    val context = LocalContext.current
+    var expandedId by remember { mutableStateOf<String?>(null) }
+    var renamingId by remember { mutableStateOf<String?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var confirmingDiscard by remember { mutableStateOf(false) }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        try {
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            if (bytes == null) {
+                onImportError("That file couldn't be opened.")
+            } else {
+                val displayName = uri.lastPathSegment
+                    ?.substringAfterLast('/')
+                    ?.substringBeforeLast('.')
+                    ?.ifBlank { "GPX route" }
+                    ?: "GPX route"
+                onImportBytes(bytes, displayName)
+            }
+        } catch (_: Exception) {
+            onImportError("That file couldn't be opened.")
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("GPX routes", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        routes.forEach { route ->
+            val isExpanded = expandedId == route.id
+            val isRenaming = renamingId == route.id
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onRideRoute(SavedRouteRef(route.id, reversed = false)) },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Rounded.AltRoute, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(route.name, fontWeight = FontWeight.Medium)
+                            Text(
+                                savedRouteDetailLine(route),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(onClick = {
+                            routeLibrary.gpx(route.id, withoutEnds = false)?.let {
+                                shareGpxContent(context, route.name, it)
+                            }
+                        }) {
+                            Icon(Icons.Rounded.Share, contentDescription = "Share ${route.name}")
+                        }
+                        IconButton(onClick = {
+                            expandedId = if (isExpanded) null else route.id
+                            if (isExpanded) renamingId = null
+                        }) {
+                            Icon(
+                                if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = "Options for ${route.name}"
+                            )
+                        }
+                    }
+                    if (isExpanded) {
+                        HorizontalDivider()
+                        if (isRenaming) {
+                            OutlinedTextField(
+                                value = renameText,
+                                onValueChange = { renameText = it },
+                                label = { Text("Route name") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = {
+                                    routeLibrary.rename(route.id, renameText)
+                                    renamingId = null
+                                    expandedId = null
+                                }) { Text("Save") }
+                                TextButton(onClick = { renamingId = null }) { Text("Cancel") }
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        expandedId = null
+                                        onRideRoute(SavedRouteRef(route.id, reversed = true))
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Ride it in reverse") }
+                                if (route.canShareWithoutEnds) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val trimmed = routeLibrary.gpx(route.id, withoutEnds = true)
+                                            if (trimmed != null) {
+                                                shareGpxContent(context, route.name, trimmed)
+                                            } else {
+                                                onImportError("Too little is left of this route without its ends.")
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text("Share without at least 500 m at each end") }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TextButton(onClick = {
+                                        renameText = route.name
+                                        renamingId = route.id
+                                    }) { Text("Rename") }
+                                    TextButton(onClick = {
+                                        expandedId = null
+                                        routeLibrary.delete(route.id)
+                                        onClearMessage()
+                                    }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        OutlinedButton(
+            onClick = { picker.launch(arrayOf("application/gpx+xml", "application/xml", "text/xml", "*/*")) },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text("  Import a GPX file")
+        }
+
+        routeMessage?.takeIf { it != problem }?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        problem?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
+        if (routeLibrary.isDiscardable) {
+            if (confirmingDiscard) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Discard unreadable routes?", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    TextButton(onClick = {
+                        confirmingDiscard = false
+                        routeLibrary.discardStored()
+                    }) { Text("Discard", color = MaterialTheme.colorScheme.error) }
+                    TextButton(onClick = { confirmingDiscard = false }) { Text("Cancel") }
+                }
+            } else {
+                TextButton(onClick = { confirmingDiscard = true }) {
+                    Text("Discard saved routes", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+        Text(
+            "Follows the line in the file. Turns are worked out from its shape, so there are no road names. Sharing sends the whole line, which may begin at your home; options can leave out both ends.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+fun ElevationProfileCard(profile: ElevationProfile) {
+    val lineColor = MaterialTheme.colorScheme.primary
+    val fillColor = lineColor.copy(alpha = 0.16f)
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Climb", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            if (profile.samples.size >= 2) {
+                val minEle = profile.samples.minOrNull() ?: 0.0
+                val maxEle = profile.samples.maxOrNull() ?: 0.0
+                val span = (maxEle - minEle).coerceAtLeast(1.0)
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(76.dp)
+                ) {
+                    val stroke = Path()
+                    val fill = Path()
+                    val count = profile.samples.size
+                    profile.samples.forEachIndexed { idx, value ->
+                        val x = size.width * idx.toFloat() / (count - 1).toFloat()
+                        val norm = ((value - minEle) / span).toFloat().coerceIn(0f, 1f)
+                        val y = size.height - norm * (size.height - 8f) - 4f
+                        if (idx == 0) {
+                            stroke.moveTo(x, y)
+                            fill.moveTo(x, size.height)
+                            fill.lineTo(x, y)
+                        } else {
+                            stroke.lineTo(x, y)
+                            fill.lineTo(x, y)
+                        }
+                    }
+                    fill.lineTo(size.width, size.height)
+                    fill.close()
+                    drawPath(fill, fillColor)
+                    drawPath(stroke, lineColor, style = Stroke(width = 3f))
+                    drawLine(
+                        color = lineColor.copy(alpha = 0.25f),
+                        start = Offset(0f, size.height - 1f),
+                        end = Offset(size.width, size.height - 1f),
+                        strokeWidth = 1f
+                    )
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Up ${profile.ascent.roundToInt()} m", style = MaterialTheme.typography.bodySmall)
+                Text("Down ${profile.descent.roundToInt()} m", style = MaterialTheme.typography.bodySmall)
+                Text("Highest ${profile.highest.roundToInt()} m", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+@Composable
+fun RouteWaypointsCard(waypoints: List<RouteWaypoint>) {
+    if (waypoints.isEmpty()) return
+    var expanded by remember { mutableStateOf(false) }
+    val count = waypoints.size
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    "$count ${if (count == 1) "place" else "places"} along the way",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Icon(
+                    if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = null
+                )
+            }
+            if (expanded) {
+                HorizontalDivider()
+                waypoints.forEach { pin ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Place, contentDescription = null, modifier = Modifier.size(16.dp))
+                            val label = pin.name.ifBlank {
+                                pin.kind.name.lowercase(Locale.ROOT).replaceFirstChar { it.titlecase(Locale.ROOT) }
+                            }
+                            Text(label, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Text(
+                            formatDistance(pin.alongMetres.roundToInt()),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

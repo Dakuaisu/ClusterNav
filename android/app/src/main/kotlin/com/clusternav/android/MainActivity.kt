@@ -168,22 +168,13 @@ class MainActivity : ComponentActivity() {
                     lifecycleScope.launch {
                         try {
                             val bytes = contentResolver.openInputStream(data)?.use { it.readBytes() } ?: return@launch
-                            val plan = GPXExport.readPlan(bytes)
-                            if (plan != null) {
-                                container.ridePlanStore.addImported(plan)
-                                return@launch
-                            }
-                            val gpx = GPXFile.parse(bytes)
-                            container.routeLibrary.add(
-                                SavedRoute(
-                                    name = gpx.name ?: "Imported route",
-                                    points = gpx.points,
-                                    gaps = gpx.gaps,
-                                    waypoints = gpx.waypoints,
-                                    distanceMetres = gpx.distanceMetres,
-                                    createdAtMs = container.clock.wallNowMs
-                                )
-                            )
+                            val fallback = data.lastPathSegment
+                                ?.substringAfterLast('/')
+                                ?.substringBeforeLast('.')
+                                ?.ifBlank { "Imported route" }
+                                ?: "Imported route"
+                            container.ownNavigation.importGpxBytes(bytes, fallback)
+                            requestedTab = MainTab.RIDE
                         } catch (_: Exception) {
                         }
                     }
@@ -456,6 +447,8 @@ private fun AppShell(
                     savedPlacesStore = container.savedPlacesStore,
                     incomingInbox = container.incomingInbox,
                     incomingLinkRouter = container.incomingLinkRouter,
+                    routeLibrary = container.routeLibrary,
+                    ridePlanStore = container.ridePlanStore,
                     groupFriendMarkers = friendMarkers,
                     showGroupButton = container.groupRide.isAvailable
                 )

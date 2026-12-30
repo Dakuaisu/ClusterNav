@@ -74,7 +74,8 @@ fun ActiveRideOverlay(
     waitingItems: List<IncomingItem> = emptyList(),
     onAddWaitingAsStop: (IncomingItem) -> Unit = {},
     onReplaceWithWaiting: (IncomingItem) -> Unit = {},
-    onDiscardWaiting: (IncomingItem) -> Unit = {}
+    onDiscardWaiting: (IncomingItem) -> Unit = {},
+    onRideBack: () -> Unit = {}
 ) {
     var showBlockedSheet by remember { mutableStateOf(false) }
     var showDetailsSheet by remember { mutableStateOf(false) }
@@ -188,9 +189,28 @@ fun ActiveRideOverlay(
                                 fontWeight = FontWeight.Bold
                             )
                             Spacer(Modifier.height(8.dp))
+                            if (state.routeBack != null) {
+                                OutlinedButton(onClick = onRideBack, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Ride back the same way", color = Color.White)
+                                }
+                                Spacer(Modifier.height(6.dp))
+                            }
                             Button(onClick = onEndRide, modifier = Modifier.fillMaxWidth()) {
                                 Text("Finish ride")
                             }
+                        } else if (state.routeApproach != null) {
+                            val approach = state.routeApproach
+                            Text(
+                                "Head ${approach.compass}",
+                                color = RidePalette.Warning,
+                                fontSize = 28.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "${formatDistance(approach.metres.roundToInt())} to join your route. Turns begin when you reach it.",
+                                color = Color.White.copy(alpha = 0.9f),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
                         } else if (shownStep != null) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
