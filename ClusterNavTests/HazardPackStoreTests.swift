@@ -78,6 +78,18 @@ struct HazardPackStoreTests {
         #expect(packs.count == 1 && packs.first?.id == original.id && packs.first?.metadata.count == 9)
     }
 
+    @Test func oneDamagedPackDoesNotHideTheOthers() async throws {
+        let root = TestStorage.directory(), store = HazardPackStore(directory: root)
+        let good = try await store.importPack(from: source())
+        try Data("damaged".utf8).write(to: root.appending(path: "Hazards/damaged.sqlite"))
+        let reopened = HazardPackStore(directory: root)
+        #expect(try await reopened.installedPacks().map(\.id) == [good.id])
+        #expect(try await reopened.unreadablePacks() == ["damaged.sqlite"])
+        try await reopened.removeUnreadable()
+        #expect(try await reopened.unreadablePacks().isEmpty)
+        #expect(try await reopened.installedPacks().count == 1)
+    }
+
     /// A WAL-mode database may need side files, so it cannot replace a self-contained pack.
     @Test func refusesPacksThatNeedAWal() async throws {
         let store = HazardPackStore(directory: TestStorage.directory()), wal = try source()

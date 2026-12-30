@@ -16,9 +16,13 @@ final class HazardAlertsUITests: XCTestCase {
         XCTAssertTrue(camera.waitForExistence(timeout: 10) && camera.isHittable)
         XCTAssertEqual(camera.value as? String, "0")
         XCTAssertEqual(breakers.value as? String, "1")
-        camera.switches.firstMatch.tap()
-        let on = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: camera)
-        XCTAssertEqual(XCTWaiter.wait(for: [on], timeout: 5), .completed)
+        // A tap is lost while the list still glides.
+        for _ in 0..<3 where camera.value as? String != "1" {
+            camera.switches.firstMatch.tap()
+            let on = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: camera)
+            _ = XCTWaiter.wait(for: [on], timeout: 5)
+        }
+        XCTAssertEqual(camera.value as? String, "1")
         let link = app.buttons["hazardDataLink"]
         for _ in 0..<4 where !link.isHittable { app.swipeUp() }
         XCTAssertTrue(link.waitForExistence(timeout: 10) && link.isHittable)

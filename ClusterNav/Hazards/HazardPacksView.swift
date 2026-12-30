@@ -8,6 +8,7 @@ struct HazardPacksView: View {
     @State private var importing = false
     @State private var removing: InstalledHazardPack?
     @State private var problem: String?
+    @State private var hasUnreadable = false
 
     var body: some View {
         List {
@@ -24,6 +25,18 @@ struct HazardPacksView: View {
                                 .accessibilityIdentifier("removeHazardPackButton")
                         }
                     }
+                }
+            }
+            if hasUnreadable {
+                Section {
+                    Button("Remove unreadable data", role: .destructive) {
+                        Task {
+                            do { try await store.removeUnreadable(); await refresh() }
+                            catch { problem = error.localizedDescription }
+                        }
+                    }
+                } footer: {
+                    Text("Some hazard data on this phone can't be read. Remove it and import it again.")
                 }
             }
             Section {
@@ -72,7 +85,10 @@ struct HazardPacksView: View {
     }
 
     private func refresh() async {
-        do { packs = try await store.installedPacks() }
+        do {
+            packs = try await store.installedPacks()
+            hasUnreadable = try await !store.unreadablePacks().isEmpty
+        }
         catch { problem = error.localizedDescription }
     }
 }

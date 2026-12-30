@@ -18,6 +18,7 @@ actor HazardPackStore {
     private let setProtection: @Sendable (URL, FileProtectionType) throws -> Void
     private let openPack: @Sendable (URL) throws -> HazardPack
     private var entries: [String: Entry]?
+    private var unreadable: [String] = []
 
     init(directory: URL, setProtection: @escaping @Sendable (URL, FileProtectionType) throws -> Void = { url, protection in
         try FileManager.default.setAttributes([.protectionKey: protection], ofItemAtPath: url.path)
@@ -30,6 +31,18 @@ actor HazardPackStore {
     func installedPacks() throws -> [InstalledHazardPack] {
         try loadIfNeeded()
         return (entries ?? [:]).values.map(\.item).sorted { $0.metadata.region.localizedStandardCompare($1.metadata.region) == .orderedAscending }
+    }
+
+    func unreadablePacks() throws -> [String] {
+        try loadIfNeeded()
+        return unreadable
+    }
+
+    func removeUnreadable() throws {
+        while let id = unreadable.last {
+            try FileManager.default.removeItem(at: folder.appending(path: id))
+            unreadable.removeLast()
+        }
     }
 
     func importPack(from source: URL) throws -> InstalledHazardPack {
@@ -99,18 +112,20 @@ actor HazardPackStore {
         try files.createDirectory(at: folder, withIntermediateDirectories: true,
                                   attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
         try protect(folder)
-        var loaded: [String: Entry] = [:]
+        var loaded: [String: Entry] = [:], damaged: [String] = []
         let urls = try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey], options: [.skipsHiddenFiles])
         for url in urls where url.pathExtension == "sqlite" {
             let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-            guard values.isRegularFile == true, values.isSymbolicLink != true else { throw HazardPack.Failure.invalid }
-            let pack = try openPack(url)
+            guard values.isRegularFile == true, values.isSymbolicLink != true, let pack = try? openPack(url) else {
+                damaged.append(url.lastPathComponent)
+                continue
+            }
             let attributes = try files.attributesOfItem(atPath: url.path)
             guard let bytes = (attributes[.size] as? NSNumber)?.int64Value else { throw HazardPack.Failure.invalid }
             let item = InstalledHazardPack(id: url.lastPathComponent, metadata: pack.metadata, bytes: bytes)
             loaded[item.id] = Entry(item: item, pack: pack)
         }
-        entries = loaded
+        (entries, unreadable) = (loaded, damaged)
     }
 
     private func protect(_ url: URL) throws {
