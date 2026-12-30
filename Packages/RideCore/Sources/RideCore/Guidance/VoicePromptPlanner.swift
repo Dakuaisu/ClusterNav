@@ -91,6 +91,11 @@ public struct VoicePromptPlanner: Sendable {
         }
     }
 
+    /// Essential has one cue for each turn. Dropped before it was heard, it is due again.
+    public mutating func unheard(_ sequence: Int?) {
+        if style == .essential, let sequence, step?.sequence == sequence { stage = .none }
+    }
+
     /// The current instruction again, on request. Nil unless guidance is active.
     public func repeatPrompt(for snapshot: NavigationSnapshot) -> String? {
         guard snapshot.state == .active, let next = snapshot.step, next.maneuver != .unsupported else { return nil }

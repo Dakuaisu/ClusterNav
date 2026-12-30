@@ -73,7 +73,8 @@ final class VoiceGuide {
         case interruption, speakerFallback
     }
 
-    enum Importance { case essential, routine }
+    /// Nothing but another urgent one takes the place of an urgent one that waits.
+    enum Importance { case urgent, essential, routine }
 
     private(set) var holds: Set<Hold> = []
     private(set) var outputName: String
@@ -286,7 +287,7 @@ final class VoiceGuide {
     func announce(_ line: SpokenLine, aboutRoute: Bool = false, importance: Importance = .essential,
                   validUntil: ContinuousClock.Instant? = nil, whileRelevant: (() -> Bool)? = nil,
                   didStart: (() -> Void)? = nil) {
-        guard style != .essential || importance == .essential else { return }
+        guard style != .essential || importance != .routine else { return }
         announce(Announcement(line: line, isAboutRoute: aboutRoute, importance: importance,
                               validUntil: validUntil, whileRelevant: whileRelevant, didStart: didStart))
         report()
@@ -295,13 +296,13 @@ final class VoiceGuide {
     private func announce(_ news: Announcement) {
         endOldInterruption()
         guard enabled, holds.isEmpty else { return }
-        guard (style != .essential || news.importance == .essential),
+        guard (style != .essential || news.importance != .routine),
               news.validUntil.map({ now() < $0 }) ?? true, news.whileRelevant?() ?? true else {
             if current == nil { announcement = nil; audio.deactivate() }
             return
         }
         guard current == nil else {
-            announcement = news
+            if announcement?.importance != .urgent || news.importance == .urgent { announcement = news }
             return
         }
         announcement = nil
@@ -390,9 +391,16 @@ final class VoiceGuide {
     }
 
     private func dropObsoleteTurns() {
-        if let pending, !isCurrent(pending, speaking: false) { self.pending = nil }
-        if let lost, !isCurrent(lost, speaking: false) { self.lost = nil }
+        if let pending, !isCurrent(pending, speaking: false) {
+            planner.unheard(pending.step)
+            self.pending = nil
+        }
+        if let lost, !isCurrent(lost, speaking: false) {
+            planner.unheard(lost.step)
+            self.lost = nil
+        }
         if let current, !isCurrent(current.prompt, speaking: true) {
+            planner.unheard(current.prompt.step)
             stopSpeaking()
             goOn()
         }

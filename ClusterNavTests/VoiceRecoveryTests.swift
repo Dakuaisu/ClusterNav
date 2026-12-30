@@ -36,6 +36,27 @@ struct VoiceRecoveryTests {
         #expect(speech.languageQuestions == 0, "nothing was lost, so there is nothing to put into words")
     }
 
+    /// It has one cue for each turn, so one that was cut off has to come again.
+    @Test func anEssentialCueCutOffByLostGPSIsSaidAgain() {
+        voice.style = .essential
+        turn(190)
+        voice.setEligible(false)
+        turn(100)
+        #expect(speech.texts == ["In 200 metres, turn left.", "In 100 metres, turn left."])
+        speech.finish()
+        voice.setEligible(false)
+        turn(80)
+        #expect(speech.texts.count == 2, "heard to the end")
+    }
+
+    @Test func aWaitingCallForHelpIsNotReplacedByOtherNews() {
+        turn(190)
+        voice.announce(help, importance: .urgent)
+        voice.announce(SpokenLine("Gravel ahead.", ""))
+        speech.finish()
+        #expect(speech.texts.last == "Ravi: needs help")
+    }
+
     /// Routine news must not wait behind a direction in Essential style.
     @Test func essentialStyleDropsRoutineNewsButKeepsCallsForHelp() {
         voice.style = .essential
