@@ -48,7 +48,16 @@ struct WatchAppFlowTests {
                                              state: .active, step: GuidanceStep(maneuver: .turnLeft, distanceMetres: 800,
                                                                                 sequence: 1), measurementAt: now))
         #expect(h.link.snapshots.last?.scope?.session == session.raw)
-        #expect(h.link.events.contains { $0.cue == .left })
+        #expect(h.link.immediateSnapshots.last?.symbol == TurnCard.symbol(for: .turnLeft))
+        #expect(h.link.events.isEmpty)
+        for distance in [300, 290] {
+            h.timers.advance(by: .seconds(1))
+            let at = h.timers.clock.now
+            let step = GuidanceStep(maneuver: .turnLeft, distanceMetres: distance, sequence: 1)
+            h.spy.onSnapshot?(NavigationSnapshot(session: session, generation: RouteGeneration(0), observedAt: at,
+                                                 state: .active, step: step, measurementAt: at))
+            #expect(h.link.events.filter { $0.cue == .left }.count == 1)
+        }
         h.model.stopNavigation()
         #expect(h.link.snapshots.last?.scope == nil && h.link.events.last?.cue == .stopped)
     }
