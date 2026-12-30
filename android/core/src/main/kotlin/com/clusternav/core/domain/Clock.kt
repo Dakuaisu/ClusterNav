@@ -22,14 +22,17 @@ interface RideClock {
     val wallNowMs: Long
 }
 
-class SystemRideClock : RideClock {
-    private val originNanos = System.nanoTime()
+class SystemRideClock(
+    private val nanoTime: () -> Long = System::nanoTime,
+    private val wallTimeMs: () -> Long = System::currentTimeMillis
+) : RideClock {
+    private val originNanos = nanoTime()
 
     override val now: MonotonicInstant
-        get() = MonotonicInstant((System.nanoTime() - originNanos).nanoseconds)
+        get() = MonotonicInstant((nanoTime() - originNanos).nanoseconds)
 
     override val wallNowMs: Long
-        get() = System.currentTimeMillis()
+        get() = wallTimeMs()
 }
 
 class ManualClock(

@@ -32,7 +32,6 @@ import com.clusternav.android.voice.AndroidVoiceGuide
 import com.clusternav.android.widgets.WidgetSnapshotStore
 import com.clusternav.core.diagnostics.DiagnosticsLog
 import com.clusternav.core.domain.RideClock
-import com.clusternav.core.domain.SystemRideClock
 import com.clusternav.core.history.RideAbout
 import com.clusternav.core.history.RideSummary
 import com.clusternav.core.history.RideTrack
@@ -47,11 +46,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
-class AppContainer(context: Context) {
+class AppContainer(
+    context: Context,
+    val clock: RideClock = AndroidRideClock()
+) {
     val appContext: Context = context.applicationContext
     val prefs = appContext.getSharedPreferences("clusternav_prefs", Context.MODE_PRIVATE)
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    val clock: RideClock = SystemRideClock()
     val diagnosticsLog = DiagnosticsLog(capacity = 500)
     val settingsStore = RideSettingsStore(appContext)
     val bikeReportsStore = BikeReportsStore(appContext.noBackupFilesDir)
