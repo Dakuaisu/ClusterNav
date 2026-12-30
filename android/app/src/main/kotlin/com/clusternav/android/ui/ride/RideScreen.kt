@@ -315,15 +315,24 @@ fun RideScreen(
                 } else {
                     null
                 }
-                val altLines = ownState.candidates.mapIndexedNotNull { idx, candidate ->
-                    if (idx != ownState.selectedCandidateIndex && candidate.line.size >= 2) {
-                        MapRouteLine(index = idx, points = candidate.line)
-                    } else {
-                        null
+                val altLines = if (ownState.phase == OwnRidePhase.PREVIEW) {
+                    ownState.candidates.mapIndexedNotNull { idx, candidate ->
+                        if (idx != ownState.selectedCandidateIndex && candidate.line.size >= 2) {
+                            MapRouteLine(index = idx, points = candidate.line)
+                        } else {
+                            null
+                        }
                     }
+                } else {
+                    emptyList()
+                }
+                val shownLine = when (ownState.phase) {
+                    OwnRidePhase.NAVIGATING, OwnRidePhase.ARRIVED -> ownState.activeRouteLine
+                    OwnRidePhase.PREVIEW -> ownState.selectedCandidate?.line.orEmpty()
+                    else -> emptyList()
                 }
                 val scene = OfflineMapScene(
-                    line = ownState.selectedCandidate?.line.orEmpty(),
+                    line = shownLine,
                     alternativeLines = altLines,
                     pins = pins,
                     rider = riderCoord?.let { MapRider(it, ownState.riderSample?.travelCourse) },

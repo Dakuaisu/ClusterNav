@@ -125,6 +125,7 @@ data class OwnRideUiState(
     val stops: List<RideDestination> = emptyList(),
     val candidates: List<PlannedCandidate> = emptyList(),
     val selectedCandidateIndex: Int = 0,
+    val activeRouteLine: List<Coordinate> = emptyList(),
     val isCalculating: Boolean = false,
     val routeError: String? = null,
     val outsideOfflineMap: Boolean = false,
@@ -1125,6 +1126,11 @@ class OwnNavigationController(
         _ui.value = _ui.value.copy(
             phase = OwnRidePhase.NAVIGATING,
             activeContext = ctx,
+            candidates = emptyList(),
+            activeRouteLine = emptyList(),
+            snapshot = null,
+            estimate = null,
+            sharpBend = null,
             followRider = true,
             isSimulating = true
         )
@@ -1137,7 +1143,8 @@ class OwnNavigationController(
         isNewRide: Boolean,
         follow: FollowedRoute? = activeFollow,
         joinAlong: Double = activeJoinAlong,
-        approach: RouteApproach? = null
+        approach: RouteApproach? = null,
+        takeOverFrom: Pair<GuidanceEngine, Coordinate>? = null
     ) {
         val side = settingsStore.settings.value.drivingSide.resolved()
         val sid = if (isNewRide) SessionId() else (sessionId ?: SessionId())
@@ -1152,7 +1159,11 @@ class OwnNavigationController(
             generation = gen,
             configuration = GuidanceEngineConfiguration(drivingSide = side)
         ) ?: return
+        if (takeOverFrom != null) {
+            createdEngine.takeOver(takeOverFrom.first, takeOverFrom.second)
+        }
         engine = createdEngine
+        val guidedPoints = route.steps.flatMap { it.points }
         routeLine = RouteLine.of(route)
         activeFollow = follow
         activeJoinAlong = joinAlong
@@ -1162,27 +1173,40 @@ class OwnNavigationController(
         }
         lastEstimateSpokeForSeq = null
         lastSpeedOnRoute = null
+        lastEstimateOn = false
+        inGpsGap = false
+        coordinator.bend = null
+        voice.newRoute()
         if (isNewRide) {
             lastAdmittedFix = location.latestFix.value
             if (rideStartedAtMs <= 0L) rideStartedAtMs = clock.wallNowMs
             coordinator.beginSession(sid)
             recoveryStore.recordCommitted(ctx, rideStartedAtMs, clock.wallNowMs)
-            heldRoutes?.holdActive(ctx.id, route.steps.flatMap { it.points }, blockedRoads.toList(), clock.wallNowMs)
+            heldRoutes?.holdActive(ctx.id, guidedPoints, blockedRoads.toList(), clock.wallNowMs)
             onRideStarted?.invoke(ctx)
         } else {
-            heldRoutes?.holdActive(ctx.id, route.steps.flatMap { it.points }, blockedRoads.toList(), clock.wallNowMs)
+            heldRoutes?.holdActive(ctx.id, guidedPoints, blockedRoads.toList(), clock.wallNowMs)
         }
+        val clearedHealth = evaluateHealth(snapshot = null, estimating = false, phaseOverride = OwnRidePhase.NAVIGATING)
         _ui.value = _ui.value.copy(
             phase = OwnRidePhase.NAVIGATING,
             activeContext = ctx,
             destination = ctx.itinerary.final,
             stops = ctx.itinerary.stops,
+            candidates = emptyList(),
+            activeRouteLine = guidedPoints,
+            snapshot = null,
+            estimate = null,
+            sharpBend = null,
+            health = clearedHealth,
+            routeError = null,
             followRider = true,
             blockedRoadsCount = blockedRoads.size,
             isSimulating = false,
             routeApproach = approach,
             routeBack = null
         )
+        _state.value = NavigationSourceState(mode, NavigationState.Idle, null, clearedHealth.primary.message)
         if (isNewRide) {
             location.resetAdmission()
         }
@@ -1190,11 +1214,15 @@ class OwnNavigationController(
         location.release(LocationOwner.PLANNING)
         location.acquire(LocationOwner.NAVIGATION)
         try {
-            com.clusternav.android.service.RideForegroundService.start(
-                context,
-                ctx.itinerary.final.label,
-                "Turn-by-turn directions active"
-            )
+            if (isNewRide) {
+                com.clusternav.android.service.RideForegroundService.start(
+                    context,
+                    ctx.itinerary.final.label,
+                    "Turn-by-turn directions active"
+                )
+            } else {
+                com.clusternav.android.service.RideForegroundService.updateRideNotification(context)
+            }
         } catch (_: Exception) {
         }
         startTicker()
@@ -1222,7 +1250,7 @@ class OwnNavigationController(
             coordinator.endSession()
         }
         sessionId = null
-        voice.stopSpeaking()
+        voice.newRoute()
         if (userEnded && ctx != null && !_ui.value.isSimulating) {
             recoveryStore.clearRide(ctx.id, clock.wallNowMs)
             heldRoutes?.clearRide(ctx.id)
@@ -1699,11 +1727,12 @@ class OwnNavigationController(
                         0
                     }
                     val chosen = allowed[idx]
-                    _ui.value = _ui.value.copy(routeError = null)
-                    beginNavigationWithRoute(ctx, chosen.route, isNewRide = false)
-                    if (oldEngine != null) {
-                        engine?.takeOver(oldEngine, origin)
-                    }
+                    beginNavigationWithRoute(
+                        ctx = ctx,
+                        route = chosen.route,
+                        isNewRide = false,
+                        takeOverFrom = oldEngine?.let { it to origin }
+                    )
                 }
                 is RouteResult.Failure -> reportRouteFailure(result.error)
             }
@@ -1767,37 +1796,15 @@ class OwnNavigationController(
                         reportRouteFailure(RouteRequestFailure.NoRoute)
                         return@route
                     }
-                    val newSession = SessionId()
-                    val newGen = RouteGeneration(0)
-                    val side = settingsStore.settings.value.drivingSide.resolved()
-                    val newEngine = GuidanceEngine.create(
-                        route = chosen.route,
-                        session = newSession,
-                        generation = newGen,
-                        configuration = GuidanceEngineConfiguration(drivingSide = side)
-                    ) ?: run {
-                        reportRouteFailure(RouteRequestFailure.NoRoute)
-                        return@route
-                    }
-                    sessionId = newSession
-                    generation = newGen
-                    engine = newEngine
-                    routeLine = RouteLine.of(chosen.route)
-                    lastEstimateSpokeForSeq = null
-                    lastSpeedOnRoute = null
-                    coordinator.beginSession(newSession)
-                    _ui.value = _ui.value.copy(
-                        phase = OwnRidePhase.NAVIGATING,
-                        activeContext = nextContext,
-                        destination = nextContext.itinerary.final,
-                        stops = nextContext.itinerary.stops,
-                        followRider = true,
-                        routeError = null,
-                        isSimulating = false
-                    )
                     recoveryStore.recordCommitted(nextContext, rideStartedAtMs, clock.wallNowMs)
-                    location.acquire(LocationOwner.NAVIGATION)
-                    startTicker()
+                    beginNavigationWithRoute(
+                        ctx = nextContext,
+                        route = chosen.route,
+                        isNewRide = false,
+                        follow = activeFollow?.takeIf { nextContext.savedRoute != null && nextContext.isFinalLeg },
+                        joinAlong = activeJoinAlong,
+                        approach = null
+                    )
                 }
                 is RouteResult.Failure -> reportRouteFailure(result.error)
             }
@@ -1838,19 +1845,19 @@ class OwnNavigationController(
     }
 
     private fun evaluateHealth(
-        snapshot: NavigationSnapshot,
+        snapshot: NavigationSnapshot?,
         estimating: Boolean,
         phaseOverride: OwnRidePhase = _ui.value.phase
     ): RideHealth {
         val fix = lastAdmittedFix ?: location.latestFix.value
         val position = when {
             !location.hasFinePermission() && !_ui.value.isSimulating -> RideHealthInput.Position.PermissionDenied
-            _ui.value.isSimulating -> snapshot.measurementAt?.let {
+            _ui.value.isSimulating -> snapshot?.measurementAt?.let {
                 RideHealthInput.Position.Measured(clock.now - it, 5.0)
             } ?: RideHealthInput.Position.None
             fix == null -> RideHealthInput.Position.None
             else -> {
-                val used = if (phaseOverride == OwnRidePhase.NAVIGATING && snapshot.state == NavigationState.Active) {
+                val used = if (phaseOverride == OwnRidePhase.NAVIGATING && snapshot?.state == NavigationState.Active) {
                     snapshot.measurementAt
                 } else {
                     null
@@ -1888,7 +1895,7 @@ class OwnNavigationController(
             RideHealthInput(
                 phase = phase,
                 position = position,
-                navigationState = snapshot.state,
+                navigationState = snapshot?.state ?: coordinator.navigationState,
                 intent = coordinator.intent,
                 route = routeStatus,
                 link = link,

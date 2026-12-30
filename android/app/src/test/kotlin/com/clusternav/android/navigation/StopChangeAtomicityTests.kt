@@ -16,6 +16,7 @@ import com.clusternav.core.routing.OnDeviceEngineFailure
 import com.clusternav.core.session.DestinationProvenance
 import com.clusternav.core.session.LegPhase
 import com.clusternav.core.session.RideDestination
+import com.clusternav.core.session.DashboardIntent
 import com.clusternav.core.session.SessionCoordinator
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -45,7 +46,8 @@ class StopChangeAtomicityTests {
         val bike = ScriptedBikeTransport(clock, coordinator)
         bike.startScan()
         bike.connect(bike.discovered.value.first().id)
-        val voice = AndroidVoiceGuide(ctx, clock, speechSink = { _, _ -> }, stopSink = {})
+        var voiceStopped = 0
+        val voice = AndroidVoiceGuide(ctx, clock, speechSink = { _, _ -> }, stopSink = { voiceStopped += 1 })
         val dispatcher = StandardTestDispatcher()
         val scope = TestScope(dispatcher)
         val location = AndroidLocationSource(ctx, clock)
@@ -102,7 +104,8 @@ class StopChangeAtomicityTests {
         assertEquals("Failed addStop must keep stops unchanged", listOf("Stop 1"), controller.ui.value.stops.map { it.label })
         assertEquals("Failed addStop must keep recovery unchanged", listOf("Stop 1"), recovery.load().lastCommitted?.context?.itinerary?.stops?.map { it.label })
 
-        // Now router succeeds: skipStop commits route + UI + recovery together!
+        // Now router succeeds: skipStop commits route + UI + recovery together, clearing stale turn/health/voice without GPS!
+        val stoppedBefore = voiceStopped
         failNext = false
         clock.advanceSeconds(3)
         controller.skipStop()
@@ -111,6 +114,13 @@ class StopChangeAtomicityTests {
         assertTrue(controller.ui.value.stops.isEmpty())
         assertTrue(recovery.load().lastCommitted?.context?.itinerary?.stops.orEmpty().isEmpty())
         assertEquals(LegPhase.TO_FINAL, controller.ui.value.activeContext?.phase)
+        assertEquals("Old snapshot must be cleared until fresh GPS arrives on the new route", null, controller.ui.value.snapshot)
+        assertEquals("Old eligibleStep must be cleared on route change", null, controller.ui.value.eligibleStep)
+        assertEquals("Old estimate must be cleared on route change", null, controller.ui.value.estimate)
+        assertEquals("Old sharpBend must be cleared on route change", null, controller.ui.value.sharpBend)
+        assertEquals(false, controller.ui.value.health?.directionEligible)
+        assertTrue("Dashboard intent must clear on route change", coordinator.intent is DashboardIntent.Clear)
+        assertTrue("Voice must reset/stop old route speech on route change", voiceStopped > stoppedBefore)
         controller.shutdown()
     }
 }

@@ -47,7 +47,7 @@ class AndroidVoiceGuide(
     var previewVoiceSink: ((voiceName: String?, languageCode: String, text: String) -> Unit)? = null
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val chimeExecutor = Executors.newSingleThreadExecutor()
-    private val planner = VoicePromptPlanner()
+    private var planner = VoicePromptPlanner()
     private var tts: TextToSpeech? = null
     private var ready = false
     private var focusRequest: AudioFocusRequest? = null
@@ -306,6 +306,15 @@ class AndroidVoiceGuide(
                 }
             }
         }
+    }
+
+    fun newRoute() {
+        planner = VoicePromptPlanner(style = planner.style, language = planner.language)
+        pendingResumeSnapshot = null
+        lastBendAlong = null
+        lastBendSpokeAt = null
+        speakingTurn = false
+        stopSpeaking()
     }
 
     fun stopSpeaking() {
