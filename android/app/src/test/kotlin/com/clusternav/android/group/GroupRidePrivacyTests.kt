@@ -1,0 +1,94 @@
+package com.clusternav.android.group
+
+import android.Manifest
+import android.app.Application
+import android.content.Context
+import android.location.LocationManager
+import android.os.Looper
+import android.os.SystemClock
+import androidx.test.core.app.ApplicationProvider
+import com.clusternav.android.location.AndroidLocationSource
+import com.clusternav.android.location.LocationOwner
+import com.clusternav.android.navigation.makeGpsLocation
+import com.clusternav.android.voice.AndroidVoiceGuide
+import com.clusternav.core.domain.ManualClock
+import com.clusternav.core.group.GroupInvite
+import com.clusternav.core.group.GroupMessage
+import com.clusternav.core.input.GroupQuickNote
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.io.File
+import java.util.UUID
+import kotlin.time.Duration.Companion.seconds
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class GroupRidePrivacyTests {
+
+    @Test
+    fun neverSendsPreJoinOrLastKnownOrExpiredPosition() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        val lm = shadowOf(app.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
+        lm.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        val clock = ManualClock(initialWallMs = 1_767_000_000_000L)
+        val scope = TestScope(StandardTestDispatcher())
+        val location = AndroidLocationSource(app, clock)
+        val transport = FakeGroupTransport()
+        val voice = AndroidVoiceGuide(app, clock, speechSink = { _, _ -> }, stopSink = {})
+        val group = GroupRideController(
+            context = app,
+            clock = clock,
+            location = location,
+            voice = voice,
+            scope = scope,
+            relayHost = "relay.example",
+            transportOverride = transport,
+            storageDir = File(app.noBackupFilesDir, "grp-priv-${UUID.randomUUID()}")
+        )
+
+        // Seed both last-known location and latestSample BEFORE joining the group.
+        val baseNanos = SystemClock.elapsedRealtimeNanos()
+        val oldLoc = makeGpsLocation(28.5000, 77.1000, clock.wallNowMs, accuracyM = 5f, elapsedNanos = baseNanos)
+        lm.setLastKnownLocation(LocationManager.GPS_PROVIDER, oldLoc)
+        location.acquire(LocationOwner.RIDE_TAB)
+        lm.simulateLocation(oldLoc)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNotNull(location.latestSample.value)
+
+        // Join group slightly later -> first frame MUST NOT contain the pre-join place.
+        clock.advance(2.seconds)
+        val invite = GroupInvite.generate()
+        group.startGroup(invite, name = "Asha")
+        val firstMsg = GroupMessage.open("0 ${transport.sentFrames.last().first}", invite, clock.wallNowMs / 1000.0)!!.first
+        assertNull("Pre-join / last-known position must never be sent", firstMsg.position)
+
+        // Fresh admitted fix AFTER joining IS sent.
+        clock.advance(1.seconds)
+        val freshLoc = makeGpsLocation(28.6000, 77.2000, clock.wallNowMs, accuracyM = 5f, elapsedNanos = baseNanos + 3_000_000_000L)
+        lm.simulateLocation(freshLoc)
+        shadowOf(Looper.getMainLooper()).idle()
+        group.sendQuickNote(GroupQuickNote.WAIT)
+        val secondMsg = GroupMessage.open("0 ${transport.sentFrames.last().first}", invite, clock.wallNowMs / 1000.0)!!.first
+        assertNotNull("Fresh post-join admitted fix must be sent", secondMsg.position)
+        assertEquals(28.6000, secondMsg.position!!.at.latitude, 0.0001)
+
+        // Once the admitted fix expires (> 5 s), position MUST drop back to null.
+        clock.advance(6.seconds)
+        group.sendQuickNote(GroupQuickNote.FUEL)
+        val thirdMsg = GroupMessage.open("0 ${transport.sentFrames.last().first}", invite, clock.wallNowMs / 1000.0)!!.first
+        assertNull("Expired fix must not be sent", thirdMsg.position)
+
+        group.leaveGroup()
+    }
+}

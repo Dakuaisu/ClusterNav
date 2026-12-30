@@ -17,6 +17,7 @@ import com.clusternav.core.group.GroupMessage
 import com.clusternav.core.group.GroupRider
 import com.clusternav.core.group.GroupRoster
 import com.clusternav.core.group.RelayFrame
+import com.clusternav.core.guidance.AdmittedFix
 import com.clusternav.core.input.GroupQuickNote
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -122,6 +123,9 @@ class GroupRideController(
     private var roster = GroupRoster()
     private var startedAt: MonotonicInstant? = null
     private var joinedAtMs: Long = 0L
+    private var joinedMonotonic: MonotonicInstant? = null
+    private var sessionJoinedWallMs: Long = 0L
+    private var currentFix: AdmittedFix? = null
     private var lastSentMs: Long = 0L
     private var lastHeard: MonotonicInstant = clock.now
     private var admitted = false
@@ -153,6 +157,11 @@ class GroupRideController(
     var onDiagnosticsEvent: ((DiagnosticsLog.Event) -> Unit)? = null
 
     init {
+        location.addAdmittedFixListener { fix ->
+            if (_ui.value.active) {
+                currentFix = fix
+            }
+        }
         transport.onMessage = { frame -> handleIncoming(frame) }
         transport.onGot = { id ->
             lastHeard = clock.now
@@ -244,6 +253,9 @@ class GroupRideController(
         roster = GroupRoster()
         startedAt = clock.now
         joinedAtMs = if (rejoining && rejoinableMembership != null) rejoinableMembership!!.joinedAtMs else clock.wallNowMs
+        joinedMonotonic = clock.now
+        sessionJoinedWallMs = clock.wallNowMs
+        currentFix = null
         lastHeard = clock.now
         admitted = false
         returning = rejoining && (rejoinableMembership?.wasAdmitted ?: true)
@@ -329,6 +341,9 @@ class GroupRideController(
         loopJob?.cancel()
         loopJob = null
         startedAt = null
+        joinedMonotonic = null
+        sessionJoinedWallMs = 0L
+        currentFix = null
         outgoingNote = null
         interruptedNote = null
         offeredPlan = null
@@ -538,7 +553,18 @@ class GroupRideController(
     }
 
     private fun baseMessage(): GroupMessage {
-        val sample = location.latestSample.value
+        val joinedMono = joinedMonotonic
+        val fix = currentFix
+        val sample = if (fix != null &&
+            joinedMono != null &&
+            fix.measuredAt >= joinedMono &&
+            fix.sample.timestampMs >= sessionJoinedWallMs &&
+            clock.now < fix.expiresAt
+        ) {
+            fix.sample
+        } else {
+            null
+        }
         val pos = sample?.let {
             val ageSec = ((clock.wallNowMs - it.timestampMs) / 1000.0).coerceIn(0.0, 86_400.0)
             GroupMessage.Position(
