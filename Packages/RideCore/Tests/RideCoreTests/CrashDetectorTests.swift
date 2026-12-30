@@ -262,6 +262,193 @@ struct CrashDetectorTests {
         #expect(crashes(events).isEmpty)
     }
 
+    @Test(arguments: [1_000, 2_000, 3_000, 4_000, 5_000, 6_000, 7_000, 8_000, 8_500, 9_000, 9_500,
+                      10_000, 10_500, 11_000, 11_500, 12_000, 13_000, 14_000, 15_000, 16_000, 17_000,
+                      18_000, 19_000, 20_000])
+    func aPotholeDoesNotHideALaterCrashAfterContinuedMovement(delay: Int) throws {
+        var tuning = CrashTuning()
+        tuning.filterAlpha = 1
+        var detector = CrashDetector(tuning: tuning)
+        let potholeAt = 1_000
+        let crashAt = potholeAt + delay
+        let stoppedAt = (crashAt / 1_000 + 1) * 1_000
+        var events: [CrashDetector.Event] = []
+        var confirmedAt: [Int] = []
+        for ms in stride(from: 0, through: stoppedAt + 5_000, by: 100) {
+            var received: [CrashDetector.Event] = []
+            if ms.isMultiple(of: 1_000) {
+                received += detector.accept(fix(ms, speed: ms <= crashAt ? 9 : 0), at: time(ms))
+            }
+            let strength = ms == potholeAt ? 4.0 : ms == crashAt ? 7.0 : 1.0
+            received += detector.accept(motion(ms, total: .init(x: 0, y: 0, z: -strength)), at: time(ms))
+            if !crashes(received).isEmpty { confirmedAt.append(ms) }
+            events += received
+        }
+        #expect(peaks(events).map(\.measuredAt) == [time(potholeAt), time(crashAt)])
+        #expect(peaks(events).map(\.peakG) == [4, 7])
+        #expect(crashes(events).count == 1)
+        let evidence = try #require(crashes(events).first)
+        #expect(evidence.measuredAt == time(crashAt) && evidence.peakG == 7)
+        #expect(evidence.speedBeforeMetresPerSecond == 9 && evidence.speedAfterMetresPerSecond == 0)
+        #expect(confirmedAt == [stoppedAt + 5_000])
+    }
+
+    @Test func aSecondImpactWhileStoppedDoesNotReplaceTheFirstCrash() throws {
+        var tuning = CrashTuning()
+        tuning.filterAlpha = 1
+        var detector = CrashDetector(tuning: tuning)
+        var events: [CrashDetector.Event] = []
+        for ms in stride(from: 0, through: 9_000, by: 100) {
+            if ms.isMultiple(of: 1_000) { events += detector.accept(fix(ms, speed: ms <= 1_000 ? 9 : 0), at: time(ms)) }
+            let strength = ms == 1_000 ? 5.0 : ms == 3_000 ? 7.0 : 1.0
+            events += detector.accept(motion(ms, total: .init(x: 0, y: 0, z: -strength)), at: time(ms))
+        }
+        #expect(peaks(events).map(\.measuredAt) == [time(1_000)])
+        #expect(crashes(events).count == 1)
+        let evidence = try #require(crashes(events).first)
+        #expect(evidence.measuredAt == time(1_000) && evidence.peakG == 5)
+    }
+
+    @Test func aSecondImpactWithoutPostImpactMovementDoesNotReplaceTheFirstCrash() throws {
+        var tuning = CrashTuning()
+        tuning.filterAlpha = 1
+        var detector = CrashDetector(tuning: tuning)
+        var events: [CrashDetector.Event] = []
+        for ms in stride(from: 0, through: 8_000, by: 100) {
+            if ms == 0 { events += detector.accept(fix(ms, speed: 9), at: time(ms)) }
+            if ms >= 2_100, (ms - 2_100).isMultiple(of: 1_000) {
+                events += detector.accept(fix(ms, speed: 0), at: time(ms))
+            }
+            let strength = ms == 1_000 ? 5.0 : ms == 2_000 ? 7.0 : 1.0
+            events += detector.accept(motion(ms, total: .init(x: 0, y: 0, z: -strength)), at: time(ms))
+        }
+        #expect(peaks(events).map(\.measuredAt) == [time(1_000)])
+        #expect(crashes(events).count == 1)
+        let evidence = try #require(crashes(events).first)
+        #expect(evidence.measuredAt == time(1_000) && evidence.peakG == 5)
+    }
+
+    @Test func aSecondImpactWithOnlyExpiredMovementDoesNotReplaceTheFirstCrash() throws {
+        var tuning = CrashTuning()
+        tuning.filterAlpha = 1
+        var detector = CrashDetector(tuning: tuning)
+        var events: [CrashDetector.Event] = []
+        for ms in stride(from: 0, through: 12_100, by: 100) {
+            if ms == 0 || ms == 1_000 || ms == 1_100 {
+                events += detector.accept(fix(ms, speed: 9), at: time(ms))
+            }
+            if ms >= 7_100, (ms - 7_100).isMultiple(of: 1_000) {
+                events += detector.accept(fix(ms, speed: 0), at: time(ms))
+            }
+            let strength = ms == 1_000 ? 5.0 : ms == 7_000 ? 7.0 : 1.0
+            events += detector.accept(motion(ms, total: .init(x: 0, y: 0, z: -strength)), at: time(ms))
+        }
+        #expect(peaks(events).map(\.measuredAt) == [time(1_000)])
+        #expect(crashes(events).count == 1)
+        let evidence = try #require(crashes(events).first)
+        #expect(evidence.measuredAt == time(1_000) && evidence.peakG == 5)
+    }
+
+    @Test func aContinuousHighImpactDoesNotCreateADistinctCandidate() throws {
+        var tuning = CrashTuning()
+        tuning.filterAlpha = 1
+        var detector = CrashDetector(tuning: tuning)
+        var events: [CrashDetector.Event] = []
+        for ms in stride(from: 0, through: 8_000, by: 100) {
+            if ms.isMultiple(of: 1_000) { events += detector.accept(fix(ms, speed: ms <= 2_000 ? 9 : 0), at: time(ms)) }
+            let strength = ms == 1_000 ? 5.0 : (1_100...2_000).contains(ms) ? 6.0 : 1.0
+            events += detector.accept(motion(ms, total: .init(x: 0, y: 0, z: -strength)), at: time(ms))
+        }
+        #expect(peaks(events).map(\.measuredAt) == [time(1_100)])
+        #expect(crashes(events).count == 1)
+        let evidence = try #require(crashes(events).first)
+        #expect(evidence.measuredAt == time(1_100) && evidence.peakG == 6)
+    }
+
+    @Test func anImpactAtThePeakWindowBoundaryRemainsInTheFirstCandidate() throws {
+        var tuning = CrashTuning()
+        tuning.filterAlpha = 1
+        tuning.impactG = 4
+        var detector = CrashDetector(tuning: tuning)
+        var events: [CrashDetector.Event] = []
+        for ms in stride(from: 0, through: 7_000, by: 100) {
+            if ms == 0 || ms == 1_000 || ms == 1_500 { events += detector.accept(fix(ms, speed: 9), at: time(ms)) }
+            if ms >= 2_000, ms.isMultiple(of: 1_000) { events += detector.accept(fix(ms, speed: 0), at: time(ms)) }
+            let strength = ms == 1_000 ? 4.0 : ms == 1_500 ? 6.0 : 1.0
+            events += detector.accept(motion(ms, total: .init(x: 0, y: 0, z: -strength)), at: time(ms))
+        }
+        #expect(peaks(events).map(\.measuredAt) == [time(1_500)])
+        #expect(crashes(events).count == 1)
+        let evidence = try #require(crashes(events).first)
+        #expect(evidence.measuredAt == time(1_500) && evidence.peakG == 6)
+    }
+
+    @Test func aBackdatedSecondImpactUsesTheMovingFixBeforeIt() throws {
+        var tuning = CrashTuning()
+        tuning.filterAlpha = 1
+        var detector = CrashDetector(tuning: tuning)
+        var events: [CrashDetector.Event] = []
+        for ms in stride(from: 0, through: 1_900, by: 100) {
+            if ms == 0 || ms == 1_000 || ms == 1_500 { events += detector.accept(fix(ms, speed: 9), at: time(ms)) }
+            let strength = ms == 1_000 ? 4.0 : 1.0
+            events += detector.accept(motion(ms, total: .init(x: 0, y: 0, z: -strength)), at: time(ms))
+        }
+        events += detector.accept(fix(2_000, speed: 0), at: time(2_000))
+        events += detector.accept(motion(1_950, total: .init(x: 0, y: 0, z: -7)), at: time(2_000))
+        for ms in stride(from: 2_000, through: 8_000, by: 100) {
+            if ms > 2_000, ms.isMultiple(of: 1_000) { events += detector.accept(fix(ms, speed: 0), at: time(ms)) }
+            events += detector.accept(motion(ms), at: time(ms))
+        }
+        #expect(peaks(events).map(\.measuredAt) == [time(1_000), time(1_950)])
+        #expect(crashes(events).count == 1)
+        let evidence = try #require(crashes(events).first)
+        #expect(evidence.measuredAt == time(1_950) && evidence.peakG == 7)
+    }
+
+    @Test func aLateSecondImpactStartsANewCandidateAfterTheFirstExpires() throws {
+        var tuning = CrashTuning()
+        tuning.filterAlpha = 1
+        var detector = CrashDetector(tuning: tuning)
+        var events: [CrashDetector.Event] = []
+        events += detector.accept(fix(0, speed: 9), at: time(0))
+        events += detector.accept(fix(1_000, speed: 9), at: time(1_000))
+        events += detector.accept(motion(1_000, total: .init(x: 0, y: 0, z: -4)), at: time(1_000))
+        events += detector.accept(motion(1_100), at: time(1_100))
+        events += detector.accept(motion(1_500), at: time(1_500))
+        events += detector.accept(fix(13_100, speed: 9), at: time(13_100))
+        events += detector.accept(motion(13_100, total: .init(x: 0, y: 0, z: -7)), at: time(13_100))
+        for ms in stride(from: 13_200, through: 18_600, by: 100) {
+            if (ms - 13_200).isMultiple(of: 1_000) { events += detector.accept(fix(ms, speed: 0), at: time(ms)) }
+            events += detector.accept(motion(ms), at: time(ms))
+        }
+        #expect(peaks(events).map(\.measuredAt) == [time(1_000), time(13_100)])
+        #expect(crashes(events).count == 1)
+        let evidence = try #require(crashes(events).first)
+        #expect(evidence.measuredAt == time(13_100) && evidence.peakG == 7)
+    }
+
+    @Test func aDistinctImpactAfterThePeakWindowDoesNotChangeTheEarlierPeak() throws {
+        var tuning = CrashTuning()
+        tuning.filterAlpha = 1
+        var detector = CrashDetector(tuning: tuning)
+        var events: [CrashDetector.Event] = []
+        events += detector.accept(fix(0, speed: 9), at: time(0))
+        events += detector.accept(fix(1_000, speed: 9), at: time(1_000))
+        events += detector.accept(motion(1_000, total: .init(x: 0, y: 0, z: -4)), at: time(1_000))
+        events += detector.accept(motion(1_100), at: time(1_100))
+        events += detector.accept(fix(2_000, speed: 9), at: time(2_000))
+        events += detector.accept(motion(2_000, total: .init(x: 0, y: 0, z: -7)), at: time(2_000))
+        for ms in stride(from: 2_100, through: 7_500, by: 100) {
+            if (ms - 2_100).isMultiple(of: 1_000) { events += detector.accept(fix(ms, speed: 0), at: time(ms)) }
+            events += detector.accept(motion(ms), at: time(ms))
+        }
+        #expect(peaks(events).map(\.measuredAt) == [time(1_000), time(2_000)])
+        #expect(peaks(events).map(\.peakG) == [4, 7])
+        #expect(crashes(events).count == 1)
+        let evidence = try #require(crashes(events).first)
+        #expect(evidence.measuredAt == time(2_000) && evidence.peakG == 7)
+    }
+
     @Test func aMovingFixRestartsTheStoppedStillnessInterval() {
         var tuning = CrashTuning()
         tuning.filterAlpha = 1

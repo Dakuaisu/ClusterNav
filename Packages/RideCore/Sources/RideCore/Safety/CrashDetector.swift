@@ -109,40 +109,48 @@ public struct CrashDetector: Sendable {
         filteredAcceleration = filteredAcceleration.map { $0 + alpha * (linear - $0) } ?? linear
         history.removeAll { at.duration(since: $0.at) > tuning.beforeImpact }
 
+        let newImpact = total >= tuning.impactG && !aboveImpact
         var events: [Event] = []
+        if let current = candidate, at.duration(since: current.startedAt) > tuning.confirmationLimit {
+            candidate = nil
+        }
         if var current = candidate {
-            if at.duration(since: current.startedAt) > tuning.confirmationLimit {
+            let age = at.duration(since: current.startedAt)
+            if !current.peakReported, age <= tuning.afterImpact, total > current.peakG {
+                (current.peakG, current.peakAt) = (total, at)
+            }
+            if !current.peakReported, age >= tuning.afterImpact {
+                current.peakReported = true
+                events.append(.peak(CrashPeak(measuredAt: current.peakAt, peakG: current.peakG,
+                                              suspectedDrop: current.suspectedDrop, speedBeforeMetresPerSecond: current.beforeSpeed)))
+            }
+            if current.peakReported, age > tuning.afterImpact, newImpact,
+               let before = speedAtImpact(at), before.measuredAt > current.startedAt,
+               before.metresPerSecond > tuning.minimumRideSpeed {
+                candidate = Candidate(startedAt: at, peakAt: at, peakG: total, beforeSpeed: before.metresPerSecond,
+                                      suspectedDrop: hasFreeFall(), referenceGravity: history.last?.gravity)
+            } else if current.peakReported, current.suspectedDrop || current.beforeSpeed == nil {
                 candidate = nil
             } else {
-                if !current.peakReported, total > current.peakG { (current.peakG, current.peakAt) = (total, at) }
-                if !current.peakReported, at.duration(since: current.startedAt) >= tuning.afterImpact {
-                    current.peakReported = true
-                    events.append(.peak(CrashPeak(measuredAt: current.peakAt, peakG: current.peakG,
-                                                  suspectedDrop: current.suspectedDrop, speedBeforeMetresPerSecond: current.beforeSpeed)))
-                }
-                if current.peakReported, current.suspectedDrop || current.beforeSpeed == nil {
-                    candidate = nil
-                } else {
-                    if current.peakReported {
-                        let tilted = current.referenceGravity.map { isTilted(from: $0, to: sample.gravityG) } ?? false
-                        let rotation = sample.rotationRadians.magnitude
-                        let quiet = (filteredAcceleration ?? .infinity) <= tuning.stillAccelerationG
-                        let stopped = (current.stoppedSince.map { $0 <= at } ?? false)
-                            && (currentSpeed(at: now).map { $0.metresPerSecond <= tuning.maximumStoppedSpeed } ?? false)
-                        if stopped && quiet && (rotation <= tuning.stillRotationRadians || tilted && rotation <= tuning.tiltedRotationRadians) {
-                            if current.stillSince == nil { current.stillSince = at }
-                            current.tilted = current.tilted || tilted
-                        } else {
-                            current.stillSince = nil
-                            current.tilted = false
-                            if currentSpeed(at: now) == nil { current.stoppedSince = nil }
-                        }
+                if current.peakReported {
+                    let tilted = current.referenceGravity.map { isTilted(from: $0, to: sample.gravityG) } ?? false
+                    let rotation = sample.rotationRadians.magnitude
+                    let quiet = (filteredAcceleration ?? .infinity) <= tuning.stillAccelerationG
+                    let stopped = (current.stoppedSince.map { $0 <= at } ?? false)
+                        && (currentSpeed(at: now).map { $0.metresPerSecond <= tuning.maximumStoppedSpeed } ?? false)
+                    if stopped && quiet && (rotation <= tuning.stillRotationRadians || tilted && rotation <= tuning.tiltedRotationRadians) {
+                        if current.stillSince == nil { current.stillSince = at }
+                        current.tilted = current.tilted || tilted
+                    } else {
+                        current.stillSince = nil
+                        current.tilted = false
+                        if currentSpeed(at: now) == nil { current.stoppedSince = nil }
                     }
-                    candidate = current
-                    events += confirm(at: now)
                 }
+                candidate = current
+                events += confirm(at: now)
             }
-        } else if !completed, total >= tuning.impactG, !aboveImpact {
+        } else if !completed, newImpact {
             let before = speedAtImpact(at).flatMap { $0.metresPerSecond > tuning.minimumRideSpeed ? $0.metresPerSecond : nil }
             candidate = Candidate(startedAt: at, peakAt: at, peakG: total, beforeSpeed: before,
                                   suspectedDrop: hasFreeFall(), referenceGravity: history.last?.gravity)
