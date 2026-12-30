@@ -23,7 +23,7 @@ internal data class RoadBend(
     fun isHeavy(speed: Double): Boolean = speed * speed / radius >= HEAVY
 
     fun warningMetres(speed: Double): Double? {
-        if (speed < LEAST_SPEED || speed <= comfortableSpeed) return null
+        if (!(speed >= LEAST_SPEED && speed > comfortableSpeed)) return null
         return speed * REACTION_SECONDS +
             (speed * speed - comfortableSpeed * comfortableSpeed) / (2.0 * GENTLE_BRAKING)
     }

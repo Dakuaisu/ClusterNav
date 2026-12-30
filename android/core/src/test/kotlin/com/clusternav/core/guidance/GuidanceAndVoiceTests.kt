@@ -147,4 +147,38 @@ class GuidanceAndVoiceTests {
         assertTrue(cam.nudge(1))
         assertNotNull(cam.distance)
     }
+
+    @Test
+    fun rejectsNaNAndNonFiniteValuesInGuidanceAccumulatorAndSharpBend() {
+        val clock = ManualClock()
+        val p0 = Coordinate.of(28.6000, 77.2000)!!
+        val p1 = p0.moved(300.0, 0.0)!!
+        val route = PlannedRoute(
+            steps = listOf(
+                PlannedStep(listOf(p0, p1), "Ride north", Maneuver.STRAIGHT, "North Rd")
+            ),
+            expectedTravelSeconds = 60.0
+        )
+        val engine = GuidanceEngine.create(route, SessionId(), RouteGeneration(0))!!
+
+        // NaN accuracy must be rejected as NoLocation, not accepted on-route.
+        val nanAcc = engine.update(LocationFix(p0, Double.NaN, clock.now))
+        assertEquals(NavigationState.NoLocation, nanAcc.snapshot.state)
+
+        // NaN from-distance in setSecondsLeft must not poison remainingSeconds.
+        engine.setSecondsLeft(10.0, from = Double.NaN)
+        val ok = engine.update(LocationFix(p0, 5.0, clock.now, speed = Double.NaN, course = Double.NaN))
+        assertEquals(NavigationState.Active, ok.snapshot.state)
+        assertEquals(60, ok.snapshot.remainingSeconds)
+
+        // RideAccumulator ignores NaN accuracy.
+        val acc = com.clusternav.core.history.RideAccumulator()
+        acc.add(LocationFix(p0, Double.NaN, clock.now))
+        acc.add(LocationFix(p1, Double.NaN, clock.now + 5.seconds))
+        assertEquals(0.0, acc.estimatedMetres, 0.001)
+
+        // RoadBend ignores NaN speed.
+        val bend = RoadBend(along = 100.0, radius = 20.0, turn = 90.0)
+        assertNull(bend.warningMetres(Double.NaN))
+    }
 }

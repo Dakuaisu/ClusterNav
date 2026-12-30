@@ -136,7 +136,7 @@ class GuidanceEngine private constructor(
     }
 
     fun setSecondsLeft(seconds: Double, from: Double) {
-        if (!seconds.isFinite() || seconds < 0.0 || from < 0.0 || totalMetres - from <= 1.0) return
+        if (!(seconds.isFinite() && seconds >= 0.0 && from.isFinite() && from >= 0.0 && totalMetres - from > 1.0)) return
         expectedTravelSeconds = seconds * totalMetres / (totalMetres - from)
     }
 
@@ -166,13 +166,13 @@ class GuidanceEngine private constructor(
 
     private fun evaluate(fix: LocationFix): GuidanceUpdate {
         if (arrived) return GuidanceUpdate(snapshot(NavigationState.Arrived, fix.observedAt), false)
-        if (fix.horizontalAccuracy < 0.0 || fix.horizontalAccuracy > configuration.maxAccuracyMetres) {
+        if (!(fix.horizontalAccuracy >= 0.0 && fix.horizontalAccuracy <= configuration.maxAccuracyMetres)) {
             return GuidanceUpdate(snapshot(NavigationState.NoLocation, fix.observedAt), false)
         }
 
         val tolerance = configuration.offRouteMetres + minOf(fix.horizontalAccuracy, 25.0)
         val gapSeconds = lastOnRoute?.let { (fix.observedAt - it).secondsDouble } ?: 0.0
-        val ridden = fix.speed?.let { s ->
+        val ridden = fix.speed?.takeIf { it.isFinite() && it >= 0.0 }?.let { s ->
             val dt = lastFixAt?.let { (fix.observedAt - it).secondsDouble } ?: 0.0
             s * dt.coerceIn(0.0, 5.0)
         } ?: 0.0
@@ -183,7 +183,7 @@ class GuidanceEngine private constructor(
             reach = maxOf(gapSeconds, 0.0) * configuration.maxSpeedMetresPerSecond,
             missing = missingMetres + ridden
         )
-        if (projected == null || projected.offset > tolerance) {
+        if (projected == null || !(projected.offset <= tolerance)) {
             offRouteCount += 1
             if (offRouteCount < configuration.offRouteFixes) {
                 var held = guidance(fix.observedAt).copy(measurementAt = lastOnRoute)
@@ -211,8 +211,9 @@ class GuidanceEngine private constructor(
     }
 
     private fun snap(fix: LocationFix, tolerance: Double, reach: Double, missing: Double): Projection? {
+        val cleanCourse = fix.course?.takeIf { it.isFinite() }
         fun nearest(lower: Double, upper: Double): Projection? {
-            fix.course?.let { course ->
+            cleanCourse?.let { course ->
                 val onward = polyline.project(fix.coordinate, lower, upper, course)
                 if (onward != null && onward.offset <= tolerance) return onward
             }
@@ -222,7 +223,7 @@ class GuidanceEngine private constructor(
         val ahead = progressMetres + configuration.searchAheadMetres + reach
         var fit = polyline.projectForward(fix.coordinate, progressMetres, ahead)
         if (fit != null) {
-            val course = fix.course
+            val course = cleanCourse
             if (course != null && polyline.runsAgainst(course, fit.along)) {
                 val round = polyline.project(fix.coordinate, progressMetres, progressMetres + HAIRPIN_METRES, course)
                 if (round != null && round.offset <= fix.horizontalAccuracy + 10.0) return round

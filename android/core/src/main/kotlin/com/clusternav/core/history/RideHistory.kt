@@ -66,7 +66,7 @@ class RideAccumulator(
             if (gap <= MAX_GAP) activeSeconds += gap.secondsDouble
         }
         lastSeen = at
-        if (fix.horizontalAccuracy < 0.0 || fix.horizontalAccuracy > MAX_ACCURACY) return
+        if (!(fix.horizontalAccuracy >= 0.0 && fix.horizontalAccuracy <= MAX_ACCURACY)) return
         val here = Place(fix.coordinate, fix.horizontalAccuracy, at)
         val isBroken = lastGood?.let { (at - it) > MAX_GAP } ?: true
         lastGood = at
