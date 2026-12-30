@@ -1,5 +1,6 @@
 package com.clusternav.android.ui.ride
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -86,10 +88,13 @@ fun ActiveRideOverlay(
     var showQueuedSheet by remember { mutableStateOf(false) }
 
     if (showQueuedSheet) {
+        BackHandler { showQueuedSheet = false }
         androidx.compose.material3.Scaffold(
+            contentWindowInsets = WindowInsets(0),
             topBar = {
                 androidx.compose.material3.TopAppBar(
                     title = { Text("Waiting places (${waitingItems.size})") },
+                    windowInsets = WindowInsets(0),
                     navigationIcon = {
                         TextButton(onClick = { showQueuedSheet = false }) { Text("Back") }
                     }

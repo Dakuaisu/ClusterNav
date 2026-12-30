@@ -1,5 +1,6 @@
 package com.clusternav.android.ui.ride
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -36,6 +37,7 @@ fun CockpitView(
     showGroupButton: Boolean = false,
     onOpenGroup: () -> Unit = {}
 ) {
+    BackHandler(onBack = onExit)
     val eligible = state.directionEligible
     val eligibleSnapshot = state.eligibleSnapshot
     val currentStep = state.eligibleStep

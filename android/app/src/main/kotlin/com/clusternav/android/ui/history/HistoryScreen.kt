@@ -1,6 +1,7 @@
 package com.clusternav.android.ui.history
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -173,9 +175,11 @@ fun HistoryScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
                 title = { Text("History") },
+                windowInsets = WindowInsets(0),
                 actions = {
                     if (settingsStore != null) {
                         IconButton(onClick = { showingSettings = true }) {
@@ -297,10 +301,14 @@ private fun HistorySettingsScreen(
     val context = LocalContext.current
     var status by remember { mutableStateOf<String?>(null) }
 
+    BackHandler(onBack = onBack)
+
     Scaffold(
+        contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
                 title = { Text("History settings") },
+                windowInsets = WindowInsets(0),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
@@ -407,10 +415,14 @@ fun RideRecapDetailScreen(
     val altitudes = remember(track) { track?.points?.mapNotNull { it.altitudeMetres }.orEmpty() }
     val highest = track?.highestMetres ?: entry.highestMetres
 
+    BackHandler(onBack = onBack)
+
     Scaffold(
+        contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
                 title = { Text(entry.title) },
+                windowInsets = WindowInsets(0),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")

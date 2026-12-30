@@ -1,5 +1,6 @@
 package com.clusternav.android.ui.ride
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -113,7 +114,10 @@ fun DestinationConfirmationSheet(
         return
     }
 
+    BackHandler(onBack = onCancel)
+
     Scaffold(
+        contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
                 title = { Text("Destination") },
@@ -275,7 +279,10 @@ fun StopsEditorScreen(
             }
     }.orEmpty()
 
+    BackHandler(onBack = onBack)
+
     Scaffold(
+        contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
                 title = { Text("Stops (${stops.size}/${Itinerary.MAX_STOPS})") },

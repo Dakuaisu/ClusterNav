@@ -15,6 +15,7 @@ import androidx.core.graphics.drawable.IconCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -104,6 +105,19 @@ internal data class IntentHandlerTarget(
     val onTab: (MainTab) -> Unit,
     val onOpenGroup: () -> Unit
 )
+
+internal fun previousSubScreen(
+    current: SubScreen,
+    handlebarReturn: SubScreen = SubScreen.SETTINGS,
+    offlineMapsReturn: SubScreen = SubScreen.NONE,
+    mapCreditsReturn: SubScreen = SubScreen.NONE
+): SubScreen = when (current) {
+    SubScreen.VOICE_PICKER, SubScreen.LICENCES -> SubScreen.SETTINGS
+    SubScreen.HANDLEBAR_BUTTONS -> handlebarReturn
+    SubScreen.OFFLINE_MAPS -> offlineMapsReturn
+    SubScreen.MAP_CREDITS -> mapCreditsReturn
+    else -> SubScreen.NONE
+}
 
 class MainActivity : ComponentActivity() {
     private val container: AppContainer
@@ -354,7 +368,9 @@ private fun AppShell(
     val pendingGroup by requestedGroupSheet.collectAsState()
     var tab by rememberSaveable { mutableStateOf(MainTab.RIDE) }
     var sub by rememberSaveable { mutableStateOf(SubScreen.NONE) }
-    var handlebarReturnSub by remember { mutableStateOf(SubScreen.SETTINGS) }
+    var handlebarReturnSub by rememberSaveable { mutableStateOf(SubScreen.SETTINGS) }
+    var offlineMapsReturnSub by rememberSaveable { mutableStateOf(SubScreen.NONE) }
+    var mapCreditsReturnSub by rememberSaveable { mutableStateOf(SubScreen.NONE) }
     var showGroupSheet by remember { mutableStateOf(false) }
 
     val keepScreenOn = ownUi.phase == com.clusternav.android.navigation.OwnRidePhase.NAVIGATING ||
@@ -429,6 +445,10 @@ private fun AppShell(
         return
     }
 
+    BackHandler(enabled = sub != SubScreen.NONE) {
+        sub = previousSubScreen(sub, handlebarReturnSub, offlineMapsReturnSub, mapCreditsReturnSub)
+    }
+
     when (sub) {
         SubScreen.BIKE_CHECK -> {
             BikeSetupScreen(
@@ -465,7 +485,7 @@ private fun AppShell(
             OfflineMapsScreen(
                 store = container.packStore,
                 router = container.router,
-                onBack = { sub = SubScreen.NONE }
+                onBack = { sub = offlineMapsReturnSub }
             )
             return
         }
@@ -474,9 +494,15 @@ private fun AppShell(
                 settingsStore = container.settingsStore,
                 diagnosticsLog = container.diagnosticsLog,
                 onSettingsChanged = { container.ownNavigation.syncVoiceConfig() },
-                onOpenOfflineMaps = { sub = SubScreen.OFFLINE_MAPS },
+                onOpenOfflineMaps = {
+                    offlineMapsReturnSub = SubScreen.SETTINGS
+                    sub = SubScreen.OFFLINE_MAPS
+                },
                 onOpenVoicePicker = { sub = SubScreen.VOICE_PICKER },
-                onOpenCredits = { sub = SubScreen.MAP_CREDITS },
+                onOpenCredits = {
+                    mapCreditsReturnSub = SubScreen.SETTINGS
+                    sub = SubScreen.MAP_CREDITS
+                },
                 onOpenLicences = { sub = SubScreen.LICENCES },
                 onOpenHandlebarButtons = {
                     handlebarReturnSub = SubScreen.SETTINGS
@@ -501,7 +527,7 @@ private fun AppShell(
             return
         }
         SubScreen.MAP_CREDITS -> {
-            MapCreditsScreen(onBack = { sub = SubScreen.NONE })
+            MapCreditsScreen(onBack = { sub = mapCreditsReturnSub })
             return
         }
         SubScreen.REHEARSAL -> {
@@ -638,10 +664,16 @@ private fun AppShell(
                     packStore = container.packStore,
                     placeLookup = container.placeLookup,
                     bikeLink = container.bikeLink,
-                    onOpenOfflineMaps = { sub = SubScreen.OFFLINE_MAPS },
+                    onOpenOfflineMaps = {
+                        offlineMapsReturnSub = SubScreen.NONE
+                        sub = SubScreen.OFFLINE_MAPS
+                    },
                     onOpenSettings = { sub = SubScreen.SETTINGS },
                     onOpenRehearsal = { sub = SubScreen.REHEARSAL },
-                    onOpenCredits = { sub = SubScreen.MAP_CREDITS },
+                    onOpenCredits = {
+                        mapCreditsReturnSub = SubScreen.NONE
+                        sub = SubScreen.MAP_CREDITS
+                    },
                     onOpenBikeTab = { tab = MainTab.BIKE },
                     onOpenNotificationConsent = { sub = SubScreen.NOTIFICATION_CONSENT },
                     onOpenGroupSheet = { showGroupSheet = true },

@@ -6,6 +6,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -20,11 +22,16 @@ import com.clusternav.android.navigation.FakeRoutingPackSource
 import com.clusternav.android.navigation.OnDeviceRouter
 import com.clusternav.android.navigation.OwnNavigationController
 import com.clusternav.android.navigation.OwnRidePhase
+import com.clusternav.android.navigation.OwnRideUiState
+import com.clusternav.android.navigation.PendingDestination
 import com.clusternav.android.packs.OfflinePackStore
 import com.clusternav.android.persistence.RecoveryStore
 import com.clusternav.android.persistence.RideSettingsStore
 import com.clusternav.android.persistence.SavedPlacesStore
 import com.clusternav.android.places.AndroidPlaceLookup
+import com.clusternav.android.ui.onboarding.OnboardingScreen
+import com.clusternav.android.ui.ride.CockpitView
+import com.clusternav.android.ui.ride.DestinationConfirmationSheet
 import com.clusternav.android.ui.ride.RideScreen
 import com.clusternav.android.voice.AndroidVoiceGuide
 import com.clusternav.core.destinations.Coordinate
@@ -211,5 +218,93 @@ class ShortcutsAndIntentsTests {
         } finally {
             nav.shutdown()
         }
+    }
+
+    @Test
+    fun previousSubScreenMapsEverySubScreenAndPreservesReturnTargets() {
+        for (sub in SubScreen.entries) {
+            val expected = when (sub) {
+                SubScreen.VOICE_PICKER, SubScreen.LICENCES -> SubScreen.SETTINGS
+                SubScreen.HANDLEBAR_BUTTONS -> SubScreen.SETTINGS
+                SubScreen.OFFLINE_MAPS -> SubScreen.SETTINGS
+                SubScreen.MAP_CREDITS -> SubScreen.SETTINGS
+                else -> SubScreen.NONE
+            }
+            assertEquals(
+                expected,
+                previousSubScreen(
+                    current = sub,
+                    handlebarReturn = SubScreen.SETTINGS,
+                    offlineMapsReturn = SubScreen.SETTINGS,
+                    mapCreditsReturn = SubScreen.SETTINGS
+                )
+            )
+        }
+        assertEquals(
+            SubScreen.NONE,
+            previousSubScreen(SubScreen.HANDLEBAR_BUTTONS, handlebarReturn = SubScreen.NONE)
+        )
+        assertEquals(
+            SubScreen.NONE,
+            previousSubScreen(SubScreen.OFFLINE_MAPS, offlineMapsReturn = SubScreen.NONE)
+        )
+        assertEquals(
+            SubScreen.NONE,
+            previousSubScreen(SubScreen.MAP_CREDITS, mapCreditsReturn = SubScreen.NONE)
+        )
+        assertEquals(SubScreen.NONE, previousSubScreen(SubScreen.SETTINGS))
+    }
+
+    @Test
+    fun onboardingSystemBackStepsBackward() {
+        lateinit var dispatcher: OnBackPressedDispatcher
+        composeRule.setContent {
+            dispatcher = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
+            OnboardingScreen(onFinished = {})
+        }
+        composeRule.onNodeWithText("Turn-by-turn on your bike").assertIsDisplayed()
+        composeRule.onNodeWithText("Next").performClick()
+        composeRule.onNodeWithText("Two ways to navigate").assertIsDisplayed()
+        composeRule.runOnIdle { dispatcher.onBackPressed() }
+        composeRule.onNodeWithText("Turn-by-turn on your bike").assertIsDisplayed()
+    }
+
+    @Test
+    fun cockpitSystemBackTriggersExit() {
+        lateinit var dispatcher: OnBackPressedDispatcher
+        var exited = false
+        composeRule.setContent {
+            dispatcher = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
+            CockpitView(
+                state = OwnRideUiState(phase = OwnRidePhase.NAVIGATING),
+                onExit = { exited = true },
+                onEndRide = {}
+            )
+        }
+        composeRule.runOnIdle { dispatcher.onBackPressed() }
+        assertTrue(exited)
+    }
+
+    @Test
+    fun destinationConfirmationSystemBackTriggersCancel() {
+        lateinit var dispatcher: OnBackPressedDispatcher
+        var cancelled = false
+        composeRule.setContent {
+            dispatcher = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
+            DestinationConfirmationSheet(
+                pending = PendingDestination(
+                    coordinate = Coordinate.of(30.3256, 78.0437)!!,
+                    label = "Clock Tower"
+                ),
+                start = null,
+                savedPlacesStore = null,
+                placeLookup = null,
+                isSimulating = false,
+                onConfirm = { _, _, _, _ -> },
+                onCancel = { cancelled = true }
+            )
+        }
+        composeRule.runOnIdle { dispatcher.onBackPressed() }
+        assertTrue(cancelled)
     }
 }

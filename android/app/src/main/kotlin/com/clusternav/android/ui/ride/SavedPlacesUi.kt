@@ -1,5 +1,6 @@
 package com.clusternav.android.ui.ride
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -334,10 +336,16 @@ fun ShortcutSetupSheet(
         onDismiss()
     }
 
+    BackHandler {
+        if (candidate != null) candidate = null else onDismiss()
+    }
+
     Scaffold(
+        contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
                 title = { Text(if (candidate == null) "Set ${target.title}" else "Confirm ${target.title}") },
+                windowInsets = WindowInsets(0),
                 navigationIcon = {
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Cancel")
