@@ -88,9 +88,12 @@ class GattOperationQueueTests {
         assertFalse(events.contains(ClusterWriteEvent.ClearHandedOff))
         assertTrue(events.contains(ClusterWriteEvent.Failed(ClusterChannel.NAVIGATION)))
 
-        // Accept on retry -> both packets accepted -> ClearHandedOff fires once!
+        // Accept on retry -> scheduler deadline fires tick() (no manual transportReadyForWriteWithoutResponse) -> ClearHandedOff fires once!
         acceptNextWrite = true
-        pump.transportReadyForWriteWithoutResponse()
+        val retryDeadline = pump.nextDeadline
+        assertTrue("Expected retry deadline after refused clear", retryDeadline != null)
+        clock.advance(retryDeadline!! - clock.now)
+        pump.tick()
         assertFalse(events.contains(ClusterWriteEvent.ClearHandedOff))
         queue.complete(GattOperationQueue.GattOp.Kind.WRITE)
         assertTrue(events.contains(ClusterWriteEvent.ClearHandedOff))

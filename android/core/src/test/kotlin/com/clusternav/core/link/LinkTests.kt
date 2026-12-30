@@ -265,7 +265,9 @@ class LinkTests {
         assertTrue(events.contains(ClusterWriteEvent.Failed(ClusterChannel.NAVIGATION)))
 
         accept = true
-        pump.transportReadyForWriteWithoutResponse()
+        assertNotNull(pump.nextDeadline, "Expected a retry deadline for the refused clear")
+        clock.advance(pump.nextDeadline!! - clock.now)
+        pump.tick()
         assertEquals(1, transport.writes.size)
         assertTrue(transport.writes[0].first.contentEquals(TbtFrame.stop()))
         assertTrue(events.contains(ClusterWriteEvent.ClearHandedOff))

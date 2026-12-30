@@ -6,6 +6,7 @@ import com.clusternav.core.domain.RideClock
 import com.clusternav.core.domain.WriteMode
 import com.clusternav.core.protocol.TbtFrame
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 enum class ClusterChannel {
@@ -37,7 +38,8 @@ class ClusterWritePump(
     private val writeTimeout: Duration = 3.seconds,
     private val unhealthyThreshold: Int = 3,
     private val clearPackets: List<ByteArray> = listOf(TbtFrame.stop()),
-    private val numbered: ((ByteArray, Int) -> ByteArray)? = null
+    private val numbered: ((ByteArray, Int) -> ByteArray)? = null,
+    private val clearRetryDelay: Duration = 250.milliseconds
 ) {
     var onEvent: ((ClusterWriteEvent) -> Unit)? = null
     var onProgress: (() -> Unit)? = null
@@ -55,6 +57,7 @@ class ClusterWritePump(
     private var pendingStatus: ByteArray? = null
     private var inFlight: InFlight? = null
     private var blocked: Blocked? = null
+    private var clearRetryAt: MonotonicInstant? = null
     private var lastServed: ClusterChannel? = null
     private var consecutiveFailures = 0
 
@@ -90,8 +93,8 @@ class ClusterWritePump(
     val nextDeadline: MonotonicInstant?
         get() {
             if (stalled) return null
-            val earliest = listOfNotNull(inFlight?.startedAt, blocked?.since).minOrNull() ?: return null
-            return earliest + writeTimeout
+            val earliestWrite = listOfNotNull(inFlight?.startedAt, blocked?.since).minOrNull()?.plus(writeTimeout)
+            return listOfNotNull(earliestWrite, clearRetryAt).minOrNull()
         }
 
     val isNavigationWaiting: Boolean
@@ -127,6 +130,7 @@ class ClusterWritePump(
     fun submitClear() {
         pendingNavigation = null
         continuation = null
+        clearRetryAt = null
         pendingClear = true
         pump()
     }
@@ -154,6 +158,7 @@ class ClusterWritePump(
     }
 
     fun transportReadyForWriteWithoutResponse() {
+        clearRetryAt = null
         pump()
         onProgress?.invoke()
     }
@@ -163,12 +168,19 @@ class ClusterWritePump(
     }
 
     fun channelReleased() {
+        clearRetryAt = null
         pump()
         onProgress?.invoke()
     }
 
     fun tick() {
         if (stalled) return
+        val retryDeadline = clearRetryAt
+        if (retryDeadline != null && clock.now >= retryDeadline) {
+            clearRetryAt = null
+            pump()
+            onProgress?.invoke()
+        }
         if (inFlight == null && blocked != null) pump()
         val blockedNow = blocked
         if (blockedNow != null && (clock.now - blockedNow.since) >= writeTimeout) {
@@ -195,6 +207,7 @@ class ClusterWritePump(
         pendingKeepalive = null
         inFlight = null
         blocked = null
+        clearRetryAt = null
         lastServed = null
         consecutiveFailures = 0
         stalled = true
@@ -254,9 +267,13 @@ class ClusterWritePump(
                     }
                     continuation = null
                     retryIfClear(next.isClear)
+                    if (next.isClear && pendingClear && !stalled) {
+                        clearRetryAt = clock.now + clearRetryDelay
+                    }
                     recordFailure(ClusterWriteEvent.Failed(next.channel), next.channel)
                     break
                 }
+                if (next.isClear) clearRetryAt = null
                 sentPackets += 1
                 if (writeMode != WriteMode.WITH_RESPONSE && next.isClear && continuation == null) {
                     onEvent?.invoke(ClusterWriteEvent.ClearHandedOff)
@@ -305,7 +322,8 @@ class ClusterWritePump(
             }
         }
         if (pendingClear) {
-            if (!navHeld && clearPackets.isNotEmpty()) {
+            val retryWaiting = clearRetryAt != null && clock.now < clearRetryAt!!
+            if (!navHeld && !retryWaiting && clearPackets.isNotEmpty()) {
                 return PendingWrite(ClusterChannel.NAVIGATION, clearPackets.first(), true)
             }
             return if (statusHeld) null else pendingStatus?.let { PendingWrite(ClusterChannel.STATUS, it, false) }

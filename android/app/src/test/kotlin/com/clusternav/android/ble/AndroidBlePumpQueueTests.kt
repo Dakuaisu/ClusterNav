@@ -23,6 +23,7 @@ import com.clusternav.core.session.SessionCoordinator
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -32,6 +33,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.util.UUID
+import kotlin.time.Duration.Companion.milliseconds
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -215,6 +217,64 @@ class AndroidBlePumpQueueTests {
             assertFalse(
                 "Stale First Rd must not be written",
                 navWrites.any { String(it.second, Charsets.UTF_8).contains("First Rd") }
+            )
+        } finally {
+            h.close()
+        }
+    }
+
+    @Test
+    fun refusedClearRetriesAutomaticallyViaDeadline() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val h = BajajHarness(app, "pump-queue-retry-clear")
+        try {
+            h.connectToReadyWithRssiInFlight()
+            h.cb.onReadRemoteRssi(h.gatt, -60, BluetoothGatt.GATT_SUCCESS)
+            h.scope.runCurrent()
+            h.writtenFrames.clear()
+
+            val sessionId = SessionId()
+            h.coordinator.beginSession(sessionId)
+            h.coordinator.receive(
+                NavigationSnapshot(
+                    session = sessionId,
+                    generation = h.coordinator.generation,
+                    observedAt = h.clock.now,
+                    state = NavigationState.Active,
+                    step = GuidanceStep(maneuver = Maneuver.TURN_LEFT, distanceMetres = 200, roadText = "MG Rd"),
+                    remainingMetres = 1_500,
+                    remainingSeconds = 120
+                )
+            )
+            // Drain initial start() and TURN_LEFT writes so endSession() issues a fresh clear on an idle bus.
+            repeat(3) {
+                h.cb.onCharacteristicWrite(h.gatt, h.navCh, BluetoothGatt.GATT_SUCCESS)
+                h.scope.runCurrent()
+            }
+            h.writtenFrames.clear()
+
+            var refuseNextClear = true
+            h.acceptWrite = { _, payload, _ ->
+                if (refuseNextClear && payload.contentEquals(TbtFrame.stop())) {
+                    refuseNextClear = false
+                    false
+                } else {
+                    true
+                }
+            }
+            h.coordinator.endSession()
+            assertTrue("Expected clear to be refused once", !refuseNextClear)
+            assertFalse(
+                "Refused clear must not have been written yet",
+                h.writtenFrames.any { it.second.contentEquals(TbtFrame.stop()) }
+            )
+            // Advance past retry deadline without manually waking the pump.
+            h.clock.advance(300.milliseconds)
+            h.scope.advanceTimeBy(300L)
+            h.scope.runCurrent()
+            assertTrue(
+                "Expected refused clear to retry automatically when deadline fires",
+                h.writtenFrames.any { it.second.contentEquals(TbtFrame.stop()) }
             )
         } finally {
             h.close()
