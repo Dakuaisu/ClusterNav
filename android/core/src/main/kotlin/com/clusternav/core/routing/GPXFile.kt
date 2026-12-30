@@ -2,6 +2,7 @@ package com.clusternav.core.routing
 
 import com.clusternav.core.destinations.Coordinate
 import com.clusternav.core.destinations.FavouritesList
+import com.clusternav.core.domain.roundHalfAwayFromZero
 import kotlinx.serialization.Serializable
 import org.xml.sax.Attributes
 import org.xml.sax.InputSource
@@ -51,9 +52,9 @@ data class ElevationProfile(
                 val a = known[next - 1]
                 val b = known[next]
                 val t = if (b.first > a.first) ((at - a.first) / (b.first - a.first)).coerceIn(0.0, 1.0) else 0.0
-                round(a.second + (b.second - a.second) * t)
+                (a.second + (b.second - a.second) * t).roundHalfAwayFromZero()
             }
-            return ElevationProfile(round(ascent), round(descent), samples)
+            return ElevationProfile(ascent.roundHalfAwayFromZero(), descent.roundHalfAwayFromZero(), samples)
         }
     }
 }

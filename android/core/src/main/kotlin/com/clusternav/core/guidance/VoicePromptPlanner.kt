@@ -6,6 +6,8 @@ import com.clusternav.core.domain.NavigationSnapshot
 import com.clusternav.core.domain.NavigationState
 import com.clusternav.core.domain.RouteGeneration
 import com.clusternav.core.domain.SessionId
+import com.clusternav.core.domain.roundHalfAwayFromZero
+import com.clusternav.core.domain.roundHalfAwayFromZeroToInt
 import com.clusternav.core.protocol.Maneuver
 import com.clusternav.core.protocol.RoundaboutDirection
 import kotlinx.serialization.Serializable
@@ -270,12 +272,12 @@ class VoicePromptPlanner(
         fun spoken(metres: Int, language: SpeechLanguage = SpeechLanguage.ENGLISH): String {
             val spanish = language == SpeechLanguage.SPANISH
             if (metres < 975) {
-                val rounded = maxOf(50, (round(metres / 50.0).toInt()) * 50)
+                val rounded = maxOf(50, (metres / 50.0).roundHalfAwayFromZeroToInt() * 50)
                 return "$rounded ${if (spanish) "metros" else "metres"}"
             }
-            val km = round(metres / 100.0) / 10.0
+            val km = (metres / 100.0).roundHalfAwayFromZero() / 10.0
             val unit = if (spanish) "kilómetro" else "kilometre"
-            if (km == round(km)) {
+            if (km == km.roundHalfAwayFromZero()) {
                 val whole = km.toInt()
                 return if (whole == 1) "1 $unit" else "$whole ${unit}s"
             }

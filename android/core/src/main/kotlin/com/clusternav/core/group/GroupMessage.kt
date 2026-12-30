@@ -1,6 +1,7 @@
 package com.clusternav.core.group
 
 import com.clusternav.core.destinations.Coordinate
+import com.clusternav.core.domain.roundHalfAwayFromZero
 import com.clusternav.core.input.GroupQuickNote
 import com.clusternav.core.session.Itinerary
 import kotlinx.serialization.json.Json
@@ -58,8 +59,8 @@ data class GroupMessage(
         data class Place(val at: Coordinate, val label: String) {
             companion object {
                 fun create(at: Coordinate, label: String): Place {
-                    val roundedLat = round(at.latitude * 100_000.0) / 100_000.0
-                    val roundedLon = round(at.longitude * 100_000.0) / 100_000.0
+                    val roundedLat = (at.latitude * 100_000.0).roundHalfAwayFromZero() / 100_000.0
+                    val roundedLon = (at.longitude * 100_000.0).roundHalfAwayFromZero() / 100_000.0
                     return Place(
                         at = Coordinate.of(roundedLat, roundedLon) ?: at,
                         label = shortenLabel(label)

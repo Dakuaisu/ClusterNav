@@ -1,9 +1,9 @@
 package com.clusternav.core.routing
 
+import com.clusternav.core.domain.roundHalfAwayFromZeroToInt
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlin.math.roundToInt
 
 object OnDeviceRouteRequest {
     const val ALTERNATIVES_METRES = 500_000.0
@@ -46,7 +46,7 @@ object OnDeviceRouteRequest {
 
     fun json(query: DirectionsQuery): String {
         val rawHeading = query.heading?.takeIf { it.isFinite() }?.let { h ->
-            val whole = h.roundToInt() % 360
+            val whole = h.roundHalfAwayFromZeroToInt() % 360
             if (whole < 0) whole + 360 else whole
         }
         val from = Location(

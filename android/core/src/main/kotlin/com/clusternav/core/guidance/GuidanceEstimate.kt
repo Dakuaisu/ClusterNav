@@ -2,8 +2,8 @@ package com.clusternav.core.guidance
 
 import com.clusternav.core.domain.GuidanceStep
 import com.clusternav.core.domain.MonotonicInstant
+import com.clusternav.core.domain.roundHalfAwayFromZero
 import com.clusternav.core.protocol.Maneuver
-import kotlin.math.round
 
 data class GuidanceEstimate(
     val step: GuidanceStep,
@@ -39,7 +39,7 @@ data class GuidanceEstimate(
 
         fun rounded(metres: Double): Int {
             val unit = if (metres < 1_000.0) 100.0 else 500.0
-            return (maxOf(round(metres / unit), 1.0) * unit).toInt()
+            return (maxOf((metres / unit).roundHalfAwayFromZero(), 1.0) * unit).toInt()
         }
     }
 }
