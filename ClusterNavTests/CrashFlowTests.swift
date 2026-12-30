@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import RideCore
 import Testing
 @testable import ClusterNav
@@ -53,6 +54,11 @@ private final class CrashFlowHarness {
             if model.crashWatch.incident != nil { break }
         }
     }
+}
+
+@MainActor
+private final class ReentryOnce {
+    var didRun = false
 }
 
 @MainActor
@@ -152,6 +158,170 @@ struct CrashFlowTests {
         #expect(h.model.crashWatch.incident?.helpRequested == true)
         #expect(h.model.group.banner?.text.contains("back online") == true)
         h.model.crashWatch.okay(incident.id)
+    }
+
+    @Test func okayAfterChangingGroupsNeverSendsAllGoodToTheNewGroup() throws {
+        let h = CrashFlowHarness()
+        h.model.group.name = "Asha"
+        h.model.startGroup()
+        let original = RideHarness(relay: h.relay)
+        original.model.group.name = "Ravi"
+        original.model.joinGroup(try #require(h.model.group.membership?.invite))
+        h.model.crashWatch.setEnabled(true)
+        h.startRide()
+        h.model.crashWatch.possibleCrash()
+        let incident = try #require(h.model.crashWatch.incident?.id)
+        h.timers.advance(by: .seconds(30))
+        #expect(original.model.group.banner?.text == "Asha: needs help")
+
+        h.model.group.leave()
+        h.model.startGroup()
+        let replacement = RideHarness(relay: h.relay)
+        replacement.model.group.name = "Mira"
+        replacement.model.joinGroup(try #require(h.model.group.membership?.invite))
+        replacement.model.group.dismissBanner()
+        h.model.crashWatch.okay(incident)
+        #expect(replacement.model.group.banner?.text != "Asha: all good")
+        #expect(h.model.group.banner?.text != "Sent: all good")
+    }
+
+    @Test func offlineCrashHelpReachesTheFakeGroupAfterReconnect() throws {
+        let h = CrashFlowHarness()
+        h.model.group.name = "Asha"
+        h.model.startGroup()
+        let friend = RideHarness(relay: h.relay)
+        friend.model.group.name = "Ravi"
+        friend.model.joinGroup(try #require(h.model.group.membership?.invite))
+        friend.model.group.dismissBanner()
+        h.transport.reachable = false
+        h.transport.drop()
+        h.transport.onClose?(nil)
+        h.model.crashWatch.setEnabled(true)
+        h.startRide()
+        h.model.crashWatch.possibleCrash()
+        let incident = try #require(h.model.crashWatch.incident?.id)
+        h.timers.advance(by: .seconds(30))
+        #expect(h.model.group.noteIsWaiting && friend.model.group.banner?.urgent != true)
+
+        h.transport.reachable = true
+        h.model.group.networkChanged(online: true)
+        #expect(!h.model.group.noteIsWaiting && friend.model.group.banner?.text == "Asha: needs help")
+        h.model.crashWatch.okay(incident)
+        #expect(friend.model.group.banner?.text == "Asha: all good")
+    }
+
+    @Test func okayAfterRejoiningTheOriginalMembershipStillUsesThatMembership() throws {
+        let h = CrashFlowHarness()
+        h.model.group.name = "Asha"
+        h.model.startGroup()
+        let original = try #require(h.model.group.membership?.rider)
+        h.model.crashWatch.setEnabled(true)
+        h.startRide()
+        h.model.crashWatch.possibleCrash()
+        let incident = try #require(h.model.crashWatch.incident?.id)
+        h.timers.advance(by: .seconds(30))
+        h.model.group.leave()
+        h.model.group.rejoin()
+        #expect(h.model.group.membership?.rider == original)
+        h.model.crashWatch.okay(incident)
+        #expect(h.model.group.banner?.text == "Sent: all good")
+    }
+
+    @Test func changingGroupsDuringAllGoodCannotSendToTheReplacement() throws {
+        let h = CrashFlowHarness()
+        h.model.group.name = "Asha"
+        h.model.startGroup()
+        let original = try #require(h.model.group.membership?.rider)
+        h.model.crashWatch.setEnabled(true)
+        h.startRide()
+        h.model.crashWatch.possibleCrash()
+        let incident = try #require(h.model.crashWatch.incident?.id)
+        h.timers.advance(by: .seconds(30))
+        let replacement = RideHarness(relay: h.relay)
+        replacement.model.group.name = "Mira"
+        let once = ReentryOnce()
+        withObservationTracking {
+            _ = h.model.group.banner
+        } onChange: {
+            MainActor.assumeIsolated {
+                guard !once.didRun else { return }
+                once.didRun = true
+                h.model.group.leave()
+                h.model.startGroup()
+                if let invite = h.model.group.membership?.invite { replacement.model.joinGroup(invite) }
+                replacement.model.group.dismissBanner()
+            }
+        }
+        h.model.crashWatch.okay(incident)
+        #expect(once.didRun && h.model.group.membership?.rider != original)
+        #expect(replacement.model.group.banner?.text != "Asha: all good")
+        #expect(h.model.group.banner?.text != "Sending: all good")
+    }
+
+    @Test func changingGroupsDuringQueueingDoesNotLeaveANewGroupWaiting() throws {
+        let h = CrashFlowHarness()
+        h.model.group.name = "Asha"
+        h.model.startGroup()
+        let original = try #require(h.model.group.membership?.rider)
+        h.model.crashWatch.setEnabled(true)
+        h.startRide()
+        h.model.crashWatch.possibleCrash()
+        let incident = try #require(h.model.crashWatch.incident?.id)
+        h.timers.advance(by: .seconds(30))
+        #expect(!h.model.group.noteIsWaiting)
+        let replacement = RideHarness(relay: h.relay)
+        replacement.model.group.name = "Mira"
+        let once = ReentryOnce()
+        withObservationTracking {
+            _ = h.model.group.noteIsWaiting
+        } onChange: {
+            MainActor.assumeIsolated {
+                guard !once.didRun else { return }
+                once.didRun = true
+                h.model.group.leave()
+                h.model.startGroup()
+                if let invite = h.model.group.membership?.invite { replacement.model.joinGroup(invite) }
+                replacement.model.group.dismissBanner()
+            }
+        }
+        h.model.crashWatch.okay(incident)
+        #expect(once.didRun && h.model.group.membership?.rider != original)
+        #expect(!h.model.group.noteIsWaiting && replacement.model.group.banner?.text != "Asha: all good")
+    }
+
+    @Test func reentrantReplacementKeepsItsOwnOfflineNote() throws {
+        let h = CrashFlowHarness()
+        h.model.group.name = "Asha"
+        h.model.startGroup()
+        h.model.crashWatch.setEnabled(true)
+        h.startRide()
+        h.model.crashWatch.possibleCrash()
+        let incident = try #require(h.model.crashWatch.incident?.id)
+        h.timers.advance(by: .seconds(30))
+        let replacement = RideHarness(relay: h.relay)
+        replacement.model.group.name = "Mira"
+        let once = ReentryOnce()
+        withObservationTracking {
+            _ = h.model.group.noteIsWaiting
+        } onChange: {
+            MainActor.assumeIsolated {
+                guard !once.didRun else { return }
+                once.didRun = true
+                h.model.group.leave()
+                h.model.startGroup()
+                if let invite = h.model.group.membership?.invite { replacement.model.joinGroup(invite) }
+                replacement.model.group.dismissBanner()
+                h.transport.reachable = false
+                h.transport.drop()
+                h.transport.onClose?(nil)
+                h.model.group.say(.fuel)
+            }
+        }
+        h.model.crashWatch.okay(incident)
+        #expect(once.didRun && h.model.group.noteIsWaiting)
+        h.transport.reachable = true
+        h.model.group.networkChanged(online: true)
+        #expect(!h.model.group.noteIsWaiting && replacement.model.group.banner?.text == "Asha: stopping for fuel")
     }
 
     @Test func medicalLineIsPublishedOnlyForAnOptedInRealIncident() async throws {

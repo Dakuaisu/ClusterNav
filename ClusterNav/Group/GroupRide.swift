@@ -322,8 +322,8 @@ final class GroupRide {
 
     /// False when it isn't taken: nothing but "all good" takes the place of a call for help that hasn't got out.
     @discardableResult
-    func say(_ kind: GroupMessage.Note) -> Bool {
-        guard isActive else { return false }
+    func say(_ kind: GroupMessage.Note, for rider: UUID? = nil) -> Bool {
+        guard let membership, rider == nil || membership.rider == rider else { return false }
         if noteIsWaiting, note?.kind == .help, kind != .help, kind != .allGood {
             show("Still sending: \(Self.label(.help))")
             return false
@@ -331,11 +331,22 @@ final class GroupRide {
         forgetOldNote()
         let isAboutHelp = kind == .help || kind == .allGood && (note?.isAboutHelp == true || interrupted != nil)
         interrupted = isAboutHelp ? nil : note?.isAboutHelp == true ? note : interrupted
-        note = OutgoingNote(sent: GroupMessage.SentNote(kind: kind), kind: kind, isAboutHelp: isAboutHelp, written: clock.now)
+        let outgoing = OutgoingNote(sent: GroupMessage.SentNote(kind: kind), kind: kind, isAboutHelp: isAboutHelp, written: clock.now)
+        note = outgoing
         noteIsWaiting = true
-        show(connection == .online ? "Sending: \(Self.label(kind))" : Self.later(kind))
+        guard membershipStillCurrent(membership.rider, pendingNote: outgoing.sent.id) else { return false }
+        show(connection == .online ? "Sending: \(Self.label(kind))" : Self.later(kind), for: membership.rider)
+        guard membershipStillCurrent(membership.rider, pendingNote: outgoing.sent.id) else { return false }
         send()
         return true
+    }
+
+    private func membershipStillCurrent(_ rider: UUID, pendingNote id: UUID) -> Bool {
+        guard membership?.rider != rider else { return true }
+        if note?.sent.id == id { note = nil }
+        let waiting = note.map { $0.provenAt == nil } ?? false
+        if noteIsWaiting != waiting { noteIsWaiting = waiting }
+        return false
     }
 
     private static func later(_ kind: GroupMessage.Note) -> String { "Will send when you're back online: \(label(kind))" }
@@ -624,11 +635,16 @@ final class GroupRide {
         speak?(line)
     }
 
-    private func show(_ text: String) {
+    private func show(_ text: String, for rider: UUID? = nil) {
         // A call for help stays until it is dismissed or taken back.
-        guard calls.isEmpty else { return }
+        guard calls.isEmpty, rider == nil || membership?.rider == rider else { return }
         bannerTimer?.cancel()
-        banner = Banner(text: text, urgent: false)
+        let next = Banner(text: text, urgent: false)
+        banner = next
+        guard rider == nil || membership?.rider == rider else {
+            if banner?.id == next.id { banner = nil }
+            return
+        }
         bannerTimer = timers.schedule(after: .seconds(8)) { [weak self] in self?.banner = nil }
     }
 

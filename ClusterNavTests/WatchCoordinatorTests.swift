@@ -24,7 +24,7 @@ private final class WatchHarness {
     let defaults = UserDefaults(suiteName: "WatchCoordinatorTests-\(UUID())")!
     let session = SessionID()
     lazy var crash = CrashWatch(clock: timers.clock, timers: timers, motion: motion, notifications: notifications,
-                                alarm: alarm, defaults: defaults, sendHelp: { false }, sendAllGood: {})
+                                alarm: alarm, defaults: defaults, sendHelp: { nil }, sendAllGood: { _ in })
     lazy var watch = WatchCoordinator(companion: companion, clock: timers.clock, crash: crash, link: link)
 
     func emit(_ maneuver: Maneuver, sequence: Int) {

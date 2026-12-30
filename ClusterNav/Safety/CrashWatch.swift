@@ -36,17 +36,18 @@ final class CrashWatch {
     @ObservationIgnored private let notifications: any CrashNotificationClient
     @ObservationIgnored private let alarm: any CrashAlarmClient
     @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private let sendHelp: () -> Bool
-    @ObservationIgnored private let sendAllGood: () -> Void
+    @ObservationIgnored private let sendHelp: () -> UUID?
+    @ObservationIgnored private let sendAllGood: (UUID) -> Void
     @ObservationIgnored private var detector = CrashDetector()
     @ObservationIgnored private var timer: TimerToken?
     @ObservationIgnored private var notificationIncident: UUID?
     @ObservationIgnored private var helpInFlight: UUID?
     @ObservationIgnored private var acknowledgedDuringHelp: UUID?
+    @ObservationIgnored private var helpMembership: (incident: UUID, rider: UUID)?
 
     init(clock: RideClock, timers: RideTimers, motion: any CrashMotionClient,
          notifications: any CrashNotificationClient, alarm: any CrashAlarmClient, defaults: UserDefaults,
-         sendHelp: @escaping () -> Bool, sendAllGood: @escaping () -> Void) {
+         sendHelp: @escaping () -> UUID?, sendAllGood: @escaping (UUID) -> Void) {
         self.clock = clock
         self.timers = timers
         self.motion = motion
@@ -165,10 +166,11 @@ final class CrashWatch {
     func okay(_ id: UUID) {
         guard let incident, incident.id == id else { return }
         let needsAllGood = !incident.rehearsal && incident.phase == .emergency && incident.helpRequested
+        let rider = helpMembership.flatMap { $0.incident == id ? $0.rider : nil }
         if helpInFlight == id { acknowledgedDuringHelp = id }
         dismiss(incident)
         detector.reset()
-        if needsAllGood { sendAllGood() }
+        if needsAllGood, let rider { sendAllGood(rider) }
     }
 
     func catchUp() {
@@ -196,15 +198,16 @@ final class CrashWatch {
             if !current.rehearsal {
                 clearNotification(id)
                 helpInFlight = id
-                let requested = sendHelp()
+                let rider = sendHelp()
                 helpInFlight = nil
                 if acknowledgedDuringHelp == id {
                     acknowledgedDuringHelp = nil
-                    if requested { sendAllGood() }
+                    if let rider { sendAllGood(rider) }
                     return
                 }
                 guard var active = incident, active.id == id, active.phase == .emergency else { return }
-                active.helpRequested = requested
+                active.helpRequested = rider != nil
+                helpMembership = rider.map { (incident: id, rider: $0) }
                 incident = active
             }
             onChange?()
@@ -226,6 +229,7 @@ final class CrashWatch {
         timer = nil
         if current.phase == .countdown { alarm.stop() }
         if !current.rehearsal { clearNotification(current.id) }
+        if helpMembership?.incident == current.id { helpMembership = nil }
         incident = nil
         onChange?()
     }

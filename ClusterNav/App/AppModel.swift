@@ -551,8 +551,10 @@ final class AppModel {
         group = rideGroup
         let crash = CrashWatch(clock: clock, timers: deps.timers, motion: deps.crashMotion ?? NoCrashMotion(),
                                notifications: deps.crashNotifications ?? NoCrashNotifications(), alarm: deps.crashAlarm ?? NoCrashAlarm(),
-                               defaults: defaults, sendHelp: { [weak rideGroup] in rideGroup?.say(.help) ?? false },
-                               sendAllGood: { [weak rideGroup] in _ = rideGroup?.say(.allGood) })
+                               defaults: defaults, sendHelp: { [weak rideGroup] in
+                                   guard let rideGroup, let rider = rideGroup.membership?.rider else { return nil }
+                                   return rideGroup.say(.help, for: rider) ? rider : nil
+                               }, sendAllGood: { [weak rideGroup] rider in _ = rideGroup?.say(.allGood, for: rider) })
         crashWatch = crash
         watchCoordinator = WatchCoordinator(companion: companion, clock: clock, crash: crash,
                                             link: deps.watchLink ?? NoWatchLink())

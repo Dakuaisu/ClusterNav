@@ -12,11 +12,21 @@ private final class CrashWatchHarness {
     let defaults = UserDefaults(suiteName: "CrashWatchTests-\(UUID())")!
     var helps = 0
     var allGoods = 0
+    var helpMembership = UUID()
+    var allGoodMemberships: [UUID] = []
     var onHelp: (() -> Void)?
     lazy var watch = CrashWatch(clock: timers.clock, timers: timers, motion: motion, notifications: notifications,
                                 alarm: alarm, defaults: defaults,
-                                sendHelp: { [weak self] in self?.helps += 1; self?.onHelp?(); return true },
-                                sendAllGood: { [weak self] in self?.allGoods += 1 })
+                                sendHelp: { [weak self] in
+                                    guard let self else { return nil }
+                                    let membership = helpMembership
+                                    helps += 1
+                                    onHelp?()
+                                    return membership
+                                }, sendAllGood: { [weak self] membership in
+                                    self?.allGoods += 1
+                                    self?.allGoodMemberships.append(membership)
+                                })
 }
 
 @MainActor
@@ -125,6 +135,18 @@ struct CrashWatchTests {
         #expect(h.watch.incident == nil && h.helps == 1 && h.allGoods == 1)
         h.timers.advance(by: .seconds(5))
         #expect(h.helps == 1 && h.allGoods == 1)
+    }
+
+    @Test func reentrantOkayKeepsTheMembershipThatRequestedHelp() throws {
+        let h = CrashWatchHarness()
+        h.watch.setEnabled(true)
+        h.watch.setRideActive(true)
+        h.watch.possibleCrash()
+        let id = try #require(h.watch.incident?.id)
+        let original = h.helpMembership
+        h.onHelp = { h.watch.okay(id); h.helpMembership = UUID() }
+        h.timers.advance(by: .seconds(30))
+        #expect(h.watch.incident == nil && h.allGoodMemberships == [original])
     }
 
     @Test func motionFailureStopsTheClientAndRecoveryRearmsIt() {
