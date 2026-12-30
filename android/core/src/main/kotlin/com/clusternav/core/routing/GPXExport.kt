@@ -40,7 +40,11 @@ object GPXExport {
             sb.append("</wpt>")
         }
         val breaks = gaps.toSet()
-        sb.append("<trk><name>").append(escaped(name)).append("</name><trkseg>")
+        if (name.isBlank()) {
+            sb.append("<trk><trkseg>")
+        } else {
+            sb.append("<trk><name>").append(escaped(name)).append("</name><trkseg>")
+        }
         for (i in points.indices) {
             if (i > 0 && i in breaks) sb.append("</trkseg><trkseg>")
             sb.append("<trkpt ").append(position(points[i])).append("/>")
@@ -48,6 +52,9 @@ object GPXExport {
         sb.append("</trkseg></trk></gpx>")
         return sb.toString()
     }
+
+    fun trimmedRide(points: List<Coordinate>, gaps: List<Int>): String =
+        route("", points, gaps, emptyList())
 
     fun withoutEnds(
         points: List<Coordinate>,
@@ -154,8 +161,10 @@ object GPXExport {
         )
     }
 
-    private fun header(name: String): String =
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><gpx version=\"1.1\" creator=\"ClusterNav\" xmlns=\"http://www.topografix.com/GPX/1/1\" xmlns:cn=\"urn:clusternav:plan:1\"><metadata><name>${escaped(name)}</name></metadata>"
+    private fun header(name: String): String {
+        val metadata = if (name.isBlank()) "" else "<metadata><name>${escaped(name)}</name></metadata>"
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?><gpx version=\"1.1\" creator=\"ClusterNav\" xmlns=\"http://www.topografix.com/GPX/1/1\" xmlns:cn=\"urn:clusternav:plan:1\">$metadata"
+    }
 
     private fun position(at: Coordinate): String {
         val lon = if (at.longitude >= 179.99999995) -180.0 else at.longitude

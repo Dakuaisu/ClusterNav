@@ -338,8 +338,8 @@ fun RideRecapDetailScreen(
                             statusMessage = "This ride is too short to trim start and finish for privacy."
                             return@OutlinedButton
                         }
-                        val xml = GPXExport.route(ride.title, trimmed.points, trimmed.gaps, trimmed.waypoints)
-                        val file = File(File(context.cacheDir, "shares").apply { mkdirs() }, "ride-${ride.id.raw.take(8)}.gpx")
+                        val xml = GPXExport.trimmedRide(trimmed.points, trimmed.gaps)
+                        val file = File(File(context.cacheDir, "shares").apply { mkdirs() }, "ClusterNav-ride.gpx")
                         file.writeText(xml)
                         shareFile(context, file, "application/gpx+xml", "Share trimmed GPX")
                     },
@@ -350,9 +350,11 @@ fun RideRecapDetailScreen(
 
                 OutlinedButton(
                     onClick = {
+                        val dateLabel = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+                            .format(java.util.Date(ride.startedAtMs))
                         onSaveRoute(
                             SavedRoute(
-                                name = ride.title,
+                                name = "Ride on $dateLabel",
                                 points = track.coordinates,
                                 gaps = track.gapIndices,
                                 distanceMetres = ride.estimatedMetres,

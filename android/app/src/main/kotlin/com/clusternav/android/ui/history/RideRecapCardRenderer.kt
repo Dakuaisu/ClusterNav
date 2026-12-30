@@ -16,10 +16,31 @@ import com.clusternav.core.history.RideTrack
 import com.clusternav.core.routing.GPXExport
 import java.io.File
 import java.io.FileOutputStream
+import java.text.DateFormat
+import java.util.Date
 import java.util.UUID
 import kotlin.math.roundToInt
 
+data class RideCardSpec(
+    val titleText: String,
+    val distanceText: String,
+    val durationText: String,
+    val footerText: String,
+    val fileName: String = "Ride.png"
+)
+
 object RideRecapCardRenderer {
+    /**
+     * Builds the share picture text without place or destination names (matching Swift RideCard).
+     */
+    fun buildSpec(ride: RideSummary): RideCardSpec = RideCardSpec(
+        titleText = DateFormat.getDateInstance(DateFormat.FULL).format(Date(ride.startedAtMs)),
+        distanceText = formatDistance(ride.estimatedMetres.roundToInt()),
+        durationText = formatDurationSeconds(ride.activeSeconds.roundToInt()),
+        footerText = "ClusterNav · Start and finish trimmed for privacy",
+        fileName = "Ride.png"
+    )
+
     fun renderPng(context: Context, ride: RideSummary, track: RideTrack?): File {
         val width = 1080
         val height = 1080
@@ -97,15 +118,16 @@ object RideRecapCardRenderer {
             textSize = 30f
         }
 
-        canvas.drawText(ride.title.take(28), 80f, 110f, titlePaint)
-        canvas.drawText(formatDistance(ride.estimatedMetres.roundToInt()), 80f, 860f, metricPaint)
+        val spec = buildSpec(ride)
+        canvas.drawText(spec.titleText.take(32), 80f, 110f, titlePaint)
+        canvas.drawText(spec.distanceText, 80f, 860f, metricPaint)
         canvas.drawText("DISTANCE", 80f, 905f, labelPaint)
-        canvas.drawText(formatDurationSeconds(ride.activeSeconds.roundToInt()), 560f, 860f, metricPaint)
+        canvas.drawText(spec.durationText, 560f, 860f, metricPaint)
         canvas.drawText("RIDING TIME", 560f, 905f, labelPaint)
-        canvas.drawText("ClusterNav · Start and finish trimmed for privacy", 80f, 1005f, labelPaint)
+        canvas.drawText(spec.footerText, 80f, 1005f, labelPaint)
 
         val dir = File(context.cacheDir, "shares").apply { mkdirs() }
-        val outFile = File(dir, "ride-card-${ride.id.raw.take(8)}.png")
+        val outFile = File(dir, spec.fileName)
         FileOutputStream(outFile).use { out ->
             bmp.compress(Bitmap.CompressFormat.PNG, 95, out)
         }
