@@ -75,7 +75,8 @@ class ScriptedBikeTransport(
 
     override fun maximumWriteLength(mode: WriteMode): Int = maxWriteLength
 
-    override fun write(bytes: ByteArray, channel: ClusterChannel, mode: WriteMode) {
+    override fun write(bytes: ByteArray, channel: ClusterChannel, mode: WriteMode): Boolean {
+        if (mode == WriteMode.WITHOUT_RESPONSE && !canSendWriteWithoutResponse) return false
         val copy = bytes.copyOf()
         writtenPackets.add(channel to copy)
         val record = SentFrameRecord(
@@ -90,6 +91,7 @@ class ScriptedBikeTransport(
             pump?.didCompleteWrite(channel, true)
         }
         onLinkActivity?.invoke()
+        return true
     }
 
     fun acknowledge(channel: ClusterChannel, success: Boolean) {

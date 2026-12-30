@@ -20,12 +20,15 @@ import kotlin.time.Duration.Companion.seconds
 class LinkTests {
     private class FakeTransport(
         var maxWriteLength: Int = 185,
-        override var canSendWriteWithoutResponse: Boolean = true
+        override var canSendWriteWithoutResponse: Boolean = true,
+        var acceptWrite: (ByteArray, ClusterChannel, WriteMode) -> Boolean = { _, _, _ -> true }
     ) : ClusterWriteTransport {
         val writes = mutableListOf<Triple<ByteArray, ClusterChannel, WriteMode>>()
         override fun maximumWriteLength(mode: WriteMode): Int = maxWriteLength
-        override fun write(bytes: ByteArray, channel: ClusterChannel, mode: WriteMode) {
+        override fun write(bytes: ByteArray, channel: ClusterChannel, mode: WriteMode): Boolean {
+            if (!acceptWrite(bytes, channel, mode)) return false
             writes.add(Triple(bytes, channel, mode))
+            return true
         }
     }
 
@@ -210,5 +213,30 @@ class LinkTests {
         assertFalse(router.holds(ClusterChannel.NAVIGATION))
         assertEquals(WriteCompletionRouter.Owner.Pump(ClusterChannel.NAVIGATION), router.complete(ClusterGATT.NAVIGATION))
         assertNotNull(WriteCompletionRouter.channelFor(ClusterGATT.GENERAL_STATUS))
+    }
+
+    @Test
+    fun refusedWriteWithoutResponseNeverReportsClearHandedOffAndRetries() {
+        val clock = ManualClock()
+        var accept = false
+        val transport = FakeTransport(acceptWrite = { _, _, _ -> accept })
+        val pump = ClusterWritePump(
+            transport,
+            clock,
+            ClusterLinkInfo(WriteMode.WITHOUT_RESPONSE, null, 185)
+        )
+        val events = mutableListOf<ClusterWriteEvent>()
+        pump.onEvent = { events.add(it) }
+
+        pump.submitClear()
+        assertTrue(transport.writes.isEmpty())
+        assertFalse(events.contains(ClusterWriteEvent.ClearHandedOff), "Refused write without response must NEVER report ClearHandedOff")
+        assertTrue(events.contains(ClusterWriteEvent.Failed(ClusterChannel.NAVIGATION)))
+
+        accept = true
+        pump.transportReadyForWriteWithoutResponse()
+        assertEquals(1, transport.writes.size)
+        assertTrue(transport.writes[0].first.contentEquals(TbtFrame.stop()))
+        assertTrue(events.contains(ClusterWriteEvent.ClearHandedOff))
     }
 }

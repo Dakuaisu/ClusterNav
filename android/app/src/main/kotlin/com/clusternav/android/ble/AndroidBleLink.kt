@@ -141,9 +141,19 @@ class AndroidBleLink(
     private var connectTimeoutJob: Job? = null
     private var tickJob: Job? = null
     private var scanning = false
+    private val gattQueue = GattOperationQueue(
+        onIdle = {
+            if (lifecycle.target != null) {
+                pump?.transportReadyForWriteWithoutResponse()
+            }
+        },
+        onDeferredFailure = { op ->
+            scope.launch { handleDeferredGattFailure(op) }
+        }
+    )
 
     override val canSendWriteWithoutResponse: Boolean
-        get() = true
+        get() = gatt != null && !gattQueue.isBusy
 
     override fun maximumWriteLength(mode: WriteMode): Int =
         (negotiatedMtu - 3).coerceAtLeast(20)
@@ -420,7 +430,12 @@ class AndroidBleLink(
         val activeGatt = gatt ?: return "Bike not connected."
         if (!_state.value.isReady) return "Bike not connected."
         val ch = findCharacteristic(uuid) ?: return "Characteristic not found."
-        val ok = runCatching { activeGatt.readCharacteristic(ch) }.getOrDefault(false)
+        val op = GattOperationQueue.GattOp.ReadCharacteristic(
+            uuid = uuid.uppercase(),
+            isSession = false,
+            start = { runCatching { activeGatt.readCharacteristic(ch) }.getOrDefault(false) }
+        )
+        val ok = gattQueue.enqueue(op)
         return if (ok) null else "Couldn't start Bluetooth read."
     }
 
@@ -440,12 +455,21 @@ class AndroidBleLink(
                 return "Wait for the active write on this channel to finish."
             }
         }
+        val payload = bytes.copyOf()
         val writeType = if (withResponse) {
             BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
         } else {
             BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         }
-        val dispatched = dispatchWrite(activeGatt, ch, bytes.copyOf(), writeType)
+        val mode = if (withResponse) WriteMode.WITH_RESPONSE else WriteMode.WITHOUT_RESPONSE
+        val op = GattOperationQueue.GattOp.WriteCharacteristic(
+            uuid = uuid.uppercase(),
+            channel = null,
+            mode = mode,
+            source = GattOperationQueue.WriteSource.RAW,
+            start = { dispatchWrite(activeGatt, ch, payload, writeType) }
+        )
+        val dispatched = gattQueue.enqueue(op)
         if (!dispatched) {
             if (withResponse) router.complete(uuid)
             return "Bluetooth rejected the write."
@@ -467,18 +491,29 @@ class AndroidBleLink(
     }
 
     @SuppressLint("MissingPermission")
-    override fun write(bytes: ByteArray, channel: ClusterChannel, mode: WriteMode) {
-        val activeGatt = gatt ?: return
+    override fun write(bytes: ByteArray, channel: ClusterChannel, mode: WriteMode): Boolean {
+        val activeGatt = gatt ?: return false
         val characteristic = when (channel) {
             ClusterChannel.NAVIGATION -> navChar
             ClusterChannel.STATUS -> statusChar
-        } ?: return
+        } ?: return false
         val copy = bytes.copyOf()
         val writeType = when (mode) {
             WriteMode.WITH_RESPONSE -> BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
             WriteMode.WITHOUT_RESPONSE -> BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         }
-        val dispatched = dispatchWrite(activeGatt, characteristic, copy, writeType)
+        val op = GattOperationQueue.GattOp.WriteCharacteristic(
+            uuid = characteristic.uuid.toString().uppercase(),
+            channel = channel,
+            mode = mode,
+            source = GattOperationQueue.WriteSource.PUMP,
+            start = { dispatchWrite(activeGatt, characteristic, copy, writeType) }
+        )
+        val accepted = when (mode) {
+            WriteMode.WITHOUT_RESPONSE -> gattQueue.tryDispatchImmediate(op)
+            WriteMode.WITH_RESPONSE -> gattQueue.enqueue(op)
+        }
+        if (!accepted) return false
         val record = SentFrameRecord(
             id = frameIds.incrementAndGet(),
             timestampMs = clock.wallNowMs,
@@ -491,21 +526,57 @@ class AndroidBleLink(
             }
         )
         _recentFrames.value = (listOf(record) + _recentFrames.value).take(40)
-        if (!dispatched && mode == WriteMode.WITH_RESPONSE) {
-            scope.launch { pump?.didCompleteWrite(channel, false) }
-        }
+        return true
     }
 
     @SuppressLint("MissingPermission")
     private fun writeRawToNav(bytes: ByteArray, mode: WriteMode) {
         val activeGatt = gatt ?: return
         val ch = navChar ?: return
+        val payload = bytes.copyOf()
         val writeType = if (mode == WriteMode.WITH_RESPONSE) {
             BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
         } else {
             BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         }
-        dispatchWrite(activeGatt, ch, bytes.copyOf(), writeType)
+        gattQueue.enqueue(
+            GattOperationQueue.GattOp.WriteCharacteristic(
+                uuid = ch.uuid.toString().uppercase(),
+                channel = null,
+                mode = mode,
+                source = GattOperationQueue.WriteSource.TRIPPER,
+                start = { dispatchWrite(activeGatt, ch, payload, writeType) }
+            )
+        )
+    }
+
+    private fun handleDeferredGattFailure(op: GattOperationQueue.GattOp) {
+        when (op) {
+            is GattOperationQueue.GattOp.WriteCharacteristic -> when (op.source) {
+                GattOperationQueue.WriteSource.PUMP -> {
+                    if (op.mode == WriteMode.WITH_RESPONSE && op.channel != null) {
+                        pump?.didCompleteWrite(op.channel, false)
+                    }
+                }
+                GattOperationQueue.WriteSource.RAW -> {
+                    if (op.mode == WriteMode.WITH_RESPONSE) {
+                        router.complete(op.uuid)
+                        onConsoleEvent?.invoke(ConsoleLinkEvent.Wrote(op.uuid, "Bluetooth rejected the write."))
+                        pump?.channelReleased()
+                    }
+                }
+                GattOperationQueue.WriteSource.SESSION -> {
+                    lifecycle.target?.let { handleLinkEnd(it, BikeLinkLifecycle.EndReason.Interrupted) }
+                }
+                GattOperationQueue.WriteSource.TRIPPER -> Unit
+            }
+            is GattOperationQueue.GattOp.ReadCharacteristic -> {
+                if (!op.isSession) {
+                    onConsoleEvent?.invoke(ConsoleLinkEvent.Read(op.uuid, null, "Couldn't start Bluetooth read."))
+                }
+            }
+            else -> Unit
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -537,8 +608,14 @@ class AndroidBleLink(
                     status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED -> {
                         lifecycle.resetRetryBudget()
                         _state.value = BikeLinkState.Discovering
-                        val mtuRequested = gatt.requestMtu(185)
-                        if (!mtuRequested) gatt.discoverServices()
+                        val mtuRequested = gattQueue.enqueue(
+                            GattOperationQueue.GattOp.RequestMtu { gatt.requestMtu(185) }
+                        )
+                        if (!mtuRequested) {
+                            gattQueue.enqueue(
+                                GattOperationQueue.GattOp.DiscoverServices { gatt.discoverServices() }
+                            )
+                        }
                     }
                     newState == BluetoothProfile.STATE_DISCONNECTED || status != BluetoothGatt.GATT_SUCCESS -> {
                         handleLinkEnd(deviceId, BikeLinkLifecycle.EndReason.Interrupted)
@@ -551,14 +628,18 @@ class AndroidBleLink(
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
             scope.launch {
                 if (!lifecycle.owns(deviceId, epoch)) return@launch
+                gattQueue.complete(GattOperationQueue.GattOp.Kind.MTU)
                 if (status == BluetoothGatt.GATT_SUCCESS) negotiatedMtu = mtu
-                gatt.discoverServices()
+                gattQueue.enqueue(
+                    GattOperationQueue.GattOp.DiscoverServices { gatt.discoverServices() }
+                )
             }
         }
 
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
             scope.launch {
                 if (!lifecycle.owns(deviceId, epoch)) return@launch
+                gattQueue.complete(GattOperationQueue.GattOp.Kind.DISCOVER_SERVICES)
                 if (status != BluetoothGatt.GATT_SUCCESS) {
                     handleLinkEnd(deviceId, BikeLinkLifecycle.EndReason.Interrupted)
                     return@launch
@@ -575,9 +656,16 @@ class AndroidBleLink(
         ) {
             scope.launch {
                 if (!lifecycle.owns(deviceId, epoch)) return@launch
+                val completed = gattQueue.complete(GattOperationQueue.GattOp.Kind.WRITE) as? GattOperationQueue.GattOp.WriteCharacteristic
                 val uuid = characteristic.uuid.toString().uppercase()
                 val ok = status == BluetoothGatt.GATT_SUCCESS
-                if (activeSession != null && !sessionIsReady) {
+                if (completed?.source == GattOperationQueue.WriteSource.PUMP && completed.mode == WriteMode.WITHOUT_RESPONSE) {
+                    return@launch
+                }
+                if (completed?.source == GattOperationQueue.WriteSource.TRIPPER) {
+                    return@launch
+                }
+                if (completed?.source == GattOperationQueue.WriteSource.SESSION || (activeSession != null && !sessionIsReady)) {
                     runNextSessionStep(gatt, deviceId, epoch)
                     return@launch
                 }
@@ -644,6 +732,7 @@ class AndroidBleLink(
         ) {
             scope.launch {
                 if (!lifecycle.owns(deviceId, epoch)) return@launch
+                gattQueue.complete(GattOperationQueue.GattOp.Kind.DESCRIPTOR_WRITE)
                 if (activeSession != null && !sessionIsReady) {
                     runNextSessionStep(gatt, deviceId, epoch)
                 }
@@ -651,8 +740,10 @@ class AndroidBleLink(
         }
 
         override fun onReadRemoteRssi(gatt: BluetoothGatt, rssi: Int, status: Int) {
-            if (status == BluetoothGatt.GATT_SUCCESS) {
-                scope.launch {
+            scope.launch {
+                if (!lifecycle.owns(deviceId, epoch)) return@launch
+                gattQueue.complete(GattOperationQueue.GattOp.Kind.READ_RSSI)
+                if (status == BluetoothGatt.GATT_SUCCESS) {
                     currentRssi = rssi
                     _connectedBike.value = _connectedBike.value?.copy(rssi = rssi)
                 }
@@ -670,6 +761,7 @@ class AndroidBleLink(
     ) {
         scope.launch {
             if (!lifecycle.owns(deviceId, epoch)) return@launch
+            gattQueue.complete(GattOperationQueue.GattOp.Kind.READ)
             if (status == BluetoothGatt.GATT_SUCCESS && activeSession != null) {
                 val steps = activeSession?.received(value, uuid).orEmpty()
                 enqueueSessionSteps(gatt, deviceId, epoch, steps)
@@ -720,7 +812,10 @@ class AndroidBleLink(
     @SuppressLint("MissingPermission")
     private fun discoverServicesIfCurrent(deviceId: String, epoch: Int) {
         if (!lifecycle.owns(deviceId, epoch)) return
-        gatt?.discoverServices()
+        val activeGatt = gatt ?: return
+        gattQueue.enqueue(
+            GattOperationQueue.GattOp.DiscoverServices { activeGatt.discoverServices() }
+        )
     }
 
     @SuppressLint("MissingPermission")
@@ -819,7 +914,9 @@ class AndroidBleLink(
                 navChar = nav
                 statusChar = status
                 router = WriteCompletionRouter()
-                val createdPump = ClusterWritePump(this, clock, result.info)
+                val createdPump = ClusterWritePump(this, clock, result.info).apply {
+                    isChannelHeld = { router.holds(it) }
+                }
                 pump = createdPump
                 coordinator.blinksCloseTurns = !isColour
                 if (isColour && coordinator.statusProfile == GeneralStatusProfile.LEGACY_55) {
@@ -838,7 +935,9 @@ class AndroidBleLink(
                 _state.value = BikeLinkState.Ready(result.info)
                 onRefreshPhoneStatus()
                 coordinator.linkReady(createdPump)
-                runCatching { gatt.readRemoteRssi() }
+                gattQueue.enqueue(
+                    GattOperationQueue.GattOp.ReadRemoteRssi { runCatching { gatt.readRemoteRssi() }.getOrDefault(false) }
+                )
                 scheduleNextTick()
             }
         }
@@ -966,7 +1065,14 @@ class AndroidBleLink(
             }
             is ClusterStep.Read -> {
                 val ch = findCharacteristic(step.characteristic)
-                if (ch == null || !runCatching { gatt.readCharacteristic(ch) }.getOrDefault(false)) {
+                val op = ch?.let {
+                    GattOperationQueue.GattOp.ReadCharacteristic(
+                        uuid = step.characteristic.uppercase(),
+                        isSession = true,
+                        start = { runCatching { gatt.readCharacteristic(it) }.getOrDefault(false) }
+                    )
+                }
+                if (op == null || !gattQueue.enqueue(op)) {
                     runNextSessionStep(gatt, deviceId, epoch)
                 }
             }
@@ -976,9 +1082,17 @@ class AndroidBleLink(
                     runNextSessionStep(gatt, deviceId, epoch)
                     return
                 }
+                val payload = step.bytes.copyOf()
                 val type = if (step.response) BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
-                val ok = dispatchWrite(gatt, ch, step.bytes.copyOf(), type)
-                if (!ok || !step.response) {
+                val op = GattOperationQueue.GattOp.WriteCharacteristic(
+                    uuid = step.characteristic.uppercase(),
+                    channel = null,
+                    mode = if (step.response) WriteMode.WITH_RESPONSE else WriteMode.WITHOUT_RESPONSE,
+                    source = GattOperationQueue.WriteSource.SESSION,
+                    start = { dispatchWrite(gatt, ch, payload, type) }
+                )
+                val ok = gattQueue.enqueue(op)
+                if (!ok) {
                     runNextSessionStep(gatt, deviceId, epoch)
                 }
             }
@@ -1022,7 +1136,9 @@ class AndroidBleLink(
             link = info,
             clearPackets = driver.clear,
             numbered = { bytes, count -> driver.numbered(bytes, count) }
-        )
+        ).apply {
+            isChannelHeld = { router.holds(it) }
+        }
         pump = createdPump
         val modelName = when (profile.id) {
             ClusterDriverId.SUZUKI_CONNECT -> SuzukiModel.fromName(currentAdvertisedName ?: currentDeviceName)?.name
@@ -1041,7 +1157,9 @@ class AndroidBleLink(
         val clk = ClusterClock.fromEpochMs(clock.wallNowMs, TimeZone.getDefault())
         val greeting = driver.greeting(firstTime = false, clk)
         coordinator.linkReady(createdPump, driver = driver, greeting = greeting)
-        runCatching { gatt.readRemoteRssi() }
+        gattQueue.enqueue(
+            GattOperationQueue.GattOp.ReadRemoteRssi { runCatching { gatt.readRemoteRssi() }.getOrDefault(false) }
+        )
         scheduleNextTick()
     }
 
@@ -1050,14 +1168,18 @@ class AndroidBleLink(
         val ch = findCharacteristic(uuid) ?: return false
         gatt.setCharacteristicNotification(ch, true)
         val cccd = ch.getDescriptor(UUID.fromString(CCCD_UUID)) ?: return false
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            gatt.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == android.bluetooth.BluetoothStatusCodes.SUCCESS
-        } else {
-            @Suppress("DEPRECATION")
-            cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-            @Suppress("DEPRECATION")
-            gatt.writeDescriptor(cccd)
-        }
+        return gattQueue.enqueue(
+            GattOperationQueue.GattOp.WriteDescriptor(uuid.uppercase()) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    gatt.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == android.bluetooth.BluetoothStatusCodes.SUCCESS
+                } else {
+                    @Suppress("DEPRECATION")
+                    cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                    @Suppress("DEPRECATION")
+                    gatt.writeDescriptor(cccd)
+                }
+            }
+        )
     }
 
     private fun findCharacteristic(uuid: String): BluetoothGattCharacteristic? {
@@ -1108,6 +1230,7 @@ class AndroidBleLink(
         sessionIsReady = false
         sessionStepBusy = false
         pendingSteps.clear()
+        gattQueue.clear()
         coordinator.linkLost()
         router.reset()
         pump = null

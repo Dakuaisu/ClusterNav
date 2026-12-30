@@ -16,7 +16,7 @@ enum class ClusterChannel {
 interface ClusterWriteTransport {
     fun maximumWriteLength(mode: WriteMode): Int
     val canSendWriteWithoutResponse: Boolean
-    fun write(bytes: ByteArray, channel: ClusterChannel, mode: WriteMode)
+    fun write(bytes: ByteArray, channel: ClusterChannel, mode: WriteMode): Boolean
 }
 
 sealed class ClusterWriteEvent {
@@ -236,7 +236,6 @@ class ClusterWritePump(
                 }
                 lastServed = next.channel
                 val payload = numbered?.invoke(next.bytes, sentPackets) ?: next.bytes
-                sentPackets += 1
                 // Set in-flight before write so synchronous mock acknowledgements are not dropped.
                 if (writeMode == WriteMode.WITH_RESPONSE) {
                     inFlight = InFlight(
@@ -246,7 +245,17 @@ class ClusterWritePump(
                         startedAt = clock.now
                     )
                 }
-                transport.write(payload, next.channel, writeMode)
+                val accepted = transport.write(payload, next.channel, writeMode)
+                if (!accepted) {
+                    if (writeMode == WriteMode.WITH_RESPONSE) {
+                        inFlight = null
+                    }
+                    continuation = null
+                    retryIfClear(next.isClear)
+                    recordFailure(ClusterWriteEvent.Failed(next.channel), next.channel)
+                    break
+                }
+                sentPackets += 1
                 if (writeMode != WriteMode.WITH_RESPONSE && next.isClear && continuation == null) {
                     onEvent?.invoke(ClusterWriteEvent.ClearHandedOff)
                 }

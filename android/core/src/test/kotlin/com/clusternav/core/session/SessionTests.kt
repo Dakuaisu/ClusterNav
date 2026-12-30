@@ -31,8 +31,9 @@ class SessionTests {
         val statusPackets = mutableListOf<ByteArray>()
         override fun maximumWriteLength(mode: WriteMode): Int = 185
         override val canSendWriteWithoutResponse: Boolean = true
-        override fun write(bytes: ByteArray, channel: ClusterChannel, mode: WriteMode) {
+        override fun write(bytes: ByteArray, channel: ClusterChannel, mode: WriteMode): Boolean {
             if (channel == ClusterChannel.NAVIGATION) navFrames.add(bytes) else statusPackets.add(bytes)
+            return true
         }
     }
 
