@@ -2,6 +2,8 @@ package com.clusternav.android.ui.googlemaps
 
 import android.content.Intent
 import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +31,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,8 +43,13 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.clusternav.android.googlemaps.CapturedTurnIcon
 import com.clusternav.android.googlemaps.GoogleMapsBridge
+import com.clusternav.android.googlemaps.ImportLabelsResult
 import com.clusternav.core.googlemaps.TurnIconLabel
 import com.clusternav.core.protocol.Maneuver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 
 private val NameableManeuvers: List<Pair<Maneuver, String>> = listOf(
     Maneuver.STRAIGHT to "Straight",
@@ -72,10 +80,70 @@ fun TurnIconCaptureCard(bridge: GoogleMapsBridge) {
     val captureEnabled by bridge.captureEnabled.collectAsState()
     val captureCount by bridge.captureCount.collectAsState()
     val capturedIcons by bridge.capturedIcons.collectAsState()
+    val knownTurnCount by bridge.knownTurnCount.collectAsState()
     var namingIcon by remember { mutableStateOf<CapturedTurnIcon?>(null) }
+    var importMessage by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        val out = ByteArrayOutputStream()
+                        val buf = ByteArray(8192)
+                        var total = 0
+                        while (true) {
+                            val read = stream.read(buf)
+                            if (read <= 0) break
+                            total += read
+                            if (total > GoogleMapsBridge.MAX_IMPORT_BYTES) {
+                                return@use ByteArray(GoogleMapsBridge.MAX_IMPORT_BYTES + 1)
+                            }
+                            out.write(buf, 0, read)
+                        }
+                        out.toByteArray()
+                    }
+                }.getOrNull()
+            }
+            if (bytes == null) {
+                importMessage = "Couldn't open that file."
+                return@launch
+            }
+            importMessage = when (val res = bridge.importIconLabels(bytes)) {
+                is ImportLabelsResult.Success -> "Imported ${res.added + res.updated} turn ${if (res.added + res.updated == 1) "name" else "names"} (${res.total} total)."
+                is ImportLabelsResult.Failure -> res.reason
+            }
+        }
+    }
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = "$knownTurnCount ${if (knownTurnCount == 1) "turn" else "turns"} known by name",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "A turn picture appears here only while riding towards that turn in Google Maps.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                OutlinedButton(onClick = {
+                    importLauncher.launch(arrayOf("application/zip", "application/json", "*/*"))
+                }) { Text("Import names") }
+            }
+            importMessage?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,

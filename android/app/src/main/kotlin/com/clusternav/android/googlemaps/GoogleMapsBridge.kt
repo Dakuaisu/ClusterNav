@@ -15,9 +15,11 @@ import com.clusternav.core.googlemaps.GoogleMapsFreshnessGuard
 import com.clusternav.core.googlemaps.GoogleMapsNotificationParser
 import com.clusternav.core.googlemaps.GoogleMapsParseResult
 import com.clusternav.core.googlemaps.RawNavigationNotification
+import com.clusternav.core.googlemaps.TurnIconGlyph
 import com.clusternav.core.googlemaps.TurnIconLabel
 import com.clusternav.core.googlemaps.TurnIconMatcher
 import com.clusternav.core.googlemaps.TurnIconTemplate
+import com.clusternav.core.protocol.Maneuver
 import com.clusternav.core.guidance.DrivingSide
 import com.clusternav.core.navigation.NavigationMode
 import com.clusternav.core.navigation.NavigationSource
@@ -35,14 +37,22 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.TimeZone
 import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlin.time.Duration.Companion.milliseconds
+
+sealed class ImportLabelsResult {
+    data class Success(val added: Int, val updated: Int, val total: Int) : ImportLabelsResult()
+    data class Failure(val reason: String) : ImportLabelsResult()
+}
 
 @Serializable
 data class CapturedTurnIcon(
@@ -110,6 +120,9 @@ class GoogleMapsBridge(
 
     private val _capturedIcons = MutableStateFlow(iconsMap.values.sortedByDescending { it.lastSeenMs })
     val capturedIcons: StateFlow<List<CapturedTurnIcon>> = _capturedIcons.asStateFlow()
+
+    private val _knownTurnCount = MutableStateFlow(userTemplates.size)
+    val knownTurnCount: StateFlow<Int> = _knownTurnCount.asStateFlow()
 
     private val freshnessGuard = GoogleMapsFreshnessGuard()
     private var pollJob: Job? = null
@@ -217,6 +230,7 @@ class GoogleMapsBridge(
         )
         persistUserTemplates()
         iconMatcher = TurnIconMatcher.withUserTemplates(userTemplates)
+        _knownTurnCount.value = userTemplates.size
         if (existingIcon != null) {
             iconsMap[hash] = existingIcon.copy(label = label)
             persistCapturedIcons()
@@ -234,6 +248,7 @@ class GoogleMapsBridge(
         if (!changed) return
         persistUserTemplates()
         iconMatcher = TurnIconMatcher.withUserTemplates(userTemplates)
+        _knownTurnCount.value = userTemplates.size
         iconsMap[hash]?.let {
             iconsMap[hash] = it.copy(label = null)
             persistCapturedIcons()
@@ -245,6 +260,96 @@ class GoogleMapsBridge(
             }
         }
     }
+
+    fun importIconLabels(bytes: ByteArray): ImportLabelsResult {
+        if (bytes.isEmpty()) return ImportLabelsResult.Failure("That file is empty.")
+        if (bytes.size > MAX_IMPORT_BYTES) {
+            return ImportLabelsResult.Failure("That file is too large to import.")
+        }
+        val jsonBytes = if (bytes.size >= 4 &&
+            bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte() &&
+            bytes[2] == 0x03.toByte() && bytes[3] == 0x04.toByte()
+        ) {
+            extractLabelsJsonFromZip(bytes)
+                ?: return ImportLabelsResult.Failure("That zip doesn't contain a valid icon-labels.json file.")
+        } else {
+            bytes
+        }
+        val parsed = runCatching {
+            json.decodeFromString(ListSerializer(TurnIconTemplate.serializer()), jsonBytes.toString(Charsets.UTF_8))
+        }.getOrNull() ?: return ImportLabelsResult.Failure("That file couldn't be read as turn names.")
+
+        val valid = parsed.filter { entry ->
+            val glyph = TurnIconGlyph.fromHexBits(entry.bitsHex) ?: return@filter false
+            if (glyph.hash != entry.hash) return@filter false
+            val exit = entry.label.roundaboutExit
+            if (exit != null) {
+                val isRoundabout = entry.label.maneuver == Maneuver.ROUNDABOUT_CLOCKWISE ||
+                    entry.label.maneuver == Maneuver.ROUNDABOUT_COUNTER_CLOCKWISE
+                if (!isRoundabout || exit !in 1..8) return@filter false
+            }
+            true
+        }
+        if (valid.isEmpty()) {
+            return ImportLabelsResult.Failure("No valid turn names were found in that file.")
+        }
+        var added = 0
+        var updated = 0
+        for (entry in valid) {
+            val idx = userTemplates.indexOfFirst { it.hash == entry.hash }
+            if (idx >= 0) {
+                userTemplates[idx] = entry
+                updated++
+            } else {
+                userTemplates.add(entry)
+                added++
+            }
+        }
+        persistUserTemplates()
+        iconMatcher = TurnIconMatcher.withUserTemplates(userTemplates)
+        _knownTurnCount.value = userTemplates.size
+        var touchedIcons = false
+        for (entry in valid) {
+            iconsMap[entry.hash]?.let { existing ->
+                iconsMap[entry.hash] = existing.copy(label = entry.label)
+                touchedIcons = true
+            }
+        }
+        if (touchedIcons) {
+            persistCapturedIcons()
+            _capturedIcons.value = iconsMap.values.sortedByDescending { it.lastSeenMs }
+        }
+        lastRawNotification?.let { raw ->
+            if (active) {
+                evaluateAndPublish(raw)
+            }
+        }
+        return ImportLabelsResult.Success(added = added, updated = updated, total = userTemplates.size)
+    }
+
+    private fun extractLabelsJsonFromZip(zipBytes: ByteArray): ByteArray? = runCatching {
+        ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                val name = entry.name.substringAfterLast('/')
+                if (!entry.isDirectory && name == "icon-labels.json") {
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val read = zis.read(buf)
+                        if (read <= 0) break
+                        total += read
+                        if (total > MAX_IMPORT_BYTES) return null
+                        out.write(buf, 0, read)
+                    }
+                    return out.toByteArray()
+                }
+                entry = zis.nextEntry
+            }
+            null
+        }
+    }.getOrNull()
 
     fun exportCaptureFile(): File? {
         val text = captureBuffer.exportJsonLines()
@@ -493,5 +598,9 @@ class GoogleMapsBridge(
 
     private fun moveReplace(tmp: File, target: File) {
         SafeFileIO.moveReplaceAtomic(tmp, target)
+    }
+
+    companion object {
+        const val MAX_IMPORT_BYTES = 1_048_576
     }
 }

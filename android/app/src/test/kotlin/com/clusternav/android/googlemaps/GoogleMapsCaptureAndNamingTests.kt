@@ -8,26 +8,41 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.drawable.Icon
 import androidx.test.core.app.ApplicationProvider
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import com.clusternav.android.ui.googlemaps.TurnIconCaptureCard
 import com.clusternav.core.domain.ManualClock
 import com.clusternav.core.domain.NavigationState
 import com.clusternav.core.googlemaps.GoogleMapsNotificationParser
+import com.clusternav.core.googlemaps.TurnIconGlyph
 import com.clusternav.core.googlemaps.TurnIconLabel
+import com.clusternav.core.googlemaps.TurnIconTemplate
 import com.clusternav.core.guidance.DrivingSide
 import com.clusternav.core.protocol.Maneuver
 import com.clusternav.core.session.DashboardIntent
 import com.clusternav.core.session.SessionCoordinator
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class GoogleMapsCaptureAndNamingTests {
+
+    @get:Rule
+    val composeRule = createComposeRule()
 
     private fun makeCustomShapeBitmap(): Bitmap {
         val bmp = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
@@ -128,5 +143,87 @@ class GoogleMapsCaptureAndNamingTests {
         )
         assertEquals("200 m", extracted.raw.shortCriticalText)
         assertTrue(extracted.raw.isPromotedOngoing)
+    }
+
+    @Test
+    fun importsIconLabelsFromZipAndJsonRejectsInvalidAndShowsCountAndHelpOnCard() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val clock = ManualClock(initialWallMs = 1_767_000_000_000L)
+        val coordinator = SessionCoordinator(clock)
+        val bridge = GoogleMapsBridge(
+            context = app,
+            clock = clock,
+            coordinator = coordinator,
+            drivingSideProvider = { DrivingSide.LEFT }
+        )
+        bridge.clearCapture()
+        bridge.start()
+
+        val iconBitmap = makeCustomShapeBitmap()
+        val notification = Notification.Builder(app, "nav")
+            .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .setContentTitle("150 m")
+            .setContentText("Bridge Rd")
+            .setOngoing(true)
+            .setLargeIcon(Icon.createWithBitmap(iconBitmap))
+            .build()
+        val extracted = NotificationExtractor.extractFromNotification(
+            context = app,
+            packageName = GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE,
+            notificationKey = "0|com.google.android.apps.maps|9|null|100",
+            postedAtWallMs = clock.wallNowMs,
+            notification = notification
+        )
+        val glyph = extracted.raw.iconGlyph!!
+        bridge.onNotificationPosted(extracted.raw, extracted.iconPngBytes)
+        assertTrue(coordinator.intent is DashboardIntent.Clear)
+
+        val validTemplate = TurnIconTemplate(
+            hash = glyph.hash,
+            bitsHex = glyph.toHexBits(),
+            label = TurnIconLabel(Maneuver.ROUNDABOUT_CLOCKWISE, roundaboutExit = 3),
+            createdAtMs = 42L
+        )
+        val jsonText = Json.encodeToString(ListSerializer(TurnIconTemplate.serializer()), listOf(validTemplate))
+        val zipBytes = ByteArrayOutputStream().use { baos ->
+            ZipOutputStream(baos).use { zip ->
+                zip.putNextEntry(ZipEntry("icon-labels.json"))
+                zip.write(jsonText.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+            baos.toByteArray()
+        }
+
+        // Import from .zip merges template, bumps knownTurnCount, and re-evaluates active notification.
+        val zipRes = bridge.importIconLabels(zipBytes)
+        assertTrue("Expected Success importing zip, got $zipRes", zipRes is ImportLabelsResult.Success)
+        assertEquals(1, bridge.knownTurnCount.value)
+        assertEquals(Maneuver.ROUNDABOUT_CLOCKWISE, bridge.state.value.snapshot?.step?.maneuver)
+        assertEquals(3, bridge.state.value.snapshot?.step?.roundaboutExit)
+
+        // Import raw JSON updates existing entry without duplicating.
+        val updated = validTemplate.copy(label = TurnIconLabel(Maneuver.TURN_RIGHT))
+        val jsonBytes = Json.encodeToString(ListSerializer(TurnIconTemplate.serializer()), listOf(updated)).toByteArray(Charsets.UTF_8)
+        val jsonRes = bridge.importIconLabels(jsonBytes)
+        assertTrue(jsonRes is ImportLabelsResult.Success)
+        assertEquals(1, bridge.knownTurnCount.value)
+        assertEquals(Maneuver.TURN_RIGHT, bridge.state.value.snapshot?.step?.maneuver)
+
+        // Tampered hash and oversized payload must fail cleanly.
+        val badHash = listOf(validTemplate.copy(hash = "0000000000000000"))
+        val badBytes = Json.encodeToString(ListSerializer(TurnIconTemplate.serializer()), badHash).toByteArray(Charsets.UTF_8)
+        assertTrue(bridge.importIconLabels(badBytes) is ImportLabelsResult.Failure)
+        assertTrue(bridge.importIconLabels(ByteArray(GoogleMapsBridge.MAX_IMPORT_BYTES + 1)) is ImportLabelsResult.Failure)
+
+        // UI card always shows known count, explanation, and Import names button.
+        composeRule.setContent {
+            TurnIconCaptureCard(bridge = bridge)
+        }
+        composeRule.onNodeWithText("1 turn known by name").assertIsDisplayed()
+        composeRule.onNodeWithText("A turn picture appears here only while riding towards that turn in Google Maps.").assertIsDisplayed()
+        composeRule.onNodeWithText("Import names").assertIsDisplayed()
+
+        bridge.stop()
+        bridge.clearCapture()
     }
 }
