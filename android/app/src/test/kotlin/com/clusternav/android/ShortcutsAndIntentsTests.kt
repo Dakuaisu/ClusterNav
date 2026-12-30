@@ -307,4 +307,109 @@ class ShortcutsAndIntentsTests {
         composeRule.runOnIdle { dispatcher.onBackPressed() }
         assertTrue(cancelled)
     }
+
+    @Test
+    fun shortcutsAndLinksDoNotReplaceActiveRideFreeRideOrStopAndCloseOverlays() {
+        val app = ApplicationProvider.getApplicationContext<Application>() as ClusterNavApplication
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        val c = app.container
+        c.settingsStore.update { it.copy(onboardingDone = true, simulationMode = true, recordRideHistory = true) }
+        c.savedPlacesStore.setHome("My Home", Coordinate.of(28.61, 77.21)!!)
+        c.savedPlacesStore.setWork("My Office", Coordinate.of(28.65, 77.25)!!)
+
+        var closedOverlay = 0
+        var switchedTab: MainTab? = null
+        val target = IntentHandlerTarget(
+            onTab = { switchedTab = it },
+            onOpenGroup = {},
+            onCloseOverlay = { closedOverlay += 1 }
+        )
+
+        // 1. Navigating: home/work/ride must NOT replace the active ride, and overlay must close
+        c.ownNavigation.startSimulationRide()
+        assertEquals(OwnRidePhase.NAVIGATING, c.ownNavigation.ui.value.phase)
+        val origDest = c.ownNavigation.ui.value.destination?.label
+        closedOverlay = 0
+        MainActivity.dispatchDeepLink(Uri.parse("n250ride://home"), c, target)
+        assertEquals(OwnRidePhase.NAVIGATING, c.ownNavigation.ui.value.phase)
+        assertEquals(origDest, c.ownNavigation.ui.value.destination?.label)
+        assertTrue("Expected home deep link to close covering overlay", closedOverlay >= 1)
+
+        MainActivity.dispatchDeepLink(Uri.parse("n250ride://work"), c, target)
+        assertEquals(OwnRidePhase.NAVIGATING, c.ownNavigation.ui.value.phase)
+        assertEquals(origDest, c.ownNavigation.ui.value.destination?.label)
+
+        MainActivity.dispatchDeepLink(Uri.parse("n250ride://ride"), c, target)
+        assertEquals(OwnRidePhase.NAVIGATING, c.ownNavigation.ui.value.phase)
+        assertEquals(origDest, c.ownNavigation.ui.value.destination?.label)
+        c.ownNavigation.endRide()
+
+        // 2. Free ride: home/work/ride/open must NOT replace the active free ride
+        c.settingsStore.update { it.copy(simulationMode = false) }
+        c.ownNavigation.startFreeRide()
+        assertEquals(OwnRidePhase.FREE_RIDE, c.ownNavigation.ui.value.phase)
+        val beforeInbox = c.incomingInbox.items.value.size
+        MainActivity.dispatchDeepLink(Uri.parse("n250ride://home"), c, target)
+        assertEquals("home must not end or replace FREE_RIDE", OwnRidePhase.FREE_RIDE, c.ownNavigation.ui.value.phase)
+        MainActivity.dispatchDeepLink(Uri.parse("n250ride://work"), c, target)
+        assertEquals("work must not end or replace FREE_RIDE", OwnRidePhase.FREE_RIDE, c.ownNavigation.ui.value.phase)
+        MainActivity.dispatchDeepLink(Uri.parse("n250ride://open?ll=28.64,77.24&name=Tea"), c, target)
+        assertEquals("open must queue during FREE_RIDE instead of proposing", OwnRidePhase.FREE_RIDE, c.ownNavigation.ui.value.phase)
+        assertEquals(beforeInbox + 1, c.incomingInbox.items.value.size)
+        c.ownNavigation.endRide()
+
+        // 3. Bike deep link closes covering overlay too
+        closedOverlay = 0
+        switchedTab = null
+        MainActivity.dispatchDeepLink(Uri.parse("n250ride://bike"), c, target)
+        assertEquals(MainTab.BIKE, switchedTab)
+        assertTrue("Expected bike deep link to close covering overlay", closedOverlay >= 1)
+
+        // 4. Before onboardingDone, shortcuts/deep links/shared text are ignored
+        c.settingsStore.update { it.copy(onboardingDone = false, simulationMode = true) }
+        c.ownNavigation.cancelDestination()
+        val shortcutBeforeOnboarding = Intent("com.clusternav.android.SHORTCUT_HOME")
+        val act1 = org.robolectric.Robolectric.buildActivity(MainActivity::class.java, shortcutBeforeOnboarding).create().get()
+        assertEquals(
+            "SHORTCUT_HOME before onboardingDone must be ignored",
+            OwnRidePhase.IDLE,
+            c.ownNavigation.ui.value.phase
+        )
+        act1.finish()
+
+        // 5. Recreating with savedInstanceState != null or FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY does NOT replay intent
+        c.settingsStore.update { it.copy(onboardingDone = true, simulationMode = true) }
+        c.ownNavigation.cancelDestination()
+        val act2 = org.robolectric.Robolectric.buildActivity(
+            MainActivity::class.java,
+            Intent("com.clusternav.android.SHORTCUT_HOME")
+        ).create(android.os.Bundle()).get()
+        assertEquals(
+            "Launch intent must NOT replay on configuration change (non-null savedInstanceState)",
+            OwnRidePhase.IDLE,
+            c.ownNavigation.ui.value.phase
+        )
+        act2.finish()
+
+        val act3 = org.robolectric.Robolectric.buildActivity(
+            MainActivity::class.java,
+            Intent("com.clusternav.android.SHORTCUT_HOME").addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
+        ).create().get()
+        assertEquals(
+            "Launch intent must NOT replay when launched from recents history",
+            OwnRidePhase.IDLE,
+            c.ownNavigation.ui.value.phase
+        )
+        act3.finish()
+
+        // 6. Fresh intent runs once and is cleared
+        val act4 = org.robolectric.Robolectric.buildActivity(
+            MainActivity::class.java,
+            Intent("com.clusternav.android.SHORTCUT_HOME")
+        ).create().get()
+        assertEquals(OwnRidePhase.PREVIEW, c.ownNavigation.ui.value.phase)
+        assertEquals(null, act4.intent.action)
+        c.ownNavigation.cancelDestination()
+        act4.finish()
+    }
 }

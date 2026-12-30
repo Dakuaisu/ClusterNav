@@ -115,7 +115,7 @@ fun BikeSetupScreen(
     val existingReport = remember(rememberedId) {
         rememberedId?.let { id -> reportsStore.load()[id] }
     }
-    var step by remember(rememberedId) {
+    var step by androidx.compose.runtime.saveable.rememberSaveable(rememberedId) {
         mutableStateOf(if (existingReport != null) BikeSetupStep.REPORT else BikeSetupStep.PARKED)
     }
     var report by remember(rememberedId) {

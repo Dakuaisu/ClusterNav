@@ -194,8 +194,8 @@ fun RideScreen(
     var searchText by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<FoundPlace>>(emptyList()) }
     var searchMessage by remember { mutableStateOf<String?>(null) }
-    var shortcutSetup by remember { mutableStateOf<ShortcutTarget?>(null) }
-    var editingPreviewStops by remember { mutableStateOf(false) }
+    var shortcutSetup by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<ShortcutTarget?>(null) }
+    var editingPreviewStops by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var previewLongPressedPlace by remember { mutableStateOf<RideDestination?>(null) }
     var savingPlan by remember { mutableStateOf(false) }
     var planNameInput by remember { mutableStateOf("") }

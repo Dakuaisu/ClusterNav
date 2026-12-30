@@ -40,7 +40,7 @@ fun OnboardingScreen(
     onFinished: () -> Unit,
     onRequestLocationPermissions: ((onDone: () -> Unit) -> Unit)? = null
 ) {
-    var page by remember { mutableIntStateOf(0) }
+    var page by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
     BackHandler(enabled = page > 0) { page -= 1 }
     Surface(modifier = Modifier.fillMaxSize()) {
         Column(

@@ -100,8 +100,12 @@ fun HistoryScreen(
     var rangeTab by remember { mutableIntStateOf(0) }
     var search by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(RideHistoryEntry.Filter.ALL) }
-    var selectedId by remember { mutableStateOf<RideId?>(null) }
-    var showingSettings by remember { mutableStateOf(false) }
+    var selectedIdRaw by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedId: RideId? = selectedIdRaw?.let(::RideId)
+    fun setSelectedId(id: RideId?) {
+        selectedIdRaw = id?.raw
+    }
+    var showingSettings by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
 
     val dayFmt = remember { SimpleDateFormat("EEE d MMM yyyy", Locale.UK) }
 
@@ -124,7 +128,7 @@ fun HistoryScreen(
     selectedId?.let { id ->
         val entry = allEntries.firstOrNull { it.id == id }
         LaunchedEffect(id, entry) {
-            if (entry == null) selectedId = null
+            if (entry == null) setSelectedId(null)
         }
         val ride = entry?.summary
         val track = remember(id, entry?.track) { if (entry?.track != null) trackStore.load(id) else null }
@@ -136,7 +140,7 @@ fun HistoryScreen(
                 onArchive = if (ride != null) {
                     {
                         historyStore.archive(ride.id)
-                        selectedId = null
+                        setSelectedId(null)
                     }
                 } else {
                     null
@@ -144,7 +148,7 @@ fun HistoryScreen(
                 onDeleteSummary = if (ride != null) {
                     {
                         historyStore.delete(ride.id)
-                        if (track == null) selectedId = null
+                        if (track == null) setSelectedId(null)
                     }
                 } else {
                     null
@@ -152,13 +156,13 @@ fun HistoryScreen(
                 onDeleteTrack = if (track != null || entry.track != null) {
                     {
                         trackStore.delete(id)
-                        if (ride == null) selectedId = null
+                        if (ride == null) setSelectedId(null)
                     }
                 } else {
                     null
                 },
                 onSaveRoute = { route -> routeLibrary.add(route) },
-                onBack = { selectedId = null }
+                onBack = { setSelectedId(null) }
             )
             return
         }
@@ -270,7 +274,7 @@ fun HistoryScreen(
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { selectedId = entry.id }
+                            .clickable { setSelectedId(entry.id) }
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Text(entry.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)

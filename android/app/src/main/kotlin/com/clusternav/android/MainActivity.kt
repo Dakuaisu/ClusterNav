@@ -132,7 +132,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         syncGroupDynamicShortcut(this, container.groupRide.isAvailable)
-        handleIncomingIntent(intent)
+        if (savedInstanceState == null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) {
+            handleIncomingIntent(intent)
+            setIntent(Intent(this, MainActivity::class.java))
+        }
         setContent {
             RideTheme {
                 AppShell(
@@ -161,8 +164,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        setIntent(intent)
         handleIncomingIntent(intent)
+        setIntent(Intent(this, MainActivity::class.java))
     }
 
     @android.annotation.SuppressLint("RestrictedApi")
@@ -174,14 +177,22 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         intent ?: return
+        if (!container.settingsStore.settings.value.onboardingDone) return
         val action = intent.action ?: return
         val target = IntentHandlerTarget(
-            onTab = { requestedTab.value = it },
+            onTab = {
+                requestedSub.value = SubScreen.NONE
+                requestedGroupSheet.value = false
+                requestedTab.value = it
+            },
             onOpenGroup = {
                 requestedSub.value = SubScreen.NONE
                 requestedGroupSheet.value = true
             },
-            onCloseOverlay = { requestedSub.value = SubScreen.NONE }
+            onCloseOverlay = {
+                requestedSub.value = SubScreen.NONE
+                requestedGroupSheet.value = false
+            }
         )
         when (action) {
             "com.clusternav.android.SHORTCUT_HOME" -> dispatchDeepLink(Uri.parse("n250ride://home"), container, target)
@@ -201,7 +212,6 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_VIEW -> {
                 val data = intent.data ?: return
                 if (data.scheme.equals("n250ride", ignoreCase = true)) {
-                    if (!container.settingsStore.settings.value.onboardingDone) return
                     dispatchDeepLink(data, container, target)
                     return
                 }
@@ -222,6 +232,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun importGpxFromUri(uri: Uri) {
+        requestedSub.value = SubScreen.NONE
+        requestedGroupSheet.value = false
         requestedTab.value = MainTab.RIDE
         lifecycleScope.launch {
             try {
@@ -255,7 +267,13 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (container.incomingLinkRouter.handleSharedText(bounded)) {
-            if (container.ownNavigation.ui.value.phase != com.clusternav.android.navigation.OwnRidePhase.NAVIGATING) {
+            val phase = container.ownNavigation.ui.value.phase
+            if (phase != com.clusternav.android.navigation.OwnRidePhase.NAVIGATING &&
+                phase != com.clusternav.android.navigation.OwnRidePhase.FREE_RIDE &&
+                phase != com.clusternav.android.navigation.OwnRidePhase.AT_STOP
+            ) {
+                requestedSub.value = SubScreen.NONE
+                requestedGroupSheet.value = false
                 requestedTab.value = MainTab.RIDE
             }
         }
@@ -274,30 +292,49 @@ class MainActivity : ComponentActivity() {
                 return
             }
             val host = uri.host?.lowercase(java.util.Locale.ROOT).orEmpty()
+            val phase = container.ownNavigation.ui.value.phase
+            val isBusy = phase == com.clusternav.android.navigation.OwnRidePhase.NAVIGATING ||
+                phase == com.clusternav.android.navigation.OwnRidePhase.FREE_RIDE ||
+                phase == com.clusternav.android.navigation.OwnRidePhase.AT_STOP
             when (host) {
                 "home" -> {
-                    container.savedPlacesStore.places.value.home?.let { home ->
-                        container.ownNavigation.planTo(
-                            RideDestination(coordinate = home.coordinate, label = home.label, provenance = DestinationProvenance.SAVED)
-                        )
-                    }
+                    target.onCloseOverlay()
                     target.onTab(MainTab.RIDE)
+                    if (!isBusy) {
+                        container.savedPlacesStore.places.value.home?.let { home ->
+                            container.ownNavigation.planTo(
+                                RideDestination(coordinate = home.coordinate, label = home.label, provenance = DestinationProvenance.SAVED)
+                            )
+                        }
+                    }
                 }
                 "work" -> {
-                    container.savedPlacesStore.places.value.work?.let { work ->
-                        container.ownNavigation.planTo(
-                            RideDestination(coordinate = work.coordinate, label = work.label, provenance = DestinationProvenance.SAVED)
-                        )
+                    target.onCloseOverlay()
+                    target.onTab(MainTab.RIDE)
+                    if (!isBusy) {
+                        container.savedPlacesStore.places.value.work?.let { work ->
+                            container.ownNavigation.planTo(
+                                RideDestination(coordinate = work.coordinate, label = work.label, provenance = DestinationProvenance.SAVED)
+                            )
+                        }
                     }
-                    target.onTab(MainTab.RIDE)
                 }
-                "bike" -> target.onTab(MainTab.BIKE)
-                "group" -> if (container.groupRide.isAvailable) target.onOpenGroup()
+                "bike" -> {
+                    target.onCloseOverlay()
+                    target.onTab(MainTab.BIKE)
+                }
+                "group" -> if (container.groupRide.isAvailable) {
+                    target.onCloseOverlay()
+                    target.onOpenGroup()
+                }
                 "ride" -> {
+                    target.onCloseOverlay()
                     target.onTab(MainTab.RIDE)
-                    val records = container.settingsStore.settings.value.recordRideHistory ||
-                        container.settingsStore.settings.value.recordGpsTracks
-                    if (records) container.ownNavigation.startFreeRide() else container.ownNavigation.askAboutFreeRide()
+                    if (!isBusy) {
+                        val records = container.settingsStore.settings.value.recordRideHistory ||
+                            container.settingsStore.settings.value.recordGpsTracks
+                        if (records) container.ownNavigation.startFreeRide() else container.ownNavigation.askAboutFreeRide()
+                    }
                 }
                 "join" -> {
                     val frag = uri.fragment ?: return
@@ -323,7 +360,7 @@ class MainActivity : ComponentActivity() {
                             val parsed = com.clusternav.core.destinations.DestinationInputParser.parse(ll)
                             if (parsed is com.clusternav.core.destinations.DestinationParseResult.Success) {
                                 val resolvedName = name.ifBlank { ll }
-                                if (container.ownNavigation.ui.value.phase == com.clusternav.android.navigation.OwnRidePhase.NAVIGATING) {
+                                if (isBusy) {
                                     container.incomingInbox.add(
                                         com.clusternav.android.persistence.IncomingItem(
                                             text = uri.toString(),
@@ -335,6 +372,7 @@ class MainActivity : ComponentActivity() {
                                         nowMs = container.clock.wallNowMs
                                     )
                                 } else {
+                                    target.onCloseOverlay()
                                     container.ownNavigation.propose(
                                         coordinate = parsed.coordinate,
                                         label = resolvedName,
@@ -346,7 +384,8 @@ class MainActivity : ComponentActivity() {
                         }
                         !link.isNullOrBlank() -> {
                             container.incomingLinkRouter.handleSharedText(link)
-                            if (container.ownNavigation.ui.value.phase != com.clusternav.android.navigation.OwnRidePhase.NAVIGATING) {
+                            if (!isBusy) {
+                                target.onCloseOverlay()
                                 target.onTab(MainTab.RIDE)
                             }
                         }
@@ -397,7 +436,7 @@ private fun AppShell(
     var handlebarReturnSub by rememberSaveable { mutableStateOf(SubScreen.SETTINGS) }
     var offlineMapsReturnSub by rememberSaveable { mutableStateOf(SubScreen.NONE) }
     var mapCreditsReturnSub by rememberSaveable { mutableStateOf(SubScreen.NONE) }
-    var showGroupSheet by remember { mutableStateOf(false) }
+    var showGroupSheet by rememberSaveable { mutableStateOf(false) }
 
     val keepScreenOn = ownUi.phase == com.clusternav.android.navigation.OwnRidePhase.NAVIGATING ||
         ownUi.phase == com.clusternav.android.navigation.OwnRidePhase.FREE_RIDE ||
