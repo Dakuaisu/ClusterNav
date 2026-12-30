@@ -73,13 +73,72 @@ struct LoopCoordinatorTests {
         let timers = ManualRideTimers(clock: ManualClock()), spy = SpyProvider(), loop = LoopCoordinator(timers: timers)
         loop.start(from: Coordinate(latitude: 12.9, longitude: 77.5)!, distanceMetres: 40_000, direction: .north,
                    preferences: RoutePreferences(), provider: spy, eligible: { true })
+        var answered = 0
+        while loop.isSearching, answered < 12, spy.legs.indices.contains(answered) {
+            let leg = spy.legs[answered]
+            let from = answered % 4 == 1 ? try #require(leg.from.moved(80, towards: 90)) : leg.from
+            answered += 1
+            leg.answer(candidate(from: from, to: leg.to))
+            timers.advance(by: .seconds(3))
+        }
+        #expect(answered == 12 && loop.completedLegs == 12)
+        #expect(!loop.isSearching && loop.candidates.isEmpty && loop.message?.contains("complete loop") == true)
+    }
+
+    @Test func anInvalidRefinementKeepsItsOriginalAndContinuesOtherRings() throws {
+        let timers = ManualRideTimers(clock: ManualClock()), spy = SpyProvider(), loop = LoopCoordinator(timers: timers)
+        loop.start(from: Coordinate(latitude: 12.9, longitude: 77.5)!, distanceMetres: 40_000, direction: .north,
+                   preferences: RoutePreferences(), provider: spy, eligible: { true })
+        var answered = 0
+        var original: [Coordinate] = []
+        while loop.isSearching, answered < 30, spy.legs.indices.contains(answered) {
+            let leg = spy.legs[answered]
+            if answered < 4 {
+                if original.isEmpty { original.append(leg.from) }
+                original.append(leg.to)
+            }
+            let from = answered == 5 ? try #require(leg.from.moved(80, towards: 90)) : leg.from
+            answered += 1
+            leg.answer(candidate(from: from, to: leg.to))
+            timers.advance(by: .seconds(3))
+        }
+        #expect(!loop.isSearching && loop.message == nil && answered == 24)
+        #expect(Set(loop.candidates.map(\.id)) == Set([0, 1, 2]))
+        let first = try #require(loop.candidates.first { $0.id == 0 })
+        #expect(first.points == original)
+    }
+
+    @Test func mixedValidAndInvalidRingsKeepTheUsableLoopWithoutAnError() throws {
+        let timers = ManualRideTimers(clock: ManualClock()), spy = SpyProvider(), loop = LoopCoordinator(timers: timers)
+        loop.start(from: Coordinate(latitude: 12.9, longitude: 77.5)!, distanceMetres: 40_000, direction: .north,
+                   preferences: RoutePreferences(), provider: spy, eligible: { true })
+        var answered = 0
+        while loop.isSearching, answered < 30, spy.legs.indices.contains(answered) {
+            let leg = spy.legs[answered]
+            let from = answered == 1 || answered == 13 ? try #require(leg.from.moved(80, towards: 90)) : leg.from
+            answered += 1
+            leg.answer(candidate(from: from, to: leg.to))
+            timers.advance(by: .seconds(3))
+        }
+        #expect(!loop.isSearching && answered == 16 && loop.message == nil)
+        #expect(loop.candidates.map(\.id) == [1])
+        #expect(loop.candidates.first?.points.first == loop.candidates.first?.points.last)
+    }
+
+    @Test func aNilLegAfterAnInvalidRingStillStopsImmediately() throws {
+        let timers = ManualRideTimers(clock: ManualClock()), spy = SpyProvider(), loop = LoopCoordinator(timers: timers)
+        loop.start(from: Coordinate(latitude: 12.9, longitude: 77.5)!, distanceMetres: 40_000, direction: .north,
+                   preferences: RoutePreferences(), provider: spy, eligible: { true })
         for index in 0..<4 {
             let leg = spy.legs[index]
             let from = index == 1 ? try #require(leg.from.moved(80, towards: 90)) : leg.from
             leg.answer(candidate(from: from, to: leg.to))
             timers.advance(by: .seconds(3))
         }
-        #expect(!loop.isSearching && loop.candidates.isEmpty && loop.message?.contains("complete loop") == true)
+        #expect(loop.isSearching && spy.legs.count == 5)
+        if spy.legs.indices.contains(4) { spy.legs[4].answer(nil) }
+        timers.advance(by: .seconds(60))
+        #expect(!loop.isSearching && spy.legs.count == 5 && loop.message?.contains("road couldn't be found") == true)
     }
 
     @Test func aFailedRefinementKeepsTheFirstUsableLoop() {
@@ -92,7 +151,8 @@ struct LoopCoordinatorTests {
             timers.advance(by: .seconds(3))
         }
         spy.legs[4].answer(nil)
-        #expect(!loop.isSearching && loop.candidates.count == 1 && loop.message != nil)
+        timers.advance(by: .seconds(60))
+        #expect(!loop.isSearching && loop.candidates.count == 1 && loop.message != nil && spy.legs.count == 5)
     }
 
     @Test func failedOrOfflineLegStopsWithoutMoreRequests() {

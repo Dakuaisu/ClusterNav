@@ -95,7 +95,7 @@ final class LoopCoordinator {
             if leg + 1 < points.count - 1 {
                 return schedule { [weak self] in self?.calculate(ring: ring, points: points, leg: leg + 1, legs: found, original: original, id: id) }
             }
-            guard let candidate = candidate(ring, legs: found) else { return finish("The roads returned did not form a complete loop.") }
+            guard let candidate = candidate(ring, legs: found) else { return complete(ring: ring, candidate: original, id: id) }
             if original == nil, abs(candidate.rating.distanceMetres - targetMetres) / targetMetres > 0.2,
                let origin {
                 let revisedDistance = targetMetres * min(max(targetMetres / candidate.rating.distanceMetres, 0.5), 2)
@@ -106,16 +106,22 @@ final class LoopCoordinator {
             }
             let best = original.map { abs($0.rating.distanceMetres - targetMetres) < abs(candidate.rating.distanceMetres - targetMetres) ? $0 : candidate }
                 ?? candidate
-            candidates.append(best)
+            complete(ring: ring, candidate: best, id: id)
+        }
+    }
+
+    private func complete(ring: Int, candidate: Candidate?, id: UUID) {
+        if let candidate {
+            candidates.append(candidate)
             candidates.sort { $0.rating.value > $1.rating.value }
-            if ring + 1 < rings.count {
-                schedule { [weak self] in
-                    guard let self else { return }
-                    calculate(ring: ring + 1, points: rings[ring + 1], leg: 0, legs: [], original: nil, id: id)
-                }
-            } else {
-                finish(nil)
+        }
+        if ring + 1 < rings.count {
+            schedule { [weak self] in
+                guard let self else { return }
+                calculate(ring: ring + 1, points: rings[ring + 1], leg: 0, legs: [], original: nil, id: id)
             }
+        } else {
+            finish(candidates.isEmpty ? "The roads returned did not form a complete loop." : nil)
         }
     }
 
