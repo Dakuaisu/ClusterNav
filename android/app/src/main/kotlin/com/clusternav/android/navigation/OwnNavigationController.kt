@@ -240,7 +240,9 @@ class OwnNavigationController(
         val destination: RideDestination,
         val stops: List<RideDestination> = emptyList(),
         val savedRouteRef: SavedRouteRef? = null,
-        val savedLine: RouteLine? = null
+        val savedLine: RouteLine? = null,
+        val overrideContext: RideContext? = null,
+        val preserveBlockedRoads: Boolean = false
     )
 
     private var activeOperation: ActiveRouteOperation? = null
@@ -357,7 +359,7 @@ class OwnNavigationController(
             val sample = location.latestSample.value
             if (sample != null && isUsableForPlanning(sample)) {
                 waitingPlan = null
-                planTo(wp.destination, wp.stops, wp.savedRouteRef, wp.savedLine)
+                planTo(wp.destination, wp.stops, wp.savedRouteRef, wp.savedLine, wp.overrideContext, wp.preserveBlockedRoads)
             } else {
                 _ui.value = _ui.value.copy(
                     waitingForLocationPermission = false,
@@ -373,7 +375,14 @@ class OwnNavigationController(
     }
 
     private fun isUsableForPlanning(sample: LocationSample): Boolean =
-        sample.horizontalAccuracy.isFinite() && sample.horizontalAccuracy in 0.0..150.0
+        sample.horizontalAccuracy.isFinite() &&
+            sample.horizontalAccuracy in 0.0..150.0 &&
+            kotlin.math.abs(clock.wallNowMs - sample.timestampMs) <= PLANNING_FIX_MAX_AGE_MS
+
+    private fun clearWaitingPlan() {
+        waitingPlan = null
+        location.release(LocationOwner.PLANNING)
+    }
 
     private fun handleSample(sample: LocationSample) {
         _ui.value = _ui.value.copy(
@@ -398,7 +407,7 @@ class OwnNavigationController(
         val wp = waitingPlan
         if (wp != null && location.hasFinePermission() && isUsableForPlanning(sample)) {
             waitingPlan = null
-            planTo(wp.destination, wp.stops, wp.savedRouteRef, wp.savedLine)
+            planTo(wp.destination, wp.stops, wp.savedRouteRef, wp.savedLine, wp.overrideContext, wp.preserveBlockedRoads)
         }
     }
 
@@ -438,6 +447,7 @@ class OwnNavigationController(
         if (previewInboxItemId != null && previewInboxItemId != inboxItemId) {
             restorePreviewInboxItem()
         }
+        clearWaitingPlan()
         retireOperation()
         _ui.value = _ui.value.copy(
             phase = OwnRidePhase.CONFIRMING,
@@ -493,6 +503,7 @@ class OwnNavigationController(
     fun cancelDestination() {
         cancelPendingRoute()
         retireOperation()
+        clearWaitingPlan()
         _ui.value.pendingDestination?.inboxItemId?.let {
             incomingInbox?.setStatus(it, IncomingStatus.PENDING)
         }
@@ -597,6 +608,7 @@ class OwnNavigationController(
             preferences = RoutePreferences(s.avoidTolls, s.avoidHighways),
             savedRoute = ref
         ) ?: return
+        clearWaitingPlan()
         retireOperation()
         if (!preserveBlockedRoads) blockedRoads.clear()
         val origin = location.latestSample.value?.coordinate
@@ -812,6 +824,7 @@ class OwnNavigationController(
         }
         val s = settingsStore.settings.value
         val activeRecording = recording || s.recordRideHistory || s.recordGpsTracks
+        clearWaitingPlan()
         val rideId = RideId()
         val nowMs = clock.wallNowMs
         freeRideAccumulator = com.clusternav.core.history.RideAccumulator()
@@ -898,6 +911,7 @@ class OwnNavigationController(
 
         if (!preserveBlockedRoads) blockedRoads.clear()
         if (s.simulationMode && savedLine == null) {
+            clearWaitingPlan()
             startSimulationPreview(ctx)
             return
         }
@@ -906,6 +920,7 @@ class OwnNavigationController(
         if (savedLine != null && stops.isEmpty()) {
             cancelPendingRoute()
             retireOperation()
+            clearWaitingPlan()
             val side = s.drivingSide.resolved()
             val planned = savedLine.route(0.0, drivingSide = side)
             val candidate = PlannedCandidate(
@@ -939,7 +954,7 @@ class OwnNavigationController(
         }
 
         if (!location.hasFinePermission()) {
-            waitingPlan = WaitingPlan(destination, stops, savedRouteRef, savedLine)
+            waitingPlan = WaitingPlan(destination, stops, savedRouteRef, savedLine, overrideContext, preserveBlockedRoads)
             location.acquire(LocationOwner.PLANNING)
             _ui.value = _ui.value.copy(
                 phase = OwnRidePhase.PREVIEW,
@@ -957,9 +972,9 @@ class OwnNavigationController(
         }
 
         location.acquire(LocationOwner.PLANNING)
-        val origin = location.latestSample.value?.coordinate
+        val origin = location.latestSample.value?.takeIf(::isUsableForPlanning)?.coordinate
         if (origin == null) {
-            waitingPlan = WaitingPlan(destination, stops, savedRouteRef, savedLine)
+            waitingPlan = WaitingPlan(destination, stops, savedRouteRef, savedLine, overrideContext, preserveBlockedRoads)
             _ui.value = _ui.value.copy(
                 phase = OwnRidePhase.PREVIEW,
                 destination = destination,
@@ -1132,6 +1147,7 @@ class OwnNavigationController(
     }
 
     private fun startSimulationPreview(ctx: RideContext) {
+        clearWaitingPlan()
         _ui.value = _ui.value.copy(
             phase = OwnRidePhase.PREVIEW,
             destination = ctx.itinerary.final,
@@ -1146,6 +1162,7 @@ class OwnNavigationController(
     }
 
     private fun beginSimulationNavigation(ctx: RideContext) {
+        clearWaitingPlan()
         val sid = SessionId()
         sessionId = sid
         generation = RouteGeneration(0)
@@ -2252,5 +2269,6 @@ class OwnNavigationController(
 
     companion object {
         val SPEED_LIFETIME = 10.seconds
+        const val PLANNING_FIX_MAX_AGE_MS = 30_000L
     }
 }

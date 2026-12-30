@@ -2,7 +2,10 @@ package com.clusternav.android.location
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
@@ -38,9 +41,21 @@ class AndroidLocationSource(
     private val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     private val admission = LocationAdmission()
     private var running = false
+    private var gpsRegistered = false
+    private var networkRegistered = false
+    private var providersReceiverRegistered = false
+    private var networkFallbackRequested = false
     private var legacyStarted = false
     private var inForeground = true
     var parkedBackgroundAllowed: () -> Boolean = { false }
+
+    private val providersReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            if (shouldRunUpdates()) {
+                startUpdatesIfNeeded()
+            }
+        }
+    }
 
     private val _activeOwners = MutableStateFlow<Set<LocationOwner>>(emptySet())
     val activeOwnersFlow: StateFlow<Set<LocationOwner>> = _activeOwners.asStateFlow()
@@ -139,7 +154,7 @@ class AndroidLocationSource(
         _permissionGranted.value = hasFinePermission()
         if (shouldRunUpdates()) {
             startUpdatesIfNeeded()
-        } else if (running) {
+        } else if (running || providersReceiverRegistered) {
             stopUpdatesInternal()
         }
     }
@@ -161,22 +176,42 @@ class AndroidLocationSource(
     @SuppressLint("MissingPermission")
     fun start(includeNetworkFallback: Boolean = false) {
         legacyStarted = true
+        networkFallbackRequested = includeNetworkFallback
         refreshPermission()
     }
 
     fun stop() {
         legacyStarted = false
+        networkFallbackRequested = false
         if (!shouldRunUpdates()) {
             stopUpdatesInternal()
         }
     }
 
+    private fun registerProvidersReceiverIfNeeded() {
+        if (providersReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(LocationManager.PROVIDERS_CHANGED_ACTION)
+            addAction(LocationManager.MODE_CHANGED_ACTION)
+        }
+        runCatching {
+            ContextCompat.registerReceiver(context, providersReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
+            providersReceiverRegistered = true
+        }
+    }
+
+    private fun unregisterProvidersReceiver() {
+        if (!providersReceiverRegistered) return
+        providersReceiverRegistered = false
+        runCatching { context.unregisterReceiver(providersReceiver) }
+    }
+
     @SuppressLint("MissingPermission")
     private fun startUpdatesIfNeeded() {
-        if (!_permissionGranted.value || running) return
-        running = true
+        if (!_permissionGranted.value) return
+        registerProvidersReceiverIfNeeded()
         try {
-            if (manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+            if (!gpsRegistered && runCatching { manager.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false)) {
                 manager.requestLocationUpdates(
                     LocationManager.GPS_PROVIDER,
                     1_000L,
@@ -184,7 +219,21 @@ class AndroidLocationSource(
                     listener,
                     Looper.getMainLooper()
                 )
+                gpsRegistered = true
             }
+            if (networkFallbackRequested && !networkRegistered &&
+                runCatching { manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false)
+            ) {
+                manager.requestLocationUpdates(
+                    LocationManager.NETWORK_PROVIDER,
+                    1_000L,
+                    0f,
+                    listener,
+                    Looper.getMainLooper()
+                )
+                networkRegistered = true
+            }
+            running = gpsRegistered || networkRegistered
             if (_latestSample.value == null && inForeground) {
                 val lastGps = runCatching { manager.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull()
                 val initial = lastGps ?: runCatching { manager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) }.getOrNull()
@@ -197,15 +246,18 @@ class AndroidLocationSource(
                 }
             }
         } catch (_: SecurityException) {
-            running = false
+            running = gpsRegistered || networkRegistered
         } catch (_: IllegalArgumentException) {
-            running = false
+            running = gpsRegistered || networkRegistered
         }
     }
 
     private fun stopUpdatesInternal() {
-        if (!running) return
+        unregisterProvidersReceiver()
+        if (!running && !gpsRegistered && !networkRegistered) return
         running = false
+        gpsRegistered = false
+        networkRegistered = false
         try {
             manager.removeUpdates(listener)
         } catch (_: SecurityException) {
@@ -225,6 +277,12 @@ class AndroidLocationSource(
             _latestFix.value = result.admitted
             notifySample(sample)
             notifyAdmittedFix(result.admitted)
+        } else if (sample.horizontalAccuracy.isFinite() &&
+            sample.horizontalAccuracy in 0.0..150.0 &&
+            kotlin.math.abs(clock.wallNowMs - sample.timestampMs) <= 30_000L
+        ) {
+            _latestSample.value = sample
+            notifySample(sample)
         }
     }
 
