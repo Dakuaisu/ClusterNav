@@ -31,6 +31,7 @@ import com.clusternav.core.session.SessionCoordinator
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -176,6 +177,163 @@ class RecoveryFidelityTests {
             assertEquals(1, nav.ui.value.blockedRoadsCount)
         } finally {
             nav.shutdown()
+        }
+    }
+
+    @Test
+    fun resumeRecoveryOfferContinuesSameRideRecordingAndBlockedRoadsForNormalAndSavedRoute() {
+        val dir = Files.createTempDirectory("rec-continue-").toFile()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val lm = shadowOf(app.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
+        lm.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        val clock = ManualClock()
+        val scope = TestScope(StandardTestDispatcher())
+        val settings = RideSettingsStore(app)
+        settings.update { it.copy(simulationMode = false, recoveryEnabled = true, avoidTolls = false, avoidHighways = false) }
+        val tiles = FakeRawRouteEngine.sampleTiles(File(dir, "tiles"))
+        val router = OnDeviceRouter(FakeRoutingPackSource(tiles), FakeRawRouteEngine(), scope)
+        val packs = OfflinePackStore(File(dir, "packs"), catalogueAddress = null, scope = scope)
+        val location = AndroidLocationSource(app, clock)
+        val coord = SessionCoordinator(clock)
+        val bike = ScriptedBikeTransport(clock, coord)
+        val recovery = RecoveryStore(File(dir, "recovery"), isEnabled = { settings.settings.value.recoveryEnabled })
+        val heldRoutes = HeldRoutes(File(dir, "held"))
+        val historyStore = RideHistoryStore(File(dir, "hist"))
+        val trackStore = RideTrackStore(File(dir, "tracks"))
+        val routeLibrary = RouteLibrary(File(dir, "routes"))
+        val voice = AndroidVoiceGuide(app, clock, speechSink = { _, _ -> }, stopSink = {})
+
+        val baseNanos = android.os.SystemClock.elapsedRealtimeNanos() + 2_000_000_000L
+        location.acquire(com.clusternav.android.location.LocationOwner.PLANNING)
+        lm.simulateLocation(
+            com.clusternav.android.navigation.makeGpsLocation(28.6000, 77.2000, clock.wallNowMs, accuracyM = 8f, elapsedNanos = baseNanos)
+        )
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        // Case 1: Normal route recovery preserves RideId, blockedRoads, history & track points across startSelectedRoute()
+        val rideId1 = RideId()
+        val startMs1 = clock.wallNowMs - 300_000L
+        val dest1 = RideDestination(coordinate = Coordinate.of(28.6100, 77.2050)!!, label = "Fort", provenance = DestinationProvenance.MANUAL)
+        val ctx1 = RideContext.of(id = rideId1, itinerary = Itinerary(final = dest1))!!
+        recovery.recordCommitted(ctx1, startedAtMs = startMs1, nowMs = clock.wallNowMs - 60_000L)
+        val block1 = BlockedRoad.of(listOf(Coordinate.of(28.6040, 77.2020)!!, Coordinate.of(28.6060, 77.2030)!!))!!
+        heldRoutes.holdActive(rideId1, listOf(Coordinate.of(28.6000, 77.2000)!!, Coordinate.of(28.6100, 77.2050)!!), listOf(block1), clock.wallNowMs)
+
+        historyStore.begin(rideId1, startedAtMs = startMs1, nowMs = startMs1, title = "Fort")
+        historyStore.record(
+            com.clusternav.core.history.RideSummary(
+                id = rideId1,
+                title = "Fort",
+                startedAtMs = startMs1,
+                lastObservedAtMs = clock.wallNowMs - 60_000L,
+                activeSeconds = 240.0,
+                estimatedMetres = 1_800.0,
+                outcome = com.clusternav.core.history.RideSummary.Outcome.INTERRUPTED,
+                revision = 2,
+                consentEpoch = "local"
+            ),
+            nowMs = clock.wallNowMs - 60_000L
+        )
+        trackStore.begin(rideId1, startedAtMs = startMs1)
+        trackStore.add(rideId1, com.clusternav.core.history.TrackPoint(28.6000, 77.2000, startMs1), startMs1)
+        trackStore.add(rideId1, com.clusternav.core.history.TrackPoint(28.6020, 77.2010, startMs1 + 10_000L), startMs1 + 10_000L)
+        trackStore.checkpoint(rideId1, startMs1 + 20_000L)
+
+        val nav = OwnNavigationController(
+            context = app,
+            clock = clock,
+            location = location,
+            router = router,
+            packs = packs,
+            coordinator = coord,
+            bikeLink = bike,
+            settingsStore = settings,
+            recoveryStore = recovery,
+            voice = voice,
+            scope = scope,
+            routeLibrary = routeLibrary,
+            heldRoutes = heldRoutes
+        )
+        var startedCount = 0
+        var resumedCount = 0
+        var resumedId: RideId? = null
+        var resumedStartMs = 0L
+        nav.onRideStarted = { startedCount += 1 }
+        nav.onRideResumed = { ctx, started ->
+            resumedCount += 1
+            resumedId = ctx.id
+            resumedStartMs = started
+            historyStore.resume(ctx.id, started, 0.0, 0.0, clock.wallNowMs, title = ctx.itinerary.final.label)
+            trackStore.resume(ctx.id)
+        }
+        try {
+            nav.resumeRecoveryOffer()
+            val deadline1 = System.currentTimeMillis() + 3_000L
+            while (nav.ui.value.candidates.isEmpty() && System.currentTimeMillis() < deadline1) {
+                scope.runCurrent()
+                Thread.sleep(20)
+            }
+            assertEquals("Resumed preview must preserve blockedRoadsCount", 1, nav.ui.value.blockedRoadsCount)
+            assertEquals("onRideResumed must wait until Start is tapped", 0, resumedCount)
+
+            nav.startSelectedRoute()
+            assertEquals(OwnRidePhase.NAVIGATING, nav.ui.value.phase)
+            assertEquals("Must NOT call onRideStarted for a resumed ride", 0, startedCount)
+            assertEquals(1, resumedCount)
+            assertEquals(rideId1, nav.ui.value.activeContext?.id)
+            assertEquals(rideId1, resumedId)
+            assertEquals(startMs1, resumedStartMs)
+            assertEquals(1, nav.ui.value.blockedRoadsCount)
+            trackStore.add(rideId1, com.clusternav.core.history.TrackPoint(28.6030, 77.2015, clock.wallNowMs), clock.wallNowMs)
+            val continued = trackStore.load(rideId1)
+            assertNotNull(continued)
+            assertEquals("Must keep previous track points and append new point", 3, continued!!.points.size)
+            assertTrue("Segment break must be marked after resume", continued.points.last().newSegment)
+
+            val finishedSummary = historyStore.finish(rideId1, com.clusternav.core.history.RideSummary.Outcome.COMPLETED, clock.wallNowMs)
+            assertNotNull(finishedSummary)
+            assertEquals(1_800.0, finishedSummary!!.estimatedMetres, 0.01)
+            nav.endRide(userEnded = true)
+
+            // Case 2: Saved GPX route recovery preserves original RideId and blockedRoads
+            val gpxPts = (0..12).map { i ->
+                Coordinate.of(28.6000 + i * 0.0010, 77.2000 + i * 0.0005)!!
+            }
+            val gpxXml = com.clusternav.core.routing.GPXExport.route("Hill Loop", gpxPts, emptyList(), emptyList())
+            val gpxFile = com.clusternav.core.routing.GPXFile.parse(gpxXml.toByteArray(Charsets.UTF_8))
+            assertEquals(null, routeLibrary.add(gpxFile, "Hill Loop", clock.wallNowMs))
+            val savedId = routeLibrary.routes.value.first().id
+            val ref = com.clusternav.core.session.SavedRouteRef(savedId, reversed = false)
+            val rideId2 = RideId()
+            val startMs2 = clock.wallNowMs - 180_000L
+            val ctx2 = RideContext.of(
+                id = rideId2,
+                itinerary = Itinerary(final = RideDestination(coordinate = gpxPts.last(), label = "Hill Loop", provenance = DestinationProvenance.SAVED)),
+                savedRoute = ref
+            )!!
+            recovery.recordCommitted(ctx2, startedAtMs = startMs2, nowMs = clock.wallNowMs - 30_000L)
+            heldRoutes.holdActive(rideId2, gpxPts, listOf(block1), clock.wallNowMs)
+            nav.refreshRecoveryOffer()
+            startedCount = 0
+            resumedCount = 0
+            nav.resumeRecoveryOffer()
+            val deadline2 = System.currentTimeMillis() + 3_000L
+            while (nav.ui.value.candidates.isEmpty() && System.currentTimeMillis() < deadline2) {
+                scope.runCurrent()
+                Thread.sleep(20)
+            }
+            assertEquals("Saved route recovery must preserve RideId in preview", rideId2, nav.ui.value.activeContext?.id)
+            assertEquals("Saved route recovery must preserve blockedRoadsCount", 1, nav.ui.value.blockedRoadsCount)
+            nav.startSelectedRoute()
+            assertEquals(0, startedCount)
+            assertEquals(1, resumedCount)
+            assertEquals(rideId2, nav.ui.value.activeContext?.id)
+            assertEquals(ref, nav.ui.value.activeContext?.savedRoute)
+            assertEquals(1, nav.ui.value.blockedRoadsCount)
+        } finally {
+            nav.shutdown()
+            dir.deleteRecursively()
         }
     }
 }

@@ -249,6 +249,8 @@ class OwnNavigationController(
     private var lastAdmittedFix: AdmittedFix? = null
     private var lastSpeedOnRoute: Pair<Double, MonotonicInstant>? = null
     private var rideStartedAtMs: Long = 0L
+    private var resumingRideId: RideId? = null
+    private var resumingStartedAtMs: Long = 0L
     private var activeFollow: FollowedRoute? = null
     private var activeJoinAlong: Double = 0.0
     private var activeApproaching: Boolean = false
@@ -475,6 +477,8 @@ class OwnNavigationController(
     fun cancelDestination() {
         cancelPendingRoute()
         retireOperation()
+        resumingRideId = null
+        resumingStartedAtMs = 0L
         previewFollow = null
         previewJoinAlong = 0.0
         previewApproach = null
@@ -538,7 +542,12 @@ class OwnNavigationController(
         _ui.value = _ui.value.copy(routeMessage = message)
     }
 
-    fun rideRoute(ref: SavedRouteRef, joinsNearest: Boolean = false) {
+    fun rideRoute(
+        ref: SavedRouteRef,
+        joinsNearest: Boolean = false,
+        overrideContext: RideContext? = null,
+        preserveBlockedRoads: Boolean = false
+    ) {
         val s = settingsStore.settings.value
         if (s.simulationMode) {
             _ui.value = _ui.value.copy(routeMessage = "Turn off Simulation mode to ride a saved route.")
@@ -562,14 +571,14 @@ class OwnNavigationController(
             label = displayName,
             provenance = DestinationProvenance.SAVED
         )
-        val ctx = RideContext.of(
+        val ctx = overrideContext ?: RideContext.of(
             id = RideId(),
             itinerary = Itinerary(final = dest),
             preferences = RoutePreferences(s.avoidTolls, s.avoidHighways),
             savedRoute = ref
         ) ?: return
         retireOperation()
-        blockedRoads.clear()
+        if (!preserveBlockedRoads) blockedRoads.clear()
         val origin = location.latestSample.value?.coordinate
         val side = s.drivingSide.resolved()
         val elev = library.elevation(ref)
@@ -630,7 +639,7 @@ class OwnNavigationController(
                 routeMessage = null,
                 outsideOfflineMap = false,
                 activeContext = ctx,
-                blockedRoadsCount = 0,
+                blockedRoadsCount = blockedRoads.size,
                 isSimulating = false,
                 routeApproach = approach,
                 nearestSkips = skips,
@@ -642,7 +651,7 @@ class OwnNavigationController(
         }
 
         if (reachCoord != null && origin != null && router.canRoute(origin, reachCoord)) {
-            if (!canDispatchOrQueue(isExplicit = true) { rideRoute(ref, joinsNearest) }) {
+            if (!canDispatchOrQueue(isExplicit = true) { rideRoute(ref, joinsNearest, overrideContext, preserveBlockedRoads) }) {
                 if (!routeGatePolicyAllows()) {
                     applyCandidate(leadIn = null, approach = RouteApproach.between(origin, reachCoord))
                 }
@@ -663,6 +672,7 @@ class OwnNavigationController(
                     routeError = null,
                     routeMessage = null,
                     activeContext = ctx,
+                    blockedRoadsCount = blockedRoads.size,
                     isSimulating = false,
                     routeApproach = null,
                     nearestSkips = skips,
@@ -902,7 +912,7 @@ class OwnNavigationController(
                 routeError = null,
                 outsideOfflineMap = false,
                 activeContext = ctx,
-                blockedRoadsCount = 0,
+                blockedRoadsCount = blockedRoads.size,
                 isSimulating = false
             )
             return
@@ -1011,7 +1021,7 @@ class OwnNavigationController(
             routeError = null,
             outsideOfflineMap = false,
             activeContext = ctx,
-            blockedRoadsCount = 0,
+            blockedRoadsCount = blockedRoads.size,
             isSimulating = false
         )
         val query = DirectionsQuery(
@@ -1188,11 +1198,22 @@ class OwnNavigationController(
         voice.newRoute()
         if (isNewRide) {
             lastAdmittedFix = location.latestFix.value
-            if (rideStartedAtMs <= 0L) rideStartedAtMs = clock.wallNowMs
+            val isResuming = resumingRideId == ctx.id
+            if (isResuming) {
+                rideStartedAtMs = resumingStartedAtMs
+                resumingRideId = null
+                resumingStartedAtMs = 0L
+            } else {
+                rideStartedAtMs = clock.wallNowMs
+            }
             coordinator.beginSession(sid)
             recoveryStore.recordCommitted(ctx, rideStartedAtMs, clock.wallNowMs)
             heldRoutes?.holdActive(ctx.id, guidedPoints, blockedRoads.toList(), clock.wallNowMs)
-            onRideStarted?.invoke(ctx)
+            if (isResuming) {
+                onRideResumed?.invoke(ctx, rideStartedAtMs)
+            } else {
+                onRideStarted?.invoke(ctx)
+            }
         } else {
             heldRoutes?.holdActive(ctx.id, guidedPoints, blockedRoads.toList(), clock.wallNowMs)
         }
@@ -1305,6 +1326,8 @@ class OwnNavigationController(
             }
         }
         rideStartedAtMs = 0L
+        resumingRideId = null
+        resumingStartedAtMs = 0L
         if (wasRiding) {
             if (keepingGroup && onRideEndedKeepingGroup != null) {
                 onRideEndedKeepingGroup?.invoke()
@@ -1418,6 +1441,8 @@ class OwnNavigationController(
         _ui.value = _ui.value.copy(recoveryOffer = null, blockedRoadsCount = blockedRoads.size)
 
         if (ctx.phase == LegPhase.AT_STOP) {
+            resumingRideId = null
+            resumingStartedAtMs = 0L
             _ui.value = _ui.value.copy(
                 phase = OwnRidePhase.AT_STOP,
                 activeContext = ctx,
@@ -1431,10 +1456,11 @@ class OwnNavigationController(
             return
         }
 
-        onRideResumed?.invoke(ctx, origStartMs)
+        resumingRideId = ctx.id
+        resumingStartedAtMs = origStartMs
         val savedRef = ctx.savedRoute
         if (savedRef != null) {
-            rideRoute(savedRef, joinsNearest = true)
+            rideRoute(savedRef, joinsNearest = true, overrideContext = ctx, preserveBlockedRoads = true)
         } else {
             planTo(
                 destination = ctx.itinerary.final,

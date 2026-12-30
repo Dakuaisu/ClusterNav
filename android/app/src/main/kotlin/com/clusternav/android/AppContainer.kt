@@ -320,7 +320,11 @@ class AppContainer(
                     historyStore.resume(ctx.id, startedAtMs, 0.0, 0.0, clock.wallNowMs, title = title, about = about)
                 }
                 if (s.recordGpsTracks) {
-                    trackStore.resume(ctx.id)
+                    if (trackStore.load(ctx.id) != null) {
+                        trackStore.resume(ctx.id)
+                    } else {
+                        trackStore.begin(ctx.id, startedAtMs = startedAtMs, about = about)
+                    }
                 }
             }
         }
