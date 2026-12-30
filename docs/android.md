@@ -44,7 +44,8 @@ Because Apple Maps is unavailable on Android and this app uses no paid map/POI s
 - Reading navigation notifications is a core purpose of Google Maps mode, and the listing says so clearly.
 - A prominent disclosure and consent screen explains what is read and why before opening Android's Notification Access settings.
 - Only notifications from Google Maps are inspected. Nothing from them is kept (unless the owner turns on the local diagnostics switch), sold, or sent anywhere except to the motorcycle dashboard.
-- Foreground services declare `connectedDevice` and `location` types explicitly and pass only the types whose runtime permissions are currently granted.
+- Foreground services declare `connectedDevice` and `location` types explicitly (`RideForegroundService`, passing only types whose runtime permissions are currently granted), plus `dataSync` via WorkManager's `SystemForegroundService` for long offline map and routing pack downloads (`PackDownloadWorker`).
+- Debug builds default to single-ABI `arm64-v8a` (`-Pabi=arm64-v8a`; pass `-Pabi=all` or another ABI list for emulators) to keep test APKs compact; release bundles (`:app:bundleRelease`) stay multi-ABI (`arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`).
 - Updated privacy policy ([privacy.html](privacy.html)), Data Safety answers, and Play listing text are in [google-play/README.md](google-play/README.md).
 
 ## Risks

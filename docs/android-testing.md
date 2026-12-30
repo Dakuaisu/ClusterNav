@@ -4,32 +4,40 @@ Everything in this Android port was built and unit-tested on a computer without 
 
 ## Phase 1: At home (no motorcycle needed)
 
-1. **Install the app**
-   - Plug in your Android phone (USB debugging on) and run:
+1. **Build and install the app (`arm64-v8a` debug APK)**
+   - From `android/`, build the single-ABI phone APK (debug defaults to `arm64-v8a`; pass `-Pabi=all` or `-Pabi=x86_64` for emulators):
+     `gradle :app:assembleDebug -Pabi=arm64-v8a`
+   - Plug in your Android phone (USB debugging on) and install:
      `adb install -r android/app/build/outputs/apk/debug/app-debug.apk`
-   - *Should happen:* ClusterNav installs and opens to the 2-page onboarding screen.
-2. **Onboarding and tabs**
-   - Tap **Next** then **Get started**.
-   - *Should happen:* Bottom bar shows **Ride**, **History** and **Bike**. **Diagnostics** stays hidden until enabled in Settings.
+   - *Should happen:* ClusterNav installs and opens to the 3-page onboarding screen.
+2. **Onboarding, battery optimisation and tabs**
+   - Tap **Next** → **Next** → **Get started** (grant Location when Android prompts).
+   - *Should happen:* Bottom bar shows **Ride**, **History** and **Bike**. **Diagnostics** stays hidden until enabled in **Ride → Settings → Show Diagnostics tab**.
+   - In Android **Settings → Apps → ClusterNav → Battery**, choose **Unrestricted** (or exempt from battery optimisation) so phone-maker power savers do not kill Bluetooth or 2-second Google Maps polling when locked.
 3. **Simulation demo**
    - On the **Ride** tab, tap **Run simulation demo**.
-   - *Should happen:* Screen switches to dark active guidance, shows arrows, distances, speed, **Details → Open Cockpit HUD** switches to pure black, and spoken cues play (if TTS is installed and enabled).
+   - *Should happen:* Screen switches to dark active guidance, shows arrows, distances, speed, **Details → Open Cockpit HUD** switches to pure black without the tab bar and keeps the screen on, and spoken cues play (if TTS is installed and enabled).
 4. **Google Maps mode disclosure**
    - Switch **Ride** mode to **Google Maps** and tap **Allow notification access**.
-   - *Should happen:* A prominent disclosure screen explains that only `com.google.android.apps.maps` is read on-device. Agreeing opens Android's Notification Access settings.
-5. **Google Maps live test (at home)**
-   - Start navigation in Google Maps on the phone, return to ClusterNav's **Google Maps** tab, and optionally enable capture in **Settings → Show Diagnostics tab → Diagnostics**.
-   - *Should happen:* ClusterNav displays the parsed turn arrow, distance, road name and ETA; dismissing Google Maps clears the status immediately.
-   - *Send back:* If Google Maps phrasing fails to parse, send the exported JSONL notification capture (remove any private road names first).
+   - *Should happen:* A prominent disclosure screen explains that only `com.google.android.apps.maps` is read on-device. Tapping **Agree and open Settings** opens Android's Notification Access settings; enable ClusterNav and return.
+5. **First test at home: collect Google Maps turn icon pictures and name them**
+   - In **Ride → Google Maps**, tap **Start Google Maps mode**.
+   - Switch on **Capture Google Maps notifications** (off by default; saved locally under `noBackupFilesDir`).
+   - Start a route in Google Maps (driving or walking/short trip around your area) so Google Maps posts active turn notifications with turn icons.
+   - Return to **Ride → Google Maps** (or **Diagnostics** tab).
+   - *Should happen:* Known phrasing/shapes appear as the parsed turn arrow, distance, road name and ETA; unknown turn pictures clear the dashboard rather than guessing and show up as thumbnails with sample title/text.
+   - For each thumbnail labelled **Unknown icon**, tap **Name turn**, choose the matching manoeuvre (and roundabout exit **1–8** if applicable), then tap **Save**. The label takes effect immediately for Google Maps mode.
+   - Dismissing Google Maps navigation clears the status immediately.
+   - Tap **Share capture (.zip)** to export `capture.jsonl`, `icon-labels.json` and `icons/*.png` (remove any private road names from `capture.jsonl` before sending back).
 6. **Offline maps download**
    - Open **Settings → Offline maps**, wait for the list (`in-ncr`, `in-uk`), and download a region on Wi-Fi.
-   - Test **Stop** mid-download and **Resume** (checks Range resume).
-   - *Should happen:* Download completes, verifies SHA-256 and PMTiles header, unpacks routing tiles, and displays the map with the `Offline map · © OpenStreetMap` credit pill.
+   - Test **Stop** mid-download and **Resume** (checks Range resume and background `dataSync` foreground notification).
+   - *Should happen:* Download completes, verifies SHA-256 and PMTiles header, unpacks routing tiles, runs the routing self-check probe, and displays the map with the `Offline map · © OpenStreetMap` credit pill.
 
 ## Phase 2: Parked with your Bajaj Pulsar N250
 
 1. **Enable Diagnostics tab**
-   - Open **Settings → Show Diagnostics tab**.
+   - Open **Ride → Settings → Show Diagnostics tab**.
 2. **Bluetooth pairing and detection**
    - Turn on the N250 ignition. Open **Bike** tab and grant Bluetooth permissions. Scan and connect.
    - *Should happen:* Status reaches **Ready**; mono vs colour cluster is detected (`0910`/`0B10` only — `0510` alone stays mono).
@@ -58,7 +66,7 @@ Everything in this Android port was built and unit-tested on a computer without 
 3. **GPS gap / tunnel check (if applicable)**
    - *Should happen:* Phone shows **Estimated, no GPS** in amber; the N250 dashboard and Lock Screen **never** show an estimated arrow.
 4. **Optional features**
-   - Test **Just ride**, opt-in **Record ride history** + **Share as a picture**, **Handlebar buttons** learning mode, and (only if built with a relay host) **Group ride** with a second phone.
+   - Test **Just ride**, opt-in **Record ride history** + **Share as a picture**, **Bike → Handlebar & dashboard buttons** learning mode, and (only if built with a relay host) **Group ride** with a second phone.
 
 ## What to send back if anything misbehaves
 
@@ -66,5 +74,5 @@ Everything in this Android port was built and unit-tested on a computer without 
 - Which dashboard was connected (exact name shown on **Bike**).
 - What you expected vs what appeared on the phone and cluster.
 - Exported **Diagnostic log** (`Settings → Share diagnostic log` — contains no locations, road names or contacts).
-- If testing Google Maps mode, the scrubbed JSONL capture file.
+- If testing Google Maps mode, the scrubbed `.zip` capture bundle (`capture.jsonl`, `icon-labels.json`, `icons/*.png`).
 - For an unsupported dashboard, use **Bike → Report an unsupported dashboard** (read-only GATT scan; serial numbers stripped).

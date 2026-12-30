@@ -9,11 +9,11 @@ Draft submission notes for the Android build of ClusterNav (`com.clusternav.andr
 - **Full description:**
   ClusterNav sends clean turn-by-turn directions from your Android phone to a compatible motorcycle dashboard over Bluetooth LE.
 
-  Tested first on the Bajaj Pulsar N250 monochrome LCD cluster. Experimental profiles are also included for Suzuki Ride Connect, TVS Ntorq/Jupiter/Raider, TVS Apache RTR 160 2V (2025), Royal Enfield Tripper Pod, Kawasaki Rideology BLE5, Hero Xpulse 210, Honda RoadSync, MV Agusta, and the project's Open HUD display. Experimental profiles are clearly labelled and have not all been tried on real motorcycles.
+  Designed first for the Bajaj Pulsar N250 monochrome LCD cluster (the protocol was verified on iPhone; this Android build has not yet been tested on real Android phones or motorcycles). Experimental profiles are also included for Suzuki Ride Connect, TVS Ntorq/Jupiter/Raider, TVS Apache RTR 160 2V (2025), Royal Enfield Tripper Pod, Kawasaki Rideology BLE5, Hero Xpulse 210, Honda RoadSync, MV Agusta, and the project's Open HUD display. Experimental profiles are clearly labelled and have not all been tried on real motorcycles.
 
   Two ways to navigate:
   - **ClusterNav navigation:** Downloadable offline vector maps (Protomaps / OpenStreetMap) and on-device motorcycle routing (Valhalla). No paid map keys, no tracking, no accounts.
-  - **Google Maps mode:** Opt-in Notification Access reads live navigation notifications from Google Maps (`com.google.android.apps.maps` only) and forwards the turn arrow, distance, road name and ETA to the cluster.
+  - **Google Maps mode:** Opt-in Notification Access reads live navigation notifications from Google Maps (`com.google.android.apps.maps` only), recognises turn arrows locally, and forwards the turn arrow, distance, road name and ETA to the cluster.
 
   Also includes English and Spanish spoken directions, sharp bend warnings, route rehearsal, GPX import and privacy-trimmed export, Free Ride mode, optional local ride history and GPS tracks, parked bike saver, handlebar remote bindings, and encrypted group rides when configured with a relay address.
 
@@ -32,14 +32,15 @@ Draft submission notes for the Android build of ClusterNav (`com.clusternav.andr
 
 ## Sensitive permission justifications
 
-### Foreground services (`connectedDevice`, `location`)
-`RideForegroundService` keeps the Bluetooth LE link to the motorcycle dashboard and active GPS turn-by-turn guidance alive while the rider's phone is locked in a pocket or mounted on the handlebars. On Android 14+ (API 34+), the service computes its foreground service type bitmask dynamically from the permissions the rider has actually granted.
+### Foreground services (`connectedDevice`, `location`, `dataSync`)
+- `RideForegroundService` (`connectedDevice`, `location`) keeps the Bluetooth LE link to the motorcycle dashboard and active GPS turn-by-turn guidance alive while the rider's phone is locked in a pocket or mounted on the handlebars. On Android 14+ (API 34+), the service computes its foreground service type bitmask dynamically from the permissions the rider has actually granted.
+- `PackDownloadWorker` via WorkManager `SystemForegroundService` (`dataSync`) keeps large offline map and routing pack downloads running cleanly in the background with Range resume and a progress notification.
 
 ### Notification Listener Service (`BIND_NOTIFICATION_LISTENER_SERVICE`)
-Used exclusively when the rider chooses **Google Maps mode**. Before opening Android Settings, `NotificationAccessConsentScreen` presents a prominent in-app disclosure explaining that ClusterNav reads only `com.google.android.apps.maps` notifications on-device to mirror turn arrows, distances, road names and ETAs onto the connected motorcycle dashboard, and clears the dashboard whenever a notification is removed or cannot be parsed. Notification text is never transmitted off the phone. Optional local diagnostic capture is off by default.
+Used exclusively when the rider chooses **Google Maps mode**. Before opening Android Settings, `NotificationAccessConsentScreen` presents a prominent in-app disclosure explaining that ClusterNav reads only `com.google.android.apps.maps` notifications on-device to mirror turn arrows, distances, road names and ETAs onto the connected motorcycle dashboard (using clean-room 24×24 geometric shape matching plus any icon labels the owner assigns on the phone), and clears the dashboard whenever a notification is removed, cannot be parsed, stays unchanged for three minutes, or the rider moves past the shown turn. Notification text is never transmitted off the phone. Optional local diagnostic capture (saving `capture.jsonl`, turn-icon PNGs and owner-assigned labels under `noBackupFilesDir`, excluded from backups) is off by default.
 
 ### Location (`ACCESS_FINE_LOCATION`, `ACCESS_BACKGROUND_LOCATION`)
-- Fine location is used for active turn-by-turn navigation, Free Ride metrics, sharp bend warnings, optional local ride recording, and optional group rides.
+- Fine location is used for active turn-by-turn navigation, Free Ride metrics, sharp bend warnings, optional local ride recording, Google Maps moved-past-turn checks, and optional group rides.
 - Background location is requested only if the rider enables saving their parked bike location while the screen is locked; it records a single spot when the Bluetooth dashboard disconnects after stopping.
 
 ### Bluetooth (`BLUETOOTH_SCAN` with `neverForLocation`, `BLUETOOTH_CONNECT`)
@@ -47,8 +48,8 @@ Used strictly to discover and maintain the connection to the rider's motorcycle 
 
 ## Reviewer walkthrough
 
-1. Complete the 2-page onboarding walkthrough (no sign-in required).
+1. Complete the 3-page onboarding walkthrough (bike overview, two navigation modes, permission explanation — no sign-in required).
 2. On the **Ride** tab, switch between **ClusterNav** and **Google Maps** modes.
 3. Without downloading a large map pack, tap **Run simulation demo** to exercise live turn arrows, voice prompts, Cockpit HUD and the Ride Health banner.
 4. For **Google Maps mode**, tap **Allow notification access** to inspect the prominent disclosure screen before Android's Notification Access settings.
-5. Open **Settings → Offline maps** to inspect the downloadable region catalogue (currently Delhi NCR and Uttarakhand), and **Settings → Show Diagnostics tab** to unlock the parked bench arrow test screen, Bluetooth console and manual checklist.
+5. Open **Settings → Offline maps** to inspect the downloadable region catalogue (currently Delhi NCR and Uttarakhand), and **Settings → Show Diagnostics tab** to unlock the parked bench arrow test screen, Bluetooth console, manual checklist, and optional Google Maps notification capture and on-phone icon naming card.
