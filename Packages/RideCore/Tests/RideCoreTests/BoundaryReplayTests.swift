@@ -150,7 +150,7 @@ struct BoundaryReplayTests {
         ])
     }
 
-    @Test func aClosedLoopMatchesRealFixesUntilItReturnsToTheStart() throws {
+    @Test func aClosedLoopMatchesSyntheticFixesUntilItReturnsToTheStart() throws {
         let points = [at(0, 0), at(0, 200), at(200, 200), at(200, 0), at(0, 0)]
         let route = PlannedRoute(steps: [PlannedStep(points: points, instructions: "")], expectedTravelSeconds: 120)
         let fixes = [(0.0, 0.0), (0, 50), (0, 100), (0, 150), (0, 200), (50, 200), (100, 200),
@@ -166,7 +166,7 @@ struct BoundaryReplayTests {
         #expect(runner.rerouteRequests.isEmpty)
     }
 
-    @Test func aShortClosedLoopDoesNotArriveAtItsFirstRealFix() throws {
+    @Test func aShortClosedLoopDoesNotArriveAtItsFirstSyntheticFix() throws {
         let route = PlannedRoute(steps: [PlannedStep(points: [at(0, 0), at(0, 5), at(5, 5), at(5, 0), at(0, 0)],
                                                      instructions: "")], expectedTravelSeconds: 10)
         let runner = CoreReplayRunner(route: route)
@@ -176,7 +176,7 @@ struct BoundaryReplayTests {
         #expect(runner.snapshots.last?.state == .arrived)
     }
 
-    @Test func aGeneratedGPXLoopGuidesRealFixesBackToItsStart() throws {
+    @Test func aGeneratedGPXLoopGuidesSyntheticFixesBackToItsStart() throws {
         let points = [at(0, 0), at(0, 200), at(200, 200), at(200, 0), at(0, 0)]
         let file = try GPXFile.generated(points: points, name: "Round trip", seconds: 120)
         let line = try #require(RouteLine(points: file.points, seconds: file.recordedSeconds))
