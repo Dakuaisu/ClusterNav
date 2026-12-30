@@ -36,6 +36,7 @@ final class DocumentVault {
     @ObservationIgnored private var hasSealedFiles = false
     @ObservationIgnored private var deleting = false
     @ObservationIgnored private var sceneIsActive = true
+    @ObservationIgnored private var pendingActivation: AsyncStream<Void>.Continuation?
 
     init(directory: URL, keys: any VaultKeyStore, timers: RideTimers, io: RecordIO = .vault,
          files: FileManager = .default, reminders: VaultExpiryReminders? = nil) {
@@ -56,21 +57,29 @@ final class DocumentVault {
     }
 
     func unlock(reason: String) async -> Bool {
-        guard !deleting, !deletionNeedsRetry, sceneIsActive else { return false }
-        generation += 1
+        guard !deleting, !deletionNeedsRetry, sceneIsActive, !Task.isCancelled else { return false }
+        invalidateUnlock()
         let attempt = generation
         do {
             let sealed = try sealedFiles()
             hasSealedFiles = !sealed.isEmpty
             let exists = try await keys.exists()
-            guard generation == attempt, sceneIsActive else { return false }
+            guard generation == attempt, sceneIsActive, !Task.isCancelled else { return false }
             if !exists, hasSealedFiles {
                 state = .keyLost
                 problem = "These documents can no longer be opened on this phone."
                 return false
             }
             let candidate = try await keys.key(reason: reason)
-            guard generation == attempt, sceneIsActive else { return false }
+            if generation == attempt, !sceneIsActive {
+                let (activations, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+                pendingActivation = continuation
+                for await _ in activations {
+                    if sceneIsActive { break }
+                }
+                if generation == attempt { pendingActivation = nil }
+            }
+            guard generation == attempt, sceneIsActive, !Task.isCancelled else { return false }
             let indexURL = folder.appendingPathComponent("index.sealed")
             let indexExists = sealed.contains { $0.lastPathComponent == indexURL.lastPathComponent }
             guard indexExists || sealed.isEmpty else { throw VaultError.corrupt }
@@ -104,7 +113,7 @@ final class DocumentVault {
             touch()
             return true
         } catch {
-            guard generation == attempt else { return false }
+            guard generation == attempt, !Task.isCancelled else { return false }
             key = nil
             documents = []
             missingDocuments = []
@@ -121,11 +130,18 @@ final class DocumentVault {
 
     func sceneChanged(active: Bool, background: Bool) {
         sceneIsActive = active
-        if !active { clear(preservingPendingUnlock: !background && state != .unlocked) }
+        if active { pendingActivation?.yield(()) }
+        else { clear(preservingPendingUnlock: !background && state != .unlocked) }
+    }
+
+    private func invalidateUnlock() {
+        generation += 1
+        pendingActivation?.finish()
+        pendingActivation = nil
     }
 
     private func clear(preservingPendingUnlock: Bool) {
-        if !preservingPendingUnlock { generation += 1 }
+        if !preservingPendingUnlock { invalidateUnlock() }
         idle?.cancel()
         idle = nil
         key = nil
@@ -167,7 +183,7 @@ final class DocumentVault {
         let attempt = generation
         do {
             try await keys.rebind(reason: reason)
-            return generation == attempt && state == .unlocked && sceneIsActive
+            return true
         } catch {
             if generation == attempt { problem = "Couldn't finish rebinding the documents. Unlock again to continue." }
             return false

@@ -29,9 +29,12 @@ private actor PausedVaultKeys: VaultKeyStore {
     nonisolated var biometricState: VaultBiometricState { .unknown }
     private var held: CheckedContinuation<SymmetricKey, Never>?
     private var started: CheckedContinuation<Void, Never>?
+    var hasRequest: Bool { held != nil }
+    private(set) var didReturnKey = false
     func exists() async throws -> Bool { false }
     func key(reason: String) async throws -> SymmetricKey {
-        await withCheckedContinuation { continuation in
+        defer { didReturnKey = true }
+        return await withCheckedContinuation { continuation in
             held = continuation
             started?.resume()
             started = nil
@@ -44,6 +47,24 @@ private actor PausedVaultKeys: VaultKeyStore {
         await withCheckedContinuation { started = $0 }
     }
     func release() { held?.resume(returning: SymmetricKey(size: .bits256)); held = nil }
+}
+
+@MainActor
+private final class PausedVaultRebind: VaultKeyStore {
+    nonisolated var biometricState: VaultBiometricState { .unknown }
+    private let stored = SymmetricKey(size: .bits256)
+    private var held: CheckedContinuation<Void, Never>?
+    var requested: Bool { held != nil }
+    private(set) var replied = false
+
+    func exists() async throws -> Bool { true }
+    func key(reason: String) async throws -> SymmetricKey { stored }
+    func delete() async throws {}
+    func rebind(reason: String) async throws {
+        await withCheckedContinuation { held = $0 }
+        replied = true
+    }
+    func succeed() { held?.resume(); held = nil }
 }
 
 private actor PausedVaultDeletion: VaultKeyStore {
@@ -209,15 +230,71 @@ struct DocumentVaultTests {
         #expect(unlocked && vault.state == .unlocked)
     }
 
-    /// A result arriving while the scene is inactive must not reveal the vault.
-    @Test func anUnlockCannotPublishWhileInactive() async {
+    @Test func rebindSuccessWhileInactiveKeepsVaultLockedAfterActivation() async throws {
+        let keys = PausedVaultRebind(), vault = DocumentVault(directory: storage, keys: keys, timers: timers())
+        try #require(await vault.unlock(reason: "Open documents"))
+        let item = try vault.add(secret, kind: .licence, title: "Licence", expiry: nil, contentType: .pdf, now: now)
+        var result: Bool?
+        let rebinding = Task { result = await vault.rebind(reason: "Update Face ID") }
+        defer { rebinding.cancel(); keys.succeed(); vault.lock() }
+        for _ in 0..<1_000 where !keys.requested { await Task.yield() }
+        try #require(keys.requested)
+        vault.sceneChanged(active: false, background: false)
+        keys.succeed()
+        for _ in 0..<1_000 where !keys.replied { await Task.yield() }
+        try #require(keys.replied)
+        #expect(vault.state == .locked && vault.documents.isEmpty)
+
+        vault.sceneChanged(active: true, background: false)
+        for _ in 0..<1_000 where result == nil { await Task.yield() }
+        #expect(result == true)
+        #expect(vault.state == .locked && vault.documents.isEmpty)
+        #expect(throws: VaultError.locked) { try vault.open(item.id) }
+    }
+
+    enum UnlockEvent: CaseIterable { case activate, background, cancel, lock, delete }
+
+    @Test(arguments: UnlockEvent.allCases)
+    func earlyFaceIDSuccessWaitsForActivation(_ event: UnlockEvent) async throws {
         let keys = PausedVaultKeys(), vault = DocumentVault(directory: storage, keys: keys, timers: timers())
-        let unlocking = Task { await vault.unlock(reason: "Open documents") }
-        await keys.waitForRequest()
+        var result: Bool?
+        let unlocking = Task { result = await vault.unlock(reason: "Open documents") }
+        defer { unlocking.cancel(); vault.lock() }
+        for _ in 0..<1_000 {
+            if await keys.hasRequest { break }
+            await Task.yield()
+        }
+        try #require(await keys.hasRequest)
         vault.sceneChanged(active: false, background: false)
         await keys.release()
-        let unlocked = await unlocking.value
-        #expect(!unlocked && vault.state == .empty && vault.documents.isEmpty)
+        for _ in 0..<1_000 {
+            if await keys.didReturnKey { break }
+            await Task.yield()
+        }
+        try #require(await keys.didReturnKey)
+        #expect(result == nil)
+        #expect(vault.state == .empty && vault.documents.isEmpty)
+
+        switch event {
+        case .activate:
+            vault.sceneChanged(active: true, background: false)
+            vault.sceneChanged(active: false, background: false)
+            await Task.yield()
+            #expect(result == nil && vault.state == .empty)
+            vault.sceneChanged(active: true, background: false)
+        case .background: vault.sceneChanged(active: false, background: true)
+        case .cancel: unlocking.cancel()
+        case .lock: vault.lock()
+        case .delete: try await vault.deleteAll()
+        }
+        for _ in 0..<1_000 where result == nil { await Task.yield() }
+        if event == .activate {
+            #expect(result == true && vault.state == .unlocked)
+        } else {
+            #expect(result == false)
+            vault.sceneChanged(active: true, background: false)
+            #expect(vault.state == .empty && vault.documents.isEmpty)
+        }
     }
 
     /// A background transition invalidates a pending authentication even after returning.

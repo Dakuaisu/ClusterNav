@@ -11,6 +11,7 @@ struct VaultView: View {
     @State private var editing: VaultDocument?
     @State private var confirmingDeleteAll = false
     @State private var showingRebind = false
+    @State private var rebindSucceeded = false
     @State private var message: String?
     @State private var importGeneration = 0
 
@@ -26,6 +27,7 @@ struct VaultView: View {
         .alert("Delete all documents?", isPresented: $confirmingDeleteAll) {
             Button("Delete all", role: .destructive) {
                 message = nil
+                rebindSucceeded = false
                 Task {
                     do { try await model.vault.deleteAll() }
                     catch { message = "Couldn't remove all documents and their key. Try again." }
@@ -39,7 +41,8 @@ struct VaultView: View {
             Button("Try to rebind") {
                 Task {
                     let succeeded = await model.vault.rebind(reason: "Rebind your documents to the current biometric settings")
-                    message = succeeded ? "The document key was rebound." : "Unlock the documents again to continue."
+                    rebindSucceeded = succeeded
+                    message = succeeded ? nil : "Unlock the documents again to continue."
                 }
             }
             Button("Not now", role: .cancel) {}
@@ -57,6 +60,13 @@ struct VaultView: View {
             Group {
                 if let problem = model.vault.problem ?? message {
                     Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+                }
+                if rebindSucceeded {
+                    Section {
+                        Label(model.vault.state == .unlocked ? "The document key was rebound."
+                              : "The document key was rebound. Unlock the documents again.",
+                              systemImage: "checkmark.circle")
+                    }
                 }
                 switch model.vault.state {
                 case .empty, .locked:
@@ -145,6 +155,7 @@ struct VaultView: View {
 
     private func unlock() {
         message = nil
+        rebindSucceeded = false
         Task {
             guard await model.vault.unlock(reason: "Open the documents on this phone") else { return }
             if await model.vault.takeBiometricRebindOffer(), scenePhase == .active { showingRebind = true }
