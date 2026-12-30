@@ -810,27 +810,7 @@ class OwnNavigationController(
         startTicker()
     }
 
-    fun endFreeRide() {
-        val fr = _ui.value.freeRide ?: return
-        val elapsedSec = ((clock.wallNowMs - fr.startedAtMs) / 1000.0).coerceAtLeast(fr.elapsedSeconds)
-        val metres = freeRideAccumulator?.estimatedMetres ?: fr.distanceMetres
-        freeRideAccumulator = null
-        freeRideLastSampleMs = 0L
-        location.release(LocationOwner.FREE_RIDE)
-        try {
-            com.clusternav.android.service.RideForegroundService.stop(context)
-        } catch (_: Exception) {
-        }
-        val saved = onFreeRideEnded?.invoke(fr.rideId, fr.startedAtMs, elapsedSec, metres, fr.recording) ?: false
-        _ui.value = OwnRideUiState(
-            riderSample = _ui.value.riderSample,
-            recoveryOffer = recoveryStore.pendingOffer(clock.wallNowMs),
-            isPhoneHot = _ui.value.isPhoneHot
-        )
-        if (saved) {
-            onFreeRideSaved?.invoke()
-        }
-    }
+    fun endFreeRide() = endRide(userEnded = true)
 
     fun changeStops(stops: List<RideDestination>) {
         val dest = _ui.value.destination ?: return
@@ -1104,6 +1084,9 @@ class OwnNavigationController(
     }
 
     fun startSimulationRide() {
+        if (_ui.value.phase != OwnRidePhase.IDLE) {
+            endRide(userEnded = false)
+        }
         val side = settingsStore.settings.value.drivingSide.resolved()
         val dest = RideDestination(
             coordinate = Coordinate.of(28.6139, 77.2090)!!,
@@ -1259,6 +1242,38 @@ class OwnNavigationController(
     }
 
     fun endRide(userEnded: Boolean = true, keepingGroup: Boolean = false) {
+        val freeRide = _ui.value.freeRide
+        if (_ui.value.phase == OwnRidePhase.FREE_RIDE || freeRide != null) {
+            val elapsedSec = freeRide?.let {
+                ((clock.wallNowMs - it.startedAtMs) / 1000.0).coerceAtLeast(it.elapsedSeconds)
+            } ?: 0.0
+            val metres = freeRideAccumulator?.estimatedMetres ?: freeRide?.distanceMetres ?: 0.0
+            freeRideAccumulator = null
+            freeRideLastSampleMs = 0L
+            cancelPendingRoute()
+            retireOperation()
+            location.release(LocationOwner.FREE_RIDE)
+            try {
+                com.clusternav.android.service.RideForegroundService.stop(context)
+            } catch (_: Exception) {
+            }
+            val saved = if (freeRide != null) {
+                onFreeRideEnded?.invoke(freeRide.rideId, freeRide.startedAtMs, elapsedSec, metres, freeRide.recording) ?: false
+            } else {
+                false
+            }
+            _ui.value = OwnRideUiState(
+                riderSample = _ui.value.riderSample,
+                recoveryOffer = recoveryStore.pendingOffer(clock.wallNowMs),
+                isPhoneHot = _ui.value.isPhoneHot,
+                voiceEnabled = settingsStore.settings.value.voiceEnabled
+            )
+            _state.value = NavigationSourceState(mode, NavigationState.Idle, null)
+            if (saved && userEnded) {
+                onFreeRideSaved?.invoke()
+            }
+            return
+        }
         val wasRiding = _ui.value.phase in setOf(OwnRidePhase.NAVIGATING, OwnRidePhase.AT_STOP, OwnRidePhase.ARRIVED)
         val ctx = _ui.value.activeContext
         val ownedSession = sessionId
@@ -1310,7 +1325,8 @@ class OwnNavigationController(
         _ui.value = OwnRideUiState(
             riderSample = _ui.value.riderSample,
             recoveryOffer = recoveryStore.pendingOffer(clock.wallNowMs),
-            isPhoneHot = _ui.value.isPhoneHot
+            isPhoneHot = _ui.value.isPhoneHot,
+            voiceEnabled = settingsStore.settings.value.voiceEnabled
         )
         _state.value = NavigationSourceState(mode, NavigationState.Idle, null)
     }

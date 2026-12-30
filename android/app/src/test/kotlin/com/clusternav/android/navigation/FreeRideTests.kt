@@ -200,4 +200,39 @@ class FreeRideTests {
         composeRule.onNodeWithText("End ride").performClick()
         assertTrue(ended)
     }
+
+    @Test
+    fun stoppingOrSwitchingModeDuringFreeRideEndsGroupAndDraftAndPreservesVoiceSetting() {
+        val (nav, location, pair) = makeEnv()
+        val (settings, _) = pair
+        try {
+            settings.update { it.copy(voiceEnabled = false) }
+            nav.syncVoiceConfig()
+            var freeRideEndedCalls = 0
+            var switchToHistory = false
+            nav.onFreeRideEnded = { _, _, _, _, _ ->
+                freeRideEndedCalls++
+                true
+            }
+            nav.onFreeRideSaved = { switchToHistory = true }
+
+            nav.startFreeRide(recording = true)
+            assertEquals(OwnRidePhase.FREE_RIDE, nav.ui.value.phase)
+            // OwnNavigationController.stop() is called by AppContainer.setNavigationMode(GOOGLE_MAPS).
+            nav.stop()
+
+            assertEquals(OwnRidePhase.IDLE, nav.ui.value.phase)
+            assertEquals("stop() must run onFreeRideEnded to close drafts and leave group", 1, freeRideEndedCalls)
+            assertFalse("Non-user stop() must not switch to History tab", switchToHistory)
+            assertFalse("voiceEnabled must be preserved from settings", nav.ui.value.voiceEnabled)
+            assertFalse(location.activeOwners.contains(LocationOwner.FREE_RIDE))
+
+            // Starting simulation ride during a free ride also tears down the free ride cleanly.
+            nav.startFreeRide(recording = true)
+            nav.startSimulationRide()
+            assertEquals(2, freeRideEndedCalls)
+        } finally {
+            nav.shutdown()
+        }
+    }
 }
