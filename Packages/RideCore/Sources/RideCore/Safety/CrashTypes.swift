@@ -43,7 +43,7 @@ public struct CrashTuning: Sendable {
     public var maximumGPSAge: Duration = .seconds(5)
     public var maximumFallbackPositionAccuracy = 15.0
     public var maximumPositionSampleGap: Duration = .seconds(2)
-    public var minimumPositionSampleSpan: Duration = .seconds(4)
+    public var minimumPositionSampleSpan: Duration = .milliseconds(3_900)
     public var minimumPositionSamples = 5
     public var maximumPositionSamples = 16
     public var maximumPositionClusterDiameter = 30.0
@@ -54,7 +54,7 @@ public struct CrashTuning: Sendable {
     public var minimumPositionTurnSine = 0.7
     public var minimumPositionReverseCosine = 0.97
     public var maximumPositionLoopClosureRatio = 0.05
-    public var minimumPositionLoopTravelRatio = 2.5
+    public var minimumPositionLoopTravelRatio = 2.0
     public var positionTrendUncertaintyFactor = 1.0
     public var positionPersistentTrendSamples = 6
     public var minimumPositionPersistentDrift = 0.45

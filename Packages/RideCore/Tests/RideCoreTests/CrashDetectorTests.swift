@@ -210,6 +210,81 @@ struct CrashDetectorTests {
         #expect(peaks(result.events).count == 1 && crashes(result.events).isEmpty)
     }
 
+    @Test(arguments: [false, true], [-1.0, 1.0])
+    func noisyUnevenProgressCannotConfirmAStop(eastward: Bool, direction: Double) {
+        let offsets: [Double] = [0, 7, 5, 6, 13, 11, 12, 19, 17]
+        var tuning = CrashTuning()
+        tuning.filterAlpha = 1
+        var detector = CrashDetector(tuning: tuning)
+        var events: [CrashDetector.Event] = []
+        for ms in stride(from: 0, through: 12_000, by: 100) {
+            if ms == 0 || ms == 1_000 { events += detector.accept(positionFix(ms, speed: 9), at: time(ms)) }
+            if ms >= 2_000, (ms - 2_000).isMultiple(of: 1_100) {
+                let index = (ms - 2_000) / 1_100
+                if index < offsets.count {
+                    let distance = direction * offsets[index]
+                    events += detector.accept(positionFix(ms, northMetres: eastward ? 0 : distance,
+                                                          eastMetres: eastward ? distance : 0, accuracy: 5), at: time(ms))
+                }
+            }
+            let total = ms == 1_000 ? CrashVector(x: 0, y: 0, z: -5) : CrashVector(x: 0, y: 0, z: -1)
+            events += detector.accept(motion(ms, total: total), at: time(ms))
+        }
+        #expect(peaks(events).count == 1 && crashes(events).isEmpty)
+    }
+
+    @Test(arguments: [false, true], [-1.0, 1.0])
+    func aTwoStepShuttleCannotConfirmAStop(eastward: Bool, direction: Double) {
+        let offsets: [Double] = [0, 6, 12, 6]
+        let result = replayPositions { ms in
+            let distance = direction * offsets[(ms / 1_000 - 2) % offsets.count]
+            return positionFix(ms, northMetres: eastward ? 0 : distance, eastMetres: eastward ? distance : 0, accuracy: 3)
+        }
+        #expect(peaks(result.events).count == 1 && crashes(result.events).isEmpty)
+    }
+
+    @Test func slightlySubsecondDelayedStationaryFixesCanConfirmAStop() throws {
+        var tuning = CrashTuning()
+        tuning.filterAlpha = 1
+        var positions = CrashPositionSpeed()
+        for index in 0..<5 {
+            let measured = 2_000 + index * 990
+            _ = positions.accept(positionFix(measured, accuracy: 5), at: time(measured + 100), tuning: tuning)
+        }
+        let estimate = try #require(positions.current(at: time(6_060)))
+        #expect(estimate.measuredAt == time(5_960) && estimate.expiresAt == time(7_960))
+        #expect(positions.current(at: time(7_960)) == nil)
+
+        var detector = CrashDetector(tuning: tuning)
+        var confirmedAt: [Int] = []
+        for ms in stride(from: 0, through: 13_000, by: 10) {
+            var events: [CrashDetector.Event] = []
+            if ms == 0 || ms == 1_000 { events += detector.accept(positionFix(ms, speed: 9), at: time(ms)) }
+            if ms >= 2_100, (ms - 2_100).isMultiple(of: 990) {
+                events += detector.accept(positionFix(ms - 100, accuracy: 5), at: time(ms))
+            }
+            if ms.isMultiple(of: 100) {
+                let total = ms == 1_000 ? CrashVector(x: 0, y: 0, z: -5) : CrashVector(x: 0, y: 0, z: -1)
+                events += detector.accept(motion(ms, total: total), at: time(ms))
+            }
+            if !crashes(events).isEmpty { confirmedAt.append(ms) }
+        }
+        #expect(confirmedAt == [11_100])
+    }
+
+    @Test func positionSpanAndDelayedFixFreshnessRemainBounded() {
+        let tuning = CrashTuning()
+        var positions = CrashPositionSpeed()
+        for measured in [2_000, 2_975, 3_950, 4_925, 5_899] {
+            _ = positions.accept(positionFix(measured, accuracy: 5), at: time(measured + 100), tuning: tuning)
+        }
+        #expect(positions.current(at: time(5_999)) == nil)
+        let atBoundary = positions.accept(positionFix(5_900, accuracy: 5), at: time(6_000), tuning: tuning)
+        #expect(atBoundary?.measuredAt == time(5_900))
+        #expect(positions.accept(positionFix(7_000, accuracy: 5), at: time(9_000), tuning: tuning) == nil)
+        #expect(positions.lastObservationRejected)
+    }
+
     @Test func sparseNoisyPositionsCannotConfirmAStop() {
         let result = replayPositions { ms in ms.isMultiple(of: 3_000) ? noisyPositionFix(ms, jitter: 5, accuracy: 8) : nil }
         #expect(peaks(result.events).count == 1 && crashes(result.events).isEmpty)

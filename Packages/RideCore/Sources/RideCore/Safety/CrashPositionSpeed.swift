@@ -177,9 +177,10 @@ struct CrashPositionSpeed: Sendable {
             max(largest, recent.reduce(0.0) { max($0, a.coordinate.distance(to: $1.coordinate)) })
         }
         let path = zip(recent, recent.dropFirst()).reduce(0.0) { $0 + $1.0.coordinate.distance(to: $1.1.coordinate) }
+        // Allow the same geometric tolerance used to decide whether the loop closed.
         return diameter >= tuning.minimumPositionDirectionDistance
             && first.coordinate.distance(to: last.coordinate) <= diameter * tuning.maximumPositionLoopClosureRatio
-            && path >= diameter * tuning.minimumPositionLoopTravelRatio
+            && path >= diameter * (tuning.minimumPositionLoopTravelRatio - tuning.maximumPositionLoopClosureRatio)
     }
 
     private func isPatternedMovement(_ tuning: CrashTuning) -> Bool {
@@ -213,10 +214,13 @@ struct CrashPositionSpeed: Sendable {
     }
 
     private func isPersistentlyMoving(_ tuning: CrashTuning) -> Bool {
-        guard trends.count >= tuning.positionPersistentTrendSamples else { return false }
+        guard trends.count >= max(2, tuning.positionPersistentTrendSamples / 2) else { return false }
         let east = trends.reduce(0.0) { $0 + $1.east } / Double(trends.count)
         let north = trends.reduce(0.0) { $0 + $1.north } / Double(trends.count)
-        return hypot(east, north) > tuning.minimumPositionPersistentDrift
+        // Strong trends veto earlier; slower drift still requires the full history.
+        let threshold = trends.count < tuning.positionPersistentTrendSamples
+            ? max(tuning.maximumStoppedSpeed, tuning.minimumPositionPersistentDrift) : tuning.minimumPositionPersistentDrift
+        return hypot(east, north) > threshold
     }
 
     private func trend() -> Trend? {
