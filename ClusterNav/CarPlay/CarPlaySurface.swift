@@ -52,6 +52,16 @@ protocol CarPlaySurface: AnyObject {
     func updateGuidance(_ snapshot: NavigationSnapshot?, symbolName: String?)
     func endGuidance(arrived: Bool)
     func showNavigationAlert(_ text: String, urgent: Bool)
+    func showNavigationAlert(urgent: Bool, currentText: @escaping () -> String?)
+    func revalidateNavigationAlerts()
     func updateCrashAlert(_ alert: CompanionCrashAlert?)
     func renderMap(_ content: CarPlayMapContent)
+}
+
+extension CarPlaySurface {
+    func showNavigationAlert(urgent: Bool, currentText: @escaping () -> String?) {
+        if let text = currentText() { showNavigationAlert(text, urgent: urgent) }
+    }
+
+    func revalidateNavigationAlerts() {}
 }

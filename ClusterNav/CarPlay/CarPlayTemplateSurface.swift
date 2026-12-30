@@ -23,11 +23,7 @@ final class CarPlayTemplateSurface: NSObject, CarPlaySurface, CPMapTemplateDeleg
     private var maneuverText: String?
     private var maneuverSymbol: String?
 
-    private struct Alert {
-        let text: String
-        let urgent: Bool
-    }
-    private var alerts: [Alert] = []
+    private var alerts = CarPlayAlertQueue()
     private var crash: CompanionCrashAlert?
     private var suppressedCrash: UUID?
     private var showingAlert: CPNavigationAlert?
@@ -161,7 +157,7 @@ final class CarPlayTemplateSurface: NSObject, CarPlaySurface, CPMapTemplateDeleg
         navigation = nil
         activeTrip = nil
         maneuver = nil
-        alerts = []
+        alerts.removeAll()
         crash = nil
         suppressedCrash = nil
         if showingAlert != nil { dismissCurrentAlert() }
@@ -179,12 +175,17 @@ final class CarPlayTemplateSurface: NSObject, CarPlaySurface, CPMapTemplateDeleg
     func renderMap(_ content: CarPlayMapContent) { mapController.show(content) }
 
     func showNavigationAlert(_ text: String, urgent: Bool) {
-        let alert = Alert(text: text, urgent: urgent)
-        if urgent { alerts.insert(alert, at: alerts.firstIndex { !$0.urgent } ?? alerts.endIndex) }
-        else { alerts.append(alert) }
+        showNavigationAlert(urgent: urgent) { text }
+    }
+
+    func showNavigationAlert(urgent: Bool, currentText: @escaping () -> String?) {
+        guard currentText() != nil else { return }
+        alerts.enqueue(urgent: urgent, currentText: currentText)
         if urgent, showingAlert != nil, showingCrash == nil, !showingUrgent { dismissCurrentAlert() }
         else { showNextAlert() }
     }
+
+    func revalidateNavigationAlerts() { alerts.revalidate() }
 
     func updateCrashAlert(_ alert: CompanionCrashAlert?) {
         if crash?.id != alert?.id { suppressedCrash = nil }
@@ -203,8 +204,7 @@ final class CarPlayTemplateSurface: NSObject, CarPlaySurface, CPMapTemplateDeleg
         let text: String, id: UUID?, urgent: Bool
         if let crash, crash.id != suppressedCrash {
             (text, id, urgent) = (crash.text, crash.id, true)
-        } else if !alerts.isEmpty {
-            let next = alerts.removeFirst()
+        } else if let next = alerts.next() {
             (text, id, urgent) = (next.text, nil, next.urgent)
         } else { return }
         let action = CPAlertAction(title: "Dismiss", style: .cancel) { [weak self] _ in

@@ -19,6 +19,7 @@ final class CarPlayCoordinator: CarPlaySurfaceDelegate {
     private var ready = false
     private var connectionID: UUID?
     private var eventObserver: UUID?
+    private var stateObserver: UUID?
     private var preview: CarPlayTrip?
     private var activeTrip: CarPlayTrip?
     private var arrivedSession: SessionID?
@@ -44,6 +45,10 @@ final class CarPlayCoordinator: CarPlaySurfaceDelegate {
             guard success else { disconnect(); return }
             ready = true
             model.foregroundSafetyCheck()
+            stateObserver = model.companion.observeState { [weak self] _ in
+                guard let self, connected, ready else { return }
+                surface.revalidateNavigationAlerts()
+            }
             eventObserver = model.companion.observeEvents { [weak self] in self?.receive($0) }
             showExistingAlerts()
             observe(id)
@@ -56,7 +61,9 @@ final class CarPlayCoordinator: CarPlaySurfaceDelegate {
         ready = false
         connectionID = nil
         if let eventObserver { model.companion.removeEventObserver(eventObserver) }
+        if let stateObserver { model.companion.removeStateObserver(stateObserver) }
         eventObserver = nil
+        stateObserver = nil
         fixTimer?.cancel()
         fixTimer = nil
         fixExpiresAt = nil
@@ -155,12 +162,12 @@ final class CarPlayCoordinator: CarPlaySurfaceDelegate {
             }
         case .navigating(let pending):
             if preview != nil { surface.hidePreview(); preview = nil }
-            if state.navigation?.state == .arrived { finishArrival(session: state.session) }
             if activeTrip == nil, arrivedSession != state.session,
                let trip = trip(to: pending, line: line, fix: fix) {
                 activeTrip = trip
                 surface.beginGuidance(trip)
             }
+            if state.navigation?.state == .arrived { finishArrival(session: state.session) }
             if activeTrip != nil {
                 surface.updateGuidance(state.navigation, symbolName: model.companion.symbolName)
             }
@@ -170,11 +177,19 @@ final class CarPlayCoordinator: CarPlaySurfaceDelegate {
             if state.session == nil { arrivedSession = nil }
         }
         if let traffic, traffic != lastTraffic, activeTrip != nil {
-            surface.showNavigationAlert("Traffic ahead. About \(traffic) minutes more.", urgent: false)
+            surface.showNavigationAlert(urgent: false) { [weak self] in
+                guard let self, connected, activeTrip != nil, model.trafficDelay == traffic else { return nil }
+                return "Traffic ahead. About \(traffic) minutes more."
+            }
         }
         lastTraffic = traffic
         let error: String? = if case .failed(_, let message) = stage { message } else { nil }
-        if let error, error != lastError { surface.showNavigationAlert(error, urgent: false) }
+        if let error, error != lastError {
+            surface.showNavigationAlert(urgent: false) { [weak self] in
+                guard let self, connected, case .failed(_, let current) = model.stage, current == error else { return nil }
+                return current
+            }
+        }
         lastError = error
     }
 
@@ -224,16 +239,28 @@ final class CarPlayCoordinator: CarPlaySurfaceDelegate {
         for event in events {
             switch event {
             case .sharpBend(let bend):
-                let name = bend.isHairpin ? "Hairpin" : "Sharp bend"
-                surface.showNavigationAlert("\(name) \(bend.isLeft ? "left" : "right") in \(Format.distance(Double(bend.distanceMetres))).", urgent: true)
-            case .groupSOS(let call): surface.showNavigationAlert(call.text, urgent: true)
-            case .weather(let hazard): surface.showNavigationAlert(Self.weatherText(hazard), urgent: false)
+                surface.showNavigationAlert(urgent: true, currentText: currentAlert { state in
+                    guard let current = state.bend, current.along.isFinite, bend.along.isFinite,
+                          current.along.rounded() == bend.along.rounded(), current.isLeft == bend.isLeft,
+                          current.isHairpin == bend.isHairpin else { return nil }
+                    return Self.bendText(current)
+                })
+            case .groupSOS(let call):
+                surface.showNavigationAlert(urgent: true, currentText: currentAlert { state in
+                    state.calls.first { $0.id == call.id }?.text
+                })
+            case .weather(let hazard):
+                surface.showNavigationAlert(urgent: false, currentText: currentAlert { state in
+                    state.weather.contains(hazard) ? Self.weatherText(hazard) : nil
+                })
             case .crash(let alert):
-                lastCrash = alert
-                surface.updateCrashAlert(alert)
-            case .arrival: finishArrival(session: model.companion.state.session)
+                guard let current = model.companion.state.crash, current.id == alert.id else { continue }
+                lastCrash = current
+                surface.updateCrashAlert(current)
+            case .arrival:
+                if model.companion.state.navigation?.state == .arrived { finishArrival(session: model.companion.state.session) }
             case .stopped:
-                if activeTrip != nil { surface.endGuidance(arrived: false); activeTrip = nil }
+                if model.companion.state.session == nil, activeTrip != nil { surface.endGuidance(arrived: false); activeTrip = nil }
             case .newStep, .approach, .distanceMilestone: break
             }
         }
@@ -250,9 +277,26 @@ final class CarPlayCoordinator: CarPlaySurfaceDelegate {
     }
 
     private func finishArrival(session: SessionID?) {
-        guard let session, arrivedSession != session else { return }
+        guard let session, arrivedSession != session, activeTrip != nil else { return }
         arrivedSession = session
-        if activeTrip != nil { surface.endGuidance(arrived: true); activeTrip = nil }
+        surface.endGuidance(arrived: true)
+        activeTrip = nil
+    }
+
+    private func currentAlert(_ text: @escaping (CompanionFeed.State) -> String?) -> () -> String? {
+        let session = model.companion.state.session
+        let generation = model.companion.state.generation
+        return { [weak self] in
+            guard let self, connected, ready else { return nil }
+            let state = model.companion.state
+            guard state.session == session, state.generation == generation else { return nil }
+            return text(state)
+        }
+    }
+
+    private static func bendText(_ bend: SharpBend) -> String {
+        let name = bend.isHairpin ? "Hairpin" : "Sharp bend"
+        return "\(name) \(bend.isLeft ? "left" : "right") in \(Format.distance(Double(bend.distanceMetres)))."
     }
 
     private static func weatherText(_ hazard: WeatherHazard) -> String {

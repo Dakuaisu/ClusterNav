@@ -21,6 +21,8 @@ private final class FakeCarPlaySurface: CarPlaySurface {
     var cancelEnabled = false
     var holdsRoot = false
     var rootCompletion: ((Bool) -> Void)?
+    var holdsCurrentAlerts = false
+    var queuedAlerts: [(urgent: Bool, currentText: () -> String?)] = []
 
     func installRoot(completion: @escaping (Bool) -> Void) {
         roots += 1
@@ -37,6 +39,18 @@ private final class FakeCarPlaySurface: CarPlaySurface {
     }
     func endGuidance(arrived: Bool) { ended.append(arrived) }
     func showNavigationAlert(_ text: String, urgent: Bool) { alerts.append((text, urgent)) }
+    func showNavigationAlert(urgent: Bool, currentText: @escaping () -> String?) {
+        if holdsCurrentAlerts { queuedAlerts.append((urgent, currentText)) }
+        else if let text = currentText() { showNavigationAlert(text, urgent: urgent) }
+    }
+    func revalidateNavigationAlerts() { queuedAlerts.removeAll { $0.currentText() == nil } }
+    func flushCurrentAlerts() {
+        let queued = queuedAlerts
+        queuedAlerts = []
+        for alert in queued {
+            if let text = alert.currentText() { showNavigationAlert(text, urgent: alert.urgent) }
+        }
+    }
     func updateCrashAlert(_ alert: CompanionCrashAlert?) { crash = alert }
     func renderMap(_ content: CarPlayMapContent) { mapFix = content.fix; mapPreview = content.isPreview; renders += 1 }
 }
@@ -264,6 +278,54 @@ struct CarPlayCoordinatorTests {
         #expect(surface.ended == [true])
     }
 
+    @Test func connectingAfterConfirmedArrivalFinishesTheTripOnce() throws {
+        let h = RideHarness()
+        h.spy.riddenLine = (try #require(RouteLine(points: [h.spy.origin, h.office], seconds: 1_200)), 0)
+        h.startRide()
+        h.emit(metres: 100)
+        h.timers.advance(by: .seconds(1))
+        h.emit(.arrived)
+        let surface = FakeCarPlaySurface()
+        let coordinator = CarPlaySceneBootstrap.connect(surface: surface) { h.model }
+        #expect(surface.trips.count == 1 && surface.ended == [true])
+        coordinator.disconnect()
+        #expect(surface.ended == [true])
+    }
+
+    @Test func arrivalBeforeRootReadinessStillFinishesTheTripOnce() throws {
+        let h = RideHarness()
+        h.spy.riddenLine = (try #require(RouteLine(points: [h.spy.origin, h.office], seconds: 1_200)), 0)
+        h.startRide()
+        let surface = FakeCarPlaySurface()
+        surface.holdsRoot = true
+        let coordinator = CarPlaySceneBootstrap.connect(surface: surface) { h.model }
+        h.emit(metres: 100)
+        h.timers.advance(by: .seconds(1))
+        h.emit(.arrived)
+        surface.rootCompletion?(true)
+        #expect(surface.trips.count == 1 && surface.ended == [true])
+        coordinator.disconnect()
+        #expect(surface.ended == [true])
+    }
+
+    @Test func aCurrentGroupSOSCanStillAppearAfterConfirmedArrival() throws {
+        let h = RideHarness()
+        h.spy.riddenLine = (try #require(RouteLine(points: [h.spy.origin, h.office], seconds: 1_200)), 0)
+        h.startRide()
+        h.emit(metres: 100)
+        let surface = FakeCarPlaySurface()
+        let coordinator = CarPlaySceneBootstrap.connect(surface: surface) { h.model }
+        h.timers.advance(by: .seconds(1))
+        h.emit(.arrived)
+        #expect(surface.ended == [true])
+        let call = CompanionCall(id: UUID(), text: "Ravi needs help")
+        let snapshot = try #require(h.model.companion.state.navigation)
+        h.model.companion.update(session: h.session, generation: RouteGeneration(0), snapshot: snapshot, at: h.clock.now,
+                                 eligible: true, bend: nil, calls: [call], weather: [])
+        #expect(surface.alerts.contains { $0.text == call.text && $0.urgent })
+        coordinator.disconnect()
+    }
+
     @Test func trafficDelayIsForwardedAsARoutineNavigationAlert() async throws {
         let h = RideHarness()
         h.spy.riddenLine = (try #require(RouteLine(points: [h.spy.origin, h.office], seconds: 1_200)), 0)
@@ -314,6 +376,78 @@ struct CarPlayCoordinatorTests {
                                  eligible: true, bend: bend, calls: [call], weather: [.rain])
         await settle()
         #expect(surface.crash == nil)
+        coordinator.disconnect()
+    }
+
+    @Test func queuedBendAndSOSAreDiscardedWhenNoLongerCurrent() throws {
+        let h = RideHarness()
+        h.spy.riddenLine = (try #require(RouteLine(points: [h.spy.origin, h.office], seconds: 1_200)), 0)
+        h.startRide()
+        h.emit()
+        let surface = FakeCarPlaySurface()
+        surface.holdsCurrentAlerts = true
+        let coordinator = CarPlaySceneBootstrap.connect(surface: surface) { h.model }
+        h.timers.advance(by: .seconds(1))
+        let now = h.clock.now
+        let snapshot = NavigationSnapshot(session: h.session, generation: RouteGeneration(0), observedAt: now, state: .active,
+                                          step: GuidanceStep(maneuver: .turnLeft, distanceMetres: 700, sequence: 1), measurementAt: now)
+        let bend = SharpBend(isLeft: true, isHairpin: false, distanceMetres: 50, isHeavy: true, along: 900)
+        let call = CompanionCall(id: UUID(), text: "Ravi needs help")
+        h.model.companion.update(session: h.session, generation: RouteGeneration(0), snapshot: snapshot, at: now,
+                                 eligible: true, bend: bend, calls: [call], weather: [])
+        #expect(surface.queuedAlerts.count == 2)
+        h.model.companion.update(session: h.session, generation: RouteGeneration(0), snapshot: snapshot, at: now,
+                                 eligible: true, bend: nil, calls: [], weather: [])
+        surface.flushCurrentAlerts()
+        #expect(!surface.alerts.contains { $0.text == call.text || $0.text.contains("Sharp bend") })
+        coordinator.disconnect()
+    }
+
+    @Test func queuedAlertsUseTheCurrentBendDistanceAndSOSName() throws {
+        let h = RideHarness()
+        h.spy.riddenLine = (try #require(RouteLine(points: [h.spy.origin, h.office], seconds: 1_200)), 0)
+        h.startRide()
+        h.emit()
+        let surface = FakeCarPlaySurface()
+        surface.holdsCurrentAlerts = true
+        let coordinator = CarPlaySceneBootstrap.connect(surface: surface) { h.model }
+        let id = UUID()
+        for (second, distance, name) in [(1, 50, "Ravi needs help"), (2, 20, "Ravi S needs help")] {
+            h.timers.advance(by: .seconds(1))
+            let now = h.clock.now
+            let snapshot = NavigationSnapshot(session: h.session, generation: RouteGeneration(0), observedAt: now, state: .active,
+                                              step: GuidanceStep(maneuver: .turnLeft, distanceMetres: 700 - second, sequence: 1), measurementAt: now)
+            let bend = SharpBend(isLeft: true, isHairpin: false, distanceMetres: distance, isHeavy: true, along: 900)
+            h.model.companion.update(session: h.session, generation: RouteGeneration(0), snapshot: snapshot, at: now,
+                                     eligible: true, bend: bend, calls: [CompanionCall(id: id, text: name)], weather: [])
+        }
+        #expect(surface.queuedAlerts.count == 2)
+        surface.flushCurrentAlerts()
+        #expect(surface.alerts.contains { $0.text == "Ravi S needs help" })
+        #expect(surface.alerts.contains { $0.text.contains(Format.distance(20)) })
+        coordinator.disconnect()
+    }
+
+    @Test func withdrawnSOSReappearingQueuesOnlyTheNewAlert() throws {
+        let h = RideHarness()
+        h.spy.riddenLine = (try #require(RouteLine(points: [h.spy.origin, h.office], seconds: 1_200)), 0)
+        h.startRide()
+        h.emit()
+        let surface = FakeCarPlaySurface()
+        surface.holdsCurrentAlerts = true
+        let coordinator = CarPlaySceneBootstrap.connect(surface: surface) { h.model }
+        let call = CompanionCall(id: UUID(), text: "Ravi needs help")
+        let snapshot = try #require(h.model.companion.state.navigation)
+        h.model.companion.update(session: h.session, generation: RouteGeneration(0), snapshot: snapshot, at: h.clock.now,
+                                 eligible: true, bend: nil, calls: [call], weather: [])
+        #expect(surface.queuedAlerts.count == 1)
+        h.model.companion.update(session: h.session, generation: RouteGeneration(0), snapshot: snapshot, at: h.clock.now,
+                                 eligible: true, bend: nil, calls: [], weather: [])
+        #expect(surface.queuedAlerts.isEmpty)
+        h.model.companion.update(session: h.session, generation: RouteGeneration(0), snapshot: snapshot, at: h.clock.now,
+                                 eligible: true, bend: nil, calls: [call], weather: [])
+        surface.flushCurrentAlerts()
+        #expect(surface.alerts.filter { $0.text == call.text }.count == 1)
         coordinator.disconnect()
     }
 }
