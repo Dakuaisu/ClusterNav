@@ -254,4 +254,79 @@ class GoogleMapsNotificationParserTests {
         assertEquals(32_000, parsed.parsed.remainingMetres)
         assertEquals(2_880, parsed.parsed.remainingSeconds)
     }
+
+    @Test
+    fun roadNamesNeverBecomeArrowsWithoutInstructionSentence() {
+        val roadNames = listOf(
+            "Right Bank Rd",
+            "Left Hand Ln",
+            "Old Ferry Rd",
+            "Straight Mile Rd",
+            "Continue St",
+            "Merge Point Rd",
+            "Roundabout Way",
+            "Sharp Left Ln",
+            "Slight Right Dr",
+            "Keep Clear Ave",
+            "Keep Left Blvd",
+            "U-Turn Plaza",
+            "Fork Creek Rd",
+            "Exit Plaza",
+            "Stay On Rd"
+        )
+        for (road in roadNames) {
+            assertEquals(
+                GoogleMapsParseResult.Clear(GoogleMapsClearCause.UNRECOGNIZED_MANEUVER),
+                GoogleMapsNotificationParser.parse(maps(title = "300 m", text = road), DrivingSide.LEFT, ist),
+                "Expected road name '$road' not to become a maneuver"
+            )
+        }
+
+        // With a turn icon present, the icon decides the maneuver and the road name is preserved.
+        val sampleBits = ByteArray(TurnIconGlyph.BYTE_COUNT) { if (it % 5 == 0) 0x18 else 0x00 }
+        val icon = TurnIconGlyph.fromBits(sampleBits)!!
+        val matcher = TurnIconMatcher.withUserTemplates(
+            listOf(TurnIconTemplate(icon.hash, icon.toHexBits(), TurnIconLabel(Maneuver.TURN_LEFT), createdAtMs = 1L))
+        )
+        val iconDecided = GoogleMapsNotificationParser.parse(
+            maps(title = "300 m", text = "Right Bank Rd").copy(iconGlyph = icon),
+            DrivingSide.LEFT,
+            ist,
+            iconMatcher = matcher
+        ) as GoogleMapsParseResult.Turn
+        assertEquals(Maneuver.TURN_LEFT, iconDecided.parsed.step?.maneuver)
+        assertEquals("Right Bank Rd", iconDecided.parsed.step?.roadText)
+
+        // Genuine instruction sentences still classify.
+        val valid = listOf(
+            "Turn left onto Right Bank Rd" to Maneuver.TURN_LEFT,
+            "Turn right" to Maneuver.TURN_RIGHT,
+            "Sharp left onto Hill Rd" to Maneuver.SHARP_LEFT,
+            "Slight right onto NH 44" to Maneuver.SLIGHT_RIGHT,
+            "Bear left onto Old Ferry Rd" to Maneuver.SLIGHT_LEFT,
+            "Keep left onto A1" to Maneuver.KEEP_LEFT,
+            "Stay right" to Maneuver.KEEP_RIGHT,
+            "Merge onto M1" to Maneuver.MERGE,
+            "Merge right onto M1" to Maneuver.MERGE,
+            "Continue straight" to Maneuver.STRAIGHT,
+            "Continue onto Ring Rd" to Maneuver.STRAIGHT,
+            "Go straight" to Maneuver.STRAIGHT,
+            "Stay on Ring Rd" to Maneuver.STRAIGHT,
+            "Take the exit on the left" to Maneuver.RAMP_LEFT,
+            "Take the ramp on the right" to Maneuver.RAMP_RIGHT,
+            "Exit left onto Ramp" to Maneuver.RAMP_LEFT,
+            "Take the fork on the right" to Maneuver.FORK_RIGHT,
+            "Make a U-turn" to Maneuver.U_TURN_RIGHT,
+            "U-turn left" to Maneuver.U_TURN_LEFT,
+            "Take the ferry" to Maneuver.FERRY,
+            "Take the ferry train" to Maneuver.FERRY_TRAIN,
+            "At the roundabout, take the 2nd exit" to Maneuver.ROUNDABOUT_CLOCKWISE,
+            "Enter the roundabout" to Maneuver.ROUNDABOUT_CLOCKWISE,
+            "Head straight toward City Centre" to Maneuver.STRAIGHT
+        )
+        for ((instruction, expected) in valid) {
+            val res = GoogleMapsNotificationParser.parse(maps(title = "200 m", text = instruction), DrivingSide.LEFT, ist) as GoogleMapsParseResult.Turn
+            assertEquals(expected, res.parsed.step?.maneuver, "Expected $expected for '$instruction'")
+        }
+    }
 }

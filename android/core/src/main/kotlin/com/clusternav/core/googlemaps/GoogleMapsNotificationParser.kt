@@ -268,18 +268,6 @@ object GoogleMapsNotificationParser {
             lower.contains("finding faster route") || lower.contains("recalculating")
     }
 
-    private fun isArrival(title: String, text: String, bigText: String): Boolean {
-        val primary = listOf(title, text, bigText).joinToString(" ").lowercase(Locale.ROOT)
-        return primary.contains("you have arrived") ||
-            primary.contains("you've arrived") ||
-            primary.contains("arrived at") ||
-            primary.contains("destination will be on") ||
-            primary.contains("destination is on") ||
-            primary.contains("destination reached") ||
-            Regex("""^\s*arrived\s*$""", RegexOption.IGNORE_CASE).matches(title) ||
-            Regex("""^\s*arrived\s*$""", RegexOption.IGNORE_CASE).matches(text)
-    }
-
     private fun extractStepDistance(title: String, text: String, bigText: String): Pair<Int?, String?> {
         if (title.isNotEmpty()) {
             val match = distanceRegex.matchEntire(title)
@@ -423,14 +411,16 @@ object GoogleMapsNotificationParser {
     private fun classifyManeuver(instruction: String, drivingSide: DrivingSide): Classified? {
         // Strip secondary clauses (", then ...") before reading the immediate maneuver.
         val primaryClause = secondaryClauseRegex.replace(instruction.substringBefore('·').substringBefore('•'), "").trim()
+        val rawLower = primaryClause.lowercase(Locale.ROOT)
         // Strip road/place names using ManeuverClassifier's rule so street names never decide a turn.
-        val padded = " ${primaryClause.lowercase(Locale.ROOT)} "
+        val padded = " $rawLower "
         val nameMatch = roadNameStripRegex.find(padded)
+        val hasRoadClause = nameMatch != null
         val lower = (if (nameMatch != null) padded.substring(0, nameMatch.range.first) + " " else padded).trim()
         val hasLeft = leftWordRegex.containsMatchIn(lower)
         val hasRight = rightWordRegex.containsMatchIn(lower)
 
-        if (Regex("""\b(?:roundabout|rotary|traffic circle)\b""").containsMatchIn(lower)) {
+        if (roundaboutInstructionRegex.containsMatchIn(lower)) {
             val maneuver = if (drivingSide == DrivingSide.LEFT) {
                 Maneuver.ROUNDABOUT_CLOCKWISE
             } else {
@@ -452,7 +442,7 @@ object GoogleMapsNotificationParser {
             return Classified(maneuver, exit, dir)
         }
 
-        if (Regex("""\b(?:u[-\s]turn|make\s+a\s+u)\b""").containsMatchIn(lower)) {
+        if (uTurnInstructionRegex.matches(lower)) {
             val maneuver = when {
                 hasLeft && !hasRight -> Maneuver.U_TURN_LEFT
                 hasRight && !hasLeft -> Maneuver.U_TURN_RIGHT
@@ -463,27 +453,48 @@ object GoogleMapsNotificationParser {
         }
 
         val maneuver = when {
-            Regex("""\bferry\b""").containsMatchIn(lower) && Regex("""\btrain\b""").containsMatchIn(lower) -> Maneuver.FERRY_TRAIN
-            Regex("""\bferry\b""").containsMatchIn(lower) -> Maneuver.FERRY
-            Regex("""\bsharp\s+left\b""").containsMatchIn(lower) -> Maneuver.SHARP_LEFT
-            Regex("""\bsharp\s+right\b""").containsMatchIn(lower) -> Maneuver.SHARP_RIGHT
-            Regex("""\b(?:slight|bear)\s+left\b""").containsMatchIn(lower) -> Maneuver.SLIGHT_LEFT
-            Regex("""\b(?:slight|bear)\s+right\b""").containsMatchIn(lower) -> Maneuver.SLIGHT_RIGHT
-            Regex("""\bfork\b""").containsMatchIn(lower) && hasLeft && !hasRight -> Maneuver.FORK_LEFT
-            Regex("""\bfork\b""").containsMatchIn(lower) && hasRight && !hasLeft -> Maneuver.FORK_RIGHT
-            Regex("""\b(?:exit|ramp)\b""").containsMatchIn(lower) && hasLeft && !hasRight -> Maneuver.RAMP_LEFT
-            Regex("""\b(?:exit|ramp)\b""").containsMatchIn(lower) && hasRight && !hasLeft -> Maneuver.RAMP_RIGHT
-            Regex("""\b(?:keep|stay)\s+left\b""").containsMatchIn(lower) -> Maneuver.KEEP_LEFT
-            Regex("""\b(?:keep|stay)\s+right\b""").containsMatchIn(lower) -> Maneuver.KEEP_RIGHT
-            Regex("""\bmerge\b""").containsMatchIn(lower) -> Maneuver.MERGE
-            Regex("""\bturn\s+left\b""").containsMatchIn(lower) || lower == "left" || Regex("""^left\b""").containsMatchIn(lower) -> Maneuver.TURN_LEFT
-            Regex("""\bturn\s+right\b""").containsMatchIn(lower) || lower == "right" || Regex("""^right\b""").containsMatchIn(lower) -> Maneuver.TURN_RIGHT
-            Regex("""\b(?:continue\s+straight|go\s+straight|straight|continue|stay\s+on)\b""").containsMatchIn(lower) ||
-                Regex("""^head\s+straight(?:\s+(?:onto|on|toward|towards|to|via)\b|$)""").containsMatchIn(lower) -> Maneuver.STRAIGHT
+            ferryTrainInstructionRegex.matches(lower) -> Maneuver.FERRY_TRAIN
+            ferryInstructionRegex.matches(lower) -> Maneuver.FERRY
+            sharpLeftInstructionRegex.matches(lower) -> Maneuver.SHARP_LEFT
+            sharpRightInstructionRegex.matches(lower) -> Maneuver.SHARP_RIGHT
+            slightLeftInstructionRegex.matches(lower) -> Maneuver.SLIGHT_LEFT
+            slightRightInstructionRegex.matches(lower) -> Maneuver.SLIGHT_RIGHT
+            forkInstructionRegex.matches(lower) && hasLeft && !hasRight -> Maneuver.FORK_LEFT
+            forkInstructionRegex.matches(lower) && hasRight && !hasLeft -> Maneuver.FORK_RIGHT
+            rampInstructionRegex.matches(lower) && hasLeft && !hasRight -> Maneuver.RAMP_LEFT
+            rampInstructionRegex.matches(lower) && hasRight && !hasLeft -> Maneuver.RAMP_RIGHT
+            keepLeftInstructionRegex.matches(lower) -> Maneuver.KEEP_LEFT
+            keepRightInstructionRegex.matches(lower) -> Maneuver.KEEP_RIGHT
+            mergeInstructionRegex.matches(lower) && (hasRoadClause || hasLeft || hasRight || lower == "merge") -> Maneuver.MERGE
+            turnLeftInstructionRegex.matches(lower) -> Maneuver.TURN_LEFT
+            turnRightInstructionRegex.matches(lower) -> Maneuver.TURN_RIGHT
+            straightInstructionRegex.matches(lower) ||
+                (lower == "continue" && hasRoadClause) ||
+                stayOnInstructionRegex.matches(rawLower) -> Maneuver.STRAIGHT
             else -> return null
         }
         return Classified(maneuver)
     }
+
+    private val roundaboutInstructionRegex = Regex(
+        """^(?:at\s+the\s+(?:roundabout|rotary|traffic\s+circle)\b|enter\s+(?:the\s+)?(?:roundabout|rotary|traffic\s+circle)\b|take\s+(?:the\s+)?(?:\d+(?:st|nd|rd|th)?|first|second|third|fourth|fifth|sixth|seventh|eighth)\s+exit\b.*?\b(?:roundabout|rotary|traffic\s+circle)\b|(?:roundabout|rotary|traffic\s+circle)$)"""
+    )
+    private val uTurnInstructionRegex = Regex("""^(?:make\s+a\s+)?u[-\s]turn(?:\s+(?:left|right))?$""")
+    private val ferryTrainInstructionRegex = Regex("""^(?:take|board|use)\s+(?:the\s+)?ferry\s+train$""")
+    private val ferryInstructionRegex = Regex("""^(?:take|board|use)\s+(?:the\s+)?ferry$""")
+    private val sharpLeftInstructionRegex = Regex("""^(?:(?:turn|make\s+a)\s+)?sharp\s+left(?:\s+turn)?$""")
+    private val sharpRightInstructionRegex = Regex("""^(?:(?:turn|make\s+a)\s+)?sharp\s+right(?:\s+turn)?$""")
+    private val slightLeftInstructionRegex = Regex("""^(?:(?:turn|make\s+a)\s+)?(?:slight|bear)\s+left(?:\s+turn)?$""")
+    private val slightRightInstructionRegex = Regex("""^(?:(?:turn|make\s+a)\s+)?(?:slight|bear)\s+right(?:\s+turn)?$""")
+    private val forkInstructionRegex = Regex("""^(?:take\s+(?:the\s+)?fork\b.*|fork\s+(?:to\s+the\s+)?(?:left|right)|(?:keep|stay|take)\s+(?:left|right)\s+at\s+(?:the\s+)?fork)$""")
+    private val rampInstructionRegex = Regex("""^(?:take\s+(?:the\s+)?(?:exit|ramp)\b.*|(?:exit|ramp)\s+(?:to\s+the\s+|on\s+the\s+)?(?:left|right))$""")
+    private val keepLeftInstructionRegex = Regex("""^(?:keep|stay)\s+(?:to\s+the\s+)?left$""")
+    private val keepRightInstructionRegex = Regex("""^(?:keep|stay)\s+(?:to\s+the\s+)?right$""")
+    private val mergeInstructionRegex = Regex("""^merge(?:\s+(?:left|right))?$""")
+    private val turnLeftInstructionRegex = Regex("""^(?:turn\s+left|make\s+a\s+left(?:\s+turn)?)$""")
+    private val turnRightInstructionRegex = Regex("""^(?:turn\s+right|make\s+a\s+right(?:\s+turn)?)$""")
+    private val straightInstructionRegex = Regex("""^(?:continue\s+straight(?:\s+ahead)?|go\s+straight(?:\s+ahead)?|head\s+straight(?:\s+ahead)?|drive\s+straight(?:\s+ahead)?)$""")
+    private val stayOnInstructionRegex = Regex("""^stay\s+on\s+(?!(?:rd|st|ave|ln|dr|blvd|way|ct|pl|plaza|lane|road|street|avenue)$).+""")
 
     private fun extractRoad(instruction: String): String? {
         val primary = secondaryClauseRegex.replace(instruction.substringBefore('·').substringBefore('•'), "").trim()
