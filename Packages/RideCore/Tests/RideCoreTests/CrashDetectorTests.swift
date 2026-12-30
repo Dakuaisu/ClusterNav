@@ -300,6 +300,75 @@ struct CrashDetectorTests {
         #expect((result.confirmedAt.first ?? 0) >= 11_000)
     }
 
+    @Test(arguments: [2, 3], [5.0, 20.0])
+    func unknownPositionsPreserveFreshMeasuredStop(nilCount: Int, accuracy: Double) throws {
+        var tuning = CrashTuning()
+        tuning.filterAlpha = 1
+        var detector = CrashDetector(tuning: tuning)
+        let resume = 4_000 + nilCount * 1_000
+        var events: [CrashDetector.Event] = []
+        var confirmedAt: [Int] = []
+        for ms in stride(from: 0, through: 9_000, by: 100) {
+            var received: [CrashDetector.Event] = []
+            if ms == 0 || ms == 1_000 { received += detector.accept(fix(ms, speed: 9), at: time(ms)) }
+            if ms == 2_000 || ms == 3_000 || (ms >= resume && ms.isMultiple(of: 1_000)) {
+                received += detector.accept(fix(ms, speed: 0), at: time(ms))
+            } else if ms >= 4_000, ms < resume, ms.isMultiple(of: 1_000) {
+                received += detector.accept(positionFix(ms, northMetres: ms == 5_000 ? accuracy : 0,
+                                                        accuracy: accuracy), at: time(ms))
+            }
+            let total = ms == 1_000 ? CrashVector(x: 0, y: 0, z: -5) : CrashVector(x: 0, y: 0, z: -1)
+            received += detector.accept(motion(ms, total: total), at: time(ms))
+            if !crashes(received).isEmpty { confirmedAt.append(ms) }
+            events += received
+        }
+        #expect(confirmedAt == [7_000])
+        let evidence = try #require(crashes(events).first)
+        #expect(crashes(events).count == 1 && evidence.measuredAt == time(1_000) && evidence.peakG == 5)
+    }
+
+    @Test(arguments: [5.0, 20.0])
+    func unknownPositionsCannotExtendMeasuredStopExpiry(accuracy: Double) {
+        var tuning = CrashTuning()
+        tuning.filterAlpha = 1
+        tuning.stillness = .seconds(6)
+        tuning.confirmationLimit = .seconds(15)
+        var detector = CrashDetector(tuning: tuning)
+        var events: [CrashDetector.Event] = []
+        for ms in stride(from: 0, through: 12_000, by: 100) {
+            if ms == 0 || ms == 1_000 { events += detector.accept(fix(ms, speed: 9), at: time(ms)) }
+            if ms == 2_000 || ms == 3_000 { events += detector.accept(fix(ms, speed: 0), at: time(ms)) }
+            if ms >= 4_000, ms.isMultiple(of: 1_000) {
+                events += detector.accept(positionFix(ms, accuracy: accuracy), at: time(ms))
+            }
+            let total = ms == 1_000 ? CrashVector(x: 0, y: 0, z: -5) : CrashVector(x: 0, y: 0, z: -1)
+            events += detector.accept(motion(ms, total: total), at: time(ms))
+        }
+        #expect(peaks(events).count == 1 && crashes(events).isEmpty)
+    }
+
+    @Test(arguments: [5.0, 20.0])
+    func credibleDisplacementRestartsMeasuredStoppedStillness(accuracy: Double) {
+        var tuning = CrashTuning()
+        tuning.filterAlpha = 1
+        var detector = CrashDetector(tuning: tuning)
+        var confirmedAt: [Int] = []
+        for ms in stride(from: 0, through: 12_000, by: 100) {
+            var received: [CrashDetector.Event] = []
+            if ms == 0 || ms == 1_000 { received += detector.accept(fix(ms, speed: 9), at: time(ms)) }
+            if ms == 2_000 || ms == 3_000 || (ms >= 6_000 && ms.isMultiple(of: 1_000)) {
+                received += detector.accept(fix(ms, speed: 0), at: time(ms))
+            } else if ms == 4_000 || ms == 5_000 {
+                received += detector.accept(positionFix(ms, northMetres: ms == 5_000 ? 100 : 0,
+                                                        accuracy: accuracy), at: time(ms))
+            }
+            let total = ms == 1_000 ? CrashVector(x: 0, y: 0, z: -5) : CrashVector(x: 0, y: 0, z: -1)
+            received += detector.accept(motion(ms, total: total), at: time(ms))
+            if !crashes(received).isEmpty { confirmedAt.append(ms) }
+        }
+        #expect(confirmedAt == [11_000])
+    }
+
     @Test func stationaryPositionsCannotOverrideTheDropOrMotionGuards() {
         let drop = replayPositions(freeFall: true) { positionFix($0) }
         let moving = replayPositions(rotating: true) { positionFix($0) }

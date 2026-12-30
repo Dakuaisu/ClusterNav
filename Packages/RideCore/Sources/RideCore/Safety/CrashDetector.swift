@@ -31,6 +31,8 @@ public struct CrashDetector: Sendable {
         var stillSince: MonotonicInstant?
         var tilted = false
         var positions = CrashPositionSpeed()
+        var measuredStopPosition: AdmittedFix?
+        var lastPosition: AdmittedFix?
     }
 
     public let tuning: CrashTuning
@@ -76,7 +78,12 @@ public struct CrashDetector: Sendable {
         }
         if var current = candidate {
             current.positions.reset()
+            if fix.measuredAt >= current.startedAt, sample.horizontalAccuracy > 0,
+               current.lastPosition.map({ fix.measuredAt > $0.measuredAt }) ?? true {
+                current.lastPosition = fix
+            }
             if value <= tuning.maximumStoppedSpeed, fix.measuredAt >= current.startedAt {
+                current.measuredStopPosition = fix
                 if current.stoppedSince == nil || previous.map({ $0.metresPerSecond > tuning.maximumStoppedSpeed
                     || $0.measuredAt < current.startedAt }) ?? true {
                     current.stoppedSince = fix.measuredAt
@@ -84,6 +91,7 @@ public struct CrashDetector: Sendable {
                     current.tilted = false
                 }
             } else {
+                current.measuredStopPosition = nil
                 current.stoppedSince = nil
                 current.stillSince = nil
                 current.tilted = false
@@ -119,7 +127,8 @@ public struct CrashDetector: Sendable {
         lastMotion = at
         let alpha = min(max(tuning.filterAlpha, 0), 1)
         filteredAcceleration = filteredAcceleration.map { $0 + alpha * (linear - $0) } ?? linear
-        history.removeAll { at.duration(since: $0.at) > tuning.beforeImpact }
+        let beforeImpact = tuning.beforeImpact
+        history.removeAll { at.duration(since: $0.at) > beforeImpact }
 
         let newImpact = total >= tuning.impactG && !aboveImpact
         var events: [Event] = []
@@ -204,10 +213,19 @@ public struct CrashDetector: Sendable {
     private mutating func acceptPosition(_ fix: AdmittedFix, at now: MonotonicInstant, previous: Speed?) -> [Event] {
         guard var current = candidate, current.beforeSpeed != nil, !current.suspectedDrop,
               fix.measuredAt > current.startedAt, speed.map({ fix.measuredAt > $0.measuredAt }) ?? true else { return [] }
+        let measuredStopped = currentSpeed(at: now).map {
+            $0.measuredAt >= current.startedAt && $0.metresPerSecond <= tuning.maximumStoppedSpeed
+        } ?? false
+        let moved = measuredStopped && (credibleMovement(from: current.measuredStopPosition, to: fix, at: now)
+                                        || credibleMovement(from: current.lastPosition, to: fix, at: now))
+        if fix.sample.horizontalAccuracy > 0, current.lastPosition.map({ fix.measuredAt > $0.measuredAt }) ?? true {
+            current.lastPosition = fix
+        }
         let inferred = current.positions.accept(fix, at: now, maximumAge: tuning.maximumGPSAge,
                                                 maximumAccuracy: tuning.maximumPositionAccuracy,
                                                 maximumStoppedSpeed: tuning.maximumStoppedSpeed)
-        if current.positions.lastObservationRejected {
+        if moved || (current.positions.lastObservationRejected && !measuredStopped) {
+            if moved { current.measuredStopPosition = nil }
             current.stoppedSince = nil
             current.stillSince = nil
             current.tilted = false
@@ -228,6 +246,16 @@ public struct CrashDetector: Sendable {
         }
         candidate = current
         return confirm(at: now)
+    }
+
+    private func credibleMovement(from previous: AdmittedFix?, to fix: AdmittedFix, at now: MonotonicInstant) -> Bool {
+        guard let previous, previous.sample.horizontalAccuracy > 0, fix.sample.horizontalAccuracy > 0,
+              previous.measuredAt < fix.measuredAt, now < previous.expiresAt,
+              now.duration(since: previous.measuredAt) < tuning.maximumGPSAge else { return false }
+        let seconds = fix.measuredAt.duration(since: previous.measuredAt).seconds
+        let uncertainty = previous.sample.horizontalAccuracy + fix.sample.horizontalAccuracy
+        return previous.sample.coordinate.distance(to: fix.sample.coordinate)
+            > uncertainty + tuning.maximumStoppedSpeed * seconds
     }
 
     private mutating func invalidatePositions(at now: MonotonicInstant) {
