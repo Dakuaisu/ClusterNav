@@ -1,0 +1,124 @@
+package com.clusternav.android.places
+
+import android.Manifest
+import android.app.Application
+import android.content.Context
+import android.location.LocationManager
+import android.os.Looper
+import android.os.SystemClock
+import androidx.test.core.app.ApplicationProvider
+import com.clusternav.android.ble.ScriptedBikeTransport
+import com.clusternav.android.location.AndroidLocationSource
+import com.clusternav.android.location.LocationOwner
+import com.clusternav.android.navigation.FakeRawRouteEngine
+import com.clusternav.android.navigation.FakeRoutingPackSource
+import com.clusternav.android.navigation.OnDeviceRouter
+import com.clusternav.android.navigation.OwnNavigationController
+import com.clusternav.android.navigation.OwnRidePhase
+import com.clusternav.android.navigation.makeGpsLocation
+import com.clusternav.android.packs.OfflinePackStore
+import com.clusternav.android.persistence.IncomingInbox
+import com.clusternav.android.persistence.IncomingItem
+import com.clusternav.android.persistence.IncomingStatus
+import com.clusternav.android.persistence.RecoveryStore
+import com.clusternav.android.persistence.RideSettingsStore
+import com.clusternav.android.voice.AndroidVoiceGuide
+import com.clusternav.core.destinations.Coordinate
+import com.clusternav.core.domain.ManualClock
+import com.clusternav.core.session.DestinationProvenance
+import com.clusternav.core.session.RideDestination
+import com.clusternav.core.session.SessionCoordinator
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.io.File
+import kotlin.io.path.createTempDirectory
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+@OptIn(ExperimentalCoroutinesApi::class)
+class IncomingInboxAndMidRideTests {
+
+    @Test
+    fun inboxResetsReservedOnReloadDedupsResolvesAndNeverInterruptsActiveRide() {
+        val dir = createTempDirectory("inbox-midride").toFile()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val lm = shadowOf(app.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
+        lm.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        val clock = ManualClock()
+        val scope = TestScope(StandardTestDispatcher())
+        val settings = RideSettingsStore(app)
+        val tiles = FakeRawRouteEngine.sampleTiles(File(dir, "tiles"))
+        val raw = FakeRawRouteEngine()
+        val packs = OfflinePackStore(File(dir, "packs"), catalogueAddress = null, scope = scope)
+        val router = OnDeviceRouter(FakeRoutingPackSource(tiles), raw, scope)
+        val location = AndroidLocationSource(app, clock)
+        val coord = SessionCoordinator(clock)
+        val bike = ScriptedBikeTransport(clock, coord)
+        val recovery = RecoveryStore(File(dir, "rec")) { false }
+        val voice = AndroidVoiceGuide(app, clock, speechSink = { _, _ -> }, stopSink = {})
+        val ownNav = OwnNavigationController(app, clock, location, router, packs, coord, bike, settings, recovery, voice, scope)
+        val inbox = IncomingInbox(dir)
+        val linkRouter = IncomingLinkRouter(inbox, ownNav, ShortLinkExpander(), clock, scope)
+
+        try {
+            // 1. Status RESERVED resets to PENDING on reload, and resolve removes duplicates.
+            val item1 = IncomingItem(text = "short1", receivedAtMs = clock.wallNowMs, link = "https://maps.app.goo.gl/abc", label = "Spot", status = IncomingStatus.RESERVED)
+            inbox.add(item1, clock.wallNowMs)
+            val reloaded = IncomingInbox(dir)
+            assertEquals(IncomingStatus.PENDING, reloaded.items.value.first().status)
+            val destCoord = Coordinate.of(28.6200, 77.2100)!!
+            reloaded.add(IncomingItem(text = "dup", receivedAtMs = clock.wallNowMs, coordinate = destCoord, label = "Spot"), clock.wallNowMs)
+            assertEquals(2, reloaded.items.value.size)
+            reloaded.resolve(item1.id, destCoord, "Spot")
+            assertEquals(1, reloaded.items.value.size)
+
+            // 2. Start an active ride.
+            location.acquire(LocationOwner.PLANNING)
+            val baseNanos = SystemClock.elapsedRealtimeNanos() + 2_000_000_000L
+            lm.simulateLocation(makeGpsLocation(28.6000, 77.2000, clock.wallNowMs, accuracyM = 8f, elapsedNanos = baseNanos))
+            shadowOf(Looper.getMainLooper()).idle()
+            ownNav.planTo(RideDestination(coordinate = Coordinate.of(28.6100, 77.2050)!!, label = "Original Dest", provenance = DestinationProvenance.MANUAL))
+            val deadline1 = System.currentTimeMillis() + 3_000L
+            while (ownNav.ui.value.candidates.isEmpty() && System.currentTimeMillis() < deadline1) {
+                scope.runCurrent()
+                Thread.sleep(20)
+            }
+            ownNav.startSelectedRoute()
+            assertEquals(OwnRidePhase.NAVIGATING, ownNav.ui.value.phase)
+
+            // 3. Sharing a new place DURING the ride MUST NOT interrupt the ride!
+            val sharedCoord = Coordinate.of(28.6050, 77.2030)!!
+            linkRouter.handleSharedText("https://maps.google.com/?q=28.6050,77.2030")
+            assertEquals(OwnRidePhase.NAVIGATING, ownNav.ui.value.phase)
+            assertEquals("Original Dest", ownNav.ui.value.destination?.label)
+            assertNotNull(linkRouter.linkMessage.value)
+            assertTrue(inbox.items.value.any { it.coordinate == sharedCoord })
+
+            // 4. Replacing destination while riding commits atomically after routing succeeds.
+            val replacement = RideDestination(coordinate = sharedCoord, label = "New Dest", provenance = DestinationProvenance.SHARED)
+            clock.advanceSeconds(3)
+            ownNav.replaceDestinationWhileRiding(replacement)
+            val deadline2 = System.currentTimeMillis() + 3_000L
+            while (ownNav.ui.value.destination?.label != "New Dest" && System.currentTimeMillis() < deadline2) {
+                scope.runCurrent()
+                Thread.sleep(20)
+            }
+            assertEquals("New Dest", ownNav.ui.value.destination?.label)
+            assertEquals(OwnRidePhase.NAVIGATING, ownNav.ui.value.phase)
+        } finally {
+            ownNav.shutdown()
+            dir.deleteRecursively()
+        }
+    }
+}

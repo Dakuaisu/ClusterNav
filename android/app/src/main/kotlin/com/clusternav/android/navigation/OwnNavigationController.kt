@@ -796,6 +796,18 @@ class OwnNavigationController(
         }
     }
 
+    fun replaceDestinationWhileRiding(destination: RideDestination): String? {
+        val ctx = _ui.value.activeContext ?: return "No active ride."
+        val next = RideContext.of(
+            id = ctx.id,
+            itinerary = Itinerary(final = destination, stops = emptyList()),
+            preferences = ctx.preferences,
+            savedRoute = null
+        ) ?: return "Invalid destination."
+        requestReplacementRoute(next, expectedPhase = OwnRidePhase.NAVIGATING)
+        return null
+    }
+
     fun resumeRecoveryOffer() {
         val offer = _ui.value.recoveryOffer ?: return
         val ctx = when (offer) {

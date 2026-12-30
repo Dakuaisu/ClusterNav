@@ -33,6 +33,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,8 +46,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.clusternav.android.navigation.OwnNavigationController
 import com.clusternav.android.navigation.OwnRidePhase
 import com.clusternav.android.navigation.OwnRideUiState
+import com.clusternav.android.persistence.IncomingItem
 import com.clusternav.android.ui.theme.RidePalette
 import com.clusternav.android.ui.theme.RideTheme
 import com.clusternav.core.session.RideHealth
@@ -67,11 +70,66 @@ fun ActiveRideOverlay(
     onEndRide: () -> Unit,
     onOpenSettings: () -> Unit,
     onAllowSpeaker: () -> Unit,
-    onOpenBike: () -> Unit
+    onOpenBike: () -> Unit,
+    waitingItems: List<IncomingItem> = emptyList(),
+    onAddWaitingAsStop: (IncomingItem) -> Unit = {},
+    onReplaceWithWaiting: (IncomingItem) -> Unit = {},
+    onDiscardWaiting: (IncomingItem) -> Unit = {}
 ) {
     var showBlockedSheet by remember { mutableStateOf(false) }
     var showDetailsSheet by remember { mutableStateOf(false) }
     var showHealthSheet by remember { mutableStateOf(false) }
+    var showQueuedSheet by remember { mutableStateOf(false) }
+
+    if (showQueuedSheet) {
+        androidx.compose.material3.Scaffold(
+            topBar = {
+                androidx.compose.material3.TopAppBar(
+                    title = { Text("Waiting places (${waitingItems.size})") },
+                    navigationIcon = {
+                        TextButton(onClick = { showQueuedSheet = false }) { Text("Back") }
+                    }
+                )
+            }
+        ) { pad ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(pad)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (waitingItems.isEmpty()) {
+                    Text("No waiting places.")
+                }
+                waitingItems.forEach { item ->
+                    androidx.compose.material3.Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(item.label ?: "Shared place", fontWeight = FontWeight.SemiBold)
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Button(
+                                    onClick = {
+                                        showQueuedSheet = false
+                                        onAddWaitingAsStop(item)
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Add as next stop") }
+                                OutlinedButton(
+                                    onClick = {
+                                        showQueuedSheet = false
+                                        onReplaceWithWaiting(item)
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Replace destination") }
+                                TextButton(onClick = { onDiscardWaiting(item) }) { Text("Discard") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
 
     val eligible = state.directionEligible
     val eligibleSnapshot = state.eligibleSnapshot
@@ -385,6 +443,14 @@ fun ActiveRideOverlay(
                         Icon(Icons.Rounded.Fullscreen, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text("Open Cockpit HUD")
+                    }
+                    if (waitingItems.isNotEmpty() && state.phase == OwnRidePhase.NAVIGATING) {
+                        Button(
+                            onClick = { showDetailsSheet = false; showQueuedSheet = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Waiting places (${waitingItems.size})")
+                        }
                     }
                     if (state.activeContext?.itinerary?.stop != null && state.phase == OwnRidePhase.NAVIGATING) {
                         OutlinedButton(

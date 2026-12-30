@@ -28,6 +28,7 @@ import com.clusternav.android.persistence.RideTrackStore
 import com.clusternav.android.persistence.RouteLibrary
 import com.clusternav.android.persistence.SavedPlacesStore
 import com.clusternav.android.places.AndroidPlaceLookup
+import com.clusternav.android.places.IncomingLinkRouter
 import com.clusternav.android.places.ShortLinkExpander
 import com.clusternav.android.status.PhoneStatusProvider
 import com.clusternav.android.ui.bike.BikeReportsStore
@@ -157,6 +158,13 @@ class AppContainer(
         settingsStore = settingsStore,
         recoveryStore = recoveryStore,
         voice = voiceGuide,
+        scope = appScope
+    )
+    val incomingLinkRouter = IncomingLinkRouter(
+        inbox = incomingInbox,
+        ownNav = ownNavigation,
+        expander = shortLinkExpander,
+        clock = clock,
         scope = appScope
     )
 

@@ -513,14 +513,27 @@ class ParkedBikeStore(storageDir: File) {
 }
 
 @Serializable
+enum class IncomingStatus {
+    PENDING,
+    RESERVED,
+    ACCEPTED,
+    FAILED
+}
+
+@Serializable
 data class IncomingItem(
     val id: String = UUID.randomUUID().toString(),
     val text: String,
     val receivedAtMs: Long,
     val coordinate: Coordinate? = null,
     val label: String? = null,
-    val provenance: DestinationProvenance = DestinationProvenance.SHARED
-)
+    val provenance: DestinationProvenance = DestinationProvenance.SHARED,
+    val link: String? = null,
+    val status: IncomingStatus = IncomingStatus.PENDING,
+    val failureReason: String? = null
+) {
+    val isResolved: Boolean get() = coordinate != null
+}
 
 class IncomingInbox(storageDir: File) {
     private val file = File(storageDir, "incoming-inbox.json")
@@ -529,13 +542,68 @@ class IncomingInbox(storageDir: File) {
     private val _items = MutableStateFlow(load())
     val items: StateFlow<List<IncomingItem>> = _items.asStateFlow()
 
-    fun add(item: IncomingItem, nowMs: Long) {
-        val next = (listOf(item) + _items.value)
+    val waiting: List<IncomingItem>
+        get() = _items.value.filter { it.status != IncomingStatus.RESERVED }
+
+    fun add(item: IncomingItem, nowMs: Long): IncomingItem {
+        val cleanedLabel = item.label?.trim()?.take(60)
+        val existing = _items.value.firstOrNull {
+            it.coordinate == item.coordinate && it.link == item.link && it.label == cleanedLabel
+        }
+        if (existing != null) {
+            val refreshed = existing.copy(
+                receivedAtMs = nowMs,
+                status = if (existing.status == IncomingStatus.FAILED) IncomingStatus.PENDING else existing.status,
+                failureReason = null
+            )
+            val next = (listOf(refreshed) + _items.value.filterNot { it.id == existing.id })
+                .filter { nowMs - it.receivedAtMs < MAX_AGE_MS }
+                .take(MAX_ITEMS)
+            _items.value = next
+            persist(next)
+            return refreshed
+        }
+        val stored = item.copy(label = cleanedLabel)
+        val next = (listOf(stored) + _items.value)
             .filter { nowMs - it.receivedAtMs < MAX_AGE_MS }
             .take(MAX_ITEMS)
         _items.value = next
         persist(next)
+        return stored
     }
+
+    fun resolve(id: String, coordinate: Coordinate, label: String?) {
+        val target = _items.value.firstOrNull { it.id == id } ?: return
+        val resolvedLabel = target.label?.takeIf { it.isNotBlank() } ?: label?.trim()?.take(60)
+        val updated = target.copy(
+            coordinate = coordinate,
+            link = null,
+            label = resolvedLabel,
+            status = IncomingStatus.PENDING,
+            failureReason = null
+        )
+        val next = _items.value.mapNotNull { item ->
+            when {
+                item.id == id -> updated
+                item.status == IncomingStatus.PENDING &&
+                    item.coordinate == coordinate &&
+                    item.label == resolvedLabel -> null
+                else -> item
+            }
+        }
+        _items.value = next
+        persist(next)
+    }
+
+    fun setStatus(id: String, status: IncomingStatus, failureReason: String? = null) {
+        val next = _items.value.map { item ->
+            if (item.id == id) item.copy(status = status, failureReason = failureReason) else item
+        }
+        _items.value = next
+        persist(next)
+    }
+
+    fun consume(id: String) = remove(id)
 
     fun remove(id: String) {
         val next = _items.value.filterNot { it.id == id }
@@ -551,16 +619,19 @@ class IncomingInbox(storageDir: File) {
         }
     }
 
-    private fun load(): List<IncomingItem> = AtomicJsonStore.readTextOrNull(file)?.let {
-        try {
-            AtomicJsonStore.json.decodeFromString(
-                kotlinx.serialization.builtins.ListSerializer(IncomingItem.serializer()),
-                it
-            )
-        } catch (_: Exception) {
-            null
-        }
-    } ?: emptyList()
+    private fun load(): List<IncomingItem> {
+        val loaded = AtomicJsonStore.readTextOrNull(file)?.let {
+            try {
+                AtomicJsonStore.json.decodeFromString(
+                    kotlinx.serialization.builtins.ListSerializer(IncomingItem.serializer()),
+                    it
+                )
+            } catch (_: Exception) {
+                null
+            }
+        } ?: emptyList()
+        return loaded.map { if (it.status == IncomingStatus.RESERVED) it.copy(status = IncomingStatus.PENDING) else it }
+    }
 
     private fun persist(value: List<IncomingItem>) {
         try {

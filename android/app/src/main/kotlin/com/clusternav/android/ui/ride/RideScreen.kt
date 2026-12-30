@@ -72,10 +72,14 @@ import com.clusternav.android.map.OfflineMapView
 import com.clusternav.android.navigation.OwnNavigationController
 import com.clusternav.android.navigation.OwnRidePhase
 import com.clusternav.android.packs.OfflinePackStore
+import com.clusternav.android.persistence.IncomingInbox
+import com.clusternav.android.persistence.IncomingItem
+import com.clusternav.android.persistence.IncomingStatus
 import com.clusternav.android.persistence.RideSettingsStore
 import com.clusternav.android.persistence.SavedPlacesStore
 import com.clusternav.android.places.AndroidPlaceLookup
 import com.clusternav.android.places.FoundPlace
+import com.clusternav.android.places.IncomingLinkRouter
 import com.clusternav.android.ui.googlemaps.GoogleMapsScreen
 import com.clusternav.android.ui.theme.RidePalette
 import com.clusternav.core.destinations.Coordinate
@@ -106,6 +110,8 @@ fun RideScreen(
     onOpenGroupSheet: (() -> Unit)? = null,
     onSelectMode: (NavigationMode) -> Unit = { mode -> settingsStore.update { it.copy(navigationMode = mode) } },
     savedPlacesStore: SavedPlacesStore? = null,
+    incomingInbox: IncomingInbox? = null,
+    incomingLinkRouter: IncomingLinkRouter? = null,
     groupFriendMarkers: List<MapPin> = emptyList(),
     showGroupButton: Boolean = false
 ) {
@@ -384,6 +390,9 @@ fun RideScreen(
                 ownState.phase == OwnRidePhase.AT_STOP ||
                 ownState.phase == OwnRidePhase.ARRIVED
             ) {
+                val waitingItems = incomingInbox?.items?.collectAsState()?.value
+                    ?.filter { it.status != IncomingStatus.RESERVED && it.coordinate != null }
+                    .orEmpty()
                 ActiveRideOverlay(
                     state = ownState,
                     onRepeatVoice = { ownNav.repeatInstruction() },
@@ -397,7 +406,25 @@ fun RideScreen(
                     onEndRide = { ownNav.endRide() },
                     onOpenSettings = onOpenSettings,
                     onAllowSpeaker = { ownNav.voice.allowSpeakerNow() },
-                    onOpenBike = onOpenBikeTab
+                    onOpenBike = onOpenBikeTab,
+                    waitingItems = waitingItems,
+                    onAddWaitingAsStop = { item ->
+                        item.coordinate?.let { c ->
+                            ownNav.addStopWhileRiding(
+                                RideDestination(coordinate = c, label = item.label ?: "Stop", provenance = item.provenance)
+                            )
+                            incomingInbox?.consume(item.id)
+                        }
+                    },
+                    onReplaceWithWaiting = { item ->
+                        item.coordinate?.let { c ->
+                            ownNav.replaceDestinationWhileRiding(
+                                RideDestination(coordinate = c, label = item.label ?: "Destination", provenance = item.provenance)
+                            )
+                            incomingInbox?.consume(item.id)
+                        }
+                    },
+                    onDiscardWaiting = { item -> incomingInbox?.remove(item.id) }
                 )
             } else {
                 Surface(
@@ -689,6 +716,55 @@ fun RideScreen(
                             if (showGroupButton && onOpenGroupSheet != null) {
                                 OutlinedButton(onClick = onOpenGroupSheet, modifier = Modifier.weight(1f)) {
                                     Text("Group ride")
+                                }
+                            }
+                        }
+
+                        if (searchResults.isEmpty() && incomingInbox != null) {
+                            val waitingList = incomingInbox.items.collectAsState().value
+                                .filter { it.status != IncomingStatus.RESERVED }
+                            val bannerMsg = incomingLinkRouter?.linkMessage?.collectAsState()?.value
+                            bannerMsg?.let { msg ->
+                                Card(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(msg, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                        TextButton(onClick = { incomingLinkRouter?.clearMessage() }) { Text("OK") }
+                                    }
+                                }
+                            }
+                            if (waitingList.isNotEmpty()) {
+                                Text("Waiting places", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    waitingList.forEach { item ->
+                                        Card(modifier = Modifier.fillMaxWidth()) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(item.label ?: "Shared place", fontWeight = FontWeight.Medium)
+                                                    item.failureReason?.let {
+                                                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                                                    }
+                                                }
+                                                if (item.coordinate != null) {
+                                                    TextButton(onClick = {
+                                                        if (incomingLinkRouter != null) {
+                                                            incomingLinkRouter.openItem(item)
+                                                        } else {
+                                                            ownNav.propose(item.coordinate, item.label ?: "Shared place", item.provenance)
+                                                        }
+                                                    }) { Text("Open") }
+                                                }
+                                                TextButton(onClick = { incomingInbox.remove(item.id) }) { Text("Discard") }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

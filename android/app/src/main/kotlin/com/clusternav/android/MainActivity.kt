@@ -203,34 +203,10 @@ class MainActivity : ComponentActivity() {
             requestedGroupSheet = true
             return
         }
-        when (val parsed = MapLinkParser.parse(bounded)) {
-            is MapLinkResult.Place -> {
-                val label = parsed.name ?: "%.5f, %.5f".format(parsed.coordinate.latitude, parsed.coordinate.longitude)
-                val item = IncomingItem(
-                    text = bounded,
-                    receivedAtMs = container.clock.wallNowMs,
-                    coordinate = parsed.coordinate,
-                    label = label
-                )
-                container.incomingInbox.add(item, container.clock.wallNowMs)
-                container.ownNavigation.planTo(
-                    RideDestination(coordinate = parsed.coordinate, label = label, provenance = DestinationProvenance.SHARED)
-                )
+        if (container.incomingLinkRouter.handleSharedText(bounded)) {
+            if (container.ownNavigation.ui.value.phase != com.clusternav.android.navigation.OwnRidePhase.NAVIGATING) {
                 requestedTab = MainTab.RIDE
             }
-            is MapLinkResult.NeedsExpansion -> {
-                lifecycleScope.launch {
-                    val expanded = container.shortLinkExpander.expand(parsed.url) ?: return@launch
-                    val res = MapLinkParser.parse(expanded)
-                    if (res is MapLinkResult.Place) {
-                        val label = res.name ?: "%.5f, %.5f".format(res.coordinate.latitude, res.coordinate.longitude)
-                        container.ownNavigation.planTo(
-                            RideDestination(coordinate = res.coordinate, label = label, provenance = DestinationProvenance.SHARED)
-                        )
-                    }
-                }
-            }
-            null -> Unit
         }
     }
 }
@@ -478,6 +454,8 @@ private fun AppShell(
                     onOpenGroupSheet = { showGroupSheet = true },
                     onSelectMode = { mode -> container.setNavigationMode(mode) },
                     savedPlacesStore = container.savedPlacesStore,
+                    incomingInbox = container.incomingInbox,
+                    incomingLinkRouter = container.incomingLinkRouter,
                     groupFriendMarkers = friendMarkers,
                     showGroupButton = container.groupRide.isAvailable
                 )
