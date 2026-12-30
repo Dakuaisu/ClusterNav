@@ -57,7 +57,7 @@ The app marks a dashboard experimental until every model in its rows is rider-ve
 
 | Check | Status | What to try |
 | --- | --- | --- |
-| Document vault on an iPhone | **Open** | Open with Face ID, then with the passcode while the face is covered. Enrol another appearance and check that Face ID alone no longer opens it but the passcode still does. Remove the passcode and check for the screen that says the documents can no longer be opened. |
+| Document vault on an iPhone | **Open** | Unlock with Face ID, lock the vault and unlock it again. Close the app fully, reopen it and unlock once more. Check that the same documents open each time. Unlock with the passcode while the face is covered. Enrol another appearance and check that Face ID alone no longer opens it but the passcode still does. Remove the passcode and check for the screen that says the documents can no longer be opened. |
 | Helmet headset wake | **Open** | On Cardo or Sena, check whether Silent preserves the first syllable and at which lead time. |
 | Hazard pins between two phones | **Open** | Mark a pin on one phone. Check that the other warns once on approach. |
 | Mapped speed breaker on a divided road | **Open** | Pass the same mapped speed breaker in both directions and check which carriageway gets a warning. |

@@ -1,5 +1,7 @@
 import CryptoKit
 import Foundation
+import LocalAuthentication
+import Security
 import Testing
 @testable import ClusterNav
 
@@ -20,6 +22,70 @@ struct VaultKeyStoreTests {
         try await store.delete()
         let afterDelete = try await store.exists()
         #expect(!afterDelete)
+    }
+
+    @Test func simulatorReopensAndRebindsKeyWhenSlotAttributesRequireAuthentication() async throws {
+        let service = "vault-test-\(UUID().uuidString)"
+        defer {
+            let query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: service]
+            SecItemDelete(query as CFDictionary)
+        }
+        let original = KeychainVaultKeyStore(service: service, readBiometry: { _ in
+            VaultBiometricFingerprint(hash: Data([1]), api: 18, system: 27)
+        })
+        let key = try await original.key(reason: "Create test documents")
+        let store = KeychainVaultKeyStore(service: service, copyMatching: { query, result in
+            let context = query[kSecUseAuthenticationContext] as? LAContext
+            if query[kSecReturnAttributes] as? Bool == true, context?.interactionNotAllowed == true {
+                return errSecInteractionNotAllowed
+            }
+            return SecItemCopyMatching(query as CFDictionary, &result)
+        }, readBiometry: { _ in
+            VaultBiometricFingerprint(hash: Data([2]), api: 18, system: 27)
+        })
+
+        let reopened = try await store.key(reason: "Open test documents")
+        #expect(reopened == key && store.biometricState == .changed)
+        #expect(try await store.exists())
+        try await store.rebind(reason: "Rebind test documents")
+        let rebound = try await store.key(reason: "Open test documents")
+        #expect(rebound == key && store.biometricState == .unchanged)
+        try await store.delete()
+        #expect(!(try await original.exists()))
+    }
+
+    @Test func cancelledSlotDiscoveryDoesNotGenerateAnotherKey() async throws {
+        let service = "vault-test-\(UUID().uuidString)"
+        let query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: service]
+        defer { SecItemDelete(query as CFDictionary) }
+        let original = KeychainVaultKeyStore(service: service)
+        let key = try await original.key(reason: "Create test documents")
+        let store = KeychainVaultKeyStore(service: service, copyMatching: { request, result in
+            if request[kSecReturnAttributes] as? Bool == true {
+                let context = request[kSecUseAuthenticationContext] as? LAContext
+                return context?.interactionNotAllowed == true ? errSecInteractionNotAllowed : errSecUserCanceled
+            }
+            return SecItemCopyMatching(request as CFDictionary, &result)
+        })
+
+        #expect(try await store.exists())
+        do {
+            _ = try await store.key(reason: "Open test documents")
+            Issue.record("Cancelled discovery returned a key")
+        } catch let error as VaultKeyError {
+            #expect(error == .keychain(errSecUserCanceled))
+        }
+        var attributes = query
+        attributes[kSecReturnAttributes] = true
+        attributes[kSecMatchLimit] = kSecMatchLimitAll
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(attributes as CFDictionary, &result)
+        #expect(status == errSecSuccess)
+        #expect((result as? [[String: Any]])?.count == 1)
+        let reopened = try await original.key(reason: "Retry opening test documents")
+        #expect(reopened == key)
+        try await store.delete()
+        #expect(!(try await original.exists()))
     }
 
     /// Two first unlocks in the same process must never create different vault keys.

@@ -24,6 +24,8 @@ extension VaultKeyStore {
 }
 
 final class KeychainVaultKeyStore: VaultKeyStore, @unchecked Sendable {
+    typealias CopyMatching = @Sendable ([CFString: Any], inout CFTypeRef?) -> OSStatus
+
     private struct Metadata: Codable, Sendable {
         var ready: Bool
         let generation: Int
@@ -38,15 +40,18 @@ final class KeychainVaultKeyStore: VaultKeyStore, @unchecked Sendable {
     private static let queue = DispatchQueue(label: "ClusterNav.vault.keychain", qos: .userInitiated)
     private let service: String
     private let account: String
+    private let copyMatching: CopyMatching
     private let readBiometry: @Sendable (LAContext) -> VaultBiometricFingerprint
     private let stateLock = NSLock()
     private var lastState: VaultBiometricState = .unknown
     private var lastFingerprint: VaultBiometricFingerprint?
 
     init(service: String = "com.n250ride.vault", account: String = "key",
+         copyMatching: @escaping CopyMatching = { SecItemCopyMatching($0 as CFDictionary, &$1) },
          readBiometry: @escaping @Sendable (LAContext) -> VaultBiometricFingerprint = VaultBiometricFingerprint.read) {
         self.service = service
         self.account = account
+        self.copyMatching = copyMatching
         self.readBiometry = readBiometry
     }
 
@@ -58,9 +63,9 @@ final class KeychainVaultKeyStore: VaultKeyStore, @unchecked Sendable {
 
     func key(reason: String) async throws -> SymmetricKey {
         try await perform {
-            let slots = try self.slots()
+            let context = self.context(reason: reason)
+            let slots = try self.slots(context: context)
             if let slot = self.preferred(slots) {
-                let context = self.context(reason: reason)
                 let data = try self.read(slot, context: context)
                 if !slot.metadata.ready { try self.markReady(slot, context: context) }
                 let current = self.readBiometry(context)
@@ -69,7 +74,6 @@ final class KeychainVaultKeyStore: VaultKeyStore, @unchecked Sendable {
             }
             let key = SymmetricKey(size: .bits256)
             let data = key.withUnsafeBytes { Data($0) }
-            let context = self.context(reason: reason)
             let slot = try self.add(data, generation: 0, context: context)
             guard try self.read(slot, context: context) == data else { throw VaultKeyError.invalidKey }
             try self.markReady(slot, context: context)
@@ -80,30 +84,38 @@ final class KeychainVaultKeyStore: VaultKeyStore, @unchecked Sendable {
     }
 
     func exists() async throws -> Bool {
-        try await perform { try !self.slots().isEmpty }
+        try await perform {
+            let context = LAContext()
+            context.interactionNotAllowed = true
+            do { return try !self.slots(context: context).isEmpty }
+            catch VaultKeyError.keychain(errSecInteractionNotAllowed) {
+                // Protected attributes are not evidence that the key was lost.
+                return true
+            }
+        }
     }
 
     func delete() async throws {
         try await perform {
-            for slot in try self.slots() { try self.delete(slot) }
-            let status = SecItemDelete(self.offerQuery() as CFDictionary)
-            guard status == errSecSuccess || status == errSecItemNotFound else { throw VaultKeyError.keychain(status) }
+            // The service is dedicated to this vault; reset need not read protected attributes.
+            try self.deleteItems(matching: self.query())
+            try self.deleteItems(matching: self.offerQuery())
             self.setState(.unknown)
         }
     }
 
     func rebind(reason: String) async throws {
         try await perform {
-            let slots = try self.slots()
-            guard let old = self.preferred(slots), old.metadata.generation < Int.max else { throw VaultKeyError.invalidKey }
             let context = self.context(reason: reason)
+            let slots = try self.slots(context: context)
+            guard let old = self.preferred(slots), old.metadata.generation < Int.max else { throw VaultKeyError.invalidKey }
             let data = try self.read(old, context: context)
             let replacement = try self.add(data, generation: old.metadata.generation + 1, context: context)
             guard try self.read(replacement, context: context) == data else { throw VaultKeyError.invalidKey }
             try self.markReady(replacement, context: context)
             let current = self.readBiometry(context)
             self.setState(replacement.metadata.fingerprint.compared(with: current), fingerprint: current)
-            for slot in slots { try self.delete(slot) }
+            for slot in slots { try self.deleteItems(matching: self.query(slot.account)) }
         }
     }
 
@@ -186,15 +198,13 @@ final class KeychainVaultKeyStore: VaultKeyStore, @unchecked Sendable {
         return query
     }
 
-    private func slots() throws -> [Slot] {
-        let context = LAContext()
-        context.interactionNotAllowed = true
+    private func slots(context: LAContext) throws -> [Slot] {
         var request = query()
         request[kSecReturnAttributes] = true
         request[kSecMatchLimit] = kSecMatchLimitAll
         request[kSecUseAuthenticationContext] = context
         var result: CFTypeRef?
-        let status = SecItemCopyMatching(request as CFDictionary, &result)
+        let status = copyMatching(request, &result)
         if status == errSecItemNotFound { return [] }
         guard status == errSecSuccess else { throw VaultKeyError.keychain(status) }
         guard let rows = result as? [[String: Any]] else { throw VaultKeyError.invalidMetadata }
@@ -216,7 +226,7 @@ final class KeychainVaultKeyStore: VaultKeyStore, @unchecked Sendable {
         request[kSecReturnData] = true
         request[kSecUseAuthenticationContext] = context
         var result: CFTypeRef?
-        let status = SecItemCopyMatching(request as CFDictionary, &result)
+        let status = copyMatching(request, &result)
         guard status == errSecSuccess else { throw VaultKeyError.keychain(status) }
         guard let data = result as? Data, data.count == 32 else { throw VaultKeyError.invalidKey }
         return data
@@ -249,8 +259,8 @@ final class KeychainVaultKeyStore: VaultKeyStore, @unchecked Sendable {
         guard status == errSecSuccess else { throw VaultKeyError.keychain(status) }
     }
 
-    private func delete(_ slot: Slot) throws {
-        let status = SecItemDelete(query(slot.account) as CFDictionary)
+    private func deleteItems(matching request: [CFString: Any]) throws {
+        let status = SecItemDelete(request as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw VaultKeyError.keychain(status) }
     }
 }
