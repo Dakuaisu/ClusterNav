@@ -1,3 +1,4 @@
+import Foundation
 import RideCore
 
 enum CarPlayDestination: Equatable {
@@ -38,6 +39,11 @@ protocol CarPlaySurfaceDelegate: AnyObject {
     func previewRoute(_ id: RouteOption.ID)
     func startRoute(_ id: RouteOption.ID)
     func cancelRoute()
+    func acknowledgeCrash(_ id: UUID)
+}
+
+extension CarPlaySurfaceDelegate {
+    func acknowledgeCrash(_ id: UUID) {}
 }
 
 @MainActor

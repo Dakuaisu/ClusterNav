@@ -81,6 +81,8 @@ The app does not include a learned crash classifier or Apple's paid Critical Mes
 
 The intended interface offers Home, Work, favourites, recent places and saved routes, then a choice of routes before starting. It has a separate map with template controls for panning, zooming and following, and shows current guidance, group calls and enabled route warnings. **End** ends the ride immediately; disconnecting CarPlay does not itself end a ride on the phone. Stale guidance is cleared rather than shown as current. At a stop between legs, use the phone to continue the journey.
 
+On a possible-crash alert, **I'm OK** cancels the current incident. **Hide** only hides the CarPlay alert; an active countdown keeps running, with the group-help and phone options described above if it expires.
+
 The app keeps its existing protection against reading inaccessible settings immediately after a restart: unlock the phone once before a CarPlay-only launch. Neither locked-phone launch nor continued map following with the phone screen off has been verified on a device. While CarPlay is active, iOS may report the app as active even with the phone locked: the hidden phone map may still do work, and a failed automatic parked-bike lookup may not explain that Always location could be needed. The CarPlay map uses its own freshness-checked positions.
 
 ## Apple Watch

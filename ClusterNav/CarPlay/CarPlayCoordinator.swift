@@ -122,6 +122,12 @@ final class CarPlayCoordinator: CarPlaySurfaceDelegate {
         if ready { refresh() }
     }
 
+    func acknowledgeCrash(_ id: UUID) {
+        guard connected, ready, model.companion.state.crash?.id == id,
+              let incident = model.crashWatch.incident, incident.id == id, !incident.rehearsal else { return }
+        model.crashWatch.okay(id)
+    }
+
     private func observe(_ id: UUID) {
         guard connected, ready, connectionID == id else { return }
         withObservationTracking {

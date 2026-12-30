@@ -1,7 +1,18 @@
+import CarPlay
 import Foundation
 import RideCore
 import Testing
 @testable import ClusterNav
+
+@MainActor
+private final class DefaultCrashActionDelegate: CarPlaySurfaceDelegate {
+    var cancellations = 0
+    func showDestinations() {}
+    func selectDestination(_ destination: CarPlayDestination) {}
+    func previewRoute(_ id: RouteOption.ID) {}
+    func startRoute(_ id: RouteOption.ID) {}
+    func cancelRoute() { cancellations += 1 }
+}
 
 @MainActor
 private final class FakeCarPlaySurface: CarPlaySurface {
@@ -58,6 +69,96 @@ private final class FakeCarPlaySurface: CarPlaySurface {
 @MainActor
 struct CarPlayCoordinatorTests {
     private func settle() async { for _ in 0..<30 { await Task.yield() } }
+
+    private func activeCrash() throws -> (RideHarness, FakeCarPlaySurface, CarPlayCoordinator, CompanionCrashAlert) {
+        let h = RideHarness()
+        h.model.crashWatch.setEnabled(true)
+        h.startRide()
+        h.emit()
+        let surface = FakeCarPlaySurface()
+        let coordinator = CarPlaySceneBootstrap.connect(surface: surface) { h.model }
+        h.model.crashWatch.possibleCrash()
+        let incident = try #require(h.model.crashWatch.incident)
+        let alert = try #require(surface.crash)
+        #expect(!incident.rehearsal && alert.id == incident.id && incident.phase == .countdown)
+        return (h, surface, coordinator, alert)
+    }
+
+    @Test func crashAlertOkayAcknowledgesTheDisplayedIncident() throws {
+        let (h, surface, coordinator, crash) = try activeCrash()
+        let alert = CarPlayTemplateSurface.makeNavigationAlert(text: crash.text, crashID: crash.id, delegate: surface.delegate) { _ in }
+        #expect(alert.primaryAction.title == "I'm OK")
+        alert.primaryAction.handler(alert.primaryAction)
+        #expect(h.model.crashWatch.incident == nil)
+        #expect(h.model.companion.state.crash == nil)
+        coordinator.disconnect()
+    }
+
+    @Test func crashAlertHideKeepsTheCountdownRunning() throws {
+        let (h, surface, coordinator, crash) = try activeCrash()
+        var hidden: UUID?
+        let alert = CarPlayTemplateSurface.makeNavigationAlert(text: crash.text, crashID: crash.id, delegate: surface.delegate) { hidden = $0 }
+        let hide = try #require(alert.secondaryAction)
+        #expect(hide.title == "Hide")
+        #expect(alert.subtitleVariants.contains("Hide does not stop the countdown."))
+        hide.handler(hide)
+        #expect(hidden == crash.id && h.model.crashWatch.incident?.id == crash.id)
+        h.timers.advance(by: .seconds(1))
+        #expect(h.model.crashWatch.incident?.remainingSeconds == 29)
+        var queue = CarPlayAlertQueue()
+        #expect(CarPlayTemplateSurface.nextAlert(crash: h.model.companion.state.crash, suppressed: hidden, alerts: &queue)?.id == nil)
+        h.timers.advance(by: .seconds(29))
+        #expect(h.model.crashWatch.incident?.id == crash.id && h.model.crashWatch.incident?.phase == .emergency)
+        coordinator.disconnect()
+    }
+
+    @Test func staleCrashAlertCannotAcknowledgeANewerIncident() throws {
+        let (h, surface, coordinator, first) = try activeCrash()
+        let stale = CarPlayTemplateSurface.makeNavigationAlert(text: first.text, crashID: first.id, delegate: surface.delegate) { _ in }
+        h.model.crashWatch.okay(first.id)
+        h.model.crashWatch.possibleCrash()
+        let second = try #require(h.model.crashWatch.incident)
+        #expect(second.id != first.id)
+        stale.primaryAction.handler(stale.primaryAction)
+        #expect(h.model.crashWatch.incident?.id == second.id)
+        h.timers.advance(by: .seconds(1))
+        #expect(h.model.crashWatch.incident?.remainingSeconds == 29)
+        let current = CarPlayTemplateSurface.makeNavigationAlert(text: "Possible crash", crashID: second.id, delegate: surface.delegate) { _ in }
+        current.primaryAction.handler(current.primaryAction)
+        #expect(h.model.crashWatch.incident == nil)
+        coordinator.disconnect()
+    }
+
+    @Test func crashCountdownUpdatesKeepTheHideExplanation() throws {
+        let (_, surface, coordinator, crash) = try activeCrash()
+        let alert = CarPlayTemplateSurface.makeNavigationAlert(text: crash.text, crashID: crash.id, delegate: surface.delegate) { _ in }
+        CarPlayTemplateSurface.updateCrashNavigationAlert(alert, text: "Possible crash. Alert in 29 seconds.")
+        #expect(alert.titleVariants == ["Possible crash. Alert in 29 seconds."])
+        #expect(alert.subtitleVariants.contains("Hide does not stop the countdown."))
+        coordinator.disconnect()
+    }
+
+    @Test func disconnectedCarPlayCannotAcknowledgeTheDisplayedIncident() throws {
+        let (h, surface, coordinator, crash) = try activeCrash()
+        let alert = CarPlayTemplateSurface.makeNavigationAlert(text: crash.text, crashID: crash.id, delegate: surface.delegate) { _ in }
+        coordinator.disconnect()
+        alert.primaryAction.handler(alert.primaryAction)
+        #expect(h.model.crashWatch.incident?.id == crash.id)
+        h.timers.advance(by: .seconds(1))
+        #expect(h.model.crashWatch.incident?.remainingSeconds == 29)
+    }
+
+    @Test func ordinaryNavigationAlertsKeepTheirDismissAction() {
+        let alert = CarPlayTemplateSurface.makeNavigationAlert(text: "Traffic ahead", crashID: nil, delegate: nil) { _ in }
+        #expect(alert.primaryAction.title == "Dismiss" && alert.secondaryAction == nil && alert.duration == 8)
+    }
+
+    @Test func delegatesWithoutCrashHandlingUseANoOpDefault() {
+        let delegate = DefaultCrashActionDelegate()
+        let alert = CarPlayTemplateSurface.makeNavigationAlert(text: "Possible crash", crashID: UUID(), delegate: delegate) { _ in }
+        alert.primaryAction.handler(alert.primaryAction)
+        #expect(delegate.cancellations == 0)
+    }
 
     @Test func aColdConnectionCreatesTheRootWithoutStartingARide() {
         let h = RideHarness()

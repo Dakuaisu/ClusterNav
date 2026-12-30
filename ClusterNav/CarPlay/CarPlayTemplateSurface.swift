@@ -5,6 +5,7 @@ import UIKit
 
 @MainActor
 final class CarPlayTemplateSurface: NSObject, CarPlaySurface, CPMapTemplateDelegate {
+    private static let crashHideExplanation = "Hide does not stop the countdown."
     weak var delegate: (any CarPlaySurfaceDelegate)?
     private let interface: CPInterfaceController
     private let mapController: CarPlayMapController
@@ -203,7 +204,7 @@ final class CarPlayTemplateSurface: NSObject, CarPlaySurface, CPMapTemplateDeleg
         if crash?.id != alert?.id { suppressedCrash = nil }
         crash = alert
         if let alert, showingCrash == alert.id {
-            showingAlert?.updateTitleVariants([alert.text], subtitleVariants: [])
+            if let showingAlert { Self.updateCrashNavigationAlert(showingAlert, text: alert.text) }
         } else if showingAlert != nil, Self.shouldInterruptForCrash(alert, suppressed: suppressedCrash, showingCrash: showingCrash) {
             dismissCurrentAlert()
         } else {
@@ -214,15 +215,37 @@ final class CarPlayTemplateSurface: NSObject, CarPlaySurface, CPMapTemplateDeleg
     private func showNextAlert() {
         guard showingAlert == nil, !dismissingAlert else { return }
         guard let (text, id, urgent) = Self.nextAlert(crash: crash, suppressed: suppressedCrash, alerts: &alerts) else { return }
-        let action = CPAlertAction(title: "Dismiss", style: .cancel) { [weak self] _ in
-            if let id { self?.suppressedCrash = id }
+        let alert = Self.makeNavigationAlert(text: text, crashID: id, delegate: delegate) { [weak self] id in
+            self?.suppressedCrash = id
         }
-        let alert = CPNavigationAlert(titleVariants: [text], subtitleVariants: nil, image: nil,
-                                      primaryAction: action, secondaryAction: nil, duration: id == nil ? 8 : 0)
         showingAlert = alert
         showingCrash = id
         showingUrgent = urgent
         template.present(navigationAlert: alert, animated: true)
+    }
+
+    static func makeNavigationAlert(text: String, crashID: UUID?, delegate: (any CarPlaySurfaceDelegate)?,
+                                    hide: @escaping (UUID) -> Void) -> CPNavigationAlert {
+        let primary: CPAlertAction
+        let secondary: CPAlertAction?
+        let subtitles: [String]?
+        if let crashID {
+            primary = CPAlertAction(title: "I'm OK", style: .default) { [weak delegate] _ in
+                delegate?.acknowledgeCrash(crashID)
+            }
+            secondary = CPAlertAction(title: "Hide", style: .cancel) { _ in hide(crashID) }
+            subtitles = [crashHideExplanation]
+        } else {
+            primary = CPAlertAction(title: "Dismiss", style: .cancel) { _ in }
+            secondary = nil
+            subtitles = nil
+        }
+        return CPNavigationAlert(titleVariants: [text], subtitleVariants: subtitles, image: nil,
+                                 primaryAction: primary, secondaryAction: secondary, duration: crashID == nil ? 8 : 0)
+    }
+
+    static func updateCrashNavigationAlert(_ alert: CPNavigationAlert, text: String) {
+        alert.updateTitleVariants([text], subtitleVariants: [crashHideExplanation])
     }
 
     static func nextAlert(crash: CompanionCrashAlert?, suppressed: UUID?,
