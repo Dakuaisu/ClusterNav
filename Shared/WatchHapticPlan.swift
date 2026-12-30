@@ -1,5 +1,39 @@
+import Foundation
+
 enum WatchHaptic: Equatable, Sendable {
-    case leftTurn, rightTurn, maneuver, notification, failure, success
+    case leftTurn, rightTurn, maneuver, notification, failure, success, crash
+}
+
+extension WatchSnapshot {
+    func crashHapticIsCurrent(_ incident: UUID, navigationActive: Bool, expectedSession: UUID,
+                              currentSession: UUID?, expectedRide: UUID?, at now: Date) -> Bool {
+        navigationActive && currentSession == expectedSession && scope?.session == expectedRide && currentCrash(at: now)?.id == incident
+    }
+}
+
+struct WatchHapticPulse: Equatable, Sendable {
+    let haptic: WatchHaptic
+    let delay: Duration
+}
+
+struct WatchCrashHapticState: Sendable {
+    private var recent: [UUID] = []
+
+    mutating func begin(_ incident: UUID) -> Bool {
+        guard !recent.contains(incident) else { return false }
+        recent.append(incident)
+        if recent.count > 32 { recent.removeFirst() }
+        return true
+    }
+}
+
+extension WatchHaptic {
+    var pulses: [WatchHapticPulse] {
+        if self == .crash {
+            return [.init(haptic: .failure, delay: .zero), .init(haptic: .failure, delay: .seconds(1))]
+        }
+        return [.init(haptic: self, delay: .zero)]
+    }
 }
 
 extension WatchCue {
@@ -11,8 +45,9 @@ extension WatchCue {
         case .maneuver: .maneuver
         case .sharpBend: .notification
         case .groupSOS: .failure
+        case .crash: .crash
         case .arrival: .success
-        case .weather, .crash, .distance, .stopped: nil
+        case .weather, .distance, .stopped: nil
         }
     }
 }

@@ -8,6 +8,7 @@ final class WatchNavigationSession: NSObject, CLLocationManagerDelegate {
     enum Status: Equatable { case stopped, requesting, active, denied }
 
     private(set) var status = Status.stopped
+    private(set) var activeSessionID: UUID?
     @ObservationIgnored private let manager = CLLocationManager()
     @ObservationIgnored private var wantsStart = false
     @ObservationIgnored private var foreground = false
@@ -34,6 +35,7 @@ final class WatchNavigationSession: NSObject, CLLocationManagerDelegate {
         wantsStart = false
         manager.stopUpdatingLocation()
         manager.allowsBackgroundLocationUpdates = false
+        activeSessionID = nil
         status = .stopped
     }
 
@@ -47,6 +49,7 @@ final class WatchNavigationSession: NSObject, CLLocationManagerDelegate {
         case .authorizedAlways, .authorizedWhenInUse:
             manager.allowsBackgroundLocationUpdates = true
             manager.startUpdatingLocation()
+            activeSessionID = UUID()
             status = .active
         case .denied, .restricted:
             stop()

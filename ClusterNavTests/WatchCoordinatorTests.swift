@@ -166,4 +166,28 @@ struct WatchCoordinatorTests {
             #expect(inbox.receive(.event(event), at: h.timers.clock.wallNow) == .right)
         }
     }
+
+    @Test func currentCrashEventReachesTheDistinctWatchHapticPlan() throws {
+        let h = WatchHarness()
+        _ = h.watch
+        h.crash.setEnabled(true)
+        h.crash.setRideActive(true)
+        h.crash.possibleCrash()
+        let incident = try #require(h.crash.incident)
+        let now = h.timers.clock.now
+        let navigation = NavigationSnapshot(session: h.session, generation: RouteGeneration(0), observedAt: now,
+                                            state: .active, measurementAt: now)
+        let alert = CompanionCrashAlert(id: incident.id, text: "Possible crash")
+        h.companion.update(session: h.session, generation: RouteGeneration(0), snapshot: navigation, at: now,
+                           eligible: true, bend: nil, calls: [], weather: [], crash: alert)
+        let event = try #require(h.link.events.first { $0.cue == .crash })
+        #expect(event.snapshot.crash?.id == incident.id)
+        var inbox = WatchInbox()
+        let cue = inbox.receive(.event(event), at: h.timers.clock.wallNow)
+        #expect(cue == .crash)
+        #expect(cue?.haptic(navigationActive: true)?.pulses == [
+            .init(haptic: .failure, delay: .zero), .init(haptic: .failure, delay: .seconds(1))
+        ])
+        #expect(cue?.haptic(navigationActive: false) == nil)
+    }
 }

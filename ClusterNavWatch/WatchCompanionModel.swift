@@ -11,6 +11,7 @@ final class WatchCompanionModel {
     private(set) var actionMessage: String?
     @ObservationIgnored private let connection = WatchConnection()
     @ObservationIgnored private var inbox = WatchInbox()
+    @ObservationIgnored private var crashHaptics = WatchCrashHapticState()
 
     init() {
         connection.onMessage = { [weak self] in self?.receive($0) }
@@ -51,6 +52,29 @@ final class WatchCompanionModel {
     }
 
     private func play(_ pattern: WatchHaptic) {
+        let incident = pattern == .crash ? snapshot?.currentCrash(at: Date())?.id : nil
+        let session = pattern == .crash ? navigation.activeSessionID : nil
+        let ride = pattern == .crash ? snapshot?.scope?.session : nil
+        if pattern == .crash {
+            guard let incident, session != nil, crashHaptics.begin(incident) else { return }
+        }
+        for pulse in pattern.pulses {
+            if pulse.delay == .zero {
+                playPulse(pulse.haptic)
+            } else if let incident, let session {
+                Task { @MainActor [weak self] in
+                    do { try await Task.sleep(for: pulse.delay) } catch { return }
+                    guard let self, snapshot?.crashHapticIsCurrent(incident, navigationActive: navigation.isActive,
+                                                                   expectedSession: session, currentSession: navigation.activeSessionID,
+                                                                   expectedRide: ride,
+                                                                   at: Date()) == true else { return }
+                    playPulse(pulse.haptic)
+                }
+            }
+        }
+    }
+
+    private func playPulse(_ pattern: WatchHaptic) {
         let type: WKHapticType = switch pattern {
         case .leftTurn: .navigationLeftTurn
         case .rightTurn: .navigationRightTurn
@@ -58,6 +82,7 @@ final class WatchCompanionModel {
         case .notification: .notification
         case .failure: .failure
         case .success: .success
+        case .crash: .failure
         }
         WKInterfaceDevice.current().play(type)
     }
