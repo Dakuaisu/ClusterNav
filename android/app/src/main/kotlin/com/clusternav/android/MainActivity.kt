@@ -284,6 +284,7 @@ private fun AppShell(
         SubScreen.OFFLINE_MAPS -> {
             OfflineMapsScreen(
                 store = container.packStore,
+                router = container.router,
                 onBack = { sub = SubScreen.NONE }
             )
             return

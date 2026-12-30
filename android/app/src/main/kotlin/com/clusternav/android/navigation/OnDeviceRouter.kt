@@ -2,6 +2,7 @@ package com.clusternav.android.navigation
 
 import com.clusternav.android.packs.RoutingPackSource
 import com.clusternav.android.packs.RoutingTiles
+import com.clusternav.core.destinations.Coordinate
 import com.clusternav.core.routing.DirectionsQuery
 import com.clusternav.core.routing.OnDeviceEngineFailure
 import com.clusternav.core.routing.OnDeviceRouteMapper
@@ -12,8 +13,18 @@ import com.clusternav.core.routing.RouteResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
+
+sealed class RouterState {
+    data object Empty : RouterState()
+    data object Idle : RouterState()
+    data object Ready : RouterState()
+    data class Broken(val code: Int, val detail: String = "") : RouterState()
+}
 
 class OnDeviceRouter(
     private val packs: RoutingPackSource,
@@ -24,14 +35,22 @@ class OnDeviceRouter(
     private var openBuildId: String? = null
     private var openDirectoryPath: String? = null
 
-    fun canRoute(origin: com.clusternav.core.destinations.Coordinate, destination: com.clusternav.core.destinations.Coordinate): Boolean =
-        packs.routingTiles != null && packs.routingCovers(origin) && packs.routingCovers(destination)
+    private val _state = MutableStateFlow<RouterState>(
+        if (packs.routingTiles == null) RouterState.Empty else RouterState.Idle
+    )
+    val state: StateFlow<RouterState> = _state.asStateFlow()
+
+    val canAnswer: Boolean
+        get() = _state.value == RouterState.Idle || _state.value == RouterState.Ready
+
+    fun canRoute(origin: Coordinate, destination: Coordinate): Boolean =
+        canAnswer && packs.routingTiles != null && packs.routingCovers(origin) && packs.routingCovers(destination)
 
     fun hasAnyTiles(): Boolean = packs.routingTiles != null
 
     fun route(query: DirectionsQuery, callback: (RouteResult<List<PlannedCandidate>>) -> Unit) {
         val tiles = packs.routingTiles
-        if (tiles == null || !packs.routingCovers(query.origin) || !packs.routingCovers(query.destination)) {
+        if (!canAnswer || tiles == null || !packs.routingCovers(query.origin) || !packs.routingCovers(query.destination)) {
             callback(RouteResult.Failure(RouteRequestFailure.NoOfflineMap))
             return
         }
@@ -46,12 +65,18 @@ class OnDeviceRouter(
         executor.execute {
             closeLocked()
             change()
+            _state.value = if (packs.routingTiles == null) RouterState.Empty else RouterState.Idle
             scope.launch { done() }
         }
     }
 
     fun close() {
-        executor.execute { closeLocked() }
+        executor.execute {
+            closeLocked()
+            if (_state.value == RouterState.Ready) {
+                _state.value = if (packs.routingTiles == null) RouterState.Empty else RouterState.Idle
+            }
+        }
     }
 
     private fun runRoute(
@@ -84,17 +109,26 @@ class OnDeviceRouter(
         if (openBuildId == tiles.buildId && openDirectoryPath == tiles.directory.absolutePath) return
         closeLocked()
         val cacheBytes = (4L * tiles.largestTileBytes).coerceIn(MIN_CACHE_BYTES, MAX_CACHE_BYTES)
-        engine.open(tiles.directory, cacheBytes)
-        openBuildId = tiles.buildId
-        openDirectoryPath = tiles.directory.absolutePath
-        // Self-check probe verifies the loose tile directory responds before handing routes to the rider.
         val probeJson = OnDeviceRouteRequest.json(
             DirectionsQuery(origin = tiles.probe.from, destination = tiles.probe.to)
         )
         try {
-            engine.route(probeJson)
-        } catch (_: Exception) {
+            engine.open(tiles.directory, cacheBytes)
+            val probeRaw = engine.route(probeJson)
+            val probeResult = OnDeviceRouteMapper.result(Result.success(probeRaw))
+            if (probeResult is RouteResult.Failure) {
+                throw OnDeviceEngineFailure.Engine(-1, probeResult.error.userMessage)
+            }
+        } catch (err: Throwable) {
+            closeLocked()
+            val code = (err as? OnDeviceEngineFailure.Engine)?.code ?: -1
+            val detail = err.message.orEmpty()
+            _state.value = RouterState.Broken(code, detail)
+            throw if (err is OnDeviceEngineFailure) err else OnDeviceEngineFailure.Engine(code, detail)
         }
+        openBuildId = tiles.buildId
+        openDirectoryPath = tiles.directory.absolutePath
+        _state.value = RouterState.Ready
     }
 
     private fun closeLocked() {

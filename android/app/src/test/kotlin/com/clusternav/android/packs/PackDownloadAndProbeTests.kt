@@ -1,0 +1,218 @@
+package com.clusternav.android.packs
+
+import android.app.Application
+import android.content.pm.ServiceInfo
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.test.core.app.ApplicationProvider
+import com.clusternav.android.navigation.FakeRoutingPackSource
+import com.clusternav.android.navigation.OnDeviceRouter
+import com.clusternav.android.navigation.RawRouteEngine
+import com.clusternav.android.navigation.RouterState
+import com.clusternav.android.ui.settings.OfflineMapsScreen
+import com.clusternav.core.destinations.Coordinate
+import com.clusternav.core.routing.DirectionsQuery
+import com.clusternav.core.routing.OnDeviceEngineFailure
+import com.clusternav.core.routing.RouteRequestFailure
+import com.clusternav.core.routing.RouteResult
+import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import java.net.InetSocketAddress
+import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w411dp-h915dp-xxhdpi")
+class PackDownloadAndProbeTests {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun packDownloadWorkerResumesWithRangeAndAtomicallyMovesAndBuildsDataSyncForegroundInfo() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val rootDir = Files.createTempDirectory("pack-dl-").toFile()
+        val folder = PackFolder(rootDir)
+        val payload = "0123456789abcdefghijklmnopqrstuvwxyz".toByteArray()
+        val fileName = "region.pmtiles"
+        folder.make(folder.downloads)
+        folder.partial(fileName).writeBytes(payload.copyOfRange(0, 10))
+
+        val seenRange = AtomicReference<String?>(null)
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/$fileName") { exchange ->
+            val range = exchange.requestHeaders.getFirst("Range")
+            seenRange.set(range)
+            if (range == "bytes=10-") {
+                val tail = payload.copyOfRange(10, payload.size)
+                exchange.responseHeaders.add("Content-Range", "bytes 10-${payload.size - 1}/${payload.size}")
+                exchange.sendResponseHeaders(206, tail.size.toLong())
+                exchange.responseBody.use { it.write(tail) }
+            } else {
+                exchange.sendResponseHeaders(200, payload.size.toLong())
+                exchange.responseBody.use { it.write(payload) }
+            }
+        }
+        server.start()
+        try {
+            val url = "http://127.0.0.1:${server.address.port}/$fileName"
+            val progressEvents = mutableListOf<Long>()
+            val outcome = PackDownloadWorker.executeDownload(
+                client = OkHttpPackDownloader.defaultClient(),
+                file = fileName,
+                url = url,
+                expectedBytes = payload.size.toLong(),
+                mobileData = false,
+                folder = folder,
+                networkCheck = { PackNetwork.ONLINE },
+                isCancelled = { false },
+                onProgress = { received, _ -> progressEvents.add(received) }
+            )
+            assertTrue("Expected Finished outcome, got $outcome", outcome is PackDownloadOutcome.Finished)
+            assertEquals("bytes=10-", seenRange.get())
+            val finalFile = folder.download(fileName)
+            assertTrue(finalFile.exists())
+            assertFalse(folder.partial(fileName).exists())
+            assertEquals(payload.toList(), finalFile.readBytes().toList())
+            assertTrue(progressEvents.contains(payload.size.toLong()))
+
+            // ForegroundInfo uses DATA_SYNC service type and pack_downloads channel
+            val fg = PackDownloadWorker.buildForegroundInfo(app, fileName, 10L, payload.size.toLong())
+            assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC, fg.foregroundServiceType)
+            assertEquals(PackDownloadWorker.CHANNEL_ID, fg.notification.channelId)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun packDownloadWorkerHoldsBackOnMeteredNetworkWhenWifiOnlyAndFailsOn404() {
+        val rootDir = Files.createTempDirectory("pack-dl-err-").toFile()
+        val folder = PackFolder(rootDir)
+        val blocked = PackDownloadWorker.executeDownload(
+            client = OkHttpPackDownloader.defaultClient(),
+            file = "big.pmtiles",
+            url = "http://127.0.0.1:1/big.pmtiles",
+            expectedBytes = 100L,
+            mobileData = false,
+            folder = folder,
+            networkCheck = { PackNetwork.EXPENSIVE },
+            isCancelled = { false },
+            onProgress = { _, _ -> }
+        )
+        assertEquals(PackDownloadOutcome.Failed(PackTransferFailure.Connection), blocked)
+
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/gone.pmtiles") { exchange ->
+            exchange.sendResponseHeaders(404, -1)
+            exchange.close()
+        }
+        server.start()
+        try {
+            val gone = PackDownloadWorker.executeDownload(
+                client = OkHttpPackDownloader.defaultClient(),
+                file = "gone.pmtiles",
+                url = "http://127.0.0.1:${server.address.port}/gone.pmtiles",
+                expectedBytes = 100L,
+                mobileData = true,
+                folder = folder,
+                networkCheck = { PackNetwork.ONLINE },
+                isCancelled = { false },
+                onProgress = { _, _ -> }
+            )
+            assertEquals(PackDownloadOutcome.Failed(PackTransferFailure.Gone), gone)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun onDeviceRouterRejectsFailedProbeClosesEngineAndRecoversAfterTileChange() {
+        val dir = Files.createTempDirectory("router-probe-").toFile()
+        val tiles = com.clusternav.android.navigation.FakeRawRouteEngine.sampleTiles(File(dir, "tiles"))
+        val scope = TestScope(StandardTestDispatcher())
+        val closedCount = AtomicInteger(0)
+        val failProbe = AtomicInteger(1)
+        val engine = object : RawRouteEngine {
+            override fun open(tileDirectory: File, cacheBytes: Long) {}
+            override fun close() { closedCount.incrementAndGet() }
+            override fun route(requestJson: String): String {
+                if (failProbe.get() > 0) throw OnDeviceEngineFailure.Engine(171, "bad tiles")
+                return com.clusternav.android.navigation.FakeRawRouteEngine().route(requestJson)
+            }
+        }
+        val router = OnDeviceRouter(FakeRoutingPackSource(tiles), engine, scope)
+        assertEquals(RouterState.Idle, router.state.value)
+
+        val query = DirectionsQuery(Coordinate.of(28.60, 77.20)!!, Coordinate.of(28.62, 77.22)!!)
+        val firstLatch = CountDownLatch(1)
+        var firstResult: RouteResult<*>? = null
+        router.route(query) {
+            firstResult = it
+            firstLatch.countDown()
+        }
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (firstLatch.count > 0 && System.currentTimeMillis() < deadline) {
+            scope.testScheduler.runCurrent()
+            Thread.sleep(10)
+        }
+        scope.testScheduler.runCurrent()
+        assertTrue("Probe failure must reject route", firstResult is RouteResult.Failure)
+        assertTrue("RouterState must be Broken", router.state.value is RouterState.Broken)
+        assertEquals(171, (router.state.value as RouterState.Broken).code)
+        assertTrue("Engine must be closed after failed probe", closedCount.get() >= 1)
+        assertFalse(router.canAnswer)
+
+        // Changing routing tiles resets state to Idle and allows routing again once tiles are valid
+        failProbe.set(0)
+        val changeLatch = CountDownLatch(1)
+        router.changeRoutingTiles(change = {}, done = { changeLatch.countDown() })
+        val d2 = System.currentTimeMillis() + 5_000L
+        while (changeLatch.count > 0 && System.currentTimeMillis() < d2) {
+            scope.testScheduler.runCurrent()
+            Thread.sleep(10)
+        }
+        scope.testScheduler.runCurrent()
+        assertEquals(RouterState.Idle, router.state.value)
+        assertTrue(router.canAnswer)
+
+        // OfflineMapsScreen surfaces RouterState.Broken clearly
+        val packs = OfflinePackStore(File(dir, "packs"), catalogueAddress = null, scope = scope)
+        val brokenEngine = object : RawRouteEngine {
+            override fun open(tileDirectory: File, cacheBytes: Long) {}
+            override fun close() {}
+            override fun route(requestJson: String): String = throw OnDeviceEngineFailure.Engine(442, "corrupt")
+        }
+        val brokenRouter = OnDeviceRouter(FakeRoutingPackSource(tiles), brokenEngine, scope)
+        val bLatch = CountDownLatch(1)
+        brokenRouter.route(query) { bLatch.countDown() }
+        val d3 = System.currentTimeMillis() + 5_000L
+        while (bLatch.count > 0 && System.currentTimeMillis() < d3) {
+            scope.testScheduler.runCurrent()
+            Thread.sleep(10)
+        }
+        scope.testScheduler.runCurrent()
+
+        composeRule.setContent {
+            OfflineMapsScreen(store = packs, router = brokenRouter, onBack = {})
+        }
+        composeRule.onNodeWithText("Offline routing failed its self-check (error 442). Remove and re-download the region.").assertIsDisplayed()
+    }
+}

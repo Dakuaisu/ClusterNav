@@ -38,6 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.clusternav.android.navigation.OnDeviceRouter
+import com.clusternav.android.navigation.RouterState
 import com.clusternav.android.packs.OfflinePackStore
 import com.clusternav.android.packs.PackStatus
 
@@ -45,8 +47,10 @@ import com.clusternav.android.packs.PackStatus
 @Composable
 fun OfflineMapsScreen(
     store: OfflinePackStore,
+    router: OnDeviceRouter? = null,
     onBack: () -> Unit
 ) {
+    val routerState = router?.state?.collectAsState()?.value
     val revision by store.revision.collectAsState()
     val isFetching by store.isFetchingList.collectAsState()
     val listProblem by store.listProblem.collectAsState()
@@ -130,6 +134,19 @@ fun OfflineMapsScreen(
                             Text(err, color = MaterialTheme.colorScheme.error)
                             Button(onClick = { store.removeAll() }) { Text("Remove all offline maps") }
                         }
+                    }
+                }
+            }
+
+            if (routerState is RouterState.Broken) {
+                item {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            "Offline routing failed its self-check (error ${routerState.code}). Remove and re-download the region.",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(14.dp)
+                        )
                     }
                 }
             }
