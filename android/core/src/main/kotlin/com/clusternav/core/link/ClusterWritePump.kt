@@ -16,6 +16,8 @@ enum class ClusterChannel {
 interface ClusterWriteTransport {
     fun maximumWriteLength(mode: WriteMode): Int
     val canSendWriteWithoutResponse: Boolean
+    fun canWrite(mode: WriteMode): Boolean =
+        mode == WriteMode.WITH_RESPONSE || canSendWriteWithoutResponse
     fun write(bytes: ByteArray, channel: ClusterChannel, mode: WriteMode): Boolean
 }
 
@@ -218,7 +220,7 @@ class ClusterWritePump(
         if (channel == ClusterChannel.NAVIGATION) navigationMode else (statusMode ?: WriteMode.WITH_RESPONSE)
 
     private fun isReady(channel: ClusterChannel): Boolean =
-        mode(channel) == WriteMode.WITH_RESPONSE || transport.canSendWriteWithoutResponse
+        transport.canWrite(mode(channel))
 
     private fun pump() {
         try {

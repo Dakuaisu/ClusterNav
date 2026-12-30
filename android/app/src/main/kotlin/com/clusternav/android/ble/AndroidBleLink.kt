@@ -107,6 +107,9 @@ class AndroidBleLink(
     },
     private val servicesProvider: (BluetoothGatt) -> List<android.bluetooth.BluetoothGattService> = {
         it.services.orEmpty()
+    },
+    private val rssiReader: (BluetoothGatt) -> Boolean = {
+        runCatching { it.readRemoteRssi() }.getOrDefault(false)
     }
 ) : BikeLinkController, ClusterWriteTransport {
 
@@ -192,6 +195,9 @@ class AndroidBleLink(
 
     override val canSendWriteWithoutResponse: Boolean
         get() = gatt != null && !gattQueue.isBusy
+
+    override fun canWrite(mode: WriteMode): Boolean =
+        gatt != null && !gattQueue.isBusy
 
     override fun maximumWriteLength(mode: WriteMode): Int =
         (negotiatedMtu - 3).coerceAtLeast(20)
@@ -602,10 +608,7 @@ class AndroidBleLink(
             source = GattOperationQueue.WriteSource.PUMP,
             start = { dispatchWrite(activeGatt, characteristic, copy, writeType) }
         )
-        val accepted = when (mode) {
-            WriteMode.WITHOUT_RESPONSE -> gattQueue.tryDispatchImmediate(op)
-            WriteMode.WITH_RESPONSE -> gattQueue.enqueue(op)
-        }
+        val accepted = gattQueue.tryDispatchImmediate(op)
         if (!accepted) return false
         if (mode == WriteMode.WITH_RESPONSE) {
             lastPumpAckWriteAt = clock.now
@@ -1088,7 +1091,7 @@ class AndroidBleLink(
                 coordinator.linkReady(createdPump)
                 _state.value = BikeLinkState.Ready(result.info)
                 gattQueue.enqueue(
-                    GattOperationQueue.GattOp.ReadRemoteRssi { runCatching { gatt.readRemoteRssi() }.getOrDefault(false) }
+                    GattOperationQueue.GattOp.ReadRemoteRssi { rssiReader(gatt) }
                 )
                 scheduleNextTick()
             }

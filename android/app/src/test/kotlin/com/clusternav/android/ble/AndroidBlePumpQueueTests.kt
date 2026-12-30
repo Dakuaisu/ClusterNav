@@ -1,0 +1,223 @@
+package com.clusternav.android.ble
+
+import android.Manifest
+import android.app.Application
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattService
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.clusternav.core.domain.ClusterGATT
+import com.clusternav.core.domain.GuidanceStep
+import com.clusternav.core.domain.ManualClock
+import com.clusternav.core.domain.NavigationSnapshot
+import com.clusternav.core.domain.NavigationState
+import com.clusternav.core.domain.SessionId
+import com.clusternav.core.protocol.Maneuver
+import com.clusternav.core.protocol.TbtFrame
+import com.clusternav.core.session.SessionCoordinator
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.util.UUID
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+@OptIn(ExperimentalCoroutinesApi::class)
+class AndroidBlePumpQueueTests {
+
+    private class BajajHarness(
+        val app: Application,
+        val prefsName: String
+    ) {
+        val mac = "22:33:44:55:66:77"
+        val clock = ManualClock()
+        val coordinator = SessionCoordinator(clock)
+        val scope = TestScope(StandardTestDispatcher())
+        val svc = BluetoothGattService(UUID.fromString(ClusterGATT.SERVICE), BluetoothGattService.SERVICE_TYPE_PRIMARY)
+        val navCh = BluetoothGattCharacteristic(
+            UUID.fromString(ClusterGATT.NAVIGATION),
+            BluetoothGattCharacteristic.PROPERTY_WRITE,
+            BluetoothGattCharacteristic.PERMISSION_WRITE
+        )
+        val statusCh = BluetoothGattCharacteristic(
+            UUID.fromString(ClusterGATT.GENERAL_STATUS),
+            BluetoothGattCharacteristic.PROPERTY_WRITE,
+            BluetoothGattCharacteristic.PERMISSION_WRITE
+        )
+        val writtenFrames = mutableListOf<Pair<String, ByteArray>>()
+        var acceptWrite: (BluetoothGattCharacteristic, ByteArray, Int) -> Boolean = { _, _, _ -> true }
+        var rssiReads = 0
+        lateinit var gatt: BluetoothGatt
+        lateinit var cb: BluetoothGattCallback
+        val link: AndroidBleLink
+
+        init {
+            shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+            val adapter = (app.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+            shadowOf(adapter).setEnabled(true)
+            shadowOf(adapter.getRemoteDevice(mac)).setName("N250")
+            svc.addCharacteristic(navCh)
+            svc.addCharacteristic(statusCh)
+            val prefs = app.getSharedPreferences(prefsName, Context.MODE_PRIVATE).apply {
+                edit().clear().putBoolean(AndroidBleLink.KEY_STATUS_DISABLED_BY_USER, true).commit()
+            }
+            link = AndroidBleLink(
+                context = app,
+                scope = scope,
+                clock = clock,
+                coordinator = coordinator,
+                prefs = prefs,
+                hondaKeyStore = HondaKeyStore(app),
+                gattConnector = { device, callback ->
+                    cb = callback
+                    @Suppress("DEPRECATION")
+                    device.connectGatt(app, false, callback, BluetoothDevice.TRANSPORT_LE).also { gatt = it }
+                },
+                characteristicWriter = { _, ch, payload, writeType ->
+                    if (!acceptWrite(ch, payload, writeType)) {
+                        false
+                    } else {
+                        writtenFrames.add(ch.uuid.toString().uppercase() to payload.copyOf())
+                        true
+                    }
+                },
+                servicesProvider = { listOf(svc) },
+                rssiReader = {
+                    rssiReads += 1
+                    true
+                }
+            )
+        }
+
+        fun connectToReadyWithRssiInFlight() {
+            link.connect(mac)
+            cb.onConnectionStateChange(gatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+            scope.runCurrent()
+            cb.onMtuChanged(gatt, 185, BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            cb.onServicesDiscovered(gatt, BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            assertTrue("Expected link to be Ready", link.state.value.isReady)
+            // Initial connect clear is in flight; complete it so ReadRemoteRssi becomes inFlight in gattQueue.
+            cb.onCharacteristicWrite(gatt, navCh, BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            assertTrue("Expected ReadRemoteRssi to be in flight", rssiReads == 1)
+        }
+
+        fun close() {
+            link.close()
+        }
+    }
+
+    @Test
+    fun oldTurnSubmittedWhileRssiInFlightIsNeverSentAfterStop() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val h = BajajHarness(app, "pump-queue-stop")
+        try {
+            h.connectToReadyWithRssiInFlight()
+            h.writtenFrames.clear()
+
+            val sessionId = SessionId()
+            h.coordinator.beginSession(sessionId)
+            h.coordinator.receive(
+                NavigationSnapshot(
+                    session = sessionId,
+                    generation = h.coordinator.generation,
+                    observedAt = h.clock.now,
+                    state = NavigationState.Active,
+                    step = GuidanceStep(maneuver = Maneuver.TURN_LEFT, distanceMetres = 250, roadText = "MG Rd"),
+                    remainingMetres = 2_000,
+                    remainingSeconds = 180
+                )
+            )
+            // Stop arrives while ReadRemoteRssi is still in flight.
+            h.coordinator.endSession()
+
+            // Now RSSI finishes.
+            h.cb.onReadRemoteRssi(h.gatt, -60, BluetoothGatt.GATT_SUCCESS)
+            h.scope.runCurrent()
+
+            val stopFrame = TbtFrame.stop()
+            val navWrites = h.writtenFrames.filter { it.first == ClusterGATT.NAVIGATION }
+            assertTrue(
+                "Expected Stop clear frame after RSSI finishes, got all=${h.writtenFrames.map { it.first + ':' + it.second.size }}",
+                navWrites.any { it.second.contentEquals(stopFrame) }
+            )
+            assertFalse(
+                "Old TURN_LEFT frame must NEVER be written after Stop was pressed",
+                navWrites.any { !it.second.contentEquals(stopFrame) }
+            )
+        } finally {
+            h.close()
+        }
+    }
+
+    @Test
+    fun newerTurnSupersedesOlderTurnQueuedBehindRssi() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val h = BajajHarness(app, "pump-queue-supersede")
+        try {
+            h.connectToReadyWithRssiInFlight()
+            h.writtenFrames.clear()
+
+            val sessionId = SessionId()
+            h.coordinator.beginSession(sessionId)
+            h.coordinator.receive(
+                NavigationSnapshot(
+                    session = sessionId,
+                    generation = h.coordinator.generation,
+                    observedAt = h.clock.now,
+                    state = NavigationState.Active,
+                    step = GuidanceStep(maneuver = Maneuver.TURN_LEFT, distanceMetres = 400, roadText = "First Rd"),
+                    remainingMetres = 2_000,
+                    remainingSeconds = 180
+                )
+            )
+            h.coordinator.receive(
+                NavigationSnapshot(
+                    session = sessionId,
+                    generation = h.coordinator.generation,
+                    observedAt = h.clock.now,
+                    state = NavigationState.Active,
+                    step = GuidanceStep(maneuver = Maneuver.TURN_RIGHT, distanceMetres = 120, roadText = "Second Rd"),
+                    remainingMetres = 1_500,
+                    remainingSeconds = 120
+                )
+            )
+
+            h.cb.onReadRemoteRssi(h.gatt, -60, BluetoothGatt.GATT_SUCCESS)
+            h.scope.runCurrent()
+
+            // Drain any subsequent acknowledged writes (e.g. TbtFrame.start() followed by the turn frame).
+            repeat(3) {
+                h.cb.onCharacteristicWrite(h.gatt, h.navCh, BluetoothGatt.GATT_SUCCESS)
+                h.scope.runCurrent()
+            }
+
+            val navWrites = h.writtenFrames.filter { it.first == ClusterGATT.NAVIGATION }
+            assertTrue(
+                "Expected Second Rd to be written, got ${navWrites.map { String(it.second, Charsets.UTF_8) }}",
+                navWrites.any { String(it.second, Charsets.UTF_8).contains("Second Rd") }
+            )
+            assertFalse(
+                "Stale First Rd must not be written",
+                navWrites.any { String(it.second, Charsets.UTF_8).contains("First Rd") }
+            )
+        } finally {
+            h.close()
+        }
+    }
+}
