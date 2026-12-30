@@ -320,6 +320,40 @@ struct CrashDetectorTests {
         #expect(peaks(ejected).contains { $0.suspectedDrop } && crashes(ejected).isEmpty)
     }
 
+    @Test(arguments: [1_200, 1_300, 1_400, 1_500, 1_600, 1_700, 1_800, 1_900])
+    func aThrownPhoneLandingKeepsTheOriginalCrash(delay: Int) throws {
+        var tuning = CrashTuning()
+        tuning.filterAlpha = 1
+        var detector = CrashDetector(tuning: tuning)
+        let impact = 1_000
+        let landing = impact + delay
+        var events: [CrashDetector.Event] = []
+        var confirmedAt: [Int] = []
+        for ms in stride(from: 0, through: 10_000, by: 100) {
+            var received: [CrashDetector.Event] = []
+            if ms.isMultiple(of: 1_000) || ms == 1_500 {
+                received += detector.accept(fix(ms, speed: ms <= 2_000 ? 9 : 0), at: time(ms))
+            }
+            if ms == landing {
+                for before in [landing - 80, landing - 40, landing - 10] {
+                    received += detector.accept(motion(before, total: .init(x: 0, y: 0, z: 0)), at: time(before))
+                }
+            }
+            let strength = ms == impact ? 5.0 : ms == landing ? 7.0 : 1.0
+            received += detector.accept(motion(ms, total: .init(x: 0, y: 0, z: -strength)), at: time(ms))
+            if !crashes(received).isEmpty { confirmedAt.append(ms) }
+            events += received
+        }
+        #expect(peaks(events).map(\.measuredAt) == [time(impact)])
+        #expect(peaks(events).map(\.peakG) == [5])
+        #expect(peaks(events).first?.suspectedDrop == false)
+        #expect(crashes(events).count == 1)
+        let evidence = try #require(crashes(events).first)
+        #expect(evidence.measuredAt == time(impact) && evidence.peakG == 5 && !evidence.suspectedDrop)
+        #expect(evidence.speedBeforeMetresPerSecond == 9 && evidence.speedAfterMetresPerSecond == 0)
+        #expect(confirmedAt == [8_000])
+    }
+
     @Test func aPocketFumbleWithoutRideSpeedIsNotACrash() {
         #expect(crashes(replay(preSpeed: 1, impactG: 5, postSpeed: 0)).isEmpty)
     }

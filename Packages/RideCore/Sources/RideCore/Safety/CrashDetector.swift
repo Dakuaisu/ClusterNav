@@ -136,7 +136,7 @@ public struct CrashDetector: Sendable {
                 events.append(.peak(CrashPeak(measuredAt: current.peakAt, peakG: current.peakG,
                                               suspectedDrop: current.suspectedDrop, speedBeforeMetresPerSecond: current.beforeSpeed)))
             }
-            if current.peakReported, age > tuning.afterImpact, newImpact,
+            if current.peakReported, age > tuning.afterImpact, newImpact, !hasFreeFall(),
                let before = speedAtImpact(at), before.measuredAt > current.startedAt,
                before.metresPerSecond > tuning.minimumRideSpeed {
                 candidate = Candidate(startedAt: at, peakAt: at, peakG: total, beforeSpeed: before.metresPerSecond,
