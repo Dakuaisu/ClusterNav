@@ -23,7 +23,19 @@ data class RawNavigationNotification(
     val subText: String? = null,
     val bigText: String? = null,
     val infoText: String? = null,
-    val contentDescription: String? = null
+    val contentDescription: String? = null,
+    val notificationKey: String? = null,
+    val category: String? = null,
+    val channelId: String? = null,
+    val titleBig: String? = null,
+    val summaryText: String? = null,
+    val textLines: List<String> = emptyList(),
+    val shortCriticalText: String? = null,
+    val isPromotedOngoing: Boolean = false,
+    val template: String? = null,
+    val progress: Int? = null,
+    val progressMax: Int? = null,
+    val iconGlyph: TurnIconGlyph? = null
 )
 
 data class ParsedGoogleMapsTurn(
@@ -66,9 +78,9 @@ sealed class GoogleMapsParseResult {
     data class Turn(val parsed: ParsedGoogleMapsTurn) : GoogleMapsParseResult()
 }
 
-// Parses English text extras from Google Maps' ongoing navigation notification.
-// Arrow bitmaps inside custom RemoteViews cannot be read safely across processes,
-// so any missing or unrecognised wording clears the dashboard instead of guessing.
+// Parses English text extras and optional turn-icon geometry from Google Maps' ongoing
+// navigation notification (including Android 16 Live Updates / ProgressStyle fields).
+// Any missing or unrecognised wording/icon clears the dashboard instead of guessing.
 object GoogleMapsNotificationParser {
     const val GOOGLE_MAPS_PACKAGE = "com.google.android.apps.maps"
 
@@ -97,7 +109,8 @@ object GoogleMapsNotificationParser {
     fun parse(
         notification: RawNavigationNotification,
         drivingSide: DrivingSide = DrivingSide.LEFT,
-        timeZone: TimeZone = TimeZone.getDefault()
+        timeZone: TimeZone = TimeZone.getDefault(),
+        iconMatcher: TurnIconMatcher = TurnIconMatcher.default()
     ): GoogleMapsParseResult {
         if (notification.packageName != GOOGLE_MAPS_PACKAGE) {
             return GoogleMapsParseResult.Ignored
@@ -106,13 +119,24 @@ object GoogleMapsNotificationParser {
             return GoogleMapsParseResult.Clear(GoogleMapsClearCause.NOT_ONGOING)
         }
 
-        val title = notification.title?.trim().orEmpty()
+        val title = notification.title?.trim()?.takeIf { it.isNotEmpty() }
+            ?: notification.titleBig?.trim()?.takeIf { it.isNotEmpty() }
+            ?: notification.shortCriticalText?.trim().orEmpty()
         val text = notification.text?.trim().orEmpty()
         val bigText = notification.bigText?.trim().orEmpty()
-        val subText = notification.subText?.trim().orEmpty()
+        val subText = notification.subText?.trim()?.takeIf { it.isNotEmpty() }
+            ?: notification.summaryText?.trim().orEmpty()
         val infoText = notification.infoText?.trim().orEmpty()
+        val extraLines = notification.textLines.map { it.trim() }.filter { it.isNotEmpty() }
 
-        val combined = listOf(title, text, bigText, subText, infoText).filter { it.isNotEmpty() }
+        val combined = buildList {
+            if (title.isNotEmpty()) add(title)
+            if (text.isNotEmpty()) add(text)
+            if (bigText.isNotEmpty()) add(bigText)
+            if (subText.isNotEmpty()) add(subText)
+            if (infoText.isNotEmpty()) add(infoText)
+            addAll(extraLines)
+        }
         if (combined.isEmpty()) {
             return GoogleMapsParseResult.Clear(GoogleMapsClearCause.EMPTY_TEXT)
         }
@@ -124,7 +148,7 @@ object GoogleMapsNotificationParser {
             )
         }
 
-        val summaryText = listOf(subText, infoText, text, bigText)
+        val summaryText = (listOf(subText, infoText, text, bigText) + extraLines)
             .firstOrNull { containsTripSummary(it) }
             .orEmpty()
         val summary = parseSummary(summaryText, notification.postedAtWallMs, timeZone)
@@ -145,13 +169,32 @@ object GoogleMapsNotificationParser {
         val stepMetres = stepDistanceAndRemainder.first
             ?: return GoogleMapsParseResult.Clear(GoogleMapsClearCause.MISSING_DISTANCE)
 
-        val instructionText = stepDistanceAndRemainder.second
-            ?: return GoogleMapsParseResult.Clear(GoogleMapsClearCause.UNRECOGNIZED_MANEUVER)
+        val instructionText = stepDistanceAndRemainder.second.orEmpty()
+        val textClassified = if (instructionText.isNotEmpty()) {
+            classifyManeuver(instructionText, drivingSide)
+        } else {
+            null
+        }
+        val iconMatch = if (textClassified == null) {
+            notification.iconGlyph?.let { iconMatcher.match(it) }
+        } else {
+            null
+        }
+        val classified = textClassified ?: iconMatch?.let {
+            Classified(
+                maneuver = it.label.maneuver,
+                exit = it.label.roundaboutExit,
+                direction = it.label.roundaboutDirection
+            )
+        } ?: return GoogleMapsParseResult.Clear(GoogleMapsClearCause.UNRECOGNIZED_MANEUVER)
 
-        val (maneuver, roundaboutExit, roundaboutDirection) = classifyManeuver(instructionText, drivingSide)
-            ?: return GoogleMapsParseResult.Clear(GoogleMapsClearCause.UNRECOGNIZED_MANEUVER)
-
-        val road = extractRoad(instructionText)
+        val (maneuver, roundaboutExit, roundaboutDirection) = classified
+        val road = if (textClassified != null) {
+            extractRoad(instructionText)
+        } else {
+            instructionText.substringBefore('·').substringBefore('•').trim()
+                .takeIf { it.isNotEmpty() && !isOnlyTripSummary(it) }
+        }
         val remMetres = summary.remainingMetres ?: stepMetres
         val remSeconds = summary.remainingSeconds
         val etaMs = summary.etaMs ?: remSeconds?.let { notification.postedAtWallMs + it * 1000L }

@@ -47,8 +47,6 @@ fun GoogleMapsScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val navState by bridge.state.collectAsState()
-    val captureEnabled by bridge.captureEnabled.collectAsState()
-    val captureCount by bridge.captureCount.collectAsState()
     val relayActive by bridge.isRunning.collectAsState()
     var accessGranted by remember { mutableStateOf(NotificationAccessHelper.isGranted(context)) }
 
@@ -150,41 +148,6 @@ fun GoogleMapsScreen(
             }
         }
 
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text("Save Google Maps notifications", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "Off by default. Saves raw Google Maps extras locally ($captureCount saved) so you can share them manually if a Maps update changes formatting.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = captureEnabled,
-                        onCheckedChange = { bridge.setCaptureEnabled(it) }
-                    )
-                }
-                if (captureCount > 0) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = {
-                            val file = bridge.exportCaptureFile() ?: return@OutlinedButton
-                            val send = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_SUBJECT, "ClusterNav Google Maps notification capture")
-                                putExtra(Intent.EXTRA_TEXT, file.readText())
-                            }
-                            context.startActivity(Intent.createChooser(send, "Share captured notifications"))
-                        }) { Text("Share capture") }
-                        OutlinedButton(onClick = { bridge.clearCapture() }) { Text("Delete") }
-                    }
-                }
-            }
-        }
+        TurnIconCaptureCard(bridge = bridge)
     }
 }

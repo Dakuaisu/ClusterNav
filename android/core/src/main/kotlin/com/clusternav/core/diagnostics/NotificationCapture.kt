@@ -16,7 +16,15 @@ data class CapturedNotificationEntry(
     val subText: String? = null,
     val bigText: String? = null,
     val infoText: String? = null,
-    val parseOutcome: String
+    val parseOutcome: String,
+    val iconHash: String? = null,
+    val template: String? = null,
+    val shortCriticalText: String? = null,
+    val isPromotedOngoing: Boolean = false,
+    val progress: Int? = null,
+    val progressMax: Int? = null,
+    val category: String? = null,
+    val channelId: String? = null
 )
 
 class NotificationCaptureBuffer(private val capacity: Int = 200) {
@@ -43,7 +51,15 @@ class NotificationCaptureBuffer(private val capacity: Int = 200) {
                 subText = notification.subText,
                 bigText = notification.bigText,
                 infoText = notification.infoText,
-                parseOutcome = outcome
+                parseOutcome = outcome,
+                iconHash = notification.iconGlyph?.hash,
+                template = notification.template,
+                shortCriticalText = notification.shortCriticalText,
+                isPromotedOngoing = notification.isPromotedOngoing,
+                progress = notification.progress,
+                progressMax = notification.progressMax,
+                category = notification.category,
+                channelId = notification.channelId
             )
         )
     }

@@ -10,6 +10,9 @@ import com.clusternav.core.googlemaps.GoogleMapsClearCause
 import com.clusternav.core.googlemaps.GoogleMapsNotificationParser
 import com.clusternav.core.googlemaps.GoogleMapsParseResult
 import com.clusternav.core.googlemaps.RawNavigationNotification
+import com.clusternav.core.googlemaps.TurnIconLabel
+import com.clusternav.core.googlemaps.TurnIconMatcher
+import com.clusternav.core.googlemaps.TurnIconTemplate
 import com.clusternav.core.guidance.DrivingSide
 import com.clusternav.core.navigation.NavigationMode
 import com.clusternav.core.navigation.NavigationSource
@@ -18,16 +21,39 @@ import com.clusternav.core.session.SessionCoordinator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.TimeZone
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+@Serializable
+data class CapturedTurnIcon(
+    val hash: String,
+    val bitsHex: String,
+    val pngPath: String,
+    val sampleTitle: String? = null,
+    val sampleText: String? = null,
+    val sampleSubText: String? = null,
+    val seenCount: Int = 1,
+    val lastSeenMs: Long = 0L,
+    val label: TurnIconLabel? = null
+)
 
 class GoogleMapsBridge(
-    context: Context,
+    private val context: Context,
     private val clock: RideClock,
     private val coordinator: SessionCoordinator,
     private val drivingSideProvider: () -> DrivingSide
 ) : NavigationSource {
     override val mode: NavigationMode = NavigationMode.GOOGLE_MAPS
+
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     private val _state = MutableStateFlow(
         NavigationSourceState(mode = NavigationMode.GOOGLE_MAPS, statusDetail = "Waiting for Google Maps")
@@ -44,11 +70,25 @@ class GoogleMapsBridge(
     val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
 
     private val captureBuffer = NotificationCaptureBuffer(capacity = 200)
-    private val captureFile = File(context.noBackupFilesDir, "google-maps-capture.jsonl")
+    private val captureDir = File(context.noBackupFilesDir, "google-maps-capture")
+    private val captureIconsDir = File(captureDir, "icons")
+    private val captureFile = File(captureDir, "capture.jsonl")
+    private val captureIndexFile = File(captureDir, "icons-index.json")
+    private val labelsFile = File(context.noBackupFilesDir, "google-maps-icon-labels.json")
+
+    private var userTemplates: MutableList<TurnIconTemplate> = loadUserTemplates().toMutableList()
+    private var iconMatcher: TurnIconMatcher = TurnIconMatcher.withUserTemplates(userTemplates)
+    private val iconsMap = LinkedHashMap<String, CapturedTurnIcon>().apply {
+        loadCapturedIcons().forEach { put(it.hash, applyLabel(it)) }
+    }
+
+    private val _capturedIcons = MutableStateFlow(iconsMap.values.sortedByDescending { it.lastSeenMs })
+    val capturedIcons: StateFlow<List<CapturedTurnIcon>> = _capturedIcons.asStateFlow()
 
     private var active = false
     private var session: SessionId? = null
     private var generation = RouteGeneration(0)
+    private var lastRawNotification: RawNavigationNotification? = null
 
     override fun start() {
         active = true
@@ -68,6 +108,7 @@ class GoogleMapsBridge(
         if (!active) return
         active = false
         _isRunning.value = false
+        lastRawNotification = null
         val ownedSession = session
         session = null
         if (ownedSession != null && coordinator.session == ownedSession) {
@@ -88,37 +129,157 @@ class GoogleMapsBridge(
         }
     }
 
+    fun assignIconLabel(hash: String, label: TurnIconLabel) {
+        val existingIcon = iconsMap[hash]
+        val bitsHex = existingIcon?.bitsHex
+            ?: userTemplates.firstOrNull { it.hash == hash }?.bitsHex
+            ?: return
+        userTemplates.removeAll { it.hash == hash }
+        userTemplates.add(
+            TurnIconTemplate(
+                hash = hash,
+                bitsHex = bitsHex,
+                label = label,
+                createdAtMs = clock.wallNowMs
+            )
+        )
+        persistUserTemplates()
+        iconMatcher = TurnIconMatcher.withUserTemplates(userTemplates)
+        if (existingIcon != null) {
+            iconsMap[hash] = existingIcon.copy(label = label)
+            persistCapturedIcons()
+            _capturedIcons.value = iconsMap.values.sortedByDescending { it.lastSeenMs }
+        }
+        lastRawNotification?.let { raw ->
+            if (active) {
+                evaluateAndPublish(raw)
+            }
+        }
+    }
+
+    fun removeIconLabel(hash: String) {
+        val changed = userTemplates.removeAll { it.hash == hash }
+        if (!changed) return
+        persistUserTemplates()
+        iconMatcher = TurnIconMatcher.withUserTemplates(userTemplates)
+        iconsMap[hash]?.let {
+            iconsMap[hash] = it.copy(label = null)
+            persistCapturedIcons()
+            _capturedIcons.value = iconsMap.values.sortedByDescending { item -> item.lastSeenMs }
+        }
+        lastRawNotification?.let { raw ->
+            if (active) {
+                evaluateAndPublish(raw)
+            }
+        }
+    }
+
     fun exportCaptureFile(): File? {
         val text = captureBuffer.exportJsonLines()
         if (text.isEmpty() && !captureFile.exists()) return null
         if (text.isNotEmpty()) {
-            captureFile.writeText(text)
+            writeAtomicText(captureFile, text)
         }
         return captureFile.takeIf { it.exists() && it.length() > 0L }
     }
 
+    fun exportCaptureBundle(): File? {
+        val jsonl = exportCaptureFile()
+        val hasLabels = labelsFile.exists() && labelsFile.length() > 0L
+        val pngFiles = captureIconsDir.listFiles { f -> f.isFile && f.extension == "png" }.orEmpty()
+        if (jsonl == null && !hasLabels && pngFiles.isEmpty()) return null
+
+        val sharesDir = File(context.cacheDir, "shares").apply { mkdirs() }
+        val target = File(sharesDir, "google-maps-capture.zip")
+        val tmp = File(sharesDir, "google-maps-capture.zip.tmp")
+        ZipOutputStream(FileOutputStream(tmp)).use { zip ->
+            if (jsonl != null && jsonl.exists()) {
+                zip.putNextEntry(ZipEntry("capture.jsonl"))
+                jsonl.inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
+            zip.putNextEntry(ZipEntry("icon-labels.json"))
+            val labelsText = if (labelsFile.exists()) {
+                labelsFile.readText()
+            } else {
+                json.encodeToString(ListSerializer(TurnIconTemplate.serializer()), userTemplates)
+            }
+            zip.write(labelsText.toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+            for (png in pngFiles) {
+                zip.putNextEntry(ZipEntry("icons/${png.name}"))
+                png.inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
+        }
+        moveReplace(tmp, target)
+        return target
+    }
+
     fun clearCapture() {
         captureBuffer.clear()
-        if (captureFile.exists()) captureFile.delete()
+        iconsMap.clear()
+        _capturedIcons.value = emptyList()
+        if (captureDir.exists()) captureDir.deleteRecursively()
         _captureCount.value = 0
     }
 
-    fun onNotificationPosted(raw: RawNavigationNotification) {
+    fun onNotificationPosted(raw: RawNavigationNotification, iconPngBytes: ByteArray? = null) {
         val result = GoogleMapsNotificationParser.parse(
             notification = raw,
             drivingSide = drivingSideProvider(),
-            timeZone = TimeZone.getDefault()
+            timeZone = TimeZone.getDefault(),
+            iconMatcher = iconMatcher
         )
         if (result == GoogleMapsParseResult.Ignored) return
 
-        captureBuffer.record(raw, result)
+        lastRawNotification = raw
         if (captureBuffer.enabled) {
+            captureBuffer.record(raw, result)
             _captureCount.value = captureBuffer.snapshot().size
+            writeAtomicText(captureFile, captureBuffer.exportJsonLines())
+            val glyph = raw.iconGlyph
+            if (glyph != null && iconPngBytes != null && iconPngBytes.isNotEmpty()) {
+                val pngFile = File(captureIconsDir, "${glyph.hash}.png")
+                if (!pngFile.exists()) {
+                    writeAtomicBytes(pngFile, iconPngBytes)
+                }
+                val prev = iconsMap[glyph.hash]
+                val next = CapturedTurnIcon(
+                    hash = glyph.hash,
+                    bitsHex = glyph.toHexBits(),
+                    pngPath = pngFile.absolutePath,
+                    sampleTitle = raw.title ?: prev?.sampleTitle,
+                    sampleText = raw.text ?: prev?.sampleText,
+                    sampleSubText = raw.subText ?: prev?.sampleSubText,
+                    seenCount = (prev?.seenCount ?: 0) + 1,
+                    lastSeenMs = clock.wallNowMs,
+                    label = userTemplates.firstOrNull { it.hash == glyph.hash }?.label
+                )
+                iconsMap[glyph.hash] = next
+                persistCapturedIcons()
+                _capturedIcons.value = iconsMap.values.sortedByDescending { it.lastSeenMs }
+            }
         }
 
         if (!active) return
-        val currentSession = session ?: return
+        publishResult(result)
+    }
 
+    private fun evaluateAndPublish(raw: RawNavigationNotification) {
+        val result = GoogleMapsNotificationParser.parse(
+            notification = raw,
+            drivingSide = drivingSideProvider(),
+            timeZone = TimeZone.getDefault(),
+            iconMatcher = iconMatcher
+        )
+        if (result != GoogleMapsParseResult.Ignored) {
+            publishResult(result)
+        }
+    }
+
+    private fun publishResult(result: GoogleMapsParseResult) {
+        val currentSession = session ?: return
         when (result) {
             GoogleMapsParseResult.Ignored -> Unit
             is GoogleMapsParseResult.Clear -> clearDashboard(result.cause)
@@ -141,6 +302,7 @@ class GoogleMapsBridge(
     fun onNotificationRemoved(packageName: String) {
         if (packageName != GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE) return
         if (!active) return
+        lastRawNotification = null
         clearDashboard(GoogleMapsClearCause.REMOVED)
     }
 
@@ -180,5 +342,52 @@ class GoogleMapsBridge(
         GoogleMapsClearCause.MISSING_DISTANCE -> "No distance in notification; dashboard cleared"
         GoogleMapsClearCause.UNRECOGNIZED_MANEUVER -> "Unrecognised turn; dashboard cleared"
         GoogleMapsClearCause.LISTENER_DISCONNECTED -> "Notification access paused; dashboard cleared"
+    }
+
+    private fun applyLabel(icon: CapturedTurnIcon): CapturedTurnIcon =
+        icon.copy(label = userTemplates.firstOrNull { it.hash == icon.hash }?.label)
+
+    private fun loadUserTemplates(): List<TurnIconTemplate> = runCatching {
+        if (!labelsFile.exists()) return emptyList()
+        json.decodeFromString(ListSerializer(TurnIconTemplate.serializer()), labelsFile.readText())
+    }.getOrDefault(emptyList())
+
+    private fun persistUserTemplates() {
+        runCatching {
+            writeAtomicText(labelsFile, json.encodeToString(ListSerializer(TurnIconTemplate.serializer()), userTemplates))
+        }
+    }
+
+    private fun loadCapturedIcons(): List<CapturedTurnIcon> = runCatching {
+        if (!captureIndexFile.exists()) return emptyList()
+        json.decodeFromString(ListSerializer(CapturedTurnIcon.serializer()), captureIndexFile.readText())
+    }.getOrDefault(emptyList())
+
+    private fun persistCapturedIcons() {
+        runCatching {
+            writeAtomicText(
+                captureIndexFile,
+                json.encodeToString(ListSerializer(CapturedTurnIcon.serializer()), iconsMap.values.toList())
+            )
+        }
+    }
+
+    private fun writeAtomicText(target: File, text: String) {
+        writeAtomicBytes(target, text.toByteArray(Charsets.UTF_8))
+    }
+
+    private fun writeAtomicBytes(target: File, bytes: ByteArray) {
+        target.parentFile?.mkdirs()
+        val tmp = File(target.parentFile, "${target.name}.tmp")
+        tmp.writeBytes(bytes)
+        moveReplace(tmp, target)
+    }
+
+    private fun moveReplace(tmp: File, target: File) {
+        try {
+            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } catch (_: Exception) {
+            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
     }
 }

@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import com.clusternav.android.BuildConfig
 import com.clusternav.android.ble.BikeLinkController
 import com.clusternav.android.googlemaps.GoogleMapsBridge
+import com.clusternav.android.ui.googlemaps.TurnIconCaptureCard
 import com.clusternav.core.diagnostics.DiagnosticsLog
 import com.clusternav.core.drivers.ClusterGuidance
 import com.clusternav.core.protocol.ClusterIcon
@@ -79,8 +80,6 @@ fun DiagnosticsScreen(
     val context = LocalContext.current
     val state by bikeLink.state.collectAsState()
     val frames by bikeLink.recentFrames.collectAsState()
-    val captureEnabled by googleMapsBridge.captureEnabled.collectAsState()
-    val captureCount by googleMapsBridge.captureCount.collectAsState()
 
     var roundaboutClockwise by remember { mutableStateOf(true) }
     var exitNibble by remember { mutableIntStateOf(4) }
@@ -221,34 +220,7 @@ fun DiagnosticsScreen(
         }
 
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text("Capture Google Maps notifications", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text("Off by default ($captureCount saved locally).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(checked = captureEnabled, onCheckedChange = { googleMapsBridge.setCaptureEnabled(it) })
-                    }
-                    if (captureCount > 0) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = {
-                                val file = googleMapsBridge.exportCaptureFile() ?: return@OutlinedButton
-                                val send = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, file.readText())
-                                }
-                                context.startActivity(Intent.createChooser(send, "Share captured notifications"))
-                            }) { Text("Share capture") }
-                            OutlinedButton(onClick = { googleMapsBridge.clearCapture() }) { Text("Delete") }
-                        }
-                    }
-                }
-            }
+            TurnIconCaptureCard(bridge = googleMapsBridge)
         }
 
         item {
