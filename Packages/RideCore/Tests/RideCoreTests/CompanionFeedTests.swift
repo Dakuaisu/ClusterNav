@@ -80,6 +80,17 @@ struct CompanionFeedTests {
         #expect(feed.update(session: nil, generation: RouteGeneration(1), snapshot: next, at: time(10), eligible: true).isEmpty)
     }
 
+    @Test func upcomingDestinationIsNotAConfirmedArrival() {
+        var feed = CompanionFeed()
+        var upcoming = snapshot(0, distance: 200)
+        upcoming.step = GuidanceStep(maneuver: .arrival, distanceMetres: 200, sequence: 1)
+        let events = feed.update(session: session, generation: RouteGeneration(0), snapshot: upcoming, at: time(0), eligible: true)
+        #expect(events.contains(.newStep(upcoming.step!)) && events.contains(.approach(upcoming.step!)))
+        #expect(!events.contains(.arrival))
+        let arrived = snapshot(1, state: .arrived, remaining: 0)
+        #expect(feed.update(session: session, generation: RouteGeneration(0), snapshot: arrived, at: time(1), eligible: true) == [.arrival])
+    }
+
     @Test func regressingOrImpossibleFixesCannotIntroduceABendOrStep() {
         var feed = CompanionFeed()
         let fresh = snapshot(10)

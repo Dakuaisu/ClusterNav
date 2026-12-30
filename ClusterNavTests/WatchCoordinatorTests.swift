@@ -27,9 +27,9 @@ private final class WatchHarness {
                                 alarm: alarm, defaults: defaults, sendHelp: { nil }, sendAllGood: { _ in })
     lazy var watch = WatchCoordinator(companion: companion, clock: timers.clock, crash: crash, link: link)
 
-    func emit(_ maneuver: Maneuver, sequence: Int) {
+    func emit(_ maneuver: Maneuver, sequence: Int, distance: Int = 800) {
         let now = timers.clock.now
-        let step = GuidanceStep(maneuver: maneuver, distanceMetres: 800, sequence: sequence)
+        let step = GuidanceStep(maneuver: maneuver, distanceMetres: distance, sequence: sequence)
         let snapshot = NavigationSnapshot(session: session, generation: RouteGeneration(0), observedAt: now,
                                           state: .active, step: step, measurementAt: now)
         companion.update(session: session, generation: RouteGeneration(0), snapshot: snapshot, at: now,
@@ -86,5 +86,27 @@ struct WatchCoordinatorTests {
         h.link.onOkay?(WatchOkay(incident: id, sentAt: h.timers.clock.wallNow))
         #expect(h.crash.incident?.id == id)
         #expect(h.link.snapshots.last?.crash == nil)
+    }
+
+    @Test func destinationStepAndApproachAreNotArrivalSuccess() {
+        let h = WatchHarness()
+        _ = h.watch
+        h.emit(.arrival, sequence: 1)
+        h.timers.advance(by: .seconds(1))
+        h.emit(.arrival, sequence: 1, distance: 200)
+        #expect(h.link.events.map(\.cue) == [.maneuver, .maneuver])
+        #expect(!h.link.events.contains { $0.cue == .arrival })
+        #expect(h.link.snapshots.last?.confirmedArrival == nil)
+        #expect(h.link.snapshots.last?.directionAccessibilityLabel == "Approaching destination")
+
+        h.timers.advance(by: .seconds(1))
+        let now = h.timers.clock.now
+        let arrived = NavigationSnapshot(session: h.session, generation: RouteGeneration(0), observedAt: now,
+                                         state: .arrived, measurementAt: now)
+        h.companion.update(session: h.session, generation: RouteGeneration(0), snapshot: arrived, at: now,
+                           eligible: true, bend: nil, calls: [], weather: [])
+        #expect(h.link.events.last?.cue == .arrival)
+        #expect(h.link.snapshots.last?.confirmedArrival == true)
+        #expect(h.link.snapshots.last?.directionAccessibilityLabel == "Arrived")
     }
 }

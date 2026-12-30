@@ -107,6 +107,12 @@ struct VoicePromptTests {
         #expect(spoken.prompt(for: active(.arrival, 40, road: nil)) == "You are arriving at your destination.")
     }
 
+    @Test func approachingAndConfirmedArrivalHaveDifferentSpeech() {
+        var planner = VoicePromptPlanner()
+        #expect(planner.prompt(for: active(.arrival, 200, road: nil)) == "In 200 metres, you will arrive at your destination.")
+        #expect(planner.prompt(for: state(.arrived, at: 1)) == "You have arrived.")
+    }
+
     @Test func anotherExitOfTheSameRoundaboutIsAnotherTurn() {
         var planner = VoicePromptPlanner()
         var second = active(.roundaboutClockwise, 250, road: nil, direction: .right, sequence: nil), third = second

@@ -56,7 +56,8 @@ final class WatchCoordinator {
         }
         revision += 1
         let snapshot = WatchSnapshot(stream: stream, revision: revision, capturedAt: wall, scope: scope,
-                                     symbol: symbol, distance: distance, guidanceExpiresAt: expiry, crash: incident)
+                                     symbol: symbol, distance: distance, guidanceExpiresAt: expiry, crash: incident,
+                                     confirmedArrival: navigation?.state == .arrived ? true : nil)
         latest = snapshot
         link.update(snapshot)
     }
@@ -80,7 +81,7 @@ final class WatchCoordinator {
             switch step.maneuver {
             case .turnLeft, .sharpLeft, .slightLeft, .keepLeft, .forkLeft, .rampLeft, .uTurnLeft: .left
             case .turnRight, .sharpRight, .slightRight, .keepRight, .forkRight, .rampRight, .uTurnRight: .right
-            case .arrival: .arrival
+            case .arrival: .maneuver
             case .straight, .merge, .roundaboutClockwise, .roundaboutCounterClockwise, .ferry, .ferryTrain, .unsupported: .maneuver
             }
         case .sharpBend: .sharpBend
