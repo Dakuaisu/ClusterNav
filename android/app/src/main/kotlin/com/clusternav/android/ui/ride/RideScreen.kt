@@ -73,6 +73,7 @@ import com.clusternav.android.navigation.OwnNavigationController
 import com.clusternav.android.navigation.OwnRidePhase
 import com.clusternav.android.packs.OfflinePackStore
 import com.clusternav.android.persistence.RideSettingsStore
+import com.clusternav.android.persistence.SavedPlacesStore
 import com.clusternav.android.places.AndroidPlaceLookup
 import com.clusternav.android.places.FoundPlace
 import com.clusternav.android.ui.googlemaps.GoogleMapsScreen
@@ -104,6 +105,7 @@ fun RideScreen(
     onOpenFreeRide: (() -> Unit)? = null,
     onOpenGroupSheet: (() -> Unit)? = null,
     onSelectMode: (NavigationMode) -> Unit = { mode -> settingsStore.update { it.copy(navigationMode = mode) } },
+    savedPlacesStore: SavedPlacesStore? = null,
     groupFriendMarkers: List<MapPin> = emptyList(),
     showGroupButton: Boolean = false
 ) {
@@ -177,6 +179,19 @@ fun RideScreen(
     var searchText by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<FoundPlace>>(emptyList()) }
     var searchMessage by remember { mutableStateOf<String?>(null) }
+    var shortcutSetup by remember { mutableStateOf<ShortcutTarget?>(null) }
+
+    shortcutSetup?.let { target ->
+        savedPlacesStore?.let { store ->
+            ShortcutSetupSheet(
+                target = target,
+                store = store,
+                placeLookup = placeLookup,
+                onDismiss = { shortcutSetup = null }
+            )
+            return
+        }
+    }
 
     val riderCoord = ownState.riderSample?.coordinate
     val activePackFile: File? = remember(riderCoord, ownState.destination, packRevision) {
@@ -465,6 +480,22 @@ fun RideScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
 
+                        savedPlacesStore?.let { store ->
+                            SavedPlacesPillsRow(
+                                store = store,
+                                onSelectPlace = { place ->
+                                    ownNav.planTo(
+                                        RideDestination(
+                                            coordinate = place.coordinate,
+                                            label = place.label,
+                                            provenance = DestinationProvenance.SAVED
+                                        )
+                                    )
+                                },
+                                onOpenShortcutSetup = { shortcutSetup = it }
+                            )
+                        }
+
                         searchMessage?.let {
                             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                         }
@@ -603,6 +634,21 @@ fun RideScreen(
                                     Text("Group ride")
                                 }
                             }
+                        }
+
+                        if (searchResults.isEmpty() && savedPlacesStore != null) {
+                            SavedPlacesSections(
+                                store = savedPlacesStore,
+                                onSelectPlace = { place ->
+                                    ownNav.planTo(
+                                        RideDestination(
+                                            coordinate = place.coordinate,
+                                            label = place.label,
+                                            provenance = DestinationProvenance.SAVED
+                                        )
+                                    )
+                                }
+                            )
                         }
                     }
                 }

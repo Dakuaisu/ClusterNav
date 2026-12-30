@@ -45,16 +45,36 @@ class SavedPlacesStore(storageDir: File) {
     private val _favourites = MutableStateFlow(loadFavourites())
     val favourites: StateFlow<FavouritesList> = _favourites.asStateFlow()
 
+    var onChanged: (() -> Unit)? = null
+
     fun setHome(label: String, coordinate: Coordinate) {
         val next = _places.value.copy(home = Favourite(label = label.ifBlank { "Home" }, coordinate = coordinate))
         _places.value = next
         savePlaces(next)
+        onChanged?.invoke()
+    }
+
+    fun clearHome() {
+        if (_places.value.home == null) return
+        val next = _places.value.copy(home = null)
+        _places.value = next
+        savePlaces(next)
+        onChanged?.invoke()
     }
 
     fun setWork(label: String, coordinate: Coordinate) {
         val next = _places.value.copy(work = Favourite(label = label.ifBlank { "Work" }, coordinate = coordinate))
         _places.value = next
         savePlaces(next)
+        onChanged?.invoke()
+    }
+
+    fun clearWork() {
+        if (_places.value.work == null) return
+        val next = _places.value.copy(work = null)
+        _places.value = next
+        savePlaces(next)
+        onChanged?.invoke()
     }
 
     fun recordRecent(label: String, coordinate: Coordinate, enabled: Boolean) {
@@ -76,8 +96,20 @@ class SavedPlacesStore(storageDir: File) {
         saveFavourites(next)
     }
 
+    fun renameFavourite(id: String, to: String) {
+        val next = _favourites.value.rename(id, to)
+        _favourites.value = next
+        saveFavourites(next)
+    }
+
     fun removeFavourite(id: String) {
         val next = _favourites.value.delete(id)
+        _favourites.value = next
+        saveFavourites(next)
+    }
+
+    fun deleteFavouriteAt(coordinate: Coordinate) {
+        val next = _favourites.value.deleteAt(coordinate)
         _favourites.value = next
         saveFavourites(next)
     }

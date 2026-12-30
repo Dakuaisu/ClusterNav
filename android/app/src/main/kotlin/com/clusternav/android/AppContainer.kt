@@ -168,6 +168,7 @@ class AppContainer(
             router.changeRoutingTiles(change, done)
         }
         packStore.start()
+        savedPlacesStore.onChanged = { updateWidgetSnapshot() }
         parkedBikeStore.onChange = { updateWidgetSnapshot() }
         locationSource.addSampleListener { sample -> parkedBikeCoordinator.moved(sample) }
         appScope.launch {

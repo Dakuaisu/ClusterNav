@@ -57,13 +57,22 @@ import kotlin.math.ln
 private object MapLibreInit {
     @Volatile
     private var initialised = false
+    @Volatile
+    private var failed = false
 
-    fun ensure(context: Context) {
-        if (initialised) return
+    fun ensure(context: Context): Boolean {
+        if (initialised) return true
+        if (failed) return false
         synchronized(this) {
-            if (!initialised) {
+            if (initialised) return true
+            if (failed) return false
+            return try {
                 MapLibre.getInstance(context.applicationContext)
                 initialised = true
+                true
+            } catch (_: Throwable) {
+                failed = true
+                false
             }
         }
     }
@@ -372,15 +381,32 @@ fun OfflineMapView(
     var mapReady by remember { mutableStateOf(false) }
 
     val holder = remember(context) {
-        MapLibreInit.ensure(context)
-        val mv = MapView(context)
-        mv.onCreate(null)
-        OfflineMapHolder(
-            mapView = mv,
-            onLongPress = onLongPress,
-            onUserMoved = onUserMovedMap,
-            onMapFailure = onFailure
-        )
+        if (!MapLibreInit.ensure(context)) {
+            null
+        } else {
+            runCatching {
+                val mv = MapView(context)
+                mv.onCreate(null)
+                OfflineMapHolder(
+                    mapView = mv,
+                    onLongPress = onLongPress,
+                    onUserMoved = onUserMovedMap,
+                    onMapFailure = onFailure
+                )
+            }.getOrNull()
+        }
+    }
+    if (holder == null) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(Color(0xFF1E293B))
+                .semantics { contentDescription = "Offline map unavailable" },
+            contentAlignment = Alignment.Center
+        ) {
+            Text("Map preview unavailable on this runtime", color = Color.White, fontSize = 12.sp)
+        }
+        return
     }
     holder.onLongPress = onLongPress
     holder.onUserMoved = onUserMovedMap
