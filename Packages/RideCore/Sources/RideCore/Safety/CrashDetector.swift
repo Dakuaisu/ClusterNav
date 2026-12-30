@@ -27,6 +27,7 @@ public struct CrashDetector: Sendable {
         let suspectedDrop: Bool
         let referenceGravity: CrashVector?
         var peakReported = false
+        var stoppedSince: MonotonicInstant?
         var stillSince: MonotonicInstant?
         var tilted = false
     }
@@ -46,11 +47,32 @@ public struct CrashDetector: Sendable {
 
     public mutating func accept(_ fix: AdmittedFix, at now: MonotonicInstant) -> [Event] {
         let sample = fix.sample
+        let previous = currentSpeed(at: now)
+        if previous == nil {
+            candidate?.stoppedSince = nil
+            candidate?.stillSince = nil
+            candidate?.tilted = false
+        }
         guard fix.measuredAt <= now, now < fix.expiresAt, now.duration(since: fix.measuredAt) < tuning.maximumGPSAge,
               sample.horizontalAccuracy.isFinite, (0...tuning.maximumPositionAccuracy).contains(sample.horizontalAccuracy),
               let value = sample.speed, value.isFinite, value >= 0,
               sample.speedAccuracy.map({ $0 <= tuning.maximumSpeedAccuracy }) ?? true,
               speed.map({ fix.measuredAt > $0.measuredAt }) ?? true else { return [] }
+        if var current = candidate {
+            if value <= tuning.maximumStoppedSpeed, fix.measuredAt >= current.startedAt {
+                if current.stoppedSince == nil || previous.map({ $0.metresPerSecond > tuning.maximumStoppedSpeed
+                    || $0.measuredAt < current.startedAt }) ?? true {
+                    current.stoppedSince = fix.measuredAt
+                    current.stillSince = nil
+                    current.tilted = false
+                }
+            } else {
+                current.stoppedSince = nil
+                current.stillSince = nil
+                current.tilted = false
+            }
+            candidate = current
+        }
         speed = Speed(measuredAt: fix.measuredAt, expiresAt: min(fix.expiresAt, fix.measuredAt + tuning.maximumGPSAge),
                       metresPerSecond: value)
         return confirm(at: now)
@@ -64,7 +86,10 @@ public struct CrashDetector: Sendable {
         let total = sample.totalAccelerationG.magnitude
         let linear = (sample.totalAccelerationG - sample.gravityG).magnitude
         guard linear.isFinite else { return [] }
-        if let lastMotion, at.duration(since: lastMotion) > tuning.maximumMotionGap { candidate?.stillSince = nil }
+        if let lastMotion, at.duration(since: lastMotion) > tuning.maximumMotionGap {
+            candidate?.stillSince = nil
+            candidate?.tilted = false
+        }
         lastMotion = at
         let alpha = min(max(tuning.filterAlpha, 0), 1)
         filteredAcceleration = filteredAcceleration.map { $0 + alpha * (linear - $0) } ?? linear
@@ -88,12 +113,15 @@ public struct CrashDetector: Sendable {
                         let tilted = current.referenceGravity.map { isTilted(from: $0, to: sample.gravityG) } ?? false
                         let rotation = sample.rotationRadians.magnitude
                         let quiet = (filteredAcceleration ?? .infinity) <= tuning.stillAccelerationG
-                        if quiet && (rotation <= tuning.stillRotationRadians || tilted && rotation <= tuning.tiltedRotationRadians) {
+                        let stopped = (current.stoppedSince.map { $0 <= at } ?? false)
+                            && (currentSpeed(at: now).map { $0.metresPerSecond <= tuning.maximumStoppedSpeed } ?? false)
+                        if stopped && quiet && (rotation <= tuning.stillRotationRadians || tilted && rotation <= tuning.tiltedRotationRadians) {
                             if current.stillSince == nil { current.stillSince = at }
                             current.tilted = current.tilted || tilted
                         } else {
                             current.stillSince = nil
                             current.tilted = false
+                            if currentSpeed(at: now) == nil { current.stoppedSince = nil }
                         }
                     }
                     candidate = current
@@ -113,7 +141,8 @@ public struct CrashDetector: Sendable {
 
     private mutating func confirm(at now: MonotonicInstant) -> [Event] {
         guard let current = candidate, current.peakReported, !current.suspectedDrop,
-              let before = current.beforeSpeed, let stillSince = current.stillSince,
+              let before = current.beforeSpeed, let stoppedSince = current.stoppedSince,
+              let stillSince = current.stillSince, stillSince >= stoppedSince,
               now.duration(since: current.startedAt) <= tuning.confirmationLimit,
               now.duration(since: stillSince) >= tuning.stillness,
               let lastMotion, now >= lastMotion, now.duration(since: lastMotion) <= tuning.maximumMotionGap,

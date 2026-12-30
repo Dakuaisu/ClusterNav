@@ -52,7 +52,7 @@ struct CrashDetectorTests {
         let evidence = try #require(crashes(events).first)
         #expect(crashes(events).count == 1 && evidence.peakG >= 5)
         #expect(evidence.speedBeforeMetresPerSecond > 20 / 3.6 && evidence.speedAfterMetresPerSecond <= 1.5)
-        #expect(!evidence.suspectedDrop)
+        #expect(!evidence.suspectedDrop && evidence.tilted)
     }
 
     @Test func speedBumpsPotholesAndHardBrakingDoNotConfirmACrash() {
@@ -138,5 +138,115 @@ struct CrashDetectorTests {
             events += detector.accept(motion(ms, total: total), at: time(ms))
         }
         #expect(events.isEmpty)
+    }
+
+    @Test func potholeThenSmoothMovingRideAndStopDoesNotReuseStillness() {
+        var detector = CrashDetector()
+        var events: [CrashDetector.Event] = []
+        for ms in stride(from: 0, through: 8_000, by: 100) {
+            if ms.isMultiple(of: 1_000) {
+                events += detector.accept(fix(ms, speed: ms < 8_000 ? 9 : 0), at: time(ms))
+            }
+            let total = ms == 1_000 ? CrashVector(x: 0, y: 0, z: -5) : CrashVector(x: 0, y: 0, z: -1)
+            events += detector.accept(motion(ms, total: total), at: time(ms))
+        }
+        #expect(peaks(events).count == 1)
+        #expect(crashes(events).isEmpty)
+    }
+
+    @Test func aMovingFixRestartsTheStoppedStillnessInterval() {
+        var tuning = CrashTuning()
+        tuning.filterAlpha = 1
+        var detector = CrashDetector(tuning: tuning)
+        var confirmedAt: [Int] = []
+        for ms in stride(from: 0, through: 10_000, by: 100) {
+            var events: [CrashDetector.Event] = []
+            if ms.isMultiple(of: 1_000) {
+                let moving = ms <= 1_000 || ms == 4_000
+                events += detector.accept(fix(ms, speed: moving ? 9 : 0), at: time(ms))
+            }
+            let total = ms == 1_000 ? CrashVector(x: 0, y: 0, z: -5) : CrashVector(x: 0, y: 0, z: -1)
+            events += detector.accept(motion(ms, total: total), at: time(ms))
+            if !crashes(events).isEmpty { confirmedAt.append(ms) }
+        }
+        #expect(confirmedAt == [10_000])
+    }
+
+    @Test func expiredStoppedSpeedCannotBridgeAStillnessInterval() {
+        var tuning = CrashTuning()
+        tuning.filterAlpha = 1
+        tuning.stillness = .seconds(6)
+        tuning.confirmationLimit = .seconds(15)
+        var detector = CrashDetector(tuning: tuning)
+        var confirmedAt: [Int] = []
+        for ms in stride(from: 0, through: 13_500, by: 100) {
+            var events: [CrashDetector.Event] = []
+            if ms == 0 || ms == 1_000 { events += detector.accept(fix(ms, speed: 9), at: time(ms)) }
+            if ms == 2_000 || (ms >= 7_500 && (ms - 7_500).isMultiple(of: 1_000)) {
+                events += detector.accept(fix(ms, speed: 0), at: time(ms))
+            }
+            let total = ms == 1_000 ? CrashVector(x: 0, y: 0, z: -5) : CrashVector(x: 0, y: 0, z: -1)
+            events += detector.accept(motion(ms, total: total), at: time(ms))
+            if !crashes(events).isEmpty { confirmedAt.append(ms) }
+        }
+        #expect(confirmedAt == [13_500])
+    }
+
+    @Test func aDelayedMotionSampleDoesNotBreakContinuousStoppedSpeed() {
+        var tuning = CrashTuning()
+        tuning.filterAlpha = 1
+        var detector = CrashDetector(tuning: tuning)
+        var confirmedAt: [Int] = []
+        for ms in stride(from: 0, through: 7_000, by: 100) {
+            var events: [CrashDetector.Event] = []
+            if ms.isMultiple(of: 1_000) {
+                events += detector.accept(fix(ms, speed: ms <= 1_000 ? 9 : 0), at: time(ms))
+            }
+            if ms == 3_000 {
+                events += detector.accept(motion(2_950), at: time(ms))
+            }
+            let total = ms == 1_000 ? CrashVector(x: 0, y: 0, z: -5) : CrashVector(x: 0, y: 0, z: -1)
+            events += detector.accept(motion(ms, total: total), at: time(ms))
+            if !crashes(events).isEmpty { confirmedAt.append(ms) }
+        }
+        #expect(confirmedAt == [7_000])
+    }
+
+    @Test func aStoppedFixAtExpiryCannotBridgeWithoutAnInterveningMotionSample() {
+        var tuning = CrashTuning()
+        tuning.filterAlpha = 1
+        var detector = CrashDetector(tuning: tuning)
+        for ms in stride(from: 0, through: 6_900, by: 100) {
+            if ms == 0 || ms == 1_000 { _ = detector.accept(fix(ms, speed: 9), at: time(ms)) }
+            if ms == 2_000 { _ = detector.accept(fix(ms, speed: 0), at: time(ms)) }
+            let total = ms == 1_000 ? CrashVector(x: 0, y: 0, z: -5) : CrashVector(x: 0, y: 0, z: -1)
+            let rotation = CrashVector(x: 0, y: 0, z: ms < 2_000 ? 1 : 0.05)
+            #expect(crashes(detector.accept(motion(ms, total: total, rotation: rotation), at: time(ms))).isEmpty)
+        }
+        #expect(crashes(detector.accept(fix(7_000, speed: 0), at: time(7_000))).isEmpty)
+        var confirmedAt: [Int] = []
+        for ms in stride(from: 7_000, through: 12_000, by: 100) {
+            var events: [CrashDetector.Event] = []
+            if ms > 7_000, ms.isMultiple(of: 1_000) { events += detector.accept(fix(ms, speed: 0), at: time(ms)) }
+            events += detector.accept(motion(ms), at: time(ms))
+            if !crashes(events).isEmpty { confirmedAt.append(ms) }
+        }
+        #expect(confirmedAt == [12_000])
+    }
+
+    @Test func anOlderMovingFixDoesNotResetNewerStoppedEvidence() {
+        var tuning = CrashTuning()
+        tuning.filterAlpha = 1
+        var detector = CrashDetector(tuning: tuning)
+        var confirmedAt: [Int] = []
+        for ms in stride(from: 0, through: 7_000, by: 100) {
+            var events: [CrashDetector.Event] = []
+            if ms.isMultiple(of: 1_000) { events += detector.accept(fix(ms, speed: ms <= 1_000 ? 9 : 0), at: time(ms)) }
+            if ms == 3_500 { events += detector.accept(fix(2_500, speed: 9), at: time(ms)) }
+            let total = ms == 1_000 ? CrashVector(x: 0, y: 0, z: -5) : CrashVector(x: 0, y: 0, z: -1)
+            events += detector.accept(motion(ms, total: total), at: time(ms))
+            if !crashes(events).isEmpty { confirmedAt.append(ms) }
+        }
+        #expect(confirmedAt == [7_000])
     }
 }
