@@ -153,14 +153,15 @@ final class CarPlayTemplateSurface: NSObject, CarPlaySurface, CPMapTemplateDeleg
     }
 
     func endGuidance(arrived: Bool) {
+        alerts.endGuidance()
         if arrived { navigation?.finishTrip() } else { navigation?.cancelTrip() }
         navigation = nil
         activeTrip = nil
         maneuver = nil
-        alerts.removeAll()
         crash = nil
         suppressedCrash = nil
         if showingAlert != nil { dismissCurrentAlert() }
+        else { showNextAlert() }
     }
 
     private func estimates(metres: Double?, seconds: Double?) -> CPTravelEstimates {
@@ -179,13 +180,24 @@ final class CarPlayTemplateSurface: NSObject, CarPlaySurface, CPMapTemplateDeleg
     }
 
     func showNavigationAlert(urgent: Bool, currentText: @escaping () -> String?) {
+        enqueueAlert(urgent: urgent, groupSOS: false, currentText: currentText)
+    }
+
+    func showGroupSOS(currentText: @escaping () -> String?) {
+        enqueueAlert(urgent: true, groupSOS: true, currentText: currentText)
+    }
+
+    private func enqueueAlert(urgent: Bool, groupSOS: Bool, currentText: @escaping () -> String?) {
         guard currentText() != nil else { return }
-        alerts.enqueue(urgent: urgent, currentText: currentText)
+        if groupSOS { alerts.enqueueGroupSOS(currentText: currentText) }
+        else { alerts.enqueue(urgent: urgent, currentText: currentText) }
         if urgent, showingAlert != nil, showingCrash == nil, !showingUrgent { dismissCurrentAlert() }
         else { showNextAlert() }
     }
 
-    func revalidateNavigationAlerts() { alerts.revalidate() }
+    func revalidateNavigationAlerts() {
+        if alerts.revalidate() { dismissCurrentAlert() }
+    }
 
     func updateCrashAlert(_ alert: CompanionCrashAlert?) {
         if crash?.id != alert?.id { suppressedCrash = nil }
@@ -201,12 +213,7 @@ final class CarPlayTemplateSurface: NSObject, CarPlaySurface, CPMapTemplateDeleg
 
     private func showNextAlert() {
         guard showingAlert == nil, !dismissingAlert else { return }
-        let text: String, id: UUID?, urgent: Bool
-        if let crash, crash.id != suppressedCrash {
-            (text, id, urgent) = (crash.text, crash.id, true)
-        } else if let next = alerts.next() {
-            (text, id, urgent) = (next.text, nil, next.urgent)
-        } else { return }
+        guard let (text, id, urgent) = Self.nextAlert(crash: crash, suppressed: suppressedCrash, alerts: &alerts) else { return }
         let action = CPAlertAction(title: "Dismiss", style: .cancel) { [weak self] _ in
             if let id { self?.suppressedCrash = id }
         }
@@ -218,8 +225,19 @@ final class CarPlayTemplateSurface: NSObject, CarPlaySurface, CPMapTemplateDeleg
         template.present(navigationAlert: alert, animated: true)
     }
 
+    static func nextAlert(crash: CompanionCrashAlert?, suppressed: UUID?,
+                          alerts: inout CarPlayAlertQueue) -> (text: String, id: UUID?, urgent: Bool)? {
+        if let crash, crash.id != suppressed {
+            return (crash.text, crash.id, true)
+        } else if let next = alerts.next() {
+            return (next.text, nil, next.urgent)
+        }
+        return nil
+    }
+
     private func dismissCurrentAlert() {
         guard let current = showingAlert, !dismissingAlert else { return }
+        alerts.interruptCurrent()
         dismissingAlert = true
         template.dismissNavigationAlert(animated: false) { [weak self] _ in
             guard let self else { return }
@@ -270,6 +288,6 @@ final class CarPlayTemplateSurface: NSObject, CarPlaySurface, CPMapTemplateDeleg
         guard showingAlert === navigationAlert else { return }
         showingAlert = nil
         showingCrash = nil
-        if !dismissingAlert { showNextAlert() }
+        if !dismissingAlert { alerts.finishCurrent(); showNextAlert() }
     }
 }

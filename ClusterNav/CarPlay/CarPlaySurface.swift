@@ -53,6 +53,7 @@ protocol CarPlaySurface: AnyObject {
     func endGuidance(arrived: Bool)
     func showNavigationAlert(_ text: String, urgent: Bool)
     func showNavigationAlert(urgent: Bool, currentText: @escaping () -> String?)
+    func showGroupSOS(currentText: @escaping () -> String?)
     func revalidateNavigationAlerts()
     func updateCrashAlert(_ alert: CompanionCrashAlert?)
     func renderMap(_ content: CarPlayMapContent)
@@ -61,6 +62,10 @@ protocol CarPlaySurface: AnyObject {
 extension CarPlaySurface {
     func showNavigationAlert(urgent: Bool, currentText: @escaping () -> String?) {
         if let text = currentText() { showNavigationAlert(text, urgent: urgent) }
+    }
+
+    func showGroupSOS(currentText: @escaping () -> String?) {
+        showNavigationAlert(urgent: true, currentText: currentText)
     }
 
     func revalidateNavigationAlerts() {}
