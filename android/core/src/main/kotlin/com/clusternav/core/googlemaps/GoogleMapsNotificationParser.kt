@@ -209,29 +209,13 @@ object GoogleMapsNotificationParser {
             )
         }
 
-        val departureRegex = Regex("""^head\s+(north|south|east|west|northeast|northwest|southeast|southwest|straight|toward)\b""", RegexOption.IGNORE_CASE)
-        val hasTripSummary = summary.remainingMetres != null || summary.remainingSeconds != null
-        val departureCandidate = text.ifEmpty { bigText }
-        val isDepartureWithoutDistance = stepMetres == null &&
-            title.isEmpty() &&
-            hasTripSummary &&
-            departureRegex.containsMatchIn(departureCandidate)
-
-        val effectiveStepMetres = stepMetres ?: if (isDepartureWithoutDistance) {
-            0
+        val effectiveStepMetres = stepMetres ?: return if (hasNavMeta) {
+            GoogleMapsParseResult.Clear(GoogleMapsClearCause.MISSING_DISTANCE)
         } else {
-            return if (hasNavMeta) {
-                GoogleMapsParseResult.Clear(GoogleMapsClearCause.MISSING_DISTANCE)
-            } else {
-                GoogleMapsParseResult.Ignored
-            }
+            GoogleMapsParseResult.Ignored
         }
 
-        val instructionText = if (isDepartureWithoutDistance) {
-            departureCandidate
-        } else {
-            stepDistanceAndRemainder.second.orEmpty()
-        }
+        val instructionText = stepDistanceAndRemainder.second.orEmpty()
         val textClassified = if (instructionText.isNotEmpty()) {
             classifyManeuver(instructionText, drivingSide)
         } else {
@@ -495,7 +479,7 @@ object GoogleMapsNotificationParser {
             Regex("""\bturn\s+left\b""").containsMatchIn(lower) || lower == "left" || Regex("""^left\b""").containsMatchIn(lower) -> Maneuver.TURN_LEFT
             Regex("""\bturn\s+right\b""").containsMatchIn(lower) || lower == "right" || Regex("""^right\b""").containsMatchIn(lower) -> Maneuver.TURN_RIGHT
             Regex("""\b(?:continue\s+straight|go\s+straight|straight|continue|stay\s+on)\b""").containsMatchIn(lower) ||
-                Regex("""^head\b""").containsMatchIn(lower) -> Maneuver.STRAIGHT
+                Regex("""^head\s+straight(?:\s+(?:onto|on|toward|towards|to|via)\b|$)""").containsMatchIn(lower) -> Maneuver.STRAIGHT
             else -> return null
         }
         return Classified(maneuver)

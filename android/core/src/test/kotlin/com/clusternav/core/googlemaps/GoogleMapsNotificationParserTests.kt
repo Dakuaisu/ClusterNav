@@ -189,7 +189,7 @@ class GoogleMapsNotificationParserTests {
         assertEquals(GoogleMapsParseResult.Clear(GoogleMapsClearCause.UNRECOGNIZED_MANEUVER), takeExitNoSide)
 
         val roadContainsTurnWord = GoogleMapsNotificationParser.parse(
-            maps(title = "150 m", text = "Head toward Turn Right Lane")
+            maps(title = "150 m", text = "Continue straight toward Turn Right Lane")
         ) as GoogleMapsParseResult.Turn
         assertEquals(Maneuver.STRAIGHT, roadContainsTurnWord.parsed.step?.maneuver)
         assertEquals("Turn Right Lane", roadContainsTurnWord.parsed.step?.roadText)
@@ -223,7 +223,7 @@ class GoogleMapsNotificationParserTests {
     }
 
     @Test
-    fun handlesRealGoogleMaps2646DepartureWithEmptyTitleAndTripSummary() {
+    fun compassHeadInstructionsDoNotBecomeStraightArrows() {
         val departure = RawNavigationNotification(
             packageName = GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE,
             postedAtWallMs = baseMs,
@@ -233,25 +233,25 @@ class GoogleMapsNotificationParserTests {
             subText = "48 min · 32\u00A0km · 11:35\u202Fpm ETA",
             category = "navigation"
         )
-        val parsed = GoogleMapsNotificationParser.parse(departure, DrivingSide.LEFT, ist) as GoogleMapsParseResult.Turn
-        assertEquals(NavigationState.Active, parsed.parsed.state)
-        assertEquals(Maneuver.STRAIGHT, parsed.parsed.step?.maneuver)
-        assertEquals(0, parsed.parsed.step?.distanceMetres)
+        assertEquals(
+            GoogleMapsParseResult.Clear(GoogleMapsClearCause.MISSING_DISTANCE),
+            GoogleMapsNotificationParser.parse(departure, DrivingSide.LEFT, ist)
+        )
+
+        for (phrase in listOf("Head southwest on MG Road", "Head north", "Head northeast", "Head east", "Head toward City Centre")) {
+            assertEquals(
+                GoogleMapsParseResult.Clear(GoogleMapsClearCause.UNRECOGNIZED_MANEUVER),
+                GoogleMapsNotificationParser.parse(maps(title = "200 m", text = phrase), DrivingSide.LEFT, ist),
+                "Expected no straight arrow for '$phrase'"
+            )
+        }
+
+        // Still verify NBSP/narrow-NBSP summary parsing on a genuine turn notification.
+        val validTurn = departure.copy(title = "50\u00A0m", text = "Turn right onto MG Road")
+        val parsed = GoogleMapsNotificationParser.parse(validTurn, DrivingSide.LEFT, ist) as GoogleMapsParseResult.Turn
+        assertEquals(Maneuver.TURN_RIGHT, parsed.parsed.step?.maneuver)
+        assertEquals(50, parsed.parsed.step?.distanceMetres)
         assertEquals(32_000, parsed.parsed.remainingMetres)
         assertEquals(2_880, parsed.parsed.remainingSeconds)
-
-        // Non-departure turn with missing distance must still clear safely.
-        val missingTurnDist = departure.copy(text = "Turn left onto MG Road")
-        assertEquals(
-            GoogleMapsParseResult.Clear(GoogleMapsClearCause.MISSING_DISTANCE),
-            GoogleMapsNotificationParser.parse(missingTurnDist, DrivingSide.LEFT, ist)
-        )
-
-        // Departure phrase without any trip summary must still clear safely.
-        val noSummary = departure.copy(subText = null)
-        assertEquals(
-            GoogleMapsParseResult.Clear(GoogleMapsClearCause.MISSING_DISTANCE),
-            GoogleMapsNotificationParser.parse(noSummary, DrivingSide.LEFT, ist)
-        )
     }
 }
