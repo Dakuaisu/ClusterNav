@@ -1,6 +1,7 @@
 package com.clusternav.core.session
 
 import kotlinx.serialization.Serializable
+import java.math.BigInteger
 
 @Serializable
 data class RideIntent(
@@ -58,7 +59,7 @@ object RecoveryPolicy {
     }
 
     fun isCurrent(timestampMs: Long, nowMs: Long): Boolean {
-        val age = nowMs - timestampMs
-        return age < LIFETIME_MS && age > -FUTURE_TOLERANCE_MS
+        val age = BigInteger.valueOf(nowMs).subtract(BigInteger.valueOf(timestampMs))
+        return age < BigInteger.valueOf(LIFETIME_MS) && age > BigInteger.valueOf(-FUTURE_TOLERANCE_MS)
     }
 }

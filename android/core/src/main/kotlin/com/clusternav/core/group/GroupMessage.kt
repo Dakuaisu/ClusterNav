@@ -380,9 +380,14 @@ data class GroupMessage(
         }
 
         private fun exactLong(el: JsonElement?): Long? {
-            val d = strictDouble(el) ?: return null
-            if (d != floor(d) || d < Long.MIN_VALUE.toDouble() || d > Long.MAX_VALUE.toDouble()) return null
-            return d.toLong()
+            val p = el as? JsonPrimitive ?: return null
+            if (p.isString || p.booleanOrNull != null) return null
+            val raw = p.content
+            raw.toLongOrNull()?.let { return it }
+            if (raw.length > 32) return null
+            val bd = runCatching { java.math.BigDecimal(raw) }.getOrNull() ?: return null
+            if (bd.scale() < -20 || bd.scale() > 20) return null
+            return runCatching { bd.longValueExact() }.getOrNull()
         }
 
         private fun strictUuid(el: JsonElement?): UUID? {

@@ -215,24 +215,24 @@ object OnDeviceRouteMapper {
 
     fun decodePolyline6(text: String): List<Coordinate>? {
         val points = mutableListOf<Coordinate>()
-        var latitude = 0
-        var longitude = 0
+        var latitude = 0L
+        var longitude = 0L
         var index = 0
         val bytes = text.encodeToByteArray()
 
-        fun readNumber(): Int? {
+        fun readNumber(): Long? {
             if (index >= bytes.size) return null
-            var result = 0
+            var result = 0L
             var shift = 0
             while (true) {
                 if (index >= bytes.size) return null
                 val b = bytes[index++].toInt() and 0xFF
                 if (b !in 63..126 || shift > 35) return null
                 val bits = b - 63
-                result = result or ((bits and 0x1F) shl shift)
+                result = result or ((bits and 0x1F).toLong() shl shift)
                 shift += 5
                 if (bits < 0x20) {
-                    return if ((result and 1) == 1) (result shr 1).inv() else (result shr 1)
+                    return if ((result and 1L) == 1L) (result ushr 1).inv() else (result ushr 1)
                 }
             }
         }
@@ -240,8 +240,12 @@ object OnDeviceRouteMapper {
         while (index < bytes.size) {
             val dLat = readNumber() ?: return null
             val dLon = readNumber() ?: return null
-            latitude += dLat
-            longitude += dLon
+            try {
+                latitude = Math.addExact(latitude, dLat)
+                longitude = Math.addExact(longitude, dLon)
+            } catch (_: ArithmeticException) {
+                return null
+            }
             val point = Coordinate.of(latitude / 1e6, longitude / 1e6) ?: return null
             points.add(point)
         }

@@ -222,7 +222,7 @@ object GPXExport {
         override fun endElement(uri: String?, localName: String?, qName: String?) {
             val value = text.toString().trim()
             if (path == listOf("gpx", "rte", "name")) {
-                name = value.take(FavouritesList.MAX_LABEL_LENGTH)
+                name = value.take(FavouritesList.MAX_LABEL_LENGTH).trim()
             }
             if (path == listOf("gpx", "rte", "rtept", "name") && places.isNotEmpty()) {
                 val last = places.last()

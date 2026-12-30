@@ -3,6 +3,7 @@ package com.clusternav.core.routing
 import com.clusternav.core.destinations.Coordinate
 import com.clusternav.core.guidance.RoutePolyline
 import kotlinx.serialization.Serializable
+import java.util.Locale
 
 @Serializable
 data class RouteWaypoint(
@@ -31,7 +32,7 @@ data class RouteWaypoint(
 
         fun kind(symbol: String, name: String): Kind {
             for (text in listOf(symbol, name)) {
-                val words = text.lowercase().split(Regex("[^\\p{L}]+")).filter { it.isNotEmpty() }.toSet()
+                val words = text.lowercase(Locale.ROOT).split(Regex("[^\\p{L}]+")).filter { it.isNotEmpty() }.toSet()
                 val match = keywords.firstOrNull { (_, kws) -> kws.any { it in words } }
                 if (match != null) return match.first
             }
@@ -48,11 +49,11 @@ data class RouteWaypoint(
             return found.mapNotNull { (at, rawName, symbol) ->
                 val near = polyline.project(at, 0.0, polyline.length) ?: return@mapNotNull null
                 if (near.offset > MAX_OFF_ROUTE_METRES) return@mapNotNull null
-                val clean = rawName.replace('\n', ' ').replace('\r', ' ').trim().take(MAX_NAME_LENGTH)
+                val unwrapped = rawName.replace('\n', ' ').replace('\r', ' ').trim()
                 RouteWaypoint(
                     at = at,
-                    name = clean,
-                    kind = kind(symbol, clean),
+                    name = unwrapped.take(MAX_NAME_LENGTH),
+                    kind = kind(symbol, unwrapped),
                     alongMetres = near.along * metres / polyline.length
                 )
             }.sortedBy { it.alongMetres }.take(MAX_COUNT)
