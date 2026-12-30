@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.clusternav.android.location.AndroidLocationSource
+import com.clusternav.android.location.LocationOwner
 import com.clusternav.android.ui.theme.RidePalette
 import com.clusternav.core.domain.RideClock
 import com.clusternav.core.history.RideAccumulator
@@ -61,8 +62,8 @@ fun FreeRideScreen(
     var distanceMetres by remember { mutableStateOf(0.0) }
 
     DisposableEffect(Unit) {
-        location.start(includeNetworkFallback = false)
-        onDispose { location.stop() }
+        location.acquire(LocationOwner.FREE_RIDE)
+        onDispose { location.release(LocationOwner.FREE_RIDE) }
     }
 
     LaunchedEffect(Unit) {

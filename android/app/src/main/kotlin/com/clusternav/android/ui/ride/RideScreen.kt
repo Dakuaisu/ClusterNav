@@ -1,5 +1,9 @@
 package com.clusternav.android.ui.ride
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -24,6 +28,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.TwoWheeler
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -41,12 +46,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -100,10 +109,61 @@ fun RideScreen(
 ) {
     val settings by settingsStore.settings.collectAsState()
     val ownState by ownNav.ui.collectAsState()
+    val locationGranted by ownNav.locationGrantedFlow.collectAsState()
     val bikeState by bikeLink.state.collectAsState()
     val packRevision by packStore.revision.collectAsState()
     val isDark = isSystemInDarkTheme()
     val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    var showNotificationRationale by remember { mutableStateOf(false) }
+    var askedNotificationThisSession by remember { mutableStateOf(false) }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        ownNav.onLocationPermissionChanged()
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        ownNav.startSelectedRoute()
+    }
+
+    DisposableEffect(settings.navigationMode) {
+        val acquired = settings.navigationMode == NavigationMode.OWN_NAVIGATION
+        if (acquired) {
+            ownNav.setRideTabVisible(true)
+        }
+        onDispose {
+            if (acquired) {
+                ownNav.setRideTabVisible(false)
+            }
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                ownNav.onLocationPermissionChanged()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    fun requestStartSelectedRoute() {
+        if (!ownState.isSimulating &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !ownNav.hasNotificationPermission() &&
+            !askedNotificationThisSession
+        ) {
+            askedNotificationThisSession = true
+            showNotificationRationale = true
+        } else {
+            ownNav.startSelectedRoute()
+        }
+    }
 
     if (settings.navigationMode == NavigationMode.OWN_NAVIGATION && ownState.cockpitMode && ownState.phase == OwnRidePhase.NAVIGATING) {
         CockpitView(
@@ -317,6 +377,33 @@ fun RideScreen(
                             }
                         }
 
+                        if (!locationGranted || ownState.waitingForLocationPermission) {
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        "Location permission needed",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        "ClusterNav uses precise location to find routes from where you are and keep directions accurate while riding.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Button(onClick = {
+                                        locationPermissionLauncher.launch(
+                                            arrayOf(
+                                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                                Manifest.permission.ACCESS_COARSE_LOCATION
+                                            )
+                                        )
+                                    }) {
+                                        Text("Allow location")
+                                    }
+                                }
+                            }
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -484,7 +571,7 @@ fun RideScreen(
                                     }
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                    Button(onClick = { ownNav.startSelectedRoute() }, modifier = Modifier.weight(1f)) {
+                                    Button(onClick = { requestStartSelectedRoute() }, modifier = Modifier.weight(1f)) {
                                         Text("Start ride")
                                     }
                                     OutlinedButton(onClick = onOpenRehearsal) {
@@ -521,6 +608,35 @@ fun RideScreen(
                 }
             }
         }
+    }
+
+    if (showNotificationRationale && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        AlertDialog(
+            onDismissRequest = {
+                showNotificationRationale = false
+                ownNav.startSelectedRoute()
+            },
+            title = { Text("Allow notifications") },
+            text = {
+                Text("Shows turn-by-turn directions on the Lock Screen and keeps the ride running in the background while your phone is locked.")
+            },
+            confirmButton = {
+                Button(onClick = {
+                    showNotificationRationale = false
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }) {
+                    Text("Allow")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showNotificationRationale = false
+                    ownNav.startSelectedRoute()
+                }) {
+                    Text("Not now")
+                }
+            }
+        )
     }
 }
 

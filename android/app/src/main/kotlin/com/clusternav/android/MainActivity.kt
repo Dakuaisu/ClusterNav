@@ -1,11 +1,14 @@
 package com.clusternav.android
 
+import android.Manifest
 import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -235,8 +238,29 @@ private fun AppShell(
     var showGroupSheet by remember { mutableStateOf(openGroupOnLaunch) }
 
     if (!settings.onboardingDone) {
+        var finishOnboarding by remember { mutableStateOf<(() -> Unit)?>(null) }
+        val onboardingLocationLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestMultiplePermissions()
+        ) {
+            container.ownNavigation.onLocationPermissionChanged()
+            finishOnboarding?.invoke()
+            finishOnboarding = null
+        }
         OnboardingScreen(
-            onFinished = { container.settingsStore.update { it.copy(onboardingDone = true) } }
+            onFinished = { container.settingsStore.update { it.copy(onboardingDone = true) } },
+            onRequestLocationPermissions = { done ->
+                if (container.locationSource.hasFinePermission()) {
+                    done()
+                } else {
+                    finishOnboarding = done
+                    onboardingLocationLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION
+                        )
+                    )
+                }
+            }
         )
         return
     }

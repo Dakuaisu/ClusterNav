@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.PowerManager
 import com.clusternav.android.ble.BikeLinkController
 import com.clusternav.android.location.AndroidLocationSource
+import com.clusternav.android.location.LocationOwner
 import com.clusternav.android.packs.OfflinePackStore
 import com.clusternav.android.persistence.RecoveryStore
 import com.clusternav.android.persistence.RideSettingsStore
@@ -111,7 +112,8 @@ data class OwnRideUiState(
     val isSimulating: Boolean = false,
     val isPhoneHot: Boolean = false,
     val cockpitMode: Boolean = false,
-    val voiceEnabled: Boolean = true
+    val voiceEnabled: Boolean = true,
+    val waitingForLocationPermission: Boolean = false
 ) {
     val selectedCandidate: PlannedCandidate?
         get() = candidates.getOrNull(selectedCandidateIndex)
@@ -182,12 +184,27 @@ class OwnNavigationController(
         val isPreview: Boolean
     )
 
+    private data class WaitingPlan(
+        val destination: RideDestination,
+        val stops: List<RideDestination> = emptyList(),
+        val savedRouteRef: SavedRouteRef? = null,
+        val savedLine: RouteLine? = null
+    )
+
     private var activeOperation: ActiveRouteOperation? = null
+    private var waitingPlan: WaitingPlan? = null
+    private var sampleListenerId: UUID? = null
+    private var fixListenerId: UUID? = null
     private var followCamera = FollowCamera()
     private var lastEstimateSpokeForSeq: Int? = null
     private var lastAdmittedFix: AdmittedFix? = null
     private var lastSpeedOnRoute: Pair<Double, MonotonicInstant>? = null
     private var rideStartedAtMs: Long = 0L
+
+    val locationGrantedFlow: StateFlow<Boolean>
+        get() = location.permissionGranted
+
+    fun hasNotificationPermission(): Boolean = location.hasNotificationPermission()
 
     var onRideCompleted: ((RideContext, Long, Double) -> Unit)? = null
     var onRideLocationSample: ((LocationSample) -> Unit)? = null
@@ -196,14 +213,8 @@ class OwnNavigationController(
 
     init {
         followCamera = FollowCamera(settingsStore.settings.value.followZoomBias)
-        location.onAdmittedFix = { admitted -> onFix(admitted) }
-        location.onSample = { sample ->
-            _ui.value = _ui.value.copy(
-                riderSample = sample,
-                altitudeMetres = sample.cleanAltitude ?: _ui.value.altitudeMetres
-            )
-            onRideLocationSample?.invoke(sample)
-        }
+        fixListenerId = location.addAdmittedFixListener { admitted -> onFix(admitted) }
+        sampleListenerId = location.addSampleListener { sample -> handleSample(sample) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val pm = powerManager
             if (pm != null) {
@@ -239,8 +250,57 @@ class OwnNavigationController(
         _ui.value = _ui.value.copy(recoveryOffer = recoveryStore.pendingOffer(clock.wallNowMs))
     }
 
+    fun setRideTabVisible(visible: Boolean) {
+        if (visible) {
+            location.acquire(LocationOwner.RIDE_TAB)
+            onLocationPermissionChanged()
+        } else {
+            location.release(LocationOwner.RIDE_TAB)
+        }
+    }
+
+    fun onLocationPermissionChanged() {
+        location.refreshPermission()
+        val granted = location.hasFinePermission()
+        val wp = waitingPlan
+        if (granted && wp != null) {
+            location.acquire(LocationOwner.PLANNING)
+            val sample = location.latestSample.value
+            if (sample != null && isUsableForPlanning(sample)) {
+                waitingPlan = null
+                planTo(wp.destination, wp.stops, wp.savedRouteRef, wp.savedLine)
+            } else {
+                _ui.value = _ui.value.copy(
+                    waitingForLocationPermission = false,
+                    routeError = "Waiting for a GPS position to calculate the route."
+                )
+            }
+        } else if (granted && _ui.value.waitingForLocationPermission) {
+            _ui.value = _ui.value.copy(waitingForLocationPermission = false)
+        }
+        _ui.value.snapshot?.let { snap ->
+            _ui.value = _ui.value.copy(health = evaluateHealth(snap, estimating = _ui.value.estimate != null))
+        }
+    }
+
+    private fun isUsableForPlanning(sample: LocationSample): Boolean =
+        sample.horizontalAccuracy.isFinite() && sample.horizontalAccuracy in 0.0..150.0
+
+    private fun handleSample(sample: LocationSample) {
+        _ui.value = _ui.value.copy(
+            riderSample = sample,
+            altitudeMetres = sample.cleanAltitude ?: _ui.value.altitudeMetres
+        )
+        onRideLocationSample?.invoke(sample)
+        val wp = waitingPlan
+        if (wp != null && location.hasFinePermission() && isUsableForPlanning(sample)) {
+            waitingPlan = null
+            planTo(wp.destination, wp.stops, wp.savedRouteRef, wp.savedLine)
+        }
+    }
+
     override fun start() {
-        location.start(includeNetworkFallback = true)
+        location.acquire(LocationOwner.NAVIGATION)
         startTicker()
     }
 
@@ -251,7 +311,10 @@ class OwnNavigationController(
         } else {
             retireOperation()
         }
-        location.stop()
+        waitingPlan = null
+        location.release(LocationOwner.RIDE_TAB)
+        location.release(LocationOwner.PLANNING)
+        location.release(LocationOwner.NAVIGATION)
         tickerJob?.cancel()
         tickerJob = null
     }
@@ -311,14 +374,35 @@ class OwnNavigationController(
             return
         }
 
-        val origin = location.latestSample.value?.coordinate
-        if (origin == null) {
+        if (!location.hasFinePermission()) {
+            waitingPlan = WaitingPlan(destination, stops, savedRouteRef, savedLine)
+            location.acquire(LocationOwner.PLANNING)
             _ui.value = _ui.value.copy(
                 phase = OwnRidePhase.PREVIEW,
                 destination = destination,
                 stops = stops,
                 candidates = emptyList(),
                 isCalculating = false,
+                waitingForLocationPermission = true,
+                routeError = "Location permission is needed to find a route from here.",
+                outsideOfflineMap = !packs.hasAnyMap(),
+                activeContext = ctx,
+                isSimulating = false
+            )
+            return
+        }
+
+        location.acquire(LocationOwner.PLANNING)
+        val origin = location.latestSample.value?.coordinate
+        if (origin == null) {
+            waitingPlan = WaitingPlan(destination, stops, savedRouteRef, savedLine)
+            _ui.value = _ui.value.copy(
+                phase = OwnRidePhase.PREVIEW,
+                destination = destination,
+                stops = stops,
+                candidates = emptyList(),
+                isCalculating = false,
+                waitingForLocationPermission = false,
                 routeError = "Waiting for a GPS position to calculate the route.",
                 outsideOfflineMap = !packs.hasAnyMap(),
                 activeContext = ctx,
@@ -326,6 +410,7 @@ class OwnNavigationController(
             )
             return
         }
+        waitingPlan = null
 
         if (!router.canRoute(origin, target.coordinate)) {
             _ui.value = _ui.value.copy(
@@ -512,7 +597,17 @@ class OwnNavigationController(
         if (isNewRide) {
             location.resetAdmission()
         }
-        location.start(includeNetworkFallback = true)
+        waitingPlan = null
+        location.release(LocationOwner.PLANNING)
+        location.acquire(LocationOwner.NAVIGATION)
+        try {
+            com.clusternav.android.service.RideForegroundService.start(
+                context,
+                ctx.itinerary.final.label,
+                "Turn-by-turn directions active"
+            )
+        } catch (_: Exception) {
+        }
         startTicker()
     }
 
@@ -546,6 +641,9 @@ class OwnNavigationController(
         } catch (_: Exception) {
         }
         blockedRoads.clear()
+        waitingPlan = null
+        location.release(LocationOwner.NAVIGATION)
+        location.release(LocationOwner.PLANNING)
         lastAdmittedFix = null
         lastSpeedOnRoute = null
         _ui.value = OwnRideUiState(
@@ -949,7 +1047,7 @@ class OwnNavigationController(
                         isSimulating = false
                     )
                     recoveryStore.recordCommitted(nextContext, rideStartedAtMs, clock.wallNowMs)
-                    location.start(includeNetworkFallback = true)
+                    location.acquire(LocationOwner.NAVIGATION)
                     startTicker()
                 }
                 is RouteResult.Failure -> reportRouteFailure(result.error)
@@ -1097,7 +1195,11 @@ class OwnNavigationController(
 
     fun shutdown() {
         tickerJob?.cancel()
-        location.stop()
+        sampleListenerId?.let { location.removeSampleListener(it) }
+        fixListenerId?.let { location.removeAdmittedFixListener(it) }
+        location.release(LocationOwner.RIDE_TAB)
+        location.release(LocationOwner.PLANNING)
+        location.release(LocationOwner.NAVIGATION)
         voice.shutdown()
         router.close()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
