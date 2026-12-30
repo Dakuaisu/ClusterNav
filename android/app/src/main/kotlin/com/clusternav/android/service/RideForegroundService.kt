@@ -42,6 +42,10 @@ class RideForegroundService : Service() {
                 bikeConnected = bikeReady,
                 hasStop = ui?.activeContext?.itinerary?.stop != null
             )
+        } else if (intent?.action == ACTION_START_FREE_RIDE) {
+            val startedAt = intent.getLongExtra(EXTRA_STARTED_AT_MS, System.currentTimeMillis())
+            val recording = intent.getBooleanExtra(EXTRA_RECORDING, false)
+            buildFreeRideNotification(startedAt, recording)
         } else {
             val title = intent?.getStringExtra(EXTRA_TITLE) ?: "ClusterNav active"
             val detail = intent?.getStringExtra(EXTRA_DETAIL) ?: "Keeping dashboard link open"
@@ -90,20 +94,54 @@ class RideForegroundService : Service() {
             )
             .build()
 
+    private fun buildFreeRideNotification(startedAtMs: Long, recording: Boolean) =
+        NotificationCompat.Builder(this, RideNotificationBuilder.CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .setContentTitle("Just ride")
+            .setContentText(if (recording) "Recording your ride" else "Not recording")
+            .setWhen(startedAtMs)
+            .setUsesChronometer(true)
+            .setShowWhen(true)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    this,
+                    0,
+                    Intent(this, MainActivity::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
+            .build()
+
     companion object {
         const val CHANNEL_ID = RideNotificationBuilder.CHANNEL_ID
         const val NOTIFICATION_ID = 1001
         const val ACTION_START = "com.clusternav.android.action.START_RIDE_SERVICE"
+        const val ACTION_START_FREE_RIDE = "com.clusternav.android.action.START_FREE_RIDE_SERVICE"
         const val ACTION_UPDATE_RIDE = "com.clusternav.android.action.UPDATE_RIDE_NOTIFICATION"
         const val ACTION_STOP = "com.clusternav.android.action.STOP_RIDE_SERVICE"
         const val EXTRA_TITLE = "title"
         const val EXTRA_DETAIL = "detail"
+        const val EXTRA_STARTED_AT_MS = "started_at_ms"
+        const val EXTRA_RECORDING = "recording"
 
         fun start(context: Context, title: String, detail: String) {
             val intent = Intent(context, RideForegroundService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_TITLE, title)
                 putExtra(EXTRA_DETAIL, detail)
+            }
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun startFreeRide(context: Context, startedAtMs: Long, recording: Boolean) {
+            val intent = Intent(context, RideForegroundService::class.java).apply {
+                action = ACTION_START_FREE_RIDE
+                putExtra(EXTRA_STARTED_AT_MS, startedAtMs)
+                putExtra(EXTRA_RECORDING, recording)
             }
             ContextCompat.startForegroundService(context, intent)
         }

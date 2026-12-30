@@ -286,7 +286,7 @@ fun RideScreen(
         Box(modifier = Modifier.fillMaxSize()) {
             if (activePackFile != null) {
                 val framing = when {
-                    ownState.phase == OwnRidePhase.NAVIGATING && ownState.followRider -> MapFraming.RIDER
+                    (ownState.phase == OwnRidePhase.NAVIGATING || ownState.phase == OwnRidePhase.FREE_RIDE) && ownState.followRider -> MapFraming.RIDER
                     ownState.phase == OwnRidePhase.PREVIEW && (ownState.selectedCandidate?.line?.size ?: 0) >= 2 -> MapFraming.ROUTE
                     ownState.followRider && riderCoord != null -> MapFraming.RIDER
                     else -> MapFraming.FREE
@@ -396,7 +396,15 @@ fun RideScreen(
                 }
             }
 
-            if (ownState.phase == OwnRidePhase.NAVIGATING ||
+            if (ownState.phase == OwnRidePhase.FREE_RIDE) {
+                FreeRideOverlay(
+                    state = ownState,
+                    showGroupButton = showGroupButton && onOpenGroupSheet != null,
+                    onOpenGroup = { onOpenGroupSheet?.invoke() },
+                    onOpenSettings = onOpenSettings,
+                    onEndRide = { ownNav.endFreeRide() }
+                )
+            } else if (ownState.phase == OwnRidePhase.NAVIGATING ||
                 ownState.phase == OwnRidePhase.AT_STOP ||
                 ownState.phase == OwnRidePhase.ARRIVED
             ) {
@@ -802,18 +810,25 @@ fun RideScreen(
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (onOpenFreeRide != null) {
-                                OutlinedButton(onClick = onOpenFreeRide, modifier = Modifier.weight(1f)) {
-                                    Icon(Icons.Rounded.TwoWheeler, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Just ride")
-                                }
+                            OutlinedButton(
+                                onClick = {
+                                    val recordsRides = settings.recordRideHistory || settings.recordGpsTracks
+                                    if (recordsRides) ownNav.startFreeRide() else ownNav.askAboutFreeRide()
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.TwoWheeler, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Just ride")
                             }
                             if (showGroupButton && onOpenGroupSheet != null) {
                                 OutlinedButton(onClick = onOpenGroupSheet, modifier = Modifier.weight(1f)) {
                                     Text("Group ride")
                                 }
                             }
+                        }
+                        ownState.freeRideMessage?.let { msg ->
+                            Text(msg, style = MaterialTheme.typography.bodySmall, color = RidePalette.Warning)
                         }
 
                         if (searchResults.isEmpty() && incomingInbox != null) {
@@ -902,6 +917,31 @@ fun RideScreen(
                 }
             }
         }
+    }
+
+    if (ownState.asksAboutFreeRide) {
+        AlertDialog(
+            onDismissRequest = { ownNav.dismissFreeRideQuestion() },
+            title = { Text("Record this ride?") },
+            text = {
+                Text("Recording saves precise positions, times, speed and altitude on this phone, for this and later rides. Turn it off in History settings.")
+            },
+            confirmButton = {
+                Button(onClick = { ownNav.startFreeRide(recording = true) }) {
+                    Text("Record GPS track")
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { ownNav.startFreeRide(recording = false) }) {
+                        Text("Ride without recording")
+                    }
+                    TextButton(onClick = { ownNav.dismissFreeRideQuestion() }) {
+                        Text("Cancel")
+                    }
+                }
+            }
+        )
     }
 
     if (showNotificationRationale && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

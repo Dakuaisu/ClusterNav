@@ -189,7 +189,8 @@ class AppContainer(
                 } else if (wasBikeReady && !ready) {
                     parkedBikeCoordinator.bikeLeft(
                         recent = locationSource.latestSample.value,
-                        duringRide = ownNavigation.ui.value.phase == OwnRidePhase.NAVIGATING
+                        duringRide = ownNavigation.ui.value.phase == OwnRidePhase.NAVIGATING ||
+                            ownNavigation.ui.value.phase == OwnRidePhase.FREE_RIDE
                     )
                 }
                 wasBikeReady = ready
@@ -261,6 +262,46 @@ class AppContainer(
             activeRideId = null
             activeTrackPoints = mutableListOf()
             parkedBikeCoordinator.rideEnds(locationSource.latestSample.value)
+        }
+        ownNavigation.onFreeRideStarted = { rideId, _, recording ->
+            activeRideId = rideId
+            activeTrackPoints = mutableListOf()
+            if (!recording) activeRideId = null
+        }
+        ownNavigation.onFreeRideEnded = { rideId, startedAtMs, elapsedSec, metres, recording ->
+            val nowMs = clock.wallNowMs
+            val s = settingsStore.settings.value
+            val savedSummary = if (recording && !s.simulationMode && s.recordRideHistory && elapsedSec >= 60.0) {
+                historyStore.record(
+                    RideSummary(
+                        id = rideId,
+                        title = "Free ride",
+                        startedAtMs = startedAtMs,
+                        lastObservedAtMs = nowMs,
+                        activeSeconds = elapsedSec,
+                        estimatedMetres = metres,
+                        outcome = RideSummary.Outcome.COMPLETED,
+                        revision = 1,
+                        consentEpoch = "local",
+                        about = RideAbout(isFree = true, inGroup = groupRide.ui.value.active)
+                    ),
+                    nowMs = nowMs
+                )
+                true
+            } else {
+                false
+            }
+            val savedTrack = if (recording && !s.simulationMode && s.recordGpsTracks && elapsedSec >= 60.0 && activeTrackPoints.isNotEmpty()) {
+                trackStore.save(RideTrack(rideId, activeTrackPoints.toList()))
+                true
+            } else {
+                false
+            }
+            activeRideId = null
+            activeTrackPoints = mutableListOf()
+            parkedBikeCoordinator.rideEnds(locationSource.latestSample.value)
+            groupRide.leaveGroup()
+            savedSummary || savedTrack
         }
 
         incomingInbox.prune(clock.wallNowMs)

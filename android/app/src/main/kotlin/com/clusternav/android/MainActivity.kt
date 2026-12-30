@@ -44,7 +44,6 @@ import com.clusternav.android.ui.googlemaps.NotificationAccessConsentScreen
 import com.clusternav.android.ui.group.GroupSheet
 import com.clusternav.android.ui.history.HistoryScreen
 import com.clusternav.android.ui.onboarding.OnboardingScreen
-import com.clusternav.android.ui.ride.FreeRideScreen
 import com.clusternav.android.ui.ride.RideScreen
 import com.clusternav.android.ui.ride.RouteRehearsalScreen
 import com.clusternav.android.ui.settings.HandlebarButtonsScreen
@@ -85,7 +84,6 @@ private enum class SubScreen {
     LICENCES,
     MAP_CREDITS,
     REHEARSAL,
-    FREE_RIDE,
     HANDLEBAR_BUTTONS,
     NOTIFICATION_CONSENT
 }
@@ -156,7 +154,12 @@ class MainActivity : ComponentActivity() {
                 }
                 requestedTab = MainTab.RIDE
             }
-            "com.clusternav.android.SHORTCUT_FREE_RIDE" -> requestedSub = SubScreen.FREE_RIDE
+            "com.clusternav.android.SHORTCUT_FREE_RIDE" -> {
+                requestedTab = MainTab.RIDE
+                val records = container.settingsStore.settings.value.recordRideHistory ||
+                    container.settingsStore.settings.value.recordGpsTracks
+                if (records) container.ownNavigation.startFreeRide() else container.ownNavigation.askAboutFreeRide()
+            }
             "com.clusternav.android.SHORTCUT_PARKED_BIKE" -> requestedTab = MainTab.BIKE
             Intent.ACTION_SEND -> {
                 val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
@@ -214,6 +217,11 @@ private fun AppShell(
     var tab by remember { mutableStateOf(initialTab) }
     var sub by remember { mutableStateOf(initialSub) }
     var showGroupSheet by remember { mutableStateOf(openGroupOnLaunch) }
+
+    androidx.compose.runtime.DisposableEffect(container) {
+        container.ownNavigation.onFreeRideSaved = { tab = MainTab.HISTORY }
+        onDispose { container.ownNavigation.onFreeRideSaved = null }
+    }
 
     if (!settings.onboardingDone) {
         var finishOnboarding by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -322,36 +330,6 @@ private fun AppShell(
             )
             return
         }
-        SubScreen.FREE_RIDE -> {
-            FreeRideScreen(
-                location = container.locationSource,
-                clock = container.clock,
-                recordByDefault = settings.recordRideHistory,
-                onFinish = { record, startedAtMs, elapsedSec, metres ->
-                    if (record && elapsedSec >= 60.0) {
-                        container.historyStore.record(
-                            RideSummary(
-                                id = RideId(),
-                                title = "Free ride",
-                                startedAtMs = startedAtMs,
-                                lastObservedAtMs = container.clock.wallNowMs,
-                                activeSeconds = elapsedSec,
-                                estimatedMetres = metres,
-                                outcome = RideSummary.Outcome.ENDED_BY_RIDER,
-                                revision = 1,
-                                consentEpoch = "local",
-                                about = RideAbout(isFree = true, inGroup = groupState.active)
-                            ),
-                            nowMs = container.clock.wallNowMs
-                        )
-                    }
-                    container.groupRide.leaveGroup()
-                    sub = SubScreen.NONE
-                },
-                onBack = { sub = SubScreen.NONE }
-            )
-            return
-        }
         SubScreen.HANDLEBAR_BUTTONS -> {
             HandlebarButtonsScreen(
                 coordinator = container.handlebarCoordinator,
@@ -441,7 +419,6 @@ private fun AppShell(
                     onOpenCredits = { sub = SubScreen.MAP_CREDITS },
                     onOpenBikeTab = { tab = MainTab.BIKE },
                     onOpenNotificationConsent = { sub = SubScreen.NOTIFICATION_CONSENT },
-                    onOpenFreeRide = { sub = SubScreen.FREE_RIDE },
                     onOpenGroupSheet = { showGroupSheet = true },
                     onSelectMode = { mode -> container.setNavigationMode(mode) },
                     savedPlacesStore = container.savedPlacesStore,

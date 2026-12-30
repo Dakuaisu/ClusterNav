@@ -1,0 +1,203 @@
+package com.clusternav.android.navigation
+
+import android.Manifest
+import android.app.Application
+import android.app.Notification
+import android.content.Context
+import android.content.Intent
+import android.location.LocationManager
+import android.os.Looper
+import android.os.SystemClock
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.clusternav.android.ble.ScriptedBikeTransport
+import com.clusternav.android.location.AndroidLocationSource
+import com.clusternav.android.location.LocationOwner
+import com.clusternav.android.packs.OfflinePackStore
+import com.clusternav.android.persistence.RecoveryStore
+import com.clusternav.android.persistence.RideSettingsStore
+import com.clusternav.android.service.RideForegroundService
+import com.clusternav.android.ui.ride.FreeRideOverlay
+import com.clusternav.android.voice.AndroidVoiceGuide
+import com.clusternav.core.domain.ManualClock
+import com.clusternav.core.session.SessionCoordinator
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.io.File
+import java.nio.file.Files
+import kotlin.time.Duration.Companion.seconds
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w411dp-h915dp-xxhdpi")
+class FreeRideTests {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private fun makeEnv(): Triple<OwnNavigationController, AndroidLocationSource, Pair<RideSettingsStore, ManualClock>> {
+        val dir = Files.createTempDirectory("freeride-").toFile()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        val lm = shadowOf(app.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
+        lm.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        val clock = ManualClock()
+        val scope = TestScope(StandardTestDispatcher())
+        val settings = RideSettingsStore(app)
+        settings.update { it.copy(simulationMode = false, recordRideHistory = false, recordGpsTracks = false) }
+        val packs = OfflinePackStore(File(dir, "packs"), catalogueAddress = null, scope = scope)
+        val router = OnDeviceRouter(packs, object : RawRouteEngine {
+            override fun open(tileDirectory: File, cacheBytes: Long) {}
+            override fun close() {}
+            override fun route(requestJson: String): String = """{"error_code":171}"""
+        }, scope)
+        val location = AndroidLocationSource(app, clock)
+        val coord = SessionCoordinator(clock)
+        val bike = ScriptedBikeTransport(clock, coord)
+        val recovery = RecoveryStore(File(dir, "rec"), isEnabled = { true })
+        val voice = AndroidVoiceGuide(app, clock, speechSink = { _, _ -> }, stopSink = {})
+        val nav = OwnNavigationController(app, clock, location, router, packs, coord, bike, settings, recovery, voice, scope)
+        return Triple(nav, location, settings to clock)
+    }
+
+    @Test
+    fun freeRideBlockerChecksSimulationAndPermissionAndStartsAccumulating() {
+        val (nav, location, pair) = makeEnv()
+        val (settings, clock) = pair
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val lm = shadowOf(app.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
+        try {
+            // Simulation blocks free ride
+            settings.update { it.copy(simulationMode = true) }
+            nav.askAboutFreeRide()
+            assertEquals("Turn off Simulation mode first.", nav.ui.value.freeRideMessage)
+            assertFalse(nav.ui.value.asksAboutFreeRide)
+            settings.update { it.copy(simulationMode = false) }
+
+            // Denied permission blocks free ride
+            shadowOf(app).denyPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+            location.refreshPermission()
+            nav.askAboutFreeRide()
+            assertNotNull(nav.ui.value.freeRideMessage)
+            assertFalse(nav.ui.value.asksAboutFreeRide)
+
+            // Grant permission -> asks about recording because both toggles are off
+            shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+            location.refreshPermission()
+            nav.askAboutFreeRide()
+            assertNull(nav.ui.value.freeRideMessage)
+            assertTrue(nav.ui.value.asksAboutFreeRide)
+
+            // Record GPS track turns recordGpsTracks on and enters FREE_RIDE owning FREE_RIDE location owner
+            var savedCalled = false
+            nav.onFreeRideEnded = { _, _, _, _, recording ->
+                savedCalled = recording
+                recording
+            }
+            var switchToHistory = false
+            nav.onFreeRideSaved = { switchToHistory = true }
+
+            nav.startFreeRide(recording = true)
+            assertEquals(OwnRidePhase.FREE_RIDE, nav.ui.value.phase)
+            assertTrue(settings.settings.value.recordGpsTracks)
+            assertTrue(location.activeOwners.contains(LocationOwner.FREE_RIDE))
+            assertTrue(nav.ui.value.freeRide!!.recording)
+
+            // Feed two GPS fixes ~222m apart -> distance accumulates
+            val baseElapsed = SystemClock.elapsedRealtimeNanos()
+            lm.simulateLocation(makeGpsLocation(28.6000, 77.2000, clock.wallNowMs, accuracyM = 5f, speedMps = 10f, elapsedNanos = baseElapsed + 1_000_000_000L))
+            shadowOf(Looper.getMainLooper()).idle()
+            clock.advance(22.seconds)
+            lm.simulateLocation(makeGpsLocation(28.6020, 77.2000, clock.wallNowMs, accuracyM = 5f, speedMps = 10f, elapsedNanos = baseElapsed + 23_000_000_000L))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue("Distance should accumulate during free ride", nav.ui.value.freeRide!!.distanceMetres > 150.0)
+
+            // Leaving Ride tab does NOT stop FREE_RIDE
+            nav.setRideTabVisible(false)
+            assertEquals(OwnRidePhase.FREE_RIDE, nav.ui.value.phase)
+            assertTrue(location.activeOwners.contains(LocationOwner.FREE_RIDE))
+
+            // End free ride releases owner and triggers History navigation when saved
+            nav.endFreeRide()
+            assertEquals(OwnRidePhase.IDLE, nav.ui.value.phase)
+            assertFalse(location.activeOwners.contains(LocationOwner.FREE_RIDE))
+            assertTrue(savedCalled)
+            assertTrue(switchToHistory)
+        } finally {
+            nav.shutdown()
+        }
+    }
+
+    @Test
+    fun foregroundServiceBuildsChronometerNotificationForFreeRide() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val startedAt = 1_700_000_000_000L
+        val intent = Intent(app, RideForegroundService::class.java).apply {
+            action = RideForegroundService.ACTION_START_FREE_RIDE
+            putExtra(RideForegroundService.EXTRA_STARTED_AT_MS, startedAt)
+            putExtra(RideForegroundService.EXTRA_RECORDING, true)
+        }
+        val controller = Robolectric.buildService(RideForegroundService::class.java, intent).create()
+        controller.startCommand(0, 1)
+        val notification = shadowOf(controller.get()).lastForegroundNotification
+        assertNotNull(notification)
+        assertTrue(notification.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+        assertEquals(startedAt, notification.`when`)
+        assertEquals("Just ride", notification.extras.getString(Notification.EXTRA_TITLE))
+        controller.destroy()
+    }
+
+    @Test
+    fun freeRideOverlayShowsNoGpsRecordingBadgeGroupAndConfirmsEnd() {
+        var ended = false
+        var groupOpened = false
+        composeRule.setContent {
+            FreeRideOverlay(
+                state = OwnRideUiState(
+                    phase = OwnRidePhase.FREE_RIDE,
+                    freeRide = FreeRideState(
+                        rideId = com.clusternav.core.session.RideId(),
+                        startedAtMs = 1000L,
+                        elapsedSeconds = 125.0,
+                        distanceMetres = 2400.0,
+                        speedMps = null,
+                        altitudeMetres = null,
+                        recording = true
+                    )
+                ),
+                showGroupButton = true,
+                onOpenGroup = { groupOpened = true },
+                onOpenSettings = {},
+                onEndRide = { ended = true }
+            )
+        }
+
+        composeRule.onNodeWithText("No GPS").assertIsDisplayed()
+        composeRule.onNodeWithText("Recording").assertIsDisplayed()
+        composeRule.onNodeWithText("Group").assertIsDisplayed().performClick()
+        assertTrue(groupOpened)
+
+        // End requires confirmation dialog
+        composeRule.onNodeWithText("End").performClick()
+        assertFalse(ended)
+        composeRule.onNodeWithText("End this ride?").assertIsDisplayed()
+        composeRule.onNodeWithText("End ride").performClick()
+        assertTrue(ended)
+    }
+}

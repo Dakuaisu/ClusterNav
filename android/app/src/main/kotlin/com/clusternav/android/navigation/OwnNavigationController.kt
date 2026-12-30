@@ -95,8 +95,19 @@ enum class OwnRidePhase {
     PREVIEW,
     NAVIGATING,
     AT_STOP,
-    ARRIVED
+    ARRIVED,
+    FREE_RIDE
 }
+
+data class FreeRideState(
+    val rideId: RideId,
+    val startedAtMs: Long,
+    val elapsedSeconds: Double = 0.0,
+    val distanceMetres: Double = 0.0,
+    val speedMps: Double? = null,
+    val altitudeMetres: Double? = null,
+    val recording: Boolean = false
+)
 
 data class PendingDestination(
     val coordinate: Coordinate,
@@ -140,7 +151,10 @@ data class OwnRideUiState(
     val activeWaypoints: List<RouteWaypoint> = emptyList(),
     val routeBack: SavedRouteRef? = null,
     val routeMessage: String? = null,
-    val savedRoutesLeadingToDestination: List<SavedRouteRef> = emptyList()
+    val savedRoutesLeadingToDestination: List<SavedRouteRef> = emptyList(),
+    val freeRide: FreeRideState? = null,
+    val asksAboutFreeRide: Boolean = false,
+    val freeRideMessage: String? = null
 ) {
     val selectedCandidate: PlannedCandidate?
         get() = candidates.getOrNull(selectedCandidateIndex)
@@ -236,6 +250,8 @@ class OwnNavigationController(
     private var previewFollow: FollowedRoute? = null
     private var previewJoinAlong: Double = 0.0
     private var previewApproach: RouteApproach? = null
+    private var freeRideAccumulator: com.clusternav.core.history.RideAccumulator? = null
+    private var freeRideLastSampleMs: Long = 0L
 
     val locationGrantedFlow: StateFlow<Boolean>
         get() = location.permissionGranted
@@ -247,6 +263,9 @@ class OwnNavigationController(
     var onRideStarted: ((RideContext) -> Unit)? = null
     var onRideEnded: (() -> Unit)? = null
     var onRideEndedKeepingGroup: (() -> Unit)? = null
+    var onFreeRideStarted: ((RideId, Long, Boolean) -> Unit)? = null
+    var onFreeRideEnded: ((RideId, Long, Double, Double, Boolean) -> Boolean)? = null
+    var onFreeRideSaved: (() -> Unit)? = null
 
     init {
         followCamera = FollowCamera(settingsStore.settings.value.followZoomBias)
@@ -328,6 +347,20 @@ class OwnNavigationController(
             riderSample = sample,
             altitudeMetres = sample.cleanAltitude ?: _ui.value.altitudeMetres
         )
+        if (_ui.value.phase == OwnRidePhase.FREE_RIDE) {
+            val fr = _ui.value.freeRide
+            if (fr != null) {
+                freeRideLastSampleMs = clock.wallNowMs
+                _ui.value = _ui.value.copy(
+                    freeRide = fr.copy(
+                        speedMps = sample.cleanSpeed,
+                        altitudeMetres = sample.cleanAltitude ?: fr.altitudeMetres,
+                        elapsedSeconds = ((clock.wallNowMs - fr.startedAtMs) / 1000.0).coerceAtLeast(0.0)
+                    ),
+                    speedMps = sample.cleanSpeed
+                )
+            }
+        }
         onRideLocationSample?.invoke(sample)
         val wp = waitingPlan
         if (wp != null && location.hasFinePermission() && isUsableForPlanning(sample)) {
@@ -352,6 +385,7 @@ class OwnNavigationController(
         location.release(LocationOwner.RIDE_TAB)
         location.release(LocationOwner.PLANNING)
         location.release(LocationOwner.NAVIGATION)
+        location.release(LocationOwner.FREE_RIDE)
         tickerJob?.cancel()
         tickerJob = null
     }
@@ -684,6 +718,86 @@ class OwnNavigationController(
 
     fun savedRoutesLeadingTo(coordinate: Coordinate): List<SavedRouteRef> =
         routeLibrary?.leading(coordinate).orEmpty()
+
+    fun freeRideBlocker(): String? {
+        if (settingsStore.settings.value.simulationMode) return "Turn off Simulation mode first."
+        if (_ui.value.recoveryOffer != null) return "Resume or discard your unfinished ride first."
+        if (!location.hasFinePermission()) return "Location access is off. Allow location access, then try again."
+        return null
+    }
+
+    fun askAboutFreeRide() {
+        val blocker = freeRideBlocker()
+        _ui.value = _ui.value.copy(
+            freeRideMessage = blocker,
+            asksAboutFreeRide = blocker == null
+        )
+    }
+
+    fun dismissFreeRideQuestion() {
+        _ui.value = _ui.value.copy(asksAboutFreeRide = false)
+    }
+
+    fun startFreeRide(recording: Boolean = false) {
+        val blocker = freeRideBlocker()
+        if (blocker != null) {
+            _ui.value = _ui.value.copy(freeRideMessage = blocker, asksAboutFreeRide = false)
+            return
+        }
+        if (recording) {
+            settingsStore.update { it.copy(recordGpsTracks = true) }
+        }
+        val s = settingsStore.settings.value
+        val activeRecording = recording || s.recordRideHistory || s.recordGpsTracks
+        val rideId = RideId()
+        val nowMs = clock.wallNowMs
+        freeRideAccumulator = com.clusternav.core.history.RideAccumulator()
+        freeRideLastSampleMs = 0L
+        location.resetAdmission()
+        location.acquire(LocationOwner.FREE_RIDE)
+        _ui.value = _ui.value.copy(
+            phase = OwnRidePhase.FREE_RIDE,
+            asksAboutFreeRide = false,
+            freeRideMessage = null,
+            freeRide = FreeRideState(
+                rideId = rideId,
+                startedAtMs = nowMs,
+                elapsedSeconds = 0.0,
+                distanceMetres = 0.0,
+                speedMps = null,
+                altitudeMetres = null,
+                recording = activeRecording
+            )
+        )
+        onFreeRideStarted?.invoke(rideId, nowMs, activeRecording)
+        try {
+            com.clusternav.android.service.RideForegroundService.startFreeRide(context, nowMs, activeRecording)
+        } catch (_: Exception) {
+        }
+        startTicker()
+    }
+
+    fun endFreeRide() {
+        val fr = _ui.value.freeRide ?: return
+        val elapsedSec = ((clock.wallNowMs - fr.startedAtMs) / 1000.0).coerceAtLeast(fr.elapsedSeconds)
+        val metres = freeRideAccumulator?.estimatedMetres ?: fr.distanceMetres
+        freeRideAccumulator = null
+        freeRideLastSampleMs = 0L
+        location.release(LocationOwner.FREE_RIDE)
+        try {
+            com.clusternav.android.service.RideForegroundService.stop(context)
+        } catch (_: Exception) {
+        }
+        val saved = onFreeRideEnded?.invoke(fr.rideId, fr.startedAtMs, elapsedSec, metres, fr.recording) ?: false
+        _ui.value = OwnRideUiState(
+            riderSample = _ui.value.riderSample,
+            recoveryOffer = recoveryStore.pendingOffer(clock.wallNowMs),
+            isPhoneHot = _ui.value.isPhoneHot
+        )
+        if (saved) {
+            onFreeRideSaved?.invoke()
+        }
+    }
 
     fun changeStops(stops: List<RideDestination>) {
         val dest = _ui.value.destination ?: return
@@ -1198,6 +1312,23 @@ class OwnNavigationController(
         val fix = admitted.fix
         val sample = admitted.sample
         lastAdmittedFix = admitted
+        if (_ui.value.phase == OwnRidePhase.FREE_RIDE) {
+            val fr = _ui.value.freeRide ?: return
+            val acc = freeRideAccumulator ?: return
+            acc.add(fix)
+            freeRideLastSampleMs = clock.wallNowMs
+            _ui.value = _ui.value.copy(
+                freeRide = fr.copy(
+                    elapsedSeconds = ((clock.wallNowMs - fr.startedAtMs) / 1000.0).coerceAtLeast(0.0),
+                    distanceMetres = acc.estimatedMetres,
+                    speedMps = sample.cleanSpeed,
+                    altitudeMetres = sample.cleanAltitude ?: fr.altitudeMetres
+                ),
+                speedMps = sample.cleanSpeed,
+                altitudeMetres = sample.cleanAltitude ?: _ui.value.altitudeMetres
+            )
+            return
+        }
         val eng = engine ?: return
         if (_ui.value.phase != OwnRidePhase.NAVIGATING) return
         val follow = activeFollow
@@ -1614,7 +1745,7 @@ class OwnNavigationController(
             OwnRidePhase.PREVIEW -> if (_ui.value.isCalculating) RideHealthInput.Phase.PREPARING else RideHealthInput.Phase.PREVIEW
             OwnRidePhase.NAVIGATING -> RideHealthInput.Phase.NAVIGATING
             OwnRidePhase.AT_STOP -> RideHealthInput.Phase.AT_STOP
-            OwnRidePhase.ARRIVED -> RideHealthInput.Phase.NAVIGATING
+            OwnRidePhase.ARRIVED, OwnRidePhase.FREE_RIDE -> RideHealthInput.Phase.NAVIGATING
         }
         val routeStatus = when {
             _ui.value.isCalculating -> RideHealthInput.RouteStatus.Calculating
@@ -1643,6 +1774,19 @@ class OwnNavigationController(
             while (true) {
                 delay(1_000L)
                 val currentPhase = _ui.value.phase
+                if (currentPhase == OwnRidePhase.FREE_RIDE) {
+                    val fr = _ui.value.freeRide
+                    if (fr != null) {
+                        val stale = freeRideLastSampleMs == 0L || (clock.wallNowMs - freeRideLastSampleMs) >= 10_000L
+                        _ui.value = _ui.value.copy(
+                            freeRide = fr.copy(
+                                elapsedSeconds = ((clock.wallNowMs - fr.startedAtMs) / 1000.0).coerceAtLeast(0.0),
+                                speedMps = if (stale) null else fr.speedMps
+                            )
+                        )
+                    }
+                    continue
+                }
                 if (currentPhase != OwnRidePhase.NAVIGATING) continue
                 fixture?.tick()
                 val eng = engine
@@ -1694,6 +1838,7 @@ class OwnNavigationController(
         location.release(LocationOwner.RIDE_TAB)
         location.release(LocationOwner.PLANNING)
         location.release(LocationOwner.NAVIGATION)
+        location.release(LocationOwner.FREE_RIDE)
         voice.shutdown()
         router.close()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

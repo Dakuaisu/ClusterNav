@@ -1,33 +1,30 @@
 package com.clusternav.android.ui.ride
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.LocationOff
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,117 +34,159 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.clusternav.android.location.AndroidLocationSource
-import com.clusternav.android.location.LocationOwner
+import com.clusternav.android.navigation.OwnRideUiState
 import com.clusternav.android.ui.theme.RidePalette
-import com.clusternav.core.domain.RideClock
-import com.clusternav.core.history.RideAccumulator
-import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FreeRideScreen(
-    location: AndroidLocationSource,
-    clock: RideClock,
-    recordByDefault: Boolean,
-    onFinish: (record: Boolean, startedAtMs: Long, elapsedSeconds: Double, metres: Double) -> Unit,
-    onBack: () -> Unit
+fun FreeRideOverlay(
+    state: OwnRideUiState,
+    showGroupButton: Boolean,
+    onOpenGroup: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onEndRide: () -> Unit
 ) {
-    val sample by location.latestSample.collectAsState()
-    val startedAtMs = remember { clock.wallNowMs }
-    var elapsedSec by remember { mutableLongStateOf(0L) }
-    var recordThisRide by remember { mutableStateOf(recordByDefault) }
-    val accumulator = remember { RideAccumulator() }
-    var distanceMetres by remember { mutableStateOf(0.0) }
+    val fr = state.freeRide ?: return
+    var confirmingEnd by remember { mutableStateOf(false) }
+    val speedKmh = fr.speedMps?.let { (it * 3.6).roundToInt() }
 
-    DisposableEffect(Unit) {
-        location.acquire(LocationOwner.FREE_RIDE)
-        onDispose { location.release(LocationOwner.FREE_RIDE) }
-    }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(1_000L)
-            elapsedSec = ((clock.wallNowMs - startedAtMs) / 1_000L).coerceAtLeast(0L)
-        }
-    }
-
-    LaunchedEffect(sample) {
-        val fix = location.latestFix.value?.fix ?: return@LaunchedEffect
-        accumulator.add(fix)
-        distanceMetres = accumulator.estimatedMetres
-    }
-
-    val speedKmh = ((sample?.cleanSpeed ?: 0.0) * 3.6).roundToInt()
-
-    Scaffold(
-        containerColor = RidePalette.CockpitBg,
-        topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = RidePalette.CockpitBg,
-                    titleContentColor = Color.White,
-                    navigationIconContentColor = Color.White
-                ),
-                title = { Text("Just ride") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+    Box(modifier = Modifier.fillMaxSize()) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = Color(0xEE101622),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(12.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = speedKmh?.toString() ?: "--",
+                        color = Color.White,
+                        fontSize = 56.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "km/h",
+                        color = Color.White.copy(alpha = 0.8f),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(bottom = 10.dp)
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (fr.speedMps == null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(Icons.Rounded.LocationOff, contentDescription = null, tint = RidePalette.Warning, modifier = Modifier.size(16.dp))
+                            Text("No GPS", color = RidePalette.Warning, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (fr.recording) RidePalette.Danger.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.14f)
+                    ) {
+                        Text(
+                            text = if (fr.recording) "Recording" else "Not recording",
+                            color = if (fr.recording) Color(0xFFFF8A80) else Color.White.copy(alpha = 0.85f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                    if (state.isPhoneHot) {
+                        Text("Phone is hot", color = RidePalette.Warning, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
-            )
+            }
         }
-    ) { padding ->
-        Column(
+
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = Color(0xEE101622),
             modifier = Modifier
-                .fillMaxSize()
-                .background(RidePalette.CockpitBg)
-                .padding(padding)
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(12.dp)
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("$speedKmh", color = RidePalette.CyanTurn, fontSize = 96.sp, fontWeight = FontWeight.Bold)
-                Text("km/h", color = Color.White.copy(alpha = 0.7f), fontSize = 20.sp)
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Metric("Time", formatDurationSeconds(elapsedSec.toInt()))
-                Metric("Distance", formatDistance(distanceMetres.roundToInt()))
-                Metric("Altitude", sample?.cleanAltitude?.let { "${it.roundToInt()} m" } ?: "—")
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Record in ride history", color = Color.White, style = MaterialTheme.typography.titleSmall)
-                    Switch(checked = recordThisRide, onCheckedChange = { recordThisRide = it })
+                    FreeRideMetric("Time", formatDurationSeconds(fr.elapsedSeconds.roundToInt()))
+                    FreeRideMetric("Distance", formatDistance(fr.distanceMetres.roundToInt()))
+                    FreeRideMetric("Altitude", fr.altitudeMetres?.let { "${it.roundToInt()} m" } ?: "--")
                 }
-                Button(
-                    onClick = { onFinish(recordThisRide, startedAtMs, elapsedSec.toDouble(), distanceMetres) },
-                    colors = ButtonDefaults.buttonColors(containerColor = RidePalette.Danger, contentColor = Color.White),
-                    modifier = Modifier.fillMaxWidth().height(54.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("End free ride", fontWeight = FontWeight.Bold)
+                    if (showGroupButton) {
+                        OutlinedButton(onClick = onOpenGroup, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Rounded.Group, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
+                            Text("Group", color = Color.White)
+                        }
+                    }
+                    OutlinedButton(onClick = onOpenSettings, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Rounded.Settings, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
+                        Text("Settings", color = Color.White)
+                    }
+                    Button(
+                        onClick = { confirmingEnd = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = RidePalette.Danger, contentColor = Color.White),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                        androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
+                        Text("End")
+                    }
                 }
-                Spacer(Modifier.height(8.dp))
             }
         }
+    }
+
+    if (confirmingEnd) {
+        AlertDialog(
+            onDismissRequest = { confirmingEnd = false },
+            title = { Text("End this ride?") },
+            text = { Text("This stops your current Just ride session.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmingEnd = false
+                        onEndRide()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = RidePalette.Danger, contentColor = Color.White)
+                ) { Text("End ride") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingEnd = false }) { Text("Keep riding") }
+            }
+        )
     }
 }
 
 @Composable
-private fun Metric(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Text(label, color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp)
+private fun FreeRideMetric(label: String, value: String) {
+    Column(horizontalAlignment = Alignment.Start) {
+        Text(label, color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+        Text(value, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
     }
 }
