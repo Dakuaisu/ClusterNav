@@ -36,6 +36,7 @@ import java.util.UUID
 import kotlin.math.roundToInt
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 @Serializable
@@ -121,7 +122,7 @@ class GroupRideController(
         parsed ?: UUID.randomUUID().also { prefs.edit().putString("riderId", it.toString()).apply() }
     }
     private var roster = GroupRoster()
-    private var startedAt: MonotonicInstant? = null
+    private var endsAt: MonotonicInstant? = null
     private var joinedAtMs: Long = 0L
     private var joinedMonotonic: MonotonicInstant? = null
     private var sessionJoinedWallMs: Long = 0L
@@ -219,7 +220,8 @@ class GroupRideController(
     fun acceptOfferedInvite(name: String = _ui.value.displayName) {
         val offered = _ui.value.offeredInvite ?: return
         _ui.value = _ui.value.copy(offeredInvite = null, inviteProblem = null)
-        startGroup(invite = offered, name = name)
+        val matchesSaved = rejoinableMembership?.let { GroupInvite.fromSecretText(it.inviteCode) } == offered
+        startGroup(invite = offered, name = name, rejoining = matchesSaved)
     }
 
     fun dismissOffer() {
@@ -240,25 +242,47 @@ class GroupRideController(
     ) {
         if (!isAvailable) return
         val wasSameInvite = _ui.value.invite == invite
+        val prevJoinedAtMs = joinedAtMs
+        val prevAdmitted = admitted
+        val matchingSaved = rejoinableMembership?.takeIf { GroupInvite.fromSecretText(it.inviteCode) == invite }
+        val effectiveRejoin = rejoining || matchingSaved != null || wasSameInvite
+        val effectiveJoinedAtMs = when {
+            wasSameInvite && _ui.value.active && prevJoinedAtMs > 0L -> prevJoinedAtMs
+            matchingSaved != null -> matchingSaved.joinedAtMs
+            else -> clock.wallNowMs
+        }
+        val remainingMs = if (effectiveRejoin) {
+            LIFETIME_MS - (clock.wallNowMs - effectiveJoinedAtMs).coerceAtLeast(0L)
+        } else {
+            LIFETIME_MS
+        }
+        if (effectiveRejoin && remainingMs <= 0L) {
+            forgetRejoinable()
+            _ui.value = _ui.value.copy(inviteProblem = "The group ride ended after 12 hours.")
+            return
+        }
         if (_ui.value.active) {
             leaveGroup()
         }
         val cleanName = GroupMessage.cleaned(name).ifBlank { "Rider" }
         prefs.edit().putString("displayName", cleanName).apply()
-        if (!rejoining && !wasSameInvite) {
+        if (!effectiveRejoin) {
             riderId = UUID.randomUUID()
             prefs.edit().putString("riderId", riderId.toString()).apply()
             lastSentMs = 0L
+        } else if (matchingSaved != null && !wasSameInvite) {
+            runCatching { UUID.fromString(matchingSaved.riderId) }.getOrNull()?.let { riderId = it }
         }
         roster = GroupRoster()
-        startedAt = clock.now
-        joinedAtMs = if (rejoining && rejoinableMembership != null) rejoinableMembership!!.joinedAtMs else clock.wallNowMs
+        joinedAtMs = effectiveJoinedAtMs
+        endsAt = clock.now + remainingMs.milliseconds
         joinedMonotonic = clock.now
         sessionJoinedWallMs = clock.wallNowMs
         currentFix = null
         lastHeard = clock.now
         admitted = false
-        returning = rejoining && (rejoinableMembership?.wasAdmitted ?: true)
+        returning = effectiveRejoin && (matchingSaved?.wasAdmitted ?: prevAdmitted)
+        val effectiveRole = matchingSaved?.roleWire?.let { GroupMessage.Role.fromWire(it) } ?: _ui.value.role
         outgoingNote = null
         interruptedNote = null
         offeredPlan = null
@@ -274,7 +298,7 @@ class GroupRideController(
             invite = invite,
             inviteLink = invite.link(relayHost),
             displayName = cleanName,
-            role = _ui.value.role,
+            role = effectiveRole,
             connection = GroupConnectionState.CONNECTING,
             warnMetres = _ui.value.warnMetres,
             rejoinable = null
@@ -340,7 +364,8 @@ class GroupRideController(
         location.release(LocationOwner.GROUP)
         loopJob?.cancel()
         loopJob = null
-        startedAt = null
+        endsAt = null
+        joinedAtMs = 0L
         joinedMonotonic = null
         sessionJoinedWallMs = 0L
         currentFix = null
@@ -445,8 +470,8 @@ class GroupRideController(
         loopJob?.cancel()
         loopJob = scope.launch {
             while (_ui.value.active) {
-                val began = startedAt
-                if (began != null && (clock.now - began) >= 12.hours) {
+                val limit = endsAt
+                if (limit != null && clock.now >= limit) {
                     leaveGroup()
                     forgetRejoinable()
                     _ui.value = _ui.value.copy(inviteProblem = "The group ride ended after 12 hours.")

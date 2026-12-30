@@ -13,14 +13,19 @@ import com.clusternav.android.navigation.makeGpsLocation
 import com.clusternav.android.voice.AndroidVoiceGuide
 import com.clusternav.core.domain.ManualClock
 import com.clusternav.core.group.GroupInvite
+import com.clusternav.core.group.GroupLink
 import com.clusternav.core.group.GroupMessage
 import com.clusternav.core.input.GroupQuickNote
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -28,6 +33,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
 import java.util.UUID
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -90,5 +96,69 @@ class GroupRidePrivacyTests {
         assertNull("Expired fix must not be sent", thirdMsg.position)
 
         group.leaveGroup()
+    }
+
+    @Test
+    fun twelveHourLifetimeCountsFromFirstJoiningAcrossRejoinAndInviteReaccept() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val clock = ManualClock(initialWallMs = 1_767_000_000_000L)
+        val scope = TestScope(StandardTestDispatcher())
+        val transport = FakeGroupTransport()
+        val group = GroupRideController(
+            context = app,
+            clock = clock,
+            location = AndroidLocationSource(app, clock),
+            voice = AndroidVoiceGuide(app, clock, speechSink = { _, _ -> }, stopSink = {}),
+            scope = scope,
+            relayHost = "relay.example",
+            transportOverride = transport,
+            storageDir = File(app.noBackupFilesDir, "grp-12h-${UUID.randomUUID()}")
+        )
+
+        val invite = GroupInvite.generate()
+        group.startGroup(invite, name = "Asha")
+        val initialRiderId = GroupMessage.open("0 ${transport.sentFrames.last().first}", invite, clock.wallNowMs / 1000.0)!!.first.rider
+
+        // Advance 7 hours, leave, and rejoin via rejoinGroup() -> only 5 hours left.
+        clock.advance(7.hours)
+        group.leaveGroup()
+        group.rejoinGroup()
+        assertTrue(group.ui.value.active)
+        val rejoinRiderId = GroupMessage.open("0 ${transport.sentFrames.last().first}", invite, clock.wallNowMs / 1000.0)!!.first.rider
+        assertEquals(initialRiderId, rejoinRiderId)
+
+        clock.advance(5.hours)
+        scope.advanceTimeBy(2_500L)
+        scope.runCurrent()
+        assertFalse("Group must end 12 hours after first join even after rejoin", group.ui.value.active)
+        assertEquals("The group ride ended after 12 hours.", group.ui.value.inviteProblem)
+        assertNull(group.ui.value.rejoinable)
+
+        // Same lifetime applies when re-opening the same invite link & accepting.
+        val invite2 = GroupInvite.generate()
+        group.startGroup(invite2, name = "Asha")
+        val rider2 = GroupMessage.open("0 ${transport.sentFrames.last().first}", invite2, clock.wallNowMs / 1000.0)!!.first.rider
+        clock.advance(8.hours)
+        group.leaveGroup()
+        group.openInvite(GroupLink.Invitation(invite2, "relay.example"))
+        group.acceptOfferedInvite("Asha")
+        val rider2Re = GroupMessage.open("0 ${transport.sentFrames.last().first}", invite2, clock.wallNowMs / 1000.0)!!.first.rider
+        assertEquals("Re-accepting matching rejoinable invite must preserve riderId", rider2, rider2Re)
+        clock.advance(4.hours)
+        scope.advanceTimeBy(2_500L)
+        scope.runCurrent()
+        assertFalse("Group must end 12 hours after first join even after re-accepting invite", group.ui.value.active)
+        assertNull(group.ui.value.rejoinable)
+
+        // Rejoin after >12 hours from first join is refused without connecting.
+        val invite3 = GroupInvite.generate()
+        group.startGroup(invite3, name = "Asha")
+        group.leaveGroup()
+        val connectsBefore = transport.connectCalls.size
+        clock.advance(12.hours + 1.seconds)
+        group.rejoinGroup()
+        assertFalse(group.ui.value.active)
+        assertNull(group.ui.value.rejoinable)
+        assertEquals(connectsBefore, transport.connectCalls.size)
     }
 }
