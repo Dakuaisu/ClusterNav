@@ -89,7 +89,8 @@ fun HistoryScreen(
     historyStore: RideHistoryStore,
     trackStore: RideTrackStore,
     routeLibrary: RouteLibrary,
-    settingsStore: RideSettingsStore? = null
+    settingsStore: RideSettingsStore? = null,
+    onSetRememberDestinations: ((Boolean) -> Unit)? = null
 ) {
     val active by historyStore.rides.collectAsState()
     val archived by historyStore.archived.collectAsState()
@@ -108,6 +109,7 @@ fun HistoryScreen(
             settingsStore = settingsStore,
             historyStore = historyStore,
             trackStore = trackStore,
+            onSetRememberDestinations = onSetRememberDestinations,
             onBack = { showingSettings = false }
         )
         return
@@ -295,6 +297,7 @@ private fun HistorySettingsScreen(
     settingsStore: RideSettingsStore,
     historyStore: RideHistoryStore,
     trackStore: RideTrackStore,
+    onSetRememberDestinations: ((Boolean) -> Unit)? = null,
     onBack: () -> Unit
 ) {
     val settings by settingsStore.settings.collectAsState()
@@ -355,10 +358,14 @@ private fun HistorySettingsScreen(
                 Switch(
                     checked = settings.rememberDestinations,
                     onCheckedChange = { on ->
-                        settingsStore.update { it.copy(rememberDestinations = on) }
-                        if (!on) {
-                            historyStore.forgetDestinationNames()
-                            trackStore.forgetDestinationNames()
+                        if (onSetRememberDestinations != null) {
+                            onSetRememberDestinations(on)
+                        } else {
+                            settingsStore.update { it.copy(rememberDestinations = on) }
+                            if (!on) {
+                                historyStore.forgetDestinationNames()
+                                trackStore.forgetDestinationNames()
+                            }
                         }
                     }
                 )

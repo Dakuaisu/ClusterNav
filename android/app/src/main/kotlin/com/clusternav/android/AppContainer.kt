@@ -73,7 +73,10 @@ class AppContainer(
     val trackStore = RideTrackStore(appContext.noBackupFilesDir)
     val parkedBikeStore = ParkedBikeStore(appContext.noBackupFilesDir)
     val incomingInbox = IncomingInbox(appContext.noBackupFilesDir)
-    val heldRoutes = HeldRoutes(appContext.noBackupFilesDir)
+    val heldRoutes = HeldRoutes(
+        appContext.noBackupFilesDir,
+        isEnabled = { settingsStore.settings.value.recoveryEnabled }
+    )
     val shortLinkExpander = ShortLinkExpander()
     val handlebarCoordinator = HandlebarCoordinator(appContext, clock, appScope)
 
@@ -409,6 +412,11 @@ class AppContainer(
             recoveryStore.clearAll()
             heldRoutes.clearAll()
         }
+        if (!settingsStore.settings.value.rememberDestinations) {
+            savedPlacesStore.clearRecents()
+            historyStore.forgetDestinationNames()
+            trackStore.forgetDestinationNames()
+        }
         updateWidgetSnapshot()
         diagnosticsLog.record(
             DiagnosticsLog.Event.AppLaunched(live = !settingsStore.settings.value.simulationMode),
@@ -431,6 +439,7 @@ class AppContainer(
         if (!enabled) {
             savedPlacesStore.clearRecents()
             historyStore.forgetDestinationNames()
+            trackStore.forgetDestinationNames()
         }
     }
 

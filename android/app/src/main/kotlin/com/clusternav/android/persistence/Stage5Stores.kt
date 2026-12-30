@@ -585,7 +585,7 @@ class RideHistoryStore(storageDir: File) {
         val id: RideId,
         val startedAtMs: Long,
         val consentEpoch: String,
-        val title: String,
+        var title: String,
         val accumulator: RideAccumulator,
         var revision: Int,
         var lastFlushMs: Long,
@@ -770,7 +770,10 @@ class RideHistoryStore(storageDir: File) {
     }
 
     fun forgetDestinationNames() {
-        recording?.let { it.about = it.about?.copy(title = null) }
+        recording?.let {
+            it.title = if (it.about?.isFree == true) "Free ride" else "Ride"
+            it.about = it.about?.copy(title = null)
+        }
         fun scrub(list: List<RideSummary>): Pair<List<RideSummary>, Boolean> {
             var changed = false
             val out = list.map { ride ->
@@ -1398,7 +1401,10 @@ data class HeldRideRecord(
     val blockedRoads: List<BlockedRoad> = emptyList()
 )
 
-class HeldRoutes(storageDir: File) {
+class HeldRoutes(
+    storageDir: File,
+    private val isEnabled: () -> Boolean = { true }
+) {
     private val file = File(storageDir, "held-routes.json")
     private val activeFile = File(storageDir, "held-active.json")
     private val _problem = MutableStateFlow<String?>(null)
@@ -1408,12 +1414,14 @@ class HeldRoutes(storageDir: File) {
     private var activeRecord: HeldRideRecord? = loadActive()
 
     fun hold(route: SavedRoute) {
+        if (!isEnabled()) return
         val next = (listOf(route) + _items.value).take(5)
         _items.value = next
         persist(next)
     }
 
     fun holdActive(rideId: RideId, points: List<Coordinate>, blockedRoads: List<BlockedRoad>, nowMs: Long) {
+        if (!isEnabled()) return
         val record = HeldRideRecord(
             rideId = rideId,
             savedAtMs = nowMs,

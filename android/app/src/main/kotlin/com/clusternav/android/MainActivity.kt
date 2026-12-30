@@ -724,7 +724,8 @@ private fun AppShell(
                     historyStore = container.historyStore,
                     trackStore = container.trackStore,
                     routeLibrary = container.routeLibrary,
-                    settingsStore = container.settingsStore
+                    settingsStore = container.settingsStore,
+                    onSetRememberDestinations = { container.setRememberDestinations(it) }
                 )
                 MainTab.BIKE -> Column {
                     Box(modifier = Modifier.weight(1f)) {
