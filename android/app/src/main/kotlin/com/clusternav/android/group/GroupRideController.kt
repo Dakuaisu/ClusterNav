@@ -7,6 +7,7 @@ import com.clusternav.android.location.LocationOwner
 import com.clusternav.android.persistence.SafeFileIO
 import com.clusternav.android.voice.AndroidVoiceGuide
 import com.clusternav.core.destinations.Coordinate
+import com.clusternav.core.diagnostics.DiagnosticsLog
 import com.clusternav.core.domain.MonotonicInstant
 import com.clusternav.core.domain.RideClock
 import com.clusternav.core.group.GroupGap
@@ -149,6 +150,7 @@ class GroupRideController(
     val ui: StateFlow<GroupUiState> = _ui.asStateFlow()
 
     var onHelpChanged: ((Boolean) -> Unit)? = null
+    var onDiagnosticsEvent: ((DiagnosticsLog.Event) -> Unit)? = null
 
     init {
         transport.onMessage = { frame -> handleIncoming(frame) }
@@ -171,6 +173,7 @@ class GroupRideController(
             unproven.clear()
             planIsKept = false
             _ui.value = _ui.value.copy(connection = GroupConnectionState.ONLINE)
+            onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.Group(DiagnosticsLog.GroupLinkSummary.Online))
             sendNow(keepOverride = null)
         }
         transport.onDisconnected = { code ->
@@ -266,6 +269,7 @@ class GroupRideController(
         )
         persistCurrentMembership()
         location.acquire(LocationOwner.GROUP)
+        onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.Group(DiagnosticsLog.GroupLinkSummary.Connecting))
         transport.connect(invite.room)
         startLoop()
     }
@@ -340,6 +344,7 @@ class GroupRideController(
             warnMetres = current.warnMetres,
             rejoinable = rejoinableMembership
         )
+        onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.Group(DiagnosticsLog.GroupLinkSummary.Offline))
     }
 
     fun setDisplayName(name: String) {
@@ -418,6 +423,7 @@ class GroupRideController(
         }
         unproven.clear()
         _ui.value = _ui.value.copy(connection = GroupConnectionState.OFFLINE)
+        onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.Group(DiagnosticsLog.GroupLinkSummary.Closed(code)))
     }
 
     private fun startLoop() {

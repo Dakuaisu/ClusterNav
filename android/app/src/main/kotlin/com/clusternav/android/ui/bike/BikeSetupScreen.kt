@@ -112,10 +112,15 @@ fun BikeSetupScreen(
     val connected by bikeLink.connectedBike.collectAsState()
     val rememberedId by bikeLink.rememberedBikeId.collectAsState()
 
-    var step by remember { mutableStateOf(BikeSetupStep.PARKED) }
-    var report by remember {
+    val existingReport = remember(rememberedId) {
+        rememberedId?.let { id -> reportsStore.load()[id] }
+    }
+    var step by remember(rememberedId) {
+        mutableStateOf(if (existingReport != null) BikeSetupStep.REPORT else BikeSetupStep.PARKED)
+    }
+    var report by remember(rememberedId) {
         mutableStateOf(
-            BikeCapabilityReport(
+            existingReport ?: BikeCapabilityReport(
                 appVersion = BuildConfig.VERSION_NAME,
                 statusProfile = coordinator.statusProfile?.name?.lowercase(),
                 dateEpochMs = System.currentTimeMillis()

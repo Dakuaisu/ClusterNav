@@ -7,6 +7,7 @@ import com.clusternav.core.drivers.ClusterProfile
 import com.clusternav.core.drivers.TVSModel
 import com.clusternav.core.input.HandlebarEvent
 import com.clusternav.core.link.ClusterChannel
+import com.clusternav.core.link.ClusterWriteEvent
 import com.clusternav.core.protocol.TbtFrameSummary
 import kotlinx.coroutines.flow.StateFlow
 
@@ -84,6 +85,15 @@ interface BikeLinkController {
     var onConsoleEvent: ((ConsoleLinkEvent) -> Unit)?
     var onDashboardButton: ((HandlebarEvent) -> Unit)?
     var onLinkActivity: (() -> Unit)?
+    var onWriteEvent: ((ClusterWriteEvent) -> Unit)?
+        get() = null
+        set(_) {}
+    var onWriteAnswered: ((Int) -> Unit)?
+        get() = null
+        set(_) {}
+    var onBikeForgotten: ((String) -> Unit)?
+        get() = null
+        set(_) {}
 
     fun refreshAvailability()
     fun startScan()

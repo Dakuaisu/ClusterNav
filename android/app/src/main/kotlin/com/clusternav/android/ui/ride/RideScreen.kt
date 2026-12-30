@@ -67,6 +67,7 @@ import com.clusternav.android.map.MapCameraPose
 import com.clusternav.android.map.MapFraming
 import com.clusternav.android.map.MapPin
 import com.clusternav.android.map.MapRider
+import com.clusternav.android.map.MapRouteLine
 import com.clusternav.android.map.OfflineMapScene
 import com.clusternav.android.map.OfflineMapView
 import com.clusternav.android.navigation.OwnNavigationController
@@ -314,8 +315,16 @@ fun RideScreen(
                 } else {
                     null
                 }
+                val altLines = ownState.candidates.mapIndexedNotNull { idx, candidate ->
+                    if (idx != ownState.selectedCandidateIndex && candidate.line.size >= 2) {
+                        MapRouteLine(index = idx, points = candidate.line)
+                    } else {
+                        null
+                    }
+                }
                 val scene = OfflineMapScene(
                     line = ownState.selectedCandidate?.line.orEmpty(),
+                    alternativeLines = altLines,
                     pins = pins,
                     rider = riderCoord?.let { MapRider(it, ownState.riderSample?.travelCourse) },
                     framing = framing,
@@ -347,7 +356,8 @@ fun RideScreen(
                         }
                     },
                     onUserMovedMap = { ownNav.onUserMovedMap() },
-                    onCreditsClick = onOpenCredits
+                    onCreditsClick = onOpenCredits,
+                    onSelectAlternative = { idx -> ownNav.selectCandidate(idx) }
                 )
             } else {
                 Column(
@@ -508,27 +518,38 @@ fun RideScreen(
                             }
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            StatusTile(
-                                title = "Bike",
-                                value = if (bikeState is BikeLinkState.Ready) "Ready" else "Not linked",
-                                ok = bikeState is BikeLinkState.Ready,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable(onClick = onOpenBikeTab)
-                            )
-                            StatusTile(
-                                title = "Offline map",
-                                value = if (activePackFile != null) "${packStore.installed.size} region" else "Missing",
-                                ok = activePackFile != null,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable(onClick = onOpenOfflineMaps)
-                            )
-                        }
+                        val voiceHeld by ownNav.voice.heldReason.collectAsState()
+                        PreRideReadyCard(
+                            routeReady = activePackFile != null,
+                            routeLabel = if (activePackFile != null) "${packStore.installed.size} region" else "Missing",
+                            positionReady = locationGranted && ownState.riderSample != null,
+                            positionLabel = when {
+                                !locationGranted -> "Permission off"
+                                ownState.riderSample != null -> "Ready"
+                                else -> "Waiting"
+                            },
+                            bikeReady = bikeState is BikeLinkState.Ready,
+                            bikeLabel = if (bikeState is BikeLinkState.Ready) "Ready" else "Not linked",
+                            audioReady = settings.voiceEnabled && voiceHeld == null,
+                            audioLabel = when {
+                                !settings.voiceEnabled -> "Off"
+                                voiceHeld != null -> "Paused"
+                                else -> "Ready"
+                            },
+                            onRouteClick = onOpenOfflineMaps,
+                            onPositionClick = {
+                                if (!locationGranted) {
+                                    locationPermissionLauncher.launch(
+                                        arrayOf(
+                                            Manifest.permission.ACCESS_FINE_LOCATION,
+                                            Manifest.permission.ACCESS_COARSE_LOCATION
+                                        )
+                                    )
+                                }
+                            },
+                            onBikeClick = onOpenBikeTab,
+                            onAudioClick = onOpenSettings
+                        )
 
                         val androidContext = androidx.compose.ui.platform.LocalContext.current
                         fun submitSearchOrLink(raw: String) {
@@ -663,12 +684,12 @@ fun RideScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(
                                 selected = settings.avoidTolls,
-                                onClick = { settingsStore.update { it.copy(avoidTolls = !it.avoidTolls) } },
+                                onClick = { ownNav.updateRoutePreferences(!settings.avoidTolls, settings.avoidHighways) },
                                 label = { Text("Avoid tolls") }
                             )
                             FilterChip(
                                 selected = settings.avoidHighways,
-                                onClick = { settingsStore.update { it.copy(avoidHighways = !it.avoidHighways) } },
+                                onClick = { ownNav.updateRoutePreferences(settings.avoidTolls, !settings.avoidHighways) },
                                 label = { Text("Avoid highways") }
                             )
                         }
@@ -877,6 +898,13 @@ fun RideScreen(
                                 }
                             }
                         }
+                        if (activePackFile != null) {
+                            TextButton(onClick = { ownNav.startSimulationRide() }) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                                Spacer(Modifier.width(4.dp))
+                                Text("Run simulation demo")
+                            }
+                        }
                         ownState.freeRideMessage?.let { msg ->
                             Text(msg, style = MaterialTheme.typography.bodySmall, color = RidePalette.Warning)
                         }
@@ -1021,6 +1049,33 @@ fun RideScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun PreRideReadyCard(
+    routeReady: Boolean,
+    routeLabel: String,
+    positionReady: Boolean,
+    positionLabel: String,
+    bikeReady: Boolean,
+    bikeLabel: String,
+    audioReady: Boolean,
+    audioLabel: String,
+    onRouteClick: () -> Unit,
+    onPositionClick: () -> Unit,
+    onBikeClick: () -> Unit,
+    onAudioClick: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatusTile("Route", routeLabel, routeReady, Modifier.weight(1f).clickable(onClick = onRouteClick))
+            StatusTile("Position", positionLabel, positionReady, Modifier.weight(1f).clickable(onClick = onPositionClick))
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatusTile("Bike", bikeLabel, bikeReady, Modifier.weight(1f).clickable(onClick = onBikeClick))
+            StatusTile("Audio", audioLabel, audioReady, Modifier.weight(1f).clickable(onClick = onAudioClick))
+        }
     }
 }
 

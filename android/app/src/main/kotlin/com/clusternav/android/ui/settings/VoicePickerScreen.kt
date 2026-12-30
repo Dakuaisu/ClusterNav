@@ -119,9 +119,9 @@ fun VoicePickerScreen(
                             } else {
                                 "In 300 metres, turn right."
                             }
-                            voice.preview(sample)
+                            voice.previewVoice(info.name, info.languageTag, sample)
                         }) {
-                            Icon(Icons.Rounded.VolumeUp, contentDescription = "Preview voice")
+                            Icon(Icons.Rounded.VolumeUp, contentDescription = "Preview voice ${info.displayLabel}")
                         }
                         if (settings.voiceName == info.name) {
                             Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary)

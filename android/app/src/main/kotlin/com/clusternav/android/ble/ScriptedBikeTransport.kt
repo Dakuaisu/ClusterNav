@@ -56,6 +56,7 @@ class ScriptedBikeTransport(
     override var onConsoleEvent: ((ConsoleLinkEvent) -> Unit)? = null
     override var onDashboardButton: ((HandlebarEvent) -> Unit)? = null
     override var onLinkActivity: (() -> Unit)? = null
+    override var onBikeForgotten: ((String) -> Unit)? = null
 
     val writtenPackets = mutableListOf<Pair<ClusterChannel, ByteArray>>()
     private val frameIds = AtomicLong(0)
@@ -154,11 +155,13 @@ class ScriptedBikeTransport(
     }
 
     override fun forgetBike() {
+        val old = rememberedId
         disconnect()
         rememberedId = null
         _rememberedBikeId.value = null
         _rememberedBikeName.value = null
         _selectedTvsModel.value = null
+        old?.let { onBikeForgotten?.invoke(it) }
     }
 
     override fun clearRecentFrames() {

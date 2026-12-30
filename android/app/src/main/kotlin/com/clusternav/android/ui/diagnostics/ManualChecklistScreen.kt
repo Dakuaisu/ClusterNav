@@ -53,12 +53,14 @@ private const val PREF_KEY = "manual_checklist_results"
 fun ManualChecklistScreen(
     bikeLink: BikeLinkController,
     coordinator: SessionCoordinator,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    lockReason: String? = null
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("clusternav_prefs", Context.MODE_PRIVATE) }
     val json = remember { Json { ignoreUnknownKeys = true } }
     val state by bikeLink.state.collectAsState()
+    val effectiveLock = lockReason ?: if (coordinator.session != null) "End the active ride to send bench commands." else null
     val profile = coordinator.statusProfile ?: GeneralStatusProfile.LEGACY_55
     val sections = remember(profile) { ManualChecklistCatalog.sections(profile) }
     var results by remember {
@@ -95,6 +97,18 @@ fun ManualChecklistScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (effectiveLock != null) {
+                item {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = effectiveLock,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                }
+            }
             item {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Release gate: $gatePassed / $gateTotal", fontWeight = FontWeight.SemiBold)
@@ -132,8 +146,9 @@ fun ManualChecklistScreen(
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     check.presets.forEach { preset ->
                                         OutlinedButton(
-                                            enabled = state.isReady,
+                                            enabled = state.isReady && effectiveLock == null,
                                             onClick = {
+                                                if (effectiveLock != null) return@OutlinedButton
                                                 if (preset.target == ClusterGATT.NAVIGATION) {
                                                     coordinator.showDiagnosticFrame(preset.bytes, 5.seconds)
                                                 } else {

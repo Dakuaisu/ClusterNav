@@ -30,6 +30,7 @@ import com.clusternav.core.domain.ClusterGATT
 import com.clusternav.core.domain.ClusterLinkInfo
 import com.clusternav.core.domain.ClusterOpening
 import com.clusternav.core.domain.LinkValidationResult
+import com.clusternav.core.domain.MonotonicInstant
 import com.clusternav.core.domain.ReconnectPolicy
 import com.clusternav.core.domain.RideClock
 import com.clusternav.core.domain.WriteMode
@@ -114,6 +115,10 @@ class AndroidBleLink(
     override var onConsoleEvent: ((ConsoleLinkEvent) -> Unit)? = null
     override var onDashboardButton: ((HandlebarEvent) -> Unit)? = null
     override var onLinkActivity: (() -> Unit)? = null
+    override var onWriteEvent: ((ClusterWriteEvent) -> Unit)? = null
+    override var onWriteAnswered: ((Int) -> Unit)? = null
+    override var onBikeForgotten: ((String) -> Unit)? = null
+    private var lastPumpAckWriteAt: MonotonicInstant? = null
 
     private val lifecycle = BikeLinkLifecycle()
     private var router = WriteCompletionRouter()
@@ -209,6 +214,7 @@ class AndroidBleLink(
             onLinkActivity?.invoke()
         }
         coordinator.onWriteEvent = { event ->
+            onWriteEvent?.invoke(event)
             if (event is ClusterWriteEvent.TimedOut || event is ClusterWriteEvent.Unhealthy) {
                 lifecycle.target?.let { id ->
                     scope.launch { handleLinkEnd(id, BikeLinkLifecycle.EndReason.Interrupted) }
@@ -427,6 +433,7 @@ class AndroidBleLink(
             oldId?.let {
                 hondaKeyStore.delete(it)
                 prefs.edit().remove(tripperPairedKey(it)).apply()
+                onBikeForgotten?.invoke(it)
             }
             prefs.edit().remove(KEY_BIKE_ID).remove(KEY_BIKE_NAME).remove(KEY_TVS_MODEL).apply()
             _rememberedBikeId.value = null
@@ -567,6 +574,9 @@ class AndroidBleLink(
             WriteMode.WITH_RESPONSE -> gattQueue.enqueue(op)
         }
         if (!accepted) return false
+        if (mode == WriteMode.WITH_RESPONSE) {
+            lastPumpAckWriteAt = clock.now
+        }
         val record = SentFrameRecord(
             id = frameIds.incrementAndGet(),
             timestampMs = clock.wallNowMs,
@@ -730,6 +740,13 @@ class AndroidBleLink(
                         pump?.channelReleased()
                     }
                     is WriteCompletionRouter.Owner.Pump -> {
+                        if (ok && completed?.mode == WriteMode.WITH_RESPONSE) {
+                            lastPumpAckWriteAt?.let { sentAt ->
+                                val ms = (clock.now - sentAt).inWholeMilliseconds.toInt().coerceAtLeast(0)
+                                onWriteAnswered?.invoke(ms)
+                            }
+                            lastPumpAckWriteAt = null
+                        }
                         pump?.didCompleteWrite(owner.channel, ok)
                     }
                     WriteCompletionRouter.Owner.None -> Unit
@@ -1293,6 +1310,7 @@ class AndroidBleLink(
         coordinator.linkLost()
         router.reset()
         pump = null
+        lastPumpAckWriteAt = null
         navChar = null
         statusChar = null
         charCache.clear()

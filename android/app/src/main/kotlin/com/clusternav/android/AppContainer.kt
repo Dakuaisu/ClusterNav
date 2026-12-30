@@ -1,6 +1,9 @@
 package com.clusternav.android
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import com.clusternav.android.ble.AndroidBleLink
 import com.clusternav.android.ble.BikeLinkController
@@ -184,9 +187,41 @@ class AppContainer(
         recoveryStore.onDiscard = { heldRoutes.clearAll() }
         savedPlacesStore.onChanged = { updateWidgetSnapshot() }
         parkedBikeStore.onChange = { updateWidgetSnapshot() }
+        bikeLink.onBikeForgotten = { bikeId -> bikeReportsStore.delete(bikeId) }
+        bikeLink.onWriteEvent = { event ->
+            diagnosticsLog.record(
+                DiagnosticsLog.Event.Write(DiagnosticsLog.WriteSummary.from(event)),
+                clock.now
+            )
+        }
+        bikeLink.onWriteAnswered = { ms ->
+            diagnosticsLog.recordWrite(ms, clock.now)
+        }
+        ownNavigation.onDiagnosticsEvent = { event ->
+            diagnosticsLog.record(event, clock.now)
+        }
+        googleMapsBridge.onDiagnosticsEvent = { event ->
+            diagnosticsLog.record(event, clock.now)
+        }
+        groupRide.onDiagnosticsEvent = { event ->
+            diagnosticsLog.record(event, clock.now)
+        }
+        registerNetworkDiagnostics()
         locationSource.addSampleListener { sample -> parkedBikeCoordinator.moved(sample) }
         appScope.launch {
             bikeLink.state.collect { linkState ->
+                diagnosticsLog.record(
+                    DiagnosticsLog.Event.Link(DiagnosticsLog.LinkSummary.from(linkState)),
+                    clock.now
+                )
+                if (linkState is com.clusternav.core.domain.BikeLinkState.Unavailable &&
+                    linkState.reason == com.clusternav.core.domain.BluetoothUnavailableReason.UNAUTHORIZED
+                ) {
+                    diagnosticsLog.record(
+                        DiagnosticsLog.Event.Permission(DiagnosticsLog.PermissionSummary.BLUETOOTH_DENIED),
+                        clock.now
+                    )
+                }
                 val ready = linkState.isReady
                 if (!wasBikeReady && ready) {
                     parkedBikeCoordinator.bikeConnected()
@@ -395,6 +430,40 @@ class AppContainer(
         if (!enabled) {
             savedPlacesStore.clearRecents()
             historyStore.forgetDestinationNames()
+        }
+    }
+
+    fun diagnosticsLockReason(): String? {
+        val ownUi = ownNavigation.ui.value
+        val gmRunning = googleMapsBridge.isRunning.value
+        val gmState = googleMapsBridge.state.value.state
+        return when {
+            ownUi.isCalculating -> "Wait for route calculation to finish."
+            ownUi.phase == OwnRidePhase.PREVIEW -> "Finish or cancel route preview to send bench commands."
+            ownUi.phase == OwnRidePhase.NAVIGATING -> "End the active ride to send bench commands."
+            ownUi.phase == OwnRidePhase.AT_STOP -> "End the active ride to send bench commands."
+            ownUi.phase == OwnRidePhase.FREE_RIDE -> "End Just ride to send bench commands."
+            gmRunning && gmState == com.clusternav.core.domain.NavigationState.Active -> "Stop Google Maps navigation to send bench commands."
+            coordinator.session != null -> "End the active ride to send bench commands."
+            else -> null
+        }
+    }
+
+    private fun registerNetworkDiagnostics() {
+        runCatching {
+            val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+            val initiallyOnline = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+            diagnosticsLog.record(DiagnosticsLog.Event.Network(initiallyOnline), clock.now)
+            cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    diagnosticsLog.record(DiagnosticsLog.Event.Network(true), clock.now)
+                }
+
+                override fun onLost(network: Network) {
+                    diagnosticsLog.record(DiagnosticsLog.Event.Network(false), clock.now)
+                }
+            })
         }
     }
 

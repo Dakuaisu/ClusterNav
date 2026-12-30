@@ -73,6 +73,7 @@ fun BikeScreen(
     onOpenBikeCheck: () -> Unit = {},
     onOpenUnsupportedReport: () -> Unit = {},
     onOpenHandlebarButtons: () -> Unit = {},
+    reportsStore: BikeReportsStore? = null,
     extraFooter: @Composable () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -80,8 +81,12 @@ fun BikeScreen(
     val state by bikeLink.state.collectAsState()
     val discovered by bikeLink.discovered.collectAsState()
     val connected by bikeLink.connectedBike.collectAsState()
+    val rememberedId by bikeLink.rememberedBikeId.collectAsState()
     val rememberedName by bikeLink.rememberedBikeName.collectAsState()
     val selectedTvs by bikeLink.selectedTvsModel.collectAsState()
+    val savedReport = remember(rememberedId, reportsStore, state) {
+        rememberedId?.let { id -> reportsStore?.load()?.get(id) }
+    }
     var showForgetDialog by remember { mutableStateOf(false) }
     var pinInput by remember { mutableStateOf("") }
     var statusEnabled by remember { mutableStateOf(coordinator.statusProfile != null) }
@@ -325,6 +330,40 @@ fun BikeScreen(
 
         item {
             extraFooter()
+        }
+
+        if (savedReport != null) {
+            item {
+                val dateText = remember(savedReport.dateEpochMs) {
+                    java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+                        .format(java.util.Date(savedReport.dateEpochMs))
+                }
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("Saved bike check", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "${savedReport.verdict} · $dateText",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        OutlinedButton(onClick = onOpenBikeCheck) {
+                            Text("View")
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            OutlinedButton(onClick = onOpenHandlebarButtons, modifier = Modifier.fillMaxWidth()) {
+                Text("Handlebar & dashboard buttons")
+            }
         }
 
         item {

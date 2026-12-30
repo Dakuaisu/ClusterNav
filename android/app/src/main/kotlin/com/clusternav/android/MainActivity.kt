@@ -6,6 +6,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.Window
+import android.view.WindowManager
 import androidx.core.content.IntentCompat
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
@@ -119,6 +121,7 @@ class MainActivity : ComponentActivity() {
             RideTheme {
                 AppShell(
                     container = container,
+                    activityWindow = window,
                     requestedTab = requestedTab,
                     requestedSub = requestedSub,
                     requestedGroupSheet = requestedGroupSheet
@@ -319,18 +322,43 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AppShell(
     container: AppContainer,
+    activityWindow: Window?,
     requestedTab: MutableStateFlow<MainTab?>,
     requestedSub: MutableStateFlow<SubScreen?>,
     requestedGroupSheet: MutableStateFlow<Boolean>
 ) {
     val settings by container.settingsStore.settings.collectAsState()
+    val ownUi by container.ownNavigation.ui.collectAsState()
+    val googleState by container.googleMapsBridge.state.collectAsState()
+    val googleRunning by container.googleMapsBridge.isRunning.collectAsState()
     val groupState by container.groupRide.ui.collectAsState()
     val pendingTab by requestedTab.collectAsState()
     val pendingSub by requestedSub.collectAsState()
     val pendingGroup by requestedGroupSheet.collectAsState()
     var tab by remember { mutableStateOf(MainTab.RIDE) }
     var sub by remember { mutableStateOf(SubScreen.NONE) }
+    var handlebarReturnSub by remember { mutableStateOf(SubScreen.SETTINGS) }
     var showGroupSheet by remember { mutableStateOf(false) }
+
+    val keepScreenOn = ownUi.phase == com.clusternav.android.navigation.OwnRidePhase.NAVIGATING ||
+        ownUi.phase == com.clusternav.android.navigation.OwnRidePhase.FREE_RIDE ||
+        (settings.navigationMode == com.clusternav.core.navigation.NavigationMode.GOOGLE_MAPS &&
+            googleRunning &&
+            googleState.state == com.clusternav.core.domain.NavigationState.Active)
+    androidx.compose.runtime.DisposableEffect(activityWindow, keepScreenOn) {
+        if (keepScreenOn) {
+            activityWindow?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            activityWindow?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            activityWindow?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    val lockReason = remember(ownUi.phase, ownUi.isCalculating, googleRunning, googleState.state) {
+        container.diagnosticsLockReason()
+    }
 
     LaunchedEffect(pendingTab) {
         pendingTab?.let {
@@ -402,6 +430,7 @@ private fun AppShell(
             BluetoothConsoleScreen(
                 bikeLink = container.bikeLink,
                 coordinator = container.coordinator,
+                lockReason = lockReason,
                 onBack = { sub = SubScreen.NONE }
             )
             return
@@ -410,6 +439,7 @@ private fun AppShell(
             ManualChecklistScreen(
                 bikeLink = container.bikeLink,
                 coordinator = container.coordinator,
+                lockReason = lockReason,
                 onBack = { sub = SubScreen.NONE }
             )
             return
@@ -431,7 +461,10 @@ private fun AppShell(
                 onOpenVoicePicker = { sub = SubScreen.VOICE_PICKER },
                 onOpenCredits = { sub = SubScreen.MAP_CREDITS },
                 onOpenLicences = { sub = SubScreen.LICENCES },
-                onOpenHandlebarButtons = { sub = SubScreen.HANDLEBAR_BUTTONS },
+                onOpenHandlebarButtons = {
+                    handlebarReturnSub = SubScreen.SETTINGS
+                    sub = SubScreen.HANDLEBAR_BUTTONS
+                },
                 onSetRecoveryEnabled = { container.setRecoveryEnabled(it) },
                 onSetRememberDestinations = { container.setRememberDestinations(it) },
                 onBack = { sub = SubScreen.NONE }
@@ -468,7 +501,7 @@ private fun AppShell(
             HandlebarButtonsScreen(
                 coordinator = container.handlebarCoordinator,
                 includeDashboardButtons = true,
-                onBack = { sub = SubScreen.SETTINGS }
+                onBack = { sub = handlebarReturnSub }
             )
             return
         }
@@ -504,6 +537,47 @@ private fun AppShell(
                 add(com.clusternav.android.map.MapPin("meet", coord, "Meet", "meet"))
             }
         }
+    }
+
+    if (settings.navigationMode == com.clusternav.core.navigation.NavigationMode.OWN_NAVIGATION &&
+        ownUi.cockpitMode &&
+        ownUi.phase == com.clusternav.android.navigation.OwnRidePhase.NAVIGATING
+    ) {
+        com.clusternav.android.ui.ride.CockpitView(
+            state = ownUi,
+            onExit = { container.ownNavigation.setCockpitMode(false) },
+            onEndRide = { container.ownNavigation.endRide() },
+            showGroupButton = container.groupRide.isAvailable,
+            onOpenGroup = { showGroupSheet = true }
+        )
+        if (showGroupSheet && container.groupRide.isAvailable) {
+            GroupSheet(
+                controller = container.groupRide,
+                onDismiss = { showGroupSheet = false },
+                onFollowSharedPlan = { plan ->
+                    val dest = plan.places.lastOrNull() ?: return@GroupSheet
+                    val stops = plan.places.dropLast(1).map {
+                        RideDestination(coordinate = it.at, label = it.label, provenance = DestinationProvenance.SHARED)
+                    }
+                    container.ownNavigation.planTo(
+                        destination = RideDestination(coordinate = dest.at, label = dest.label, provenance = DestinationProvenance.SHARED),
+                        stops = stops
+                    )
+                    tab = MainTab.RIDE
+                },
+                currentPosition = ownUi.riderSample?.coordinate,
+                currentDestination = ownUi.destination?.let { it.coordinate to it.label },
+                currentRoutePlaces = buildList {
+                    ownUi.stops.forEach { add(it.coordinate to it.label) }
+                    ownUi.destination?.let { add(it.coordinate to it.label) }
+                },
+                onRideToMeet = { coord ->
+                    container.ownNavigation.propose(coord, "Meeting point", DestinationProvenance.SHARED)
+                    tab = MainTab.RIDE
+                }
+            )
+        }
+        return
     }
 
     Scaffold(
@@ -574,8 +648,13 @@ private fun AppShell(
                         BikeScreen(
                             bikeLink = container.bikeLink,
                             coordinator = container.coordinator,
+                            reportsStore = container.bikeReportsStore,
                             onOpenBikeCheck = { sub = SubScreen.BIKE_CHECK },
-                            onOpenUnsupportedReport = { sub = SubScreen.UNSUPPORTED_REPORT }
+                            onOpenUnsupportedReport = { sub = SubScreen.UNSUPPORTED_REPORT },
+                            onOpenHandlebarButtons = {
+                                handlebarReturnSub = SubScreen.NONE
+                                sub = SubScreen.HANDLEBAR_BUTTONS
+                            }
                         )
                     }
                     Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -593,6 +672,7 @@ private fun AppShell(
                     coordinator = container.coordinator,
                     diagnosticsLog = container.diagnosticsLog,
                     googleMapsBridge = container.googleMapsBridge,
+                    lockReason = lockReason,
                     onOpenConsole = { sub = SubScreen.BT_CONSOLE },
                     onOpenChecklist = { sub = SubScreen.MANUAL_CHECKLIST }
                 )

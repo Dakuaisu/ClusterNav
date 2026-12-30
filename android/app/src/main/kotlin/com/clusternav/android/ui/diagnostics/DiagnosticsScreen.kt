@@ -75,7 +75,8 @@ fun DiagnosticsScreen(
     diagnosticsLog: DiagnosticsLog,
     googleMapsBridge: GoogleMapsBridge,
     onOpenConsole: () -> Unit,
-    onOpenChecklist: () -> Unit
+    onOpenChecklist: () -> Unit,
+    lockReason: String? = null
 ) {
     val context = LocalContext.current
     val state by bikeLink.state.collectAsState()
@@ -86,7 +87,8 @@ fun DiagnosticsScreen(
     var selectedStatus by remember { mutableStateOf(coordinator.statusProfile) }
     var overrideText by remember { mutableStateOf("") }
     var lastActionMessage by remember { mutableStateOf("Use these controls only while parked.") }
-    val locked = coordinator.session != null
+    val effectiveLock = lockReason ?: if (coordinator.session != null) "Locked while a ride is active. End the ride to send bench commands." else null
+    val locked = effectiveLock != null
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(16.dp),
@@ -99,7 +101,7 @@ fun DiagnosticsScreen(
                 modifier = Modifier.semantics { heading() }
             )
             Text(
-                text = if (locked) "Locked while a ride is active. End the ride to send bench commands." else lastActionMessage,
+                text = effectiveLock ?: lastActionMessage,
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (locked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
             )

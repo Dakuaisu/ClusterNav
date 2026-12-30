@@ -65,12 +65,14 @@ import kotlin.time.Duration.Companion.seconds
 fun BluetoothConsoleScreen(
     bikeLink: BikeLinkController,
     coordinator: SessionCoordinator,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    lockReason: String? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state by bikeLink.state.collectAsState()
     val services by bikeLink.gattServices.collectAsState()
+    val effectiveLock = lockReason ?: if (coordinator.session != null) "End the active ride to send bench commands." else null
     val logEntries = remember { mutableStateListOf<String>() }
     var target by remember { mutableStateOf(ClusterGATT.NAVIGATION) }
     var hexText by remember { mutableStateOf("") }
@@ -119,8 +121,8 @@ fun BluetoothConsoleScreen(
     }
 
     fun sendBytes(confirmed: Boolean = false, endsStatusTest: Boolean = false) {
-        if (coordinator.session != null) {
-            appendLog("REFUSED: end the active ride first")
+        if (effectiveLock != null) {
+            appendLog("REFUSED: $effectiveLock")
             return
         }
         val parsed = HexBytes.parse(hexText) ?: run {
@@ -186,6 +188,18 @@ fun BluetoothConsoleScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (effectiveLock != null) {
+                item {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = effectiveLock,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                }
+            }
             item {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     knownTargets.forEach { (uuid, label) ->
@@ -223,10 +237,10 @@ fun BluetoothConsoleScreen(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(enabled = state.isReady, onClick = { sendBytes() }) { Text("Send") }
-                    OutlinedButton(enabled = state.isReady, onClick = { bikeLink.exploreGatt() }) { Text("Explore") }
+                    Button(enabled = state.isReady && effectiveLock == null, onClick = { sendBytes() }) { Text("Send") }
+                    OutlinedButton(enabled = state.isReady && effectiveLock == null, onClick = { bikeLink.exploreGatt() }) { Text("Explore") }
                     OutlinedButton(
-                        enabled = state.isReady,
+                        enabled = state.isReady && effectiveLock == null,
                         onClick = {
                             if (pollingJob != null) {
                                 pollingJob?.cancel()
@@ -250,7 +264,7 @@ fun BluetoothConsoleScreen(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     presets.forEach { preset ->
                         OutlinedButton(
-                            enabled = state.isReady,
+                            enabled = state.isReady && effectiveLock == null,
                             onClick = {
                                 target = preset.target
                                 hexText = HexBytes.format(preset.bytes)

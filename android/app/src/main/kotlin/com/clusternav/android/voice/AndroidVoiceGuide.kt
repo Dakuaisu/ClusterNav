@@ -44,6 +44,7 @@ class AndroidVoiceGuide(
     var speechSink: ((text: String, interrupt: Boolean) -> Unit)? = null,
     var stopSink: (() -> Unit)? = null
 ) : TextToSpeech.OnInitListener {
+    var previewVoiceSink: ((voiceName: String?, languageCode: String, text: String) -> Unit)? = null
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val chimeExecutor = Executors.newSingleThreadExecutor()
     private val planner = VoicePromptPlanner()
@@ -62,6 +63,8 @@ class AndroidVoiceGuide(
     private var selectedLanguageCode: String? = null
     private var audioDeviceCallback: AudioDeviceCallback? = null
     private var speakingTurn = false
+    @Volatile
+    private var restoreVoiceAfterUtteranceId: String? = null
 
     private val _heldReason = MutableStateFlow<Pair<String, Boolean>?>(null)
     val heldReason: StateFlow<Pair<String, Boolean>?> = _heldReason.asStateFlow()
@@ -91,11 +94,19 @@ class AndroidVoiceGuide(
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) = Unit
             override fun onDone(utteranceId: String?) {
+                if (utteranceId != null && utteranceId == restoreVoiceAfterUtteranceId) {
+                    restoreVoiceAfterUtteranceId = null
+                    applyVoiceSelection()
+                }
                 abandonFocus()
             }
 
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
+                if (utteranceId != null && utteranceId == restoreVoiceAfterUtteranceId) {
+                    restoreVoiceAfterUtteranceId = null
+                    applyVoiceSelection()
+                }
                 abandonFocus()
             }
         })
@@ -124,6 +135,7 @@ class AndroidVoiceGuide(
     }
 
     fun refreshVoices() {
+        if (!ready) return
         val engine = tts ?: return
         val voices = try {
             engine.voices.orEmpty()
@@ -223,6 +235,49 @@ class AndroidVoiceGuide(
         speak(text, interrupt = true)
     }
 
+    fun previewVoice(voiceName: String?, languageCode: String, text: String) {
+        speakingTurn = false
+        val sink = previewVoiceSink
+        if (sink != null) {
+            sink(voiceName, languageCode, text)
+            return
+        }
+        val speech = speechSink
+        if (speech != null) {
+            speech(text, true)
+            return
+        }
+        if (!ready) return
+        val engine = tts ?: return
+        if (!requestFocus()) return
+        val chosen = voiceName?.let { wanted ->
+            try {
+                engine.voices?.firstOrNull { it.name == wanted }
+            } catch (_: Exception) {
+                null
+            }
+        }
+        if (chosen != null) {
+            engine.voice = chosen
+        } else {
+            val locale = Locale.forLanguageTag(languageCode)
+            engine.language = if (locale.language.equals("es", ignoreCase = true)) locale else Locale.UK
+        }
+        val utteranceId = UUID.randomUUID().toString()
+        restoreVoiceAfterUtteranceId = utteranceId
+        try {
+            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        } catch (_: Exception) {
+            restoreVoiceAfterUtteranceId = null
+            applyVoiceSelection()
+            abandonFocus()
+        }
+    }
+
+    internal fun setAvailableVoicesForTest(voices: List<InstalledVoiceInfo>) {
+        _availableVoices.value = voices
+    }
+
     fun allowSpeakerNow() {
         allowSpeakerFallback = true
         _heldReason.value = null
@@ -296,6 +351,10 @@ class AndroidVoiceGuide(
             return
         }
         if (!ready) return
+        if (restoreVoiceAfterUtteranceId != null) {
+            restoreVoiceAfterUtteranceId = null
+            applyVoiceSelection()
+        }
         val hasHeadset = hasExternalAudioOutput()
         if (!hasHeadset && !allowSpeakerFallback) {
             _heldReason.value = "Voice paused because no headset is connected." to true

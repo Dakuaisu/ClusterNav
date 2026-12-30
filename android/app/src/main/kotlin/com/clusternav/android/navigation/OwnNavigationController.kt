@@ -22,6 +22,7 @@ import com.clusternav.core.routing.ElevationProfile
 import com.clusternav.core.routing.RouteWaypoint
 import com.clusternav.android.voice.AndroidVoiceGuide
 import com.clusternav.core.destinations.Coordinate
+import com.clusternav.core.diagnostics.DiagnosticsLog
 import com.clusternav.core.domain.BikeLinkState
 import com.clusternav.core.domain.GuidanceStep
 import com.clusternav.core.domain.MonotonicInstant
@@ -254,12 +255,16 @@ class OwnNavigationController(
     private var previewApproach: RouteApproach? = null
     private var freeRideAccumulator: com.clusternav.core.history.RideAccumulator? = null
     private var freeRideLastSampleMs: Long = 0L
+    private var lastNavStateLogged: NavigationState? = null
+    private var inGpsGap = false
+    private var lastEstimateOn = false
 
     val locationGrantedFlow: StateFlow<Boolean>
         get() = location.permissionGranted
 
     fun hasNotificationPermission(): Boolean = location.hasNotificationPermission()
 
+    var onDiagnosticsEvent: ((DiagnosticsLog.Event) -> Unit)? = null
     var onRideCompleted: ((RideContext, Long, Double) -> Unit)? = null
     var onRideLocationSample: ((LocationSample) -> Unit)? = null
     var onRideAdmittedFix: ((AdmittedFix) -> Unit)? = null
@@ -281,6 +286,9 @@ class OwnNavigationController(
             if (pm != null) {
                 val listener = PowerManager.OnThermalStatusChangedListener { status ->
                     val hot = status >= PowerManager.THERMAL_STATUS_SEVERE
+                    if (_ui.value.isPhoneHot != hot) {
+                        onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.Heat(hot))
+                    }
                     _ui.value = _ui.value.copy(isPhoneHot = hot)
                 }
                 thermalListener = listener
@@ -323,6 +331,15 @@ class OwnNavigationController(
     fun onLocationPermissionChanged() {
         location.refreshPermission()
         val granted = location.hasFinePermission()
+        onDiagnosticsEvent?.invoke(
+            DiagnosticsLog.Event.Permission(
+                when {
+                    !granted -> DiagnosticsLog.PermissionSummary.LOCATION_DENIED
+                    location.hasBackgroundPermission() -> DiagnosticsLog.PermissionSummary.LOCATION_ALWAYS
+                    else -> DiagnosticsLog.PermissionSummary.LOCATION_WHEN_IN_USE
+                }
+            )
+        )
         val wp = waitingPlan
         if (granted && wp != null) {
             location.acquire(LocationOwner.PLANNING)
@@ -810,6 +827,21 @@ class OwnNavigationController(
         planTo(dest, stops = stops.take(Itinerary.MAX_STOPS), savedRouteRef = saved)
     }
 
+    fun updateRoutePreferences(avoidTolls: Boolean, avoidHighways: Boolean) {
+        val prev = settingsStore.settings.value
+        if (prev.avoidTolls == avoidTolls && prev.avoidHighways == avoidHighways) return
+        settingsStore.update { it.copy(avoidTolls = avoidTolls, avoidHighways = avoidHighways) }
+        val current = _ui.value
+        val dest = current.destination
+        if (current.phase == OwnRidePhase.PREVIEW &&
+            dest != null &&
+            current.activeContext?.savedRoute == null &&
+            !current.isSimulating
+        ) {
+            planTo(dest, stops = current.stops)
+        }
+    }
+
     fun shorterOrder(
         stops: List<RideDestination>,
         destination: Coordinate,
@@ -940,7 +972,24 @@ class OwnNavigationController(
         }
 
         val auth = routeGate.authorize(destinationCount = 1)
-        val ticket = (auth as? RouteAuthorization.Authorized)?.ticket ?: return
+        val ticket = when (auth) {
+            is RouteAuthorization.Authorized -> {
+                onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.RouteRequest(DiagnosticsLog.RouteRequestSummary.AUTHORIZED))
+                auth.ticket
+            }
+            is RouteAuthorization.Denied -> {
+                val denial = when (auth.reason) {
+                    is com.clusternav.core.routing.RouteRequestDenial.ProviderDisabled -> DiagnosticsLog.RouteRequestSummary.DENIED_DISABLED
+                    com.clusternav.core.routing.RouteRequestDenial.RequestInFlight -> DiagnosticsLog.RouteRequestSummary.DENIED_IN_FLIGHT
+                    com.clusternav.core.routing.RouteRequestDenial.TooSoon -> DiagnosticsLog.RouteRequestSummary.DENIED_TOO_SOON
+                    is com.clusternav.core.routing.RouteRequestDenial.DailyLimitReached,
+                    is com.clusternav.core.routing.RouteRequestDenial.MonthlyLimitReached -> DiagnosticsLog.RouteRequestSummary.DENIED_LIMIT
+                    com.clusternav.core.routing.RouteRequestDenial.InvalidDestinationCount -> DiagnosticsLog.RouteRequestSummary.DENIED_INVALID
+                }
+                onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.RouteRequest(denial))
+                return
+            }
+        }
         val opId = UUID.randomUUID()
         val op = ActiveRouteOperation(
             id = opId,
@@ -986,6 +1035,7 @@ class OwnNavigationController(
             }
             when (result) {
                 is RouteResult.Success -> {
+                    onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.RouteRequest(DiagnosticsLog.RouteRequestSummary.SUCCEEDED))
                     _ui.value = _ui.value.copy(
                         isCalculating = false,
                         candidates = result.value,
@@ -995,6 +1045,7 @@ class OwnNavigationController(
                     )
                 }
                 is RouteResult.Failure -> {
+                    onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.RouteRequest(routeFailureSummary(result.error)))
                     _ui.value = _ui.value.copy(
                         isCalculating = false,
                         candidates = emptyList(),
@@ -1508,6 +1559,15 @@ class OwnNavigationController(
             healthWithoutEstimate
         }
         val finalEstimate = activeEstimate?.takeIf { health.estimating }
+        val estimateOn = finalEstimate != null
+        if (estimateOn != lastEstimateOn) {
+            lastEstimateOn = estimateOn
+            onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.Estimate(estimateOn))
+        }
+        if (snapshot.state != lastNavStateLogged) {
+            lastNavStateLogged = snapshot.state
+            onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.NavState(snapshot.state))
+        }
         val eligible = phase == OwnRidePhase.NAVIGATING && health.directionEligible
         val shownBend = bend?.takeIf { eligible && snapshot.state == NavigationState.Active }
 
@@ -1764,9 +1824,17 @@ class OwnNavigationController(
         val op = activeOperation ?: return
         activeOperation = null
         routeGate.finish(op.ticket)
+        onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.RouteRequest(DiagnosticsLog.RouteRequestSummary.CANCELLED))
         if (!op.isPreview) {
             coordinator.endReroute(op.id)
         }
+    }
+
+    private fun routeFailureSummary(error: RouteRequestFailure): DiagnosticsLog.RouteRequestSummary = when (error) {
+        RouteRequestFailure.NoRoute, RouteRequestFailure.NoOfflineMap, RouteRequestFailure.Blocked, is RouteRequestFailure.Unreachable ->
+            DiagnosticsLog.RouteRequestSummary.FAILED_NO_ROUTE
+        RouteRequestFailure.Network -> DiagnosticsLog.RouteRequestSummary.FAILED_NETWORK
+        is RouteRequestFailure.Other -> DiagnosticsLog.RouteRequestSummary.FAILED_OTHER
     }
 
     private fun evaluateHealth(
@@ -1864,6 +1932,10 @@ class OwnNavigationController(
                         _ui.value = _ui.value.copy(speedMps = null)
                     }
                     if (ageSec >= GuidanceEstimate.STARTS_AFTER) {
+                        if (!inGpsGap && ageSec.isFinite()) {
+                            inGpsGap = true
+                            onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.GpsGap(ageSec.toInt()))
+                        }
                         val knownSpeed = lastSpeedOnRoute?.first
                         val est = if (location.hasFinePermission() && knownSpeed != null) {
                             eng.estimate(clock.now, knownSpeed)
@@ -1885,6 +1957,7 @@ class OwnNavigationController(
                             }
                         }
                     } else {
+                        inGpsGap = false
                         eng.refresh(clock.now)?.let { refreshed ->
                             handleSnapshot(refreshed, estimate = null, bend = null)
                         }

@@ -30,8 +30,14 @@ data class MapInsets(
 
 enum class MapFraming { FREE, RIDER, ROUTE }
 
+data class MapRouteLine(
+    val index: Int,
+    val points: List<Coordinate>
+)
+
 data class OfflineMapScene(
     val line: List<Coordinate> = emptyList(),
+    val alternativeLines: List<MapRouteLine> = emptyList(),
     val pins: List<MapPin> = emptyList(),
     val rider: MapRider? = null,
     val framing: MapFraming = MapFraming.FREE,

@@ -136,10 +136,13 @@ private object MapIcons {
     }
 }
 
+private const val SRC_ALT_ROUTES = "ride-alt-routes"
 private const val SRC_ROUTE = "ride-route"
 private const val SRC_PINS = "ride-pins"
 private const val SRC_RIDER = "ride-rider"
 private const val SRC_FRIENDS = "ride-friends"
+private const val LYR_ALT_CASING = "ride-alt-casing"
+private const val LYR_ALT_LINE = "ride-alt-line"
 private const val LYR_CASING = "ride-route-casing"
 private const val LYR_LINE = "ride-route-line"
 private const val LYR_PINS = "ride-pins"
@@ -150,7 +153,8 @@ private class OfflineMapHolder(
     val mapView: MapView,
     var onLongPress: (Coordinate) -> Unit,
     var onUserMoved: () -> Unit,
-    var onMapFailure: () -> Unit
+    var onMapFailure: () -> Unit,
+    var onSelectAlternative: (Int) -> Unit
 ) {
     var map: MapLibreMap? = null
     var loadedStyleKey: String? = null
@@ -164,6 +168,18 @@ private class OfflineMapHolder(
             m.uiSettings.isLogoEnabled = false
             m.uiSettings.isAttributionEnabled = false
             m.uiSettings.isCompassEnabled = false
+            m.addOnMapClickListener { latLng ->
+                if (styleReady) {
+                    val screenPoint = m.projection.toScreenLocation(latLng)
+                    val hits = m.queryRenderedFeatures(screenPoint, LYR_ALT_LINE)
+                    val idx = hits.firstOrNull()?.getNumberProperty("candidateIndex")?.toInt()
+                    if (idx != null) {
+                        onSelectAlternative(idx)
+                        return@addOnMapClickListener true
+                    }
+                }
+                false
+            }
             m.addOnMapLongClickListener { latLng ->
                 Coordinate.of(latLng.latitude, latLng.longitude)?.let(onLongPress)
                 true
@@ -199,16 +215,32 @@ private class OfflineMapHolder(
     }
 
     private fun installLayers(style: Style) {
+        val altSrc = GeoJsonSource(SRC_ALT_ROUTES)
         val routeSrc = GeoJsonSource(SRC_ROUTE)
         val pinsSrc = GeoJsonSource(SRC_PINS)
         val riderSrc = GeoJsonSource(SRC_RIDER)
         val friendsSrc = GeoJsonSource(SRC_FRIENDS)
+        style.addSource(altSrc)
         style.addSource(routeSrc)
         style.addSource(pinsSrc)
         style.addSource(riderSrc)
         style.addSource(friendsSrc)
 
         val firstSymbolId = style.layers.firstOrNull { it is SymbolLayer }?.id
+        val altCasing = LineLayer(LYR_ALT_CASING, SRC_ALT_ROUTES).withProperties(
+            PropertyFactory.lineColor("#FFFFFF"),
+            PropertyFactory.lineWidth(8f),
+            PropertyFactory.lineOpacity(0.55f),
+            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+        )
+        val altLine = LineLayer(LYR_ALT_LINE, SRC_ALT_ROUTES).withProperties(
+            PropertyFactory.lineColor("#64748B"),
+            PropertyFactory.lineWidth(6f),
+            PropertyFactory.lineOpacity(0.8f),
+            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+        )
         val casing = LineLayer(LYR_CASING, SRC_ROUTE).withProperties(
             PropertyFactory.lineColor("#FFFFFF"),
             PropertyFactory.lineWidth(10f),
@@ -224,9 +256,13 @@ private class OfflineMapHolder(
             PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
         )
         if (firstSymbolId != null) {
+            style.addLayerBelow(altCasing, firstSymbolId)
+            style.addLayerBelow(altLine, firstSymbolId)
             style.addLayerBelow(casing, firstSymbolId)
             style.addLayerBelow(line, firstSymbolId)
         } else {
+            style.addLayer(altCasing)
+            style.addLayer(altLine)
             style.addLayer(casing)
             style.addLayer(line)
         }
@@ -288,6 +324,17 @@ private class OfflineMapHolder(
         val style = m.style ?: return
         if (!styleReady) return
 
+        if (forceCamera || scene.alternativeLines != old.alternativeLines) {
+            val altSrc = style.getSourceAs<GeoJsonSource>(SRC_ALT_ROUTES)
+            val features = scene.alternativeLines.mapNotNull { alt ->
+                if (alt.points.size < 2) return@mapNotNull null
+                val coords = alt.points.map { Point.fromLngLat(it.longitude, it.latitude) }
+                Feature.fromGeometry(LineString.fromLngLats(coords)).apply {
+                    addNumberProperty("candidateIndex", alt.index)
+                }
+            }
+            altSrc?.setGeoJson(FeatureCollection.fromFeatures(features))
+        }
         if (forceCamera || scene.line != old.line) {
             val src = style.getSourceAs<GeoJsonSource>(SRC_ROUTE)
             if (scene.line.size >= 2) {
@@ -334,9 +381,10 @@ private class OfflineMapHolder(
         }
         when (scene.framing) {
             MapFraming.FREE -> Unit
-            MapFraming.ROUTE -> if (scene.line.size >= 2 && (forceCamera || scene.line != old.line || scene.framing != old.framing)) {
+            MapFraming.ROUTE -> if (scene.line.size >= 2 && (forceCamera || scene.line != old.line || scene.alternativeLines != old.alternativeLines || scene.framing != old.framing)) {
                 val builder = LatLngBounds.Builder()
                 scene.line.forEach { builder.include(LatLng(it.latitude, it.longitude)) }
+                scene.alternativeLines.forEach { alt -> alt.points.forEach { builder.include(LatLng(it.latitude, it.longitude)) } }
                 val update = CameraUpdateFactory.newLatLngBounds(builder.build(), 64)
                 if (scene.animates && !forceCamera) m.animateCamera(update, 600) else m.moveCamera(update)
             }
@@ -374,7 +422,8 @@ fun OfflineMapView(
     onLongPress: (Coordinate) -> Unit = {},
     onUserMovedMap: () -> Unit = {},
     onFailure: () -> Unit = {},
-    onCreditsClick: () -> Unit = {}
+    onCreditsClick: () -> Unit = {},
+    onSelectAlternative: (Int) -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -391,7 +440,8 @@ fun OfflineMapView(
                     mapView = mv,
                     onLongPress = onLongPress,
                     onUserMoved = onUserMovedMap,
-                    onMapFailure = onFailure
+                    onMapFailure = onFailure,
+                    onSelectAlternative = onSelectAlternative
                 )
             }.getOrNull()
         }
@@ -411,6 +461,7 @@ fun OfflineMapView(
     holder.onLongPress = onLongPress
     holder.onUserMoved = onUserMovedMap
     holder.onMapFailure = onFailure
+    holder.onSelectAlternative = onSelectAlternative
 
     DisposableEffect(lifecycleOwner, holder) {
         holder.attach {

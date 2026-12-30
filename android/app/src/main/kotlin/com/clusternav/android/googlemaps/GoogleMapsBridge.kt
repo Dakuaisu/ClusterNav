@@ -4,6 +4,7 @@ import android.content.Context
 import com.clusternav.android.location.AndroidLocationSource
 import com.clusternav.android.location.LocationOwner
 import com.clusternav.android.persistence.SafeFileIO
+import com.clusternav.core.diagnostics.DiagnosticsLog
 import com.clusternav.core.diagnostics.NotificationCaptureBuffer
 import com.clusternav.core.domain.NavigationState
 import com.clusternav.core.domain.RideClock
@@ -90,6 +91,8 @@ class GoogleMapsBridge(
 
     private val _problem = MutableStateFlow<String?>(null)
     val problem: StateFlow<String?> = _problem.asStateFlow()
+
+    var onDiagnosticsEvent: ((DiagnosticsLog.Event) -> Unit)? = null
 
     private val captureBuffer = NotificationCaptureBuffer(capacity = 200)
     private val captureDir = File(context.noBackupFilesDir, "google-maps-capture")
@@ -385,6 +388,7 @@ class GoogleMapsBridge(
         val snapshot = result.parsed.toSnapshot(currentSession, generation, now, now)
         activeNavNotificationKey = notificationKey
         coordinator.receive(snapshot)
+        onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.NavState(snapshot.state))
         _state.value = NavigationSourceState(
             mode = NavigationMode.GOOGLE_MAPS,
             state = snapshot.state,
@@ -428,6 +432,7 @@ class GoogleMapsBridge(
             state = clearState
         )
         coordinator.receive(snapshot)
+        onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.NavState(clearState))
         _state.value = NavigationSourceState(
             mode = NavigationMode.GOOGLE_MAPS,
             state = clearState,
