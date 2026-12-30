@@ -67,7 +67,7 @@ fun shareGpxContent(context: Context, name: String, gpxXml: String): Boolean = t
         .ifEmpty { "Route" }
     val file = File(shares, "$safe.gpx")
     file.writeText(gpxXml)
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "application/gpx+xml"
         putExtra(Intent.EXTRA_STREAM, uri)

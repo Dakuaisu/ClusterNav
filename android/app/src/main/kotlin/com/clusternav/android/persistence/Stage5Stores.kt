@@ -6,10 +6,15 @@ import com.clusternav.core.destinations.FavouritesList
 import com.clusternav.core.destinations.RidePlan
 import com.clusternav.core.destinations.RidePlanList
 import com.clusternav.core.destinations.SavedPlaces
+import com.clusternav.core.guidance.LocationFix
 import com.clusternav.core.guidance.LocationSample
+import com.clusternav.core.history.RideAbout
+import com.clusternav.core.history.RideAccumulator
+import com.clusternav.core.history.RideHistoryArchive
 import com.clusternav.core.history.RideHistoryPolicy
 import com.clusternav.core.history.RideSummary
 import com.clusternav.core.history.RideTrack
+import com.clusternav.core.history.RideTrackMetadata
 import com.clusternav.core.history.TrackPoint
 import com.clusternav.core.routing.ElevationProfile
 import com.clusternav.core.routing.GPXExport
@@ -573,6 +578,20 @@ class RouteLibrary(storageDir: File) {
 class RideHistoryStore(storageDir: File) {
     private val activeFile = File(storageDir, "ride-history.json")
     private val archiveFile = File(storageDir, "ride-archive.json")
+    private val archiveTotalsFile = File(storageDir, "ride-archive-totals.json")
+
+    private data class Recording(
+        val id: RideId,
+        val startedAtMs: Long,
+        val consentEpoch: String,
+        val title: String,
+        val accumulator: RideAccumulator,
+        var revision: Int,
+        var lastFlushMs: Long,
+        var about: RideAbout?
+    )
+
+    private var recording: Recording? = null
 
     private val _problem = MutableStateFlow<String?>(null)
     val problem: StateFlow<String?> = _problem.asStateFlow()
@@ -583,20 +602,161 @@ class RideHistoryStore(storageDir: File) {
     private val _archived = MutableStateFlow(load(archiveFile))
     val archived: StateFlow<List<RideSummary>> = _archived.asStateFlow()
 
+    private val _archiveTotals = MutableStateFlow(loadArchiveTotals())
+    val archiveTotals: StateFlow<RideHistoryArchive> = _archiveTotals.asStateFlow()
+
+    val isRecording: Boolean get() = recording != null
+
+    fun begin(
+        id: RideId,
+        startedAtMs: Long,
+        nowMs: Long,
+        consentEpoch: String = "local",
+        title: String = "Ride",
+        about: RideAbout? = null
+    ) {
+        recording = Recording(
+            id = id,
+            startedAtMs = startedAtMs,
+            consentEpoch = consentEpoch,
+            title = title,
+            accumulator = RideAccumulator(),
+            revision = 0,
+            lastFlushMs = nowMs,
+            about = about
+        )
+        checkpoint(id, nowMs)
+    }
+
+    fun add(id: RideId, fix: LocationFix, nowMs: Long) {
+        val rec = recording ?: return
+        if (rec.id != id) return
+        rec.accumulator.add(fix)
+        if (nowMs - rec.lastFlushMs >= DRAFT_INTERVAL_MS) {
+            checkpoint(id, nowMs)
+        }
+    }
+
+    fun breakSegment(id: RideId) {
+        val rec = recording ?: return
+        if (rec.id != id) return
+        rec.accumulator.breakSegment()
+    }
+
+    fun describe(id: RideId, about: RideAbout) {
+        val rec = recording
+        if (rec != null && rec.id == id) {
+            rec.about = about
+        }
+        val next = _rides.value.map { if (it.id == id) it.copy(about = about) else it }
+        if (next != _rides.value) {
+            _rides.value = next
+            persist(activeFile, next)
+        }
+    }
+
+    fun resume(
+        id: RideId,
+        startedAtMs: Long,
+        baselineSeconds: Double,
+        baselineMetres: Double,
+        nowMs: Long,
+        consentEpoch: String = "local",
+        title: String = "Ride",
+        about: RideAbout? = null
+    ) {
+        val existing = _rides.value.firstOrNull { it.id == id }
+        val rec = Recording(
+            id = id,
+            startedAtMs = existing?.startedAtMs ?: startedAtMs,
+            consentEpoch = existing?.consentEpoch ?: consentEpoch,
+            title = existing?.title ?: title,
+            accumulator = RideAccumulator(
+                baselineSeconds = existing?.activeSeconds ?: baselineSeconds,
+                baselineMetres = existing?.estimatedMetres ?: baselineMetres
+            ),
+            revision = existing?.revision ?: 0,
+            lastFlushMs = nowMs,
+            about = existing?.about ?: about
+        )
+        recording = rec
+    }
+
+    fun checkpoint(id: RideId, nowMs: Long) {
+        val rec = recording ?: return
+        if (rec.id != id) return
+        rec.revision += 1
+        rec.lastFlushMs = nowMs
+        record(
+            RideSummary(
+                id = rec.id,
+                title = rec.title,
+                startedAtMs = rec.startedAtMs,
+                lastObservedAtMs = nowMs,
+                activeSeconds = rec.accumulator.activeSeconds,
+                estimatedMetres = rec.accumulator.estimatedMetres,
+                outcome = RideSummary.Outcome.INTERRUPTED,
+                revision = rec.revision,
+                consentEpoch = rec.consentEpoch,
+                about = rec.about
+            ),
+            nowMs = nowMs
+        )
+    }
+
+    fun finish(id: RideId, outcome: RideSummary.Outcome, nowMs: Long): RideSummary? {
+        val rec = recording ?: return null
+        if (rec.id != id) return null
+        recording = null
+        rec.revision += 1
+        val summary = RideSummary(
+            id = rec.id,
+            title = rec.title,
+            startedAtMs = rec.startedAtMs,
+            lastObservedAtMs = nowMs,
+            activeSeconds = rec.accumulator.activeSeconds,
+            estimatedMetres = rec.accumulator.estimatedMetres,
+            outcome = outcome,
+            revision = rec.revision,
+            consentEpoch = rec.consentEpoch,
+            about = rec.about
+        )
+        record(summary, nowMs)
+        return summary
+    }
+
+    fun discardActive(id: RideId) {
+        if (recording?.id == id) recording = null
+        delete(id)
+    }
+
     fun record(summary: RideSummary, nowMs: Long) {
-        val next = RideHistoryPolicy.pruned(_rides.value + summary, nowMs)
-        _rides.value = next
-        persist(activeFile, next)
+        val combined = _rides.value + summary
+        val kept = RideHistoryPolicy.pruned(combined, nowMs)
+        val keptIds = kept.map { it.id }.toSet()
+        var totals = _archiveTotals.value
+        for (old in _rides.value.sortedByDescending { it.revision }) {
+            if (old.id !in keptIds) totals = totals.adding(old)
+        }
+        if (totals != _archiveTotals.value) {
+            _archiveTotals.value = totals
+            persistArchiveTotals(totals)
+        }
+        _rides.value = kept
+        persist(activeFile, kept)
     }
 
     fun archive(id: RideId) {
         val item = _rides.value.firstOrNull { it.id == id } ?: return
         val nextActive = _rides.value.filterNot { it.id == id }
         val nextArchive = (listOf(item) + _archived.value.filterNot { it.id == id }).take(200)
+        val totals = _archiveTotals.value.adding(item)
         _rides.value = nextActive
         _archived.value = nextArchive
+        _archiveTotals.value = totals
         persist(activeFile, nextActive)
         persist(archiveFile, nextArchive)
+        persistArchiveTotals(totals)
     }
 
     fun delete(id: RideId) {
@@ -609,6 +769,7 @@ class RideHistoryStore(storageDir: File) {
     }
 
     fun forgetDestinationNames() {
+        recording?.let { it.about = it.about?.copy(title = null) }
         fun scrub(list: List<RideSummary>): Pair<List<RideSummary>, Boolean> {
             var changed = false
             val out = list.map { ride ->
@@ -635,17 +796,43 @@ class RideHistoryStore(storageDir: File) {
         }
     }
 
+    fun exportJson(): String {
+        return AtomicJsonStore.json.encodeToString(
+            HistoryExportPayload.serializer(),
+            HistoryExportPayload(_rides.value, _archived.value, _archiveTotals.value)
+        )
+    }
+
     fun clearAll() {
+        recording = null
         _rides.value = emptyList()
         _archived.value = emptyList()
+        _archiveTotals.value = RideHistoryArchive()
         activeFile.delete()
         archiveFile.delete()
+        archiveTotalsFile.delete()
+    }
+
+    private fun loadArchiveTotals(): RideHistoryArchive = AtomicJsonStore.readTextOrNull(archiveTotalsFile)?.let {
+        try {
+            AtomicJsonStore.json.decodeFromString(RideHistoryArchive.serializer(), it)
+        } catch (_: Exception) {
+            null
+        }
+    } ?: RideHistoryArchive()
+
+    private fun persistArchiveTotals(totals: RideHistoryArchive) {
+        try {
+            AtomicJsonStore.write(archiveTotalsFile, AtomicJsonStore.json.encodeToString(RideHistoryArchive.serializer(), totals))
+        } catch (_: Exception) {
+            _problem.value = "Couldn't save ride history totals on this phone."
+        }
     }
 
     private fun load(file: File): List<RideSummary> = AtomicJsonStore.readTextOrNull(file)?.let {
         try {
             AtomicJsonStore.json.decodeFromString(
-                kotlinx.serialization.builtins.ListSerializer(RideSummary.serializer()),
+                ListSerializer(RideSummary.serializer()),
                 it
             )
         } catch (_: Exception) {
@@ -658,7 +845,7 @@ class RideHistoryStore(storageDir: File) {
             AtomicJsonStore.write(
                 file,
                 AtomicJsonStore.json.encodeToString(
-                    kotlinx.serialization.builtins.ListSerializer(RideSummary.serializer()),
+                    ListSerializer(RideSummary.serializer()),
                     value
                 )
             )
@@ -667,30 +854,195 @@ class RideHistoryStore(storageDir: File) {
             _problem.value = "Couldn't save ride history on this phone."
         }
     }
+
+    companion object {
+        const val DRAFT_INTERVAL_MS = 60_000L
+    }
+
+    @Serializable
+    private data class HistoryExportPayload(
+        val rides: List<RideSummary>,
+        val archived: List<RideSummary>,
+        val totals: RideHistoryArchive
+    )
 }
 
 class RideTrackStore(storageDir: File) {
     private val dir = File(storageDir, "tracks")
+    private val indexFile = File(dir, "index.json")
     private val _problem = MutableStateFlow<String?>(null)
     val problem: StateFlow<String?> = _problem.asStateFlow()
 
+    private val _tracks = MutableStateFlow<List<RideTrackMetadata>>(emptyList())
+    val tracks: StateFlow<List<RideTrackMetadata>> = _tracks.asStateFlow()
+
+    private var active: RideTrack? = null
+    private var activePoints = mutableListOf<TrackPoint>()
+    private var lastCheckpointMs: Long = 0L
+    private var breakNextPoint = false
+
+    init {
+        loadIndex()
+    }
+
+    private fun loadIndex() {
+        if (!dir.exists()) {
+            _tracks.value = emptyList()
+            return
+        }
+        val fromIndex = AtomicJsonStore.readTextOrNull(indexFile)?.let {
+            try {
+                AtomicJsonStore.json.decodeFromString(ListSerializer(RideTrackMetadata.serializer()), it)
+            } catch (_: Exception) {
+                null
+            }
+        }
+        val diskIds = dir.listFiles()
+            ?.filter { it.name.endsWith(".json") && it.name != "index.json" }
+            ?.map { RideId(it.name.removeSuffix(".json")) }
+            ?.toSet()
+            .orEmpty()
+        val merged = mutableListOf<RideTrackMetadata>()
+        val known = mutableSetOf<RideId>()
+        fromIndex.orEmpty().forEach { meta ->
+            if (meta.rideId in diskIds) {
+                merged.add(meta)
+                known.add(meta.rideId)
+            }
+        }
+        diskIds.forEach { id ->
+            if (id !in known) {
+                load(id)?.let { merged.add(RideTrackMetadata.from(it)) }
+            }
+        }
+        val sorted = merged.sortedByDescending { it.startedAtMs }
+        _tracks.value = sorted
+        if (fromIndex == null || sorted.size != fromIndex.size) persistIndex(sorted)
+    }
+
+    fun closeAbandonedDrafts() {
+        val activeId = active?.rideId
+        var changed = false
+        val next = _tracks.value.map { meta ->
+            if (meta.endedAtMs == null && meta.rideId != activeId) {
+                val track = load(meta.rideId)
+                if (track != null && track.endedAtMs == null) {
+                    val closed = track.copy(
+                        endedAtMs = track.points.lastOrNull()?.timestampMs ?: track.startedAtMs,
+                        complete = false
+                    )
+                    writeTrack(closed)
+                    changed = true
+                    RideTrackMetadata.from(closed)
+                } else {
+                    meta
+                }
+            } else {
+                meta
+            }
+        }
+        if (changed) {
+            _tracks.value = next
+            persistIndex(next)
+        }
+    }
+
+    fun begin(rideId: RideId, startedAtMs: Long, consentEpoch: String = "local", about: RideAbout? = null) {
+        active = RideTrack(
+            rideId = rideId,
+            points = emptyList(),
+            startedAtMs = startedAtMs,
+            endedAtMs = null,
+            complete = false,
+            about = about,
+            consentEpoch = consentEpoch
+        )
+        activePoints = mutableListOf()
+        lastCheckpointMs = startedAtMs
+        breakNextPoint = false
+    }
+
+    fun resume(rideId: RideId) {
+        if (active?.rideId == rideId) {
+            breakNextPoint = true
+            return
+        }
+        val existing = load(rideId) ?: return
+        active = existing.copy(endedAtMs = null, complete = false)
+        activePoints = existing.points.toMutableList()
+        lastCheckpointMs = existing.points.lastOrNull()?.timestampMs ?: existing.startedAtMs
+        breakNextPoint = true
+    }
+
+    fun add(rideId: RideId, point: TrackPoint, nowMs: Long) {
+        val current = active ?: return
+        if (current.rideId != rideId) return
+        if (activePoints.size >= RideTrack.MAX_POINTS_PER_TRACK) {
+            active = current.copy(complete = false)
+            return
+        }
+        val prev = activePoints.lastOrNull()
+        val isGap = breakNextPoint || (prev != null && point.timestampMs - prev.timestampMs > RideTrack.SEGMENT_GAP_MS)
+        activePoints.add(point.copy(newSegment = isGap || point.newSegment))
+        breakNextPoint = false
+        if (nowMs - lastCheckpointMs >= RideTrack.CHECKPOINT_INTERVAL_MS) {
+            checkpoint(rideId, nowMs)
+        }
+    }
+
+    fun breakSegment(rideId: RideId) {
+        if (active?.rideId == rideId) breakNextPoint = true
+    }
+
+    fun describe(rideId: RideId, about: RideAbout) {
+        if (active?.rideId == rideId) {
+            active = active?.copy(about = about)
+        }
+        val next = _tracks.value.map { if (it.rideId == rideId) it.copy(about = about) else it }
+        if (next != _tracks.value) {
+            _tracks.value = next
+            persistIndex(next)
+        }
+    }
+
+    fun checkpoint(rideId: RideId, nowMs: Long) {
+        val current = active ?: return
+        if (current.rideId != rideId || activePoints.isEmpty()) return
+        val snapshot = current.copy(points = activePoints.toList(), endedAtMs = null, complete = false)
+        lastCheckpointMs = nowMs
+        writeTrack(snapshot)
+        upsertMetadata(RideTrackMetadata.from(snapshot))
+    }
+
+    fun finish(rideId: RideId, endedAtMs: Long, complete: Boolean = true) {
+        val current = active ?: return
+        if (current.rideId != rideId) return
+        active = null
+        val capped = activePoints.takeLast(RideTrack.MAX_POINTS_PER_TRACK)
+        val finalComplete = complete && activePoints.size <= RideTrack.MAX_POINTS_PER_TRACK
+        activePoints = mutableListOf()
+        if (capped.isEmpty()) return
+        val finalTrack = current.copy(points = capped, endedAtMs = endedAtMs, complete = finalComplete)
+        writeTrack(finalTrack)
+        upsertMetadata(RideTrackMetadata.from(finalTrack))
+        pruneOld()
+    }
+
     fun save(track: RideTrack) {
         if (track.points.isEmpty()) return
-        val capped = track.copy(points = track.points.takeLast(RideTrack.MAX_POINTS_PER_TRACK))
-        dir.mkdirs()
-        try {
-            AtomicJsonStore.write(
-                File(dir, "${track.rideId.raw}.json"),
-                AtomicJsonStore.json.encodeToString(RideTrack.serializer(), capped)
-            )
-            _problem.value = null
-        } catch (_: Exception) {
-            _problem.value = "Couldn't save GPS track on this phone."
-        }
+        val capped = track.copy(
+            points = track.points.takeLast(RideTrack.MAX_POINTS_PER_TRACK),
+            startedAtMs = if (track.startedAtMs > 0L) track.startedAtMs else track.points.first().timestampMs
+        )
+        writeTrack(capped)
+        upsertMetadata(RideTrackMetadata.from(capped))
         pruneOld()
     }
 
     fun load(rideId: RideId): RideTrack? {
+        if (active?.rideId == rideId && activePoints.isNotEmpty()) {
+            return active!!.copy(points = activePoints.toList())
+        }
         val file = File(dir, "${rideId.raw}.json")
         return AtomicJsonStore.readTextOrNull(file)?.let {
             try {
@@ -701,18 +1053,83 @@ class RideTrackStore(storageDir: File) {
         }
     }
 
+    fun forgetDestinationNames() {
+        active = active?.let { it.copy(about = it.about?.copy(title = null)) }
+        var changed = false
+        val next = _tracks.value.map { meta ->
+            if (meta.about?.title != null) {
+                changed = true
+                val updated = meta.copy(about = meta.about?.copy(title = null))
+                load(meta.rideId)?.let { t -> writeTrack(t.copy(about = updated.about)) }
+                updated
+            } else {
+                meta
+            }
+        }
+        if (changed) {
+            _tracks.value = next
+            persistIndex(next)
+        }
+    }
+
     fun delete(rideId: RideId) {
+        if (active?.rideId == rideId) {
+            active = null
+            activePoints = mutableListOf()
+        }
         File(dir, "${rideId.raw}.json").delete()
+        val next = _tracks.value.filterNot { it.rideId == rideId }
+        _tracks.value = next
+        persistIndex(next)
     }
 
     fun clearAll() {
+        active = null
+        activePoints = mutableListOf()
         dir.deleteRecursively()
+        _tracks.value = emptyList()
+    }
+
+    private fun writeTrack(track: RideTrack) {
+        dir.mkdirs()
+        try {
+            AtomicJsonStore.write(
+                File(dir, "${track.rideId.raw}.json"),
+                AtomicJsonStore.json.encodeToString(RideTrack.serializer(), track)
+            )
+            _problem.value = null
+        } catch (_: Exception) {
+            _problem.value = "Couldn't save GPS track on this phone."
+        }
+    }
+
+    private fun upsertMetadata(meta: RideTrackMetadata) {
+        val next = (listOf(meta) + _tracks.value.filterNot { it.rideId == meta.rideId })
+            .sortedByDescending { it.startedAtMs }
+        _tracks.value = next
+        persistIndex(next)
+    }
+
+    private fun persistIndex(list: List<RideTrackMetadata>) {
+        dir.mkdirs()
+        try {
+            AtomicJsonStore.write(
+                indexFile,
+                AtomicJsonStore.json.encodeToString(ListSerializer(RideTrackMetadata.serializer()), list)
+            )
+        } catch (_: Exception) {
+            _problem.value = "Couldn't save GPS track index on this phone."
+        }
     }
 
     private fun pruneOld() {
-        val files = dir.listFiles()?.filter { it.name.endsWith(".json") }
-            ?.sortedByDescending { it.lastModified() }.orEmpty()
-        files.drop(RideTrack.MAX_TRACKS).forEach { it.delete() }
+        val kept = _tracks.value.sortedByDescending { it.startedAtMs }.take(RideTrack.MAX_TRACKS)
+        val removed = _tracks.value.filter { it !in kept }
+        if (removed.isNotEmpty()) {
+            removed.forEach { File(dir, "${it.rideId.raw}.json").delete() }
+            _tracks.value = kept
+            persistIndex(kept)
+        }
     }
 }
 

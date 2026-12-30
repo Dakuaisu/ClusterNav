@@ -260,7 +260,9 @@ class OwnNavigationController(
 
     var onRideCompleted: ((RideContext, Long, Double) -> Unit)? = null
     var onRideLocationSample: ((LocationSample) -> Unit)? = null
+    var onRideAdmittedFix: ((AdmittedFix) -> Unit)? = null
     var onRideStarted: ((RideContext) -> Unit)? = null
+    var onRideArrived: ((RideContext) -> Unit)? = null
     var onRideEnded: (() -> Unit)? = null
     var onRideEndedKeepingGroup: (() -> Unit)? = null
     var onFreeRideStarted: ((RideId, Long, Boolean) -> Unit)? = null
@@ -1161,7 +1163,7 @@ class OwnNavigationController(
         }
         sessionId = null
         voice.stopSpeaking()
-        if (userEnded && ctx != null) {
+        if (userEnded && ctx != null && !_ui.value.isSimulating) {
             recoveryStore.clearRide(ctx.id)
             if (dist >= 100.0) {
                 onRideCompleted?.invoke(ctx, rideStartedAtMs, dist)
@@ -1312,6 +1314,9 @@ class OwnNavigationController(
         val fix = admitted.fix
         val sample = admitted.sample
         lastAdmittedFix = admitted
+        if (!_ui.value.isSimulating) {
+            onRideAdmittedFix?.invoke(admitted)
+        }
         if (_ui.value.phase == OwnRidePhase.FREE_RIDE) {
             val fr = _ui.value.freeRide ?: return
             val acc = freeRideAccumulator ?: return
@@ -1417,7 +1422,10 @@ class OwnNavigationController(
                 ItineraryPolicy.Arrival.Completed -> {
                     phase = OwnRidePhase.ARRIVED
                     recoveryStore.clearRide(ctx.id)
-                    onRideCompleted?.invoke(ctx, rideStartedAtMs, engine?.progressMetres ?: 0.0)
+                    if (!_ui.value.isSimulating) {
+                        onRideArrived?.invoke(ctx)
+                        onRideCompleted?.invoke(ctx, rideStartedAtMs, engine?.progressMetres ?: 0.0)
+                    }
                     ctx.savedRoute?.let { ref ->
                         _ui.value = _ui.value.copy(routeBack = SavedRouteRef(ref.id, reversed = !ref.reversed))
                     }

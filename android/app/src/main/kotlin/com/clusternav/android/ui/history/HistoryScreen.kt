@@ -20,11 +20,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -34,7 +37,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -43,6 +48,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -54,16 +60,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.clusternav.android.persistence.RideHistoryStore
+import com.clusternav.android.persistence.RideSettingsStore
 import com.clusternav.android.persistence.RideTrackStore
 import com.clusternav.android.persistence.RouteLibrary
+import com.clusternav.android.persistence.SafeFileIO
 import com.clusternav.android.persistence.SavedRoute
 import com.clusternav.android.ui.ride.formatDistance
 import com.clusternav.android.ui.ride.formatDurationSeconds
 import com.clusternav.android.ui.theme.RidePalette
 import com.clusternav.core.history.HistoryMetrics
+import com.clusternav.core.history.RideHistoryEntry
 import com.clusternav.core.history.RideSummary
 import com.clusternav.core.history.RideTrack
 import com.clusternav.core.routing.GPXExport
+import com.clusternav.core.session.RideId
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -76,55 +86,105 @@ import kotlin.math.roundToInt
 fun HistoryScreen(
     historyStore: RideHistoryStore,
     trackStore: RideTrackStore,
-    routeLibrary: RouteLibrary
+    routeLibrary: RouteLibrary,
+    settingsStore: RideSettingsStore? = null
 ) {
     val active by historyStore.rides.collectAsState()
     val archived by historyStore.archived.collectAsState()
+    val archiveTotals by historyStore.archiveTotals.collectAsState()
+    val trackMetas by trackStore.tracks.collectAsState()
     var rangeTab by remember { mutableIntStateOf(0) }
     var search by remember { mutableStateOf("") }
-    var filterMode by remember { mutableStateOf("all") }
-    var selectedRide by remember { mutableStateOf<RideSummary?>(null) }
+    var filter by remember { mutableStateOf(RideHistoryEntry.Filter.ALL) }
+    var selectedId by remember { mutableStateOf<RideId?>(null) }
+    var showingSettings by remember { mutableStateOf(false) }
 
-    selectedRide?.let { ride ->
-        RideRecapDetailScreen(
-            ride = ride,
-            track = remember(ride.id) { trackStore.load(ride.id) },
-            onArchive = {
-                historyStore.archive(ride.id)
-                selectedRide = null
-            },
-            onDelete = {
-                historyStore.delete(ride.id)
-                trackStore.delete(ride.id)
-                selectedRide = null
-            },
-            onSaveRoute = { route -> routeLibrary.add(route) },
-            onBack = { selectedRide = null }
+    val dayFmt = remember { SimpleDateFormat("EEE d MMM yyyy", Locale.UK) }
+
+    if (showingSettings && settingsStore != null) {
+        HistorySettingsScreen(
+            settingsStore = settingsStore,
+            historyStore = historyStore,
+            trackStore = trackStore,
+            onBack = { showingSettings = false }
         )
         return
     }
 
-    val pool = if (rangeTab == 0) active else (active + archived).distinctBy { it.id }.sortedByDescending { it.startedAtMs }
-    val metrics = remember(pool) { HistoryMetrics.compute(pool) }
-    val filtered = remember(pool, search, filterMode) {
-        pool.filter { ride ->
-            val matchesQuery = search.isBlank() || ride.title.contains(search, ignoreCase = true)
-            val matchesFilter = when (filterMode) {
-                "free" -> ride.about?.isFree == true
-                "group" -> ride.about?.inGroup == true
-                "archived" -> archived.any { it.id == ride.id }
-                else -> true
-            }
-            matchesQuery && matchesFilter
+    val allEntries = remember(active, archived, trackMetas, rangeTab) {
+        val summaries = if (rangeTab == 0) active else (active + archived).distinctBy { it.id }
+        RideHistoryEntry.merged(summaries = summaries, tracks = trackMetas)
+    }
+
+    selectedId?.let { id ->
+        val entry = allEntries.firstOrNull { it.id == id }
+        val ride = entry?.summary
+        val track = remember(id) { trackStore.load(id) }
+        if (entry != null) {
+            RideRecapDetailScreen(
+                entry = entry,
+                ride = ride,
+                track = track,
+                onArchive = if (ride != null) {
+                    {
+                        historyStore.archive(ride.id)
+                        selectedId = null
+                    }
+                } else {
+                    null
+                },
+                onDeleteSummary = if (ride != null) {
+                    {
+                        historyStore.delete(ride.id)
+                        if (track == null) selectedId = null
+                    }
+                } else {
+                    null
+                },
+                onDeleteTrack = if (track != null || entry.track != null) {
+                    {
+                        trackStore.delete(id)
+                        if (ride == null) selectedId = null
+                    }
+                } else {
+                    null
+                },
+                onSaveRoute = { route -> routeLibrary.add(route) },
+                onBack = { selectedId = null }
+            )
+            return
         }
     }
-    val dayFmt = remember { SimpleDateFormat("EEE d MMM yyyy", Locale.UK) }
+
+    val metrics = remember(allEntries, archiveTotals, rangeTab) {
+        if (rangeTab == 0) {
+            HistoryMetrics.computeEntries(allEntries)
+        } else {
+            HistoryMetrics.computeEntries(allEntries, archiveTotals)
+        }
+    }
+    val filtered = remember(allEntries, search, filter) {
+        allEntries.filter { entry ->
+            entry.matches(filter) && entry.matches(search, dayFmt.format(Date(entry.startedAtMs)))
+        }
+    }
     val grouped = remember(filtered) {
         filtered.groupBy { dayFmt.format(Date(it.startedAtMs)) }
     }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("History") }) }
+        topBar = {
+            TopAppBar(
+                title = { Text("History") },
+                actions = {
+                    if (settingsStore != null) {
+                        IconButton(onClick = { showingSettings = true }) {
+                            Icon(Icons.Rounded.Settings, contentDescription = "History settings")
+                        }
+                    }
+                }
+            )
+        }
     ) { padding ->
         LazyColumn(
             modifier = Modifier
@@ -166,18 +226,18 @@ fun HistoryScreen(
                 OutlinedTextField(
                     value = search,
                     onValueChange = { search = it },
-                    label = { Text("Search rides") },
+                    label = { Text("Search destination or date") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("all" to "All", "free" to "Free", "group" to "Group", "archived" to "Archive").forEach { (key, label) ->
+                    RideHistoryEntry.Filter.entries.forEach { choice ->
                         FilterChip(
-                            selected = filterMode == key,
-                            onClick = { filterMode = key },
-                            label = { Text(label) }
+                            selected = filter == choice,
+                            onClick = { filter = choice },
+                            label = { Text(choice.title) }
                         )
                     }
                 }
@@ -185,27 +245,34 @@ fun HistoryScreen(
             if (grouped.isEmpty()) {
                 item {
                     Text(
-                        "No recorded rides yet. Turn on Record ride history in Settings to keep local summaries.",
+                        "No recorded rides yet. Turn on ride summaries or GPS recording in History settings.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 20.dp)
                     )
                 }
             }
-            grouped.forEach { (day, rides) ->
+            grouped.forEach { (day, entries) ->
                 item(key = "hdr-$day") {
                     Text(day, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                items(rides, key = { it.id.raw }) { ride ->
+                items(entries, key = { it.id.raw }) { entry ->
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { selectedRide = ride }
+                            .clickable { selectedId = entry.id }
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
-                            Text(ride.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(entry.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            val detail = buildString {
+                                append(formatDistance(entry.estimatedMetres.roundToInt()))
+                                append(" · ")
+                                append(formatDurationSeconds(entry.activeSeconds.roundToInt()))
+                                if (entry.summary == null) append(" · Track only")
+                                entry.track?.takeIf { !it.complete }?.let { append(" · Incomplete") }
+                            }
                             Text(
-                                "${formatDistance(ride.estimatedMetres.roundToInt())} · ${formatDurationSeconds(ride.activeSeconds.roundToInt())}",
+                                detail,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -214,6 +281,98 @@ fun HistoryScreen(
                 }
             }
             item { Spacer(Modifier.height(16.dp)) }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HistorySettingsScreen(
+    settingsStore: RideSettingsStore,
+    historyStore: RideHistoryStore,
+    trackStore: RideTrackStore,
+    onBack: () -> Unit
+) {
+    val settings by settingsStore.settings.collectAsState()
+    val context = LocalContext.current
+    var status by remember { mutableStateOf<String?>(null) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("History settings") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Record ride history", modifier = Modifier.weight(1f))
+                Switch(
+                    checked = settings.recordRideHistory,
+                    onCheckedChange = { on -> settingsStore.update { it.copy(recordRideHistory = on) } }
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Record GPS tracks", modifier = Modifier.weight(1f))
+                Switch(
+                    checked = settings.recordGpsTracks,
+                    onCheckedChange = { on -> settingsStore.update { it.copy(recordGpsTracks = on) } }
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Remember destination names", modifier = Modifier.weight(1f))
+                Switch(
+                    checked = settings.rememberDestinations,
+                    onCheckedChange = { on ->
+                        settingsStore.update { it.copy(rememberDestinations = on) }
+                        if (!on) {
+                            historyStore.forgetDestinationNames()
+                            trackStore.forgetDestinationNames()
+                        }
+                    }
+                )
+            }
+            HorizontalDivider()
+            OutlinedButton(
+                onClick = {
+                    val file = File(File(context.cacheDir, "shares").apply { mkdirs() }, "ClusterNav-history.json")
+                    SafeFileIO.writeWithTempReplace(file) { it.writeText(historyStore.exportJson()) }
+                    shareFile(context, file, "application/json", "Export ride history")
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Export history JSON") }
+            TextButton(onClick = {
+                historyStore.clearAll()
+                status = "Deleted all ride summaries."
+            }) { Text("Delete all ride summaries", color = MaterialTheme.colorScheme.error) }
+            TextButton(onClick = {
+                trackStore.clearAll()
+                status = "Deleted all GPS tracks."
+            }) { Text("Delete all GPS tracks", color = MaterialTheme.colorScheme.error) }
+            status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
     }
 }
@@ -229,32 +388,38 @@ private fun SummaryStat(label: String, value: String) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RideRecapDetailScreen(
-    ride: RideSummary,
+    entry: RideHistoryEntry,
+    ride: RideSummary?,
     track: RideTrack?,
-    onArchive: () -> Unit,
-    onDelete: () -> Unit,
+    onArchive: (() -> Unit)?,
+    onDeleteSummary: (() -> Unit)?,
+    onDeleteTrack: (() -> Unit)?,
     onSaveRoute: (SavedRoute) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
     var scrubbedIdx by remember { mutableIntStateOf(-1) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
+    var hideEndsOnExport by remember { mutableStateOf(true) }
+    var choosingSaveTrim by remember { mutableStateOf(false) }
 
     val speeds = remember(track) { track?.points?.mapNotNull { it.speedMps?.times(3.6) }.orEmpty() }
     val altitudes = remember(track) { track?.points?.mapNotNull { it.altitudeMetres }.orEmpty() }
+    val highest = track?.highestMetres ?: entry.highestMetres
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(ride.title) },
+                title = { Text(entry.title) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
-                    IconButton(onClick = onArchive) { Icon(Icons.Rounded.Archive, contentDescription = "Archive") }
-                    IconButton(onClick = onDelete) { Icon(Icons.Rounded.Delete, contentDescription = "Delete") }
+                    if (onArchive != null) {
+                        IconButton(onClick = onArchive) { Icon(Icons.Rounded.Archive, contentDescription = "Archive") }
+                    }
                 }
             )
         }
@@ -274,9 +439,12 @@ fun RideRecapDetailScreen(
                         .padding(14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    SummaryStat("Distance", formatDistance(ride.estimatedMetres.roundToInt()))
-                    SummaryStat("Time", formatDurationSeconds(ride.activeSeconds.roundToInt()))
-                    SummaryStat("Outcome", ride.outcome.name.lowercase(Locale.ROOT).replace('_', ' '))
+                    SummaryStat("Distance", formatDistance(entry.estimatedMetres.roundToInt()))
+                    SummaryStat("Time", formatDurationSeconds(entry.activeSeconds.roundToInt()))
+                    SummaryStat("Highest", highest?.let { "${it.roundToInt()} m" } ?: "—")
+                    ride?.let {
+                        SummaryStat("Outcome", it.outcome.name.lowercase(Locale.ROOT).replace('_', ' '))
+                    }
                 }
             }
 
@@ -318,60 +486,125 @@ fun RideRecapDetailScreen(
                 }
             }
 
-            Button(
-                onClick = {
-                    val file = RideRecapCardRenderer.renderPng(context, ride, track)
-                    shareFile(context, file, "image/png", "Share ride picture")
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Rounded.Share, contentDescription = null)
-                Text("  Share as a picture")
+            if (ride != null) {
+                Button(
+                    onClick = {
+                        val file = RideRecapCardRenderer.renderPng(context, ride, track)
+                        shareFile(context, file, "image/png", "Share ride picture")
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = null)
+                    androidx.compose.foundation.layout.Spacer(Modifier.height(0.dp).padding(start = 6.dp))
+                    Text("Share as a picture")
+                }
             }
 
             if (track != null && track.coordinates.size >= 2) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Hide start and end (at least 500 m)", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    Switch(checked = hideEndsOnExport, onCheckedChange = { hideEndsOnExport = it })
+                }
                 OutlinedButton(
                     onClick = {
-                        val id = runCatching { UUID.fromString(ride.id.raw) }.getOrElse { UUID(0L, 0L) }
-                        val trimmed = GPXExport.withoutEnds(track.coordinates, track.gapIndices, emptyList(), id)
-                        if (trimmed == null) {
-                            statusMessage = "This ride is too short to trim start and finish for privacy."
-                            return@OutlinedButton
+                        val id = runCatching { UUID.fromString(entry.id.raw) }.getOrElse { UUID(0L, 0L) }
+                        val xml = if (hideEndsOnExport) {
+                            val trimmed = GPXExport.withoutEnds(track.coordinates, track.gapIndices, emptyList(), id)
+                            if (trimmed == null) {
+                                statusMessage = "This ride is too short to trim start and finish for privacy."
+                                return@OutlinedButton
+                            }
+                            GPXExport.trimmedRide(trimmed.points, trimmed.gaps)
+                        } else {
+                            GPXExport.trimmedRide(track.coordinates, track.gapIndices)
                         }
-                        val xml = GPXExport.trimmedRide(trimmed.points, trimmed.gaps)
                         val file = File(File(context.cacheDir, "shares").apply { mkdirs() }, "ClusterNav-ride.gpx")
-                        com.clusternav.android.persistence.SafeFileIO.writeWithTempReplace(file) { it.writeText(xml) }
-                        shareFile(context, file, "application/gpx+xml", "Share trimmed GPX")
+                        SafeFileIO.writeWithTempReplace(file) { it.writeText(xml) }
+                        shareFile(context, file, "application/gpx+xml", "Share GPX")
                     },
                     modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Export privacy-trimmed GPX")
-                }
+                ) { Text("Export GPX") }
 
                 OutlinedButton(
-                    onClick = {
-                        val dateLabel = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
-                            .format(java.util.Date(ride.startedAtMs))
-                        onSaveRoute(
-                            SavedRoute(
-                                name = "Ride on $dateLabel",
-                                points = track.coordinates,
-                                gaps = track.gapIndices,
-                                distanceMetres = ride.estimatedMetres,
-                                createdAtMs = ride.startedAtMs
-                            )
-                        )
-                        statusMessage = "Saved to your route library."
-                    },
+                    onClick = { choosingSaveTrim = true },
                     modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Save as reusable route")
+                ) { Text("Save as a route to ride again") }
+            }
+
+            HorizontalDivider()
+            onDeleteSummary?.let { del ->
+                TextButton(onClick = del) {
+                    Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                    androidx.compose.foundation.layout.Spacer(Modifier.height(0.dp).padding(start = 6.dp))
+                    Text("Delete ride summary", color = MaterialTheme.colorScheme.error)
+                }
+            }
+            onDeleteTrack?.let { del ->
+                TextButton(onClick = del) {
+                    Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                    androidx.compose.foundation.layout.Spacer(Modifier.height(0.dp).padding(start = 6.dp))
+                    Text("Delete GPS track", color = MaterialTheme.colorScheme.error)
                 }
             }
             statusMessage?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+    }
+
+    if (choosingSaveTrim && track != null) {
+        AlertDialog(
+            onDismissRequest = { choosingSaveTrim = false },
+            title = { Text("Leave out the start and end?") },
+            text = { Text("Useful when the ride began or ended in a driveway or car park.") },
+            confirmButton = {
+                Button(onClick = {
+                    choosingSaveTrim = false
+                    val id = runCatching { UUID.fromString(entry.id.raw) }.getOrElse { UUID(0L, 0L) }
+                    val trimmed = GPXExport.withoutEnds(track.coordinates, track.gapIndices, emptyList(), id)
+                    if (trimmed == null) {
+                        statusMessage = "This ride is too short to trim start and finish."
+                        return@Button
+                    }
+                    val dateLabel = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+                        .format(Date(entry.startedAtMs))
+                    onSaveRoute(
+                        SavedRoute(
+                            name = "Ride on $dateLabel",
+                            points = trimmed.points,
+                            gaps = trimmed.gaps,
+                            distanceMetres = entry.estimatedMetres,
+                            createdAtMs = entry.startedAtMs
+                        )
+                    )
+                    statusMessage = "Saved trimmed route to your route library."
+                }) { Text("Leave out at least 500 m at each end") }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = {
+                        choosingSaveTrim = false
+                        val dateLabel = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+                            .format(Date(entry.startedAtMs))
+                        onSaveRoute(
+                            SavedRoute(
+                                name = "Ride on $dateLabel",
+                                points = track.coordinates,
+                                gaps = track.gapIndices,
+                                distanceMetres = entry.estimatedMetres,
+                                createdAtMs = entry.startedAtMs
+                            )
+                        )
+                        statusMessage = "Saved to your route library."
+                    }) { Text("Save the whole ride") }
+                    TextButton(onClick = { choosingSaveTrim = false }) { Text("Cancel") }
+                }
+            }
+        )
     }
 }
 

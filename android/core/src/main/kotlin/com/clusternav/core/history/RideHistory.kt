@@ -150,7 +150,12 @@ data class TrackPoint(
 @Serializable
 data class RideTrack(
     val rideId: RideId,
-    val points: List<TrackPoint>
+    val points: List<TrackPoint>,
+    val startedAtMs: Long = 0L,
+    val endedAtMs: Long? = null,
+    val complete: Boolean = true,
+    val about: RideAbout? = null,
+    val consentEpoch: String = "local"
 ) {
     val segments: List<List<TrackPoint>>
         get() {
@@ -172,9 +177,157 @@ data class RideTrack(
             }
         }
 
+    val estimatedMetres: Double
+        get() {
+            var total = 0.0
+            for (segment in segments) {
+                for (i in 1 until segment.size) {
+                    val a = segment[i - 1].coordinate ?: continue
+                    val b = segment[i].coordinate ?: continue
+                    total += a.distanceTo(b)
+                }
+            }
+            return total
+        }
+
+    val highestMetres: Double?
+        get() = points.mapNotNull { it.altitudeMetres?.takeIf { a -> a.isFinite() } }.maxOrNull()
+
+    val averageKmh: Double?
+        get() {
+            val speeds = points.mapNotNull { it.speedMps?.takeIf { s -> s.isFinite() && s >= 0.0 } }
+            return if (speeds.isEmpty()) null else speeds.average() * 3.6
+        }
+
+    val maximumKmh: Double?
+        get() = points.mapNotNull { it.speedMps?.takeIf { s -> s.isFinite() && s >= 0.0 } }.maxOrNull()?.times(3.6)
+
     companion object {
         const val MAX_TRACKS = 100
         const val MAX_POINTS_PER_TRACK = 20_000
+        const val SEGMENT_GAP_MS = 5_000L
+        const val CHECKPOINT_INTERVAL_MS = 20_000L
+    }
+}
+
+@Serializable
+data class RideTrackMetadata(
+    val rideId: RideId,
+    val startedAtMs: Long,
+    val endedAtMs: Long? = null,
+    val complete: Boolean = true,
+    val pointCount: Int = 0,
+    val segmentCount: Int = 0,
+    val distanceMetres: Double? = null,
+    val averageKmh: Double? = null,
+    val maximumKmh: Double? = null,
+    val highestMetres: Double? = null,
+    val about: RideAbout? = null
+) {
+    companion object {
+        fun from(track: RideTrack): RideTrackMetadata {
+            val firstTime = track.points.firstOrNull()?.timestampMs ?: 0L
+            return RideTrackMetadata(
+                rideId = track.rideId,
+                startedAtMs = if (track.startedAtMs > 0L) track.startedAtMs else firstTime,
+                endedAtMs = track.endedAtMs,
+                complete = track.complete,
+                pointCount = track.points.size,
+                segmentCount = track.segments.count { it.isNotEmpty() },
+                distanceMetres = if (track.points.size >= 2) track.estimatedMetres else null,
+                averageKmh = track.averageKmh,
+                maximumKmh = track.maximumKmh,
+                highestMetres = track.highestMetres,
+                about = track.about
+            )
+        }
+    }
+}
+
+@Serializable
+data class RideHistoryArchive(
+    val rides: Int = 0,
+    val metres: Double = 0.0,
+    val seconds: Double = 0.0,
+    val longestMetres: Double = 0.0,
+    val ids: List<RideId> = emptyList()
+) {
+    fun adding(ride: RideSummary): RideHistoryArchive {
+        if (ride.id in ids) return this
+        val d = if (ride.estimatedMetres.isFinite()) maxOf(ride.estimatedMetres, 0.0) else 0.0
+        val s = if (ride.activeSeconds.isFinite()) maxOf(ride.activeSeconds, 0.0) else 0.0
+        return RideHistoryArchive(
+            rides = rides + 1,
+            metres = metres + d,
+            seconds = seconds + s,
+            longestMetres = maxOf(longestMetres, d),
+            ids = (ids + ride.id).takeLast(1_000)
+        )
+    }
+}
+
+data class RideHistoryEntry(
+    val id: RideId,
+    val summary: RideSummary?,
+    val track: RideTrackMetadata?
+) {
+    enum class Filter(val title: String) {
+        ALL("All"),
+        ROUTES("Routes"),
+        GROUP("Group"),
+        FREE("Free")
+    }
+
+    val about: RideAbout? get() = summary?.about ?: track?.about
+    val isFree: Boolean get() = about?.isFree == true
+    val inGroup: Boolean get() = about?.inGroup == true
+    val isRoute: Boolean get() = about != null && !about!!.isFree
+
+    val title: String
+        get() = when {
+            summary != null -> summary.title
+            about?.cleanTitle != null -> about!!.cleanTitle!!
+            isFree -> "Free ride"
+            else -> "Ride"
+        }
+
+    val startedAtMs: Long
+        get() = summary?.startedAtMs ?: track?.startedAtMs ?: 0L
+
+    val estimatedMetres: Double
+        get() = summary?.estimatedMetres ?: track?.distanceMetres ?: 0.0
+
+    val activeSeconds: Double
+        get() = summary?.activeSeconds ?: run {
+            val end = track?.endedAtMs ?: return@run 0.0
+            ((end - startedAtMs) / 1000.0).coerceAtLeast(0.0)
+        }
+
+    val highestMetres: Double?
+        get() = track?.highestMetres
+
+    fun matches(filter: Filter): Boolean = when (filter) {
+        Filter.ALL -> true
+        Filter.ROUTES -> isRoute
+        Filter.GROUP -> inGroup
+        Filter.FREE -> isFree
+    }
+
+    fun matches(query: String, formattedDate: String): Boolean {
+        val q = query.trim()
+        if (q.isEmpty()) return true
+        return title.contains(q, ignoreCase = true) || formattedDate.contains(q, ignoreCase = true)
+    }
+
+    companion object {
+        fun merged(summaries: List<RideSummary>, tracks: List<RideTrackMetadata>): List<RideHistoryEntry> {
+            val summaryById = summaries.associateBy { it.id }
+            val trackById = tracks.associateBy { it.rideId }
+            val ids = (summaryById.keys + trackById.keys).toSet()
+            return ids.map { id ->
+                RideHistoryEntry(id = id, summary = summaryById[id], track = trackById[id])
+            }.sortedByDescending { it.startedAtMs }
+        }
     }
 }
 
@@ -191,5 +344,14 @@ data class HistoryMetrics(
             totalSeconds = rides.sumOf { it.activeSeconds },
             longestMetres = rides.maxOfOrNull { it.estimatedMetres } ?: 0.0
         )
+
+        fun computeEntries(entries: List<RideHistoryEntry>, archive: RideHistoryArchive = RideHistoryArchive()): HistoryMetrics {
+            val unarchived = entries.filter { it.id !in archive.ids }
+            val count = archive.rides + unarchived.size
+            val metres = archive.metres + unarchived.sumOf { it.estimatedMetres }
+            val seconds = archive.seconds + unarchived.sumOf { it.activeSeconds }
+            val longest = maxOf(archive.longestMetres, unarchived.maxOfOrNull { it.estimatedMetres } ?: 0.0)
+            return HistoryMetrics(count, metres, seconds, longest)
+        }
     }
 }

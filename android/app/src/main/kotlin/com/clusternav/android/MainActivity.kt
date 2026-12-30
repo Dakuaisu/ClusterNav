@@ -432,7 +432,8 @@ private fun AppShell(
                 MainTab.HISTORY -> HistoryScreen(
                     historyStore = container.historyStore,
                     trackStore = container.trackStore,
-                    routeLibrary = container.routeLibrary
+                    routeLibrary = container.routeLibrary,
+                    settingsStore = container.settingsStore
                 )
                 MainTab.BIKE -> Column {
                     Box(modifier = Modifier.weight(1f)) {

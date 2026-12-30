@@ -170,10 +170,12 @@ class AppContainer(
         scope = appScope
     )
 
-    private var activeTrackPoints = mutableListOf<TrackPoint>()
     private var activeRideId: RideId? = null
+    private var activeRideArrived = false
+    private var activeRideStartedAtMs = 0L
 
     init {
+        trackStore.closeAbandonedDrafts()
         packStore.changeRoutingTiles = { change, done ->
             router.changeRoutingTiles(change, done)
         }
@@ -201,107 +203,142 @@ class AppContainer(
         handlebarCoordinator.onAction = { action -> performRiderAction(action) }
 
         ownNavigation.onRideStarted = { ctx ->
-            activeRideId = ctx.id
-            activeTrackPoints = mutableListOf()
             val s = settingsStore.settings.value
-            if (s.rememberDestinations) {
-                savedPlacesStore.recordRecent(ctx.itinerary.final.label, ctx.itinerary.final.coordinate, true)
+            if (!s.simulationMode && !ownNavigation.ui.value.isSimulating) {
+                val nowMs = clock.wallNowMs
+                activeRideId = ctx.id
+                activeRideArrived = false
+                activeRideStartedAtMs = nowMs
+                val title = if (s.rememberDestinations) ctx.itinerary.final.label else "Ride"
+                val about = RideAbout(
+                    title = if (s.rememberDestinations) ctx.itinerary.final.label else null,
+                    isFree = false,
+                    inGroup = groupRide.ui.value.active
+                )
+                if (s.rememberDestinations) {
+                    savedPlacesStore.recordRecent(ctx.itinerary.final.label, ctx.itinerary.final.coordinate, true)
+                }
+                if (s.recordRideHistory) {
+                    historyStore.begin(ctx.id, startedAtMs = nowMs, nowMs = nowMs, title = title, about = about)
+                }
+                if (s.recordGpsTracks) {
+                    trackStore.begin(ctx.id, startedAtMs = nowMs, about = about)
+                }
+            } else {
+                activeRideId = null
+            }
+        }
+        ownNavigation.onRideAdmittedFix = { admitted ->
+            val rideId = activeRideId
+            if (rideId != null && !settingsStore.settings.value.simulationMode && !ownNavigation.ui.value.isSimulating) {
+                val nowMs = clock.wallNowMs
+                if (settingsStore.settings.value.recordRideHistory) {
+                    historyStore.add(rideId, admitted.fix, nowMs)
+                }
             }
         }
         ownNavigation.onRideLocationSample = { sample ->
-            if (activeRideId != null && settingsStore.settings.value.recordGpsTracks) {
-                activeTrackPoints.add(
+            val rideId = activeRideId
+            if (rideId != null && !settingsStore.settings.value.simulationMode && !ownNavigation.ui.value.isSimulating && settingsStore.settings.value.recordGpsTracks) {
+                trackStore.add(
+                    rideId,
                     TrackPoint(
                         latitude = sample.coordinate.latitude,
                         longitude = sample.coordinate.longitude,
                         timestampMs = sample.timestampMs,
                         speedMps = sample.cleanSpeed,
                         altitudeMetres = sample.cleanAltitude
-                    )
+                    ),
+                    nowMs = clock.wallNowMs
                 )
             }
         }
-        ownNavigation.onRideCompleted = { ctx, startedAtMs, metres ->
-            val nowMs = clock.wallNowMs
-            val elapsedSec = ((nowMs - startedAtMs) / 1000.0).coerceAtLeast(0.0)
-            val s = settingsStore.settings.value
-            if (s.recordRideHistory && elapsedSec >= 60.0) {
-                historyStore.record(
-                    RideSummary(
-                        id = ctx.id,
-                        title = if (s.rememberDestinations) ctx.itinerary.final.label else "Ride",
-                        startedAtMs = startedAtMs,
-                        lastObservedAtMs = nowMs,
-                        activeSeconds = elapsedSec,
-                        estimatedMetres = metres,
-                        outcome = RideSummary.Outcome.COMPLETED,
-                        revision = 1,
-                        consentEpoch = "local",
-                        about = RideAbout(
-                            title = if (s.rememberDestinations) ctx.itinerary.final.label else null,
-                            isFree = false,
-                            inGroup = groupRide.ui.value.active
-                        )
-                    ),
-                    nowMs = nowMs
-                )
-            }
-            if (s.recordGpsTracks && activeTrackPoints.isNotEmpty()) {
-                trackStore.save(RideTrack(ctx.id, activeTrackPoints.toList()))
+        ownNavigation.onRideArrived = { ctx ->
+            if (activeRideId == ctx.id) activeRideArrived = true
+        }
+        ownNavigation.onRideCompleted = { ctx, startedAtMs, _ ->
+            if (!settingsStore.settings.value.simulationMode && !ownNavigation.ui.value.isSimulating) {
+                val nowMs = clock.wallNowMs
+                val start = if (activeRideStartedAtMs > 0L) activeRideStartedAtMs else startedAtMs
+                val elapsedSec = ((nowMs - start) / 1000.0).coerceAtLeast(0.0)
+                val outcome = if (activeRideArrived) {
+                    RideSummary.Outcome.COMPLETED
+                } else {
+                    RideSummary.Outcome.ENDED_BY_RIDER
+                }
+                if (elapsedSec >= 60.0) {
+                    historyStore.finish(ctx.id, outcome, nowMs)
+                    trackStore.finish(ctx.id, endedAtMs = nowMs, complete = true)
+                } else {
+                    historyStore.discardActive(ctx.id)
+                    trackStore.delete(ctx.id)
+                }
             }
             activeRideId = null
-            activeTrackPoints = mutableListOf()
+            activeRideArrived = false
+            activeRideStartedAtMs = 0L
         }
         ownNavigation.onRideEnded = {
+            activeRideId?.let { id ->
+                historyStore.discardActive(id)
+                trackStore.finish(id, endedAtMs = clock.wallNowMs, complete = false)
+            }
             activeRideId = null
-            activeTrackPoints = mutableListOf()
+            activeRideArrived = false
+            activeRideStartedAtMs = 0L
             parkedBikeCoordinator.rideEnds(locationSource.latestSample.value)
             groupRide.leaveGroup()
         }
         ownNavigation.onRideEndedKeepingGroup = {
+            activeRideId?.let { id ->
+                historyStore.discardActive(id)
+                trackStore.finish(id, endedAtMs = clock.wallNowMs, complete = false)
+            }
             activeRideId = null
-            activeTrackPoints = mutableListOf()
+            activeRideArrived = false
+            activeRideStartedAtMs = 0L
             parkedBikeCoordinator.rideEnds(locationSource.latestSample.value)
         }
-        ownNavigation.onFreeRideStarted = { rideId, _, recording ->
-            activeRideId = rideId
-            activeTrackPoints = mutableListOf()
-            if (!recording) activeRideId = null
+        ownNavigation.onFreeRideStarted = { rideId, startedAtMs, recording ->
+            val s = settingsStore.settings.value
+            if (recording && !s.simulationMode) {
+                activeRideId = rideId
+                activeRideArrived = false
+                activeRideStartedAtMs = startedAtMs
+                val about = RideAbout(isFree = true, inGroup = groupRide.ui.value.active)
+                if (s.recordRideHistory) {
+                    historyStore.begin(rideId, startedAtMs = startedAtMs, nowMs = startedAtMs, title = "Free ride", about = about)
+                }
+                if (s.recordGpsTracks) {
+                    trackStore.begin(rideId, startedAtMs = startedAtMs, about = about)
+                }
+            } else {
+                activeRideId = null
+            }
         }
-        ownNavigation.onFreeRideEnded = { rideId, startedAtMs, elapsedSec, metres, recording ->
+        ownNavigation.onFreeRideEnded = { rideId, startedAtMs, elapsedSec, _, recording ->
             val nowMs = clock.wallNowMs
             val s = settingsStore.settings.value
-            val savedSummary = if (recording && !s.simulationMode && s.recordRideHistory && elapsedSec >= 60.0) {
-                historyStore.record(
-                    RideSummary(
-                        id = rideId,
-                        title = "Free ride",
-                        startedAtMs = startedAtMs,
-                        lastObservedAtMs = nowMs,
-                        activeSeconds = elapsedSec,
-                        estimatedMetres = metres,
-                        outcome = RideSummary.Outcome.COMPLETED,
-                        revision = 1,
-                        consentEpoch = "local",
-                        about = RideAbout(isFree = true, inGroup = groupRide.ui.value.active)
-                    ),
-                    nowMs = nowMs
-                )
-                true
+            var savedAny = false
+            if (recording && !s.simulationMode && elapsedSec >= 60.0) {
+                if (s.recordRideHistory) {
+                    val sum = historyStore.finish(rideId, RideSummary.Outcome.COMPLETED, nowMs)
+                    if (sum != null) savedAny = true
+                }
+                if (s.recordGpsTracks) {
+                    trackStore.finish(rideId, endedAtMs = nowMs, complete = true)
+                    if (trackStore.tracks.value.any { it.rideId == rideId }) savedAny = true
+                }
             } else {
-                false
-            }
-            val savedTrack = if (recording && !s.simulationMode && s.recordGpsTracks && elapsedSec >= 60.0 && activeTrackPoints.isNotEmpty()) {
-                trackStore.save(RideTrack(rideId, activeTrackPoints.toList()))
-                true
-            } else {
-                false
+                historyStore.discardActive(rideId)
+                trackStore.delete(rideId)
             }
             activeRideId = null
-            activeTrackPoints = mutableListOf()
+            activeRideArrived = false
+            activeRideStartedAtMs = 0L
             parkedBikeCoordinator.rideEnds(locationSource.latestSample.value)
             groupRide.leaveGroup()
-            savedSummary || savedTrack
+            savedAny
         }
 
         incomingInbox.prune(clock.wallNowMs)
