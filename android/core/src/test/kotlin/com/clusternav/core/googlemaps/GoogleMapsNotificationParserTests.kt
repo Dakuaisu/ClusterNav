@@ -42,14 +42,22 @@ class GoogleMapsNotificationParserTests {
     )
 
     @Test
-    fun ignoresOtherAppsAndClearsNonOngoingMapsNotifications() {
+    fun ignoresOtherAppsAndNonOngoingOrNonNavigationMapsNotifications() {
         assertEquals(
             GoogleMapsParseResult.Ignored,
             GoogleMapsNotificationParser.parse(maps(title = "250 m", text = "Turn left", pkg = "com.example.chat"))
         )
         assertEquals(
-            GoogleMapsParseResult.Clear(GoogleMapsClearCause.NOT_ONGOING),
+            GoogleMapsParseResult.Ignored,
             GoogleMapsNotificationParser.parse(maps(title = "Review your visit", ongoing = false))
+        )
+        assertEquals(
+            GoogleMapsParseResult.Ignored,
+            GoogleMapsNotificationParser.parse(maps(title = "Downloading offline map", text = "Delhi NCR · 45%", ongoing = true))
+        )
+        assertEquals(
+            GoogleMapsParseResult.Ignored,
+            GoogleMapsNotificationParser.parse(maps(title = "Sharing your location", text = "With 1 person", ongoing = true))
         )
     }
 
@@ -129,17 +137,67 @@ class GoogleMapsNotificationParserTests {
     @Test
     fun unrecognizedOrIncompleteNotificationClearsInsteadOfGuessing() {
         assertEquals(
-            GoogleMapsParseResult.Clear(GoogleMapsClearCause.EMPTY_TEXT),
+            GoogleMapsParseResult.Ignored,
             GoogleMapsNotificationParser.parse(maps())
         )
         assertEquals(
             GoogleMapsParseResult.Clear(GoogleMapsClearCause.MISSING_DISTANCE),
-            GoogleMapsNotificationParser.parse(maps(text = "Turn left onto MG Road"))
+            GoogleMapsNotificationParser.parse(
+                maps(text = "Turn left onto MG Road").copy(category = "navigation")
+            )
         )
         assertEquals(
             GoogleMapsParseResult.Clear(GoogleMapsClearCause.UNRECOGNIZED_MANEUVER),
             GoogleMapsNotificationParser.parse(maps(title = "250 m", text = "Watch for debris ahead"))
         )
+    }
+
+    @Test
+    fun destinationAheadAtDistanceIsActiveNotArrived() {
+        val ahead = GoogleMapsNotificationParser.parse(
+            maps(
+                title = "200 m",
+                text = "Destination will be on the left",
+                subText = "1 min · 200 m · 11:55 ETA"
+            )
+        ) as GoogleMapsParseResult.Turn
+        assertEquals(NavigationState.Active, ahead.parsed.state)
+        assertEquals(Maneuver.ARRIVAL, ahead.parsed.step?.maneuver)
+        assertEquals(200, ahead.parsed.step?.distanceMetres)
+
+        val atZero = GoogleMapsNotificationParser.parse(
+            maps(title = "0 m", text = "Destination will be on the left")
+        ) as GoogleMapsParseResult.Turn
+        assertEquals(NavigationState.Arrived, atZero.parsed.state)
+    }
+
+    @Test
+    fun stripsSecondaryThenClauseAndRoadNameAndNeverGuessesSideOrSubstrings() {
+        val thenClause = GoogleMapsNotificationParser.parse(
+            maps(title = "300 m", text = "Continue straight, then turn left onto Park Rd")
+        ) as GoogleMapsParseResult.Turn
+        assertEquals(Maneuver.STRAIGHT, thenClause.parsed.step?.maneuver)
+
+        val exitTowardLeftRoad = GoogleMapsNotificationParser.parse(
+            maps(title = "400 m", text = "Exit toward Left Bank Road")
+        )
+        assertEquals(GoogleMapsParseResult.Clear(GoogleMapsClearCause.UNRECOGNIZED_MANEUVER), exitTowardLeftRoad)
+
+        val takeExitNoSide = GoogleMapsNotificationParser.parse(
+            maps(title = "400 m", text = "Take the exit")
+        )
+        assertEquals(GoogleMapsParseResult.Clear(GoogleMapsClearCause.UNRECOGNIZED_MANEUVER), takeExitNoSide)
+
+        val roadContainsTurnWord = GoogleMapsNotificationParser.parse(
+            maps(title = "150 m", text = "Head toward Turn Right Lane")
+        ) as GoogleMapsParseResult.Turn
+        assertEquals(Maneuver.STRAIGHT, roadContainsTurnWord.parsed.step?.maneuver)
+        assertEquals("Turn Right Lane", roadContainsTurnWord.parsed.step?.roadText)
+
+        val wordBoundary = GoogleMapsNotificationParser.parse(
+            maps(title = "150 m", text = "Alright ahead")
+        )
+        assertEquals(GoogleMapsParseResult.Clear(GoogleMapsClearCause.UNRECOGNIZED_MANEUVER), wordBoundary)
     }
 
     @Test

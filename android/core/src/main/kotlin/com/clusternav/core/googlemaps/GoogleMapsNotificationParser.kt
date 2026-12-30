@@ -102,6 +102,13 @@ object GoogleMapsNotificationParser {
     private val ordinalExitRegex = Regex("""\b(\d+)(?:st|nd|rd|th)?\s+exit\b""", RegexOption.IGNORE_CASE)
     private val wordOrdinalExitRegex = Regex("""\b(first|second|third|fourth|fifth|sixth|seventh|eighth)\s+exit\b""", RegexOption.IGNORE_CASE)
     private val roadSeparatorRegex = Regex("""\s+(?:onto|on|toward|towards|via|to stay on|to merge onto)\s+(.+)$""", RegexOption.IGNORE_CASE)
+    private val secondaryClauseRegex = Regex("""(?:,\s*then|\s+and\s+then|;\s*then|\.\s*then)\b.*$""", RegexOption.IGNORE_CASE)
+    private val roadNameStripRegex = Regex("""\s(?:onto|towards?|on to|to stay on|via|to merge onto|(?:on|at)(?!\s+(?:the|your)\b|\s+(?:left|right)\s*$))\s""", RegexOption.IGNORE_CASE)
+    private val leftWordRegex = Regex("""\bleft\b""", RegexOption.IGNORE_CASE)
+    private val rightWordRegex = Regex("""\bright\b""", RegexOption.IGNORE_CASE)
+    private val destinationPhraseRegex = Regex("""\b(?:destination\s+(?:will\s+be|is)\s+on|destination\s+ahead)\b""", RegexOption.IGNORE_CASE)
+    private val explicitArrivalRegex = Regex("""\b(?:you have arrived|you've arrived|arrived at|destination reached)\b""", RegexOption.IGNORE_CASE)
+    private val exactArrivedRegex = Regex("""^\s*arrived\s*$""", RegexOption.IGNORE_CASE)
 
     private val wordOrdinals = mapOf(
         "first" to 1, "second" to 2, "third" to 3, "fourth" to 4,
@@ -118,8 +125,12 @@ object GoogleMapsNotificationParser {
             return GoogleMapsParseResult.Ignored
         }
         if (!notification.isOngoing) {
-            return GoogleMapsParseResult.Clear(GoogleMapsClearCause.NOT_ONGOING)
+            return GoogleMapsParseResult.Ignored
         }
+
+        val hasNavMeta = notification.category.equals("navigation", ignoreCase = true) ||
+            notification.isPromotedOngoing ||
+            notification.iconGlyph != null
 
         val title = notification.title?.trim()?.takeIf { it.isNotEmpty() }
             ?: notification.titleBig?.trim()?.takeIf { it.isNotEmpty() }
@@ -140,7 +151,11 @@ object GoogleMapsNotificationParser {
             addAll(extraLines)
         }
         if (combined.isEmpty()) {
-            return GoogleMapsParseResult.Clear(GoogleMapsClearCause.EMPTY_TEXT)
+            return if (hasNavMeta) {
+                GoogleMapsParseResult.Clear(GoogleMapsClearCause.EMPTY_TEXT)
+            } else {
+                GoogleMapsParseResult.Ignored
+            }
         }
 
         val allJoined = combined.joinToString(" | ")
@@ -155,7 +170,14 @@ object GoogleMapsNotificationParser {
             .orEmpty()
         val summary = parseSummary(summaryText, notification.postedAtWallMs, timeZone)
 
-        if (isArrival(title, text, bigText)) {
+        val stepDistanceAndRemainder = extractStepDistance(title, text, bigText)
+        val stepMetres = stepDistanceAndRemainder.first
+        val primaryText = listOf(title, text, bigText).joinToString(" ")
+        val isExplicitArrival = explicitArrivalRegex.containsMatchIn(primaryText) ||
+            exactArrivedRegex.matches(title) || exactArrivedRegex.matches(text)
+        val isDestinationAhead = destinationPhraseRegex.containsMatchIn(primaryText)
+
+        if (isExplicitArrival || (isDestinationAhead && (stepMetres == null || stepMetres == 0))) {
             return GoogleMapsParseResult.Turn(
                 ParsedGoogleMapsTurn(
                     state = NavigationState.Arrived,
@@ -167,9 +189,30 @@ object GoogleMapsNotificationParser {
             )
         }
 
-        val stepDistanceAndRemainder = extractStepDistance(title, text, bigText)
-        val stepMetres = stepDistanceAndRemainder.first
-            ?: return GoogleMapsParseResult.Clear(GoogleMapsClearCause.MISSING_DISTANCE)
+        if (isDestinationAhead && stepMetres != null && stepMetres > 0) {
+            val remSeconds = summary.remainingSeconds
+            val etaMs = summary.etaMs ?: remSeconds?.let { notification.postedAtWallMs + it * 1000L }
+            return GoogleMapsParseResult.Turn(
+                ParsedGoogleMapsTurn(
+                    state = NavigationState.Active,
+                    step = GuidanceStep(
+                        maneuver = Maneuver.ARRIVAL,
+                        distanceMetres = stepMetres
+                    ),
+                    remainingMetres = summary.remainingMetres ?: stepMetres,
+                    remainingSeconds = remSeconds,
+                    destinationEtaMs = etaMs
+                )
+            )
+        }
+
+        if (stepMetres == null) {
+            return if (hasNavMeta) {
+                GoogleMapsParseResult.Clear(GoogleMapsClearCause.MISSING_DISTANCE)
+            } else {
+                GoogleMapsParseResult.Ignored
+            }
+        }
 
         val instructionText = stepDistanceAndRemainder.second.orEmpty()
         val textClassified = if (instructionText.isNotEmpty()) {
@@ -377,8 +420,16 @@ object GoogleMapsNotificationParser {
     )
 
     private fun classifyManeuver(instruction: String, drivingSide: DrivingSide): Classified? {
-        val lower = instruction.lowercase(Locale.ROOT)
-        if (lower.contains("roundabout") || lower.contains("rotary") || lower.contains("traffic circle")) {
+        // Strip secondary clauses (", then ...") before reading the immediate maneuver.
+        val primaryClause = secondaryClauseRegex.replace(instruction.substringBefore('·').substringBefore('•'), "").trim()
+        // Strip road/place names using ManeuverClassifier's rule so street names never decide a turn.
+        val padded = " ${primaryClause.lowercase(Locale.ROOT)} "
+        val nameMatch = roadNameStripRegex.find(padded)
+        val lower = (if (nameMatch != null) padded.substring(0, nameMatch.range.first) + " " else padded).trim()
+        val hasLeft = leftWordRegex.containsMatchIn(lower)
+        val hasRight = rightWordRegex.containsMatchIn(lower)
+
+        if (Regex("""\b(?:roundabout|rotary|traffic circle)\b""").containsMatchIn(lower)) {
             val maneuver = if (drivingSide == DrivingSide.LEFT) {
                 Maneuver.ROUNDABOUT_CLOCKWISE
             } else {
@@ -387,23 +438,23 @@ object GoogleMapsNotificationParser {
             val exit = ordinalExitRegex.find(lower)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 1..8 }
                 ?: wordOrdinalExitRegex.find(lower)?.let { wordOrdinals[it.groupValues[1].lowercase(Locale.ROOT)] }
             val dir = when {
-                lower.contains("sharp left") -> RoundaboutDirection.SHARP_LEFT
-                lower.contains("slight left") -> RoundaboutDirection.SLIGHT_LEFT
-                lower.contains("sharp right") -> RoundaboutDirection.SHARP_RIGHT
-                lower.contains("slight right") -> RoundaboutDirection.SLIGHT_RIGHT
-                lower.contains("u-turn") || lower.contains("u turn") -> RoundaboutDirection.U_TURN
-                lower.contains("turn left") || lower.contains("go left") -> RoundaboutDirection.LEFT
-                lower.contains("turn right") || lower.contains("go right") -> RoundaboutDirection.RIGHT
-                lower.contains("straight") || lower.contains("continue") -> RoundaboutDirection.STRAIGHT
+                Regex("""\bsharp\s+left\b""").containsMatchIn(lower) -> RoundaboutDirection.SHARP_LEFT
+                Regex("""\bslight\s+left\b""").containsMatchIn(lower) -> RoundaboutDirection.SLIGHT_LEFT
+                Regex("""\bsharp\s+right\b""").containsMatchIn(lower) -> RoundaboutDirection.SHARP_RIGHT
+                Regex("""\bslight\s+right\b""").containsMatchIn(lower) -> RoundaboutDirection.SLIGHT_RIGHT
+                Regex("""\bu[-\s]turn\b""").containsMatchIn(lower) -> RoundaboutDirection.U_TURN
+                Regex("""\b(?:turn|go)\s+left\b""").containsMatchIn(lower) -> RoundaboutDirection.LEFT
+                Regex("""\b(?:turn|go)\s+right\b""").containsMatchIn(lower) -> RoundaboutDirection.RIGHT
+                Regex("""\b(?:straight|continue)\b""").containsMatchIn(lower) -> RoundaboutDirection.STRAIGHT
                 else -> null
             }
             return Classified(maneuver, exit, dir)
         }
 
-        if (lower.contains("u-turn") || lower.contains("u turn")) {
+        if (Regex("""\b(?:u[-\s]turn|make\s+a\s+u)\b""").containsMatchIn(lower)) {
             val maneuver = when {
-                lower.contains("left") -> Maneuver.U_TURN_LEFT
-                lower.contains("right") -> Maneuver.U_TURN_RIGHT
+                hasLeft && !hasRight -> Maneuver.U_TURN_LEFT
+                hasRight && !hasLeft -> Maneuver.U_TURN_RIGHT
                 drivingSide == DrivingSide.LEFT -> Maneuver.U_TURN_RIGHT
                 else -> Maneuver.U_TURN_LEFT
             }
@@ -411,35 +462,31 @@ object GoogleMapsNotificationParser {
         }
 
         val maneuver = when {
-            lower.contains("ferry") && lower.contains("train") -> Maneuver.FERRY_TRAIN
-            lower.contains("ferry") -> Maneuver.FERRY
-            lower.contains("sharp left") -> Maneuver.SHARP_LEFT
-            lower.contains("sharp right") -> Maneuver.SHARP_RIGHT
-            lower.contains("slight left") || lower.contains("bear left") -> Maneuver.SLIGHT_LEFT
-            lower.contains("slight right") || lower.contains("bear right") -> Maneuver.SLIGHT_RIGHT
-            lower.contains("fork") && lower.contains("left") -> Maneuver.FORK_LEFT
-            lower.contains("fork") && lower.contains("right") -> Maneuver.FORK_RIGHT
-            (lower.contains("exit") || lower.contains("ramp")) && lower.contains("left") -> Maneuver.RAMP_LEFT
-            (lower.contains("exit") || lower.contains("ramp")) && lower.contains("right") -> Maneuver.RAMP_RIGHT
-            lower.contains("keep left") || lower.contains("stay left") -> Maneuver.KEEP_LEFT
-            lower.contains("keep right") || lower.contains("stay right") -> Maneuver.KEEP_RIGHT
-            lower.contains("take the exit") || lower.contains("take exit") -> {
-                if (drivingSide == DrivingSide.LEFT) Maneuver.RAMP_LEFT else Maneuver.RAMP_RIGHT
-            }
-            lower.contains("merge") -> Maneuver.MERGE
-            lower.contains("turn left") || lower.startsWith("left ") || lower == "left" -> Maneuver.TURN_LEFT
-            lower.contains("turn right") || lower.startsWith("right ") || lower == "right" -> Maneuver.TURN_RIGHT
-            lower.contains("continue straight") || lower.contains("go straight") ||
-                lower.startsWith("straight") || lower.startsWith("continue") ||
-                lower.startsWith("head ") || lower.contains("stay on") -> Maneuver.STRAIGHT
+            Regex("""\bferry\b""").containsMatchIn(lower) && Regex("""\btrain\b""").containsMatchIn(lower) -> Maneuver.FERRY_TRAIN
+            Regex("""\bferry\b""").containsMatchIn(lower) -> Maneuver.FERRY
+            Regex("""\bsharp\s+left\b""").containsMatchIn(lower) -> Maneuver.SHARP_LEFT
+            Regex("""\bsharp\s+right\b""").containsMatchIn(lower) -> Maneuver.SHARP_RIGHT
+            Regex("""\b(?:slight|bear)\s+left\b""").containsMatchIn(lower) -> Maneuver.SLIGHT_LEFT
+            Regex("""\b(?:slight|bear)\s+right\b""").containsMatchIn(lower) -> Maneuver.SLIGHT_RIGHT
+            Regex("""\bfork\b""").containsMatchIn(lower) && hasLeft && !hasRight -> Maneuver.FORK_LEFT
+            Regex("""\bfork\b""").containsMatchIn(lower) && hasRight && !hasLeft -> Maneuver.FORK_RIGHT
+            Regex("""\b(?:exit|ramp)\b""").containsMatchIn(lower) && hasLeft && !hasRight -> Maneuver.RAMP_LEFT
+            Regex("""\b(?:exit|ramp)\b""").containsMatchIn(lower) && hasRight && !hasLeft -> Maneuver.RAMP_RIGHT
+            Regex("""\b(?:keep|stay)\s+left\b""").containsMatchIn(lower) -> Maneuver.KEEP_LEFT
+            Regex("""\b(?:keep|stay)\s+right\b""").containsMatchIn(lower) -> Maneuver.KEEP_RIGHT
+            Regex("""\bmerge\b""").containsMatchIn(lower) -> Maneuver.MERGE
+            Regex("""\bturn\s+left\b""").containsMatchIn(lower) || lower == "left" || Regex("""^left\b""").containsMatchIn(lower) -> Maneuver.TURN_LEFT
+            Regex("""\bturn\s+right\b""").containsMatchIn(lower) || lower == "right" || Regex("""^right\b""").containsMatchIn(lower) -> Maneuver.TURN_RIGHT
+            Regex("""\b(?:continue\s+straight|go\s+straight|straight|continue|stay\s+on)\b""").containsMatchIn(lower) ||
+                Regex("""^head\b""").containsMatchIn(lower) -> Maneuver.STRAIGHT
             else -> return null
         }
         return Classified(maneuver)
     }
 
     private fun extractRoad(instruction: String): String? {
-        val cleaned = instruction.substringBefore('·').substringBefore('•').trim()
-        val match = roadSeparatorRegex.find(cleaned)
+        val primary = secondaryClauseRegex.replace(instruction.substringBefore('·').substringBefore('•'), "").trim()
+        val match = roadSeparatorRegex.find(primary)
         return match?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
     }
 }

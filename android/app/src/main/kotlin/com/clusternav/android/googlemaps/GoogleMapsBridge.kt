@@ -108,6 +108,7 @@ class GoogleMapsBridge(
     private var active = false
     private var session: SessionId? = null
     private var generation = RouteGeneration(0)
+    private var activeNavNotificationKey: String? = null
     private var lastRawNotification: RawNavigationNotification? = null
 
     override fun start() {
@@ -142,6 +143,7 @@ class GoogleMapsBridge(
         pollJob = null
         locationSource?.release(LocationOwner.GOOGLE_MAPS)
         freshnessGuard.clear()
+        activeNavNotificationKey = null
         lastRawNotification = null
         val ownedSession = session
         session = null
@@ -159,6 +161,7 @@ class GoogleMapsBridge(
         if (!active) return
         if (!accessCheckProvider()) {
             freshnessGuard.clear()
+            activeNavNotificationKey = null
             lastRawNotification = null
             clearDashboard(GoogleMapsClearCause.LISTENER_DISCONNECTED)
             return
@@ -176,6 +179,7 @@ class GoogleMapsBridge(
         if (match == null) {
             if (lastRawNotification != null || freshnessGuard.hasActiveTurn) {
                 freshnessGuard.clear()
+                activeNavNotificationKey = null
                 lastRawNotification = null
                 clearDashboard(GoogleMapsClearCause.REMOVED)
             }
@@ -183,6 +187,7 @@ class GoogleMapsBridge(
         }
         val (item, turnResult) = match
         lastRawNotification = item.raw
+        activeNavNotificationKey = item.raw.notificationKey
         publishTurn(item.raw.notificationKey, turnResult)
     }
 
@@ -297,6 +302,13 @@ class GoogleMapsBridge(
             iconMatcher = iconMatcher
         )
         if (result == GoogleMapsParseResult.Ignored) return
+        if (raw.notificationKey != null &&
+            activeNavNotificationKey != null &&
+            raw.notificationKey != activeNavNotificationKey &&
+            result is GoogleMapsParseResult.Clear
+        ) {
+            return
+        }
 
         lastRawNotification = raw
         if (captureBuffer.enabled) {
@@ -367,6 +379,7 @@ class GoogleMapsBridge(
             return
         }
         val snapshot = result.parsed.toSnapshot(currentSession, generation, now, now)
+        activeNavNotificationKey = notificationKey
         coordinator.receive(snapshot)
         _state.value = NavigationSourceState(
             mode = NavigationMode.GOOGLE_MAPS,
@@ -378,10 +391,12 @@ class GoogleMapsBridge(
         )
     }
 
-    fun onNotificationRemoved(packageName: String) {
+    fun onNotificationRemoved(packageName: String, key: String? = null) {
         if (packageName != GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE) return
         if (!active) return
+        if (key != null && activeNavNotificationKey != null && key != activeNavNotificationKey) return
         freshnessGuard.clear()
+        activeNavNotificationKey = null
         lastRawNotification = null
         clearDashboard(GoogleMapsClearCause.REMOVED)
     }
@@ -389,6 +404,7 @@ class GoogleMapsBridge(
     fun onListenerDisconnected() {
         if (!active) return
         freshnessGuard.clear()
+        activeNavNotificationKey = null
         clearDashboard(GoogleMapsClearCause.LISTENER_DISCONNECTED)
     }
 

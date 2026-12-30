@@ -31,7 +31,7 @@ class ClusterNotificationListener : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         sbn ?: return
-        bridge?.onNotificationRemoved(sbn.packageName)
+        bridge?.onNotificationRemoved(sbn.packageName, sbn.key)
     }
 
     override fun onListenerDisconnected() {

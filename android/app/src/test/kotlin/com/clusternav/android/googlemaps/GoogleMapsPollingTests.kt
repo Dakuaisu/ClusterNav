@@ -130,4 +130,47 @@ class GoogleMapsPollingTests {
         bridge.stop()
         assertFalse(location.activeOwners.contains(LocationOwner.GOOGLE_MAPS))
     }
+
+    @Test
+    fun ignoresRemovalOfOtherGoogleMapsNotificationAndReadsExistingNavOnStart() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val clock = ManualClock(initialWallMs = 1_767_000_000_000L)
+        val coordinator = SessionCoordinator(clock, SessionConfiguration(freshness = 5.seconds))
+        val scope = TestScope(StandardTestDispatcher())
+
+        val downloadNotif = ExtractedNotification(
+            raw = RawNavigationNotification(
+                packageName = GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE,
+                postedAtWallMs = clock.wallNowMs,
+                isOngoing = true,
+                title = "Downloading offline map",
+                text = "Uttarakhand",
+                notificationKey = "download-key"
+            )
+        )
+        val navNotif = navNotification("300 m", "Turn right onto Ring Rd", clock.wallNowMs, key = "real-nav-key")
+
+        val bridge = GoogleMapsBridge(
+            context = app,
+            clock = clock,
+            coordinator = coordinator,
+            drivingSideProvider = { DrivingSide.LEFT },
+            scope = scope,
+            activeNotificationsProvider = { listOf(downloadNotif, navNotif) },
+            accessCheckProvider = { true }
+        )
+
+        // Reads the active navigation notification already present on start, skipping the download alert.
+        bridge.start()
+        assertTrue(coordinator.intent is DashboardIntent.Guidance)
+
+        // Removing the unrelated download notification MUST NOT clear the dashboard.
+        bridge.onNotificationRemoved(GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE, "download-key")
+        assertTrue(coordinator.intent is DashboardIntent.Guidance)
+
+        // Removing the tracked navigation notification MUST clear the dashboard.
+        bridge.onNotificationRemoved(GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE, "real-nav-key")
+        assertTrue(coordinator.intent is DashboardIntent.Clear)
+        bridge.stop()
+    }
 }
