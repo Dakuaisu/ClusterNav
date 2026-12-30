@@ -20,6 +20,7 @@ final class GarageStore {
     static let maxFuelEntries = 500
     static let maxServiceItems = 20
     private static let checkpointInterval: TimeInterval = 60
+    private static let pendingUnlinksKey = "garagePendingDashboardUnlinks"
 
     private var contents = Contents()
     private(set) var isBlocked = false
@@ -30,19 +31,21 @@ final class GarageStore {
     var selectedBike: GarageBike? { bikes.first { $0.id == selectedBikeID } }
 
     @ObservationIgnored private let file: RecordFile<Contents>
+    @ObservationIgnored private let defaults: UserDefaults
     private var accumulator = RideAccumulator()
     private var recordingBike: UUID?
     @ObservationIgnored private var lastCheckpoint: Date?
     @ObservationIgnored private var recovering = false
     @ObservationIgnored var onChange: (() -> Void)?
 
-    init(directory: URL, now: Date, io: RecordIO = .real) {
+    init(directory: URL, now: Date, defaults: UserDefaults = .standard, io: RecordIO = .real) {
         file = RecordFile(directory: directory, name: "garage.json", schemaVersion: 1, maxBytes: 512 * 1_024, io: io)
+        self.defaults = defaults
         open()
     }
 
     func reopen() {
-        if file.isUnavailable || recovering { open() }
+        if isBlocked { open() } else { retryPendingUnlinks() }
     }
 
     func estimatedOdometer(for id: UUID) -> Double? {
@@ -66,13 +69,20 @@ final class GarageStore {
             }
             contents = loaded
             (isBlocked, recovering, problem) = (false, false, nil)
+            let unlinks = pendingDashboardUnlinks
+            let unlinked = Self.removeLinks(unlinks, from: &contents)
+            let hasRecovery = contents.pending != nil
             if let pending = contents.pending, let index = contents.bikes.firstIndex(where: { $0.id == pending.bike }) {
                 contents.bikes[index].odometerKm += pending.kilometres
                 contents.pending = nil
-                if !save() {
+            }
+            if unlinked || hasRecovery {
+                if !save(clearing: unlinks) {
                     contents = loaded
-                    (isBlocked, recovering) = (true, true)
+                    if hasRecovery { (isBlocked, recovering) = (true, true) }
                 }
+            } else {
+                clearPendingUnlinks(unlinks)
             }
         } catch {
             isBlocked = true
@@ -108,9 +118,10 @@ final class GarageStore {
     }
 
     @discardableResult
-    private func save() -> Bool {
+    private func save(clearing unlinks: Set<UUID> = []) -> Bool {
         do {
             try file.save(contents)
+            clearPendingUnlinks(unlinks)
             problem = file.backupExclusionFailed ? "The garage was saved, but couldn't be excluded from backups." : nil
             onChange?()
             return true
@@ -123,10 +134,55 @@ final class GarageStore {
     private func change(_ update: (inout Contents) -> Bool) -> Bool {
         guard !isBlocked else { return false }
         let before = contents
+        let unlinks = pendingDashboardUnlinks
+        Self.removeLinks(unlinks, from: &contents)
         guard update(&contents), valid(contents) else { contents = before; return false }
-        if save() { return true }
+        if save(clearing: unlinks) { return true }
         contents = before
         return false
+    }
+
+    private var pendingDashboardUnlinks: Set<UUID> {
+        Set((defaults.stringArray(forKey: Self.pendingUnlinksKey) ?? []).compactMap(UUID.init(uuidString:)))
+    }
+
+    private func storePendingUnlinks(_ ids: Set<UUID>) {
+        if ids.isEmpty { defaults.removeObject(forKey: Self.pendingUnlinksKey) }
+        else { defaults.set(ids.map(\.uuidString).sorted(), forKey: Self.pendingUnlinksKey) }
+    }
+
+    private func clearPendingUnlinks(_ ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        storePendingUnlinks(pendingDashboardUnlinks.subtracting(ids))
+    }
+
+    @discardableResult
+    private static func removeLinks(_ ids: Set<UUID>, from contents: inout Contents) -> Bool {
+        var changed = false
+        for index in contents.bikes.indices {
+            if let id = contents.bikes[index].linkedBikeID, ids.contains(id) {
+                contents.bikes[index].linkedBikeID = nil
+                changed = true
+            }
+        }
+        return changed
+    }
+
+    private func retryPendingUnlinks() {
+        var unlinks = pendingDashboardUnlinks
+        guard !unlinks.isEmpty else { return }
+        guard bikes.contains(where: { $0.linkedBikeID.map { unlinks.contains($0) } ?? false }) else {
+            clearPendingUnlinks(unlinks)
+            return
+        }
+        guard flush() else { return }
+        unlinks = pendingDashboardUnlinks
+        guard !unlinks.isEmpty else { return }
+        if bikes.contains(where: { $0.linkedBikeID.map { unlinks.contains($0) } ?? false }) {
+            _ = change { _ in true }
+        } else {
+            clearPendingUnlinks(unlinks)
+        }
     }
 
     @discardableResult
@@ -211,13 +267,22 @@ final class GarageStore {
 
     @discardableResult
     func unlinkDashboard(_ id: UUID) -> Bool {
+        guard !isBlocked else { return false }
+        guard bikes.contains(where: { $0.linkedBikeID == id }) else { return true }
         guard flush() else { return false }
+        guard bikes.contains(where: { $0.linkedBikeID == id }) else { return true }
         return change { value in
             for index in value.bikes.indices where value.bikes[index].linkedBikeID == id {
                 value.bikes[index].linkedBikeID = nil
             }
             return true
         }
+    }
+
+    func forgetDashboard(_ id: UUID) {
+        guard !unlinkDashboard(id) else { return }
+        var unlinks = pendingDashboardUnlinks
+        if unlinks.insert(id).inserted { storePendingUnlinks(unlinks) }
     }
 
     func add(_ fix: LocationFix, now: Date, connectedBikeID: UUID? = nil) {
@@ -264,6 +329,7 @@ final class GarageStore {
             recordingBike = nil
             lastCheckpoint = nil
             (isBlocked, recovering, problem) = (false, false, nil)
+            clearPendingUnlinks(pendingDashboardUnlinks)
             onChange?()
         } catch {
             problem = "Couldn't remove the stored garage."

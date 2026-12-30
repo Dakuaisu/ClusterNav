@@ -544,7 +544,7 @@ final class AppModel {
         inbox = IncomingInbox(directory: deps.storage, now: now)
         links = IncomingLinkRouter(inbox: inbox, clock: clock, timers: deps.timers)
         history = RideHistoryStore(directory: deps.storage, now: now, defaults: defaults)
-        garage = GarageStore(directory: deps.storage, now: now)
+        garage = GarageStore(directory: deps.storage, now: now, defaults: defaults)
         garageReminders = GarageReminders(store: garage, scheduler: deps.reminderScheduler, defaults: defaults)
         let expiryReminders = VaultExpiryReminders(scheduler: deps.reminderScheduler, defaults: defaults, now: { clock.wallNow })
         vault = DocumentVault(directory: deps.storage, keys: deps.vaultKeys, timers: deps.timers, reminders: expiryReminders)
@@ -1367,7 +1367,7 @@ final class AppModel {
     /// With the results of checking it, and the key it gave.
     func forgetBike() {
         if let id = bike.rememberedBikeID {
-            guard garage.unlinkDashboard(id) else { return }
+            garage.forgetDashboard(id)
             setup.forget(id)
         }
         bike.forgetBike()

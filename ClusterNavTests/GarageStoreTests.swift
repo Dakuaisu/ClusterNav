@@ -16,6 +16,13 @@ private final class GarageWrites: @unchecked Sendable {
     }
 }
 
+private final class GarageWriteCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    var count: Int { lock.lock(); defer { lock.unlock() }; return value }
+    func increment() { lock.lock(); defer { lock.unlock() }; value += 1 }
+}
+
 @MainActor
 struct GarageStoreTests {
     private let storage = TestStorage.directory()
@@ -59,22 +66,252 @@ struct GarageStoreTests {
         #expect(!blocked.isBlocked && blocked.bikes == [first])
     }
 
-    /// Forgetting a dashboard waits until its garage link can be removed safely.
-    @Test func forgettingADashboardWaitsForTheGarageToReopen() throws {
+    @Test func forgettingADashboardDoesNotWaitForTheGarageToReopen() throws {
         let dashboard = UUID(), store = GarageStore(directory: storage, now: start)
-        #expect(store.addBike(bike(linked: dashboard)))
+        let linked = bike(linked: dashboard), unrelated = bike("Other", linked: UUID())
+        #expect(store.addBike(linked))
+        #expect(store.addBike(unrelated))
         let url = storage.appendingPathComponent("garage.json")
+        let original = try Data(contentsOf: url)
         try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: url.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path) }
         let h = RideHarness(storage: storage)
         h.model.bike.select(DiscoveredBike(id: dashboard, name: "Tourer", rssi: 0))
-        #expect(h.model.garage.isBlocked)
+        #expect(h.model.garage.isBlocked && h.model.bike.rememberedBikeID == dashboard)
         h.model.forgetBike()
-        #expect(h.model.bike.rememberedBikeID == dashboard)
+        #expect(h.model.bike.rememberedBikeID == nil && h.model.garage.isBlocked)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        let beforeReopen = try Data(contentsOf: url)
+        #expect(beforeReopen == original)
         h.model.storageBecameAvailable()
+        var unlinked = linked
+        unlinked.linkedBikeID = nil
+        #expect(!h.model.garage.isBlocked && h.model.bike.rememberedBikeID == nil)
+        #expect(h.model.garage.bikes == [unlinked, unrelated] && h.model.garage.selectedBikeID == linked.id)
+        let reopened = GarageStore(directory: storage, now: start)
+        #expect(reopened.bikes == [unlinked, unrelated] && reopened.selectedBikeID == linked.id)
+    }
+
+    @Test func forgettingWhileGarageIsLockedDefersUnlinkAcrossRelaunch() throws {
+        let dashboard = UUID(), store = GarageStore(directory: storage, now: start)
+        let linked = bike(linked: dashboard), unrelated = bike("Other", linked: UUID())
+        #expect(store.addBike(linked))
+        #expect(store.addBike(unrelated))
+        let url = storage.appendingPathComponent("garage.json")
+        let original = try Data(contentsOf: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: url.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path) }
+        let first = RideHarness(storage: storage)
+        first.model.bike.select(DiscoveredBike(id: dashboard, name: "Tourer", rssi: 0))
+        #expect(first.model.garage.isBlocked && first.model.bike.rememberedBikeID == dashboard)
+        first.model.forgetBike()
+        #expect(first.model.bike.rememberedBikeID == nil && first.model.garage.isBlocked)
+        let relaunched = RideHarness(storage: storage, defaults: first.defaults)
+        #expect(relaunched.model.garage.isBlocked && relaunched.model.bike.rememberedBikeID == nil)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        let beforeReopen = try Data(contentsOf: url)
+        #expect(beforeReopen == original)
+        relaunched.model.storageBecameAvailable()
+        var unlinked = linked
+        unlinked.linkedBikeID = nil
+        #expect(!relaunched.model.garage.isBlocked && relaunched.model.bike.rememberedBikeID == nil)
+        #expect(relaunched.model.garage.bikes == [unlinked, unrelated] && relaunched.model.garage.selectedBikeID == linked.id)
+        let reopened = GarageStore(directory: storage, now: start)
+        #expect(reopened.bikes == [unlinked, unrelated] && reopened.selectedBikeID == linked.id)
+    }
+
+    @Test func forgettingWithADamagedGarageDefersUnlinkAcrossRelaunch() throws {
+        let dashboard = UUID(), store = GarageStore(directory: storage, now: start)
+        let linked = bike(linked: dashboard), unrelated = bike("Other", linked: UUID())
+        #expect(store.addBike(linked))
+        #expect(store.addBike(unrelated))
+        let url = storage.appendingPathComponent("garage.json")
+        let original = try Data(contentsOf: url), damaged = Data("damaged garage".utf8)
+        try damaged.write(to: url, options: .atomic)
+        let first = RideHarness(storage: storage)
+        first.model.bike.select(DiscoveredBike(id: dashboard, name: "Tourer", rssi: 0))
+        #expect(first.model.garage.isBlocked && first.model.garage.isDiscardable)
+        #expect(first.model.bike.rememberedBikeID == dashboard)
+        first.model.forgetBike()
+        #expect(first.model.bike.rememberedBikeID == nil && first.model.garage.isBlocked)
+        let afterForget = try Data(contentsOf: url)
+        #expect(afterForget == damaged)
+        let stillDamaged = RideHarness(storage: storage, defaults: first.defaults)
+        #expect(stillDamaged.model.garage.isBlocked && stillDamaged.model.bike.rememberedBikeID == nil)
+        let afterRelaunch = try Data(contentsOf: url)
+        #expect(afterRelaunch == damaged)
+        try original.write(to: url, options: .atomic)
+        let repaired = RideHarness(storage: storage, defaults: first.defaults)
+        var unlinked = linked
+        unlinked.linkedBikeID = nil
+        #expect(!repaired.model.garage.isBlocked && repaired.model.bike.rememberedBikeID == nil)
+        #expect(repaired.model.garage.bikes == [unlinked, unrelated] && repaired.model.garage.selectedBikeID == linked.id)
+        let reopened = GarageStore(directory: storage, now: start)
+        #expect(reopened.bikes == [unlinked, unrelated] && reopened.selectedBikeID == linked.id)
+    }
+
+    @Test func forgettingSucceedsWhenTheGarageWriteFails() throws {
+        let dashboard = UUID(), linked = bike(linked: dashboard), unrelated = bike("Other", linked: UUID())
+        let h = RideHarness(storage: storage)
+        #expect(h.model.garage.addBike(linked) && h.model.garage.addBike(unrelated))
+        h.model.bike.select(DiscoveredBike(id: dashboard, name: "Tourer", rssi: 0))
+        let url = storage.appendingPathComponent("garage.json"), backup = storage.appendingPathComponent("garage-copy.json")
+        let original = try Data(contentsOf: url)
+        try original.write(to: backup, options: .atomic)
+        try FileManager.default.removeItem(at: url)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        defer {
+            if let bytes = try? Data(contentsOf: backup) {
+                try? FileManager.default.removeItem(at: url)
+                try? bytes.write(to: url, options: .atomic)
+            }
+        }
+        #expect(!h.model.garage.isBlocked && h.model.bike.rememberedBikeID == dashboard)
         h.model.forgetBike()
-        #expect(h.model.bike.rememberedBikeID == nil && h.model.garage.bikes.first?.linkedBikeID == nil)
+        #expect(h.model.bike.rememberedBikeID == nil && h.model.garage.bikes == [linked, unrelated])
+        #expect(h.model.garage.problem != nil)
+        let afterFailure = try Data(contentsOf: backup)
+        #expect(afterFailure == original)
+        try FileManager.default.removeItem(at: url)
+        try original.write(to: url, options: .atomic)
+        try FileManager.default.removeItem(at: backup)
+        let relaunched = RideHarness(storage: storage, defaults: h.defaults)
+        var unlinked = linked
+        unlinked.linkedBikeID = nil
+        #expect(relaunched.model.bike.rememberedBikeID == nil)
+        #expect(relaunched.model.garage.bikes == [unlinked, unrelated] && relaunched.model.garage.selectedBikeID == linked.id)
+    }
+
+    @Test func multipleForgottenDashboardsAreUnlinkedAfterRelaunch() throws {
+        let firstID = UUID(), secondID = UUID(), unknownID = UUID()
+        let first = bike("First", linked: firstID), second = bike("Second", linked: secondID)
+        let unrelated = bike("Other", linked: UUID()), store = GarageStore(directory: storage, now: start)
+        #expect(store.addBike(first) && store.addBike(second) && store.addBike(unrelated))
+        let url = storage.appendingPathComponent("garage.json")
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: url.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path) }
+        let h = RideHarness(storage: storage)
+        #expect(h.model.garage.isBlocked)
+        for id in [firstID, secondID, unknownID] {
+            h.model.bike.select(DiscoveredBike(id: id, name: "Tourer", rssi: 0))
+            #expect(h.model.bike.rememberedBikeID == id)
+            h.model.forgetBike()
+            #expect(h.model.bike.rememberedBikeID == nil)
+        }
+        let relaunched = RideHarness(storage: storage, defaults: h.defaults)
+        #expect(relaunched.model.garage.isBlocked)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        relaunched.model.storageBecameAvailable()
+        var firstUnlinked = first, secondUnlinked = second
+        firstUnlinked.linkedBikeID = nil
+        secondUnlinked.linkedBikeID = nil
+        #expect(relaunched.model.garage.bikes == [firstUnlinked, secondUnlinked, unrelated])
+        let newFirst = bike("New First", linked: firstID), newUnknown = bike("New Unknown", linked: unknownID)
+        #expect(relaunched.model.garage.addBike(newFirst) && relaunched.model.garage.addBike(newUnknown))
+        let again = RideHarness(storage: storage, defaults: h.defaults)
+        #expect(again.model.garage.bikes == [firstUnlinked, secondUnlinked, unrelated, newFirst, newUnknown])
+    }
+
+    @Test func failedUnlinksSurviveRelaunchAndApplyBeforeTheNextSave() throws {
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let writes = GarageWrites(), io = RecordIO(write: { try writes.write($0, to: $1) }, excludeFromBackup: { _ in })
+        let firstID = UUID(), secondID = UUID()
+        let first = bike("First", linked: firstID), second = bike("Second", linked: secondID)
+        let unrelated = bike("Other", linked: UUID())
+        let store = GarageStore(directory: storage, now: start, defaults: defaults, io: io)
+        #expect(store.addBike(first) && store.addBike(second) && store.addBike(unrelated))
+        let url = storage.appendingPathComponent("garage.json"), original = try Data(contentsOf: url)
+        writes.setFailing(true)
+        store.forgetDashboard(firstID)
+        store.forgetDashboard(secondID)
+        #expect(store.bikes == [first, second, unrelated])
+        let afterFailure = try Data(contentsOf: url)
+        #expect(afterFailure == original)
+        let relaunched = GarageStore(directory: storage, now: start, defaults: defaults, io: io)
+        #expect(relaunched.bikes == [first, second, unrelated])
+        let afterRelaunch = try Data(contentsOf: url)
+        #expect(afterRelaunch == original)
+        writes.setFailing(false)
+        let newFirst = bike("New First", linked: firstID)
+        #expect(relaunched.addBike(newFirst))
+        var firstUnlinked = first, secondUnlinked = second
+        firstUnlinked.linkedBikeID = nil
+        secondUnlinked.linkedBikeID = nil
+        #expect(relaunched.bikes == [firstUnlinked, secondUnlinked, unrelated, newFirst])
+        let again = GarageStore(directory: storage, now: start, defaults: defaults, io: io)
+        #expect(again.bikes == [firstUnlinked, secondUnlinked, unrelated, newFirst])
+    }
+
+    @Test func failedUnlinkIsRetriedWhenTheGarageReopens() throws {
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let writes = GarageWrites(), io = RecordIO(write: { try writes.write($0, to: $1) }, excludeFromBackup: { _ in })
+        let dashboard = UUID(), linked = bike(linked: dashboard), unrelated = bike("Other", linked: UUID())
+        let store = GarageStore(directory: storage, now: start, defaults: defaults, io: io)
+        #expect(store.addBike(linked) && store.addBike(unrelated))
+        writes.setFailing(true)
+        store.forgetDashboard(dashboard)
+        #expect(store.bikes == [linked, unrelated])
+        writes.setFailing(false)
+        store.reopen()
+        var unlinked = linked
+        unlinked.linkedBikeID = nil
+        #expect(store.bikes == [unlinked, unrelated] && store.selectedBikeID == linked.id)
+        let reopened = GarageStore(directory: storage, now: start, defaults: defaults, io: io)
+        #expect(reopened.bikes == [unlinked, unrelated] && reopened.selectedBikeID == linked.id)
+        let again = GarageStore(directory: storage, now: start, defaults: defaults, io: io)
+        #expect(again.bikes == [unlinked, unrelated])
+    }
+
+    @Test func failedUnlinkAndCheckpointRecoverWithoutLosingDistance() throws {
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let writes = GarageWrites(), io = RecordIO(write: { try writes.write($0, to: $1) }, excludeFromBackup: { _ in })
+        let dashboard = UUID(), linked = bike(linked: dashboard)
+        let store = GarageStore(directory: storage, now: start, defaults: defaults, io: io)
+        #expect(store.addBike(linked))
+        store.add(fix(0, at: 0), now: start)
+        store.add(fix(100, at: 60), now: start.addingTimeInterval(60))
+        writes.setFailing(true)
+        store.forgetDashboard(dashboard)
+        #expect(store.bikes == [linked])
+        let reopened = GarageStore(directory: storage, now: start, defaults: defaults, io: io)
+        #expect(reopened.isBlocked && reopened.bikes == [linked])
+        writes.setFailing(false)
+        reopened.reopen()
+        let reading = try #require(reopened.bikes.first?.odometerKm)
+        #expect(!reopened.isBlocked && abs(reading - 1_000.1) < 0.002)
+        #expect(reopened.bikes.first?.linkedBikeID == nil)
+        let again = GarageStore(directory: storage, now: start, defaults: defaults, io: io)
+        #expect(again.bikes.first?.odometerKm == reading && again.bikes.first?.linkedBikeID == nil)
+    }
+
+    @Test func forgettingADashboardDoesNotCreateAnUnusedGarage() {
+        let h = RideHarness(storage: storage), dashboard = UUID()
+        let url = storage.appendingPathComponent("garage.json")
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+        h.model.bike.select(DiscoveredBike(id: dashboard, name: "Tourer", rssi: 0))
+        #expect(h.model.bike.rememberedBikeID == dashboard)
+        h.model.forgetBike()
+        #expect(h.model.bike.rememberedBikeID == nil)
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+    }
+
+    @Test func unlinkingAnUnusedGarageDoesNotWrite() {
+        let writes = GarageWriteCounter()
+        let io = RecordIO(write: { _, _ in writes.increment() }, excludeFromBackup: { _ in })
+        let store = GarageStore(directory: storage, now: start, io: io)
+        #expect(!store.isBlocked && store.bikes.isEmpty)
+        #expect(store.unlinkDashboard(UUID()))
+        #expect(writes.count == 0)
+    }
+
+    @Test func unlinkingAnUnrelatedDashboardDoesNotWrite() {
+        let writes = GarageWriteCounter()
+        let io = RecordIO(write: { _, _ in writes.increment() }, excludeFromBackup: { _ in })
+        let store = GarageStore(directory: storage, now: start, io: io), first = bike(linked: UUID())
+        #expect(store.addBike(first))
+        #expect(writes.count == 1)
+        #expect(store.unlinkDashboard(UUID()))
+        #expect(writes.count == 1 && store.bikes == [first])
     }
 
     /// A stopped app's last checkpoint is applied exactly once on reopening.
