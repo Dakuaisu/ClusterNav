@@ -215,4 +215,119 @@ class PackDownloadAndProbeTests {
         }
         composeRule.onNodeWithText("Offline routing failed its self-check (error 442). Remove and re-download the region.").assertIsDisplayed()
     }
+
+    @Test
+    fun routingProbeRunsImmediatelyWhenRoutingPackIsInstalledAfterRestart() {
+        val dir = Files.createTempDirectory("pack-probe-install-").toFile()
+        val scope = TestScope(StandardTestDispatcher())
+        val folder = PackFolder(dir)
+        val buildId = "b-2026-1"
+        val tileDir = folder.tiles(buildId).apply { mkdirs() }
+        File(tileDir, "0.gph").writeBytes(byteArrayOf(1, 2, 3))
+        val listFile = folder.list("in-uk", buildId)
+        listFile.parentFile?.mkdirs()
+        listFile.writeText("0.gph\t3\n")
+
+        val region = com.clusternav.core.packs.PackRegion(
+            id = "in-uk",
+            name = "Uttarakhand",
+            group = "India",
+            cells = com.clusternav.core.packs.PackCells(listOf(listOf(474, 1028, 1029))),
+            routing = com.clusternav.core.packs.RoutingPart(
+                file = "in-uk-routing.tar",
+                bytes = 3L,
+                sha256 = "abc",
+                tiles = 1,
+                probe = com.clusternav.core.packs.RoutingPart.Probe(
+                    from = com.clusternav.core.packs.RoutingPart.Place(28.60, 77.20),
+                    to = com.clusternav.core.packs.RoutingPart.Place(28.62, 77.22)
+                )
+            )
+        )
+        val routingBuild = com.clusternav.core.packs.RoutingBuild(buildId, "3.9", "2026-12")
+        val pending = PackManifest.Pending(
+            source = region,
+            part = PackManifest.Part.ROUTING,
+            routing = routingBuild,
+            address = "https://example.invalid/in-uk-routing.tar",
+            mobileData = false,
+            isVerified = true
+        )
+        val manifest = PackManifest(pending = listOf(pending), routing = routingBuild)
+        val json = kotlinx.serialization.json.Json { encodeDefaults = true }
+        File(folder.root, "manifest.json").writeText(json.encodeToString(PackManifest.serializer(), manifest))
+
+        var openCalls = 0
+        val engine = object : RawRouteEngine {
+            override fun open(tileDirectory: File, cacheBytes: Long) { openCalls += 1 }
+            override fun close() {}
+            override fun route(requestJson: String): String = com.clusternav.android.navigation.FakeRawRouteEngine().route(requestJson)
+        }
+        val packs = OfflinePackStore(dir, catalogueAddress = null, scope = scope)
+        val router = OnDeviceRouter(packs, engine, scope)
+        packs.changeRoutingTiles = { change, done -> router.changeRoutingTiles(change, done) }
+        packs.onRoutingInstalled = { router.warmUp() }
+        packs.start()
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (router.state.value != RouterState.Ready && System.currentTimeMillis() < deadline) {
+            scope.testScheduler.runCurrent()
+            Thread.sleep(15)
+        }
+        assertTrue("Expected routing probe to open tiles and transition to Ready on install, got ${router.state.value}, openCalls=$openCalls", router.state.value == RouterState.Ready)
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun offlinePackStoreReattachesMissingPendingDownloadsOnStart() {
+        val dir = Files.createTempDirectory("pack-reattach-").toFile()
+        val scope = TestScope(StandardTestDispatcher())
+        val folder = PackFolder(dir)
+        val region = com.clusternav.core.packs.PackRegion(
+            id = "in-ncr",
+            name = "Delhi NCR",
+            group = "India",
+            cells = com.clusternav.core.packs.PackCells(listOf(listOf(474, 1028, 1029))),
+            map = com.clusternav.core.packs.MapPart(
+                build = "m1",
+                minZoom = 0,
+                maxZoom = 14,
+                file = "in-ncr.pmtiles",
+                bytes = 128L,
+                sha256 = "abc"
+            )
+        )
+        val pending = PackManifest.Pending(
+            source = region,
+            part = PackManifest.Part.MAP,
+            address = "https://example.invalid/in-ncr.pmtiles",
+            mobileData = false
+        )
+        val manifest = PackManifest(pending = listOf(pending))
+        folder.make(folder.root)
+        File(folder.root, "manifest.json").writeText(
+            kotlinx.serialization.json.Json { encodeDefaults = true }.encodeToString(PackManifest.serializer(), manifest)
+        )
+
+        val reattached = mutableListOf<String>()
+        val fakeTransfers = object : PackTransfers {
+            override var onProgress: ((String, Long, Long) -> Unit)? = null
+            override var onFinished: ((String, File) -> Unit)? = null
+            override var onFailed: ((String, PackTransferFailure) -> Unit)? = null
+            override fun start(file: String, url: String, expectedBytes: Long, mobileData: Boolean, folder: PackFolder) {}
+            override fun stop(file: String, folder: PackFolder, onStopped: (Long) -> Unit) = onStopped(0L)
+            override fun running(): List<String> = emptyList()
+            override fun reattach(pending: List<PackManifest.Pending>, folder: PackFolder) {
+                reattached.addAll(pending.map { it.file })
+            }
+        }
+        val store = OfflinePackStore(dir, catalogueAddress = null, transfers = fakeTransfers, scope = scope)
+        store.start()
+        val deadline = System.currentTimeMillis() + 3_000L
+        while (reattached.isEmpty() && System.currentTimeMillis() < deadline) {
+            scope.testScheduler.runCurrent()
+            Thread.sleep(15)
+        }
+        assertEquals(listOf("in-ncr.pmtiles"), reattached)
+        dir.deleteRecursively()
+    }
 }

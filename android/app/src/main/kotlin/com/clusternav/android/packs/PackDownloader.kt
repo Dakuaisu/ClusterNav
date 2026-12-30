@@ -23,6 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -54,6 +55,7 @@ interface PackTransfers {
     fun start(file: String, url: String, expectedBytes: Long, mobileData: Boolean, folder: PackFolder)
     fun stop(file: String, folder: PackFolder, onStopped: (received: Long) -> Unit)
     fun running(): List<String>
+    fun reattach(pending: List<PackManifest.Pending>, folder: PackFolder) {}
 }
 
 class NoPackTransfers : PackTransfers {
@@ -132,6 +134,40 @@ class OkHttpPackDownloader(
             .distinct()
             .sorted()
 
+    override fun reattach(pending: List<PackManifest.Pending>, folder: PackFolder) {
+        val ctx = context ?: return
+        if (!useWorkManager || pending.isEmpty()) return
+        scope.launch(Dispatchers.IO) {
+            val wm = runCatching { WorkManager.getInstance(ctx) }.getOrNull() ?: return@launch
+            for (item in pending) {
+                val info = runCatching {
+                    wm.getWorkInfosForUniqueWork(workName(item.file)).get()?.firstOrNull()
+                }.getOrNull() ?: continue
+                when (info.state) {
+                    WorkInfo.State.ENQUEUED,
+                    WorkInfo.State.RUNNING,
+                    WorkInfo.State.BLOCKED -> {
+                        observeWorker(ctx, item.file, item.bytes, folder)
+                    }
+                    WorkInfo.State.SUCCEEDED -> {
+                        val loc = info.outputData.getString(PackDownloadWorker.KEY_LOCATION)
+                            ?.let(::File) ?: folder.download(item.file)
+                        if (loc.exists()) {
+                            onFinished?.invoke(item.file, loc)
+                        }
+                    }
+                    WorkInfo.State.FAILED -> {
+                        if (!stopping.remove(item.file)) {
+                            val failure = decodeFailure(info.outputData.getString(PackDownloadWorker.KEY_FAILURE))
+                            onFailed?.invoke(item.file, failure)
+                        }
+                    }
+                    WorkInfo.State.CANCELLED -> Unit
+                }
+            }
+        }
+    }
+
     private fun enqueueWorker(
         ctx: Context,
         file: String,
@@ -177,6 +213,7 @@ class OkHttpPackDownloader(
                                 ?.let(::File) ?: folder.download(file)
                             observers.remove(file)
                             onFinished?.invoke(file, loc)
+                            cancel()
                         }
                         WorkInfo.State.FAILED -> {
                             observers.remove(file)
@@ -184,15 +221,18 @@ class OkHttpPackDownloader(
                                 val failure = decodeFailure(info.outputData.getString(PackDownloadWorker.KEY_FAILURE))
                                 onFailed?.invoke(file, failure)
                             }
+                            cancel()
                         }
                         WorkInfo.State.CANCELLED -> {
                             observers.remove(file)
+                            cancel()
                         }
                         else -> Unit
                     }
                 }
             } catch (_: CancellationException) {
             } catch (_: Exception) {
+            } finally {
                 observers.remove(file)
             }
         }
@@ -265,7 +305,9 @@ class PackDownloadWorker(
             return Result.success(Data.Builder().putString(KEY_LOCATION, existing.absolutePath).build())
         }
 
-        setForeground(buildForegroundInfo(applicationContext, file, folder.partial(file).length(), expectedBytes))
+        runCatching {
+            setForeground(buildForegroundInfo(applicationContext, file, folder.partial(file).length(), expectedBytes))
+        }
         var lastReportMs = 0L
         val outcome = executeDownload(
             client = OkHttpPackDownloader.defaultClient(),

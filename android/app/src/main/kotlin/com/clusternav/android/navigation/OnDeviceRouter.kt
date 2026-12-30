@@ -48,6 +48,13 @@ class OnDeviceRouter(
 
     fun hasAnyTiles(): Boolean = packs.routingTiles != null
 
+    fun warmUp() {
+        val tiles = packs.routingTiles ?: return
+        executor.execute {
+            runCatching { ensureOpenLocked(tiles) }
+        }
+    }
+
     fun route(query: DirectionsQuery, callback: (RouteResult<List<PlannedCandidate>>) -> Unit) {
         val tiles = packs.routingTiles
         if (!canAnswer || tiles == null || !packs.routingCovers(query.origin) || !packs.routingCovers(query.destination)) {

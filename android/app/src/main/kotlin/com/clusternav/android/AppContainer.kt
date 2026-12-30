@@ -190,6 +190,9 @@ class AppContainer(
         packStore.changeRoutingTiles = { change, done ->
             router.changeRoutingTiles(change, done)
         }
+        packStore.onRoutingInstalled = {
+            router.warmUp()
+        }
         packStore.start()
         recoveryStore.onDiscard = { heldRoutes.clearAll() }
         savedPlacesStore.onChanged = { updateWidgetSnapshot() }

@@ -101,6 +101,7 @@ class OfflinePackStore(
     val usesMobileData: StateFlow<Boolean> = _usesMobileData.asStateFlow()
 
     var onMapPacksChange: (() -> Unit)? = null
+    var onRoutingInstalled: (() -> Unit)? = null
     var isMapFileOpen: (File) -> Boolean = { false }
     var changeRoutingTiles: ((change: () -> Unit, done: () -> Unit) -> Unit) = { change, done ->
         worker.execute {
@@ -768,6 +769,7 @@ class OfflinePackStore(
                 }
                 routable = _manifest.value
                 markDone(part)
+                onRoutingInstalled?.invoke()
                 worker.execute { PackFolder.delete(folder.download(part.file)) }
             } else {
                 routable = _manifest.value
@@ -821,7 +823,9 @@ class OfflinePackStore(
         changeRouting(updated, {
             PackFolder.delete(folder.build(old.build))
             archives.forEach(PackFolder::delete)
-        }) {}
+        }) {
+            onRoutingInstalled?.invoke()
+        }
         bump()
     }
 
@@ -889,6 +893,7 @@ class OfflinePackStore(
                                         _manifest.value = target
                                         routable = target
                                         markDone(part)
+                                        onRoutingInstalled?.invoke()
                                         bump()
                                         endRoutingJob()
                                     }
@@ -908,6 +913,10 @@ class OfflinePackStore(
                             }
                         }
                     }
+                }
+                val missingPending = snapshot.pending.filter { pendingStates[it.file] == "missing" }
+                if (missingPending.isNotEmpty()) {
+                    transfers.reattach(missingPending, folder)
                 }
                 changeBuildIfComplete()
                 snapshot.routing?.build?.let { b -> leftOver.forEach { removeRouting(it, b) } }
