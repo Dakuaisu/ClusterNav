@@ -581,6 +581,31 @@ struct CrashDetectorTests {
         #expect(confirmedAt == [11_000])
     }
 
+    @Test(arguments: [-1.0, 1.0])
+    func resumedMeasuredStopChecksThePreviousAnchor(direction: Double) {
+        var tuning = CrashTuning()
+        tuning.filterAlpha = 1
+        var detector = CrashDetector(tuning: tuning)
+        var confirmedAt: [Int] = []
+        for ms in stride(from: 0, through: 12_000, by: 100) {
+            var received: [CrashDetector.Event] = []
+            if ms == 0 || ms == 1_000 {
+                received += detector.accept(fix(ms, speed: 9), at: time(ms))
+            } else if ms == 2_000 || ms == 3_000 {
+                received += detector.accept(positionFix(ms, accuracy: 5, speed: 0), at: time(ms))
+            } else if ms == 4_000 || ms == 5_000 {
+                received += detector.accept(positionFix(ms, northMetres: direction * Double(ms - 3_000) / 100,
+                                                        accuracy: 20), at: time(ms))
+            } else if ms >= 6_000, ms.isMultiple(of: 1_000) {
+                received += detector.accept(positionFix(ms, northMetres: direction * 30, accuracy: 5, speed: 0), at: time(ms))
+            }
+            let total = ms == 1_000 ? CrashVector(x: 0, y: 0, z: -5) : CrashVector(x: 0, y: 0, z: -1)
+            received += detector.accept(motion(ms, total: total), at: time(ms))
+            if !crashes(received).isEmpty { confirmedAt.append(ms) }
+        }
+        #expect(confirmedAt == [11_000])
+    }
+
     @Test func stationaryPositionsCannotOverrideTheDropOrMotionGuards() {
         let drop = replayPositions(freeFall: true) { positionFix($0) }
         let moving = replayPositions(rotating: true) { positionFix($0) }

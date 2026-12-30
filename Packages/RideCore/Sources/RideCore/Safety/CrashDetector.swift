@@ -78,6 +78,9 @@ public struct CrashDetector: Sendable {
             guard value > tuning.maximumStoppedSpeed, fix.measuredAt >= current.startedAt else { return [] }
         }
         if var current = candidate {
+            let moved = value <= tuning.maximumStoppedSpeed && fix.measuredAt >= current.startedAt
+                && (credibleMovement(from: current.measuredStopPosition, to: fix, at: now)
+                    || credibleMovement(from: current.lastPosition, to: fix, at: now))
             current.positions.reset()
             if fix.measuredAt >= current.startedAt, sample.horizontalAccuracy > 0,
                current.lastPosition.map({ fix.measuredAt > $0.measuredAt }) ?? true {
@@ -85,7 +88,7 @@ public struct CrashDetector: Sendable {
             }
             if value <= tuning.maximumStoppedSpeed, fix.measuredAt >= current.startedAt {
                 current.measuredStopPosition = fix
-                if current.stoppedSince == nil || previous.map({ $0.metresPerSecond > tuning.maximumStoppedSpeed
+                if moved || current.stoppedSince == nil || previous.map({ $0.metresPerSecond > tuning.maximumStoppedSpeed
                     || $0.measuredAt < current.startedAt }) ?? true {
                     current.stoppedSince = fix.measuredAt
                     current.stillSince = nil
