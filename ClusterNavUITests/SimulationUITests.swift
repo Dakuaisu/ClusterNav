@@ -388,7 +388,7 @@ final class SimulationUITests: XCTestCase {
         settings.tap()
         XCTAssertTrue(app.segmentedControls["voiceStylePicker"].waitForExistence(timeout: 5))
         let recovery = app.switches["recoveryToggle"]
-        for _ in 0..<4 where !recovery.isHittable { app.swipeUp() }
+        for _ in 0..<8 where !recovery.isHittable { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(openDisclosure(recovery, alert: app.alerts["Keep interrupted rides?"]), "turning it on explains first")
         app.alerts.buttons["Cancel"].tap()
         let support = app.descendants(matching: .any)["supportLink"]
