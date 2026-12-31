@@ -70,7 +70,7 @@ class HondaKeyStore(context: Context) {
             PersistResult.FAILED -> false
         }
         if (!ok) {
-            prefs.edit().remove(name).commit()
+            prefs.edit(commit = true) { remove(name) }
         }
         _problem.value = if (ok) {
             null
