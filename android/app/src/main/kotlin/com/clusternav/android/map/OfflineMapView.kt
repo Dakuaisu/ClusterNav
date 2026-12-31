@@ -479,6 +479,7 @@ fun OfflineMapView(
     scene: OfflineMapScene,
     modifier: Modifier = Modifier,
     packFiles: List<File> = listOf(packFile),
+    creditStartPadding: Dp = 10.dp,
     creditBottomPadding: Dp = 10.dp,
     onLongPress: (Coordinate) -> Unit = {},
     onUserMovedMap: () -> Unit = {},
@@ -612,7 +613,7 @@ fun OfflineMapView(
             fontSize = 11.sp,
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = 10.dp, bottom = creditBottomPadding)
+                .padding(start = creditStartPadding, bottom = creditBottomPadding)
                 .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
                 .clickable(onClick = onCreditsClick)
                 .padding(horizontal = 8.dp, vertical = 4.dp)

@@ -133,6 +133,7 @@ fun RideScreen(
     val settings by settingsStore.settings.collectAsState()
     val ownState by ownNav.ui.collectAsState()
     val locationGranted by ownNav.locationGrantedFlow.collectAsState()
+    val locationEnabled by ownNav.locationEnabled.collectAsState()
     val bikeState by bikeLink.state.collectAsState()
     val packRevision by packStore.revision.collectAsState()
     val googleRunning by googleMapsBridge.isRunning.collectAsState()
@@ -370,12 +371,13 @@ fun RideScreen(
                         add(MapPin("dest", it.coordinate, it.label, "default"))
                     }
                 }
-                val pose = if (ownState.phase == OwnRidePhase.NAVIGATING && riderCoord != null) {
+                val poseCentre = if (ownState.isSimulating) ownState.activeRouteLine.firstOrNull() else riderCoord
+                val pose = if (ownState.phase == OwnRidePhase.NAVIGATING && poseCentre != null) {
                     MapCameraPose(
-                        centre = riderCoord,
+                        centre = poseCentre,
                         distanceMetres = ownState.cameraDistanceMetres,
                         pitch = ownState.cameraPitch,
-                        heading = ownState.riderSample?.travelCourse ?: 0.0
+                        heading = if (ownState.isSimulating) 150.0 else (ownState.riderSample?.travelCourse ?: 0.0)
                     )
                 } else {
                     null
@@ -414,6 +416,7 @@ fun RideScreen(
                     packFiles = installedPackFiles,
                     scene = scene,
                     modifier = Modifier.fillMaxSize(),
+                    creditStartPadding = if (showPlanningPanel && isWidePanel) panelWidthDp + 22.dp else 10.dp,
                     creditBottomPadding = mapCreditBottom,
                     onLongPress = { coord ->
                         if (ownState.phase != OwnRidePhase.NAVIGATING) {
@@ -663,15 +666,17 @@ fun RideScreen(
                         }
 
                         val voiceHeld by ownNav.voice.heldReason.collectAsState()
+                        val androidContext = androidx.compose.ui.platform.LocalContext.current
                         PreRideReadyCard(
                             routeReady = activePackFile != null,
                             routeLabel = if (activePackFile != null) {
                                 val count = packStore.installed.size
                                 "$count ${if (count == 1) "region" else "regions"}"
                             } else "Missing",
-                            positionReady = locationGranted && ownState.riderSample != null,
+                            positionReady = locationGranted && locationEnabled && ownState.riderSample != null,
                             positionLabel = when {
                                 !locationGranted -> "Permission off"
+                                !locationEnabled -> "Location off"
                                 ownState.riderSample != null -> "Ready"
                                 else -> "Waiting"
                             },
@@ -692,13 +697,17 @@ fun RideScreen(
                                             Manifest.permission.ACCESS_COARSE_LOCATION
                                         )
                                     )
+                                } else if (!locationEnabled) {
+                                    runCatching {
+                                        androidContext.startActivity(
+                                            android.content.Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                                        )
+                                    }
                                 }
                             },
                             onBikeClick = onOpenBikeTab,
                             onAudioClick = onOpenSettings
                         )
-
-                        val androidContext = androidx.compose.ui.platform.LocalContext.current
                         fun submitSearchOrLink(raw: String) {
                             val trimmed = raw.trim()
                             if (trimmed.isEmpty()) return

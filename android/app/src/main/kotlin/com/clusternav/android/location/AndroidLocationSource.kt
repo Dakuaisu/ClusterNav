@@ -51,6 +51,7 @@ class AndroidLocationSource(
 
     private val providersReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
+            _locationEnabled.value = isLocationEnabled()
             if (shouldRunUpdates()) {
                 startUpdatesIfNeeded()
             }
@@ -64,6 +65,11 @@ class AndroidLocationSource(
 
     private val _permissionGranted = MutableStateFlow(hasFinePermission())
     val permissionGranted: StateFlow<Boolean> = _permissionGranted.asStateFlow()
+
+    private val _locationEnabled = MutableStateFlow(isLocationEnabled())
+    val locationEnabled: StateFlow<Boolean> = _locationEnabled.asStateFlow()
+
+    fun isLocationEnabled(): Boolean = runCatching { manager.isLocationEnabled }.getOrDefault(false)
 
     private val _latestSample = MutableStateFlow<LocationSample?>(null)
     val latestSample: StateFlow<LocationSample?> = _latestSample.asStateFlow()
@@ -151,6 +157,7 @@ class AndroidLocationSource(
 
     fun refreshPermission() {
         _permissionGranted.value = hasFinePermission()
+        _locationEnabled.value = isLocationEnabled()
         if (shouldRunUpdates()) {
             startUpdatesIfNeeded()
         } else if (running || providersReceiverRegistered) {

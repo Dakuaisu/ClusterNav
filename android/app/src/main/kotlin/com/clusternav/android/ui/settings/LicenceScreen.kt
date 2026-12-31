@@ -34,12 +34,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LicenceScreen(onBack: () -> Unit) {
+fun LicenceScreen(
+    onBack: () -> Unit,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+) {
     val context = LocalContext.current
     val tabs = remember {
         listOf(
@@ -50,13 +54,11 @@ fun LicenceScreen(onBack: () -> Unit) {
     }
     var selected by remember { mutableIntStateOf(0) }
     var blocks by remember { mutableStateOf<List<String>?>(null) }
-    val listState = rememberLazyListState()
 
     LaunchedEffect(selected) {
         blocks = null
-        listState.scrollToItem(0)
         val assetPath = tabs[selected].second
-        blocks = withContext(Dispatchers.IO) {
+        blocks = withContext(ioDispatcher) {
             try {
                 val text = context.assets.open(assetPath).bufferedReader().use { it.readText() }
                 text.split("\n\n").map { it.trimEnd() }.filter { it.isNotEmpty() }.ifEmpty { listOf(text) }
@@ -98,18 +100,21 @@ fun LicenceScreen(onBack: () -> Unit) {
                     CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
                 }
             } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(loaded) { block ->
-                        Text(
-                            block,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace
-                        )
+                androidx.compose.runtime.key(selected) {
+                    val listState = rememberLazyListState()
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(loaded) { block ->
+                            Text(
+                                block,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
                     }
                 }
             }

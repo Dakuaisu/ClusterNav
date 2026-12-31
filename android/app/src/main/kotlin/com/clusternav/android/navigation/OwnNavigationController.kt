@@ -276,6 +276,9 @@ class OwnNavigationController(
     val locationGrantedFlow: StateFlow<Boolean>
         get() = location.permissionGranted
 
+    val locationEnabled: StateFlow<Boolean>
+        get() = location.locationEnabled
+
     fun hasNotificationPermission(): Boolean = location.hasNotificationPermission()
 
     var onDiagnosticsEvent: ((DiagnosticsLog.Event) -> Unit)? = null
