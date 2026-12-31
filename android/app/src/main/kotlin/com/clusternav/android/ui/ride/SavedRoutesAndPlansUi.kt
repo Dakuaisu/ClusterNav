@@ -256,6 +256,15 @@ fun SavedRoutesSection(
                                     },
                                     modifier = Modifier.fillMaxWidth()
                                 ) { Text("Ride it in reverse") }
+                                if (route.generated == true) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            routeLibrary.keepGenerated(route.id)
+                                            expandedId = null
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text("Keep this round trip") }
+                                }
                                 if (route.canShareWithoutEnds) {
                                     OutlinedButton(
                                         onClick = {

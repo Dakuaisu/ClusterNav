@@ -3,6 +3,7 @@ package com.clusternav.core.routing
 import com.clusternav.core.destinations.Coordinate
 import com.clusternav.core.destinations.FavouritesList
 import com.clusternav.core.domain.roundHalfAwayFromZero
+import com.clusternav.core.guidance.RoutePolyline
 import kotlinx.serialization.Serializable
 import org.xml.sax.Attributes
 import org.xml.sax.EntityResolver
@@ -84,6 +85,53 @@ data class GPXFile(
         const val MINIMUM_SPACING_METRES = 5.0
         const val MAX_AVERAGE_SPACING_METRES = 200.0
         const val MINIMUM_GAP_METRES = 100.0
+
+        fun generated(
+            points: List<Coordinate>,
+            name: String? = null,
+            seconds: Double? = null
+        ): GPXFile {
+            val dense = densified(points)
+            val line = thinned(listOf(dense)).firstOrNull().orEmpty()
+            if (line.size < 2) throw Problem.NoLine()
+            val steps = (0 until line.size - 1).map { i -> line[i].distanceTo(line[i + 1]) }
+            val distance = steps.sum()
+            if (distance < 100.0) throw Problem.NoLine()
+            val duration = seconds?.takeIf { it.isFinite() && it > 0.0 }
+            return GPXFile(
+                name = name?.take(FavouritesList.MAX_LABEL_LENGTH),
+                points = line,
+                distanceMetres = distance,
+                gaps = emptyList(),
+                longestGapMetres = steps.maxOrNull() ?: 0.0,
+                recordedSeconds = duration,
+                elevation = null,
+                waypoints = emptyList()
+            )
+        }
+
+        private fun densified(points: List<Coordinate>): List<Coordinate> {
+            if (points.size < 2) return points
+            val total = (0 until points.size - 1).sumOf { i -> points[i].distanceTo(points[i + 1]) }
+            val spacing = maxOf(100.0, total / 8_000.0)
+            val out = mutableListOf<Coordinate>()
+            for (i in 0 until points.size - 1) {
+                val a = points[i]
+                val b = points[i + 1]
+                out.add(a)
+                val dist = a.distanceTo(b)
+                val count = maxOf(1, kotlin.math.ceil(dist / spacing).toInt())
+                val dLat = b.latitude - a.latitude
+                val dLon = RoutePolyline.turn(a.longitude, b.longitude)
+                for (s in 1 until count) {
+                    val t = s.toDouble() / count.toDouble()
+                    val lon = RoutePolyline.turn(0.0, a.longitude + dLon * t)
+                    Coordinate.of(a.latitude + dLat * t, lon)?.let { out.add(it) }
+                }
+            }
+            out.add(points.last())
+            return out
+        }
 
         fun parse(data: ByteArray): GPXFile {
             if (data.size > MAX_BYTES) throw Problem.TooLarge()

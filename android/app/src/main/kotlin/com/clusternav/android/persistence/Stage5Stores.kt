@@ -225,7 +225,8 @@ data class SavedRoute(
     val recordedSeconds: Double? = null,
     val elevation: ElevationProfile? = null,
     val ends: List<Coordinate>? = null,
-    val hasMiddle: Boolean? = null
+    val hasMiddle: Boolean? = null,
+    val generated: Boolean? = null
 ) {
     val importedAtMs: Long get() = createdAtMs
     val canShareWithoutEnds: Boolean get() = hasMiddle ?: (distanceMetres >= 2_500.0)
@@ -367,6 +368,56 @@ class RouteLibrary(storageDir: File) {
             runCatching { lineFile(id).delete() }
             "Couldn't save the route on this phone."
         }
+    }
+
+    fun addGenerated(file: GPXFile, keep: Boolean, nowMs: Long): Pair<String?, String?> {
+        if (_isBlocked.value) return null to (_problem.value ?: "Couldn't save the route on this phone.")
+        val replaced = _routes.value.filter { it.generated == true }
+        val retained = _routes.value.filterNot { it.generated == true }
+        if (retained.size >= MAX_ROUTES) {
+            return null to "You already have $MAX_ROUTES saved routes. Remove one first."
+        }
+        val uuid = UUID.randomUUID()
+        val id = uuid.toString()
+        val route = SavedRoute(
+            id = id,
+            name = (file.name?.trim()?.takeIf { it.isNotEmpty() } ?: "Round trip").take(FavouritesList.MAX_LABEL_LENGTH),
+            points = emptyList(),
+            gaps = file.gaps,
+            waypoints = file.waypoints,
+            distanceMetres = file.distanceMetres,
+            createdAtMs = nowMs,
+            longestGapMetres = file.longestGapMetres,
+            recordedSeconds = file.recordedSeconds,
+            elevation = file.elevation,
+            ends = listOf(file.points.first(), file.points.last()),
+            hasMiddle = GPXExport.withoutEnds(file.points, file.gaps, emptyList(), uuid) != null,
+            generated = if (keep) null else true
+        )
+        return try {
+            writeLine(id, file.points)
+            val next = listOf(route) + retained
+            if (!persistIndex(next)) {
+                runCatching { lineFile(id).delete() }
+                null to "Couldn't save the route on this phone."
+            } else {
+                _routes.value = next
+                if (replaced.any { it.id == cached?.first }) cached = null
+                replaced.forEach { runCatching { lineFile(it.id).delete() } }
+                id to null
+            }
+        } catch (_: Exception) {
+            runCatching { lineFile(id).delete() }
+            null to "Couldn't save the route on this phone."
+        }
+    }
+
+    fun keepGenerated(id: String): Boolean {
+        val target = _routes.value.firstOrNull { it.id == id && it.generated == true } ?: return false
+        val next = _routes.value.map { if (it.id == target.id) it.copy(generated = null) else it }
+        if (!persistIndex(next)) return false
+        _routes.value = next
+        return true
     }
 
     fun add(route: SavedRoute): String? {

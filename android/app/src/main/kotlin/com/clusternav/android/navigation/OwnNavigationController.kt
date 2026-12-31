@@ -220,6 +220,7 @@ class OwnNavigationController(
 
     private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
     private val routeStyle = RouteStyleCoordinator(scope)
+    val loopCoordinator = LoopCoordinator(scope)
     private var thermalListener: Any? = null
     private var engine: GuidanceEngine? = null
     private var routeLine: RouteLine? = null
@@ -907,6 +908,75 @@ class OwnNavigationController(
             RideDestination(coordinate = it.coordinate, label = it.label, provenance = DestinationProvenance.SAVED)
         }
         planTo(finalDest, stops = planStops)
+    }
+
+    fun canOfferRoundTrip(): Boolean =
+        _ui.value.phase == OwnRidePhase.IDLE &&
+            !_ui.value.isSimulating &&
+            !isOtherModeActive() &&
+            packs.routingTiles != null &&
+            routeGatePolicyAllows()
+
+    fun findRoundTrips(kilometres: Int, direction: com.clusternav.core.routing.LoopDirection) {
+        if (!canOfferRoundTrip()) {
+            loopCoordinator.unavailable("Round trips are not available right now.")
+            return
+        }
+        if (!location.hasFinePermission()) {
+            loopCoordinator.unavailable("Location access is off. Allow location access, then try again.")
+            return
+        }
+        val fix = location.latestFix.value
+        val sample = fix?.sample?.takeIf {
+            clock.now < fix.expiresAt && it.horizontalAccuracy.isFinite() && it.horizontalAccuracy <= 50.0
+        }
+        if (sample == null) {
+            loopCoordinator.unavailable("No current GPS fix. Move to open sky and try again.")
+            return
+        }
+        val here = sample.coordinate
+        if (!router.canRoute(here, here)) {
+            loopCoordinator.unavailable(
+                "Round trips are worked out on the phone and need the offline map of this area. Get it in Ride settings, Offline maps."
+            )
+            return
+        }
+        val s = settingsStore.settings.value
+        val prefs = RoutePreferences(s.avoidTolls, s.avoidHighways, s.routeCurviness, s.prefersPaved)
+        loopCoordinator.start(
+            from = here,
+            distanceMetres = kilometres.coerceIn(10, 300) * 1_000.0,
+            direction = direction,
+            preferences = prefs,
+            routeLeg = { query, cb -> router.route(query, cb) },
+            eligible = { canOfferRoundTrip() }
+        )
+    }
+
+    fun rideRoundTrip(id: Int, keep: Boolean): Boolean {
+        if (!canOfferRoundTrip() || loopCoordinator.ui.value.isSearching) return false
+        val cand = loopCoordinator.ui.value.candidates.firstOrNull { it.id == id } ?: return false
+        val library = routeLibrary ?: run {
+            loopCoordinator.unavailable("That round trip could not be saved.")
+            return false
+        }
+        val file = try {
+            com.clusternav.core.routing.GPXFile.generated(
+                points = cand.points,
+                name = "Round trip",
+                seconds = cand.route.expectedTravelSeconds
+            )
+        } catch (_: Exception) {
+            loopCoordinator.unavailable("That round trip could not be saved.")
+            return false
+        }
+        val (savedId, err) = library.addGenerated(file, keep = keep, nowMs = clock.wallNowMs)
+        if (savedId == null) {
+            loopCoordinator.unavailable(err ?: "That round trip could not be saved.")
+            return false
+        }
+        rideRoute(SavedRouteRef(id = savedId))
+        return true
     }
 
     fun savedRoutesLeadingTo(coordinate: Coordinate): List<SavedRouteRef> =
@@ -2474,6 +2544,7 @@ class OwnNavigationController(
 
     private fun cancelPendingRoute() {
         routeStyle.cancel()
+        loopCoordinator.cancel()
         val job = pendingRouteJob
         val cancel = pendingRouteCancel
         pendingRouteJob = null

@@ -219,6 +219,7 @@ fun RideScreen(
     var searchResults by remember { mutableStateOf<List<FoundPlace>>(emptyList()) }
     var searchMessage by remember { mutableStateOf<String?>(null) }
     var shortcutSetup by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<ShortcutTarget?>(null) }
+    var showRoundTripSheet by remember { mutableStateOf(false) }
     var editingPreviewStops by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var previewLongPressedPlace by remember { mutableStateOf<RideDestination?>(null) }
     var savingPlan by remember { mutableStateOf(false) }
@@ -239,6 +240,16 @@ fun RideScreen(
                 ownNav.confirmDestination(lbl, fav, shortcut, stops, savedPlacesStore)
             },
             onCancel = { ownNav.cancelDestination() }
+        )
+        return
+    }
+
+    if (showRoundTripSheet) {
+        RoundTripScreen(
+            loop = ownNav.loopCoordinator,
+            onFind = { km, dir -> ownNav.findRoundTrips(km, dir) },
+            onPick = { id, keep -> ownNav.rideRoundTrip(id, keep) },
+            onDismiss = { showRoundTripSheet = false }
         )
         return
     }
@@ -1120,6 +1131,14 @@ fun RideScreen(
                                 OutlinedButton(onClick = onOpenGroupSheet, modifier = Modifier.weight(1f)) {
                                     Text("Group ride")
                                 }
+                            }
+                        }
+                        if (ownNav.canOfferRoundTrip()) {
+                            OutlinedButton(
+                                onClick = { showRoundTripSheet = true },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Round trip · Find a loop back here")
                             }
                         }
                         TextButton(onClick = { ownNav.startSimulationRide() }) {
