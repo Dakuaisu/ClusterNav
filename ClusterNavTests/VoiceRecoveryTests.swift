@@ -57,6 +57,15 @@ struct VoiceRecoveryTests {
         #expect(speech.texts.last == "Ravi: needs help")
     }
 
+    @Test func routineNewsDoesNotReplaceAWaitingWarning() {
+        let speech = FakeSpeech(), voice = VoiceGuide(speech: speech, audio: FakeAudio())
+        voice.announce(SpokenLine("Something long.", ""))
+        voice.announce(SpokenLine("Pothole ahead.", ""), importance: .essential)
+        voice.announce(SpokenLine("Rain ahead.", ""), importance: .routine)
+        speech.finish()
+        #expect(speech.texts == ["Something long.", "Pothole ahead."])
+    }
+
     /// Routine news must not wait behind a direction in Essential style.
     @Test func essentialStyleDropsRoutineNewsButKeepsCallsForHelp() {
         voice.style = .essential

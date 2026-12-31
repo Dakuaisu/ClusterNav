@@ -699,11 +699,16 @@ final class GroupRide {
     private func announce(_ event: GroupRoster.Event) {
         let line: SpokenLine
         var importance = VoiceGuide.Importance.routine
+        var relevant: (() -> Bool)?
         switch event {
         case .joined(let rider): return show("\(Self.called(rider)) joined")
         case .left(let rider): return show("\(Self.called(rider)) left the group")
         case .note(let id, let rider, let kind):
-            if kind == .help { importance = .urgent }
+            if kind == .help {
+                importance = .urgent
+                // Taken back or read meanwhile, it isn't said any more.
+                relevant = { [weak self] in self?.calls.contains { $0.rider == id } ?? false }
+            }
             line = SpokenLine("\(Self.called(rider)): \(Self.label(kind))",
                               "\(Self.called(rider, in: .spanish)): \(Self.label(kind, in: .spanish))")
             if kind == .help {
@@ -736,7 +741,7 @@ final class GroupRide {
             return
         }
         show(line.english)
-        speak?(line, importance, nil)
+        speak?(line, importance, relevant)
     }
 
     private func show(_ text: String, for rider: UUID? = nil) {

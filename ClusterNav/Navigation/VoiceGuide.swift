@@ -73,8 +73,8 @@ final class VoiceGuide {
         case interruption, speakerFallback
     }
 
-    /// Nothing but another urgent one takes the place of an urgent one that waits.
-    enum Importance { case urgent, essential, routine }
+    /// Nothing less important takes the place of one that waits.
+    enum Importance: Int { case routine, essential, urgent }
 
     private(set) var holds: Set<Hold> = []
     private(set) var outputName: String
@@ -302,7 +302,9 @@ final class VoiceGuide {
             return
         }
         guard current == nil else {
-            if announcement?.importance != .urgent || news.importance == .urgent { announcement = news }
+            if let waiting = announcement, waiting.importance.rawValue > news.importance.rawValue,
+               waiting.validUntil.map({ now() < $0 }) ?? true, waiting.whileRelevant?() ?? true { return }
+            announcement = news
             return
         }
         announcement = nil

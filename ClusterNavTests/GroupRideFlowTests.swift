@@ -388,6 +388,22 @@ struct GroupRideFlowTests {
         #expect(!me.model.group.mark(.gravel))
     }
 
+    @Test func aCallForHelpTakenBackWhileWaitingIsNotSpoken() throws {
+        try joinBoth()
+        me.model.group.speak = { [voice = me.model.voice] line, importance, relevant in
+            voice.announce(line, importance: importance, whileRelevant: relevant)
+        }
+        me.model.voice.announce(SpokenLine("Something long.", ""))
+        #expect(friend.model.group.say(.help))
+        wait(3)
+        #expect(me.model.group.someoneNeedsHelp)
+        #expect(friend.model.group.say(.allGood))
+        wait(3)
+        #expect(!me.model.group.someoneNeedsHelp)
+        me.speech.finish()
+        #expect(!me.speech.texts.contains { $0.contains("needs help") } && me.speech.texts.last == "Ravi: all good")
+    }
+
     @Test func aHazardPassedWhileWaitingIsNotSpoken() throws {
         try joinBoth()
         move(me, to: start)
