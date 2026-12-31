@@ -158,7 +158,7 @@ struct GarageView: View {
         } header: {
             Text("Service")
         } footer: {
-            Text("Intervals are suggestions, not a service history. Check your motorcycle's maintenance schedule. Up to \(GarageStore.maxServiceItems) services per bike.")
+            Text("Intervals are suggestions, not a service history. Older records are unchanged, but need a confirmed date and odometer before due estimates or reminders. Check your motorcycle's maintenance schedule. Up to \(GarageStore.maxServiceItems) services per bike.")
         }
         Section {
             if let average = bike.recentFuelAverage {
