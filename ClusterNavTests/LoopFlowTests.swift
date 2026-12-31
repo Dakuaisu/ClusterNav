@@ -5,22 +5,26 @@ import Testing
 
 @MainActor
 struct LoopFlowTests {
+    private let list = URL(string: "https://packs.example.org/v1/catalog.json")!
+
     private func answer(_ leg: (from: Coordinate, to: Coordinate, answer: @MainActor (PlannedCandidate?) -> Void)) {
         let points = [leg.from, leg.to], distance = leg.from.distance(to: leg.to)
         let route = PlannedRoute(steps: [PlannedStep(points: points, instructions: "")], expectedTravelSeconds: distance / 10)
         leg.answer(PlannedCandidate(route: route, line: points,
                                     option: RouteOption(id: 0, name: "Road", distanceMetres: distance,
-                                                        expectedSeconds: distance / 10, hasTolls: false, hasHighways: false)))
+                                                        expectedSeconds: distance / 10, hasTolls: false, hasHighways: false, source: .onDevice)))
     }
 
     @Test func chosenLoopIsSavedThenUsesTheExistingSavedRouteFlow() throws {
-        let h = RideHarness()
+        let h = RideHarness(), legs = LoopLegs()
+        h.model.packs.catalogueAddress = list
+        h.model.loopDirections = { _ in legs }
         let sample = LocationSample(coordinate: h.spy.origin, horizontalAccuracy: 5, timestamp: h.clock.wallNow)
         h.spy.lastFix = AdmittedFix(sample: sample, measuredAt: h.clock.now, expiresAt: h.clock.now + .seconds(5))
         h.model.findRoundTrips(kilometres: 40, direction: .north)
         var answered = 0
         while h.model.loop.isSearching, answered < 30 {
-            let leg = h.spy.legs[answered]
+            let leg = legs.legs[answered]
             answered += 1
             answer(leg)
             h.timers.advance(by: .seconds(3))
@@ -34,15 +38,17 @@ struct LoopFlowTests {
         #expect(h.model.routeFile(stored.id, withoutEnds: false) != nil)
     }
 
-    @Test func roundTripsRequireLiveUnmeteredChoosingAndAFreshOnlineFix() {
+    @Test func roundTripsRequireLiveUnmeteredChoosingAFreshFixAndAnOfflineMap() {
         let h = RideHarness()
+        #expect(!h.model.canOfferRoundTrip, "a build without offline maps can't find any")
+        h.model.packs.catalogueAddress = list
         #expect(h.model.canOfferRoundTrip)
         h.model.findRoundTrips(kilometres: 40, direction: .north)
         #expect(h.spy.legs.isEmpty && h.model.loop.message?.contains("GPS") == true)
-        h.connectivity.set(false)
+        let sample = LocationSample(coordinate: h.spy.origin, horizontalAccuracy: 5, timestamp: h.clock.wallNow)
+        h.spy.lastFix = AdmittedFix(sample: sample, measuredAt: h.clock.now, expiresAt: h.clock.now + .seconds(5))
         h.model.findRoundTrips(kilometres: 40, direction: .north)
-        #expect(h.spy.legs.isEmpty && h.model.loop.message?.contains("connection") == true)
-        h.connectivity.set(true)
+        #expect(h.spy.legs.isEmpty && !h.model.loop.isSearching && h.model.loop.message?.contains("offline map") == true)
         h.model.setSimulationMode(true)
         #expect(!h.model.canOfferRoundTrip)
         h.model.setSimulationMode(false)
@@ -54,6 +60,7 @@ struct LoopFlowTests {
                                                                  liveNavigationAuthorized: true, provenStatusProfile: nil),
                                defaults: UserDefaults(suiteName: "LoopMetered-\(UUID())")!, provider: spy,
                                dependencies: .virtual(timers))
+        metered.packs.catalogueAddress = list
         #expect(!metered.canOfferRoundTrip)
     }
 }

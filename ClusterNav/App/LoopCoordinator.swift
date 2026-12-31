@@ -17,7 +17,7 @@ final class LoopCoordinator {
     private(set) var completedLegs = 0
     private(set) var message: String?
     @ObservationIgnored private let timers: RideTimers
-    @ObservationIgnored private weak var provider: (any LiveNavigationProvider)?
+    @ObservationIgnored private var directions: (any DirectionsClient)?
     @ObservationIgnored private var next: TimerToken?
     @ObservationIgnored private var requestActive = false
     @ObservationIgnored private var runID = UUID()
@@ -30,8 +30,9 @@ final class LoopCoordinator {
 
     init(timers: RideTimers) { self.timers = timers }
 
+    /// `directions` have to be the phone's own: the result may be kept and shared, which Apple's terms forbid for its routes.
     func start(from origin: Coordinate, distanceMetres: Double, direction: LoopDirection, preferences: RoutePreferences,
-               provider: any LiveNavigationProvider, eligible: @escaping () -> Bool) {
+               directions: any DirectionsClient, eligible: @escaping () -> Bool) {
         cancel()
         candidates = []
         completedLegs = 0
@@ -40,10 +41,10 @@ final class LoopCoordinator {
         targetMetres = distanceMetres
         self.direction = direction
         self.preferences = preferences
-        self.provider = provider
+        self.directions = directions
         self.eligible = eligible
         rings = LoopPlanner.rings(from: origin, distanceMetres: distanceMetres, direction: direction)
-        guard rings.count == 3, eligible() else { return finish("A round trip needs a current position and a connection.") }
+        guard rings.count == 3, eligible() else { return finish("A round trip needs a current position.") }
         isSearching = true
         calculate(ring: 0, points: rings[0], leg: 0, legs: [], original: nil, id: runID)
     }
@@ -52,15 +53,10 @@ final class LoopCoordinator {
         runID = UUID()
         next?.cancel()
         next = nil
-        if requestActive { provider?.cancelLegCalculation() }
+        if requestActive { directions?.cancel() }
         requestActive = false
         isSearching = false
-        provider = nil
-    }
-
-    func connectionLost() {
-        guard isSearching else { return }
-        finish("No connection. Try again when you have signal.")
+        directions = nil
     }
 
     func clear() {
@@ -77,19 +73,17 @@ final class LoopCoordinator {
 
     private func calculate(ring: Int, points: [Coordinate], leg: Int, legs: [PlannedCandidate],
                            original: Candidate?, id: UUID) {
-        guard id == runID, isSearching, eligible(), let provider else {
-            if id == runID, isSearching { finish("The round trip was interrupted. Try again when you have signal.") }
+        guard id == runID, isSearching, eligible(), let directions else {
+            if id == runID, isSearching { finish("The round trip was interrupted. Try again.") }
             return
         }
         requestActive = true
-        provider.calculateLeg(from: points[leg], to: points[leg + 1], preferences: preferences) { [weak self] answer in
+        directions.calculate(DirectionsQuery(origin: points[leg], destination: points[leg + 1], avoidTolls: preferences.avoidTolls,
+                                             avoidHighways: preferences.avoidHighways, alternatives: false)) { [weak self] result in
             guard let self, id == runID, isSearching else { return }
             requestActive = false
-            guard eligible() else { return finish("The round trip was interrupted. Try again when you have signal.") }
-            guard let answer else {
-                if let original { candidates.append(original); candidates.sort { $0.rating.value > $1.rating.value } }
-                return finish("A road couldn't be found or Apple is limiting requests. Try again later.")
-            }
+            guard eligible() else { return finish("The round trip was interrupted. Try again.") }
+            guard let answer = (try? result.get())?.first, answer.isDrawableOffApple else { return complete(ring: ring, candidate: original, id: id) }
             completedLegs += 1
             let found = legs + [answer]
             if leg + 1 < points.count - 1 {
@@ -121,13 +115,13 @@ final class LoopCoordinator {
                 calculate(ring: ring + 1, points: rings[ring + 1], leg: 0, legs: [], original: nil, id: id)
             }
         } else {
-            finish(candidates.isEmpty ? "The roads returned did not form a complete loop." : nil)
+            finish(candidates.isEmpty ? "No round trip was found on the maps on this phone. Try another direction or a shorter distance." : nil)
         }
     }
 
     private func schedule(_ action: @escaping @MainActor () -> Void) {
         next?.cancel()
-        next = timers.schedule(after: .seconds(3), action)
+        next = timers.schedule(after: .milliseconds(50), action)
     }
 
     private func candidate(_ id: Int, legs: [PlannedCandidate]) -> Candidate? {

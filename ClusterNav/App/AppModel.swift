@@ -334,6 +334,7 @@ final class AppModel {
     let group: GroupRide
     let hazardPacks: HazardPackStore
     let roadAlerts: RoadAlerts
+    @ObservationIgnored var loopDirections: ((Coordinate) -> (any DirectionsClient)?)?
     let crashWatch: CrashWatch
     let crashEmergency: CrashEmergencyStore
     @ObservationIgnored private let connectivity: Connectivity
@@ -621,6 +622,7 @@ final class AppModel {
         monitor = RouteMonitor(clock: clock, timers: deps.timers, voice: voice)
         handlebar = HandlebarCoordinator(clock: clock, timers: deps.timers, defaults: defaults)
         loop = LoopCoordinator(timers: deps.timers)
+        loopDirections = { [onDeviceRouter] in onDeviceRouter?.covers($0, $0) == true ? onDeviceRouter.map(OnDeviceDirectionsClient.init) : nil }
         routeStyle = RouteStyleCoordinator(timers: deps.timers)
         weather = RouteWeather(host: configuration.weatherHost, client: deps.weatherClient, clock: clock,
                                timers: deps.timers, voice: voice)
@@ -1975,7 +1977,6 @@ final class AppModel {
         group.networkChanged(online: online)
         packs.network = packNetwork
         offlineMap.connectivityChanged()
-        if !online { loop.connectionLost() }
         refreshWeather()
         guard online else { return replanOnDeviceIfNeeded() }
         fetchNextLeg()

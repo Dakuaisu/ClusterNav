@@ -58,7 +58,7 @@ ClusterNav is not affiliated with or endorsed by Bajaj Auto, Suzuki, TVS, Royal 
 | **Group alerts** | Mark hazards for friends in the app and opt into spoken arrivals. |
 | **Road alerts** | Import local hazard data for mapped speed breakers. Camera warnings are off by default. |
 | **Routes** | Up to three alternatives, Fast/Flowing/Twisty route styles, and options to avoid tolls and highways. On the ride it looks for faster routes, warns about traffic and finds a way round a blocked road. |
-| **Round trips** | Find a route back to the start by distance and direction; optionally keep it as a GPX route. Not yet tried on the road. |
+| **Round trips** | Find a route back to the start by distance and direction, worked out on the phone from a downloaded offline map; optionally keep it as a GPX route. Not yet tried on the road. |
 | **Weather** | Optional forecasts along the route, off until enabled. Not yet tried on the road. |
 | **CarPlay** | Optional interface requiring Apple's navigation entitlement and a matching profile. **Never run on a CarPlay screen.** |
 | **Crash detection** | Optional experimental aid and local rehearsal; group help is not emergency dispatch. **Never tried on a ride. Thresholds are estimates.** |

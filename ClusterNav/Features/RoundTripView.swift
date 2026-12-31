@@ -85,7 +85,7 @@ private struct RoundTripSheet: View {
                     } header: {
                         Text("Routes")
                     } footer: {
-                        Text("A route you don't keep is replaced by the next round trip. Routes use Apple Maps for cars.")
+                        Text("A route you don't keep is replaced by the next round trip. Routes are worked out on this phone from OpenStreetMap data, © OpenStreetMap contributors, and know nothing of traffic.")
                     }
                 }
             }

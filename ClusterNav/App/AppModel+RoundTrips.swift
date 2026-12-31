@@ -4,13 +4,12 @@ import RideCore
 
 extension AppModel {
     var canOfferRoundTrip: Bool {
-        guard stage == .choosing, mode == .live, provider != nil, case .unmetered = routeGate.policy else { return false }
+        guard stage == .choosing, mode == .live, provider != nil, packs.isOffered, case .unmetered = routeGate.policy else { return false }
         return true
     }
 
     func findRoundTrips(kilometres: Int, direction: LoopDirection) {
         guard canOfferRoundTrip, let provider else { return loop.unavailable("Round trips are not available right now.") }
-        guard routingIsOnline else { return loop.unavailable("No connection. Try again when you have signal.") }
         guard termsAccepted else { return loop.unavailable("Accept the navigation notice on the Ride tab first.") }
         switch locationAuthorization() {
         case .authorizedAlways, .authorizedWhenInUse: break
@@ -22,9 +21,13 @@ extension AppModel {
         guard let fix = provider.lastFix, clock.now < fix.expiresAt, fix.sample.horizontalAccuracy <= 50 else {
             return loop.unavailable("No current GPS fix. Move to open sky and try again.")
         }
-        loop.start(from: fix.sample.coordinate, distanceMetres: Double(kilometres) * 1_000, direction: direction,
-                   preferences: routePreferences, provider: provider) { [weak self] in
-            self.map { $0.canOfferRoundTrip && $0.routingIsOnline } ?? false
+        let here = fix.sample.coordinate
+        guard let directions = loopDirections?(here) else {
+            return loop.unavailable("Round trips are worked out on the phone and need the offline map of this area. Get it in Ride settings, Offline maps.")
+        }
+        loop.start(from: here, distanceMetres: Double(kilometres) * 1_000, direction: direction,
+                   preferences: routePreferences, directions: directions) { [weak self] in
+            self?.canOfferRoundTrip ?? false
         }
     }
 

@@ -5,7 +5,8 @@ final class RoundTripUITests: XCTestCase {
     func testRoundTripSheetOffersDistanceDirectionAndCancel() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "NO", "-disableLiveActivity", "YES"]
+        app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "NO", "-disableLiveActivity", "YES",
+                                "-packCatalogueURL", "http://127.0.0.1/v1/catalog.json"]
         app.launch()
         let resize = app.buttons["Resize ride planning panel"]
         XCTAssertTrue(resize.waitForExistence(timeout: 20))
