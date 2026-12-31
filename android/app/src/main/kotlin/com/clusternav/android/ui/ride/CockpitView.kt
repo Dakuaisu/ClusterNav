@@ -171,7 +171,13 @@ fun CockpitView(
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                             verticalArrangement = Arrangement.Bottom,
                             horizontalAlignment = Alignment.End
-                        ) { metricsBlock(Modifier.fillMaxWidth()) }
+                        ) {
+                            if (state.weather.forecasts.isNotEmpty()) {
+                                ActiveWeatherCard(forecasts = state.weather.forecasts, modifier = Modifier.fillMaxWidth())
+                                Spacer(Modifier.height(10.dp))
+                            }
+                            metricsBlock(Modifier.fillMaxWidth())
+                        }
                     }
                 }
             } else {
@@ -182,6 +188,9 @@ fun CockpitView(
                 ) {
                     headerRow()
                     turnBlock()
+                    if (state.weather.forecasts.isNotEmpty()) {
+                        ActiveWeatherCard(forecasts = state.weather.forecasts, modifier = Modifier.fillMaxWidth())
+                    }
                     metricsBlock(Modifier.fillMaxWidth())
                 }
             }

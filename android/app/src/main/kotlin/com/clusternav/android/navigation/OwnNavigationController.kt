@@ -16,6 +16,8 @@ import com.clusternav.android.persistence.RideSettingsStore
 import com.clusternav.android.persistence.RouteLibrary
 import com.clusternav.android.persistence.SavedPlacesStore
 import com.clusternav.android.persistence.SavedRoute
+import com.clusternav.android.weather.RouteWeatherCoordinator
+import com.clusternav.android.weather.RouteWeatherState
 import com.clusternav.core.destinations.Favourite
 import com.clusternav.core.destinations.FavouritesList
 import com.clusternav.core.destinations.RidePlan
@@ -162,7 +164,8 @@ data class OwnRideUiState(
     val freeRide: FreeRideState? = null,
     val asksAboutFreeRide: Boolean = false,
     val freeRideMessage: String? = null,
-    val twistySearch: TwistySearchState = TwistySearchState.IDLE
+    val twistySearch: TwistySearchState = TwistySearchState.IDLE,
+    val weather: RouteWeatherState = RouteWeatherState()
 ) {
     val selectedCandidate: PlannedCandidate?
         get() = candidates.getOrNull(selectedCandidateIndex)
@@ -221,6 +224,8 @@ class OwnNavigationController(
     private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
     private val routeStyle = RouteStyleCoordinator(scope)
     val loopCoordinator = LoopCoordinator(scope)
+    private var weatherCoordinator: RouteWeatherCoordinator? = null
+    private var weatherCollectJob: Job? = null
     private var thermalListener: Any? = null
     private var engine: GuidanceEngine? = null
     private var routeLine: RouteLine? = null
@@ -336,6 +341,59 @@ class OwnNavigationController(
         )
         _ui.value = _ui.value.copy(voiceEnabled = s.voiceEnabled)
         engine?.setDrivingSide(s.drivingSide.resolved())
+        refreshWeather()
+    }
+
+    fun attachWeather(coordinator: RouteWeatherCoordinator) {
+        weatherCoordinator = coordinator
+        coordinator.onRefresh = { refreshWeather() }
+        coordinator.isOnRoute = {
+            val state = _ui.value
+            state.phase == OwnRidePhase.NAVIGATING &&
+                state.snapshot?.state == NavigationState.Active &&
+                !activeApproaching
+        }
+        weatherCollectJob?.cancel()
+        weatherCollectJob = scope.launch {
+            coordinator.state.collect { weatherState ->
+                _ui.value = _ui.value.copy(weather = weatherState)
+            }
+        }
+        refreshWeather()
+    }
+
+    fun refreshWeather() {
+        val w = weatherCoordinator ?: return
+        val current = _ui.value
+        if (!settingsStore.settings.value.weatherAlongRoute || current.isSimulating || !w.isAvailable) {
+            w.pause()
+            return
+        }
+        when (current.phase) {
+            OwnRidePhase.NAVIGATING, OwnRidePhase.AT_STOP -> {
+                val ctx = current.activeContext ?: return w.pause()
+                val line = routeLine ?: return w.pause()
+                val along = (engine?.progressMetres ?: 0.0).coerceIn(0.0, line.length)
+                val points = line.ahead(along, line.length)
+                val snap = current.snapshot?.takeIf {
+                    it.session == sessionId && it.generation == generation
+                }
+                val seconds = snap?.remainingSeconds?.toDouble()
+                    ?: (line.seconds * maxOf(line.length - along, 0.0) / line.length)
+                val elevation = if (ctx.isFinalLeg) current.activeElevation else null
+                val elevationLine = if (ctx.isFinalLeg) activeFollow?.line else null
+                w.update(points, seconds, ctx.itinerary, elevation, elevationLine, riding = true)
+            }
+            OwnRidePhase.PREVIEW -> {
+                val ctx = current.activeContext ?: return w.pause()
+                val candidate = current.selectedCandidate ?: return w.pause()
+                val points = candidate.route.steps.flatMap { it.points }
+                val elevation = if (ctx.isFinalLeg) current.activeElevation else null
+                val elevationLine = if (ctx.isFinalLeg) previewFollow?.line else null
+                w.update(points, candidate.option.expectedSeconds, ctx.itinerary, elevation, elevationLine, riding = false)
+            }
+            else -> w.pause()
+        }
     }
 
     fun refreshRecoveryOffer() {
@@ -441,6 +499,7 @@ class OwnNavigationController(
         } else {
             cancelPendingRoute()
             retireOperation()
+            weatherCoordinator?.end()
             _ui.value = _ui.value.copy(
                 isCalculating = false,
                 activeContext = null,
@@ -547,6 +606,7 @@ class OwnNavigationController(
         cancelPendingRoute()
         retireOperation()
         clearWaitingPlan()
+        weatherCoordinator?.pause()
         _ui.value.pendingDestination?.inboxItemId?.let {
             incomingInbox?.setStatus(it, IncomingStatus.PENDING)
         }
@@ -740,12 +800,14 @@ class OwnNavigationController(
                 activeWaypoints = pins,
                 savedRoutesLeadingToDestination = emptyList()
             )
+            refreshWeather()
         }
 
         if (reachCoord != null && origin != null && router.canRoute(origin, reachCoord)) {
             if (!canDispatchOrQueue(isExplicit = true) { rideRoute(ref, joinsNearest, overrideContext, preserveBlockedRoads) }) {
                 if (!routeGatePolicyAllows()) {
                     if (blockedRoads.isNotEmpty()) {
+                        weatherCoordinator?.pause()
                         _ui.value = _ui.value.copy(
                             phase = OwnRidePhase.PREVIEW,
                             destination = dest,
@@ -832,6 +894,7 @@ class OwnNavigationController(
         }
 
         if (reachCoord != null && blockedRoads.isNotEmpty()) {
+            weatherCoordinator?.pause()
             _ui.value = _ui.value.copy(
                 phase = OwnRidePhase.PREVIEW,
                 destination = dest,
@@ -1016,6 +1079,7 @@ class OwnNavigationController(
         cancelPendingRoute()
         retireOperation()
         clearWaitingPlan()
+        weatherCoordinator?.end()
         _ui.value.pendingDestination?.inboxItemId?.let {
             incomingInbox?.setStatus(it, IncomingStatus.PENDING)
         }
@@ -1056,6 +1120,7 @@ class OwnNavigationController(
             }
         } catch (_: Exception) {
         }
+        refreshWeather()
         startTicker()
     }
 
@@ -1434,6 +1499,7 @@ class OwnNavigationController(
                     if (style == com.clusternav.core.routing.RouteCurviness.TWISTY && !op.context.preferences.avoidHighways) {
                         searchTwistierRoute(automatically = true)
                     }
+                    refreshWeather()
                 }
                 is RouteResult.Failure -> {
                     onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.RouteRequest(routeFailureSummary(result.error)))
@@ -1457,6 +1523,7 @@ class OwnNavigationController(
     fun selectCandidate(index: Int) {
         if (index in _ui.value.candidates.indices) {
             _ui.value = _ui.value.copy(selectedCandidateIndex = index)
+            refreshWeather()
         }
     }
 
@@ -1690,6 +1757,7 @@ class OwnNavigationController(
             }
         } catch (_: Exception) {
         }
+        refreshWeather()
         startTicker()
     }
 
@@ -1758,6 +1826,7 @@ class OwnNavigationController(
         }
         sessionId = null
         voice.newRoute()
+        weatherCoordinator?.end()
         if (userEnded && ctx != null && !_ui.value.isSimulating &&
             prevPhase in setOf(OwnRidePhase.NAVIGATING, OwnRidePhase.AT_STOP)
         ) {
@@ -2098,6 +2167,7 @@ class OwnNavigationController(
                     phase = OwnRidePhase.AT_STOP
                     cancelPendingRoute()
                     retireOperation()
+                    weatherCoordinator?.pause()
                     engine = null
                     routeLine = null
                     sessionId = null
@@ -2109,6 +2179,7 @@ class OwnNavigationController(
                     phase = OwnRidePhase.ARRIVED
                     cancelPendingRoute()
                     retireOperation()
+                    weatherCoordinator?.pause()
                     recoveryStore.clearRide(ctx.id, clock.wallNowMs)
                     heldRoutes?.clearRide(ctx.id)
                     if (!_ui.value.isSimulating) {

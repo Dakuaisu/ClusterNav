@@ -27,6 +27,7 @@ data class RideSettings(
     val avoidHighways: Boolean = false,
     val routeCurviness: RouteCurviness = RouteCurviness.FAST,
     val prefersPaved: Boolean = false,
+    val weatherAlongRoute: Boolean = false,
     val followZoomBias: Int = 0,
     val energySaving: Boolean = false,
     val simulationMode: Boolean = false,
@@ -76,6 +77,7 @@ class RideSettingsStore(context: Context) {
         avoidHighways = prefs.getBoolean("avoidHighways", false),
         routeCurviness = RouteCurviness.fromWire(prefs.getString("routeCurviness", null)),
         prefersPaved = prefs.getBoolean("prefersPaved", false),
+        weatherAlongRoute = prefs.getBoolean("weatherAlongRoute", false),
         followZoomBias = prefs.getInt("followZoomBias", 0).coerceIn(-2, 2),
         energySaving = prefs.getBoolean("energySaving", false),
         simulationMode = prefs.getBoolean("simulationMode", false),
@@ -108,6 +110,7 @@ class RideSettingsStore(context: Context) {
             putBoolean("avoidHighways", s.avoidHighways)
             putString("routeCurviness", s.routeCurviness.wireValue)
             putBoolean("prefersPaved", s.prefersPaved)
+            putBoolean("weatherAlongRoute", s.weatherAlongRoute)
             putInt("followZoomBias", s.followZoomBias)
             putBoolean("energySaving", s.energySaving)
             putBoolean("simulationMode", s.simulationMode)

@@ -246,6 +246,15 @@ fun RideSettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    HorizontalDivider()
+                    ToggleRow(
+                        "Weather along the route",
+                        "Checks Open-Meteo using coordinates rounded to ~1 km for hazards along your route. Skipped offline, in Data Saver and in Essential voice mode.",
+                        s.weatherAlongRoute
+                    ) {
+                        settingsStore.update { it.copy(weatherAlongRoute = !it.weatherAlongRoute) }
+                        onSettingsChanged()
+                    }
                 }
             }
 

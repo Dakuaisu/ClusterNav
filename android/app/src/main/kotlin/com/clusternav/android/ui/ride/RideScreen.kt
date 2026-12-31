@@ -1056,6 +1056,24 @@ fun RideScreen(
                                     }
                                 }
                                 ownState.activeElevation?.let { ElevationProfileCard(it) }
+                                if (ownState.weather.isLoading) {
+                                    Text(
+                                        "Checking weather along the route…",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else if (ownState.weather.isUnavailable) {
+                                    Text(
+                                        "Weather unavailable right now.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else if (ownState.weather.forecasts.isNotEmpty()) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        WeatherForecastChips(forecasts = ownState.weather.forecasts)
+                                        WeatherAttribution()
+                                    }
+                                }
                                 if (ownState.activeWaypoints.isNotEmpty()) {
                                     RouteWaypointsCard(ownState.activeWaypoints)
                                 }

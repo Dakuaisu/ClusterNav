@@ -37,6 +37,8 @@ import com.clusternav.android.places.ShortLinkExpander
 import com.clusternav.android.status.PhoneStatusProvider
 import com.clusternav.android.ui.bike.BikeReportsStore
 import com.clusternav.android.voice.AndroidVoiceGuide
+import com.clusternav.android.weather.OpenMeteoWeatherClient
+import com.clusternav.android.weather.RouteWeatherCoordinator
 import com.clusternav.android.widgets.WidgetSnapshotStore
 import com.clusternav.core.diagnostics.DiagnosticsLog
 import com.clusternav.core.domain.RideClock
@@ -138,6 +140,13 @@ class AppContainer(
     )
     val placeLookup = AndroidPlaceLookup(appContext)
     val voiceGuide = AndroidVoiceGuide(appContext, clock)
+    val routeWeather = RouteWeatherCoordinator(
+        host = BuildConfig.WEATHER_HOST.takeIf { it.isNotBlank() },
+        client = OpenMeteoWeatherClient.forContext(appContext),
+        clock = clock,
+        scope = appScope,
+        voice = voiceGuide
+    )
     val parkedBikeCoordinator = ParkedBikeCoordinator(
         store = parkedBikeStore,
         locator = AndroidParkingLocator(appContext, locationSource, clock, appScope),
@@ -247,6 +256,8 @@ class AppContainer(
             }
         }
         groupRide.setAnnouncesArrivals(settingsStore.settings.value.groupAnnouncesArrivals)
+        routeWeather.namePlace = { coord -> placeLookup.reverse(coord) }
+        ownNavigation.attachWeather(routeWeather)
         registerNetworkDiagnostics()
         locationSource.addSampleListener { sample -> parkedBikeCoordinator.moved(sample) }
         appScope.launch {

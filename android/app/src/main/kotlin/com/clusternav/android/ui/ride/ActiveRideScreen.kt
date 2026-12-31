@@ -277,6 +277,13 @@ fun ActiveRideOverlay(
                     }
                 }
 
+                if (state.phase == OwnRidePhase.NAVIGATING && state.weather.forecasts.isNotEmpty()) {
+                    ActiveWeatherCard(
+                        forecasts = state.weather.forecasts,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     eligibleSnapshot?.followingStep?.takeIf { currentStep != null && !isEstimate }?.let { next ->
                         Surface(
