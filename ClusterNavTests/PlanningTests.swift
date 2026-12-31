@@ -18,6 +18,42 @@ struct PlanningTests {
                                     measuredAt: h.clock.now, expiresAt: h.clock.now + .seconds(5))
     }
 
+    @Test func liveRehearsalRequiresAnAccurateCurrentPosition() {
+        preview([option(0, 600, 20)])
+        let step = GuidanceStep(maneuver: .turnLeft, distanceMetres: 200, sequence: 1)
+        func fix(_ milliseconds: Int64, accuracy: Double) {
+            let measured = h.clock.now + .milliseconds(milliseconds)
+            let sample = LocationSample(coordinate: h.office, horizontalAccuracy: accuracy, timestamp: h.clock.wallNow)
+            h.spy.lastFix = AdmittedFix(sample: sample, measuredAt: measured, expiresAt: measured + .seconds(5))
+        }
+
+        #expect(!h.model.rehearsalCanShowTurns)
+        h.model.hearRehearsalCue(step)
+        #expect(h.speech.texts.isEmpty)
+        fix(-4_999, accuracy: 50)
+        #expect(h.model.rehearsalCanShowTurns)
+        h.model.hearRehearsalCue(step)
+        #expect(h.speech.texts.count == 1)
+        fix(-5_000, accuracy: 50)
+        #expect(!h.model.rehearsalCanShowTurns)
+        h.model.hearRehearsalCue(step)
+        #expect(h.speech.texts.count == 1)
+        fix(0, accuracy: 50.1)
+        #expect(!h.model.rehearsalCanShowTurns)
+        fix(1, accuracy: 10)
+        #expect(!h.model.rehearsalCanShowTurns)
+    }
+
+    @Test func simulatedRehearsalDoesNotNeedARealPosition() {
+        h.model.setSimulationMode(true)
+        h.model.propose(h.office, label: "Office")
+        h.model.confirmDestination(label: "Office", saveAsFavourite: false)
+        #expect(h.spy.lastFix == nil && h.model.rehearsalCanShowTurns)
+        let step = GuidanceStep(maneuver: .turnLeft, distanceMetres: 200, sequence: 1)
+        h.model.hearRehearsalCue(step)
+        #expect(h.speech.texts.count == 1)
+    }
+
     @Test func aShorterOrderShowsWhatItSavesByRoad() async {
         var asked = 0
         h.model.stopSearcher.legTravel = { from, to, _ in
