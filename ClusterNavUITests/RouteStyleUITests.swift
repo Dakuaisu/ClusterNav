@@ -8,6 +8,10 @@ final class RouteStyleUITests: XCTestCase {
         app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "YES", "-disableLiveActivity", "YES"]
         app.launch()
         openRideSettings(in: app)
+        let overview = XCTAttachment(screenshot: app.screenshot())
+        overview.name = "ride-settings-groups"
+        overview.lifetime = .keepAlways
+        add(overview)
         let groups: [(SettingsSection, String)] = [
             (.audio, "Audio and voice"), (.routes, "Routes"), (.maps, "Maps and road alerts"),
             (.safety, "Safety and emergency"), (.display, "Display and controls"), (.power, "Power"),
