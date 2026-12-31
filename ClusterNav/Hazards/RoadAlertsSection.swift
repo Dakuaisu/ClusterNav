@@ -17,13 +17,13 @@ struct RoadAlertsSection: View {
                     Task { await refreshCount() }
                 }
             } label: {
-                LabeledContent("Hazard data", value: packCount.map { "\($0) installed" } ?? "")
+                LabeledContent("Road alert data", value: packCount.map { "\($0) installed" } ?? "")
             }
             .accessibilityIdentifier("hazardDataLink")
         } header: {
             Text("Road alerts")
         } footer: {
-            Text("Check that camera warnings are allowed where you ride."
+            Text("Road alert data is separate from offline map regions. Not every hazard is mapped; no warning doesn't mean the road is clear. Check that camera warnings are allowed where you ride."
                  + (packCount == 0 ? " No hazard data is installed, so no road alerts are available." : ""))
         }
         .task { await refreshCount() }

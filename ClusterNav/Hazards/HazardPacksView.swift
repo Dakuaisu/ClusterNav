@@ -43,7 +43,7 @@ struct HazardPacksView: View {
                 Button("Import hazard data") { importing = true }
                     .accessibilityIdentifier("importHazardPackButton")
             } footer: {
-                Text("Choose a hazard pack from Files. The original stays where it is.")
+                Text("Choose a road alert pack from Files. It is separate from offline map regions. The original stays where it is.")
             }
             Section {
                 Text("© OpenStreetMap contributors")
@@ -55,7 +55,7 @@ struct HazardPacksView: View {
         }
         .listRowBackground(RideTheme.card)
         .rideListStyle()
-        .navigationTitle("Hazard data")
+        .navigationTitle("Road alert data")
         .navigationBarTitleDisplayMode(.inline)
         .task { await refresh() }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { result in
@@ -77,7 +77,7 @@ struct HazardPacksView: View {
             }
             Button("Cancel", role: .cancel) { }
         } message: { pack in
-            Text("Remove \(pack.metadata.region) from this phone?")
+            Text("Remove road alert data for \(pack.metadata.region) from this phone? The original file and offline map regions are not removed.")
         }
         .alert("Hazard data", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
             Button("OK", role: .cancel) { }
