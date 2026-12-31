@@ -127,11 +127,16 @@ class MainActivity : ComponentActivity() {
     private val requestedTab = MutableStateFlow<MainTab?>(null)
     private val requestedSub = MutableStateFlow<SubScreen?>(null)
     private val requestedGroupSheet = MutableStateFlow(false)
+    private var composeTextInputCount = 0
 
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         syncGroupDynamicShortcut(this, container.groupRide.isAvailable)
+        container.handlebarCoordinator.isTypingText = {
+            composeTextInputCount > 0 || currentFocus is android.widget.EditText
+        }
         if (savedInstanceState == null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) {
             if (handleIncomingIntent(intent)) {
                 setIntent(Intent(this, MainActivity::class.java))
@@ -139,13 +144,25 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             RideTheme {
-                AppShell(
-                    container = container,
-                    activityWindow = window,
-                    requestedTab = requestedTab,
-                    requestedSub = requestedSub,
-                    requestedGroupSheet = requestedGroupSheet
-                )
+                androidx.compose.ui.platform.InterceptPlatformTextInput(
+                    interceptor = { request, nextHandler ->
+                        composeTextInputCount += 1
+                        container.handlebarCoordinator.linkLost()
+                        try {
+                            nextHandler.startInputMethod(request)
+                        } finally {
+                            composeTextInputCount = (composeTextInputCount - 1).coerceAtLeast(0)
+                        }
+                    }
+                ) {
+                    AppShell(
+                        container = container,
+                        activityWindow = window,
+                        requestedTab = requestedTab,
+                        requestedSub = requestedSub,
+                        requestedGroupSheet = requestedGroupSheet
+                    )
+                }
             }
         }
     }
@@ -172,7 +189,6 @@ class MainActivity : ComponentActivity() {
 
     @android.annotation.SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        container.handlebarCoordinator.isTypingText = { currentFocus is android.widget.EditText }
         if (container.handlebarCoordinator.handleKeyEvent(event)) return true
         return super.dispatchKeyEvent(event)
     }

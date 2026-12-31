@@ -143,4 +143,32 @@ class HandlebarButtonsTests {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("It does").assertIsDisplayed()
     }
+
+    @Test
+    fun delayedDispatchRespectsTypingTextAndUnboundKeysPassThrough() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val clock = ManualClock()
+        val scope = TestScope(StandardTestDispatcher())
+        val coord = HandlebarCoordinator(app, clock, scope)
+        val actions = mutableListOf<RiderAction>()
+        coord.onAction = { actions.add(it) }
+        coord.isOnRide = { true }
+        coord.isTypingText = { false }
+        coord.setBinding(RiderAction.REPEAT_INSTRUCTION, HandlebarButton.up, com.clusternav.core.input.HandlebarPress.SHORT)
+
+        // Unbound key ('q') must NOT be consumed when not in learning mode.
+        assertFalse(
+            "Unbound key must pass through to text fields / OS",
+            coord.handleKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_Q))
+        )
+
+        // Start a delayed tap while not typing, then open a text field before the 600 ms timer fires.
+        coord.setUsesDashboardButtons(true)
+        coord.handleDashboardEvent(HandlebarEvent(HandlebarButton.up, HandlebarEvent.Kind.Tap))
+        coord.isTypingText = { true }
+        clock.advance(650.milliseconds)
+        scope.advanceTimeBy(650L)
+        scope.runCurrent()
+        assertTrue("Delayed action must NOT fire once typing text starts", actions.isEmpty())
+    }
 }

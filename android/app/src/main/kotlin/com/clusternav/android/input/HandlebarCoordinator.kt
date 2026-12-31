@@ -66,6 +66,9 @@ class HandlebarCoordinator(
             return false
         }
         val button = buttonForKeyCode(event.keyCode) ?: return false
+        if (!learningMode && HandlebarPress.entries.none { _bindings.value.action(button, it) != null }) {
+            return false
+        }
         return when (event.action) {
             KeyEvent.ACTION_DOWN -> {
                 if (event.repeatCount == 0) {
@@ -137,7 +140,7 @@ class HandlebarCoordinator(
     private fun dispatch(button: HandlebarButton, press: HandlebarPress, isRepeat: Boolean) {
         _lastPressed.value = button to press
         if (learningMode) return
-        if (!isOnRide()) return
+        if (!isOnRide() || isTypingText()) return
         val action = _bindings.value.action(button, press) ?: return
         if (isRepeat && !action.mayRepeat) return
         val now = clock.now
