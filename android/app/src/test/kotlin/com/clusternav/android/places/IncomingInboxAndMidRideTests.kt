@@ -246,4 +246,113 @@ class IncomingInboxAndMidRideTests {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun previewInboxItemIsScopedToItsRideAndRestoredOnUnrelatedTransitionsAndCancelledReplacement() {
+        val dir = createTempDirectory("inbox-scope-").toFile()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val lm = shadowOf(app.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
+        lm.setLocationEnabled(true)
+        lm.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        val clock = ManualClock()
+        val scope = TestScope(StandardTestDispatcher())
+        val settings = RideSettingsStore(app).apply { update { it.copy(simulationMode = false) } }
+        val tiles = FakeRawRouteEngine.sampleTiles(File(dir, "tiles"))
+        val raw = FakeRawRouteEngine()
+        val packs = OfflinePackStore(File(dir, "packs"), catalogueAddress = null, scope = scope)
+        val router = OnDeviceRouter(FakeRoutingPackSource(tiles), raw, scope)
+        val location = AndroidLocationSource(app, clock).apply { setForeground(true) }
+        val coord = SessionCoordinator(clock)
+        val bike = ScriptedBikeTransport(clock, coord)
+        val recovery = RecoveryStore(File(dir, "rec")) { false }
+        val voice = AndroidVoiceGuide(app, clock, speechSink = { _, _ -> }, stopSink = {})
+        val inbox = IncomingInbox(dir)
+        val routeLibrary = com.clusternav.android.persistence.RouteLibrary(File(dir, "routes"))
+        val ownNav = OwnNavigationController(
+            app, clock, location, router, packs, coord, bike, settings, recovery, voice, scope,
+            routeLibrary = routeLibrary,
+            incomingInbox = inbox
+        )
+        val linkRouter = IncomingLinkRouter(inbox, ownNav, ShortLinkExpander(), clock, scope)
+        try {
+            location.acquire(LocationOwner.PLANNING)
+            val baseNanos = SystemClock.elapsedRealtimeNanos() + 2_000_000_000L
+            lm.simulateLocation(makeGpsLocation(28.6000, 77.2000, clock.wallNowMs, accuracyM = 8f, elapsedNanos = baseNanos))
+            shadowOf(Looper.getMainLooper()).idle()
+
+            val destA = Coordinate.of(28.6150, 77.2050)!!
+            val destB = Coordinate.of(28.6250, 77.2150)!!
+            val itemA = inbox.add(IncomingItem(text = "a", receivedAtMs = clock.wallNowMs, coordinate = destA, label = "Cafe A"), clock.wallNowMs)
+
+            // 1. Confirm A -> unrelated planTo(B) must restore A and starting B must NOT consume A
+            linkRouter.openItem(itemA)
+            ownNav.confirmDestination("Cafe A")
+            val d1 = System.currentTimeMillis() + 3_000L
+            while (ownNav.ui.value.candidates.isEmpty() && System.currentTimeMillis() < d1) {
+                scope.runCurrent(); Thread.sleep(15)
+            }
+            clock.advanceSeconds(3)
+            ownNav.planTo(RideDestination(coordinate = destB, label = "Other B", provenance = DestinationProvenance.MANUAL))
+            assertEquals("Unrelated planTo must restore waiting place A to PENDING", IncomingStatus.PENDING, inbox.items.value.first { it.id == itemA.id }.status)
+            val d2 = System.currentTimeMillis() + 3_000L
+            while (ownNav.ui.value.candidates.isEmpty() && System.currentTimeMillis() < d2) {
+                scope.runCurrent(); Thread.sleep(15)
+            }
+            ownNav.startSelectedRoute()
+            assertTrue("Starting unrelated ride B must not consume waiting place A", inbox.items.value.any { it.id == itemA.id })
+            assertEquals(IncomingStatus.PENDING, inbox.items.value.first { it.id == itemA.id }.status)
+            ownNav.endRide()
+
+            // 2. Confirm A -> startFreeRide() restores A
+            clock.advanceSeconds(3)
+            linkRouter.openItem(inbox.items.value.first { it.id == itemA.id })
+            ownNav.confirmDestination("Cafe A")
+            ownNav.startFreeRide(recording = false)
+            assertEquals("startFreeRide must restore waiting place A to PENDING", IncomingStatus.PENDING, inbox.items.value.first { it.id == itemA.id }.status)
+            ownNav.endRide()
+
+            // 3. Confirm A -> simulation preview restores A
+            clock.advanceSeconds(3)
+            linkRouter.openItem(inbox.items.value.first { it.id == itemA.id })
+            ownNav.confirmDestination("Cafe A")
+            settings.update { it.copy(simulationMode = true) }
+            ownNav.planTo(RideDestination(coordinate = destB, label = "Sim B", provenance = DestinationProvenance.MANUAL))
+            assertEquals("Simulation preview must restore waiting place A to PENDING", IncomingStatus.PENDING, inbox.items.value.first { it.id == itemA.id }.status)
+            ownNav.cancelDestination()
+            settings.update { it.copy(simulationMode = false) }
+
+            // 4. Confirm A -> rideRoute(savedRef) restores A
+            val pts = listOf(Coordinate.of(28.6000, 77.2000)!!, Coordinate.of(28.6100, 77.2050)!!, destB)
+            routeLibrary.add(com.clusternav.android.persistence.SavedRoute(name = "Loop", points = pts, distanceMetres = 3_000.0, createdAtMs = clock.wallNowMs))
+            val savedRef = com.clusternav.core.session.SavedRouteRef(routeLibrary.routes.value.first().id, reversed = false)
+            clock.advanceSeconds(3)
+            linkRouter.openItem(inbox.items.value.first { it.id == itemA.id })
+            ownNav.confirmDestination("Cafe A")
+            clock.advanceSeconds(3)
+            ownNav.rideRoute(savedRef)
+            assertEquals("rideRoute must restore waiting place A to PENDING", IncomingStatus.PENDING, inbox.items.value.first { it.id == itemA.id }.status)
+            ownNav.cancelDestination()
+
+            // 5. Mid-ride queued replacement cancelled by endRide restores item to PENDING
+            clock.advanceSeconds(3)
+            ownNav.planTo(RideDestination(coordinate = destB, label = "Base", provenance = DestinationProvenance.MANUAL))
+            val d3 = System.currentTimeMillis() + 3_000L
+            while (ownNav.ui.value.candidates.isEmpty() && System.currentTimeMillis() < d3) {
+                scope.runCurrent(); Thread.sleep(15)
+            }
+            ownNav.startSelectedRoute()
+            // Force 2s cooldown by issuing a rapid replacement right after another
+            ownNav.replaceDestinationWhileRiding(RideDestination(coordinate = destA, label = "Temp", provenance = DestinationProvenance.MANUAL))
+            ownNav.replaceDestinationWhileRiding(
+                RideDestination(coordinate = destA, label = "Cafe A", provenance = DestinationProvenance.SHARED),
+                inboxItemId = itemA.id
+            )
+            ownNav.endRide()
+            assertEquals("Cancelled queued replacement must restore item A to PENDING", IncomingStatus.PENDING, inbox.items.value.first { it.id == itemA.id }.status)
+        } finally {
+            ownNav.shutdown()
+            dir.deleteRecursively()
+        }
+    }
 }

@@ -243,7 +243,8 @@ class OwnNavigationController(
         val savedRouteRef: SavedRouteRef? = null,
         val savedLine: RouteLine? = null,
         val overrideContext: RideContext? = null,
-        val preserveBlockedRoads: Boolean = false
+        val preserveBlockedRoads: Boolean = false,
+        val inboxItemId: String? = null
     )
 
     private var activeOperation: ActiveRouteOperation? = null
@@ -267,7 +268,7 @@ class OwnNavigationController(
     private var previewFollow: FollowedRoute? = null
     private var previewJoinAlong: Double = 0.0
     private var previewApproach: RouteApproach? = null
-    private var previewInboxItemId: String? = null
+    private var previewInboxItem: Pair<RideId, String>? = null
     private var freeRideAccumulator: com.clusternav.core.history.RideAccumulator? = null
     private var freeRideLastSampleMs: Long = 0L
     private var lastNavStateLogged: NavigationState? = null
@@ -363,7 +364,7 @@ class OwnNavigationController(
             val sample = location.latestSample.value
             if (sample != null && isUsableForPlanning(sample)) {
                 waitingPlan = null
-                planTo(wp.destination, wp.stops, wp.savedRouteRef, wp.savedLine, wp.overrideContext, wp.preserveBlockedRoads)
+                planTo(wp.destination, wp.stops, wp.savedRouteRef, wp.savedLine, wp.overrideContext, wp.preserveBlockedRoads, wp.inboxItemId)
             } else {
                 _ui.value = _ui.value.copy(
                     waitingForLocationPermission = false,
@@ -461,7 +462,7 @@ class OwnNavigationController(
         if (prevPendingId != null && prevPendingId != inboxItemId) {
             incomingInbox?.setStatus(prevPendingId, IncomingStatus.PENDING)
         }
-        if (previewInboxItemId != null && previewInboxItemId != inboxItemId) {
+        if (previewInboxItem != null && previewInboxItem?.second != inboxItemId) {
             restorePreviewInboxItem()
         }
         cancelPendingRoute()
@@ -514,9 +515,9 @@ class OwnNavigationController(
             label = cleanLabel,
             provenance = pending.provenance
         )
-        previewInboxItemId = pending.inboxItemId
+        val pendingInboxId = pending.inboxItemId
         _ui.value = _ui.value.copy(pendingDestination = null)
-        planTo(dest, stops = stops.take(Itinerary.MAX_STOPS))
+        planTo(dest, stops = stops.take(Itinerary.MAX_STOPS), inboxItemId = pendingInboxId)
     }
 
     fun cancelDestination() {
@@ -632,6 +633,10 @@ class OwnNavigationController(
         cancelPendingRoute()
         clearWaitingPlan()
         retireOperation()
+        _ui.value.pendingDestination?.inboxItemId?.let {
+            incomingInbox?.setStatus(it, IncomingStatus.PENDING)
+        }
+        restorePreviewInboxItem()
         if (!preserveBlockedRoads) blockedRoads.clear()
         val origin = location.latestSample.value?.coordinate
         val side = s.drivingSide.resolved()
@@ -906,6 +911,10 @@ class OwnNavigationController(
         cancelPendingRoute()
         retireOperation()
         clearWaitingPlan()
+        _ui.value.pendingDestination?.inboxItemId?.let {
+            incomingInbox?.setStatus(it, IncomingStatus.PENDING)
+        }
+        restorePreviewInboxItem()
         val rideId = RideId()
         val nowMs = clock.wallNowMs
         freeRideAccumulator = com.clusternav.core.history.RideAccumulator()
@@ -986,16 +995,34 @@ class OwnNavigationController(
         savedRouteRef: SavedRouteRef? = null,
         savedLine: RouteLine? = null,
         overrideContext: RideContext? = null,
-        preserveBlockedRoads: Boolean = false
+        preserveBlockedRoads: Boolean = false,
+        inboxItemId: String? = null
     ) {
-        if (isRidePhaseActive() || isOtherModeActive()) return
+        if (isRidePhaseActive() || isOtherModeActive()) {
+            inboxItemId?.let { incomingInbox?.setStatus(it, IncomingStatus.PENDING) }
+            return
+        }
         val s = settingsStore.settings.value
         val ctx = overrideContext ?: RideContext.of(
             id = RideId(),
             itinerary = Itinerary(final = destination, stops = stops),
             preferences = RoutePreferences(s.avoidTolls, s.avoidHighways),
             savedRoute = savedRouteRef
-        ) ?: return
+        ) ?: run {
+            inboxItemId?.let { incomingInbox?.setStatus(it, IncomingStatus.PENDING) }
+            return
+        }
+
+        val prevPendingId = _ui.value.pendingDestination?.inboxItemId
+        if (prevPendingId != null && prevPendingId != inboxItemId) {
+            incomingInbox?.setStatus(prevPendingId, IncomingStatus.PENDING)
+        }
+        if (previewInboxItem != null && (previewInboxItem?.first != ctx.id || previewInboxItem?.second != inboxItemId)) {
+            restorePreviewInboxItem()
+        }
+        if (inboxItemId != null) {
+            previewInboxItem = ctx.id to inboxItemId
+        }
 
         if (!preserveBlockedRoads) blockedRoads.clear()
         if (s.simulationMode && savedLine == null) {
@@ -1044,7 +1071,7 @@ class OwnNavigationController(
         if (!location.hasFinePermission()) {
             cancelPendingRoute()
             retireOperation()
-            waitingPlan = WaitingPlan(destination, stops, savedRouteRef, savedLine, overrideContext, preserveBlockedRoads)
+            waitingPlan = WaitingPlan(destination, stops, savedRouteRef, savedLine, overrideContext, preserveBlockedRoads, inboxItemId)
             location.acquire(LocationOwner.PLANNING)
             _ui.value = _ui.value.copy(
                 phase = OwnRidePhase.PREVIEW,
@@ -1066,7 +1093,7 @@ class OwnNavigationController(
         if (origin == null) {
             cancelPendingRoute()
             retireOperation()
-            waitingPlan = WaitingPlan(destination, stops, savedRouteRef, savedLine, overrideContext, preserveBlockedRoads)
+            waitingPlan = WaitingPlan(destination, stops, savedRouteRef, savedLine, overrideContext, preserveBlockedRoads, inboxItemId)
             _ui.value = _ui.value.copy(
                 phase = OwnRidePhase.PREVIEW,
                 destination = destination,
@@ -1103,8 +1130,11 @@ class OwnNavigationController(
             return
         }
 
-        if (!canDispatchOrQueue(isExplicit = true) {
-                planTo(destination, stops, savedRouteRef, savedLine, overrideContext, preserveBlockedRoads)
+        if (!canDispatchOrQueue(
+                isExplicit = true,
+                onCancel = { if (inboxItemId != null) restorePreviewInboxItem() }
+            ) {
+                planTo(destination, stops, savedRouteRef, savedLine, ctx, preserveBlockedRoads, inboxItemId)
             }
         ) {
             return
@@ -1246,6 +1276,10 @@ class OwnNavigationController(
         fixture?.stop()
         fixture = null
         clearWaitingPlan()
+        _ui.value.pendingDestination?.inboxItemId?.let {
+            incomingInbox?.setStatus(it, IncomingStatus.PENDING)
+        }
+        restorePreviewInboxItem()
         _ui.value = _ui.value.copy(
             phase = OwnRidePhase.PREVIEW,
             destination = ctx.itinerary.final,
@@ -1353,7 +1387,11 @@ class OwnNavigationController(
         voice.newRoute()
         if (isNewRide) {
             _ui.value = _ui.value.copy(isSimulating = false)
-            consumePreviewInboxItem()
+            if (previewInboxItem?.first == ctx.id) {
+                consumePreviewInboxItem()
+            } else {
+                restorePreviewInboxItem()
+            }
             lastAdmittedFix = location.latestFix.value
             val isResuming = resumingRideId == ctx.id
             if (isResuming) {
@@ -1636,6 +1674,10 @@ class OwnNavigationController(
         rideStartedAtMs = origStartMs
         _ui.value = _ui.value.copy(recoveryOffer = null, blockedRoadsCount = blockedRoads.size, isSimulating = false)
 
+        _ui.value.pendingDestination?.inboxItemId?.let {
+            incomingInbox?.setStatus(it, IncomingStatus.PENDING)
+        }
+        restorePreviewInboxItem()
         if (ctx.phase == LegPhase.AT_STOP) {
             cancelPendingRoute()
             retireOperation()
@@ -2346,14 +2388,14 @@ class OwnNavigationController(
     }
 
     private fun restorePreviewInboxItem() {
-        val id = previewInboxItemId ?: return
-        previewInboxItemId = null
+        val id = previewInboxItem?.second ?: return
+        previewInboxItem = null
         incomingInbox?.setStatus(id, IncomingStatus.PENDING)
     }
 
     private fun consumePreviewInboxItem() {
-        val id = previewInboxItemId ?: return
-        previewInboxItemId = null
+        val id = previewInboxItem?.second ?: return
+        previewInboxItem = null
         incomingInbox?.consume(id)
     }
 
