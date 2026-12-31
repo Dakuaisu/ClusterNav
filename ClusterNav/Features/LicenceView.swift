@@ -12,6 +12,11 @@ struct LicenceView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
+                if !loaded {
+                    ProgressView("Loading notice…")
+                } else if displayed.isEmpty {
+                    Text("This notice couldn't be read.")
+                }
                 ForEach(Array(displayed.enumerated()), id: \.offset) { _, paragraph in
                     Text(paragraph.text)
                         .font(paragraph.isHeading ? .headline : .footnote)
