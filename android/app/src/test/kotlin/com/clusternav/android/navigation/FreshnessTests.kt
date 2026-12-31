@@ -170,4 +170,105 @@ class FreshnessTests {
         assertNull("Speed older than 10 s must be forgotten so no estimate is produced", h.controller.ui.value.estimate)
         h.close()
     }
+
+    @Test
+    fun stalePositionsOverThirtySecondsAreRejectedForSavedRoutesReplacementsReroutesAndShorterOrder() {
+        val ctx: Application = ApplicationProvider.getApplicationContext()
+        val clock = ManualClock()
+        val coordinator = SessionCoordinator(clock)
+        val bike = ScriptedBikeTransport(clock, coordinator)
+        val voice = AndroidVoiceGuide(ctx, clock, speechSink = { _, _ -> }, stopSink = {})
+        val scope = TestScope(StandardTestDispatcher())
+        val location = AndroidLocationSource(ctx, clock).apply { setForeground(true) }
+        val dir = File(ctx.noBackupFilesDir, "test-stale30-${System.nanoTime()}").apply { mkdirs() }
+        val packStore = OfflinePackStore(storageDir = dir, catalogueAddress = null, scope = scope)
+        var routeCalls = 0
+        val engine = FakeRawRouteEngine {
+            routeCalls++
+            FakeRawRouteEngine.valhallaRouteJson(street = "Main Rd")
+        }
+        val router = OnDeviceRouter(FakeRoutingPackSource(FakeRawRouteEngine.sampleTiles(File(dir, "tiles"))), engine, scope)
+        val settings = RideSettingsStore(ctx).apply { update { it.copy(simulationMode = false) } }
+        val recovery = RecoveryStore(File(dir, "rec"), isEnabled = { false })
+        val routeLibrary = com.clusternav.android.persistence.RouteLibrary(File(dir, "routes"))
+        val inbox = com.clusternav.android.persistence.IncomingInbox(File(dir, "inbox"))
+        val controller = OwnNavigationController(
+            ctx, clock, location, router, packStore, coordinator, bike, settings, recovery, voice, scope,
+            routeLibrary = routeLibrary, incomingInbox = inbox
+        )
+        val lm = shadowOf(ctx.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
+        shadowOf(ctx).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        lm.setLocationEnabled(true)
+        lm.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        fun sendFix(lat: Double, lon: Double) {
+            val elapsedNanos = 10_000_000_000L + clock.now.offset.inWholeNanoseconds
+            lm.simulateLocation(makeGpsLocation(lat, lon, clock.wallNowMs, accuracyM = 8f, speedMps = 0f, elapsedNanos = elapsedNanos))
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            scope.runCurrent()
+        }
+        try {
+            // Prepare saved route starting ~1.5 km away so a fresh origin triggers lead-in routing & nearestSkips.
+            val gpxPts = (0..10).map { i -> Coordinate.of(28.6200 + i * 0.0020, 77.2200)!! }
+            routeLibrary.add(com.clusternav.android.persistence.SavedRoute(name = "Far Loop", points = gpxPts, distanceMetres = 2_200.0, createdAtMs = clock.wallNowMs))
+            val savedRef = com.clusternav.core.session.SavedRouteRef(routeLibrary.routes.value.first().id, reversed = false)
+
+            // Start an active ride with a fresh fix first.
+            sendFix(28.6000, 77.2000)
+            controller.planTo(RideDestination(coordinate = Coordinate.of(28.6100, 77.2050)!!, label = "Dest", provenance = DestinationProvenance.MANUAL))
+            val d1 = System.currentTimeMillis() + 3_000L
+            while (controller.ui.value.candidates.isEmpty() && System.currentTimeMillis() < d1) {
+                scope.runCurrent(); Thread.sleep(15)
+            }
+            controller.startSelectedRoute()
+
+            // Advance 31 s with NO new fix -> position is stale (> 30 s).
+            clock.advanceSeconds(31)
+            scope.advanceTimeBy(31_000L)
+            scope.runCurrent()
+
+            val callsBefore = routeCalls
+            // 1. shorterOrder rejects stale default location
+            val s1 = RideDestination(coordinate = Coordinate.of(28.6300, 77.2300)!!, label = "S1", provenance = DestinationProvenance.MANUAL)
+            val s2 = RideDestination(coordinate = Coordinate.of(28.6010, 77.2010)!!, label = "S2", provenance = DestinationProvenance.MANUAL)
+            assertNull("shorterOrder must reject stale (>30s) origin", controller.shorterOrder(listOf(s1, s2), Coordinate.of(28.6400, 77.2400)!!))
+
+            // 2. addStopWhileRiding / replaceDestinationWhileRiding refuse & restore inbox item with 0 router calls
+            val item = inbox.add(
+                com.clusternav.android.persistence.IncomingItem(text = "x", receivedAtMs = clock.wallNowMs, coordinate = s1.coordinate, label = "S1"),
+                clock.wallNowMs
+            )
+            controller.addStopWhileRiding(s1, inboxItemId = item.id)
+            org.junit.Assert.assertEquals(com.clusternav.android.persistence.IncomingStatus.PENDING, inbox.items.value.first { it.id == item.id }.status)
+            controller.replaceDestinationWhileRiding(s1, inboxItemId = item.id)
+            org.junit.Assert.assertEquals(com.clusternav.android.persistence.IncomingStatus.PENDING, inbox.items.value.first { it.id == item.id }.status)
+            controller.blockRoadAhead(500.0)
+            controller.reopenBlockedRoads()
+            Thread.sleep(50)
+            scope.runCurrent()
+            org.junit.Assert.assertEquals("Stale (>30s) position must not trigger replacement or block reroute calls", callsBefore, routeCalls)
+
+            // 3. rideRoute rejects stale origin (0 router calls, no nearestSkips, no routeApproach)
+            controller.endRide()
+            controller.rideRoute(savedRef)
+            Thread.sleep(50)
+            scope.runCurrent()
+            org.junit.Assert.assertEquals("rideRoute must not route from stale (>30s) origin", callsBefore, routeCalls)
+            assertNull(controller.ui.value.nearestSkips)
+            assertNull(controller.ui.value.routeApproach)
+
+            // 4. Fresh fix allows rideRoute to plan lead-in again.
+            location.acquire(com.clusternav.android.location.LocationOwner.RIDE_TAB)
+            sendFix(28.6000, 77.2000)
+            clock.advanceSeconds(3)
+            controller.rideRoute(savedRef)
+            val d2 = System.currentTimeMillis() + 3_000L
+            while (routeCalls == callsBefore && System.currentTimeMillis() < d2) {
+                scope.runCurrent(); Thread.sleep(15)
+            }
+            assertTrue("Fresh fix must allow rideRoute lead-in routing", routeCalls > callsBefore)
+        } finally {
+            controller.shutdown()
+            dir.deleteRecursively()
+        }
+    }
 }

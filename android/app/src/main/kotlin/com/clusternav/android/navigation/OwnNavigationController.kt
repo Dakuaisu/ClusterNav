@@ -384,6 +384,9 @@ class OwnNavigationController(
             sample.horizontalAccuracy in 0.0..150.0 &&
             kotlin.math.abs(clock.wallNowMs - sample.timestampMs) <= PLANNING_FIX_MAX_AGE_MS
 
+    private fun freshAdmittedFix(): AdmittedFix? =
+        (lastAdmittedFix ?: location.latestFix.value)?.takeIf { isUsableForPlanning(it.sample) }
+
     private fun clearWaitingPlan() {
         waitingPlan = null
         location.release(LocationOwner.PLANNING)
@@ -643,7 +646,7 @@ class OwnNavigationController(
             recoveryStore.clearPendingStart(clock.wallNowMs)
         }
         if (!preserveBlockedRoads) blockedRoads.clear()
-        val origin = location.latestSample.value?.coordinate
+        val origin = location.latestSample.value?.takeIf(::isUsableForPlanning)?.coordinate
         val side = s.drivingSide.resolved()
         val elev = library.elevation(ref)
         val pins = follow.waypoints
@@ -981,7 +984,7 @@ class OwnNavigationController(
     fun shorterOrder(
         stops: List<RideDestination>,
         destination: Coordinate,
-        start: Coordinate? = location.latestSample.value?.coordinate
+        start: Coordinate? = location.latestSample.value?.takeIf(::isUsableForPlanning)?.coordinate
     ): List<RideDestination>? {
         val origin = start ?: return null
         if (stops.size <= 1) return null
@@ -2009,8 +2012,8 @@ class OwnNavigationController(
     }
 
     private fun rerouteToTarget(ctx: RideContext, isExplicit: Boolean = false) {
-        val admitted = lastAdmittedFix ?: location.latestFix.value
-        val origin = admitted?.sample?.coordinate ?: return
+        val admitted = freshAdmittedFix() ?: return
+        val origin = admitted.sample.coordinate
         val follow = activeFollow
         val side = settingsStore.settings.value.drivingSide.resolved()
         var spliceJoinAlong: Double? = null
@@ -2163,11 +2166,11 @@ class OwnNavigationController(
             inboxItemId?.let { incomingInbox?.setStatus(it, IncomingStatus.PENDING) }
             return
         }
-        val admitted = lastAdmittedFix ?: location.latestFix.value
+        val admitted = freshAdmittedFix()
         val origin = admitted?.sample?.coordinate
         if (origin == null) {
             inboxItemId?.let { incomingInbox?.setStatus(it, IncomingStatus.PENDING) }
-            reportRouteFailure(RouteRequestFailure.Other("Waiting for GPS position"))
+            reportRouteFailure(RouteRequestFailure.Other("Waiting for a fresh GPS position"))
             return
         }
         val currentSession = sessionId
