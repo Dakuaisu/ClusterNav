@@ -325,10 +325,8 @@ fun RideScreen(
 
         if (settings.navigationMode == NavigationMode.GOOGLE_MAPS) {
             GoogleMapsScreen(bridge = googleMapsBridge, onOpenConsent = onOpenNotificationConsent)
-            return
-        }
-
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        } else {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isWidePanel = maxWidth >= 600.dp
             val density = LocalDensity.current
             val panelWidthDp = 360.dp
@@ -485,7 +483,7 @@ fun RideScreen(
                                     Text("Offline maps")
                                 }
                                 OutlinedButton(
-                                    onClick = { onSelectMode(NavigationMode.GOOGLE_MAPS) },
+                                    onClick = { requestModeSwitch(NavigationMode.GOOGLE_MAPS) },
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Text("Google Maps")
@@ -896,7 +894,7 @@ fun RideScreen(
                                     }
                                     if (ownState.outsideOfflineMap) {
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Button(onClick = { onSelectMode(NavigationMode.GOOGLE_MAPS) }) {
+                                            Button(onClick = { requestModeSwitch(NavigationMode.GOOGLE_MAPS) }) {
                                                 Text("Google Maps mode")
                                             }
                                             OutlinedButton(onClick = onOpenOfflineMaps) {
@@ -1182,6 +1180,7 @@ fun RideScreen(
                 }
             }
         }
+        }
     }
 
     pendingModeSwitch?.let { target ->
@@ -1209,7 +1208,7 @@ fun RideScreen(
         )
     }
 
-    if (ownState.asksAboutFreeRide) {
+    if (settings.navigationMode == NavigationMode.OWN_NAVIGATION && ownState.asksAboutFreeRide) {
         AlertDialog(
             onDismissRequest = { ownNav.dismissFreeRideQuestion() },
             title = { Text("Record this ride?") },
@@ -1234,7 +1233,7 @@ fun RideScreen(
         )
     }
 
-    if (showNotificationRationale && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    if (settings.navigationMode == NavigationMode.OWN_NAVIGATION && showNotificationRationale && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         AlertDialog(
             onDismissRequest = {
                 showNotificationRationale = false
