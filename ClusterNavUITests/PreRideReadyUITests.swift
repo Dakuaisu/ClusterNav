@@ -24,6 +24,10 @@ final class PreRideReadyUITests: XCTestCase {
 
         let option = app.buttons["routeOption-0"]
         XCTAssertTrue(reveal(option, in: app, scrollArea: app.collectionViews.firstMatch, up: false))
+        let summary = app.staticTexts["selectedRouteSummary"]
+        XCTAssertTrue(reveal(summary, in: app, scrollArea: app.collectionViews.firstMatch, up: false))
+        XCTAssertTrue(summary.label.contains("estimated"))
+        XCTAssertTrue(app.staticTexts["selectedRouteSource"].label.contains("Simulated"))
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "the keyboard must not cover the routes")
         XCTAssertFalse(field.exists)
         option.tap()
