@@ -101,9 +101,10 @@ object GoogleMapsNotificationParser {
     private val durationMinsRegex = Regex("""\b(\d+)\s*(?:min|mins|minute|minutes|m)\b""", RegexOption.IGNORE_CASE)
     private val ordinalExitRegex = Regex("""\b(\d+)(?:st|nd|rd|th)?\s+exit\b""", RegexOption.IGNORE_CASE)
     private val wordOrdinalExitRegex = Regex("""\b(first|second|third|fourth|fifth|sixth|seventh|eighth)\s+exit\b""", RegexOption.IGNORE_CASE)
-    private val roadSeparatorRegex = Regex("""\s+(?:onto|on|toward|towards|via|to stay on|to merge onto)\s+(.+)$""", RegexOption.IGNORE_CASE)
-    private val secondaryClauseRegex = Regex("""(?:,\s*then|\s+and\s+then|;\s*then|\.\s*then)\b.*$""", RegexOption.IGNORE_CASE)
-    private val roadNameStripRegex = Regex("""\s(?:onto|towards?|on to|to stay on|via|to merge onto|(?:on|at)(?!\s+(?:the|your)\b|\s+(?:left|right)\s*$))\s""", RegexOption.IGNORE_CASE)
+    private val roadSeparatorRegex = Regex("""\s+(?:onto|for|toward|towards|via|to stay on|to merge onto|on(?!\s+(?:the|your)\b|\s+(?:left|right)\s*$))\s+(.+)$""", RegexOption.IGNORE_CASE)
+    private val secondaryClauseRegex = Regex("""(?:(?:,|;|\.|·|•|\r?\n)\s*then|\s+and\s+then)\b[\s\S]*$""", RegexOption.IGNORE_CASE)
+    private val roadNameStripRegex = Regex("""\s(?:onto|for|towards?|on to|to stay on|via|to merge onto|(?:on|at|to)(?!\s+(?:the|your)\b|\s+(?:left|right)\s*$))\s""", RegexOption.IGNORE_CASE)
+    private val compassDepartureRegex = Regex("""^head\s+(?:north(?:[\s-]?(?:east|west))?|south(?:[\s-]?(?:east|west))?|east|west|ne|nw|se|sw|n|s|e|w)(?:\b|$)|^head\s+(?:on|onto|toward|towards|via|to)\b""", RegexOption.IGNORE_CASE)
     private val leftWordRegex = Regex("""\bleft\b""", RegexOption.IGNORE_CASE)
     private val rightWordRegex = Regex("""\bright\b""", RegexOption.IGNORE_CASE)
     private val destinationPhraseRegex = Regex("""\b(?:destination\s+(?:will\s+be|is)\s+on|destination\s+ahead)\b""", RegexOption.IGNORE_CASE)
@@ -175,9 +176,13 @@ object GoogleMapsNotificationParser {
 
         val stepDistanceAndRemainder = extractStepDistance(title, text, bigText)
         val stepMetres = stepDistanceAndRemainder.first
-        val primaryText = listOf(title, text, bigText).joinToString(" ")
+        val primaryText = listOf(title, text, bigText)
+            .map { secondaryClauseRegex.replace(it, "").trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString(" ")
         val isExplicitArrival = explicitArrivalRegex.containsMatchIn(primaryText) ||
-            exactArrivedRegex.matches(title) || exactArrivedRegex.matches(text)
+            exactArrivedRegex.matches(secondaryClauseRegex.replace(title, "").trim()) ||
+            exactArrivedRegex.matches(secondaryClauseRegex.replace(text, "").trim())
         val isDestinationAhead = destinationPhraseRegex.containsMatchIn(primaryText)
 
         if (isExplicitArrival || (isDestinationAhead && (stepMetres == null || stepMetres == 0))) {
@@ -220,6 +225,10 @@ object GoogleMapsNotificationParser {
             classifyManeuver(instructionText, drivingSide)
         } else {
             null
+        }
+        val primaryClause = secondaryClauseRegex.replace(instructionText.substringBefore('·').substringBefore('•'), "").trim()
+        if (textClassified == null && compassDepartureRegex.containsMatchIn(primaryClause)) {
+            return GoogleMapsParseResult.Clear(GoogleMapsClearCause.UNRECOGNIZED_MANEUVER)
         }
         val iconMatch = if (textClassified == null) {
             notification.iconGlyph?.let { iconMatcher.match(it) }
@@ -486,8 +495,8 @@ object GoogleMapsNotificationParser {
     private val sharpRightInstructionRegex = Regex("""^(?:(?:turn|make\s+a)\s+)?sharp\s+right(?:\s+turn)?$""")
     private val slightLeftInstructionRegex = Regex("""^(?:(?:turn|make\s+a)\s+)?(?:slight|bear)\s+left(?:\s+turn)?$""")
     private val slightRightInstructionRegex = Regex("""^(?:(?:turn|make\s+a)\s+)?(?:slight|bear)\s+right(?:\s+turn)?$""")
-    private val forkInstructionRegex = Regex("""^(?:take\s+(?:the\s+)?fork\b.*|fork\s+(?:to\s+the\s+)?(?:left|right)|(?:keep|stay|take)\s+(?:left|right)\s+at\s+(?:the\s+)?fork)$""")
-    private val rampInstructionRegex = Regex("""^(?:take\s+(?:the\s+)?(?:exit|ramp)\b.*|(?:exit|ramp)\s+(?:to\s+the\s+|on\s+the\s+)?(?:left|right))$""")
+    private val forkInstructionRegex = Regex("""^(?:take\s+(?:the\s+)?(?:(?:left|right)\s+)?fork(?:\s+(?:(?:to|on)\s+the\s+)?(?:left|right))?|fork\s+(?:to\s+the\s+|on\s+the\s+)?(?:left|right)|(?:keep|stay|take)\s+(?:left|right)\s+at\s+(?:the\s+)?fork)$""")
+    private val rampInstructionRegex = Regex("""^(?:take\s+(?:the\s+)?(?:(?:left|right)\s+)?(?:exit|ramp)(?:\s+[a-z0-9-]+)?(?:\s+(?:(?:to|on)\s+the\s+)?(?:left|right))?|(?:exit|ramp)(?:\s+(?:to|on)\s+the)?\s+(?:left|right))$""")
     private val keepLeftInstructionRegex = Regex("""^(?:keep|stay)\s+(?:to\s+the\s+)?left$""")
     private val keepRightInstructionRegex = Regex("""^(?:keep|stay)\s+(?:to\s+the\s+)?right$""")
     private val mergeInstructionRegex = Regex("""^merge(?:\s+(?:left|right))?$""")

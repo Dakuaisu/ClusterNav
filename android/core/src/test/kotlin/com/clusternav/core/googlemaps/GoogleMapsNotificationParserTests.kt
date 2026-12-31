@@ -329,4 +329,101 @@ class GoogleMapsNotificationParserTests {
             assertEquals(expected, res.parsed.step?.maneuver, "Expected $expected for '$instruction'")
         }
     }
+
+    @Test
+    fun exitForkThenArrivalAndCompassDepartureWithIconDoNotProduceWrongArrows() {
+        // 2a: Exit/fork road names must never decide side.
+        for (ambiguous in listOf(
+            "Take the exit for Right Bank Rd",
+            "Take exit 4A for Right Bank Rd",
+            "Take the exit, Right Bank Rd",
+            "Take the exit to Left Bank Rd",
+            "Take the fork for Right Bank Rd"
+        )) {
+            assertEquals(
+                GoogleMapsParseResult.Clear(GoogleMapsClearCause.UNRECOGNIZED_MANEUVER),
+                GoogleMapsNotificationParser.parse(maps(title = "300 m", text = ambiguous), DrivingSide.LEFT, ist),
+                "Expected Clear for '$ambiguous'"
+            )
+        }
+        val explicitSideExit = GoogleMapsNotificationParser.parse(
+            maps(title = "300 m", text = "Take the exit on the left for Right Bank Rd"),
+            DrivingSide.LEFT,
+            ist
+        ) as GoogleMapsParseResult.Turn
+        assertEquals(Maneuver.RAMP_LEFT, explicitSideExit.parsed.step?.maneuver)
+        assertEquals("Right Bank Rd", explicitSideExit.parsed.step?.roadText)
+        val rightExit = GoogleMapsNotificationParser.parse(
+            maps(title = "300 m", text = "Take the right exit"),
+            DrivingSide.LEFT,
+            ist
+        ) as GoogleMapsParseResult.Turn
+        assertEquals(Maneuver.RAMP_RIGHT, rightExit.parsed.step?.maneuver)
+
+        // 2b: Secondary "then" clauses must be stripped before checking arrival.
+        for (case in listOf(
+            maps(title = "200 m", text = "Turn left onto Main St, then destination will be on the right"),
+            maps(title = "0 m", text = "Turn left onto Main St, then destination will be on the right"),
+            maps(title = "150 m", text = "Turn left onto Main St; then you have arrived"),
+            maps(title = "150 m", text = "Turn left onto Main St").copy(bigText = "Turn left onto Main St\nThen destination will be on the left"),
+            maps(title = "200 m · Turn left onto Main St, then destination will be on the right", text = "")
+        )) {
+            val res = GoogleMapsNotificationParser.parse(case, DrivingSide.LEFT, ist) as GoogleMapsParseResult.Turn
+            assertEquals(NavigationState.Active, res.parsed.state, "Must remain Active for $case")
+            assertEquals(Maneuver.TURN_LEFT, res.parsed.step?.maneuver, "Expected TURN_LEFT for $case")
+        }
+        val aheadArrival = GoogleMapsNotificationParser.parse(
+            maps(title = "200 m", text = "Destination will be on the right"),
+            DrivingSide.LEFT,
+            ist
+        ) as GoogleMapsParseResult.Turn
+        assertEquals(NavigationState.Active, aheadArrival.parsed.state)
+        assertEquals(Maneuver.ARRIVAL, aheadArrival.parsed.step?.maneuver)
+        val arrivedNow = GoogleMapsNotificationParser.parse(
+            maps(title = "0 m", text = "Destination will be on the right"),
+            DrivingSide.LEFT,
+            ist
+        ) as GoogleMapsParseResult.Turn
+        assertEquals(NavigationState.Arrived, arrivedNow.parsed.state)
+
+        // 2c: Compass departures must never fall back to a recognised straight-on icon.
+        val dashedHex = "000000001800003c00007e0000ff0080ff01c0ff03e0ff07f0990f601806001800001800001800001800001800001800000000001800001800000000000000001800001800000000"
+        val dashedBytes = ByteArray(dashedHex.length / 2) { dashedHex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+        val dashedGlyph = TurnIconGlyph.fromBits(dashedBytes)!!
+        val userStraight = TurnIconMatcher.withUserTemplates(
+            listOf(TurnIconTemplate(dashedGlyph.hash, dashedHex, TurnIconLabel(Maneuver.STRAIGHT), createdAtMs = 1L))
+        )
+        val solidStraight = TurnIconMatcher.default()
+        val straightSolidBits = ByteArray(TurnIconGlyph.BYTE_COUNT) { 0x00 }.also {
+            for (y in 4..20) {
+                val row = y * 3
+                it[row + 1] = 0x18.toByte()
+            }
+            it[5 * 3 + 1] = 0x7E.toByte()
+        }
+        val solidGlyph = TurnIconGlyph.fromBits(straightSolidBits)!!
+        for (phrase in listOf("Head southwest", "Head southwest on MG Road", "Head NE", "Head north, then turn left", "Head toward City Centre")) {
+            for (matcher in listOf(solidStraight, userStraight)) {
+                for (glyph in listOf(dashedGlyph, solidGlyph)) {
+                    assertEquals(
+                        GoogleMapsParseResult.Clear(GoogleMapsClearCause.UNRECOGNIZED_MANEUVER),
+                        GoogleMapsNotificationParser.parse(maps(title = "200 m", text = phrase).copy(iconGlyph = glyph), DrivingSide.LEFT, ist, iconMatcher = matcher),
+                        "Compass departure '$phrase' must not emit arrow with icon"
+                    )
+                }
+            }
+        }
+        val headStraight = GoogleMapsNotificationParser.parse(maps(title = "200 m", text = "Head straight"), DrivingSide.LEFT, ist) as GoogleMapsParseResult.Turn
+        assertEquals(Maneuver.STRAIGHT, headStraight.parsed.step?.maneuver)
+        val leftMatcher = TurnIconMatcher.withUserTemplates(
+            listOf(TurnIconTemplate(dashedGlyph.hash, dashedHex, TurnIconLabel(Maneuver.TURN_LEFT), createdAtMs = 1L))
+        )
+        val headRd = GoogleMapsNotificationParser.parse(
+            maps(title = "200 m", text = "Head Rd").copy(iconGlyph = dashedGlyph),
+            DrivingSide.LEFT,
+            ist,
+            iconMatcher = leftMatcher
+        ) as GoogleMapsParseResult.Turn
+        assertEquals(Maneuver.TURN_LEFT, headRd.parsed.step?.maneuver)
+    }
 }
