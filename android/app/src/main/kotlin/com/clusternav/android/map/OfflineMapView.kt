@@ -45,7 +45,6 @@ import kotlin.math.atan2
 import kotlin.math.roundToInt
 import androidx.core.graphics.createBitmap
 import androidx.lifecycle.Lifecycle
-import androidx.core.graphics.createBitmap
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.clusternav.core.destinations.Coordinate
@@ -220,7 +219,7 @@ private class OfflineMapHolder(
             m.uiSettings.isAttributionEnabled = false
             m.uiSettings.isCompassEnabled = false
             m.addOnMapClickListener { latLng ->
-                if (styleReady) {
+                if (!isDisposed && styleReady) {
                     val screenPoint = m.projection.toScreenLocation(latLng)
                     val hitBox = RectF(
                         screenPoint.x - 36f,
@@ -238,16 +237,25 @@ private class OfflineMapHolder(
                 false
             }
             m.addOnMapLongClickListener { latLng ->
-                Coordinate.of(latLng.latitude, latLng.longitude)?.let(onLongPress)
+                if (!isDisposed) {
+                    Coordinate.of(latLng.latitude, latLng.longitude)?.let(onLongPress)
+                }
                 true
             }
             m.addOnCameraMoveStartedListener { reason ->
-                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
+                if (!isDisposed && reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
                     onUserMoved()
                 }
             }
-            m.addOnCameraMoveListener { onCameraChanged() }
-            m.addOnCameraIdleListener { onCameraChanged() }
+            m.addOnCameraMoveListener {
+                if (!isDisposed) onCameraChanged()
+            }
+            m.addOnCameraIdleListener {
+                if (!isDisposed) onCameraChanged()
+            }
+            mapView.addOnDidFailLoadingMapListener {
+                if (!isDisposed) onMapFailure()
+            }
             onReady()
         }
     }
@@ -268,7 +276,7 @@ private class OfflineMapHolder(
         loadedStyleKey = key
         styleReady = false
         m.setStyle(Style.Builder().fromJson(json)) { style ->
-            if (isDisposed) return@setStyle
+            if (isDisposed || loadedStyleKey != key) return@setStyle
             installLayers(style)
             styleReady = true
             renderScene(currentScene, forceCamera = true)
@@ -398,13 +406,15 @@ private class OfflineMapHolder(
     }
 
     fun renderScene(scene: OfflineMapScene, forceCamera: Boolean = false) {
+        if (isDisposed) return
         val old = currentScene
         currentScene = scene
         val m = map ?: return
         val style = m.style ?: return
         if (!styleReady) return
 
-        if (forceCamera || scene.alternativeLines != old.alternativeLines) {
+        val lineChanged = scene.line !== old.line && scene.line != old.line
+        if (forceCamera || (scene.alternativeLines !== old.alternativeLines && scene.alternativeLines != old.alternativeLines)) {
             val altSrc = style.getSourceAs<GeoJsonSource>(SRC_ALT_ROUTES)
             val features = scene.alternativeLines.mapNotNull { alt ->
                 if (alt.points.size < 2) return@mapNotNull null
@@ -415,7 +425,7 @@ private class OfflineMapHolder(
             }
             altSrc?.setGeoJson(FeatureCollection.fromFeatures(features))
         }
-        if (forceCamera || scene.line != old.line) {
+        if (forceCamera || lineChanged) {
             val src = style.getSourceAs<GeoJsonSource>(SRC_ROUTE)
             if (scene.line.size >= 2) {
                 val coords = scene.line.map { Point.fromLngLat(it.longitude, it.latitude) }
@@ -469,12 +479,28 @@ private class OfflineMapHolder(
         }
         when (scene.framing) {
             MapFraming.FREE -> Unit
-            MapFraming.ROUTE -> if (scene.line.size >= 2 && (forceCamera || scene.line != old.line || scene.alternativeLines != old.alternativeLines || scene.framing != old.framing)) {
+            MapFraming.ROUTE -> if (scene.line.size >= 2 && (forceCamera || lineChanged || (scene.alternativeLines !== old.alternativeLines && scene.alternativeLines != old.alternativeLines) || scene.framing != old.framing)) {
+                val viewW = mapView.width
+                val viewH = mapView.height
+                if (viewW <= 0 || viewH <= 0) return
+                val availW = viewW - scene.insets.leftPx - scene.insets.rightPx
+                val availH = viewH - scene.insets.topPx - scene.insets.bottomPx
                 val builder = LatLngBounds.Builder()
                 scene.line.forEach { builder.include(LatLng(it.latitude, it.longitude)) }
                 scene.alternativeLines.forEach { alt -> alt.points.forEach { builder.include(LatLng(it.latitude, it.longitude)) } }
-                val update = CameraUpdateFactory.newLatLngBounds(builder.build(), 64)
-                if (scene.animates && !forceCamera) m.animateCamera(update, 600) else m.moveCamera(update)
+                val update = runCatching {
+                    val bounds = builder.build()
+                    val pad = minOf(64, (availW / 4).coerceAtLeast(0), (availH / 4).coerceAtLeast(0))
+                    val degenerate = bounds.latitudeSpan < 1e-6 && bounds.longitudeSpan < 1e-6
+                    if (availW <= 32 || availH <= 32 || degenerate) {
+                        CameraUpdateFactory.newLatLngZoom(bounds.center, 14.0)
+                    } else {
+                        CameraUpdateFactory.newLatLngBounds(bounds, pad)
+                    }
+                }.getOrNull() ?: return
+                runCatching {
+                    if (scene.animates && !forceCamera) m.animateCamera(update, 600) else m.moveCamera(update)
+                }
             }
             MapFraming.RIDER -> {
                 val target = scene.pose?.centre ?: scene.rider?.coordinate ?: scene.focusPlace
@@ -518,10 +544,10 @@ fun OfflineMapView(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var mapReady by remember { mutableStateOf(false) }
-    var cameraRevision by remember { mutableIntStateOf(0) }
+    var mapReady by remember(context, lifecycleOwner) { mutableStateOf(false) }
+    val cameraRevision = remember(context, lifecycleOwner) { mutableIntStateOf(0) }
 
-    val holder = remember(context) {
+    val holder = remember(context, lifecycleOwner) {
         if (!MapLibreInit.ensure(context)) {
             null
         } else {
@@ -554,7 +580,11 @@ fun OfflineMapView(
     holder.onUserMoved = onUserMovedMap
     holder.onMapFailure = onFailure
     holder.onSelectAlternative = onSelectAlternative
-    holder.onCameraChanged = { cameraRevision += 1 }
+    holder.onCameraChanged = {
+        if (holder.currentScene.friendMarkers.any { it.symbol == "friend" }) {
+            cameraRevision.intValue += 1
+        }
+    }
 
     DisposableEffect(lifecycleOwner, holder) {
         holder.isDisposed = false
@@ -594,47 +624,13 @@ fun OfflineMapView(
                 }
             }
         )
-        val offscreenFriends = remember(scene.friendMarkers, mapReady, cameraRevision) {
-            val m = holder.map ?: return@remember emptyList()
-            val width = holder.mapView.width.takeIf { it > 0 } ?: return@remember emptyList()
-            val height = holder.mapView.height.takeIf { it > 0 } ?: return@remember emptyList()
-            scene.friendMarkers.filter { it.symbol == "friend" }.mapNotNull { pin ->
-                val pt = runCatching { m.projection.toScreenLocation(LatLng(pin.coordinate.latitude, pin.coordinate.longitude)) }.getOrNull()
-                    ?: return@mapNotNull null
-                val placement = OffscreenEdgeIndicator.layout(
-                    screenX = pt.x,
-                    screenY = pt.y,
-                    widthPx = width.toFloat(),
-                    heightPx = height.toFloat(),
-                    paddingPx = 44f
-                ) ?: return@mapNotNull null
-                pin to placement
-            }
-        }
-        offscreenFriends.take(5).forEach { (pin, placement) ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .offset {
-                        IntOffset(
-                            (placement.xPx - 36f).roundToInt().coerceAtLeast(0),
-                            (placement.yPx - 14f).roundToInt().coerceAtLeast(0)
-                        )
-                    }
-                    .background(Color(0xCC0F172A), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                    contentDescription = null,
-                    tint = Color(0xFF30D158),
-                    modifier = Modifier
-                        .size(12.dp)
-                        .rotate(placement.arrowDegrees)
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(text = pin.title, color = Color.White, fontSize = 11.sp)
-            }
+        if (scene.friendMarkers.any { it.symbol == "friend" }) {
+            OffscreenFriendIndicators(
+                holder = holder,
+                friendMarkers = scene.friendMarkers,
+                mapReady = mapReady,
+                cameraRevisionProvider = { cameraRevision.intValue }
+            )
         }
         Text(
             text = "Offline map · © OpenStreetMap",
@@ -647,5 +643,57 @@ fun OfflineMapView(
                 .clickable(onClick = onCreditsClick)
                 .padding(horizontal = 8.dp, vertical = 4.dp)
         )
+    }
+}
+
+@Composable
+private fun OffscreenFriendIndicators(
+    holder: OfflineMapHolder,
+    friendMarkers: List<MapPin>,
+    mapReady: Boolean,
+    cameraRevisionProvider: () -> Int
+) {
+    val cameraRevision = cameraRevisionProvider()
+    val offscreenFriends = remember(friendMarkers, mapReady, cameraRevision) {
+        val m = holder.map ?: return@remember emptyList()
+        val width = holder.mapView.width.takeIf { it > 0 } ?: return@remember emptyList()
+        val height = holder.mapView.height.takeIf { it > 0 } ?: return@remember emptyList()
+        friendMarkers.filter { it.symbol == "friend" }.mapNotNull { pin ->
+            val pt = runCatching { m.projection.toScreenLocation(LatLng(pin.coordinate.latitude, pin.coordinate.longitude)) }.getOrNull()
+                ?: return@mapNotNull null
+            val placement = OffscreenEdgeIndicator.layout(
+                screenX = pt.x,
+                screenY = pt.y,
+                widthPx = width.toFloat(),
+                heightPx = height.toFloat(),
+                paddingPx = 44f
+            ) ?: return@mapNotNull null
+            pin to placement
+        }
+    }
+    offscreenFriends.take(5).forEach { (pin, placement) ->
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .offset {
+                    IntOffset(
+                        (placement.xPx - 36f).roundToInt().coerceAtLeast(0),
+                        (placement.yPx - 14f).roundToInt().coerceAtLeast(0)
+                    )
+                }
+                .background(Color(0xCC0F172A), RoundedCornerShape(10.dp))
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                contentDescription = null,
+                tint = Color(0xFF30D158),
+                modifier = Modifier
+                    .size(12.dp)
+                    .rotate(placement.arrowDegrees)
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(text = pin.title, color = Color.White, fontSize = 11.sp)
+        }
     }
 }

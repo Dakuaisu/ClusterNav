@@ -157,6 +157,10 @@ class RideForegroundService : Service() {
         var isRunning: Boolean = false
             private set
 
+        private val channelCreated = java.util.concurrent.atomic.AtomicBoolean(false)
+        @Volatile
+        private var lastNotificationSignature: String? = null
+
         private val _refusalReason = MutableStateFlow<String?>(null)
         val refusalReason: StateFlow<String?> = _refusalReason.asStateFlow()
 
@@ -177,6 +181,7 @@ class RideForegroundService : Service() {
         }
 
         private fun ensureChannel(context: Context) {
+            if (channelCreated.get()) return
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
             val channel = NotificationChannel(
                 RideNotificationBuilder.CHANNEL_ID,
@@ -187,6 +192,7 @@ class RideForegroundService : Service() {
                 setShowBadge(false)
             }
             manager.createNotificationChannel(channel)
+            channelCreated.set(true)
         }
 
         private fun buildCurrentRideNotification(context: Context): android.app.Notification {
@@ -275,14 +281,53 @@ class RideForegroundService : Service() {
             if (!isRunning) return
             try {
                 ensureChannel(context)
+                val app = context.applicationContext as? ClusterNavApplication
+                val ui = app?.container?.ownNavigation?.ui?.value
+                val bikeReady = app?.container?.bikeLink?.state?.value is BikeLinkState.Ready
+                val fr = ui?.freeRide
+                val inc = app?.container?.crashWatch?.incident?.value
+                val emergency = app?.container?.crashEmergencyStore?.details?.value
+                val medical = if (inc != null && !inc.rehearsal && emergency?.showMedicalOnLockScreen == true) {
+                    emergency.medicalLine.takeIf { it.isNotBlank() }
+                } else {
+                    null
+                }
+                val sig = listOf(
+                    ui?.snapshot?.state,
+                    ui?.snapshot?.step?.maneuver,
+                    ui?.snapshot?.step?.distanceMetres,
+                    ui?.snapshot?.step?.roadText,
+                    ui?.snapshot?.remainingMetres,
+                    ui?.health?.primary?.message,
+                    bikeReady,
+                    ui?.activeContext?.itinerary?.stop != null,
+                    fr?.startedAtMs,
+                    fr?.recording,
+                    medical
+                ).joinToString("|")
+                if (sig == lastNotificationSignature) return
+                lastNotificationSignature = sig
                 val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-                manager.notify(NOTIFICATION_ID, buildCurrentRideNotification(context))
+                manager.notify(
+                    NOTIFICATION_ID,
+                    RideNotificationBuilder.build(
+                        context = context,
+                        snapshot = ui?.snapshot,
+                        health = ui?.health,
+                        bikeConnected = bikeReady,
+                        hasStop = ui?.activeContext?.itinerary?.stop != null,
+                        freeRideStartedAtMs = fr?.startedAtMs,
+                        freeRideRecording = fr?.recording,
+                        medicalLine = medical
+                    )
+                )
             } catch (_: Exception) {
             }
         }
 
         fun stop(context: Context) {
             isRunning = false
+            lastNotificationSignature = null
             cancelNotification(context)
             try {
                 context.stopService(Intent(context, RideForegroundService::class.java))

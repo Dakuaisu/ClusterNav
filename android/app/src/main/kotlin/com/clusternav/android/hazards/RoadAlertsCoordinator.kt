@@ -12,6 +12,7 @@ import com.clusternav.android.voice.VoiceImportance
 import com.clusternav.core.destinations.Coordinate
 import com.clusternav.core.domain.MonotonicInstant
 import com.clusternav.core.domain.RideClock
+import com.clusternav.core.guidance.FixRequirement
 import com.clusternav.core.guidance.LocationAdmission
 import com.clusternav.core.guidance.LocationSample
 import com.clusternav.core.guidance.SpeechLanguage
@@ -133,7 +134,8 @@ class RoadAlertsCoordinator(
         }
         latest = sample to route
         val active = _current.value
-        if (active != null && currentRecords.none { rec ->
+        val canJudge = (sample.cleanSpeed ?: 0.0) >= 3.0 && sample.travelCourse != null
+        if (active != null && canJudge && currentRecords.none { rec ->
                 candidates.any { it.id == rec.id } && isAhead(rec, sample, route)
             }
         ) {
@@ -254,10 +256,12 @@ class RoadAlertsCoordinator(
             validUntil,
             {
                 val latestPair = latest ?: return@announce false
+                val latestSample = latestPair.first
+                val canJudge = (latestSample.cleanSpeed ?: 0.0) >= 3.0 && latestSample.travelCourse != null
                 _current.value?.token == token &&
                     allows(record.kind) &&
-                    isCurrent(latestPair.first) &&
-                    currentRecords.any { isAhead(it, latestPair.first, latestPair.second) } &&
+                    isCurrent(latestSample) &&
+                    (!canJudge || currentRecords.any { isAhead(it, latestSample, latestPair.second) }) &&
                     maySpeak()
             },
             { lastSpoken = clock.now }
@@ -269,12 +273,8 @@ class RoadAlertsCoordinator(
         return (clock.now - prev) >= SPEECH_GAP
     }
 
-    private fun isCurrent(sample: LocationSample): Boolean {
-        val ageMs = clock.wallNowMs - sample.timestampMs
-        return sample.horizontalAccuracy.isFinite() &&
-            sample.horizontalAccuracy in 0.0..50.0 &&
-            ageMs in 0L until LocationAdmission.MAX_AGE.inWholeMilliseconds
-    }
+    private fun isCurrent(sample: LocationSample): Boolean =
+        FixRequirement.CURRENT.accepts(sample, clock.wallNowMs)
 
     private fun allows(kind: RoadHazardKind): Boolean =
         if (kind == RoadHazardKind.SPEED_CAMERA) _speedCameras.value else _speedBreakers.value
@@ -304,13 +304,13 @@ class RoadAlertsCoordinator(
             sample: LocationSample,
             route: Pair<RouteLine, Double>?
         ): Boolean {
-            val speed = sample.speed ?: return false
-            if (speed < 3.0) return false
-            val course = sample.travelCourse ?: return false
             if (route != null) {
                 val along = route.first.along(record.at, near = route.second, within = 40.0)
                 if (along != null) return along > route.second
             }
+            val speed = sample.cleanSpeed ?: return false
+            if (speed < 3.0) return false
+            val course = sample.travelCourse ?: return false
             val distance = sample.coordinate.distanceTo(record.at)
             val lat1 = sample.coordinate.latitude * PI / 180.0
             val lat2 = record.at.latitude * PI / 180.0

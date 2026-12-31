@@ -11,6 +11,7 @@ import java.io.RandomAccessFile
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.floor
 
 data class HazardBounds(
@@ -25,6 +26,15 @@ data class HazardBounds(
             point.longitude in west..east
         } else {
             point.longitude >= west || point.longitude <= east
+        }
+    }
+
+    fun intersects(other: HazardBounds): Boolean {
+        if (north < other.south || south > other.north) return false
+        val aRanges = if (west <= east) listOf(west to east) else listOf(west to 180.0, -180.0 to east)
+        val bRanges = if (other.west <= other.east) listOf(other.west to other.east) else listOf(other.west to 180.0, -180.0 to other.east)
+        return aRanges.any { (aw, ae) ->
+            bRanges.any { (bw, be) -> ae >= bw && aw <= be }
         }
     }
 
@@ -71,7 +81,8 @@ data class HazardPackMetadata(
 class HazardPack private constructor(
     val metadata: HazardPackMetadata,
     private val connection: SQLiteConnection,
-    private val statement: SQLiteStatement
+    private val statement: SQLiteStatement,
+    private val nearStatement: SQLiteStatement
 ) : Closeable {
     sealed class Failure(message: String) : Exception(message) {
         class NoRTree : Failure("This phone can't read road alert data.")
@@ -82,26 +93,33 @@ class HazardPack private constructor(
     private val lock = ReentrantLock()
     private var closed = false
 
-    fun hazards(bounds: HazardBounds): List<HazardRecord> = lock.withLock {
+    fun hazards(bounds: HazardBounds, near: Coordinate? = null): List<HazardRecord> = lock.withLock {
         if (closed) return emptyList()
         val ranges = if (bounds.west <= bounds.east) {
             listOf(bounds.west to bounds.east)
         } else {
             listOf(bounds.west to 180.0, -180.0 to bounds.east)
         }
+        val activeStmt = if (near != null) nearStatement else statement
         val rows = mutableListOf<HazardRecord>()
         for ((west, east) in ranges) {
             try {
-                statement.bindLong(1, floor(bounds.south * SCALE).toLong())
-                statement.bindLong(2, ceil(bounds.north * SCALE).toLong())
-                statement.bindLong(3, floor(west * SCALE).toLong())
-                statement.bindLong(4, ceil(east * SCALE).toLong())
-                while (rows.size < MAX_QUERY_ROWS && statement.step()) {
-                    recordFrom(statement)?.let { rows.add(it) }
+                activeStmt.bindLong(1, floor(bounds.south * SCALE).toLong())
+                activeStmt.bindLong(2, ceil(bounds.north * SCALE).toLong())
+                activeStmt.bindLong(3, floor(west * SCALE).toLong())
+                activeStmt.bindLong(4, ceil(east * SCALE).toLong())
+                if (near != null) {
+                    val cosLat = cos(Math.toRadians(near.latitude))
+                    activeStmt.bindDouble(5, near.latitude * SCALE)
+                    activeStmt.bindDouble(6, near.longitude * SCALE)
+                    activeStmt.bindDouble(7, cosLat * cosLat)
+                }
+                while (rows.size < MAX_QUERY_ROWS && activeStmt.step()) {
+                    recordFrom(activeStmt)?.let { rows.add(it) }
                 }
             } finally {
-                statement.reset()
-                statement.clearBindings()
+                activeStmt.reset()
+                activeStmt.clearBindings()
             }
         }
         rows
@@ -111,6 +129,10 @@ class HazardPack private constructor(
         lock.withLock {
             if (closed) return
             closed = true
+            try {
+                nearStatement.close()
+            } catch (_: Exception) {
+            }
             try {
                 statement.close()
             } catch (_: Exception) {
@@ -172,12 +194,36 @@ class HazardPack private constructor(
                     throw Failure.Invalid()
                 }
                 val metadata = readMetadata(connection)
+                val probeStmt = connection.prepare("SELECT id FROM hazard LIMIT 1")
+                try {
+                    probeStmt.step()
+                } finally {
+                    probeStmt.close()
+                }
                 val sql = """
                     SELECT id, min_lat, min_lon, kind, bearing, oneway FROM hazard
                     WHERE max_lat >= ?1 AND min_lat <= ?2 AND max_lon >= ?3 AND min_lon <= ?4 LIMIT 200
                 """.trimIndent()
+                val nearSql = """
+                    SELECT id, min_lat, min_lon, kind, bearing, oneway FROM hazard
+                    WHERE max_lat >= ?1 AND min_lat <= ?2 AND max_lon >= ?3 AND min_lon <= ?4
+                    ORDER BY ((CAST(min_lat AS REAL) - ?5) * (CAST(min_lat AS REAL) - ?5)) +
+                        ((CAST(min_lon AS REAL) - ?6) * (CAST(min_lon AS REAL) - ?6) * ?7) ASC
+                    LIMIT 200
+                """.trimIndent()
                 val stmt = connection.prepare(sql)
-                return HazardPack(metadata = metadata, connection = connection, statement = stmt)
+                val nearStmt = try {
+                    connection.prepare(nearSql)
+                } catch (t: Throwable) {
+                    runCatching { stmt.close() }
+                    throw t
+                }
+                return HazardPack(
+                    metadata = metadata,
+                    connection = connection,
+                    statement = stmt,
+                    nearStatement = nearStmt
+                )
             } catch (e: Failure) {
                 try {
                     connection.close()

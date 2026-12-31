@@ -71,10 +71,8 @@ class HazardPackStore(
         loadIfNeededLocked()
         val temp = File(folder, ".imp-${UUID.randomUUID().toString().take(8)}.sqlite")
         try {
-            temp.outputStream().use { out -> input.copyTo(out) }
-            val probe = openPack(temp)
-            val region = probe.metadata.region
-            probe.close()
+            copyValidatedSqlite(input, temp)
+            val region = openPack(temp).use { probe -> probe.metadata.region }
 
             val previous = entries!!.values.firstOrNull { it.item.metadata.region == region }
             val id = previous?.item?.id ?: "${UUID.randomUUID()}.sqlite"
@@ -109,7 +107,7 @@ class HazardPackStore(
                         val restored = openPack(destination)
                         entries!![id] = Entry(item = previous!!.item, pack = restored)
                     } catch (_: Exception) {
-                        entries = null
+                        entries?.remove(id)
                     }
                 } else {
                     destination.delete()
@@ -120,6 +118,36 @@ class HazardPackStore(
             }
         } finally {
             temp.delete()
+        }
+    }
+
+    private fun copyValidatedSqlite(input: InputStream, temp: File) {
+        val header = ByteArray(20)
+        var headerRead = 0
+        while (headerRead < header.size) {
+            val n = input.read(header, headerRead, header.size - headerRead)
+            if (n < 0) throw HazardPack.Failure.Invalid()
+            headerRead += n
+        }
+        val magic = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
+        if (!header.copyOfRange(0, 16).contentEquals(magic) ||
+            header[18].toInt() != 1 ||
+            header[19].toInt() != 1
+        ) {
+            throw HazardPack.Failure.Invalid()
+        }
+        val buf = ByteArray(64 * 1024)
+        var total = header.size.toLong()
+        temp.outputStream().use { out ->
+            out.write(header)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                if (n == 0) continue
+                total += n.toLong()
+                if (total > MAX_IMPORT_BYTES) throw HazardPack.Failure.Invalid()
+                out.write(buf, 0, n)
+            }
         }
     }
 
@@ -139,19 +167,23 @@ class HazardPackStore(
         val matching = synchronized(lock) {
             loadIfNeededLocked()
             entries!!.values
-                .filter { it.item.metadata.bounds.contains(rider) }
+                .filter { it.item.metadata.bounds.intersects(bounds) }
                 .map { it.pack }
         }
         val seen = mutableSetOf<Long>()
         val result = mutableListOf<HazardRecord>()
         for (pack in matching) {
-            for (record in pack.hazards(bounds)) {
+            for (record in pack.hazards(bounds, near = rider)) {
                 if (seen.add(record.id)) {
                     result.add(record)
                 }
             }
         }
         return result
+    }
+
+    companion object {
+        const val MAX_IMPORT_BYTES = 128L * 1024L * 1024L
     }
 
     private fun loadIfNeededLocked() {

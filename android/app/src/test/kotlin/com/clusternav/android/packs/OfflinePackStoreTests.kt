@@ -31,6 +31,7 @@ class OfflinePackStoreTests {
         server.enqueue(
             MockResponse()
                 .setResponseCode(206)
+                .addHeader("Content-Range", "bytes 256-1023/1024")
                 .setBody(Buffer().write(fullPayload.copyOfRange(256, fullPayload.size)))
         )
         server.enqueue(MockResponse().setResponseCode(403))

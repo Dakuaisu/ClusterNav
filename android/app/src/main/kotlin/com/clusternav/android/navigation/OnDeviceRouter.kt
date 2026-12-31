@@ -48,26 +48,33 @@ class OnDeviceRouter(
     fun hasAnyTiles(): Boolean = packs.routingTiles != null
 
     fun warmUp() {
-        val tiles = packs.routingTiles ?: return
+        if (executor.isShutdown) return
         executor.execute {
+            val tiles = packs.routingTiles ?: return@execute
+            if (packs.routingTiles != tiles) return@execute
             runCatching { ensureOpenLocked(tiles) }
         }
     }
 
     fun route(query: DirectionsQuery, callback: (RouteResult<List<PlannedCandidate>>) -> Unit) {
-        val tiles = packs.routingTiles
-        if (!canAnswer || tiles == null || !packs.routingCovers(query.origin) || !packs.routingCovers(query.destination)) {
-            callback(RouteResult.Failure(RouteRequestFailure.NoOfflineMap))
+        if (executor.isShutdown || !canAnswer || packs.routingTiles == null) {
+            scope.launch { callback(RouteResult.Failure(RouteRequestFailure.NoOfflineMap)) }
             return
         }
         val requestJson = OnDeviceRouteRequest.json(query)
         executor.execute {
-            val result = runRoute(tiles, query, requestJson)
+            val tiles = packs.routingTiles
+            val result = if (!canAnswer || tiles == null || !packs.routingCovers(query.origin) || !packs.routingCovers(query.destination)) {
+                RouteResult.Failure(RouteRequestFailure.NoOfflineMap)
+            } else {
+                runRoute(tiles, query, requestJson)
+            }
             scope.launch { callback(result) }
         }
     }
 
     fun changeRoutingTiles(change: () -> Unit, done: () -> Unit) {
+        if (executor.isShutdown) return
         executor.execute {
             closeLocked()
             change()
@@ -77,6 +84,7 @@ class OnDeviceRouter(
     }
 
     fun close() {
+        if (executor.isShutdown) return
         executor.execute {
             closeLocked()
             if (_state.value == RouterState.Ready) {
@@ -85,12 +93,24 @@ class OnDeviceRouter(
         }
     }
 
+    fun shutdown() {
+        if (executor.isShutdown) return
+        executor.execute {
+            closeLocked()
+            _state.value = if (packs.routingTiles == null) RouterState.Empty else RouterState.Idle
+        }
+        executor.shutdown()
+    }
+
     private fun runRoute(
         tiles: RoutingTiles,
         query: DirectionsQuery,
         requestJson: String
     ): RouteResult<List<PlannedCandidate>> {
         return try {
+            if (packs.routingTiles != tiles) {
+                return RouteResult.Failure(RouteRequestFailure.NoOfflineMap)
+            }
             ensureOpenLocked(tiles)
             val raw = engine.route(requestJson)
             val mapped = OnDeviceRouteMapper.result(Result.success(raw))
@@ -105,9 +125,17 @@ class OnDeviceRouter(
                 mapped
             }
         } catch (err: OnDeviceEngineFailure) {
-            OnDeviceRouteMapper.result(Result.failure(err))
+            if (packs.routingTiles != tiles) {
+                RouteResult.Failure(RouteRequestFailure.NoOfflineMap)
+            } else {
+                OnDeviceRouteMapper.result(Result.failure(err))
+            }
         } catch (e: Throwable) {
-            RouteResult.Failure(RouteRequestFailure.Other(e.message ?: "engine error"))
+            if (packs.routingTiles != tiles) {
+                RouteResult.Failure(RouteRequestFailure.NoOfflineMap)
+            } else {
+                RouteResult.Failure(RouteRequestFailure.Other(e.message ?: "engine error"))
+            }
         }
     }
 
@@ -116,8 +144,14 @@ class OnDeviceRouter(
         closeLocked()
         val cacheBytes = (4L * tiles.largestTileBytes).coerceIn(MIN_CACHE_BYTES, MAX_CACHE_BYTES)
         try {
+            if (packs.routingTiles != tiles) {
+                throw OnDeviceEngineFailure.NotReady()
+            }
             engine.open(tiles.directory, cacheBytes)
             for (probe in tiles.probes) {
+                if (packs.routingTiles != tiles) {
+                    throw OnDeviceEngineFailure.NotReady()
+                }
                 val probeJson = OnDeviceRouteRequest.json(
                     DirectionsQuery(origin = probe.from, destination = probe.to)
                 )
@@ -129,6 +163,10 @@ class OnDeviceRouter(
             }
         } catch (err: Throwable) {
             closeLocked()
+            if (packs.routingTiles != tiles) {
+                _state.value = if (packs.routingTiles == null) RouterState.Empty else RouterState.Idle
+                throw OnDeviceEngineFailure.NotReady()
+            }
             val code = (err as? OnDeviceEngineFailure.Engine)?.code ?: -1
             val detail = err.message.orEmpty()
             _state.value = RouterState.Broken(code, detail)

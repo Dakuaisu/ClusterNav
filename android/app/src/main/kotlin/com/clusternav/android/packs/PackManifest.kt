@@ -89,13 +89,22 @@ class PackFolder(baseDir: File) {
     val maps: File = File(root, "map")
     val routing: File = File(root, "routing")
 
-    fun download(file: String): File = File(downloads, file)
-    fun partial(file: String): File = File(downloads, "$file.part")
-    fun map(file: String): File = File(maps, file)
-    fun build(buildId: String): File = File(routing, buildId)
-    fun tiles(buildId: String): File = File(build(buildId), "tiles")
-    fun staging(region: String, buildId: String): File = File(build(buildId), "staging/$region")
-    fun list(region: String, buildId: String): File = File(build(buildId), "$region.list")
+    fun download(file: String): File = contained(downloads, file)
+    fun partial(file: String): File = contained(downloads, "$file.part")
+    fun map(file: String): File = contained(maps, file)
+    fun build(buildId: String): File = contained(routing, buildId)
+    fun tiles(buildId: String): File = contained(build(buildId), "tiles")
+    fun staging(region: String, buildId: String): File = contained(contained(build(buildId), "staging"), region)
+    fun list(region: String, buildId: String): File = contained(build(buildId), "$region.list")
+
+    private fun contained(parent: File, childName: String): File {
+        val parentCanonical = parent.canonicalFile.toPath()
+        val candidate = File(parent, childName).canonicalFile
+        if (!candidate.toPath().startsWith(parentCanonical) || candidate.toPath() == parentCanonical) {
+            throw java.io.IOException("Invalid pack path: $childName")
+        }
+        return candidate
+    }
 
     fun make(dir: File) {
         if (!root.exists()) root.mkdirs()
@@ -132,20 +141,33 @@ class PackFolder(baseDir: File) {
     fun install(tiles: List<TileArchive.Tile>, region: String, buildId: String) {
         val staged = staging(region, buildId)
         val all = tiles(buildId)
-        for (tile in tiles) {
-            val dest = File(all, tile.path)
-            val src = File(staged, tile.path)
-            if (dest.exists() && dest.length() == tile.bytes) continue
-            dest.parentFile?.let(::make)
-            SafeFileIO.moveReplaceAtomic(src, dest)
+        val allCanonical = all.canonicalFile.toPath()
+        val stagedCanonical = staged.canonicalFile.toPath()
+        val newlyMoved = mutableListOf<File>()
+        try {
+            for (tile in tiles) {
+                val dest = File(all, tile.path).canonicalFile
+                val src = File(staged, tile.path).canonicalFile
+                if (!dest.toPath().startsWith(allCanonical) || !src.toPath().startsWith(stagedCanonical)) {
+                    throw java.io.IOException("Tile path escaped pack directory: ${tile.path}")
+                }
+                if (dest.exists() && dest.length() == tile.bytes) continue
+                val existedBefore = dest.exists()
+                dest.parentFile?.let(::make)
+                SafeFileIO.moveReplaceAtomic(src, dest)
+                if (!existedBefore) newlyMoved.add(dest)
+            }
+            val listFile = list(region, buildId)
+            listFile.parentFile?.let(::make)
+            SafeFileIO.writeTextAtomic(
+                listFile,
+                tiles.joinToString("\n", postfix = "\n") { "${it.path}\t${it.bytes}" }
+            )
+            staged.deleteRecursively()
+        } catch (e: Throwable) {
+            newlyMoved.forEach { runCatching { it.delete() } }
+            throw e
         }
-        val listFile = list(region, buildId)
-        listFile.parentFile?.let(::make)
-        SafeFileIO.writeTextAtomic(
-            listFile,
-            tiles.joinToString("\n", postfix = "\n") { "${it.path}\t${it.bytes}" }
-        )
-        staged.deleteRecursively()
     }
 
     fun remove(region: String, buildId: String) {
@@ -162,9 +184,13 @@ class PackFolder(baseDir: File) {
         }
         val needed = others.flatMapTo(mutableSetOf()) { it.tiles.keys }
         val tilesDir = tiles(buildId)
+        val tilesCanonical = tilesDir.canonicalFile.toPath()
         for (path in mine.tiles.keys) {
             if (path !in needed) {
-                File(tilesDir, path).delete()
+                val target = File(tilesDir, path).canonicalFile
+                if (target.toPath().startsWith(tilesCanonical)) {
+                    target.delete()
+                }
             }
         }
     }

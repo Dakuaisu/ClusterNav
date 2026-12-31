@@ -15,6 +15,7 @@ import okhttp3.CookieJar
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -57,22 +58,54 @@ class OpenMeteoWeatherClient(
             }
 
             override fun onResponse(call: Call, response: Response) {
-                response.use { res ->
-                    if (!res.isSuccessful) {
-                        if (cont.isActive) cont.resumeWithException(Problem.BadResponse(res.code))
-                        return
+                try {
+                    response.use { res ->
+                        if (!res.isSuccessful) {
+                            if (cont.isActive) cont.resumeWithException(Problem.BadResponse(res.code))
+                            return
+                        }
+                        val out = ByteArrayOutputStream()
+                        val buf = ByteArray(8192)
+                        var total = 0
+                        res.body.byteStream().use { input ->
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read < 0) break
+                                if (read == 0) continue
+                                total += read
+                                if (total > MAX_RESPONSE_BYTES) {
+                                    throw IOException("Weather response exceeded size limit")
+                                }
+                                out.write(buf, 0, read)
+                            }
+                        }
+                        if (cont.isActive) cont.resume(out.toByteArray())
                     }
-                    val bytes = res.body.bytes()
-                    if (cont.isActive) cont.resume(bytes)
+                } catch (t: Throwable) {
+                    if (cont.isActive) cont.resumeWithException(t)
                 }
             }
         })
     }
 
     companion object {
-        fun forContext(context: Context): OpenMeteoWeatherClient = OpenMeteoWeatherClient(
-            isConstrainedNetwork = { isDataSaverEnabled(context) }
-        )
+        const val MAX_RESPONSE_BYTES = 524_288
+
+        fun forContext(context: Context, sharedClient: OkHttpClient? = null): OpenMeteoWeatherClient {
+            val client = sharedClient?.newBuilder()
+                ?.cache(null)
+                ?.cookieJar(CookieJar.NO_COOKIES)
+                ?.followSslRedirects(false)
+                ?.connectTimeout(10, TimeUnit.SECONDS)
+                ?.readTimeout(15, TimeUnit.SECONDS)
+                ?.callTimeout(20, TimeUnit.SECONDS)
+                ?.build()
+                ?: defaultClient()
+            return OpenMeteoWeatherClient(
+                isConstrainedNetwork = { isDataSaverEnabled(context) },
+                client = client
+            )
+        }
 
         fun isDataSaverEnabled(context: Context): Boolean {
             val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
@@ -82,6 +115,7 @@ class OpenMeteoWeatherClient(
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .cache(null)
             .cookieJar(CookieJar.NO_COOKIES)
+            .followSslRedirects(false)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .callTimeout(20, TimeUnit.SECONDS)

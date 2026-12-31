@@ -10,9 +10,11 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 object OfflineMapStyle {
     private val jsonCodec = Json { ignoreUnknownKeys = true }
+    private val parsedTemplates = ConcurrentHashMap<String, JsonObject>()
 
     fun template(context: Context, dark: Boolean): String? = try {
         val name = if (dark) "ride-dark.json" else "ride-light.json"
@@ -30,42 +32,50 @@ object OfflineMapStyle {
             val path = file.absolutePath.replace('\\', '/').trimStart('/')
             return "pmtiles://file:///$path"
         }
-        val rendered = template.replace("{{PACK}}", pmtilesUri(validFiles.first()).removePrefix("pmtiles://"))
         return try {
-            val root = jsonCodec.parseToJsonElement(rendered).jsonObject
+            val root = parsedTemplates[template] ?: jsonCodec.parseToJsonElement(template).jsonObject.also {
+                if (parsedTemplates.size < 4) parsedTemplates[template] = it
+            }
             val sources = root["sources"]?.jsonObject ?: return null
             val protomaps = sources["protomaps"]?.jsonObject ?: return null
-            val url = protomaps["url"]?.jsonPrimitive?.content ?: return null
-            if (!url.startsWith("pmtiles://file:///")) return null
-            if (validFiles.size == 1) return rendered
+            val rawUrl = protomaps["url"]?.jsonPrimitive?.content ?: return null
+            val firstUri = pmtilesUri(validFiles.first())
+            val resolvedFirst = rawUrl.replace("{{PACK}}", firstUri.removePrefix("pmtiles://"))
+            if (!resolvedFirst.startsWith("pmtiles://file:///")) return null
 
             val newSources = LinkedHashMap<String, kotlinx.serialization.json.JsonElement>(sources)
+            val updatedProtomaps = LinkedHashMap(protomaps)
+            updatedProtomaps["url"] = JsonPrimitive(resolvedFirst)
+            newSources["protomaps"] = JsonObject(updatedProtomaps)
+
             val extraSourceIds = mutableListOf<String>()
             for (idx in 1 until validFiles.size) {
                 val srcId = "protomaps-$idx"
                 extraSourceIds.add(srcId)
-                val clonedSrc = LinkedHashMap(protomaps)
+                val clonedSrc = LinkedHashMap(updatedProtomaps)
                 clonedSrc["url"] = JsonPrimitive(pmtilesUri(validFiles[idx]))
                 newSources[srcId] = JsonObject(clonedSrc)
             }
-            val origLayers = root["layers"]?.jsonArray ?: return rendered
-            val newLayers = mutableListOf<kotlinx.serialization.json.JsonElement>()
-            for (layerEl in origLayers) {
-                val layer = layerEl.jsonObject
-                newLayers.add(layer)
-                if (layer["source"]?.jsonPrimitive?.content == "protomaps") {
-                    val baseId = layer["id"]?.jsonPrimitive?.content ?: continue
-                    for ((offset, srcId) in extraSourceIds.withIndex()) {
-                        val clonedLayer = LinkedHashMap(layer)
-                        clonedLayer["id"] = JsonPrimitive("${baseId}__${offset + 1}")
-                        clonedLayer["source"] = JsonPrimitive(srcId)
-                        newLayers.add(JsonObject(clonedLayer))
-                    }
-                }
-            }
             val updatedRoot = LinkedHashMap(root)
             updatedRoot["sources"] = JsonObject(newSources)
-            updatedRoot["layers"] = JsonArray(newLayers)
+            val origLayers = root["layers"]?.jsonArray
+            if (extraSourceIds.isNotEmpty() && origLayers != null) {
+                val newLayers = mutableListOf<kotlinx.serialization.json.JsonElement>()
+                for (layerEl in origLayers) {
+                    val layer = layerEl.jsonObject
+                    newLayers.add(layer)
+                    if (layer["source"]?.jsonPrimitive?.content == "protomaps") {
+                        val baseId = layer["id"]?.jsonPrimitive?.content ?: continue
+                        for ((offset, srcId) in extraSourceIds.withIndex()) {
+                            val clonedLayer = LinkedHashMap(layer)
+                            clonedLayer["id"] = JsonPrimitive("${baseId}__${offset + 1}")
+                            clonedLayer["source"] = JsonPrimitive(srcId)
+                            newLayers.add(JsonObject(clonedLayer))
+                        }
+                    }
+                }
+                updatedRoot["layers"] = JsonArray(newLayers)
+            }
             jsonCodec.encodeToString(JsonObject.serializer(), JsonObject(updatedRoot))
         } catch (_: Exception) {
             null

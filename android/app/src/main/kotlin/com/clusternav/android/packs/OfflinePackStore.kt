@@ -19,13 +19,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import okhttp3.CookieJar
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 sealed class PackStatus {
     data object Available : PackStatus()
@@ -119,6 +123,7 @@ class OfflinePackStore(
         }
     }
 
+    @Volatile
     private var routable = PackManifest()
     private val busy = mutableMapOf<String, BusyState>()
     private val progress = mutableMapOf<String, Long>()
@@ -494,10 +499,23 @@ class OfflinePackStore(
         return null
     }
 
-    private fun noRoomMessage(pending: List<PackManifest.Pending>): String? {
-        val needed = pending.fold(SPARE_BYTES) { acc, part ->
+    private fun noRoomMessage(toAdd: List<PackManifest.Pending>): String? {
+        val queued = _manifest.value.pending.filter { !it.isVerified }
+        val neededQueued = queued.fold(0L) { acc, part ->
+            val onDisk = if (part.part == PackManifest.Part.ROUTING && part.file in assembled) {
+                0L
+            } else {
+                val partialLen = folder.partial(part.file).takeIf { it.exists() }?.length() ?: 0L
+                val downloadLen = folder.download(part.file).takeIf { it.exists() }?.length() ?: 0L
+                val remaining = (part.bytes - maxOf(partialLen, downloadLen)).coerceAtLeast(0L)
+                remaining + if (part.part == PackManifest.Part.ROUTING) part.bytes else 0L
+            }
+            acc + onDisk
+        }
+        val neededNew = toAdd.fold(0L) { acc, part ->
             acc + part.bytes * (if (part.part == PackManifest.Part.ROUTING) 2L else 1L)
         }
+        val needed = SPARE_BYTES + neededQueued + neededNew
         val free = freeBytes ?: return null
         if (free >= needed) return null
         return "Not enough free space. This needs ${formatBytes(needed)} and ${formatBytes(free)} is free."
@@ -568,15 +586,21 @@ class OfflinePackStore(
 
     private fun onTransferFinished(file: String, location: File) {
         val part = findPending(file)
+        val dest = runCatching { folder.download(file) }.getOrNull()
+        val sameAsLive = dest != null && runCatching {
+            location.canonicalFile == dest.canonicalFile
+        }.getOrDefault(location.absolutePath == dest.absolutePath)
         if (part == null || part.isVerified || busy[file] != null) {
-            PackFolder.delete(location)
+            if (!sameAsLive && busy[file] == null) {
+                PackFolder.delete(location)
+            }
             return
         }
         underWay.remove(file)
         try {
-            val dest = folder.download(file)
-            if (location.absolutePath != dest.absolutePath) {
-                folder.move(location, dest)
+            val target = dest ?: folder.download(file)
+            if (!sameAsLive) {
+                folder.move(location, target)
             }
         } catch (_: Exception) {
             failPart(part, NOT_SAVED)
@@ -639,8 +663,12 @@ class OfflinePackStore(
             stopped.remove(part.region)
             finished.remove(part.region)
         }
-        PackFolder.delete(folder.partial(part.file))
-        PackFolder.delete(folder.download(part.file))
+        val partialFile = runCatching { folder.partial(part.file) }.getOrNull()
+        val downloadFile = runCatching { folder.download(part.file) }.getOrNull()
+        worker.execute {
+            partialFile?.let(PackFolder::delete)
+            downloadFile?.let(PackFolder::delete)
+        }
     }
 
     private fun checkPart(part: PackManifest.Pending) {
@@ -698,12 +726,12 @@ class OfflinePackStore(
             it.copy(map = PackManifest.MapInfo(map.file, map.build, map.bytes, map.minZoom, map.maxZoom))
         }
         _manifest.value = updated
-        markDone(part)
-        if (old != null && old != map.file) deleteMap(old)
+        val saved = markDone(part)
+        if (saved && old != null && old != map.file) deleteMap(old)
         onMapPacksChange?.invoke()
     }
 
-    private fun markDone(part: PackManifest.Pending) {
+    private fun markDone(part: PackManifest.Pending): Boolean {
         val pendingAfter = _manifest.value.pending.filterNot { it.file == part.file }
         _manifest.value = _manifest.value.copy(pending = pendingAfter)
         progress.remove(part.file)
@@ -712,8 +740,10 @@ class OfflinePackStore(
         assembled.remove(part.file)
         val isLast = pendingAfter.none { it.region == part.region }
         if (isLast) finished.remove(part.region) else finished[part.region] = (finished[part.region] ?: 0L) + part.bytes
-        if (!saveManifest()) failures[part.region] = NOT_SAVED
+        val saved = saveManifest()
+        if (!saved) failures[part.region] = NOT_SAVED
         bump()
+        return saved
     }
 
     private fun deleteMap(name: String) {
@@ -784,11 +814,15 @@ class OfflinePackStore(
             largestTile = tiles.maxOfOrNull { it.bytes } ?: 0L,
             probe = routing.probe
         )
+        val moveOk = AtomicBoolean(false)
         val moveTiles: () -> Unit = {
-            try {
+            val ok = try {
                 folder.install(tiles, part.region, build)
+                true
             } catch (_: Exception) {
+                false
             }
+            moveOk.set(ok)
         }
         val activeRouting = _manifest.value.routing
         if (activeRouting != null && activeRouting.build != build) {
@@ -797,7 +831,7 @@ class OfflinePackStore(
                 scope.launch {
                     if (findPending(part.file) == null) {
                         removeAssembled(part.region, build)
-                    } else if (folder.list(part.region, build).exists()) {
+                    } else if (moveOk.get() && folder.list(part.region, build).exists()) {
                         assembled[part.file] = installedInfo
                         busy.remove(part.file)
                         changeBuildIfComplete()
@@ -814,11 +848,12 @@ class OfflinePackStore(
             it.copy(routing = installedInfo)
         }
         changeRouting(target, moveTiles) {
-            if (folder.list(part.region, build).exists() && findPending(part.file) != null) {
-                _manifest.value = _manifest.value.copy(routing = routingBuild).updating(part.source) {
+            if (moveOk.get() && folder.list(part.region, build).exists() && findPending(part.file) != null) {
+                val updated = _manifest.value.copy(routing = routingBuild).updating(part.source) {
                     it.copy(routing = installedInfo)
                 }
-                routable = _manifest.value
+                _manifest.value = updated
+                routable = updated
                 markDone(part)
                 onRoutingInstalled?.invoke()
                 worker.execute { PackFolder.delete(folder.download(part.file)) }
@@ -837,8 +872,10 @@ class OfflinePackStore(
     }
 
     private fun changeRouting(target: PackManifest, change: () -> Unit, done: () -> Unit) {
-        routable = target
-        changeRoutingTiles(change, done)
+        changeRoutingTiles({
+            change()
+            routable = target
+        }, done)
     }
 
     private fun changeBuildIfComplete() {
@@ -848,36 +885,54 @@ class OfflinePackStore(
         }
         val needed = _manifest.value.regions.filter { it.routing != null }.mapTo(mutableSetOf()) { it.id }
         val newBuild = ready.firstOrNull()?.routing ?: return
-        val readyForNew = ready.filter { it.routing == newBuild }.mapTo(mutableSetOf()) { it.region }
-        if (!readyForNew.containsAll(needed)) return
+        val readyForBuild = ready.filter { it.routing == newBuild }
+        val readyRegionIds = readyForBuild.mapTo(mutableSetOf()) { it.region }
+        if (!readyRegionIds.containsAll(needed)) return
 
-        val before = _manifest.value
-        var updated = before.copy(routing = newBuild)
-        for (part in ready.filter { it.routing == newBuild }) {
-            val info = assembled[part.file] ?: continue
-            updated = updated.updating(part.source) { it.copy(routing = info) }
+        enqueueRoutingJob {
+            val currentOld = _manifest.value.routing
+            val currentReady = _manifest.value.pending.filter {
+                it.part == PackManifest.Part.ROUTING && it.routing == newBuild && it.file in assembled
+            }
+            val currentNeeded = _manifest.value.regions.filter { it.routing != null }.mapTo(mutableSetOf()) { it.id }
+            if (currentOld == null || currentOld == newBuild ||
+                !currentReady.mapTo(mutableSetOf()) { it.region }.containsAll(currentNeeded)
+            ) {
+                endRoutingJob()
+                return@enqueueRoutingJob
+            }
+            val before = _manifest.value
+            var updated = before.copy(routing = newBuild)
+            for (part in currentReady) {
+                val info = assembled[part.file] ?: continue
+                updated = updated.updating(part.source) { it.copy(routing = info) }
+            }
+            val readyFiles = currentReady.mapTo(mutableSetOf()) { it.file }
+            updated = updated.copy(pending = updated.pending.filterNot { it.file in readyFiles })
+            _manifest.value = updated
+            if (!saveManifest()) {
+                _manifest.value = before
+                currentReady.forEach { failures[it.region] = NOT_SAVED }
+                bump()
+                endRoutingJob()
+                return@enqueueRoutingJob
+            }
+            for (part in currentReady) {
+                progress.remove(part.file)
+                busy.remove(part.file)
+                assembled.remove(part.file)
+            }
+            val archives = currentReady.map { folder.download(it.file) }
+            changeRouting(updated, {
+                PackFolder.delete(folder.build(currentOld.build))
+                archives.forEach(PackFolder::delete)
+            }) {
+                onRoutingInstalled?.invoke()
+                bump()
+                endRoutingJob()
+            }
+            bump()
         }
-        val readyFiles = ready.mapTo(mutableSetOf()) { it.file }
-        updated = updated.copy(pending = updated.pending.filterNot { it.file in readyFiles })
-        _manifest.value = updated
-        if (!saveManifest()) {
-            _manifest.value = before
-            ready.forEach { failures[it.region] = NOT_SAVED }
-            return
-        }
-        for (part in ready) {
-            progress.remove(part.file)
-            busy.remove(part.file)
-            assembled.remove(part.file)
-        }
-        val archives = ready.map { folder.download(it.file) }
-        changeRouting(updated, {
-            PackFolder.delete(folder.build(old.build))
-            archives.forEach(PackFolder::delete)
-        }) {
-            onRoutingInstalled?.invoke()
-        }
-        bump()
     }
 
     private fun removeAssembled(regionId: String, buildId: String) {
@@ -937,15 +992,24 @@ class OfflinePackStore(
                             val info = PackManifest.RoutingInfo(routing.bytes, listed.tiles.size, listed.largest, routing.probe)
                             if (_manifest.value.routing == null || _manifest.value.routing?.build == build.build) {
                                 enqueueRoutingJob {
+                                    if (findPending(part.file) == null) {
+                                        endRoutingJob()
+                                        return@enqueueRoutingJob
+                                    }
                                     val target = _manifest.value.copy(routing = build).updating(part.source) {
                                         it.copy(routing = info)
                                     }
                                     changeRouting(target, {}) {
-                                        _manifest.value = target
-                                        routable = target
-                                        markDone(part)
-                                        onRoutingInstalled?.invoke()
-                                        bump()
+                                        if (findPending(part.file) != null) {
+                                            val updated = _manifest.value.copy(routing = build).updating(part.source) {
+                                                it.copy(routing = info)
+                                            }
+                                            _manifest.value = updated
+                                            routable = updated
+                                            markDone(part)
+                                            onRoutingInstalled?.invoke()
+                                            bump()
+                                        }
                                         endRoutingJob()
                                     }
                                 }
@@ -1045,20 +1109,40 @@ class OfflinePackStore(
             }
         }
 
-        fun fetchHttpBytes(url: String): ByteArray? {
-            if (url.startsWith("file://")) {
-                return runCatching { File(java.net.URI(url)).readBytes() }.getOrNull()
-            }
-            val client = OkHttpClient.Builder()
+        private const val MAX_CATALOGUE_BYTES = 2_000_000
+
+        private val defaultCatalogueClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .cookieJar(CookieJar.NO_COOKIES)
+                .followSslRedirects(false)
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(20, TimeUnit.SECONDS)
                 .build()
+        }
+
+        fun fetchHttpBytes(url: String): ByteArray? = fetchHttpBytes(url, defaultCatalogueClient)
+
+        fun fetchHttpBytes(url: String, client: OkHttpClient): ByteArray? {
+            val parsedUrl = url.toHttpUrlOrNull() ?: return null
+            if (!parsedUrl.isHttps) return null
             return try {
-                val req = Request.Builder().url(url).header("Cache-Control", "no-cache").build()
+                val req = Request.Builder().url(parsedUrl).header("Cache-Control", "no-cache").build()
                 client.newCall(req).execute().use { resp ->
                     if (resp.code != 200) return null
-                    val bytes = resp.body.bytes()
-                    if (bytes.size > 2_000_000) null else bytes
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(8192)
+                    var total = 0
+                    resp.body.byteStream().use { input ->
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read < 0) break
+                            if (read == 0) continue
+                            total += read
+                            if (total > MAX_CATALOGUE_BYTES) return null
+                            out.write(buf, 0, read)
+                        }
+                    }
+                    out.toByteArray()
                 }
             } catch (_: Exception) {
                 null

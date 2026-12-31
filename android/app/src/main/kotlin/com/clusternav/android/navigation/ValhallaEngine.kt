@@ -14,23 +14,29 @@ interface RawRouteEngine {
     fun close()
 }
 
-class ValhallaEngine(private val context: Context) : RawRouteEngine {
+class ValhallaEngine(context: Context) : RawRouteEngine {
+    private val appContext: Context = context.applicationContext
+    private val lock = Any()
     private var engine: Valhalla? = null
 
-    override fun open(tileDirectory: File, cacheBytes: Long) {
-        close()
-        val configFile = File(context.noBackupFilesDir, "valhalla-config.json")
+    override fun open(tileDirectory: File, cacheBytes: Long) = synchronized(lock) {
+        closeLocked()
+        val configFile = File(appContext.noBackupFilesDir, "valhalla-config.json")
         val json = buildConfigJson(tileDirectory, cacheBytes)
         SafeFileIO.writeWithTempReplace(configFile) { tmp -> tmp.writeText(json) }
         engine = translated { Valhalla(configFile.absolutePath) }
     }
 
-    override fun route(requestJson: String): String {
+    override fun route(requestJson: String): String = synchronized(lock) {
         val current = engine ?: throw OnDeviceEngineFailure.NotReady()
-        return translated { current.routeRaw(requestJson) }
+        translated { current.routeRaw(requestJson) }
     }
 
-    override fun close() {
+    override fun close() = synchronized(lock) {
+        closeLocked()
+    }
+
+    private fun closeLocked() {
         try {
             engine?.close()
         } catch (_: Exception) {

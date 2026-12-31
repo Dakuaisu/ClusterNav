@@ -92,6 +92,8 @@ class RouteWeatherCoordinator(
     private var requestId: UUID = UUID.randomUUID()
     private var refreshJob: Job? = null
     @Volatile
+    private var cooldownUntil: MonotonicInstant? = null
+    @Volatile
     private var riding: Boolean = false
     private val spoken: MutableSet<WeatherHazard> = java.util.Collections.synchronizedSet(mutableSetOf())
 
@@ -154,6 +156,11 @@ class RouteWeatherCoordinator(
                 return
             }
         }
+        val until = cooldownUntil
+        if (until != null && clock.now < until) {
+            _state.value = RouteWeatherState(forecasts = emptyList(), isLoading = false, isUnavailable = true)
+            return
+        }
         val pending = requestedSamples
         if (pending != null && samePlaces(pending, samples)) return
 
@@ -166,6 +173,11 @@ class RouteWeatherCoordinator(
                 activeClient.forecast(activeHost, samples)
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: OpenMeteoWeatherClient.Problem.BadResponse) {
+                if (e.code == 429) {
+                    cooldownUntil = clock.now + RATE_LIMIT_COOLDOWN
+                }
+                null
             } catch (_: Exception) {
                 null
             }
@@ -234,39 +246,47 @@ class RouteWeatherCoordinator(
         }
         if (news.isEmpty()) return
         val id = requestId
-        announcementJob = scope.launch {
-            val names = mutableMapOf<Coordinate, String>()
-            for ((_, coord) in news) {
-                if (coord !in names) {
-                    val found = try {
-                        namePlace(WeatherRequest.rounded(coord))
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        null
+        lateinit var myJob: Job
+        myJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            try {
+                val names = mutableMapOf<Coordinate, String>()
+                for ((_, coord) in news) {
+                    if (coord !in names) {
+                        val found = try {
+                            namePlace(WeatherRequest.rounded(coord))
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            null
+                        }
+                        names[coord] = found.orEmpty()
+                        if (requestId != id || !riding) return@launch
                     }
-                    names[coord] = found.orEmpty()
-                    if (requestId != id || !riding) return@launch
                 }
+                val lines = news.map { (hazard, coord) -> lineFor(hazard, names[coord].orEmpty()) }
+                if (requestId != id || !riding) return@launch
+                if (announcementJob === myJob) announcementJob = null
+                val hazards = news.map { it.first }
+                val _ignored = announce(
+                    lines.joinToString(" ") { it.first },
+                    lines.joinToString(" ") { it.second },
+                    true,
+                    VoiceImportance.ROUTINE,
+                    { riding && isOnRoute() },
+                    { spoken.addAll(hazards) }
+                )
+            } finally {
+                if (announcementJob === myJob) announcementJob = null
             }
-            val lines = news.map { (hazard, coord) -> lineFor(hazard, names[coord].orEmpty()) }
-            if (requestId != id || !riding) return@launch
-            announcementJob = null
-            val hazards = news.map { it.first }
-            val _ignored = announce(
-                lines.joinToString(" ") { it.first },
-                lines.joinToString(" ") { it.second },
-                true,
-                VoiceImportance.ROUTINE,
-                { riding && isOnRoute() },
-                { spoken.addAll(hazards) }
-            )
         }
+        announcementJob = myJob
+        myJob.start()
     }
 
     companion object {
         const val INTERVAL_MS = 1_200_000L
         val INTERVAL = INTERVAL_MS.milliseconds
+        val RATE_LIMIT_COOLDOWN = 600_000L.milliseconds
 
         internal fun samePlaces(a: List<WeatherSample>, b: List<WeatherSample>): Boolean =
             a.size == b.size && a.zip(b).all { (first, second) ->

@@ -9,6 +9,7 @@ import com.clusternav.core.group.GroupLink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 import kotlin.coroutines.resume
 
@@ -77,18 +78,20 @@ class AndroidPlaceLookup(
     @Suppress("DEPRECATION")
     private suspend fun fetchByName(geocoder: Geocoder, query: String, max: Int): List<Address>? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            suspendCancellableCoroutine { cont ->
-                runCatching {
-                    geocoder.getFromLocationName(query, max, object : Geocoder.GeocodeListener {
-                        override fun onGeocode(addresses: MutableList<Address>) {
-                            if (cont.isActive) cont.resume(addresses)
-                        }
+            withTimeoutOrNull(10_000L) {
+                suspendCancellableCoroutine { cont ->
+                    runCatching {
+                        geocoder.getFromLocationName(query, max, object : Geocoder.GeocodeListener {
+                            override fun onGeocode(addresses: MutableList<Address>) {
+                                if (cont.isActive) cont.resume(addresses)
+                            }
 
-                        override fun onError(errorMessage: String?) {
-                            if (cont.isActive) cont.resume(null)
-                        }
-                    })
-                }.onFailure { if (cont.isActive) cont.resume(null) }
+                            override fun onError(errorMessage: String?) {
+                                if (cont.isActive) cont.resume(null)
+                            }
+                        })
+                    }.onFailure { if (cont.isActive) cont.resume(null) }
+                }
             }
         } else {
             runCatching { geocoder.getFromLocationName(query, max) }.getOrNull()
@@ -97,18 +100,20 @@ class AndroidPlaceLookup(
     @Suppress("DEPRECATION")
     private suspend fun fetchByLocation(geocoder: Geocoder, coord: Coordinate, max: Int): List<Address>? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            suspendCancellableCoroutine { cont ->
-                runCatching {
-                    geocoder.getFromLocation(coord.latitude, coord.longitude, max, object : Geocoder.GeocodeListener {
-                        override fun onGeocode(addresses: MutableList<Address>) {
-                            if (cont.isActive) cont.resume(addresses)
-                        }
+            withTimeoutOrNull(10_000L) {
+                suspendCancellableCoroutine { cont ->
+                    runCatching {
+                        geocoder.getFromLocation(coord.latitude, coord.longitude, max, object : Geocoder.GeocodeListener {
+                            override fun onGeocode(addresses: MutableList<Address>) {
+                                if (cont.isActive) cont.resume(addresses)
+                            }
 
-                        override fun onError(errorMessage: String?) {
-                            if (cont.isActive) cont.resume(null)
-                        }
-                    })
-                }.onFailure { if (cont.isActive) cont.resume(null) }
+                            override fun onError(errorMessage: String?) {
+                                if (cont.isActive) cont.resume(null)
+                            }
+                        })
+                    }.onFailure { if (cont.isActive) cont.resume(null) }
+                }
             }
         } else {
             runCatching { geocoder.getFromLocation(coord.latitude, coord.longitude, max) }.getOrNull()

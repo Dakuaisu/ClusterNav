@@ -62,7 +62,7 @@ class IncomingLinkRouter(
                         text = bounded,
                         receivedAtMs = clock.wallNowMs,
                         link = parsed.url,
-                        label = "Shared link",
+                        label = null,
                         provenance = DestinationProvenance.SHARED
                     ),
                     clock.wallNowMs
@@ -79,8 +79,12 @@ class IncomingLinkRouter(
                             res.coordinate.longitude
                         )
                         inbox.resolve(stored.id, res.coordinate, label)
-                        val refreshed = inbox.items.value.firstOrNull { it.coordinate == res.coordinate && it.label == label }
-                        if (refreshed != null) openIfIdleOrQueue(refreshed)
+                        val refreshed = inbox.items.value.firstOrNull { it.id == stored.id && it.isResolved }
+                        if (refreshed != null) {
+                            openIfIdleOrQueue(refreshed)
+                        } else {
+                            _linkMessage.value = null
+                        }
                     } else {
                         inbox.setStatus(stored.id, IncomingStatus.FAILED, "Couldn't open that short link.")
                         _linkMessage.value = "Couldn't open that short link. It stays in Waiting places."

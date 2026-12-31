@@ -104,7 +104,15 @@ class AppContainer(
         appContext.noBackupFilesDir,
         isEnabled = { settingsStore.settings.value.recoveryEnabled }
     )
-    val shortLinkExpander = ShortLinkExpander()
+    val shortLinkExpander = ShortLinkExpander(
+        client = httpClient.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .cookieJar(okhttp3.CookieJar.NO_COOKIES)
+            .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+    )
     val handlebarCoordinator = HandlebarCoordinator(appContext, clock, appScope)
 
     val coordinator = SessionCoordinator(
@@ -145,6 +153,13 @@ class AppContainer(
         locationSource = locationSource
     )
     val packDownloader = OkHttpPackDownloader(
+        client = httpClient.newBuilder()
+            .followRedirects(true)
+            .followSslRedirects(false)
+            .cookieJar(okhttp3.CookieJar.NO_COOKIES)
+            .connectTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+            .build(),
         networkCheck = { OkHttpPackDownloader.currentNetwork(appContext) },
         context = appContext
     )
@@ -154,6 +169,7 @@ class AppContainer(
         transfers = packDownloader,
         prefsGetter = { prefs.getBoolean("packsUseMobileData", false) },
         prefsSetter = { prefs.edit { putBoolean("packsUseMobileData", it) } },
+        fetchCatalogueBytes = { url -> OfflinePackStore.fetchHttpBytes(url, httpClient) },
         networkProvider = { OkHttpPackDownloader.currentNetwork(appContext) },
         scope = appScope
     )
@@ -190,7 +206,7 @@ class AppContainer(
     )
     val routeWeather = RouteWeatherCoordinator(
         host = BuildConfig.WEATHER_HOST.takeIf { it.isNotBlank() },
-        client = OpenMeteoWeatherClient.forContext(appContext),
+        client = OpenMeteoWeatherClient.forContext(appContext, httpClient),
         clock = clock,
         scope = appScope,
         voice = voiceGuide

@@ -271,8 +271,10 @@ class OwnNavigationController(
     private var resumingRideId: RideId? = null
     private var resumingStartedAtMs: Long = 0L
     private var activeFollow: FollowedRoute? = null
+    private var savedRouteFollow: FollowedRoute? = null
     private var activeJoinAlong: Double = 0.0
     private var activeApproaching: Boolean = false
+    private var lastApproachRerouteAt: MonotonicInstant? = null
     private var lineProgressAlong: Double? = null
     private var previewFollow: FollowedRoute? = null
     private var previewJoinAlong: Double = 0.0
@@ -484,7 +486,7 @@ class OwnNavigationController(
         val wp = waitingPlan
         if (wp != null && location.hasFinePermission() && isUsableForPlanning(sample)) {
             waitingPlan = null
-            planTo(wp.destination, wp.stops, wp.savedRouteRef, wp.savedLine, wp.overrideContext, wp.preserveBlockedRoads)
+            planTo(wp.destination, wp.stops, wp.savedRouteRef, wp.savedLine, wp.overrideContext, wp.preserveBlockedRoads, wp.inboxItemId)
         }
     }
 
@@ -618,6 +620,8 @@ class OwnNavigationController(
         previewFollow = null
         previewJoinAlong = 0.0
         previewApproach = null
+        savedRouteFollow = null
+        lastApproachRerouteAt = null
         _ui.value = _ui.value.copy(
             phase = OwnRidePhase.IDLE,
             pendingDestination = null,
@@ -635,6 +639,7 @@ class OwnNavigationController(
             activeElevation = null,
             activeWaypoints = emptyList(),
             savedRoutesLeadingToDestination = emptyList(),
+            twistySearch = TwistySearchState.IDLE,
             isSimulating = false
         )
     }
@@ -716,7 +721,7 @@ class OwnNavigationController(
         val ctx = overrideContext ?: RideContext.of(
             id = RideId(),
             itinerary = Itinerary(final = dest),
-            preferences = RoutePreferences(s.avoidTolls, s.avoidHighways),
+            preferences = RoutePreferences(s.avoidTolls, s.avoidHighways, s.routeCurviness, s.prefersPaved),
             savedRoute = ref
         ) ?: return
         cancelPendingRoute()
@@ -857,7 +862,9 @@ class OwnNavigationController(
                         avoidTolls = s.avoidTolls,
                         avoidHighways = s.avoidHighways,
                         alternatives = blockedRoads.isNotEmpty(),
-                        avoiding = blockedRoads.toList()
+                        avoiding = blockedRoads.toList(),
+                        curviness = s.routeCurviness,
+                        prefersPaved = s.prefersPaved
                     )
                 ) { result ->
                     val currentOp = activeOperation
@@ -977,6 +984,7 @@ class OwnNavigationController(
     fun canOfferRoundTrip(): Boolean =
         _ui.value.phase == OwnRidePhase.IDLE &&
             !_ui.value.isSimulating &&
+            !settingsStore.settings.value.simulationMode &&
             !isOtherModeActive() &&
             packs.routingTiles != null &&
             routeGatePolicyAllows()
@@ -1047,6 +1055,7 @@ class OwnNavigationController(
         routeLibrary?.leading(coordinate).orEmpty()
 
     fun freeRideBlocker(): String? {
+        if (isRidePhaseActive()) return "End your current ride first."
         if (isOtherModeActive()) return "Stop Google Maps mode first."
         if (settingsStore.settings.value.simulationMode) return "Turn off Simulation mode first."
         if (_ui.value.recoveryOffer != null) return "Resume or discard your unfinished ride first."
@@ -1130,7 +1139,14 @@ class OwnNavigationController(
     fun changeStops(stops: List<RideDestination>) {
         val dest = _ui.value.destination ?: return
         val saved = _ui.value.activeContext?.savedRoute
-        planTo(dest, stops = stops.take(Itinerary.MAX_STOPS), savedRouteRef = saved)
+        val cleanStops = stops.take(Itinerary.MAX_STOPS)
+        if (cleanStops.isEmpty() && saved != null) {
+            rideRoute(saved, joinsNearest = _ui.value.joinsNearest)
+            return
+        }
+        previewApproach = null
+        previewJoinAlong = 0.0
+        planTo(dest, stops = cleanStops, savedRouteRef = saved)
     }
 
     fun updateRoutePreferences(avoidTolls: Boolean, avoidHighways: Boolean) {
@@ -1138,6 +1154,7 @@ class OwnNavigationController(
         if (prev.avoidTolls == avoidTolls && prev.avoidHighways == avoidHighways) return
         routeStyle.cancel()
         settingsStore.update { it.copy(avoidTolls = avoidTolls, avoidHighways = avoidHighways) }
+        _ui.value = _ui.value.copy(twistySearch = TwistySearchState.IDLE)
         val current = _ui.value
         val dest = current.destination
         if (current.phase == OwnRidePhase.PREVIEW &&
@@ -1241,6 +1258,7 @@ class OwnNavigationController(
                     selectedCandidateIndex = nextSelected,
                     twistySearch = TwistySearchState.IDLE
                 )
+                refreshWeather()
             }
         )
     }
@@ -1338,6 +1356,7 @@ class OwnNavigationController(
                 blockedRoadsCount = blockedRoads.size,
                 isSimulating = false
             )
+            refreshWeather()
             return
         }
 
@@ -1405,7 +1424,7 @@ class OwnNavigationController(
 
         if (!canDispatchOrQueue(
                 isExplicit = true,
-                onCancel = { if (inboxItemId != null) restorePreviewInboxItem() }
+                onCancel = { if (inboxItemId != null) restorePreviewInboxItem(ctx.id, inboxItemId) }
             ) {
                 planTo(destination, stops, savedRouteRef, savedLine, ctx, preserveBlockedRoads, inboxItemId)
             }
@@ -1538,8 +1557,9 @@ class OwnNavigationController(
         }
         val candidate = current.selectedCandidate ?: return
         val follow = if (ctx.savedRoute != null) previewFollow else null
-        val joinAlong = if (follow != null) previewJoinAlong else 0.0
-        val approach = if (follow != null) previewApproach else null
+        val legFollow = follow?.takeIf { ctx.isFinalLeg }
+        val joinAlong = if (legFollow != null) previewJoinAlong else 0.0
+        val approach = if (legFollow != null) previewApproach else null
         beginNavigationWithRoute(ctx, candidate.route, isNewRide = true, follow = follow, joinAlong = joinAlong, approach = approach)
     }
 
@@ -1636,6 +1656,7 @@ class OwnNavigationController(
         ensureForegroundService: Boolean = isNewRide
     ) {
         cancelPendingRoute()
+        retireOperation()
         val side = settingsStore.settings.value.drivingSide.resolved()
         val needsNewSession = isNewRide || newSession || sessionId == null || coordinator.session != sessionId
         val sid = if (needsNewSession) SessionId() else sessionId!!
@@ -1656,14 +1677,18 @@ class OwnNavigationController(
         engine = createdEngine
         val guidedPoints = route.steps.flatMap { it.points }
         routeLine = RouteLine.of(route)
-        activeFollow = follow
-        if (follow == null) {
+        savedRouteFollow = if (ctx.savedRoute != null) (follow ?: savedRouteFollow) else null
+        val legFollow = savedRouteFollow?.takeIf { ctx.isFinalLeg && ctx.savedRoute != null }
+        activeFollow = legFollow
+        if (legFollow == null) {
             activeApproaching = false
+            lastApproachRerouteAt = null
             activeJoinAlong = 0.0
             lineProgressAlong = null
         } else {
             activeJoinAlong = joinAlong
             activeApproaching = approach != null
+            if (approach == null) lastApproachRerouteAt = null
             if (isNewRide) {
                 lineProgressAlong = if (approach != null) null else joinAlong
             }
@@ -1727,11 +1752,11 @@ class OwnNavigationController(
             followRider = true,
             blockedRoadsCount = blockedRoads.size,
             isSimulating = false,
-            routeApproach = if (follow == null) null else approach,
-            nearestSkips = if (follow == null) null else _ui.value.nearestSkips,
-            joinsNearest = if (follow == null) false else _ui.value.joinsNearest,
-            activeElevation = if (follow == null) null else _ui.value.activeElevation,
-            activeWaypoints = if (follow == null) emptyList() else _ui.value.activeWaypoints,
+            routeApproach = if (legFollow == null) null else approach,
+            nearestSkips = if (legFollow == null) null else _ui.value.nearestSkips,
+            joinsNearest = if (legFollow == null) false else _ui.value.joinsNearest,
+            activeElevation = if (savedRouteFollow == null) null else _ui.value.activeElevation,
+            activeWaypoints = if (savedRouteFollow == null) emptyList() else _ui.value.activeWaypoints,
             routeBack = null
         )
         _state.value = NavigationSourceState(mode, NavigationState.Idle, null, clearedHealth.primary.message)
@@ -1771,6 +1796,10 @@ class OwnNavigationController(
             val metres = freeRideAccumulator?.estimatedMetres ?: freeRide?.distanceMetres ?: 0.0
             freeRideAccumulator = null
             freeRideLastSampleMs = 0L
+            savedRouteFollow = null
+            lastApproachRerouteAt = null
+            tickerJob?.cancel()
+            tickerJob = null
             cancelPendingRoute()
             retireOperation()
             location.release(LocationOwner.FREE_RIDE)
@@ -1805,12 +1834,16 @@ class OwnNavigationController(
         val ctx = _ui.value.activeContext
         val ownedSession = sessionId
         val dist = engine?.progressMetres ?: 0.0
+        tickerJob?.cancel()
+        tickerJob = null
         fixture?.stop()
         fixture = null
         engine = null
         routeLine = null
         activeFollow = null
+        savedRouteFollow = null
         activeApproaching = false
+        lastApproachRerouteAt = null
         activeJoinAlong = 0.0
         lineProgressAlong = null
         previewFollow = null
@@ -1867,6 +1900,7 @@ class OwnNavigationController(
     }
 
     fun blockRoadAhead(metres: Double) {
+        if (_ui.value.phase != OwnRidePhase.NAVIGATING) return
         val line = routeLine ?: return
         val eng = engine ?: return
         val blocked = BlockedRoad.on(line, eng.progressMetres, metres, lastSpeedOnRoute?.first ?: 0.0) ?: return
@@ -1880,6 +1914,7 @@ class OwnNavigationController(
     }
 
     fun reopenBlockedRoads() {
+        if (_ui.value.phase != OwnRidePhase.NAVIGATING) return
         blockedRoads.clear()
         _ui.value.activeContext?.let { ctx ->
             heldRoutes?.holdActive(ctx.id, routeLine?.points.orEmpty(), emptyList(), clock.wallNowMs)
@@ -1889,6 +1924,7 @@ class OwnNavigationController(
     }
 
     fun skipStop(): Boolean {
+        if (_ui.value.phase != OwnRidePhase.NAVIGATING) return false
         val ctx = _ui.value.activeContext ?: return false
         val outcome = ItineraryPolicy.skipStop(ctx)
         return if (outcome is ItineraryPolicy.Outcome.Success) {
@@ -1935,6 +1971,10 @@ class OwnNavigationController(
     }
 
     fun replaceDestinationWhileRiding(destination: RideDestination, inboxItemId: String? = null): String? {
+        if (_ui.value.phase != OwnRidePhase.NAVIGATING) {
+            inboxItemId?.let { incomingInbox?.setStatus(it, IncomingStatus.PENDING) }
+            return "No active ride."
+        }
         val ctx = _ui.value.activeContext ?: run {
             inboxItemId?.let { incomingInbox?.setStatus(it, IncomingStatus.PENDING) }
             return "No active ride."
@@ -1965,7 +2005,12 @@ class OwnNavigationController(
             is RecoveryOffer.UnfinishedStart -> offer.pending.recordedAtMs
         }
         settingsStore.update {
-            it.copy(avoidTolls = ctx.preferences.avoidTolls, avoidHighways = ctx.preferences.avoidHighways)
+            it.copy(
+                avoidTolls = ctx.preferences.avoidTolls,
+                avoidHighways = ctx.preferences.avoidHighways,
+                routeCurviness = ctx.preferences.curviness,
+                prefersPaved = ctx.preferences.prefersPaved
+            )
         }
         blockedRoads.clear()
         heldRoutes?.blockedFor(ctx.id, clock.wallNowMs)?.let { blockedRoads.addAll(it) }
@@ -1982,12 +2027,21 @@ class OwnNavigationController(
             clearWaitingPlan()
             resumingRideId = null
             resumingStartedAtMs = 0L
+            val savedRef = ctx.savedRoute
+            val recoveredFollow = savedRef?.let { routeLibrary?.followed(it) }
+            val recoveredElev = savedRef?.let { routeLibrary?.elevation(it) }
+            val recoveredWaypoints = recoveredFollow?.waypoints.orEmpty()
+            savedRouteFollow = recoveredFollow
+            activeFollow = recoveredFollow?.takeIf { ctx.isFinalLeg }
+            location.acquire(LocationOwner.NAVIGATION)
             _ui.value = _ui.value.copy(
                 phase = OwnRidePhase.AT_STOP,
                 activeContext = ctx,
                 destination = ctx.itinerary.final,
                 stops = ctx.itinerary.stops,
                 blockedRoadsCount = blockedRoads.size,
+                activeElevation = recoveredElev,
+                activeWaypoints = recoveredWaypoints,
                 routeError = null,
                 isSimulating = false
             )
@@ -2093,22 +2147,28 @@ class OwnNavigationController(
         val eng = engine ?: return
         if (_ui.value.phase != OwnRidePhase.NAVIGATING) return
         val follow = activeFollow
-        if (activeApproaching && follow != null) {
+        val ctxForApproach = _ui.value.activeContext
+        if (activeApproaching && follow != null && ctxForApproach?.isFinalLeg == true && ctxForApproach.savedRoute != null) {
             val side = settingsStore.settings.value.drivingSide.resolved()
+            followCamera.update(fix.speed ?: 0.0, null)
+            _ui.value = _ui.value.copy(
+                cameraDistanceMetres = followCamera.distance,
+                cameraPitch = followCamera.pitch,
+                speedMps = sample.cleanSpeed,
+                altitudeMetres = sample.cleanAltitude ?: _ui.value.altitudeMetres
+            )
             val (joined, avoidedBlock) = joinFollowedLine(follow, sample.coordinate, lineProgressAlong, resuming = true)
             when (joined) {
                 is RouteLine.Join.OnLine -> if (!avoidedBlock) {
                     val onLineRoute = follow.line.route(joined.along, leadIn = null, drivingSide = side)
-                    val ctx = _ui.value.activeContext
-                    if (ctx != null) {
-                        activeApproaching = false
-                        activeJoinAlong = joined.along
-                        lineProgressAlong = joined.along
-                        beginNavigationWithRoute(ctx, onLineRoute, isNewRide = false, follow = follow, joinAlong = joined.along, approach = null)
-                        val joinedUpdate = engine?.update(fix)
-                        if (joinedUpdate != null) {
-                            handleSnapshot(joinedUpdate.snapshot, estimate = null, bend = null)
-                        }
+                    activeApproaching = false
+                    lastApproachRerouteAt = null
+                    activeJoinAlong = joined.along
+                    lineProgressAlong = joined.along
+                    beginNavigationWithRoute(ctxForApproach, onLineRoute, isNewRide = false, follow = follow, joinAlong = joined.along, approach = null)
+                    val joinedUpdate = engine?.update(fix)
+                    if (joinedUpdate != null) {
+                        handleSnapshot(joinedUpdate.snapshot, estimate = null, bend = null)
                     }
                     return
                 }
@@ -2116,6 +2176,12 @@ class OwnNavigationController(
                     _ui.value = _ui.value.copy(
                         routeApproach = RouteApproach.between(sample.coordinate, joined.coordinate)
                     )
+                    val lastAttempt = lastApproachRerouteAt
+                    val dueForRetry = lastAttempt == null || (clock.now - lastAttempt) >= 20.seconds
+                    if (dueForRetry && router.canRoute(sample.coordinate, joined.coordinate)) {
+                        lastApproachRerouteAt = clock.now
+                        rerouteToTarget(ctxForApproach, isExplicit = false)
+                    }
                     return
                 }
             }
@@ -2183,6 +2249,7 @@ class OwnNavigationController(
                     cancelPendingRoute()
                     retireOperation()
                     weatherCoordinator?.pause()
+                    location.release(LocationOwner.NAVIGATION)
                     recoveryStore.clearRide(ctx.id, clock.wallNowMs)
                     heldRoutes?.clearRide(ctx.id)
                     if (!_ui.value.isSimulating) {
@@ -2237,6 +2304,16 @@ class OwnNavigationController(
             voice.handleSnapshot(snapshot, eligible = eligible)
             if (shownBend != null) voice.handleSharpBend(shownBend)
             voice.checkCallEnded(snapshot, eligible = eligible)
+        }
+
+        if (finalEstimate != null &&
+            settingsStore.settings.value.voiceEnabled &&
+            (finalEstimate.isNear || finalEstimate.step.distanceMetres <= 500) &&
+            lastEstimateSpokeForSeq != finalEstimate.step.sequence
+        ) {
+            lastEstimateSpokeForSeq = finalEstimate.step.sequence
+            val line = finalEstimate.spokenWarning
+            voice.speakLine(line.english, line.spanish, interrupt = false)
         }
 
         if (hadEstimate && finalEstimate == null && !health.directionEligible && healthWithoutEstimate.items.any { it.kind == RideHealth.Kind.POSITION } && phase == OwnRidePhase.NAVIGATING) {
@@ -2301,7 +2378,7 @@ class OwnNavigationController(
     private fun rerouteToTarget(ctx: RideContext, isExplicit: Boolean = false) {
         val admitted = freshAdmittedFix() ?: return
         val origin = admitted.sample.coordinate
-        val follow = activeFollow
+        val follow = activeFollow?.takeIf { ctx.isFinalLeg && ctx.savedRoute != null }
         val side = settingsStore.settings.value.drivingSide.resolved()
         var spliceJoinAlong: Double? = null
         var reachJoinCoord: Coordinate? = null
@@ -2369,7 +2446,9 @@ class OwnNavigationController(
             avoidHighways = s.avoidHighways,
             heading = if (blockedRoads.isNotEmpty()) null else admitted.sample.travelCourse,
             alternatives = blockedRoads.isNotEmpty(),
-            avoiding = blockedRoads.toList()
+            avoiding = blockedRoads.toList(),
+            curviness = s.routeCurviness,
+            prefersPaved = s.prefersPaved
         )
         val oldEngine = engine
         router.route(query) { result ->
@@ -2499,7 +2578,12 @@ class OwnNavigationController(
         val s = settingsStore.settings.value
         val finalChanged = nextContext.itinerary.final != _ui.value.activeContext?.itinerary?.final
         val activeAvoid = if (finalChanged) emptyList() else blockedRoads.toList()
-        val keepFollow = activeFollow?.takeIf { nextContext.savedRoute != null && nextContext.isFinalLeg && !finalChanged }
+        val rideFollow = if (nextContext.savedRoute != null && !finalChanged) {
+            savedRouteFollow ?: activeFollow ?: routeLibrary?.followed(nextContext.savedRoute!!)
+        } else {
+            null
+        }
+        val keepFollow = rideFollow?.takeIf { nextContext.isFinalLeg }
         val side = s.drivingSide.resolved()
         var spliceJoinAlong: Double? = null
         var routeDestination = target.coordinate
@@ -2519,7 +2603,7 @@ class OwnNavigationController(
                         ctx = nextContext,
                         route = onLineRoute,
                         isNewRide = false,
-                        follow = keepFollow,
+                        follow = rideFollow,
                         joinAlong = join.along,
                         approach = null,
                         newSession = true,
@@ -2540,7 +2624,9 @@ class OwnNavigationController(
             avoidHighways = s.avoidHighways,
             heading = if (activeAvoid.isNotEmpty()) null else admitted.sample.travelCourse,
             alternatives = activeAvoid.isNotEmpty(),
-            avoiding = activeAvoid
+            avoiding = activeAvoid,
+            curviness = s.routeCurviness,
+            prefersPaved = s.prefersPaved
         )
         router.route(query) { result ->
             val currentOp = activeOperation
@@ -2585,7 +2671,7 @@ class OwnNavigationController(
                         ctx = nextContext,
                         route = finalRoute,
                         isNewRide = false,
-                        follow = keepFollow,
+                        follow = rideFollow,
                         joinAlong = spliceJoinAlong ?: if (keepFollow != null) activeJoinAlong else 0.0,
                         approach = null,
                         newSession = true,
@@ -2619,6 +2705,9 @@ class OwnNavigationController(
     private fun cancelPendingRoute() {
         routeStyle.cancel()
         loopCoordinator.cancel()
+        if (_ui.value.twistySearch == TwistySearchState.SEARCHING) {
+            _ui.value = _ui.value.copy(twistySearch = TwistySearchState.IDLE)
+        }
         val job = pendingRouteJob
         val cancel = pendingRouteCancel
         pendingRouteJob = null
@@ -2689,10 +2778,12 @@ class OwnNavigationController(
         return true
     }
 
-    private fun restorePreviewInboxItem() {
-        val id = previewInboxItem?.second ?: return
+    private fun restorePreviewInboxItem(expectedRideId: RideId? = null, expectedItemId: String? = null) {
+        val current = previewInboxItem ?: return
+        if (expectedRideId != null && current.first != expectedRideId) return
+        if (expectedItemId != null && current.second != expectedItemId) return
         previewInboxItem = null
-        incomingInbox?.setStatus(id, IncomingStatus.PENDING)
+        incomingInbox?.setStatus(current.second, IncomingStatus.PENDING)
     }
 
     private fun consumePreviewInboxItem() {
@@ -2748,12 +2839,10 @@ class OwnNavigationController(
             is BikeLinkState.Connecting, is BikeLinkState.Discovering, BikeLinkState.Scanning -> RideHealthInput.Link.CONNECTING
             else -> if (bikeLink.rememberedBikeId.value != null) RideHealthInput.Link.DOWN else RideHealthInput.Link.NOT_PAIRED
         }
+        val held = voice.heldReason.value
         val voiceState = when {
             !settingsStore.settings.value.voiceEnabled -> RideHealthInput.Voice.Off
-            voice.heldReason.value != null -> {
-                val (msg, speakerHelps) = voice.heldReason.value!!
-                RideHealthInput.Voice.Held(msg, speakerHelps)
-            }
+            held != null -> RideHealthInput.Voice.Held(held.first, held.second)
             else -> RideHealthInput.Voice.Ok
         }
         val phase = when (phaseOverride) {
@@ -2778,6 +2867,7 @@ class OwnNavigationController(
                 link = link,
                 delivery = coordinator.delivery,
                 voice = voiceState,
+                approaching = activeApproaching,
                 estimating = estimating,
                 isHot = _ui.value.isPhoneHot
             )
@@ -2828,11 +2918,6 @@ class OwnNavigationController(
                             null
                         }
                         if (est != null) {
-                            if ((est.isNear || est.step.distanceMetres <= 500) && lastEstimateSpokeForSeq != est.step.sequence) {
-                                lastEstimateSpokeForSeq = est.step.sequence
-                                val line = est.spokenWarning
-                                voice.speakLine(line.english, line.spanish, interrupt = false)
-                            }
                             _ui.value.snapshot?.let { snap ->
                                 handleSnapshot(snap.copy(observedAt = clock.now), estimate = est, bend = null)
                             }
@@ -2855,7 +2940,14 @@ class OwnNavigationController(
 
     fun shutdown() {
         cancelPendingRoute()
+        retireOperation()
+        fixture?.stop()
+        fixture = null
+        weatherCollectJob?.cancel()
+        weatherCollectJob = null
+        weatherCoordinator?.end()
         tickerJob?.cancel()
+        tickerJob = null
         sampleListenerId?.let { location.removeSampleListener(it) }
         fixListenerId?.let { location.removeAdmittedFixListener(it) }
         location.release(LocationOwner.RIDE_TAB)
