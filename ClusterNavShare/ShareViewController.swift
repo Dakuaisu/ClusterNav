@@ -32,13 +32,15 @@ final class ShareViewController: UIViewController {
 
     private func collect(_ providers: [NSItemProvider]) async {
         var texts: [String] = []
+        var failedToRead = false
         for provider in providers.prefix(Self.maxProviders) {
-            let text = await Self.text(from: provider)
+            let (text, failed) = await Self.text(from: provider)
             guard !Task.isCancelled else { return }
+            failedToRead = failedToRead || failed
             if let text { texts.append(MapLinkParser.boundedShareText(text)) }
             if let last = texts.last, SharedText.isPlaceOrInvitation(last) { break }
         }
-        guard let text = SharedText.pick(from: texts) else { return status.result = .noLocation }
+        guard let text = SharedText.pick(from: texts) else { return status.result = failedToRead ? .unreadable : .noLocation }
         status.result = switch ShareInbox().put(text) {
         case .kept: .sent
         case .onlyForNow: .sentForNow
@@ -47,10 +49,11 @@ final class ShareViewController: UIViewController {
     }
 
     /// Not with `loadObject`, which fails on a plain string from the share sheet.
-    private static func text(from provider: NSItemProvider) async -> String? {
+    private static func text(from provider: NSItemProvider) async -> (String?, Bool) {
+        var failed = false
         for type in [UTType.url, .plainText] where provider.hasItemConformingToTypeIdentifier(type.identifier) {
-            let text: String? = await withCheckedContinuation { continuation in
-                provider.loadItem(forTypeIdentifier: type.identifier) { item, _ in
+            let (text, unreadable): (String?, Bool) = await withCheckedContinuation { continuation in
+                provider.loadItem(forTypeIdentifier: type.identifier) { item, error in
                     let text: String? = switch item {
                     // A file is worth reading only as text, and may be gone after this.
                     case let url as URL where url.isFileURL: type == .plainText ? SharedText.read(url) : nil
@@ -59,19 +62,20 @@ final class ShareViewController: UIViewController {
                     case let data as Data: String(data: data, encoding: .utf8)
                     default: nil
                     }
-                    continuation.resume(returning: text)
+                    continuation.resume(returning: (text, error != nil || text == nil))
                 }
             }
-            if let text { return text }
+            if let text { return (text, false) }
+            failed = failed || unreadable
         }
-        return nil
+        return (nil, failed)
     }
 }
 
 @MainActor
 @Observable
 final class ShareStatus {
-    enum Result { case working, sent, sentForNow, noLocation, failed }
+    enum Result { case working, sent, sentForNow, noLocation, unreadable, failed }
     var result = Result.working
 }
 
@@ -80,37 +84,49 @@ struct ShareView: View {
     let done: () -> Void
 
     var body: some View {
-        VStack(spacing: 16) {
-            switch status.result {
-            case .working:
-                ProgressView("Reading location…")
-            case .sent, .sentForNow:
-                Image(systemName: "checkmark.circle.fill").font(.system(size: 56)).foregroundStyle(.green)
-                Text("Sent to ClusterNav").font(.title2.weight(.semibold))
-                Text(status.result == .sent ? "You'll see it when you open ClusterNav."
-                     : "Open ClusterNav now to keep it. Until then, iOS can lose it at any time.")
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
-            case .failed:
-                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 56)).foregroundStyle(.orange)
-                Text("Couldn't hand it to ClusterNav").font(.title2.weight(.semibold))
-                Text("Copy the link and paste it in ClusterNav instead.")
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
-            case .noLocation:
-                Image(systemName: "mappin.slash").font(.system(size: 56)).foregroundStyle(.orange)
-                Text("No location found").font(.title2.weight(.semibold))
-                Text("Share a place from a maps app, or a message with a map link.")
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
+        ScrollView {
+            VStack(spacing: 16) {
+                switch status.result {
+                case .working:
+                    ProgressView("Reading shared place…")
+                case .sent:
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 56)).foregroundStyle(.green)
+                    Text("Saved for ClusterNav").font(.title2.weight(.semibold))
+                    Text("Open ClusterNav when parked.")
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.secondary)
+                case .sentForNow:
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 56)).foregroundStyle(.green)
+                    Text("Saved temporarily").font(.title2.weight(.semibold))
+                    Text("Open ClusterNav now to keep this; iOS may remove it.")
+                        .multilineTextAlignment(.center).foregroundStyle(.secondary)
+                case .failed:
+                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 56)).foregroundStyle(.orange)
+                    Text("Couldn't save this place").font(.title2.weight(.semibold))
+                    Text("Open ClusterNav and clear waiting places, or copy the link and try again.")
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.secondary)
+                case .noLocation:
+                    Image(systemName: "mappin.slash").font(.system(size: 56)).foregroundStyle(.orange)
+                    Text("No supported place found").font(.title2.weight(.semibold))
+                    Text("Copy a map link or coordinates and paste them in ClusterNav.")
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.secondary)
+                case .unreadable:
+                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 56)).foregroundStyle(.orange)
+                    Text("Couldn't read this item").font(.title2.weight(.semibold))
+                    Text("Try sharing again or copy the link.")
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.secondary)
+                }
+                Button("Done", action: done)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .padding(.top, 8)
             }
-            Button("Done", action: done)
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .padding(.top, 8)
+            .padding(32)
+            .frame(maxWidth: .infinity)
         }
-        .padding(32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(.systemBackground))
     }
 }
