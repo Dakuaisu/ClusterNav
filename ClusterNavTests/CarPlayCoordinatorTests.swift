@@ -383,6 +383,9 @@ struct CarPlayCoordinatorTests {
 
     @Test func freshnessAndReroutingClearEveryGuidanceOutput() async throws {
         let sink = FakeActivitySink(), h = RideHarness(activities: sink), surface = FakeCarPlaySurface()
+        let transport = RecordingTransport(), pump = h.attachBike(transport)
+        func answerDashboard() { while pump.hasWriteInFlight { pump.didCompleteWrite(on: .navigation, success: true) } }
+        answerDashboard()
         let watchLink = FakeWatchLink()
         let watch = WatchCoordinator(companion: h.model.companion, clock: h.clock, crash: h.model.crashWatch, link: watchLink)
         h.spy.riddenLine = (try #require(RouteLine(points: [h.spy.origin, h.office], seconds: 1_200)), 0)
@@ -390,13 +393,17 @@ struct CarPlayCoordinatorTests {
         h.startRide()
         h.emit(metres: 250)
         h.emit(metres: 50)
+        answerDashboard()
         await settle()
         await h.model.liveActivity.settle()
         #expect(h.model.health.directionEligible && surface.guidance?.step != nil)
         #expect(watchLink.snapshots.last?.guidanceIsFresh(at: h.clock.wallNow) == true)
         #expect(sink.updatedStates.last?.symbol == TurnCard.symbol(for: .turnLeft))
+        #expect(transport.writes.last != TbtFrame.stop())
 
-        h.timers.advance(by: .milliseconds(4_999))
+        for _ in 0..<4 { h.timers.advance(by: .seconds(1)); answerDashboard() }
+        h.timers.advance(by: .milliseconds(999))
+        answerDashboard()
         await settle()
         #expect(h.model.health.directionEligible && surface.guidance?.step != nil)
         #expect(watchLink.snapshots.last?.guidanceIsFresh(at: h.clock.wallNow) == true)
@@ -405,8 +412,10 @@ struct CarPlayCoordinatorTests {
         h.timers.advance(by: .milliseconds(1))
         await settle()
         await h.model.liveActivity.settle()
+        answerDashboard()
         #expect(!h.model.health.directionEligible && surface.guidance == nil)
         if case .clear = h.model.intent {} else { Issue.record("Dashboard still has a turn after expiry") }
+        #expect(transport.writes.last == TbtFrame.stop(), "the connected dashboard receives a clear")
         #expect(watchLink.snapshots.last?.guidanceIsFresh(at: h.clock.wallNow) == false)
         #expect(sink.updatedStates.last?.headline == "Guidance unavailable" && sink.updatedStates.last?.actions == nil)
         let spoken = h.speech.texts.count
@@ -414,16 +423,19 @@ struct CarPlayCoordinatorTests {
         #expect(h.speech.texts.count == spoken, "a queued turn must not play after expiry")
 
         h.emit(metres: 400)
-        h.wait()
+        answerDashboard()
+        for _ in 0..<3 { h.timers.advance(by: .seconds(1)); answerDashboard() }
         h.model.requestReroute(.manual)
         h.spy.pendingReroute?(.success(()))
         h.emit(metres: 200, generation: 0)
         await settle()
         await h.model.liveActivity.settle()
+        answerDashboard()
         #expect(h.model.companion.state.navigation == nil && surface.guidance == nil)
         #expect(watchLink.snapshots.last?.symbol == nil)
         #expect(sink.updatedStates.last?.symbol != TurnCard.symbol(for: .turnLeft) && sink.updatedStates.last?.actions == nil)
         if case .clear = h.model.intent {} else { Issue.record("Dashboard kept the replaced route's turn") }
+        #expect(transport.writes.last == TbtFrame.stop(), "the old generation cannot send another arrow")
         let spokenAfterReroute = h.speech.texts.count
         h.speech.finish()
         #expect(h.speech.texts.count == spokenAfterReroute, "the replaced route must not speak later")
@@ -438,12 +450,16 @@ struct CarPlayCoordinatorTests {
         for (accuracy, future, eligible) in [(50.0, false, true), (50.1, false, false),
                                               (-1.0, false, false), (Double.nan, false, false), (5.0, true, false)] {
             let sink = FakeActivitySink(), h = RideHarness(activities: sink), surface = FakeCarPlaySurface()
+            let transport = RecordingTransport(), pump = h.attachBike(transport)
+            func answerDashboard() { while pump.hasWriteInFlight { pump.didCompleteWrite(on: .navigation, success: true) } }
+            answerDashboard()
             let watchLink = FakeWatchLink()
             let watch = WatchCoordinator(companion: h.model.companion, clock: h.clock, crash: h.model.crashWatch, link: watchLink)
             h.spy.riddenLine = (try #require(RouteLine(points: [h.spy.origin, h.office], seconds: 1_200)), 0)
             let coordinator = CarPlaySceneBootstrap.connect(surface: surface) { h.model }
             h.startRide()
             h.emit(metres: 250)
+            answerDashboard()
             h.timers.advance(by: .milliseconds(1))
             let measured = h.clock.now + (future ? .milliseconds(1) : .zero)
             let sample = LocationSample(coordinate: h.office, horizontalAccuracy: accuracy,
@@ -454,7 +470,9 @@ struct CarPlayCoordinatorTests {
             if !eligible {
                 await settle()
                 await h.model.liveActivity.settle()
+                answerDashboard()
                 if case .clear = h.model.intent {} else { Issue.record("Dashboard retained a turn after an invalid fix") }
+                #expect(transport.writes.last == TbtFrame.stop())
                 #expect(surface.guidance == nil && watchLink.snapshots.last?.guidanceIsFresh(at: h.clock.wallNow) == false)
                 #expect(sink.updatedStates.last?.actions == nil && sink.updatedStates.last?.symbol != TurnCard.symbol(for: .turnLeft))
             }
@@ -463,12 +481,14 @@ struct CarPlayCoordinatorTests {
                                                  remainingMetres: 4_000, remainingSeconds: 600, measurementAt: measured))
             await settle()
             await h.model.liveActivity.settle()
+            answerDashboard()
             #expect(h.model.health.directionEligible == eligible, "accuracy \(accuracy), future \(future)")
             if eligible {
                 #expect(surface.guidance?.step != nil && watchLink.snapshots.last?.guidanceIsFresh(at: h.clock.wallNow) == true)
                 if case .guidance = h.model.intent {} else { Issue.record("Dashboard lost an eligible 50 m fix") }
             } else {
                 if case .clear = h.model.intent {} else { Issue.record("Dashboard kept a turn for an invalid fix") }
+                #expect(transport.writes.last == TbtFrame.stop())
                 #expect(surface.guidance == nil && watchLink.snapshots.last?.guidanceIsFresh(at: h.clock.wallNow) == false)
                 #expect(sink.updatedStates.last?.actions == nil && sink.updatedStates.last?.symbol != TurnCard.symbol(for: .turnLeft))
                 let spoken = h.speech.texts.count
