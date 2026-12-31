@@ -24,8 +24,10 @@ object RideNotificationBuilder {
         bikeConnected: Boolean,
         hasStop: Boolean,
         freeRideStartedAtMs: Long? = null,
-        freeRideRecording: Boolean? = null
+        freeRideRecording: Boolean? = null,
+        medicalLine: String? = null
     ): Notification {
+        val medicalSuffix = medicalLine?.trim()?.takeIf { it.isNotEmpty() }?.let { " · Medical: $it" }.orEmpty()
         val openApp = PendingIntent.getActivity(
             context,
             0,
@@ -53,7 +55,7 @@ object RideNotificationBuilder {
             }
             return builder
                 .setContentTitle("Just ride")
-                .setContentText(detail)
+                .setContentText(detail + medicalSuffix)
                 .setShowWhen(true)
                 .setUsesChronometer(true)
                 .setWhen(freeRideStartedAtMs)
@@ -78,14 +80,14 @@ object RideNotificationBuilder {
             }
             return builder
                 .setContentTitle("ClusterNav · $pausedTitle")
-                .setContentText("$statusText · $bikeLabel")
+                .setContentText("$statusText · $bikeLabel$medicalSuffix")
                 .build()
         }
 
         if (snapshot.state == NavigationState.Arrived) {
             return builder
                 .setContentTitle("You have arrived")
-                .setContentText(bikeLabel)
+                .setContentText(bikeLabel + medicalSuffix)
                 .build()
         }
 
@@ -101,6 +103,7 @@ object RideNotificationBuilder {
             step?.roadText?.takeIf { it.isNotBlank() }?.let { append("$it · ") }
             snapshot.remainingMetres?.let { append("${formatDistance(it)} left · ") }
             append(bikeLabel)
+            append(medicalSuffix)
         }
         builder.setContentTitle(title).setContentText(detail)
 

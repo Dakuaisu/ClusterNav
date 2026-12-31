@@ -194,6 +194,13 @@ class RideForegroundService : Service() {
             val ui = app?.container?.ownNavigation?.ui?.value
             val bikeReady = app?.container?.bikeLink?.state?.value is BikeLinkState.Ready
             val fr = ui?.freeRide
+            val inc = app?.container?.crashWatch?.incident?.value
+            val emergency = app?.container?.crashEmergencyStore?.details?.value
+            val medical = if (inc != null && !inc.rehearsal && emergency?.showMedicalOnLockScreen == true) {
+                emergency.medicalLine.takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
             return RideNotificationBuilder.build(
                 context = context,
                 snapshot = ui?.snapshot,
@@ -201,7 +208,8 @@ class RideForegroundService : Service() {
                 bikeConnected = bikeReady,
                 hasStop = ui?.activeContext?.itinerary?.stop != null,
                 freeRideStartedAtMs = fr?.startedAtMs,
-                freeRideRecording = fr?.recording
+                freeRideRecording = fr?.recording,
+                medicalLine = medical
             )
         }
 

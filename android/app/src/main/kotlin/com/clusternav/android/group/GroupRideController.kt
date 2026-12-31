@@ -95,6 +95,7 @@ class GroupRideController(
     private val savesEnergy: () -> Boolean = { false }
 ) {
     val isAvailable: Boolean get() = relayHost.isNotBlank()
+    val currentRiderId: UUID? get() = if (_ui.value.active) riderId else null
 
     private val transport: GroupTransportPort = transportOverride ?: GroupTransport(context, relayHost, scope)
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

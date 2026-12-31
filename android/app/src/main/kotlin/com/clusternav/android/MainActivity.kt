@@ -108,7 +108,8 @@ internal enum class SubScreen {
     REHEARSAL,
     HANDLEBAR_BUTTONS,
     NOTIFICATION_CONSENT,
-    HAZARD_PACKS
+    HAZARD_PACKS,
+    CRASH_SAFETY
 }
 
 internal data class IntentHandlerTarget(
@@ -123,7 +124,7 @@ internal fun previousSubScreen(
     offlineMapsReturn: SubScreen = SubScreen.NONE,
     mapCreditsReturn: SubScreen = SubScreen.NONE
 ): SubScreen = when (current) {
-    SubScreen.VOICE_PICKER, SubScreen.LICENCES, SubScreen.HAZARD_PACKS -> SubScreen.SETTINGS
+    SubScreen.VOICE_PICKER, SubScreen.LICENCES, SubScreen.HAZARD_PACKS, SubScreen.CRASH_SAFETY -> SubScreen.SETTINGS
     SubScreen.HANDLEBAR_BUTTONS -> handlebarReturn
     SubScreen.OFFLINE_MAPS -> offlineMapsReturn
     SubScreen.MAP_CREDITS -> mapCreditsReturn
@@ -201,6 +202,8 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         container.isAppInForeground = true
         container.locationSource.setForeground(true)
+        container.crashWatch.refreshMotionStatus()
+        container.crashWatch.catchUp()
         container.groupRide.checkConnection()
         container.bikeLink.connectRemembered(automatically = true)
     }
@@ -918,12 +921,22 @@ private fun AppShell(
                             onSetRoadAlertBreakers = { container.roadAlerts.setSpeedBreakers(it) },
                             onSetRoadAlertCameras = { container.roadAlerts.setSpeedCameras(it) },
                             onOpenHazardPacks = { sub = SubScreen.HAZARD_PACKS },
+                            onOpenCrashSafety = { sub = SubScreen.CRASH_SAFETY },
                             onBack = { sub = SubScreen.NONE }
                         )
                     }
                     SubScreen.HAZARD_PACKS -> com.clusternav.android.ui.settings.HazardPacksScreen(
                         store = container.hazardPackStore,
                         onChange = { container.roadAlerts.invalidate() },
+                        onBack = { sub = SubScreen.SETTINGS }
+                    )
+                    SubScreen.CRASH_SAFETY -> com.clusternav.android.ui.safety.CrashSafetySettingsScreen(
+                        crashWatch = container.crashWatch,
+                        emergencyStore = container.crashEmergencyStore,
+                        isRiding = ownUi.phase in setOf(
+                            com.clusternav.android.navigation.OwnRidePhase.NAVIGATING,
+                            com.clusternav.android.navigation.OwnRidePhase.FREE_RIDE
+                        ),
                         onBack = { sub = SubScreen.SETTINGS }
                     )
                     SubScreen.VOICE_PICKER -> VoicePickerScreen(
@@ -1008,6 +1021,20 @@ private fun AppShell(
             } else {
                 null
             }
+        )
+    }
+
+    val crashIncident by container.crashWatch.incident.collectAsState()
+    val emergencyDetails by container.crashEmergencyStore.details.collectAsState()
+    val crashNotifProblem by container.crashWatch.notificationProblem.collectAsState()
+    crashIncident?.let { activeIncident ->
+        com.clusternav.android.ui.safety.CrashAlertScreen(
+            incident = activeIncident,
+            emergencyDetails = emergencyDetails,
+            notificationProblem = crashNotifProblem,
+            groupActive = groupState.active,
+            onOkay = { container.crashWatch.okay(activeIncident.id) },
+            onRequestGroupHelp = { container.crashWatch.requestHelp(activeIncident.id) }
         )
     }
 }

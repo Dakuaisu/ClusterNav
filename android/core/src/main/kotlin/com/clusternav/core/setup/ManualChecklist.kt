@@ -62,7 +62,8 @@ object ManualChecklistCatalog {
         calls(statusProfile),
         phoneStatus(statusProfile),
         alerts(),
-        arrows()
+        arrows(),
+        crashSafety()
     )
 
     fun releaseGateSummary(sections: List<Section>, results: Map<String, Result>): Pair<Int, Int> {
@@ -218,6 +219,16 @@ object ManualChecklistCatalog {
             Check("arrow.uturn", "U-turn left / right", "Shows U-turn glyphs.", presets = listOf(Preset("U-turn L", ClusterGATT.NAVIGATION, frame(ClusterIcon.U_TURN_LEFT)), Preset("U-turn R", ClusterGATT.NAVIGATION, frame(ClusterIcon.U_TURN_RIGHT)))),
             Check("arrow.rb_cw", "Roundabout CW (85) exit 4", "Arrow points straight over top.", presets = listOf(Preset("RB 85 e4", ClusterGATT.NAVIGATION, frame(ClusterIcon.ROUNDABOUT_LEFT, exit = 4)))),
             Check("arrow.rb_ccw", "Roundabout CCW (78) exit 3", "Arrow points straight over top.", presets = listOf(Preset("RB 78 e3", ClusterGATT.NAVIGATION, frame(ClusterIcon.ROUNDABOUT_RIGHT, exit = 3))))
+        )
+    )
+
+    private fun crashSafety(): Section = Section(
+        title = "Crash detection & emergency safety",
+        footer = "Thresholds are estimates and never tried on a ride. Nothing is sent or called automatically.",
+        checks = listOf(
+            Check("crash.rehearsal", "Local rehearsal", "Alarm sounds, countdown ticks, tapping I'm OK stops it, and nothing is sent to group or contacts."),
+            Check("crash.medical", "Lock Screen medical line", "Appears only when opted in and only on a real incident (never rehearsal)."),
+            Check("crash.manual_help", "Manual emergency actions", "Call confirms before opening the dialer; Message opens SMS composer; Group help sends only when tapped.")
         )
     )
 }

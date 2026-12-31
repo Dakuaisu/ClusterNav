@@ -71,6 +71,7 @@ fun RideSettingsScreen(
     onSetRoadAlertBreakers: ((Boolean) -> Unit)? = null,
     onSetRoadAlertCameras: ((Boolean) -> Unit)? = null,
     onOpenHazardPacks: (() -> Unit)? = null,
+    onOpenCrashSafety: (() -> Unit)? = null,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -288,6 +289,10 @@ fun RideSettingsScreen(
             SectionTitle("Controls & power")
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (onOpenCrashSafety != null) {
+                        LinkRow("Crash detection & safety", "Local rehearsal, alarm, emergency details", onOpenCrashSafety)
+                        HorizontalDivider()
+                    }
                     if (onOpenHandlebarButtons != null) {
                         LinkRow("Handlebar buttons", "Bind remote or dashboard buttons", onOpenHandlebarButtons)
                         HorizontalDivider()

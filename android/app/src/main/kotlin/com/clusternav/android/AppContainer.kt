@@ -9,11 +9,17 @@ import android.os.Build
 import com.clusternav.android.ble.AndroidBleLink
 import com.clusternav.android.ble.BikeLinkController
 import com.clusternav.android.ble.HondaKeyStore
+import com.clusternav.android.companion.CompanionCoordinator
 import com.clusternav.android.googlemaps.GoogleMapsBridge
 import com.clusternav.android.group.GroupRideController
 import com.clusternav.android.hazards.HazardPackStore
 import com.clusternav.android.hazards.RoadAlertsCoordinator
 import com.clusternav.android.input.HandlebarCoordinator
+import com.clusternav.android.safety.CrashEmergencyStore
+import com.clusternav.android.safety.CrashWatch
+import com.clusternav.android.safety.SystemCrashAlarm
+import com.clusternav.android.safety.SystemCrashMotion
+import com.clusternav.android.safety.SystemCrashNotifications
 import com.clusternav.android.location.AndroidLocationSource
 import com.clusternav.android.navigation.OnDeviceRouter
 import com.clusternav.android.navigation.OwnNavigationController
@@ -158,6 +164,30 @@ class AppContainer(
         scope = appScope,
         voice = voiceGuide
     )
+    val companionCoordinator = CompanionCoordinator()
+    val crashEmergencyStore = CrashEmergencyStore(appContext.noBackupFilesDir)
+    val crashWatch = CrashWatch(
+        clock = clock,
+        scope = appScope,
+        motion = SystemCrashMotion(appContext, clock),
+        notifications = SystemCrashNotifications(
+            context = appContext,
+            scope = appScope,
+            medicalLineProvider = {
+                val d = crashEmergencyStore.details.value
+                if (d.showMedicalOnLockScreen) d.medicalLine else null
+            }
+        ),
+        alarm = SystemCrashAlarm(appContext),
+        prefs = prefs,
+        sendHelp = {
+            val rider = groupRide.currentRiderId ?: return@CrashWatch null
+            if (groupRide.say(com.clusternav.core.input.GroupQuickNote.HELP, forRider = rider)) rider else null
+        },
+        sendAllGood = { rider ->
+            groupRide.say(com.clusternav.core.input.GroupQuickNote.ALL_GOOD, forRider = rider)
+        }
+    )
     val parkedBikeCoordinator = ParkedBikeCoordinator(
         store = parkedBikeStore,
         locator = AndroidParkingLocator(appContext, locationSource, clock, appScope),
@@ -270,11 +300,33 @@ class AppContainer(
         routeWeather.namePlace = { coord -> placeLookup.reverse(coord) }
         ownNavigation.attachWeather(routeWeather)
         ownNavigation.onRoadAlertsStop = { roadAlerts.stop() }
+        crashWatch.onChange = {
+            syncCompanionFeed()
+            try {
+                com.clusternav.android.service.RideForegroundService.updateRideNotification(appContext)
+            } catch (_: Exception) {
+            }
+        }
+        appScope.launch {
+            ownNavigation.ui.collect { state ->
+                val live = !state.isSimulating &&
+                    (state.phase == OwnRidePhase.NAVIGATING || state.phase == OwnRidePhase.FREE_RIDE)
+                crashWatch.setRideActive(live)
+                syncCompanionFeed()
+            }
+        }
+        appScope.launch {
+            groupRide.ui.collect { syncCompanionFeed() }
+        }
+        appScope.launch {
+            routeWeather.state.collect { syncCompanionFeed() }
+        }
         locationSource.addAdmittedFixListener { fix ->
             val state = ownNavigation.ui.value
             val live = !state.isSimulating &&
                 (state.phase == OwnRidePhase.NAVIGATING || state.phase == OwnRidePhase.FREE_RIDE)
             if (live) {
+                crashWatch.receive(fix)
                 roadAlerts.moved(
                     sample = fix.sample,
                     route = if (state.phase == OwnRidePhase.NAVIGATING) ownNavigation.currentRouteProgress() else null
@@ -573,6 +625,32 @@ class AppContainer(
             }
         }
         settingsStore.update { it.copy(navigationMode = mode) }
+    }
+
+    fun syncCompanionFeed() {
+        val own = ownNavigation.ui.value
+        val activeSession = coordinator.session
+        val snap = own.snapshot
+        val gen = snap?.generation ?: com.clusternav.core.domain.RouteGeneration(0)
+        val calls = groupRide.ui.value.riders
+            .filter { it.needsHelp }
+            .map { com.clusternav.core.companion.CompanionCall(it.id, "${it.name}: needs help") }
+        val forecasts = routeWeather.state.value.forecasts
+        val startTemp = forecasts.firstOrNull()?.conditions?.temperatureCelsius
+        val hazards = forecasts.flatMap {
+            com.clusternav.core.weather.WeatherHazard.at(it.conditions, startTemp)
+        }.distinct()
+        companionCoordinator.update(
+            session = activeSession,
+            generation = gen,
+            snapshot = snap,
+            now = clock.now,
+            eligible = own.directionEligible,
+            bend = own.sharpBend,
+            calls = calls,
+            weather = hazards,
+            crash = crashWatch.companionAlert
+        )
     }
 
     fun updateWidgetSnapshot() {
