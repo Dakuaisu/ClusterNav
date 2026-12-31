@@ -268,11 +268,15 @@ fun RideScreen(
     }
 
     val riderCoord = ownState.riderSample?.coordinate
-    val activePackFile: File? = remember(riderCoord, ownState.destination, packRevision) {
+    val installedPackFiles: List<File> = remember(riderCoord, ownState.destination, packRevision) {
         val lookupCoord = riderCoord ?: ownState.destination?.coordinate ?: Coordinate.of(28.6139, 77.2090)
-        lookupCoord?.let { packStore.installedMap(it)?.file }
-            ?: packStore.installed.firstOrNull { it.map != null }?.map?.let { packStore.folder.map(it.file) }?.takeIf { it.exists() }
+        val primary = lookupCoord?.let { packStore.installedMap(it)?.file }
+        val others = packStore.installed.mapNotNull { region ->
+            region.map?.let { packStore.folder.map(it.file) }?.takeIf { it.exists() }
+        }
+        (listOfNotNull(primary) + others).distinctBy { it.absolutePath }
     }
+    val activePackFile: File? = installedPackFiles.firstOrNull()
 
     fun requestModeSwitch(target: NavigationMode) {
         if (target == settings.navigationMode) return
@@ -407,6 +411,7 @@ fun RideScreen(
                 )
                 OfflineMapView(
                     packFile = activePackFile,
+                    packFiles = installedPackFiles,
                     scene = scene,
                     modifier = Modifier.fillMaxSize(),
                     creditBottomPadding = mapCreditBottom,
@@ -773,6 +778,12 @@ fun RideScreen(
                                     }
                                 },
                                 singleLine = true,
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                    imeAction = androidx.compose.ui.text.input.ImeAction.Search
+                                ),
+                                keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                                    onSearch = { submitSearchOrLink(searchText) }
+                                ),
                                 modifier = Modifier.weight(1f)
                             )
                             AssistChip(

@@ -37,8 +37,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.core.graphics.createBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -199,14 +203,16 @@ fun GroupSheet(
                 }
 
                 state.inviteLink?.let { link ->
-                    val qr = remember(link) { generateQr(link, 360) }
-                    if (qr != null) {
+                    val qr by produceState<Bitmap?>(initialValue = null, link) {
+                        value = withContext(Dispatchers.Default) { generateQr(link, 360) }
+                    }
+                    qr?.let { bmp ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.Center
                         ) {
                             Image(
-                                bitmap = qr.asImageBitmap(),
+                                bitmap = bmp.asImageBitmap(),
                                 contentDescription = "Group ride QR code",
                                 modifier = Modifier.size(160.dp)
                             )
@@ -396,13 +402,16 @@ fun GroupSheet(
 
 private fun generateQr(text: String, size: Int): Bitmap? = try {
     val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size)
-    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-    for (x in 0 until size) {
-        for (y in 0 until size) {
-            bmp.setPixel(x, y, if (matrix[x, y]) AndroidColor.BLACK else AndroidColor.WHITE)
+    val pixels = IntArray(size * size)
+    for (y in 0 until size) {
+        val rowOffset = y * size
+        for (x in 0 until size) {
+            pixels[rowOffset + x] = if (matrix[x, y]) AndroidColor.BLACK else AndroidColor.WHITE
         }
     }
-    bmp
+    createBitmap(size, size).apply {
+        setPixels(pixels, 0, size, 0, 0, size, size)
+    }
 } catch (_: Exception) {
     null
 }

@@ -8,6 +8,8 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
 import android.os.Build
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.drawable.toDrawable
 import android.service.notification.StatusBarNotification
 import com.clusternav.core.googlemaps.RawNavigationNotification
 import com.clusternav.core.googlemaps.TurnIconGlyph
@@ -145,7 +147,7 @@ object NotificationExtractor {
         }
         for (candidate in candidates) {
             when (candidate) {
-                is Bitmap -> return BitmapDrawable(context.resources, candidate)
+                is Bitmap -> return candidate.toDrawable(context.resources)
                 is Icon -> {
                     val direct = runCatching { candidate.loadDrawable(context) }.getOrNull()
                     if (direct != null) return direct
@@ -177,7 +179,7 @@ object NotificationExtractor {
             val scale = targetSize.toFloat() / maxDim.toFloat()
             val w = (src.width * scale).toInt().coerceAtLeast(1)
             val h = (src.height * scale).toInt().coerceAtLeast(1)
-            val out = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
+            val out = createBitmap(targetSize, targetSize)
             val canvas = Canvas(out)
             val left = (targetSize - w) / 2
             val top = (targetSize - h) / 2
@@ -185,7 +187,7 @@ object NotificationExtractor {
             canvas.drawBitmap(scaled, left.toFloat(), top.toFloat(), null)
             return out
         }
-        val out = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
+        val out = createBitmap(targetSize, targetSize)
         val canvas = Canvas(out)
         val iw = drawable.intrinsicWidth
         val ih = drawable.intrinsicHeight

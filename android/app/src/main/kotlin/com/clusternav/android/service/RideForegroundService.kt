@@ -69,11 +69,7 @@ class RideForegroundService : Service() {
             }
         }
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
-            }
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
         } catch (_: SecurityException) {
             stopSelf()
             return START_NOT_STICKY

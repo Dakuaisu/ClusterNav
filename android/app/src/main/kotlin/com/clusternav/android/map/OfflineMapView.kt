@@ -43,7 +43,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlin.math.atan2
 import kotlin.math.roundToInt
+import androidx.core.graphics.createBitmap
 import androidx.lifecycle.Lifecycle
+import androidx.core.graphics.createBitmap
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.clusternav.core.destinations.Coordinate
@@ -96,7 +98,7 @@ private object MapLibreInit {
 private object MapIcons {
     fun riderArrow(): Bitmap {
         val size = 72
-        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val bmp = createBitmap(size, size)
         val canvas = Canvas(bmp)
         val cx = size / 2f
         val path = Path().apply {
@@ -123,7 +125,7 @@ private object MapIcons {
 
     fun riderDot(): Bitmap {
         val size = 48
-        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val bmp = createBitmap(size, size)
         val canvas = Canvas(bmp)
         val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.WHITE }
         val blue = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(0, 145, 255) }
@@ -134,7 +136,7 @@ private object MapIcons {
 
     fun pin(colour: Int): Bitmap {
         val size = 56
-        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val bmp = createBitmap(size, size)
         val canvas = Canvas(bmp)
         val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.WHITE }
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colour }
@@ -248,16 +250,16 @@ private class OfflineMapHolder(
         }
     }
 
-    fun applyStyleIfNeeded(context: Context, packFile: File, dark: Boolean) {
+    fun applyStyleIfNeeded(context: Context, packFiles: List<File>, dark: Boolean) {
         if (isDisposed) return
         val m = map ?: return
-        val key = "${packFile.absolutePath}|$dark"
+        val key = packFiles.joinToString(";") { it.absolutePath } + "|$dark"
         if (loadedStyleKey == key) return
         val template = OfflineMapStyle.template(context, dark) ?: run {
             onMapFailure()
             return
         }
-        val json = OfflineMapStyle.json(template, packFile) ?: run {
+        val json = OfflineMapStyle.json(template, packFiles) ?: run {
             onMapFailure()
             return
         }
@@ -476,6 +478,7 @@ fun OfflineMapView(
     packFile: File,
     scene: OfflineMapScene,
     modifier: Modifier = Modifier,
+    packFiles: List<File> = listOf(packFile),
     creditBottomPadding: Dp = 10.dp,
     onLongPress: (Coordinate) -> Unit = {},
     onUserMovedMap: () -> Unit = {},
@@ -527,7 +530,7 @@ fun OfflineMapView(
         holder.isDisposed = false
         holder.attach {
             mapReady = true
-            holder.applyStyleIfNeeded(context, packFile, scene.dark)
+            holder.applyStyleIfNeeded(context, packFiles, scene.dark)
         }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -556,7 +559,7 @@ fun OfflineMapView(
                 .semantics { contentDescription = "Offline map" },
             update = {
                 if (mapReady) {
-                    holder.applyStyleIfNeeded(context, packFile, scene.dark)
+                    holder.applyStyleIfNeeded(context, packFiles, scene.dark)
                     holder.renderScene(scene)
                 }
             }

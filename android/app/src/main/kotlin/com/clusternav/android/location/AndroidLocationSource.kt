@@ -117,8 +117,7 @@ class AndroidLocationSource(
         }
 
     fun hasBackgroundPermission(): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) ==
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
 
     fun setForeground(foreground: Boolean) {
@@ -221,17 +220,24 @@ class AndroidLocationSource(
                 )
                 gpsRegistered = true
             }
-            if (networkFallbackRequested && !networkRegistered &&
-                runCatching { manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false)
-            ) {
-                manager.requestLocationUpdates(
-                    LocationManager.NETWORK_PROVIDER,
-                    1_000L,
-                    0f,
-                    listener,
-                    Looper.getMainLooper()
-                )
-                networkRegistered = true
+            if (networkFallbackRequested && !networkRegistered) {
+                val fusedAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    runCatching { manager.isProviderEnabled(LocationManager.FUSED_PROVIDER) }.getOrDefault(false)
+                val fallbackProvider = when {
+                    fusedAvailable -> LocationManager.FUSED_PROVIDER
+                    runCatching { manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false) -> LocationManager.NETWORK_PROVIDER
+                    else -> null
+                }
+                if (fallbackProvider != null) {
+                    manager.requestLocationUpdates(
+                        fallbackProvider,
+                        1_000L,
+                        0f,
+                        listener,
+                        Looper.getMainLooper()
+                    )
+                    networkRegistered = true
+                }
             }
             running = gpsRegistered || networkRegistered
             if (_latestSample.value == null && inForeground) {
@@ -299,17 +305,17 @@ class AndroidLocationSource(
     private fun sampleOf(location: Location): LocationSample? {
         val coord = Coordinate.of(location.latitude, location.longitude) ?: return null
         val accuracy = if (location.hasAccuracy()) location.accuracy.toDouble() else -1.0
-        val verticalAccuracy = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && location.hasVerticalAccuracy()) {
+        val verticalAccuracy = if (location.hasVerticalAccuracy()) {
             location.verticalAccuracyMeters.toDouble()
         } else {
             null
         }
-        val speedAccuracy = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && location.hasSpeedAccuracy()) {
+        val speedAccuracy = if (location.hasSpeedAccuracy()) {
             location.speedAccuracyMetersPerSecond.toDouble()
         } else {
             null
         }
-        val courseAccuracy = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && location.hasBearingAccuracy()) {
+        val courseAccuracy = if (location.hasBearingAccuracy()) {
             location.bearingAccuracyDegrees.toDouble()
         } else {
             null

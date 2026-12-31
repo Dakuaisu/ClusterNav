@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,7 +51,8 @@ class HondaKeyStore(context: Context) {
             cipher.init(Cipher.ENCRYPT_MODE, getOrCreateMasterKey())
             val encrypted = cipher.doFinal(key)
             val combined = cipher.iv + encrypted
-            prefs.edit().putString(name, Base64.encodeToString(combined, Base64.NO_WRAP)).commit()
+            prefs.edit(commit = true) { putString(name, Base64.encodeToString(combined, Base64.NO_WRAP)) }
+            true
         }.getOrDefault(false)
         _problem.value = if (ok) {
             null
@@ -62,7 +64,7 @@ class HondaKeyStore(context: Context) {
     fun delete(deviceId: String) {
         val name = keyName(deviceId)
         inMemoryFallback.remove(name)
-        prefs.edit().remove(name).apply()
+        prefs.edit { remove(name) }
         _problem.value = null
     }
 

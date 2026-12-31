@@ -1,6 +1,7 @@
 package com.clusternav.android.group
 
 import android.content.Context
+import androidx.core.content.edit
 import com.clusternav.android.BuildConfig
 import com.clusternav.android.location.AndroidLocationSource
 import com.clusternav.android.location.LocationOwner
@@ -119,7 +120,7 @@ class GroupRideController(
     private var riderId: UUID = run {
         val stored = prefs.getString("riderId", null)
         val parsed = stored?.let { runCatching { UUID.fromString(it) }.getOrNull() }
-        parsed ?: UUID.randomUUID().also { prefs.edit().putString("riderId", it.toString()).apply() }
+        parsed ?: UUID.randomUUID().also { prefs.edit { putString("riderId", it.toString()) } }
     }
     private var roster = GroupRoster()
     private var endsAt: MonotonicInstant? = null
@@ -232,7 +233,7 @@ class GroupRideController(
     }
 
     fun setWarnMetres(metres: Double) {
-        prefs.edit().putFloat("warnMetres", metres.toFloat()).apply()
+        prefs.edit { putFloat("warnMetres", metres.toFloat()) }
         apartSince.clear()
         warnedRiders.clear()
         _ui.value = _ui.value.copy(warnMetres = metres, separationWarning = null)
@@ -268,10 +269,10 @@ class GroupRideController(
             leaveGroup()
         }
         val cleanName = GroupMessage.cleaned(name).ifBlank { "Rider" }
-        prefs.edit().putString("displayName", cleanName).apply()
+        prefs.edit { putString("displayName", cleanName) }
         if (!effectiveRejoin) {
             riderId = UUID.randomUUID()
-            prefs.edit().putString("riderId", riderId.toString()).apply()
+            prefs.edit { putString("riderId", riderId.toString()) }
             lastSentMs = 0L
         } else if (matchingSaved != null && !wasSameInvite) {
             runCatching { UUID.fromString(matchingSaved.riderId) }.getOrNull()?.let { riderId = it }
@@ -393,7 +394,7 @@ class GroupRideController(
 
     fun setDisplayName(name: String) {
         val clean = GroupMessage.cleaned(name).ifBlank { "Rider" }
-        prefs.edit().putString("displayName", clean).apply()
+        prefs.edit { putString("displayName", clean) }
         _ui.value = _ui.value.copy(displayName = clean)
     }
 

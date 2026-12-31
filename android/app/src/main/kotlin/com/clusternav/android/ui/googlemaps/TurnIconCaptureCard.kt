@@ -30,9 +30,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -163,8 +165,10 @@ fun TurnIconCaptureCard(bridge: GoogleMapsBridge) {
             if (capturedIcons.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     capturedIcons.take(20).forEach { icon ->
-                        val bitmap = remember(icon.pngPath) {
-                            runCatching { BitmapFactory.decodeFile(icon.pngPath)?.asImageBitmap() }.getOrNull()
+                        val bitmap by produceState<ImageBitmap?>(initialValue = null, icon.pngPath) {
+                            value = withContext(Dispatchers.IO) {
+                                runCatching { BitmapFactory.decodeFile(icon.pngPath)?.asImageBitmap() }.getOrNull()
+                            }
                         }
                         Row(
                             modifier = Modifier
@@ -174,9 +178,9 @@ fun TurnIconCaptureCard(bridge: GoogleMapsBridge) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            if (bitmap != null) {
+                            bitmap?.let { bmp ->
                                 Image(
-                                    bitmap = bitmap,
+                                    bitmap = bmp,
                                     contentDescription = "Captured turn icon ${icon.hash}",
                                     modifier = Modifier
                                         .size(44.dp)
@@ -222,15 +226,17 @@ fun TurnIconCaptureCard(bridge: GoogleMapsBridge) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (captureCount > 0 || capturedIcons.isNotEmpty()) {
                         OutlinedButton(onClick = {
-                            val zip = bridge.exportCaptureBundle() ?: return@OutlinedButton
-                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", zip)
-                            val send = Intent(Intent.ACTION_SEND).apply {
-                                type = "application/zip"
-                                putExtra(Intent.EXTRA_SUBJECT, "ClusterNav Google Maps capture")
-                                putExtra(Intent.EXTRA_STREAM, uri)
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            scope.launch {
+                                val zip = withContext(Dispatchers.IO) { bridge.exportCaptureBundle() } ?: return@launch
+                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", zip)
+                                val send = Intent(Intent.ACTION_SEND).apply {
+                                    type = "application/zip"
+                                    putExtra(Intent.EXTRA_SUBJECT, "ClusterNav Google Maps capture")
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(send, "Share Google Maps capture"))
                             }
-                            context.startActivity(Intent.createChooser(send, "Share Google Maps capture"))
                         }) { Text("Share capture (.zip)") }
                     }
                     OutlinedButton(onClick = { bridge.clearCapture() }) { Text("Delete capture & names") }

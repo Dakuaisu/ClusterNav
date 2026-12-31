@@ -1,6 +1,7 @@
 package com.clusternav.android.persistence
 
 import android.content.Context
+import androidx.core.content.edit
 import com.clusternav.core.guidance.DrivingSidePreference
 import com.clusternav.core.guidance.VoiceStyle
 import com.clusternav.core.navigation.NavigationMode
@@ -78,30 +79,30 @@ class RideSettingsStore(context: Context) {
     )
 
     private fun write(s: RideSettings) {
-        prefs.edit()
-            .putString("navigationMode", s.navigationMode.name)
-            .putBoolean("voiceEnabled", s.voiceEnabled)
-            .putString("voiceStyle", s.voiceStyle.name)
-            .putString("voiceName", s.voiceName)
-            .putString("voiceLanguageCode", s.voiceLanguageCode)
-            .putBoolean("allowSpeakerFallback", s.allowSpeakerFallback)
-            .putString("drivingSide", s.drivingSide.name)
-            .putBoolean("sharpBendWarnings", s.sharpBendWarnings)
-            .putBoolean("avoidTolls", s.avoidTolls)
-            .putBoolean("avoidHighways", s.avoidHighways)
-            .putInt("followZoomBias", s.followZoomBias)
-            .putBoolean("energySaving", s.energySaving)
-            .putBoolean("simulationMode", s.simulationMode)
-            .putBoolean("showDiagnosticsTab", s.showDiagnosticsTab)
-            .putBoolean("recoveryEnabled", s.recoveryEnabled)
-            .putBoolean("recordRideHistory", s.recordRideHistory)
-            .putBoolean("recordGpsTracks", s.recordGpsTracks)
-            .putBoolean("rememberDestinations", s.rememberDestinations)
-            .putBoolean("parkedAutoSave", s.parkedAutoSave)
-            .putBoolean("parkedBackgroundSave", s.parkedBackgroundSave)
-            .putBoolean("notificationCaptureEnabled", s.notificationCaptureEnabled)
-            .putBoolean("onboardingDone", s.onboardingDone)
-            .putBoolean("notificationConsentAccepted", s.notificationConsentAccepted)
-            .apply()
+        prefs.edit {
+            putString("navigationMode", s.navigationMode.name)
+            putBoolean("voiceEnabled", s.voiceEnabled)
+            putString("voiceStyle", s.voiceStyle.name)
+            putString("voiceName", s.voiceName)
+            putString("voiceLanguageCode", s.voiceLanguageCode)
+            putBoolean("allowSpeakerFallback", s.allowSpeakerFallback)
+            putString("drivingSide", s.drivingSide.name)
+            putBoolean("sharpBendWarnings", s.sharpBendWarnings)
+            putBoolean("avoidTolls", s.avoidTolls)
+            putBoolean("avoidHighways", s.avoidHighways)
+            putInt("followZoomBias", s.followZoomBias)
+            putBoolean("energySaving", s.energySaving)
+            putBoolean("simulationMode", s.simulationMode)
+            putBoolean("showDiagnosticsTab", s.showDiagnosticsTab)
+            putBoolean("recoveryEnabled", s.recoveryEnabled)
+            putBoolean("recordRideHistory", s.recordRideHistory)
+            putBoolean("recordGpsTracks", s.recordGpsTracks)
+            putBoolean("rememberDestinations", s.rememberDestinations)
+            putBoolean("parkedAutoSave", s.parkedAutoSave)
+            putBoolean("parkedBackgroundSave", s.parkedBackgroundSave)
+            putBoolean("notificationCaptureEnabled", s.notificationCaptureEnabled)
+            putBoolean("onboardingDone", s.onboardingDone)
+            putBoolean("notificationConsentAccepted", s.notificationConsentAccepted)
+        }
     }
 }

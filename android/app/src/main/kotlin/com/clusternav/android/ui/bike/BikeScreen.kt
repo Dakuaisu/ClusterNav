@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 import com.clusternav.android.ble.AndroidBleLink
 import com.clusternav.android.ble.BikeLinkController
 import com.clusternav.android.ble.DiscoveredBike
@@ -276,7 +277,7 @@ fun BikeScreen(
                         Switch(
                             checked = statusEnabled,
                             onCheckedChange = { enabled ->
-                                prefs.edit().putBoolean(AndroidBleLink.KEY_STATUS_DISABLED_BY_USER, !enabled).apply()
+                                prefs.edit { putBoolean(AndroidBleLink.KEY_STATUS_DISABLED_BY_USER, !enabled) }
                                 coordinator.statusProfile = if (enabled) GeneralStatusProfile.LEGACY_55 else null
                             }
                         )

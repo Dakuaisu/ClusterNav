@@ -9,6 +9,7 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Shader
+import androidx.core.graphics.createBitmap
 import com.clusternav.android.ui.ride.formatDistance
 import com.clusternav.android.ui.ride.formatDurationSeconds
 import com.clusternav.core.history.RideSummary
@@ -44,7 +45,7 @@ object RideRecapCardRenderer {
     fun renderPng(context: Context, ride: RideSummary, track: RideTrack?): File {
         val width = 1080
         val height = 1080
-        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val bmp = createBitmap(width, height)
         val canvas = Canvas(bmp)
 
         val bgPaint = Paint().apply {

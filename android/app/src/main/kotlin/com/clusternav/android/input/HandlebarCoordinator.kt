@@ -1,6 +1,7 @@
 package com.clusternav.android.input
 
 import android.content.Context
+import androidx.core.content.edit
 import android.view.KeyEvent
 import com.clusternav.android.persistence.SafeFileIO
 import com.clusternav.core.domain.MonotonicInstant
@@ -53,7 +54,7 @@ class HandlebarCoordinator(
     var onAction: ((RiderAction) -> Unit)? = null
 
     fun setUsesDashboardButtons(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_USES_DASHBOARD, enabled).apply()
+        prefs.edit { putBoolean(KEY_USES_DASHBOARD, enabled) }
         _usesDashboardButtons.value = enabled
         if (!enabled) linkLost()
     }

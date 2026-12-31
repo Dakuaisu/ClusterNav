@@ -3,7 +3,7 @@ package com.clusternav.android.ui.bike
 import android.Manifest
 import android.content.ComponentName
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import android.os.Build
 import com.clusternav.android.MainActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -113,16 +113,14 @@ fun ParkedBikeSection(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = {
-                        val uri = Uri.parse(
-                            String.format(
-                                Locale.ROOT,
-                                "geo:%f,%f?q=%f,%f(Parked%%20bike)",
-                                current.coordinate.latitude,
-                                current.coordinate.longitude,
-                                current.coordinate.latitude,
-                                current.coordinate.longitude
-                            )
-                        )
+                        val uri = String.format(
+                            Locale.ROOT,
+                            "geo:%f,%f?q=%f,%f(Parked%%20bike)",
+                            current.coordinate.latitude,
+                            current.coordinate.longitude,
+                            current.coordinate.latitude,
+                            current.coordinate.longitude
+                        ).toUri()
                         val chooser = Intent.createChooser(Intent(Intent.ACTION_VIEW, uri), "Walk back to parked bike").apply {
                             putExtra(
                                 Intent.EXTRA_EXCLUDE_COMPONENTS,
@@ -132,16 +130,14 @@ fun ParkedBikeSection(
                         runCatching {
                             context.startActivity(chooser)
                         }.onFailure {
-                            val webUri = Uri.parse(
-                                String.format(
-                                    Locale.ROOT,
-                                    "https://www.openstreetmap.org/?mlat=%f&mlon=%f#map=18/%f/%f",
-                                    current.coordinate.latitude,
-                                    current.coordinate.longitude,
-                                    current.coordinate.latitude,
-                                    current.coordinate.longitude
-                                )
-                            )
+                            val webUri = String.format(
+                                Locale.ROOT,
+                                "https://www.openstreetmap.org/?mlat=%f&mlon=%f#map=18/%f/%f",
+                                current.coordinate.latitude,
+                                current.coordinate.longitude,
+                                current.coordinate.latitude,
+                                current.coordinate.longitude
+                            ).toUri()
                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, webUri)) }
                         }
                     }) {
@@ -218,7 +214,7 @@ fun ParkedBikeSection(
                     onCheckedChange = { enabled ->
                         if (!enabled) {
                             settingsStore.update { it.copy(parkedBackgroundSave = false) }
-                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !locationSource.hasBackgroundPermission()) {
+                        } else if (!locationSource.hasBackgroundPermission()) {
                             showBgDisclosure = true
                         } else {
                             bgGranted = true
@@ -230,7 +226,7 @@ fun ParkedBikeSection(
         }
     }
 
-    if (showBgDisclosure && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+    if (showBgDisclosure) {
         AlertDialog(
             onDismissRequest = { showBgDisclosure = false },
             title = { Text("Allow background location?") },

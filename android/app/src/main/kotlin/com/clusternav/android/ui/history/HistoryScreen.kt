@@ -52,7 +52,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -466,6 +470,7 @@ fun RideRecapDetailScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var scrubbedIdx by remember { mutableIntStateOf(-1) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var hideEndsOnExport by remember { mutableStateOf(true) }
@@ -561,8 +566,12 @@ fun RideRecapDetailScreen(
             if (ride != null) {
                 Button(
                     onClick = {
-                        val file = RideRecapCardRenderer.renderPng(context, ride, track)
-                        shareFile(context, file, "image/png", "Share ride picture")
+                        scope.launch {
+                            val file = withContext(Dispatchers.Default) {
+                                RideRecapCardRenderer.renderPng(context, ride, track)
+                            }
+                            shareFile(context, file, "image/png", "Share ride picture")
+                        }
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {

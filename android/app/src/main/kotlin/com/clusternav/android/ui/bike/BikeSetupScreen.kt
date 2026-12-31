@@ -1,7 +1,7 @@
 package com.clusternav.android.ui.bike
 
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -371,7 +371,7 @@ fun BikeSetupScreen(
                             context.startActivity(Intent.createChooser(send, "Share report"))
                         }) { Text("Share report") }
                         OutlinedButton(onClick = {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BikeSetupCatalog.REPORT_FORM_URL)))
+                            context.startActivity(Intent(Intent.ACTION_VIEW, BikeSetupCatalog.REPORT_FORM_URL.toUri()))
                         }) { Text("Open form") }
                     }
                     OutlinedButton(onClick = {

@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 import com.clusternav.android.BuildConfig
 import com.clusternav.android.ble.BikeLinkController
 import com.clusternav.core.domain.ClusterGATT
@@ -75,7 +76,7 @@ fun ManualChecklistScreen(
 
     fun persist(updated: Map<String, ManualChecklistCatalog.Result>) {
         results = updated
-        prefs.edit().putString(PREF_KEY, json.encodeToString(updated)).apply()
+        prefs.edit { putString(PREF_KEY, json.encodeToString(updated)) }
     }
 
     val (gatePassed, gateTotal) = ManualChecklistCatalog.releaseGateSummary(sections, results)

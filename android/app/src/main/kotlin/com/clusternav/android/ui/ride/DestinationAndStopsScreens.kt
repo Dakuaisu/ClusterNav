@@ -423,6 +423,26 @@ fun StopsEditorScreen(
                                 }
                             },
                             singleLine = true,
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Search
+                            ),
+                            keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                                onSearch = {
+                                    if (com.clusternav.core.group.GroupLink.looksLikeInvite(searchQuery)) {
+                                        searchResults = emptyList()
+                                        error = "That looks like a group invitation, not a place."
+                                    } else {
+                                        scope.launch {
+                                            placeLookup.search(searchQuery)
+                                                .onSuccess {
+                                                    searchResults = it
+                                                    error = if (it.isEmpty()) "No matching place found." else null
+                                                }
+                                                .onFailure { error = it.message }
+                                        }
+                                    }
+                                }
+                            ),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }

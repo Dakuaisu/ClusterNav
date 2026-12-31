@@ -3,9 +3,11 @@ package com.clusternav.android.ui.ride
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -61,97 +63,128 @@ fun CockpitView(
     val kmh = if (eligible) state.speedMps?.let { (it * 3.6).roundToInt() } else null
 
     RideTheme(darkTheme = true) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(RidePalette.CockpitBg)
-            .systemBarsPadding()
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(RidePalette.CockpitBg)
+                .systemBarsPadding()
+                .padding(24.dp)
         ) {
-            Text(
-                text = if (isEstimate) "ESTIMATED, NO GPS" else state.health?.primary?.message.orEmpty(),
-                color = if (isEstimate) RidePalette.Warning else Color.White.copy(alpha = 0.7f),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f)
-            )
-            IconButton(onClick = onExit) {
-                Icon(Icons.Rounded.Close, contentDescription = "Exit cockpit", tint = Color.White)
+            val isLandscapeTwoCol = maxWidth >= 600.dp && maxWidth > maxHeight
+            val headerRow: @Composable () -> Unit = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isEstimate) "ESTIMATED, NO GPS" else state.health?.primary?.message.orEmpty(),
+                        color = if (isEstimate) RidePalette.Warning else Color.White.copy(alpha = 0.7f),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onExit) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Exit cockpit", tint = Color.White)
+                    }
+                }
             }
-        }
-
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            if (shownStep != null) {
-                Icon(
-                    imageVector = maneuverIcon(shownStep.maneuver),
-                    contentDescription = maneuverLabel(shownStep.maneuver, shownStep.roundaboutExit),
-                    tint = if (isEstimate) RidePalette.Warning else RidePalette.CyanTurn,
-                    modifier = Modifier.size(160.dp)
-                )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = if (isEstimate && estimate?.isNear == true) {
-                        "Coming up"
-                    } else if (isEstimate) {
-                        "~${formatDistance(shownStep.distanceMetres)}"
+            val turnBlock: @Composable () -> Unit = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (shownStep != null) {
+                        Icon(
+                            imageVector = maneuverIcon(shownStep.maneuver),
+                            contentDescription = maneuverLabel(shownStep.maneuver, shownStep.roundaboutExit),
+                            tint = if (isEstimate) RidePalette.Warning else RidePalette.CyanTurn,
+                            modifier = Modifier.size(if (isLandscapeTwoCol) 136.dp else 160.dp)
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = if (isEstimate && estimate.isNear) {
+                                "Coming up"
+                            } else if (isEstimate) {
+                                "~${formatDistance(shownStep.distanceMetres)}"
+                            } else {
+                                formatDistance(shownStep.distanceMetres)
+                            },
+                            color = Color.White,
+                            fontSize = if (isLandscapeTwoCol) 56.sp else 68.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = shownStep.roadText?.takeIf { it.isNotBlank() } ?: maneuverLabel(shownStep.maneuver, shownStep.roundaboutExit),
+                            color = Color.White.copy(alpha = 0.85f),
+                            fontSize = 24.sp
+                        )
                     } else {
-                        formatDistance(shownStep.distanceMetres)
-                    },
-                    color = Color.White,
-                    fontSize = 68.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = shownStep.roadText?.takeIf { it.isNotBlank() } ?: maneuverLabel(shownStep.maneuver, shownStep.roundaboutExit),
-                    color = Color.White.copy(alpha = 0.85f),
-                    fontSize = 24.sp
-                )
-            } else {
-                Text(
-                    text = "Paused",
-                    color = Color.White.copy(alpha = 0.7f),
-                    fontSize = 40.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom
-        ) {
-            Column {
-                Text(kmh?.toString() ?: "—", color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Bold)
-                Text("km/h", color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp)
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                eligibleSnapshot?.remainingMetres?.let {
-                    Text(formatDistance(it), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = "Paused",
+                            color = Color.White.copy(alpha = 0.7f),
+                            fontSize = 40.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
-                eligibleSnapshot?.remainingSeconds?.let {
-                    Text(formatDurationSeconds(it), color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp)
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (showGroupButton) {
-                        FilledTonalButton(onClick = onOpenGroup) {
-                            Text("Group")
+            }
+            val metricsBlock: @Composable (Modifier) -> Unit = { mod ->
+                Row(
+                    modifier = mod,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    Column {
+                        Text(kmh?.toString() ?: "—", color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Bold)
+                        Text("km/h", color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        eligibleSnapshot?.remainingMetres?.let {
+                            Text(formatDistance(it), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        eligibleSnapshot?.remainingSeconds?.let {
+                            Text(formatDurationSeconds(it), color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (showGroupButton) {
+                                FilledTonalButton(onClick = onOpenGroup) { Text("Group") }
+                            }
+                            FilledTonalButton(onClick = onEndRide) { Text("End ride") }
                         }
                     }
-                    FilledTonalButton(onClick = onEndRide) {
-                        Text("End ride")
+                }
+            }
+
+            if (isLandscapeTwoCol) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    headerRow()
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(24.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) { turnBlock() }
+                        Column(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            verticalArrangement = Arrangement.Bottom,
+                            horizontalAlignment = Alignment.End
+                        ) { metricsBlock(Modifier.fillMaxWidth()) }
                     }
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    headerRow()
+                    turnBlock()
+                    metricsBlock(Modifier.fillMaxWidth())
                 }
             }
         }
-    }
     }
 }

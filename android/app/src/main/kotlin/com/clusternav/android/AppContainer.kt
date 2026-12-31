@@ -1,6 +1,7 @@
 package com.clusternav.android
 
 import android.content.Context
+import androidx.core.content.edit
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -126,7 +127,7 @@ class AppContainer(
         catalogueAddress = BuildConfig.PACK_CATALOGUE_URL.takeIf { it.isNotBlank() },
         transfers = packDownloader,
         prefsGetter = { prefs.getBoolean("packsUseMobileData", false) },
-        prefsSetter = { prefs.edit().putBoolean("packsUseMobileData", it).apply() },
+        prefsSetter = { prefs.edit { putBoolean("packsUseMobileData", it) } },
         networkProvider = { OkHttpPackDownloader.currentNetwork(appContext) },
         scope = appScope
     )

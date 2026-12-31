@@ -273,9 +273,7 @@ class OkHttpPackDownloader(
             if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
                 return PackNetwork.OFFLINE
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
-                cm.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
-            ) {
+            if (cm.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED) {
                 return PackNetwork.CONSTRAINED
             }
             return if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) || cm.isActiveNetworkMetered) {
@@ -386,11 +384,7 @@ class PackDownloadWorker(
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .build()
-            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ForegroundInfo(notificationIdFor(file), notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-            } else {
-                ForegroundInfo(notificationIdFor(file), notification)
-            }
+            return ForegroundInfo(notificationIdFor(file), notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         }
 
         fun executeDownload(

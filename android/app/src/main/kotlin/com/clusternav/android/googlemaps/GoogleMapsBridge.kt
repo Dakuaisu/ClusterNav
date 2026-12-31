@@ -126,6 +126,9 @@ class GoogleMapsBridge(
 
     private val freshnessGuard = GoogleMapsFreshnessGuard()
     private var pollJob: Job? = null
+    private var captureFlushJob: Job? = null
+    @Volatile
+    private var captureDirty = false
     private var active = false
     private var session: SessionId? = null
     private var generation = RouteGeneration(0)
@@ -353,12 +356,26 @@ class GoogleMapsBridge(
     }.getOrNull()
 
     fun exportCaptureFile(): File? {
+        flushCaptureNow()
+        return captureFile.takeIf { it.exists() && it.length() > 0L }
+    }
+
+    private fun scheduleCaptureFlush() {
+        captureDirty = true
+        if (captureFlushJob?.isActive == true) return
+        captureFlushJob = scope.launch(Dispatchers.IO) {
+            delay(1_000L)
+            flushCaptureNow()
+        }
+    }
+
+    private fun flushCaptureNow() {
+        if (!captureDirty && captureFile.exists()) return
         val text = captureBuffer.exportJsonLines()
-        if (text.isEmpty() && !captureFile.exists()) return null
+        captureDirty = false
         if (text.isNotEmpty()) {
             writeAtomicText(captureFile, text)
         }
-        return captureFile.takeIf { it.exists() && it.length() > 0L }
     }
 
     fun exportCaptureBundle(): File? {
@@ -395,6 +412,9 @@ class GoogleMapsBridge(
     }
 
     fun clearCapture() {
+        captureFlushJob?.cancel()
+        captureFlushJob = null
+        captureDirty = false
         captureBuffer.clear()
         iconsMap.clear()
         userTemplates.clear()
@@ -438,7 +458,7 @@ class GoogleMapsBridge(
         if (captureBuffer.enabled) {
             captureBuffer.record(raw, result)
             _captureCount.value = captureBuffer.snapshot().size
-            writeAtomicText(captureFile, captureBuffer.exportJsonLines())
+            scheduleCaptureFlush()
             val glyph = raw.iconGlyph
             if (glyph != null && iconPngBytes != null && iconPngBytes.isNotEmpty()) {
                 val pngFile = File(captureIconsDir, "${glyph.hash}.png")

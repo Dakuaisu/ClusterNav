@@ -1,6 +1,7 @@
 package com.clusternav.android.widgets
 
 import android.content.Context
+import androidx.core.content.edit
 import androidx.glance.appwidget.updateAll
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,18 +35,18 @@ object WidgetSnapshotStore {
         hasHome: Boolean,
         hasWork: Boolean
     ) {
-        val editor = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-            .remove("parkedCoords")
-            .remove("hasParked")
-            .putBoolean("mayHaveMoved", mayHaveMoved)
-            .putBoolean("hasHome", hasHome)
-            .putBoolean("hasWork", hasWork)
-        if (parkedAtMs != null) {
-            editor.putLong("parkedAtMs", parkedAtMs)
-        } else {
-            editor.remove("parkedAtMs")
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+            remove("parkedCoords")
+            remove("hasParked")
+            putBoolean("mayHaveMoved", mayHaveMoved)
+            putBoolean("hasHome", hasHome)
+            putBoolean("hasWork", hasWork)
+            if (parkedAtMs != null) {
+                putLong("parkedAtMs", parkedAtMs)
+            } else {
+                remove("parkedAtMs")
+            }
         }
-        editor.apply()
         val appContext = context.applicationContext ?: context
         updateScope.launch {
             runCatching { ParkedBikeWidget().updateAll(appContext) }

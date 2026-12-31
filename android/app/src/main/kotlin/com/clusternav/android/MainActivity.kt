@@ -20,9 +20,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.History
@@ -31,8 +36,12 @@ import androidx.compose.material.icons.rounded.TwoWheeler
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.core.net.toUri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -214,23 +223,23 @@ class MainActivity : ComponentActivity() {
         )
         return when (action) {
             "com.clusternav.android.SHORTCUT_HOME" -> {
-                dispatchDeepLink(Uri.parse("n250ride://home"), container, target)
+                dispatchDeepLink("n250ride://home".toUri(), container, target)
                 true
             }
             "com.clusternav.android.SHORTCUT_WORK" -> {
-                dispatchDeepLink(Uri.parse("n250ride://work"), container, target)
+                dispatchDeepLink("n250ride://work".toUri(), container, target)
                 true
             }
             "com.clusternav.android.SHORTCUT_FREE_RIDE" -> {
-                dispatchDeepLink(Uri.parse("n250ride://ride"), container, target)
+                dispatchDeepLink("n250ride://ride".toUri(), container, target)
                 true
             }
             "com.clusternav.android.SHORTCUT_PARKED_BIKE" -> {
-                dispatchDeepLink(Uri.parse("n250ride://bike"), container, target)
+                dispatchDeepLink("n250ride://bike".toUri(), container, target)
                 true
             }
             "com.clusternav.android.SHORTCUT_GROUP" -> {
-                dispatchDeepLink(Uri.parse("n250ride://group"), container, target)
+                dispatchDeepLink("n250ride://group".toUri(), container, target)
                 true
             }
             Intent.ACTION_SEND -> {
@@ -555,132 +564,6 @@ private fun AppShell(
         return
     }
 
-    BackHandler(enabled = sub != SubScreen.NONE) {
-        sub = previousSubScreen(sub, handlebarReturnSub, offlineMapsReturnSub, mapCreditsReturnSub)
-    }
-
-    when (sub) {
-        SubScreen.BIKE_CHECK -> {
-            BikeSetupScreen(
-                bikeLink = container.bikeLink,
-                coordinator = container.coordinator,
-                reportsStore = container.bikeReportsStore,
-                lockReason = lockReason,
-                onBack = { sub = SubScreen.NONE }
-            )
-            return
-        }
-        SubScreen.UNSUPPORTED_REPORT -> {
-            DashboardReportScreen(onBack = { sub = SubScreen.NONE })
-            return
-        }
-        SubScreen.BT_CONSOLE -> {
-            BluetoothConsoleScreen(
-                bikeLink = container.bikeLink,
-                coordinator = container.coordinator,
-                lockReason = lockReason,
-                onBack = { sub = SubScreen.NONE }
-            )
-            return
-        }
-        SubScreen.MANUAL_CHECKLIST -> {
-            ManualChecklistScreen(
-                bikeLink = container.bikeLink,
-                coordinator = container.coordinator,
-                lockReason = lockReason,
-                onBack = { sub = SubScreen.NONE }
-            )
-            return
-        }
-        SubScreen.OFFLINE_MAPS -> {
-            OfflineMapsScreen(
-                store = container.packStore,
-                router = container.router,
-                onBack = { sub = offlineMapsReturnSub }
-            )
-            return
-        }
-        SubScreen.SETTINGS -> {
-            RideSettingsScreen(
-                settingsStore = container.settingsStore,
-                diagnosticsLog = container.diagnosticsLog,
-                onSettingsChanged = { container.ownNavigation.syncVoiceConfig() },
-                onOpenOfflineMaps = {
-                    offlineMapsReturnSub = SubScreen.SETTINGS
-                    sub = SubScreen.OFFLINE_MAPS
-                },
-                onOpenVoicePicker = { sub = SubScreen.VOICE_PICKER },
-                onOpenCredits = {
-                    mapCreditsReturnSub = SubScreen.SETTINGS
-                    sub = SubScreen.MAP_CREDITS
-                },
-                onOpenLicences = { sub = SubScreen.LICENCES },
-                onOpenHandlebarButtons = {
-                    handlebarReturnSub = SubScreen.SETTINGS
-                    sub = SubScreen.HANDLEBAR_BUTTONS
-                },
-                onSetRecoveryEnabled = { container.setRecoveryEnabled(it) },
-                onSetRememberDestinations = { container.setRememberDestinations(it) },
-                onRoutePreferencesChanged = { tolls, highways ->
-                    container.ownNavigation.updateRoutePreferences(tolls, highways)
-                },
-                onBack = { sub = SubScreen.NONE }
-            )
-            return
-        }
-        SubScreen.VOICE_PICKER -> {
-            VoicePickerScreen(
-                voice = container.voiceGuide,
-                settingsStore = container.settingsStore,
-                onBack = { sub = SubScreen.SETTINGS }
-            )
-            return
-        }
-        SubScreen.LICENCES -> {
-            LicenceScreen(onBack = { sub = SubScreen.SETTINGS })
-            return
-        }
-        SubScreen.MAP_CREDITS -> {
-            MapCreditsScreen(onBack = { sub = mapCreditsReturnSub })
-            return
-        }
-        SubScreen.REHEARSAL -> {
-            RouteRehearsalScreen(
-                steps = container.ownNavigation.rehearsalSteps(),
-                voiceStyle = settings.voiceStyle,
-                language = container.voiceGuide.currentLanguage,
-                onHearCue = { container.voiceGuide.preview(it) },
-                onBack = { sub = SubScreen.NONE }
-            )
-            return
-        }
-        SubScreen.HANDLEBAR_BUTTONS -> {
-            HandlebarButtonsScreen(
-                coordinator = container.handlebarCoordinator,
-                includeDashboardButtons = true,
-                onBack = { sub = handlebarReturnSub }
-            )
-            return
-        }
-        SubScreen.NOTIFICATION_CONSENT -> {
-            NotificationAccessConsentScreen(
-                onAgreeAndOpenSettings = {
-                    container.settingsStore.update { it.copy(notificationConsentAccepted = true) }
-                    sub = SubScreen.NONE
-                    runCatching {
-                        container.appContext.startActivity(
-                            Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
-                    }
-                },
-                onDecline = { sub = SubScreen.NONE }
-            )
-            return
-        }
-        SubScreen.NONE -> Unit
-    }
-
     if (tab == MainTab.DIAGNOSTICS && !settings.showDiagnosticsTab) {
         tab = MainTab.RIDE
     }
@@ -698,46 +581,9 @@ private fun AppShell(
         }
     }
 
-    if (settings.navigationMode == com.clusternav.core.navigation.NavigationMode.OWN_NAVIGATION &&
+    val inCockpit = settings.navigationMode == com.clusternav.core.navigation.NavigationMode.OWN_NAVIGATION &&
         ownUi.cockpitMode &&
         ownUi.phase == com.clusternav.android.navigation.OwnRidePhase.NAVIGATING
-    ) {
-        com.clusternav.android.ui.ride.CockpitView(
-            state = ownUi,
-            onExit = { container.ownNavigation.setCockpitMode(false) },
-            onEndRide = { container.ownNavigation.endRide() },
-            showGroupButton = container.groupRide.isAvailable,
-            onOpenGroup = { showGroupSheet = true }
-        )
-        if (showGroupSheet && container.groupRide.isAvailable) {
-            GroupSheet(
-                controller = container.groupRide,
-                onDismiss = { showGroupSheet = false },
-                onFollowSharedPlan = { plan ->
-                    val dest = plan.places.lastOrNull() ?: return@GroupSheet
-                    val stops = plan.places.dropLast(1).map {
-                        RideDestination(coordinate = it.at, label = it.label, provenance = DestinationProvenance.SHARED)
-                    }
-                    container.ownNavigation.planTo(
-                        destination = RideDestination(coordinate = dest.at, label = dest.label, provenance = DestinationProvenance.SHARED),
-                        stops = stops
-                    )
-                    tab = MainTab.RIDE
-                },
-                currentPosition = ownUi.riderSample?.coordinate,
-                currentDestination = ownUi.destination?.let { it.coordinate to it.label },
-                currentRoutePlaces = buildList {
-                    ownUi.stops.forEach { add(it.coordinate to it.label) }
-                    ownUi.destination?.let { add(it.coordinate to it.label) }
-                },
-                onRideToMeet = { coord ->
-                    container.ownNavigation.propose(coord, "Meeting point", DestinationProvenance.SHARED)
-                    tab = MainTab.RIDE
-                }
-            )
-        }
-        return
-    }
 
     val isDarkActiveChrome = settings.navigationMode == com.clusternav.core.navigation.NavigationMode.OWN_NAVIGATION &&
         ownUi.phase in setOf(
@@ -757,43 +603,89 @@ private fun AppShell(
             onDispose {}
         }
     }
+    val containerWidthDp = with(androidx.compose.ui.platform.LocalDensity.current) {
+        androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp()
+    }
+    val useRail = containerWidthDp >= 600.dp
+    val coverInteraction = remember { MutableInteractionSource() }
 
-    RideTheme(darkTheme = isDarkActiveChrome || androidx.compose.foundation.isSystemInDarkTheme()) {
-    Scaffold(
-        bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = tab == MainTab.RIDE,
-                    onClick = { tab = MainTab.RIDE },
-                    icon = { Icon(Icons.Rounded.Navigation, contentDescription = null) },
-                    label = { Text(MainTab.RIDE.label) }
-                )
-                NavigationBarItem(
-                    selected = tab == MainTab.HISTORY,
-                    onClick = { tab = MainTab.HISTORY },
-                    icon = { Icon(Icons.Rounded.History, contentDescription = null) },
-                    label = { Text(MainTab.HISTORY.label) }
-                )
-                NavigationBarItem(
-                    selected = tab == MainTab.BIKE,
-                    onClick = { tab = MainTab.BIKE },
-                    icon = { Icon(Icons.Rounded.TwoWheeler, contentDescription = null) },
-                    label = { Text(MainTab.BIKE.label) }
-                )
-                if (settings.showDiagnosticsTab) {
-                    NavigationBarItem(
-                        selected = tab == MainTab.DIAGNOSTICS,
-                        onClick = { tab = MainTab.DIAGNOSTICS },
-                        icon = { Icon(Icons.Rounded.Build, contentDescription = null) },
-                        label = { Text(MainTab.DIAGNOSTICS.label) }
-                    )
-                }
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = if (sub != SubScreen.NONE || inCockpit) {
+                Modifier.fillMaxSize().clearAndSetSemantics {}
+            } else {
+                Modifier.fillMaxSize()
             }
-        }
-    ) { padding ->
-        Box(modifier = Modifier.padding(padding)) {
-            when (tab) {
-                MainTab.RIDE -> RideScreen(
+        ) {
+            RideTheme(darkTheme = isDarkActiveChrome || androidx.compose.foundation.isSystemInDarkTheme()) {
+                Scaffold(
+                    bottomBar = {
+                        if (!useRail) {
+                            NavigationBar {
+                                NavigationBarItem(
+                                    selected = tab == MainTab.RIDE,
+                                    onClick = { tab = MainTab.RIDE },
+                                    icon = { Icon(Icons.Rounded.Navigation, contentDescription = null) },
+                                    label = { Text(MainTab.RIDE.label) }
+                                )
+                                NavigationBarItem(
+                                    selected = tab == MainTab.HISTORY,
+                                    onClick = { tab = MainTab.HISTORY },
+                                    icon = { Icon(Icons.Rounded.History, contentDescription = null) },
+                                    label = { Text(MainTab.HISTORY.label) }
+                                )
+                                NavigationBarItem(
+                                    selected = tab == MainTab.BIKE,
+                                    onClick = { tab = MainTab.BIKE },
+                                    icon = { Icon(Icons.Rounded.TwoWheeler, contentDescription = null) },
+                                    label = { Text(MainTab.BIKE.label) }
+                                )
+                                if (settings.showDiagnosticsTab) {
+                                    NavigationBarItem(
+                                        selected = tab == MainTab.DIAGNOSTICS,
+                                        onClick = { tab = MainTab.DIAGNOSTICS },
+                                        icon = { Icon(Icons.Rounded.Build, contentDescription = null) },
+                                        label = { Text(MainTab.DIAGNOSTICS.label) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                ) { padding ->
+                    Row(modifier = Modifier.fillMaxSize().padding(padding)) {
+                        if (useRail) {
+                            NavigationRail {
+                                NavigationRailItem(
+                                    selected = tab == MainTab.RIDE,
+                                    onClick = { tab = MainTab.RIDE },
+                                    icon = { Icon(Icons.Rounded.Navigation, contentDescription = null) },
+                                    label = { Text(MainTab.RIDE.label) }
+                                )
+                                NavigationRailItem(
+                                    selected = tab == MainTab.HISTORY,
+                                    onClick = { tab = MainTab.HISTORY },
+                                    icon = { Icon(Icons.Rounded.History, contentDescription = null) },
+                                    label = { Text(MainTab.HISTORY.label) }
+                                )
+                                NavigationRailItem(
+                                    selected = tab == MainTab.BIKE,
+                                    onClick = { tab = MainTab.BIKE },
+                                    icon = { Icon(Icons.Rounded.TwoWheeler, contentDescription = null) },
+                                    label = { Text(MainTab.BIKE.label) }
+                                )
+                                if (settings.showDiagnosticsTab) {
+                                    NavigationRailItem(
+                                        selected = tab == MainTab.DIAGNOSTICS,
+                                        onClick = { tab = MainTab.DIAGNOSTICS },
+                                        icon = { Icon(Icons.Rounded.Build, contentDescription = null) },
+                                        label = { Text(MainTab.DIAGNOSTICS.label) }
+                                    )
+                                }
+                            }
+                        }
+                        Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                            when (tab) {
+                                MainTab.RIDE -> RideScreen(
                     settingsStore = container.settingsStore,
                     ownNav = container.ownNavigation,
                     googleMapsBridge = container.googleMapsBridge,
@@ -864,9 +756,120 @@ private fun AppShell(
                     onOpenConsole = { sub = SubScreen.BT_CONSOLE },
                     onOpenChecklist = { sub = SubScreen.MANUAL_CHECKLIST }
                 )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (inCockpit) {
+            com.clusternav.android.ui.ride.CockpitView(
+                state = ownUi,
+                onExit = { container.ownNavigation.setCockpitMode(false) },
+                onEndRide = { container.ownNavigation.endRide() },
+                showGroupButton = container.groupRide.isAvailable,
+                onOpenGroup = { showGroupSheet = true }
+            )
+        }
+
+        if (sub != SubScreen.NONE) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(indication = null, interactionSource = coverInteraction) {}
+            ) {
+                when (sub) {
+                    SubScreen.BIKE_CHECK -> BikeSetupScreen(
+                        bikeLink = container.bikeLink,
+                        coordinator = container.coordinator,
+                        reportsStore = container.bikeReportsStore,
+                        lockReason = lockReason,
+                        onBack = { sub = SubScreen.NONE }
+                    )
+                    SubScreen.UNSUPPORTED_REPORT -> DashboardReportScreen(onBack = { sub = SubScreen.NONE })
+                    SubScreen.BT_CONSOLE -> BluetoothConsoleScreen(
+                        bikeLink = container.bikeLink,
+                        coordinator = container.coordinator,
+                        lockReason = lockReason,
+                        onBack = { sub = SubScreen.NONE }
+                    )
+                    SubScreen.MANUAL_CHECKLIST -> ManualChecklistScreen(
+                        bikeLink = container.bikeLink,
+                        coordinator = container.coordinator,
+                        lockReason = lockReason,
+                        onBack = { sub = SubScreen.NONE }
+                    )
+                    SubScreen.OFFLINE_MAPS -> OfflineMapsScreen(
+                        store = container.packStore,
+                        router = container.router,
+                        onBack = { sub = offlineMapsReturnSub }
+                    )
+                    SubScreen.SETTINGS -> RideSettingsScreen(
+                        settingsStore = container.settingsStore,
+                        diagnosticsLog = container.diagnosticsLog,
+                        onSettingsChanged = { container.ownNavigation.syncVoiceConfig() },
+                        onOpenOfflineMaps = {
+                            offlineMapsReturnSub = SubScreen.SETTINGS
+                            sub = SubScreen.OFFLINE_MAPS
+                        },
+                        onOpenVoicePicker = { sub = SubScreen.VOICE_PICKER },
+                        onOpenCredits = {
+                            mapCreditsReturnSub = SubScreen.SETTINGS
+                            sub = SubScreen.MAP_CREDITS
+                        },
+                        onOpenLicences = { sub = SubScreen.LICENCES },
+                        onOpenHandlebarButtons = {
+                            handlebarReturnSub = SubScreen.SETTINGS
+                            sub = SubScreen.HANDLEBAR_BUTTONS
+                        },
+                        onSetRecoveryEnabled = { container.setRecoveryEnabled(it) },
+                        onSetRememberDestinations = { container.setRememberDestinations(it) },
+                        onRoutePreferencesChanged = { tolls, highways ->
+                            container.ownNavigation.updateRoutePreferences(tolls, highways)
+                        },
+                        onBack = { sub = SubScreen.NONE }
+                    )
+                    SubScreen.VOICE_PICKER -> VoicePickerScreen(
+                        voice = container.voiceGuide,
+                        settingsStore = container.settingsStore,
+                        onBack = { sub = SubScreen.SETTINGS }
+                    )
+                    SubScreen.LICENCES -> LicenceScreen(onBack = { sub = SubScreen.SETTINGS })
+                    SubScreen.MAP_CREDITS -> MapCreditsScreen(onBack = { sub = mapCreditsReturnSub })
+                    SubScreen.REHEARSAL -> RouteRehearsalScreen(
+                        steps = container.ownNavigation.rehearsalSteps(),
+                        voiceStyle = settings.voiceStyle,
+                        language = container.voiceGuide.currentLanguage,
+                        onHearCue = { container.voiceGuide.preview(it) },
+                        onBack = { sub = SubScreen.NONE }
+                    )
+                    SubScreen.HANDLEBAR_BUTTONS -> HandlebarButtonsScreen(
+                        coordinator = container.handlebarCoordinator,
+                        includeDashboardButtons = true,
+                        onBack = { sub = handlebarReturnSub }
+                    )
+                    SubScreen.NOTIFICATION_CONSENT -> NotificationAccessConsentScreen(
+                        onAgreeAndOpenSettings = {
+                            container.settingsStore.update { it.copy(notificationConsentAccepted = true) }
+                            sub = SubScreen.NONE
+                            runCatching {
+                                container.appContext.startActivity(
+                                    Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        },
+                        onDecline = { sub = SubScreen.NONE }
+                    )
+                    SubScreen.NONE -> Unit
+                }
             }
         }
     }
+
+    BackHandler(enabled = sub != SubScreen.NONE) {
+        sub = previousSubScreen(sub, handlebarReturnSub, offlineMapsReturnSub, mapCreditsReturnSub)
     }
 
     if (showGroupSheet && container.groupRide.isAvailable) {

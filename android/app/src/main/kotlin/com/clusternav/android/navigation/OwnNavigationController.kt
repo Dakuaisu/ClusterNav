@@ -295,21 +295,19 @@ class OwnNavigationController(
         followCamera = FollowCamera(settingsStore.settings.value.followZoomBias)
         fixListenerId = location.addAdmittedFixListener { admitted -> onFix(admitted) }
         sampleListenerId = location.addSampleListener { sample -> handleSample(sample) }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val pm = powerManager
-            if (pm != null) {
-                val listener = PowerManager.OnThermalStatusChangedListener { status ->
-                    val hot = status >= PowerManager.THERMAL_STATUS_SEVERE
-                    if (_ui.value.isPhoneHot != hot) {
-                        onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.Heat(hot))
-                    }
-                    _ui.value = _ui.value.copy(isPhoneHot = hot)
+        val pm = powerManager
+        if (pm != null) {
+            val listener = PowerManager.OnThermalStatusChangedListener { status ->
+                val hot = status >= PowerManager.THERMAL_STATUS_SEVERE
+                if (_ui.value.isPhoneHot != hot) {
+                    onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.Heat(hot))
                 }
-                thermalListener = listener
-                try {
-                    pm.addThermalStatusListener(listener)
-                } catch (_: Exception) {
-                }
+                _ui.value = _ui.value.copy(isPhoneHot = hot)
+            }
+            thermalListener = listener
+            try {
+                pm.addThermalStatusListener(listener)
+            } catch (_: Exception) {
             }
         }
         refreshRecoveryOffer()
@@ -2293,14 +2291,12 @@ class OwnNavigationController(
         location.release(LocationOwner.FREE_RIDE)
         voice.shutdown()
         router.close()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val pm = powerManager
-            val listener = thermalListener as? PowerManager.OnThermalStatusChangedListener
-            if (pm != null && listener != null) {
-                try {
-                    pm.removeThermalStatusListener(listener)
-                } catch (_: Exception) {
-                }
+        val pm = powerManager
+        val listener = thermalListener as? PowerManager.OnThermalStatusChangedListener
+        if (pm != null && listener != null) {
+            try {
+                pm.removeThermalStatusListener(listener)
+            } catch (_: Exception) {
             }
         }
     }

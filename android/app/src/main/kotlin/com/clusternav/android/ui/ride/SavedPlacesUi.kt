@@ -412,6 +412,27 @@ fun ShortcutSetupSheet(
                         error = null
                     },
                     label = { Text("Search for ${target.title}") },
+                    singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Search
+                    ),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                        onSearch = {
+                            if (com.clusternav.core.group.GroupLink.looksLikeInvite(query)) {
+                                results = emptyList()
+                                error = "That looks like a group invitation, not a place."
+                            } else {
+                                scope.launch {
+                                    placeLookup.search(query)
+                                        .onSuccess {
+                                            results = it
+                                            if (it.isEmpty()) error = "No matching place found."
+                                        }
+                                        .onFailure { error = it.message }
+                                }
+                            }
+                        }
+                    ),
                     trailingIcon = {
                         IconButton(onClick = {
                             if (com.clusternav.core.group.GroupLink.looksLikeInvite(query)) {
@@ -431,7 +452,6 @@ fun ShortcutSetupSheet(
                             Icon(Icons.Rounded.Search, contentDescription = "Search")
                         }
                     },
-                    singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 results.forEach { item ->

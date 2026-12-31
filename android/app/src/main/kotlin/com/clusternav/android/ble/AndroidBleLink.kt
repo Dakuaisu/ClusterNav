@@ -22,6 +22,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import com.clusternav.core.domain.BikeLinkFailure
 import com.clusternav.core.domain.BikeLinkState
 import com.clusternav.core.domain.BluetoothUuid
@@ -109,12 +110,15 @@ class AndroidBleLink(
         it.services.orEmpty()
     },
     private val rssiReader: (BluetoothGatt) -> Boolean = {
+        @Suppress("MissingPermission")
         runCatching { it.readRemoteRssi() }.getOrDefault(false)
     },
     private val mtuRequester: (BluetoothGatt, Int) -> Boolean = { activeGatt, mtu ->
+        @Suppress("MissingPermission")
         runCatching { activeGatt.requestMtu(mtu) }.getOrDefault(false)
     },
     private val serviceDiscoverer: (BluetoothGatt) -> Boolean = { activeGatt ->
+        @Suppress("MissingPermission")
         runCatching { activeGatt.discoverServices() }.getOrDefault(false)
     },
     private val notificationSetter: (BluetoothGatt, BluetoothGattCharacteristic, Boolean) -> Boolean = { activeGatt, ch, enabled ->
@@ -458,10 +462,10 @@ class AndroidBleLink(
             ?: runCatching { device.name }.getOrNull()
             ?: prefs.getString(KEY_BIKE_NAME, null)
             ?: "Motorcycle"
-        prefs.edit()
-            .putString(KEY_BIKE_ID, deviceId)
-            .putString(KEY_BIKE_NAME, currentDeviceName)
-            .apply()
+        prefs.edit {
+            putString(KEY_BIKE_ID, deviceId)
+            putString(KEY_BIKE_NAME, currentDeviceName)
+        }
         _rememberedBikeId.value = deviceId
         _rememberedBikeName.value = currentDeviceName
         negotiatedMtu = 23
@@ -523,10 +527,10 @@ class AndroidBleLink(
             oldId?.let {
                 hondaKeyStore.delete(it)
                 setKnowsThisPhone(it, false)
-                prefs.edit().remove(tripperPairedKey(it)).apply()
+                prefs.edit { remove(tripperPairedKey(it)) }
                 onBikeForgotten?.invoke(it)
             }
-            prefs.edit().remove(KEY_BIKE_ID).remove(KEY_BIKE_NAME).remove(KEY_TVS_MODEL).apply()
+            prefs.edit { remove(KEY_BIKE_ID).remove(KEY_BIKE_NAME).remove(KEY_TVS_MODEL) }
             _rememberedBikeId.value = null
             _rememberedBikeName.value = null
             _selectedTvsModel.value = null
@@ -541,7 +545,7 @@ class AndroidBleLink(
 
     override fun selectTvsModel(model: TVSModel) {
         _selectedTvsModel.value = model
-        prefs.edit().putString(KEY_TVS_MODEL, model.name).apply()
+        prefs.edit { putString(KEY_TVS_MODEL, model.name) }
         val deviceId = lifecycle.target ?: return
         val activeGatt = gatt ?: return
         if (_state.value == BikeLinkState.NeedsModel) {
@@ -566,7 +570,7 @@ class AndroidBleLink(
     override fun requestPairingCodeAgain() {
         val deviceId = lifecycle.target ?: return
         setKnowsThisPhone(deviceId, false)
-        prefs.edit().remove(tripperPairedKey(deviceId)).apply()
+        prefs.edit { remove(tripperPairedKey(deviceId)) }
         val clk = ClusterClock.fromEpochMs(clock.wallNowMs, TimeZone.getDefault())
         val (hs, initial) = TripperHandshake.begin(paired = false, clock = clk)
         tripperHandshake = hs
@@ -1326,7 +1330,7 @@ class AndroidBleLink(
                     TripperHandshake.Step.CheckingPin -> _state.value = BikeLinkState.CheckingCode
                     TripperHandshake.Step.Done -> {
                         setKnowsThisPhone(deviceId, true)
-                        prefs.edit().putBoolean(tripperPairedKey(deviceId), true).apply()
+                        prefs.edit { putBoolean(tripperPairedKey(deviceId), true) }
                         replies.forEach { writeRawToNav(it, WriteMode.WITH_RESPONSE) }
                         markNonBajajReady(gatt, deviceId, epoch, profile, driver, info)
                         return@launch
@@ -1485,7 +1489,7 @@ class AndroidBleLink(
         val updated = prefs.getStringSet(KEY_KNOWN_BIKES, emptySet()).orEmpty().toMutableSet()
         val key = deviceId.uppercase(java.util.Locale.ROOT)
         if (known) updated.add(key) else updated.remove(key)
-        prefs.edit().putStringSet(KEY_KNOWN_BIKES, updated).apply()
+        prefs.edit { putStringSet(KEY_KNOWN_BIKES, updated) }
     }
 
     private fun teardownLink() {
