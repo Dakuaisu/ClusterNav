@@ -663,7 +663,7 @@ struct DestinationConfirmation: View {
         case .simulation:
             "Simulation: a synthetic route is replayed. No route request is made."
         case .live:
-            "Asks \(model.provider?.name ?? "the navigation provider") for up to three routes to choose from."
+            "Location finds your position to calculate this route. Asks \(model.provider?.name ?? "the navigation provider") for up to three routes to choose from."
                 + (model.onDeviceRouter?.canAnswer == true ? " Without signal, the phone finds them itself where your offline maps reach." : "")
         }
     }
