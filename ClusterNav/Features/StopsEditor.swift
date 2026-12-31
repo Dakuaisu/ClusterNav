@@ -5,6 +5,7 @@ import SwiftUI
 struct StopsEditor: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Binding var stops: [RideDestination]
     let destination: Coordinate
     @State private var search = PlaceSearch()
@@ -37,10 +38,13 @@ struct StopsEditor: View {
                     .onDelete { stops.remove(atOffsets: $0) }
                     if stops.count > 1 { orderRow }
                 } header: {
-                    HStack {
+                    let layout = dynamicTypeSize >= .accessibility1
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout())
+                    layout {
                         Text("In riding order")
-                        Spacer()
+                        if dynamicTypeSize < .accessibility1 { Spacer() }
                         Text("\(stops.count) of \(Itinerary.maxStops) stops")
+                            .accessibilityIdentifier("stopCount")
                     }
                 } footer: {
                     Text(stops.count == Itinerary.maxStops
@@ -151,9 +155,10 @@ struct StopsEditor: View {
                 .accessibilityLabel("Stop \(index + 1) of \(stops.count), \(name)")
                 .accessibilityIdentifier("stopName-\(index)")
                 .accessibilityFocused($focusedStop, equals: stop.id)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { controls(for: stop, at: index, name: name) }
+            if dynamicTypeSize >= .xxLarge {
                 VStack(alignment: .leading, spacing: 4) { controls(for: stop, at: index, name: name) }
+            } else {
+                HStack(spacing: 8) { controls(for: stop, at: index, name: name) }
             }
         }
         .buttonStyle(.borderless)
@@ -161,23 +166,31 @@ struct StopsEditor: View {
 
     @ViewBuilder private func controls(for stop: RideDestination, at index: Int, name: String) -> some View {
         Button { move(stop, by: -1) } label: {
-            Label("Move up", systemImage: "arrow.up").frame(minHeight: RideTheme.parkedTarget)
+            controlLabel("Move up")
         }
         .disabled(index == 0)
         .accessibilityLabel("Move \(name) up")
         .accessibilityIdentifier("moveStopUp-\(index)")
         Button { move(stop, by: 1) } label: {
-            Label("Move down", systemImage: "arrow.down").frame(minHeight: RideTheme.parkedTarget)
+            controlLabel("Move down")
         }
         .disabled(index == stops.count - 1)
         .accessibilityLabel("Move \(name) down")
         .accessibilityIdentifier("moveStopDown-\(index)")
         Button(role: .destructive) { stops.removeAll { $0.id == stop.id } } label: {
-            Label("Remove", systemImage: "minus.circle.fill").frame(minHeight: RideTheme.parkedTarget)
+            controlLabel("Remove")
         }
         .tint(.red)
         .accessibilityLabel("Remove \(name)")
         .accessibilityIdentifier("removeStop-\(index)")
+    }
+
+    private func controlLabel(_ title: String) -> some View {
+        Text(title)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minWidth: RideTheme.parkedTarget,
+                   maxWidth: dynamicTypeSize >= .xxLarge ? .infinity : nil,
+                   minHeight: RideTheme.parkedTarget, alignment: .leading)
     }
 
     private func names(_ stops: [RideDestination]) -> String {

@@ -84,7 +84,7 @@ struct DestinationPicker: View {
                     withAnimation(reduceMotion ? nil : .snappy) { showCoordinates.toggle() }
                 } label: {
                     HStack {
-                        Image(systemName: "number")
+                        if dynamicTypeSize < .accessibility1 { Image(systemName: "number") }
                         Text("Coordinates")
                             .accessibilityLabel("Coordinates or plus code")
                     }
@@ -98,7 +98,7 @@ struct DestinationPicker: View {
                     collapsePanel()
                 } label: {
                     HStack {
-                        Image(systemName: "hand.tap")
+                        if dynamicTypeSize < .accessibility1 { Image(systemName: "hand.tap") }
                         Text("Pick on map")
                     }
                 }
@@ -370,6 +370,7 @@ private struct ShortcutButton: View {
         } label: {
             HStack {
                 Image(systemName: systemImage)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 Text(title)
             }
         }

@@ -110,8 +110,10 @@ final class SimulationUITests: XCTestCase {
         let confirm = app.buttons["confirmDestinationButton"]
         XCTAssertTrue(reveal(confirm))
         confirm.tap()
+        let resize = app.buttons["Resize ride planning panel"]
+        for _ in 0..<3 where resize.value as? String != "Expanded" { resize.tap() }
         let rehearsal = app.buttons["rehearseRouteLink"]
-        XCTAssertTrue(reveal(rehearsal, in: app.collectionViews.firstMatch))
+        XCTAssertTrue(reveal(rehearsal, in: app.collectionViews.firstMatch, attempts: 24))
         rehearsal.tap()
         XCTAssertTrue(app.buttons["rehearsalHear"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["rehearsalWaitingForGPS"].exists)
@@ -326,8 +328,7 @@ final class SimulationUITests: XCTestCase {
         XCTAssertTrue(reveal(app.switches["avoidTollsToggle"]))
         XCTAssertFalse(app.buttons["testAudioButton"].exists)
         let simulation = app.switches["settingsSimulationToggle"]
-        for _ in 0..<4 where !simulation.isHittable { app.swipeUp() }
-        XCTAssertTrue(simulation.isHittable, "Simulation is in Ride settings")
+        XCTAssertTrue(reveal(simulation, attempts: 16), "Simulation is in Ride settings")
         app.buttons["Done"].tap()
     }
 
@@ -511,11 +512,24 @@ final class RideTabUITests: XCTestCase {
         XCUIDevice.shared.system.open(URL(string: "n250ride://open?ll=12.9716,77.5946&name=Office")!)
         let stops = app.buttons["stopsLink"]
         XCTAssertTrue(stops.waitForExistence(timeout: 20))
+        for _ in 0..<16 where !stops.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(stops.isHittable)
         stops.tap()
-        app.buttons["addStop-Place 10"].tap()
-        app.buttons["addStop-Place 11"].tap()
-        XCTAssertTrue(app.staticTexts["2 of 8 stops"].waitForExistence(timeout: 5), app.debugDescription)
-        app.buttons["moveStopDown-0"].tap()
+        for place in 10...11 {
+            let add = app.buttons["addStop-Place \(place)"]
+            for _ in 0..<16 where !add.isHittable { app.swipeUp(velocity: .slow) }
+            XCTAssertTrue(add.isHittable)
+            add.tap()
+        }
+        let count = app.staticTexts["stopCount"]
+        for _ in 0..<16 where !count.exists { app.swipeDown(velocity: .slow) }
+        XCTAssertTrue(count.exists, app.debugDescription)
+        XCTAssertTrue(count.label.contains("2 of 8 stops"))
+        let firstMove = app.buttons["moveStopDown-0"]
+        for _ in 0..<16 where !firstMove.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(firstMove.isHittable)
+        firstMove.tap()
+        for _ in 0..<16 where !app.buttons["moveStopUp-1"].isHittable { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(app.staticTexts["stopName-1"].label.contains("Place 10"))
         app.buttons["moveStopUp-1"].tap()
         XCTAssertTrue(app.staticTexts["stopName-0"].label.contains("Place 10"))
@@ -560,7 +574,7 @@ final class RideTabUITests: XCTestCase {
         app.buttons["onboardingBack"].tap()
         XCTAssertTrue(app.staticTexts["Directions made for riding"].waitForExistence(timeout: 5))
         app.buttons["onboardingSkip"].tap()
-        XCTAssertTrue(app.textFields["searchField"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Resize ride planning panel"].waitForExistence(timeout: 20))
         XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.waitForExistence(timeout: 2))
     }
 
