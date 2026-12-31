@@ -6,6 +6,7 @@ import com.clusternav.core.guidance.DrivingSidePreference
 import com.clusternav.core.guidance.HeadsetWake
 import com.clusternav.core.guidance.VoiceStyle
 import com.clusternav.core.navigation.NavigationMode
+import com.clusternav.core.routing.RouteCurviness
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,6 +25,8 @@ data class RideSettings(
     val sharpBendWarnings: Boolean = true,
     val avoidTolls: Boolean = false,
     val avoidHighways: Boolean = false,
+    val routeCurviness: RouteCurviness = RouteCurviness.FAST,
+    val prefersPaved: Boolean = false,
     val followZoomBias: Int = 0,
     val energySaving: Boolean = false,
     val simulationMode: Boolean = false,
@@ -71,6 +74,8 @@ class RideSettingsStore(context: Context) {
         sharpBendWarnings = prefs.getBoolean("sharpBendWarnings", true),
         avoidTolls = prefs.getBoolean("avoidTolls", false),
         avoidHighways = prefs.getBoolean("avoidHighways", false),
+        routeCurviness = RouteCurviness.fromWire(prefs.getString("routeCurviness", null)),
+        prefersPaved = prefs.getBoolean("prefersPaved", false),
         followZoomBias = prefs.getInt("followZoomBias", 0).coerceIn(-2, 2),
         energySaving = prefs.getBoolean("energySaving", false),
         simulationMode = prefs.getBoolean("simulationMode", false),
@@ -101,6 +106,8 @@ class RideSettingsStore(context: Context) {
             putBoolean("sharpBendWarnings", s.sharpBendWarnings)
             putBoolean("avoidTolls", s.avoidTolls)
             putBoolean("avoidHighways", s.avoidHighways)
+            putString("routeCurviness", s.routeCurviness.wireValue)
+            putBoolean("prefersPaved", s.prefersPaved)
             putInt("followZoomBias", s.followZoomBias)
             putBoolean("energySaving", s.energySaving)
             putBoolean("simulationMode", s.simulationMode)

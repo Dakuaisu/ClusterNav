@@ -26,7 +26,10 @@ object OnDeviceRouteRequest {
     @Serializable
     private data class Motorcycle(
         @SerialName("use_highways") val useHighways: Double,
-        @SerialName("use_tolls") val useTolls: Double
+        @SerialName("use_tolls") val useTolls: Double,
+        @SerialName("use_curvature") val useCurvature: Double? = null,
+        @SerialName("use_tracks") val useTracks: Double? = null,
+        @SerialName("use_trails") val useTrails: Double? = null
     )
 
     @Serializable
@@ -67,12 +70,24 @@ object OnDeviceRouteRequest {
             .take(MOST_EXCLUDED)
             .map { Location(lat = it.latitude, lon = it.longitude) }
         val isShort = query.origin.distanceTo(query.destination) <= ALTERNATIVES_METRES
+        val nonDefaultStyle = query.curviness != RouteCurviness.FAST || query.prefersPaved
+        val costing = MotorcycleCosting.from(
+            RoutePreferences(
+                avoidTolls = query.avoidTolls,
+                avoidHighways = query.avoidHighways,
+                curviness = query.curviness,
+                prefersPaved = query.prefersPaved
+            )
+        )
         val body = Body(
             alternates = if (query.alternatives && from.heading == null && isShort) 2 else 0,
             costingOptions = CostingOptions(
                 Motorcycle(
-                    useHighways = if (query.avoidHighways) 0.0 else 0.5,
-                    useTolls = if (query.avoidTolls) 0.0 else 0.5
+                    useHighways = if (nonDefaultStyle) costing.useHighways else if (query.avoidHighways) 0.0 else 0.5,
+                    useTolls = if (query.avoidTolls) 0.0 else 0.5,
+                    useCurvature = if (query.curviness != RouteCurviness.FAST) costing.useCurvature else null,
+                    useTracks = costing.useTracks,
+                    useTrails = costing.useTrails
                 )
             ),
             excludeLocations = excluded.ifEmpty { null },

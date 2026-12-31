@@ -884,6 +884,10 @@ private fun AppShell(
                         onRoutePreferencesChanged = { tolls, highways ->
                             container.ownNavigation.updateRoutePreferences(tolls, highways)
                         },
+                        onRouteStyleChanged = { curviness, prefersPaved ->
+                            container.ownNavigation.updateRouteStyle(curviness, prefersPaved)
+                        },
+                        canPreferPaved = true,
                         onSetAnnouncesArrivals = { container.groupRide.setAnnouncesArrivals(it) },
                         voiceOutputDescription = container.voiceGuide.outputDescription.collectAsState().value,
                         onBack = { sub = SubScreen.NONE }

@@ -45,6 +45,7 @@ import com.clusternav.core.diagnostics.DiagnosticsLog
 import com.clusternav.core.guidance.DrivingSidePreference
 import com.clusternav.core.guidance.HeadsetWake
 import com.clusternav.core.guidance.VoiceStyle
+import com.clusternav.core.routing.RouteCurviness
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,6 +61,8 @@ fun RideSettingsScreen(
     onSetRecoveryEnabled: ((Boolean) -> Unit)? = null,
     onSetRememberDestinations: ((Boolean) -> Unit)? = null,
     onRoutePreferencesChanged: ((Boolean, Boolean) -> Unit)? = null,
+    onRouteStyleChanged: ((RouteCurviness, Boolean) -> Unit)? = null,
+    canPreferPaved: Boolean = true,
     onSetAnnouncesArrivals: ((Boolean) -> Unit)? = null,
     voiceOutputDescription: String? = null,
     onBack: () -> Unit
@@ -207,6 +210,42 @@ fun RideSettingsScreen(
                             settingsStore.update { it.copy(avoidHighways = nextHighways) }
                         }
                     }
+                    HorizontalDivider()
+                    Text("Route style", style = MaterialTheme.typography.titleSmall)
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        RouteCurviness.entries.forEachIndexed { idx, style ->
+                            SegmentedButton(
+                                selected = s.routeCurviness == style,
+                                onClick = {
+                                    if (onRouteStyleChanged != null) {
+                                        onRouteStyleChanged(style, s.prefersPaved)
+                                    } else {
+                                        settingsStore.update { it.copy(routeCurviness = style) }
+                                    }
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(idx, 3)
+                            ) { Text(style.title) }
+                        }
+                    }
+                    if (canPreferPaved) {
+                        ToggleRow(
+                            "Prefer paved roads",
+                            "Favours suitable roads without guaranteeing against unpaved stretches.",
+                            s.prefersPaved
+                        ) {
+                            val next = !s.prefersPaved
+                            if (onRouteStyleChanged != null) {
+                                onRouteStyleChanged(s.routeCurviness, next)
+                            } else {
+                                settingsStore.update { it.copy(prefersPaved = next) }
+                            }
+                        }
+                    }
+                    Text(
+                        "Applies to new routes and reroutes. Flowing picks a twistier alternative within the time limit; Twisty also looks once more without highways when they are allowed.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 

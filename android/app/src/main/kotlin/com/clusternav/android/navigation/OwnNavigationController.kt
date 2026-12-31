@@ -161,7 +161,8 @@ data class OwnRideUiState(
     val savedRoutesLeadingToDestination: List<SavedRouteRef> = emptyList(),
     val freeRide: FreeRideState? = null,
     val asksAboutFreeRide: Boolean = false,
-    val freeRideMessage: String? = null
+    val freeRideMessage: String? = null,
+    val twistySearch: TwistySearchState = TwistySearchState.IDLE
 ) {
     val selectedCandidate: PlannedCandidate?
         get() = candidates.getOrNull(selectedCandidateIndex)
@@ -218,6 +219,7 @@ class OwnNavigationController(
     val ui: StateFlow<OwnRideUiState> = _ui.asStateFlow()
 
     private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    private val routeStyle = RouteStyleCoordinator(scope)
     private var thermalListener: Any? = null
     private var engine: GuidanceEngine? = null
     private var routeLine: RouteLine? = null
@@ -889,7 +891,12 @@ class OwnNavigationController(
 
     fun usePlan(plan: RidePlan) {
         settingsStore.update {
-            it.copy(avoidTolls = plan.preferences.avoidTolls, avoidHighways = plan.preferences.avoidHighways)
+            it.copy(
+                avoidTolls = plan.preferences.avoidTolls,
+                avoidHighways = plan.preferences.avoidHighways,
+                routeCurviness = plan.preferences.curviness,
+                prefersPaved = plan.preferences.prefersPaved
+            )
         }
         val finalDest = RideDestination(
             coordinate = plan.destination.coordinate,
@@ -993,6 +1000,7 @@ class OwnNavigationController(
     fun updateRoutePreferences(avoidTolls: Boolean, avoidHighways: Boolean) {
         val prev = settingsStore.settings.value
         if (prev.avoidTolls == avoidTolls && prev.avoidHighways == avoidHighways) return
+        routeStyle.cancel()
         settingsStore.update { it.copy(avoidTolls = avoidTolls, avoidHighways = avoidHighways) }
         val current = _ui.value
         val dest = current.destination
@@ -1003,6 +1011,102 @@ class OwnNavigationController(
         ) {
             planTo(dest, stops = current.stops)
         }
+    }
+
+    fun updateRouteStyle(
+        curviness: com.clusternav.core.routing.RouteCurviness,
+        prefersPaved: Boolean
+    ) {
+        val prev = settingsStore.settings.value
+        if (prev.routeCurviness == curviness && prev.prefersPaved == prefersPaved) return
+        routeStyle.cancel()
+        settingsStore.update { it.copy(routeCurviness = curviness, prefersPaved = prefersPaved) }
+        _ui.value = _ui.value.copy(twistySearch = TwistySearchState.IDLE)
+        val current = _ui.value
+        val dest = current.destination
+        if (current.phase == OwnRidePhase.PREVIEW &&
+            dest != null &&
+            current.activeContext?.savedRoute == null &&
+            !current.isSimulating
+        ) {
+            planTo(dest, stops = current.stops)
+        }
+    }
+
+    fun lookForTwistierRoute() {
+        val current = _ui.value
+        if (current.phase != OwnRidePhase.PREVIEW ||
+            current.activeContext?.savedRoute != null ||
+            current.twistiestIndex != null ||
+            settingsStore.settings.value.avoidHighways ||
+            current.twistySearch == TwistySearchState.SEARCHING
+        ) {
+            return
+        }
+        searchTwistierRoute(automatically = false)
+    }
+
+    private fun searchTwistierRoute(automatically: Boolean) {
+        val current = _ui.value
+        val ctx = current.activeContext ?: return
+        if (current.phase != OwnRidePhase.PREVIEW ||
+            ctx.savedRoute != null ||
+            current.isSimulating ||
+            ctx.preferences.avoidHighways ||
+            !routeGatePolicyAllows()
+        ) {
+            return
+        }
+        if (!automatically && current.twistiestIndex != null) return
+        val origin = current.riderSample?.takeIf(::isUsableForPlanning)?.coordinate ?: return
+        val target = ctx.activeTarget
+        val selectedAtStart = current.selectedCandidateIndex
+        val s = settingsStore.settings.value
+        val query = DirectionsQuery(
+            origin = origin,
+            destination = target.coordinate,
+            avoidTolls = s.avoidTolls,
+            avoidHighways = true,
+            alternatives = true,
+            avoiding = blockedRoads.toList(),
+            curviness = com.clusternav.core.routing.RouteCurviness.TWISTY,
+            prefersPaved = s.prefersPaved
+        )
+        _ui.value = _ui.value.copy(twistySearch = TwistySearchState.SEARCHING)
+        routeStyle.search(
+            known = current.candidates,
+            runQuery = { onDone ->
+                router.route(query) { res ->
+                    onDone((res as? RouteResult.Success)?.value)
+                }
+            },
+            onComplete = { found ->
+                val stateNow = _ui.value
+                if (stateNow.phase != OwnRidePhase.PREVIEW ||
+                    stateNow.activeContext?.id != ctx.id ||
+                    stateNow.activeContext?.preferences != ctx.preferences
+                ) {
+                    _ui.value = stateNow.copy(twistySearch = TwistySearchState.IDLE)
+                    return@search
+                }
+                if (found == null) {
+                    _ui.value = stateNow.copy(twistySearch = TwistySearchState.NOTHING)
+                    return@search
+                }
+                val exists = stateNow.candidates.any { it.line == found.line }
+                val updated = if (exists) stateNow.candidates else stateNow.candidates + found
+                val nextSelected = if (!exists && stateNow.selectedCandidateIndex == selectedAtStart) {
+                    updated.lastIndex
+                } else {
+                    stateNow.selectedCandidateIndex
+                }
+                _ui.value = stateNow.copy(
+                    candidates = updated,
+                    selectedCandidateIndex = nextSelected,
+                    twistySearch = TwistySearchState.IDLE
+                )
+            }
+        )
     }
 
     fun shorterOrder(
@@ -1039,7 +1143,7 @@ class OwnNavigationController(
         val ctx = overrideContext ?: RideContext.of(
             id = RideId(),
             itinerary = Itinerary(final = destination, stops = stops),
-            preferences = RoutePreferences(s.avoidTolls, s.avoidHighways),
+            preferences = RoutePreferences(s.avoidTolls, s.avoidHighways, s.routeCurviness, s.prefersPaved),
             savedRoute = savedRouteRef
         ) ?: run {
             inboxItemId?.let { incomingInbox?.setStatus(it, IncomingStatus.PENDING) }
@@ -1223,8 +1327,11 @@ class OwnNavigationController(
             avoidTolls = s.avoidTolls,
             avoidHighways = s.avoidHighways,
             alternatives = true,
-            avoiding = blockedRoads.toList()
+            avoiding = blockedRoads.toList(),
+            curviness = s.routeCurviness,
+            prefersPaved = s.prefersPaved
         )
+        routeStyle.cancel()
         router.route(query) { result ->
             val currentOp = activeOperation
             if (currentOp == null || currentOp.id != opId) return@route
@@ -1240,13 +1347,23 @@ class OwnNavigationController(
             when (result) {
                 is RouteResult.Success -> {
                     onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.RouteRequest(DiagnosticsLog.RouteRequestSummary.SUCCEEDED))
+                    val style = op.context.preferences.curviness
+                    val initialSelected = if (style != com.clusternav.core.routing.RouteCurviness.FAST && op.context.savedRoute == null) {
+                        Twistiness.flowing(result.value.map { it.option.twistiness to it.option.expectedSeconds }) ?: 0
+                    } else {
+                        0
+                    }
                     _ui.value = _ui.value.copy(
                         isCalculating = false,
                         candidates = result.value,
-                        selectedCandidateIndex = 0,
+                        selectedCandidateIndex = initialSelected,
                         routeError = null,
-                        outsideOfflineMap = false
+                        outsideOfflineMap = false,
+                        twistySearch = TwistySearchState.IDLE
                     )
+                    if (style == com.clusternav.core.routing.RouteCurviness.TWISTY && !op.context.preferences.avoidHighways) {
+                        searchTwistierRoute(automatically = true)
+                    }
                 }
                 is RouteResult.Failure -> {
                     onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.RouteRequest(routeFailureSummary(result.error)))
@@ -2356,6 +2473,7 @@ class OwnNavigationController(
     }
 
     private fun cancelPendingRoute() {
+        routeStyle.cancel()
         val job = pendingRouteJob
         val cancel = pendingRouteCancel
         pendingRouteJob = null

@@ -986,6 +986,32 @@ fun RideScreen(
                                         }
                                     }
                                 }
+                                if (ownState.activeContext?.savedRoute == null &&
+                                    ownState.twistiestIndex == null &&
+                                    !settings.avoidHighways
+                                ) {
+                                    when (ownState.twistySearch) {
+                                        com.clusternav.android.navigation.TwistySearchState.SEARCHING -> {
+                                            Text(
+                                                "Looking for a twistier route…",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        com.clusternav.android.navigation.TwistySearchState.NOTHING -> {
+                                            Text(
+                                                "No clearly twistier route was found within the time limit.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        com.clusternav.android.navigation.TwistySearchState.IDLE -> {
+                                            TextButton(onClick = { ownNav.lookForTwistierRoute() }) {
+                                                Text("Look for a twistier route")
+                                            }
+                                        }
+                                    }
+                                }
                                 ownState.routeApproach?.let { approach ->
                                     Card(modifier = Modifier.fillMaxWidth()) {
                                         Text(

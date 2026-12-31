@@ -16,7 +16,9 @@ data class DirectionsQuery(
     val avoidHighways: Boolean = false,
     val heading: Double? = null,
     val alternatives: Boolean = false,
-    val avoiding: List<BlockedRoad> = emptyList()
+    val avoiding: List<BlockedRoad> = emptyList(),
+    val curviness: RouteCurviness = RouteCurviness.FAST,
+    val prefersPaved: Boolean = false
 )
 
 data class RouteOption(

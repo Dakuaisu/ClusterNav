@@ -121,6 +121,10 @@ object GPXExport {
             .append(plan.preferences.avoidTolls)
             .append("\" avoidHighways=\"")
             .append(plan.preferences.avoidHighways)
+            .append("\" curviness=\"")
+            .append(plan.preferences.curviness.wireValue)
+            .append("\" prefersPaved=\"")
+            .append(plan.preferences.prefersPaved)
             .append("\"/></extensions></gpx>")
         return sb.toString()
     }
@@ -211,7 +215,9 @@ object GPXExport {
             } else if (path == listOf("gpx", "extensions", "plan")) {
                 preferences = RoutePreferences(
                     avoidTolls = attributes?.getValue("avoidTolls") == "true",
-                    avoidHighways = attributes?.getValue("avoidHighways") == "true"
+                    avoidHighways = attributes?.getValue("avoidHighways") == "true",
+                    curviness = RouteCurviness.fromWire(attributes?.getValue("curviness")),
+                    prefersPaved = attributes?.getValue("prefersPaved") == "true"
                 )
             }
         }

@@ -53,6 +53,30 @@ object Twistiness {
             .maxByOrNull { found[it].first }
     }
 
+    fun flowing(options: List<Pair<Double, Double>>): Int? {
+        val fastest = options
+            .map { it.second }
+            .filter { it.isFinite() && it >= 0.0 }
+            .minOrNull() ?: return null
+        val limit = fastest * MOST_EXTRA_TIME
+        var bestIdx: Int? = null
+        var bestScore = Double.NEGATIVE_INFINITY
+        var bestSeconds = Double.POSITIVE_INFINITY
+        for (i in options.indices) {
+            val (score, seconds) = options[i]
+            if (!score.isFinite() || !seconds.isFinite() || seconds < 0.0 || seconds > limit) continue
+            val better = bestIdx == null ||
+                score > bestScore ||
+                (score == bestScore && seconds < bestSeconds)
+            if (better) {
+                bestIdx = i
+                bestScore = score
+                bestSeconds = seconds
+            }
+        }
+        return bestIdx
+    }
+
     fun standout(scores: List<Double>): Int? {
         if (scores.size <= 1) return null
         val best = scores.indices.maxByOrNull { scores[it] } ?: return null
