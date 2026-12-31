@@ -151,7 +151,7 @@ No bike, iPhone or API key needed, and no route is requested. It shows how the a
 4. On the Ride tab, tap **Coords**, enter `12.9716, 77.5946`, confirm the destination, then tap **Start**.
 5. Watch the turn and its distance count down. Tap the red stop button and confirm **End ride** to go back.
 
-**Show Diagnostics tab**, in the same settings section, reveals the bench tools.
+**Diagnostics**, in the same settings section, has the bench tools.
 
 ## How it works
 

@@ -81,7 +81,7 @@ struct RideView: View {
                 HStack(spacing: 8) {
                     StatusChips()
                     Spacer(minLength: 0)
-                    GlassCircleButton(systemImage: "gearshape.fill", size: 44) { showSettings = true }
+                    GlassCircleButton(systemImage: "gearshape.fill") { showSettings = true }
                         .accessibilityLabel("Ride settings")
                         .accessibilityIdentifier("rideSettingsButton")
                 }

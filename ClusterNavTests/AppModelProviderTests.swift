@@ -429,25 +429,20 @@ struct AppModelProviderTests {
         #expect(spy.routeRequests == 1)
     }
 
-    @Test func diagnosticsVisibilityPersistsAndHidingSelectedTabReturnsToRide() {
-        let defaults = UserDefaults(suiteName: "DiagnosticsVisibility-\(UUID())")!
-        let configuration = AppConfiguration(navigationProvider: .apple, googleAPIKey: nil,
-                                             liveNavigationAuthorized: false, provenStatusProfile: nil)
-        let first = AppModel(configuration: configuration, defaults: defaults, provider: SpyProvider(),
-                             dependencies: .virtual(timers))
-        #expect(!first.diagnosticsTabEnabled)
-        first.diagnosticsTabEnabled = true
-        #expect(defaults.bool(forKey: "diagnosticsTabEnabled"))
-        let restored = AppModel(configuration: configuration, defaults: defaults, provider: SpyProvider(),
-                                dependencies: .virtual(timers))
-        #expect(restored.diagnosticsTabEnabled)
-        restored.selectedTab = .diagnostics
-        restored.diagnosticsTabEnabled = false
-        #expect(restored.selectedTab == .ride)
-        #expect(!defaults.bool(forKey: "diagnosticsTabEnabled"))
-        restored.selectedTab = .history
-        restored.diagnosticsTabEnabled = false
-        #expect(restored.selectedTab == .history)
+    /// A simulated ride moves nobody.
+    @Test func onlyARealRideMayBeMoving() {
+        let h = RideHarness()
+        #expect(!h.model.mayBeMoving)
+        h.startRide()
+        #expect(h.model.mayBeMoving, "also without a position, which proves nothing")
+        h.model.stopNavigation()
+        #expect(!h.model.mayBeMoving)
+        h.model.startFreeRide()
+        #expect(h.model.mayBeMoving)
+        h.model.stopNavigation()
+        h.model.setSimulationMode(true)
+        h.startRide()
+        #expect(!h.model.mayBeMoving)
     }
 
     @Test func mapSelectionRequiresCurrentUnexpiredProposalAndDoesNotStart() throws {

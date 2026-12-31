@@ -46,7 +46,7 @@ Face ID opens the document vault under Bike > Garage > Documents.
 Speed camera warnings are off unless the user turns them on.
 
 TOOLS FOR CHECKING A DASHBOARD
-Ride settings (the gear) > Advanced > Show Diagnostics tab adds a tab with test frames, a Bluetooth console and a checklist, for a parked motorcycle. They send nothing without one.
+Ride settings (the gear) > Advanced > Diagnostics has test frames, a Bluetooth console and a checklist, for a parked motorcycle. They send nothing without one.
 
 HANDLEBAR REMOTES: optional. During a ride a Bluetooth keyboard-style remote can repeat a direction (press N). No media or volume keys are used.
 

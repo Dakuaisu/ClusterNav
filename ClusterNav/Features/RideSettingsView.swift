@@ -183,8 +183,12 @@ struct RideSettingsView: View {
                                                                 set: { model.setSimulationMode($0) }))
                             .disabled(model.stage != .choosing || model.provider == nil || model.group.isActive)
                             .accessibilityIdentifier("settingsSimulationToggle")
-                        Toggle("Show Diagnostics tab", isOn: $model.diagnosticsTabEnabled)
-                            .accessibilityIdentifier("diagnosticsTabToggle")
+                        NavigationLink {
+                            DiagnosticsView()
+                        } label: {
+                            Label("Diagnostics", systemImage: "wrench.and.screwdriver")
+                        }
+                        .accessibilityIdentifier("diagnosticsLink")
                     } header: {
                         Text("Advanced")
                     } footer: {
@@ -282,6 +286,7 @@ struct RideSettingsView: View {
                 Text("ClusterNav stores your current destination, stops and the routes of this ride on this phone, excluded from backups. Recovery expires after 24 hours; ClusterNav deletes the expired record when it next checks. Resuming always asks first and gets a fresh route when there is signal.")
             }
         }
+        .parkedTask("Pull over to change ride settings") { dismiss() }
     }
 
     @ViewBuilder

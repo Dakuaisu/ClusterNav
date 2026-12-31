@@ -1,23 +1,10 @@
 import SwiftUI
 
-/// Liquid Glass where the system has it, a frosted material before iOS 26.
-/// Both follow Reduce Transparency on their own.
 extension View {
-    @ViewBuilder
+    /// Liquid Glass where the system has it, a frosted material before iOS 26, and a solid surface
+    /// for riders who asked for less transparency or more contrast.
     func glassSurface(_ shape: some InsettableShape, tint: Color? = nil, interactive: Bool = false) -> some View {
-        if #available(iOS 26.0, *) {
-            glassEffect(.regular.tint(tint).interactive(interactive), in: shape)
-        } else {
-            background {
-                ZStack {
-                    shape.fill(.regularMaterial)
-                    if let tint { shape.fill(tint) }
-                }
-                .compositingGroup()
-                .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
-            }
-            .overlay(shape.strokeBorder(.white.opacity(0.22), lineWidth: 0.7))
-        }
+        modifier(GlassSurface(shape: shape, tint: tint, interactive: interactive))
     }
 
     /// For what floats over the map. While riding it is always light on dark, also over a bright map by day.
@@ -28,6 +15,36 @@ extension View {
     /// Bike and History: a calm backdrop with translucent cards on it.
     func rideListStyle() -> some View {
         scrollContentBackground(.hidden).background(RideBackdrop())
+    }
+}
+
+private struct GlassSurface<S: InsettableShape>: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+    let shape: S
+    let tint: Color?
+    let interactive: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if reduceTransparency || contrast == .increased {
+            content
+                .background(colorScheme == .dark ? Color.black : Color(.systemBackground), in: shape)
+                .overlay(shape.strokeBorder(Color.primary.opacity(0.5), lineWidth: 1))
+        } else if #available(iOS 26.0, *) {
+            content.glassEffect(.regular.tint(tint).interactive(interactive), in: shape)
+        } else {
+            content.background {
+                ZStack {
+                    shape.fill(.regularMaterial)
+                    if let tint { shape.fill(tint) }
+                }
+                .compositingGroup()
+                .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
+            }
+            .overlay(shape.strokeBorder(.white.opacity(0.22), lineWidth: 0.7))
+        }
     }
 }
 
@@ -57,9 +74,11 @@ struct GlassGroup<Content: View>: View {
 
 struct RideBackdrop: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        let glow = colorScheme == .dark ? 0.34 : 0.20
+        let glow = reduceTransparency || contrast == .increased ? 0 : colorScheme == .dark ? 0.34 : 0.20
         ZStack {
             Color(.systemGroupedBackground)
             RadialGradient(colors: [RideTheme.cobalt.opacity(glow), .clear], center: .topLeading,
@@ -73,9 +92,12 @@ struct RideBackdrop: View {
 
 /// Round glass control floating over the map.
 struct GlassCircleButton: View {
+    @Environment(AppModel.self) private var model
     let systemImage: String
-    var size: CGFloat = 48
     let action: () -> Void
+
+    /// Larger during a ride, a simulated one too.
+    private var size: CGFloat { model.isRiding || model.freeRide != nil ? RideTheme.ridingTarget : 48 }
 
     var body: some View {
         Button(action: action) {
@@ -100,7 +122,7 @@ struct PressStyle: ButtonStyle {
         configuration.label
             .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
-            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
 
@@ -111,9 +133,11 @@ struct PillStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.subheadline.weight(.semibold))
-            .lineLimit(1)
+            .lineLimit(2)
+            .multilineTextAlignment(.center)
             .padding(.horizontal, 14)
-            .frame(minHeight: 44)
+            .padding(.vertical, 4)
+            .frame(minWidth: RideTheme.parkedTarget, minHeight: RideTheme.parkedTarget)
             .background(Color.primary.opacity(configuration.isPressed ? 0.16 : 0.08), in: Capsule())
             .contentShape(Capsule())
             .opacity(isEnabled ? 1 : 0.45)
@@ -143,12 +167,12 @@ struct PrimaryButtonStyle: ButtonStyle {
         configuration.label
             .font(.title3.weight(.bold))
             .foregroundStyle(RideTheme.onCobalt)
-            .frame(maxWidth: .infinity, minHeight: 56)
+            .frame(maxWidth: .infinity, minHeight: RideTheme.ridingTarget)
             .background(RideTheme.cobalt.gradient, in: Capsule())
             .contentShape(Capsule())
             .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
-            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
 

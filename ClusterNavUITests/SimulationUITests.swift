@@ -24,7 +24,7 @@ final class SimulationUITests: XCTestCase {
         continueAfterFailure = false
         app = XCUIApplication()
         app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "YES", "-disableLiveActivity", "YES",
-                                "-diagnosticsTabEnabled", "YES", "-savedPlaces", "{}", "-recoveryEnabled", "NO",
+                                "-savedPlaces", "{}", "-recoveryEnabled", "NO",
                                 "-manualChecklistResults", "{}", "-favourites", "{}"]
         app.launch()
     }
@@ -232,7 +232,7 @@ final class SimulationUITests: XCTestCase {
 
     /// Regression: one test frame used to start a hidden session that locked the panel.
     func testDiagnosticTestFramesDoNotLockThePanel() {
-        app.buttons["Diagnostics"].tap()
+        openDiagnostics(in: app)
         let left = app.buttons["test-Left 250 m"]
         let right = app.buttons["test-Right 250 m"]
         XCTAssertTrue(reveal(left))
@@ -276,7 +276,7 @@ final class SimulationUITests: XCTestCase {
     }
 
     func testCustomStatusControlsEnableWithToggle() {
-        app.buttons["Diagnostics"].tap()
+        openDiagnostics(in: app)
         let toggle = app.switches["customStatusToggle"]
         XCTAssertTrue(reveal(toggle))
         let raw = app.textFields["customRawBytes"]
@@ -305,7 +305,7 @@ final class SimulationUITests: XCTestCase {
         XCTAssertFalse(app.buttons["testAudioButton"].exists)
         let simulation = app.switches["settingsSimulationToggle"]
         for _ in 0..<4 where !simulation.isHittable { app.swipeUp() }
-        XCTAssertTrue(simulation.isHittable, "Simulation remains accessible without the Diagnostics tab")
+        XCTAssertTrue(simulation.isHittable, "Simulation is in Ride settings")
         app.buttons["Done"].tap()
     }
 
@@ -334,7 +334,7 @@ final class SimulationUITests: XCTestCase {
     }
 
     func testConsolePresetSendsOnTap() {
-        app.buttons["Diagnostics"].tap()
+        openDiagnostics(in: app)
         let link = app.buttons["bluetoothConsoleLink"]
         XCTAssertTrue(link.waitForExistence(timeout: 5))
         link.tap()
@@ -351,7 +351,7 @@ final class SimulationUITests: XCTestCase {
     }
 
     func testManualChecklistSendsAndRecordsResults() {
-        app.buttons["Diagnostics"].tap()
+        openDiagnostics(in: app)
         let link = app.buttons["manualChecklistLink"]
         XCTAssertTrue(link.waitForExistence(timeout: 5))
         link.tap()
@@ -506,41 +506,21 @@ final class RideTabUITests: XCTestCase {
         app.resetAuthorizationStatus(for: .location)
     }
 
-    func testDiagnosticsIsHiddenUntilEnabledInSettings() {
+    func testDiagnosticsIsAParkedDestinationInAdvancedSettings() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        let arguments = ["-hasCompletedOnboarding", "YES", "-simulationMode", "YES", "-disableLiveActivity", "YES"]
-        app.launchArguments += arguments + ["-diagnosticsTabEnabled", "NO"]
+        // The choice of an older version, which showed a fourth tab.
+        app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "YES", "-disableLiveActivity", "YES",
+                                "-diagnosticsTabEnabled", "YES"]
         app.launch()
-
         let tabs = app.tabBars.firstMatch
         XCTAssertTrue(tabs.waitForExistence(timeout: 5))
-        XCTAssertTrue(tabs.buttons["Ride"].exists)
-        XCTAssertTrue(tabs.buttons["Bike"].exists)
-        XCTAssertTrue(tabs.buttons["History"].exists)
-        XCTAssertFalse(tabs.buttons["Map"].exists, "The map is embedded in Ride")
         XCTAssertEqual(tabs.buttons.count, 3)
-        XCTAssertFalse(tabs.buttons["Diagnostics"].exists, "this launch starts with Diagnostics disabled")
-        setDiagnostics(true, in: app)
-        XCTAssertTrue(tabs.buttons["Diagnostics"].waitForExistence(timeout: 5))
-        XCTAssertEqual(tabs.buttons.count, 4)
-
-        app.terminate()
-        app.launchArguments = arguments // read back the choices saved by the test, not the launch override
-        app.launch()
-        let diagnostics = app.buttons["Diagnostics"]
-        XCTAssertTrue(diagnostics.waitForExistence(timeout: 5), "Opt-in should persist after relaunch")
-        diagnostics.tap()
+        XCTAssertTrue(tabs.buttons["Ride"].exists && tabs.buttons["Bike"].exists && tabs.buttons["History"].exists)
+        openDiagnostics(in: app)
         XCTAssertTrue(app.buttons["bluetoothConsoleLink"].waitForExistence(timeout: 5))
-
-        app.buttons["Ride"].tap()
-        setDiagnostics(false, in: app)
-        XCTAssertTrue(diagnostics.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["History"].exists)
-        app.terminate()
-        app.launch()
-        XCTAssertTrue(app.buttons["History"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Diagnostics"].exists, "Opting out should persist after relaunch")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["diagnosticsLink"].waitForExistence(timeout: 5), "back in the settings")
     }
 
     func testUnifiedHistorySettingsKeepRecordingConsent() {
@@ -569,16 +549,16 @@ final class RideTabUITests: XCTestCase {
         disclosure.buttons["Cancel"].tap()
         XCTAssertEqual(recording.value as? String, "0", "Cancelling must not enable GPS recording")
     }
+}
 
-    private func setDiagnostics(_ enabled: Bool, in app: XCUIApplication) {
-        let settings = app.buttons["rideSettingsButton"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        settings.tap()
-        let toggle = app.switches["diagnosticsTabToggle"]
-        for _ in 0..<6 where !toggle.isHittable { app.swipeUp() }
-        XCTAssertTrue(toggle.isHittable)
-        XCTAssertEqual(toggle.value as? String, enabled ? "0" : "1")
-        XCTAssertTrue(turn(toggle, on: enabled))
-        app.buttons["Done"].tap()
-    }
+@MainActor
+private func openDiagnostics(in app: XCUIApplication) {
+    let settings = app.buttons["rideSettingsButton"]
+    XCTAssertTrue(settings.waitForExistence(timeout: 10))
+    settings.tap()
+    let link = app.buttons["diagnosticsLink"]
+    for _ in 0..<12 where !(link.exists && link.isHittable) { app.swipeUp(velocity: .slow) }
+    XCTAssertTrue(link.isHittable)
+    link.tap()
+    XCTAssertTrue(app.navigationBars["Diagnostics"].waitForExistence(timeout: 5))
 }

@@ -13,6 +13,9 @@ enum RideTheme {
     static let red = Color(red: 0.78, green: 0.13, blue: 0.16)
     /// Behind white text on glass, whatever the map below looks like.
     static let overMap = Color.black.opacity(0.64)
+    /// App-owned controls: while parked, and while riding with gloves on.
+    static let parkedTarget: CGFloat = 44
+    static let ridingTarget: CGFloat = 60
     /// Translucent card on a glass panel or the app backdrop.
     static let card = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.08) : UIColor(white: 1, alpha: 0.62)
@@ -163,22 +166,24 @@ struct RootView: View {
 
     private var tabs: some View {
         @Bindable var model = model
+        let due = model.garage.dueCount(now: model.clock.wallNow)
         return TabView(selection: $model.selectedTab) {
             RideView()
                 .tabItem { Label("Ride", systemImage: "location.north.line.fill") }
                 .tag(AppModel.Tab.ride)
             BikeView()
-                .tabItem { Label("Bike", systemImage: "antenna.radiowaves.left.and.right") }
-                .badge(model.garage.dueCount(now: model.clock.wallNow))
+                .returnsToRide()
+                .tabItem {
+                    Label("Bike", systemImage: "antenna.radiowaves.left.and.right")
+                        .accessibilityLabel(due == 0 ? "Bike" : "Bike, \(due) service item\(due == 1 ? "" : "s") due or coming up")
+                }
+                .badge(due)
                 .tag(AppModel.Tab.bike)
             NavigationStack { RideHistoryView() }
+                .parkedTask("Pull over to look at your rides") { model.selectedTab = .ride }
+                .returnsToRide()
                 .tabItem { Label("History", systemImage: "clock.arrow.circlepath") }
                 .tag(AppModel.Tab.history)
-            if model.diagnosticsTabEnabled {
-                DiagnosticsView()
-                    .tabItem { Label("Diagnostics", systemImage: "wrench.and.screwdriver") }
-                    .tag(AppModel.Tab.diagnostics)
-            }
         }
     }
 

@@ -145,7 +145,7 @@ struct BikeView: View {
 
                 Section {
                     NavigationLink {
-                        GarageView()
+                        GarageView().parkedTask("Pull over to open the garage") { model.selectedTab = .ride }
                     } label: {
                         Label("Garage", systemImage: "wrench.and.screwdriver")
                     }

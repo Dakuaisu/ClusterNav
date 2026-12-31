@@ -61,7 +61,7 @@ final class AppModel {
     }
 
     enum Tab: Hashable {
-        case ride, bike, history, diagnostics
+        case ride, bike, history
     }
 
     enum RideStage: Equatable {
@@ -143,12 +143,6 @@ final class AppModel {
         return bike.profile.id == .bajajOTC && !bike.hasColourScreen ? provenStatusProfile : nil
     }
     var selectedTab: Tab = .ride
-    var diagnosticsTabEnabled: Bool {
-        didSet {
-            defaults.set(diagnosticsTabEnabled, forKey: Self.diagnosticsTabKey)
-            if !diagnosticsTabEnabled && selectedTab == .diagnostics { selectedTab = .ride }
-        }
-    }
     /// When the newest admitted position was measured; observable, unlike the provider's fix.
     private(set) var lastFixTime: Date?
     private(set) var routeOptions: [RouteOption] = []
@@ -540,7 +534,6 @@ final class AppModel {
     private static let trafficKey = "warnsOfTraffic"
     private static let weatherKey = "weatherAlongRoute"
     private static let fasterSwitchKey = "switchesToFasterRoutes"
-    private static let diagnosticsTabKey = "diagnosticsTabEnabled"
 
     init(configuration: AppConfiguration = .load(), defaults: UserDefaults = .standard,
          provider injected: LiveNavigationProvider? = nil, dependencies: AppDependencies? = nil) {
@@ -646,7 +639,6 @@ final class AppModel {
         warnsOfTraffic = defaults.object(forKey: Self.trafficKey) as? Bool ?? true
         weatherAlongRoute = defaults.bool(forKey: Self.weatherKey)
         switchesToFasterRoutes = defaults.object(forKey: Self.fasterSwitchKey) as? Bool ?? true
-        diagnosticsTabEnabled = defaults.bool(forKey: Self.diagnosticsTabKey)
         UIDevice.current.isBatteryMonitoringEnabled = true
 
         provider = injected ?? Self.makeProvider(configuration, clock: clock, timers: deps.timers, connectivity: deps.connectivity, router: deps.onDeviceRouter)
@@ -873,6 +865,9 @@ final class AppModel {
     }
 
     var diagnosticsLocked: Bool { diagnosticsLockReason != nil }
+
+    /// A real ride is under way. Whether it stands still can't be told: an old or missing position proves nothing.
+    var mayBeMoving: Bool { mode == .live && (isRiding && !arrivalFinalized || freeRide != nil) }
 
     #if DEBUG
     var diagnosticFrameIsShowing: Bool {
@@ -3169,6 +3164,7 @@ final class AppModel {
 
     /// Sends the status packet now (with custom values when enabled).
     func sendStatusNow() {
+        guard !diagnosticsLocked else { return }
         coordinator.phoneStatus = customStatusEnabled ? customPhoneStatus : currentPhoneStatus()
         coordinator.sendStatusNow()
     }
