@@ -48,15 +48,8 @@ final class SimulationUITests: XCTestCase {
         for _ in 0..<3 where resize.value as? String != "Expanded" { resize.tap() }
         XCTAssertEqual(resize.value as? String, "Expanded")
 
-        let home = app.buttons["shortcut-Home"]
-        XCTAssertTrue(reveal(home, in: app.collectionViews.firstMatch, up: false))
-        let rowY = home.frame.midY - app.frame.minY
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0))
-            .withOffset(CGVector(dx: 0, dy: rowY))
-        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0))
-            .withOffset(CGVector(dx: 0, dy: rowY))
-        for _ in 0..<3 where !chip.isHittable { start.press(forDuration: 0.05, thenDragTo: end) }
-        XCTAssertTrue(chip.isHittable, "Destination chip should be reachable by scrolling horizontally")
+        XCTAssertTrue(reveal(chip, in: app.collectionViews.firstMatch),
+                      "Destination actions should be reachable without sideways scrolling")
     }
 
     private func openCoordinates() {
@@ -75,6 +68,7 @@ final class SimulationUITests: XCTestCase {
         if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { field.tap() }
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
         field.typeText(text)
+        XCTAssertEqual(field.value as? String, text)
         let use = app.buttons["usePastedButton"]
         XCTAssertTrue(reveal(use, in: app.collectionViews.firstMatch))
         use.tap()
@@ -87,7 +81,21 @@ final class SimulationUITests: XCTestCase {
 
     func testRejectsShortPlusCode() {
         paste("7JCJ+8J")
-        XCTAssertTrue(app.staticTexts["pasteError"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.staticTexts["pasteError"].waitForExistence(timeout: 2), app.debugDescription)
+        XCTAssertEqual(app.textFields["pasteField"].value as? String, "7JCJ+8J")
+    }
+
+    func testDestinationMethodsNeedNoSidewaysScrolling() {
+        let resize = app.buttons["Resize ride planning panel"]
+        XCTAssertTrue(resize.waitForExistence(timeout: 5))
+        for _ in 0..<3 where resize.value as? String != "Expanded" { resize.tap() }
+        let list = app.collectionViews.firstMatch
+        let paste = app.buttons["pasteLinkButton"]
+        XCTAssertTrue(paste.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(paste.frame.minX, app.frame.minX)
+        XCTAssertLessThanOrEqual(paste.frame.maxX, app.frame.maxX)
+        XCTAssertTrue(reveal(app.buttons["coordinatesButton"], in: list))
+        XCTAssertTrue(reveal(app.buttons["mapPickButton"], in: list))
     }
 
     func testCancelReturnsToPicker() {

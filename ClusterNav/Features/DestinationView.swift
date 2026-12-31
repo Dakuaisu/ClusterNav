@@ -11,6 +11,7 @@ struct DestinationPicker: View {
     @FocusState private var searchFocused: Bool
     @FocusState private var pasteFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var expandPanel: () -> Void = {}
     var collapsePanel: () -> Void = {}
@@ -26,9 +27,10 @@ struct DestinationPicker: View {
                     .submitLabel(.search)
                     .focused($searchFocused)
                     .accessibilityIdentifier("searchField")
-                if model.search.isResolving {
+                if model.search.isResolving || model.search.isSearching {
                     ProgressView()
-                } else if !model.search.query.isEmpty {
+                }
+                if !model.search.query.isEmpty {
                     Button {
                         model.search.clear()
                     } label: {
@@ -52,58 +54,59 @@ struct DestinationPicker: View {
         }
 
         Section {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ShortcutButton(title: "Home", systemImage: "house.fill", place: model.places.home) {
-                        searchFocused = false
-                        expandPanel()
-                        shortcutSetup = .home
-                    }
-                    ShortcutButton(title: "Work", systemImage: "briefcase.fill", place: model.places.work) {
-                        searchFocused = false
-                        expandPanel()
-                        shortcutSetup = .work
-                    }
-                    PasteButton(payloadType: String.self) { strings in
-                        guard let text = strings.first else { return }
-                        Task { @MainActor in model.handleIncoming(text) }
-                    }
-                    .labelStyle(.titleAndIcon)
-                    .buttonBorderShape(.capsule)
-                    .tint(RideTheme.cobalt)
-                    .fixedSize()
-                    .accessibilityIdentifier("pasteLinkButton")
-                    Button {
-                        expandPanel()
-                        searchFocused = false
-                        withAnimation(reduceMotion ? nil : .snappy) { showCoordinates.toggle() }
-                    } label: {
-                        HStack {
-                            Image(systemName: "number")
-                            Text("Coords")
-                                .accessibilityLabel("Coordinates or plus code")
-                        }
-                    }
-                    .buttonStyle(PillStyle())
-                    .accessibilityIdentifier("coordinatesButton")
-                    .accessibilityValue(showCoordinates ? "Expanded" : "Collapsed")
-                    .accessibilityHint("Show or hide coordinate entry")
-                    Button {
-                        searchFocused = false
-                        collapsePanel()
-                    } label: {
-                        HStack {
-                            Image(systemName: "hand.tap")
-                            Text("Pick on map")
-                        }
-                    }
-                    .buttonStyle(PillStyle())
-                    .accessibilityIdentifier("mapPickButton")
-                    .disabled(model.provider == nil)
-                    .accessibilityHint(model.provider == nil ? "Map unavailable" : "Long-press the map to choose a destination")
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading),
+                                     count: dynamicTypeSize >= .accessibility1 ? 1 : 2),
+                      alignment: .leading, spacing: 8) {
+                ShortcutButton(title: "Home", systemImage: "house.fill", place: model.places.home) {
+                    searchFocused = false
+                    expandPanel()
+                    shortcutSetup = .home
                 }
+                ShortcutButton(title: "Work", systemImage: "briefcase.fill", place: model.places.work) {
+                    searchFocused = false
+                    expandPanel()
+                    shortcutSetup = .work
+                }
+                PasteButton(payloadType: String.self) { strings in
+                    guard let text = strings.first else { return }
+                    Task { @MainActor in model.handleIncoming(text) }
+                }
+                .labelStyle(.titleAndIcon)
+                .buttonBorderShape(.capsule)
+                .tint(RideTheme.cobalt)
+                .fixedSize()
+                .frame(minWidth: RideTheme.parkedTarget, minHeight: RideTheme.parkedTarget)
+                .contentShape(Rectangle())
+                .accessibilityIdentifier("pasteLinkButton")
+                Button {
+                    expandPanel()
+                    searchFocused = false
+                    withAnimation(reduceMotion ? nil : .snappy) { showCoordinates.toggle() }
+                } label: {
+                    HStack {
+                        Image(systemName: "number")
+                        Text("Coordinates")
+                            .accessibilityLabel("Coordinates or plus code")
+                    }
+                }
+                .buttonStyle(PillStyle())
+                .accessibilityIdentifier("coordinatesButton")
+                .accessibilityValue(showCoordinates ? "Expanded" : "Collapsed")
+                .accessibilityHint("Show or hide coordinate entry")
+                Button {
+                    searchFocused = false
+                    collapsePanel()
+                } label: {
+                    HStack {
+                        Image(systemName: "hand.tap")
+                        Text("Pick on map")
+                    }
+                }
+                .buttonStyle(PillStyle())
+                .accessibilityIdentifier("mapPickButton")
+                .disabled(model.provider == nil)
+                .accessibilityHint(model.provider == nil ? "Map unavailable" : "Long-press the map to choose a destination")
             }
-            .scrollClipDisabled()
             .sheet(item: $shortcutSetup) { ShortcutSetup(target: $0) }
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
@@ -115,28 +118,43 @@ struct DestinationPicker: View {
 
         if showCoordinates {
             Section("Coordinates or plus code") {
-                HStack {
-                    TextField("12.9716, 77.5946 or 7J4VWHC2+VG", text: $pasted)
-                        .textInputAutocapitalization(.characters)
-                        .autocorrectionDisabled()
-                        .focused($pasteFocused)
-                        .onSubmit(usePasted)
-                        .accessibilityIdentifier("pasteField")
-                    Button("Use", action: usePasted)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        TextField("12.9716, 77.5946 or 7J4VWHC2+VG", text: $pasted)
+                            .textInputAutocapitalization(.characters)
+                            .autocorrectionDisabled()
+                            .focused($pasteFocused)
+                            .onSubmit(usePasted)
+                            .accessibilityIdentifier("pasteField")
+                        Button(action: usePasted) {
+                            Text("Use").frame(minWidth: RideTheme.parkedTarget, minHeight: RideTheme.parkedTarget)
+                        }
                         .disabled(pasted.trimmingCharacters(in: .whitespaces).isEmpty)
                         .accessibilityIdentifier("usePastedButton")
-                }
-                if let pasteError {
-                    Text(pasteError)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
-                        .accessibilityIdentifier("pasteError")
+                    }
+                    if let pasteError {
+                        Text(pasteError)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("pasteError")
+                    }
                 }
             }
         }
 
-        if !model.search.suggestions.isEmpty || model.search.errorMessage != nil {
+        if !search.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             Section {
+                if search.isSearching {
+                    ProgressView("Finding places…")
+                        .accessibilityIdentifier("placeSearchProgress")
+                } else if search.hasCompletedSearch && search.suggestions.isEmpty && search.errorMessage == nil {
+                    Text("No places found. Try another name or coordinates.")
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("placeSearchEmpty")
+                } else if search.query.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 {
+                    Text("Enter at least two characters to search.").foregroundStyle(.secondary)
+                }
                 ForEach(model.search.suggestions) { suggestion in
                     Button {
                         searchFocused = false
@@ -161,13 +179,15 @@ struct DestinationPicker: View {
                 }
                 if let error = model.search.errorMessage {
                     Text(error).font(.footnote).foregroundStyle(.orange)
+                    Button("Try again") { model.search.retry() }
+                        .accessibilityIdentifier("retryPlaceSearchButton")
                 }
             } footer: {
                 Text("Search uses Apple Maps.")
             }
         }
 
-        if model.search.suggestions.isEmpty {
+        if search.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             WaitingDestinations()
             FreeRideSection()
             RoundTripSection()
@@ -249,7 +269,10 @@ struct DestinationPicker: View {
 
     private func usePasted() {
         pasteError = model.proposePasted(pasted).map(Self.message)
-        guard pasteError == nil else { return }
+        guard pasteError == nil else {
+            pasteFocused = false
+            return
+        }
         // Otherwise the keyboard comes back once the confirmation has closed, over the routes.
         pasteFocused = false
         pasted = ""

@@ -51,16 +51,8 @@ final class SmokeUITests: XCTestCase {
         for _ in 0..<3 where resize.value as? String != "Expanded" { resize.tap() }
         XCTAssertEqual(resize.value as? String, "Expanded")
 
-        let home = app.buttons["shortcut-Home"]
-        XCTAssertTrue(reveal(home, in: app, scrollArea: app.collectionViews.firstMatch, up: false))
         let coordinates = app.buttons["coordinatesButton"]
-        let rowY = home.frame.midY - app.frame.minY
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0))
-            .withOffset(CGVector(dx: 0, dy: rowY))
-        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0))
-            .withOffset(CGVector(dx: 0, dy: rowY))
-        for _ in 0..<3 where !coordinates.isHittable { start.press(forDuration: 0.05, thenDragTo: end) }
-        XCTAssertTrue(coordinates.isHittable)
+        XCTAssertTrue(reveal(coordinates, in: app, scrollArea: app.collectionViews.firstMatch))
         coordinates.tap()
     }
 
