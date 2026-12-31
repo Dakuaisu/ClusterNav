@@ -110,7 +110,8 @@ internal enum class SubScreen {
     NOTIFICATION_CONSENT,
     HAZARD_PACKS,
     CRASH_SAFETY,
-    GARAGE
+    GARAGE,
+    VAULT
 }
 
 internal data class IntentHandlerTarget(
@@ -127,13 +128,14 @@ internal fun previousSubScreen(
 ): SubScreen = when (current) {
     SubScreen.VOICE_PICKER, SubScreen.LICENCES, SubScreen.HAZARD_PACKS, SubScreen.CRASH_SAFETY -> SubScreen.SETTINGS
     SubScreen.GARAGE -> SubScreen.NONE
+    SubScreen.VAULT -> SubScreen.GARAGE
     SubScreen.HANDLEBAR_BUTTONS -> handlebarReturn
     SubScreen.OFFLINE_MAPS -> offlineMapsReturn
     SubScreen.MAP_CREDITS -> mapCreditsReturn
     else -> SubScreen.NONE
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : androidx.fragment.app.FragmentActivity() {
     private val container: AppContainer
         get() = (application as ClusterNavApplication).container
 
@@ -203,7 +205,9 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         container.isAppInForeground = true
+        container.currentActivityRef = java.lang.ref.WeakReference(this)
         container.locationSource.setForeground(true)
+        container.documentVault.sceneChanged(active = true, background = false)
         container.crashWatch.refreshMotionStatus()
         container.crashWatch.catchUp()
         container.groupRide.checkConnection()
@@ -213,6 +217,10 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         container.isAppInForeground = false
         container.locationSource.setForeground(false)
+        container.documentVault.sceneChanged(active = false, background = true)
+        if (container.currentActivityRef?.get() === this) {
+            container.currentActivityRef = null
+        }
         super.onStop()
     }
 
@@ -970,8 +978,13 @@ private fun AppShell(
                         reminders = container.garageReminders,
                         rememberedBikeId = container.bikeLink.rememberedBikeId.collectAsState().value,
                         rememberedBikeName = container.bikeLink.rememberedBikeName.collectAsState().value,
-                        onOpenVault = { },
+                        onOpenVault = { sub = SubScreen.VAULT },
                         onBack = { sub = SubScreen.NONE }
+                    )
+                    SubScreen.VAULT -> com.clusternav.android.ui.vault.VaultScreen(
+                        vault = container.documentVault,
+                        isSceneActive = container.isAppInForeground,
+                        onBack = { sub = SubScreen.GARAGE }
                     )
                     SubScreen.VOICE_PICKER -> VoicePickerScreen(
                         voice = container.voiceGuide,

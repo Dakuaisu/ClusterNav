@@ -204,6 +204,7 @@ dependencies {
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.glance.material3)
     implementation(libs.androidx.sqlite.bundled)
+    implementation(libs.androidx.biometric)
 
     implementation(libs.okhttp)
     implementation(libs.maplibre)

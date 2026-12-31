@@ -23,6 +23,11 @@ import com.clusternav.android.safety.CrashWatch
 import com.clusternav.android.safety.SystemCrashAlarm
 import com.clusternav.android.safety.SystemCrashMotion
 import com.clusternav.android.safety.SystemCrashNotifications
+import com.clusternav.android.vault.AndroidVaultKeyStore
+import com.clusternav.android.vault.DocumentVault
+import com.clusternav.android.vault.VaultExpiryReminders
+import androidx.fragment.app.FragmentActivity
+import java.lang.ref.WeakReference
 import com.clusternav.android.location.AndroidLocationSource
 import com.clusternav.android.navigation.OnDeviceRouter
 import com.clusternav.android.navigation.OwnNavigationController
@@ -155,6 +160,18 @@ class AppContainer(
     val garageStore = GarageStore(appContext.noBackupFilesDir, prefs)
     val reminderScheduler = WorkManagerReminderScheduler(appContext, nowMs = { clock.wallNowMs })
     val garageReminders = GarageReminders(garageStore, reminderScheduler, prefs)
+    var currentActivityRef: WeakReference<FragmentActivity>? = null
+    val vaultExpiryReminders = VaultExpiryReminders(reminderScheduler, prefs, nowMs = { clock.wallNowMs })
+    val documentVault = DocumentVault(
+        storageDir = appContext.noBackupFilesDir,
+        keys = AndroidVaultKeyStore(
+            context = appContext,
+            folder = java.io.File(appContext.noBackupFilesDir, "Vault"),
+            activityProvider = { currentActivityRef?.get() }
+        ),
+        scope = appScope,
+        reminders = vaultExpiryReminders
+    )
     val roadAlerts = RoadAlertsCoordinator(
         context = appContext,
         store = hazardPackStore,
