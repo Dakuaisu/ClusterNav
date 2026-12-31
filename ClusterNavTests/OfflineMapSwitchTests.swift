@@ -89,14 +89,26 @@ struct OfflineMapSwitchTests {
         controller.rideMapAppeared()
         rider(at: outside)
         #expect(!controller.isShown && world.surfaces.isEmpty)
+        #expect(controller.unavailable == .coverage)
     }
 
     @Test func withoutAPositionTheAppleMapStays() {
         controller.rideMapAppeared()
         rider(at: nil)
         #expect(!controller.isShown)
+        #expect(controller.unavailable == .position)
         rider(at: inside)
-        #expect(controller.isShown)
+        #expect(controller.isShown && controller.unavailable == nil)
+    }
+
+    @Test func aMovedMapIsNotFollowingUntilItsSceneReturnsToTheRider() {
+        var scene = OfflineMapScene()
+        scene.framing = .free
+        controller.show(scene)
+        #expect(controller.mapNotFollowing)
+        scene.framing = .rider
+        controller.show(scene)
+        #expect(!controller.mapNotFollowing)
     }
 
     @Test func aPositionThatIsNoLongerFreshStillChoosesTheMap() {
@@ -198,6 +210,7 @@ struct OfflineMapSwitchTests {
         controller.rideMapAppeared()
         rider(at: inside)
         #expect(!controller.isShown && controller.hostView == nil && !controller.wouldShow)
+        #expect(controller.unavailable == .unreadable)
     }
 
     /// The library draws nothing for one and says nothing, so the file is looked at first.
@@ -299,6 +312,7 @@ struct OfflineMapSwitchTests {
         h.connectivity.set(false)
         scene(h, withheld: true)
         #expect(RideMap.hint(for: h.model) == "Apple route - not drawn on the offline map")
+        #expect(RideMap.hint(for: h.model, groupActive: true) == "Apple route - not drawn on the offline map")
         scene(h, withheld: false)
         #expect(RideMap.hint(for: h.model) == nil)
     }
