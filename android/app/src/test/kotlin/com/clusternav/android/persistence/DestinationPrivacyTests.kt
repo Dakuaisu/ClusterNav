@@ -142,6 +142,7 @@ class DestinationPrivacyTests {
             store.begin(activeId, nowMs, about = RideAbout(title = "Secret Draft", isFree = false, inGroup = false))
             store.add(activeId, TrackPoint(coord.latitude, coord.longitude, nowMs), nowMs)
             store.checkpoint(activeId, nowMs)
+            store.awaitPendingWrites()
             val activeFile = File(tracksDir, "${activeId.raw}.json")
             assertTrue(activeFile.exists())
             val blocker2 = File(tracksDir, "${activeId.raw}.json.new")

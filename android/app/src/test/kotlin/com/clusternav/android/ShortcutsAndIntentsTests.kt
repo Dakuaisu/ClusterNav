@@ -225,7 +225,8 @@ class ShortcutsAndIntentsTests {
     fun previousSubScreenMapsEverySubScreenAndPreservesReturnTargets() {
         for (sub in SubScreen.entries) {
             val expected = when (sub) {
-                SubScreen.VOICE_PICKER, SubScreen.LICENCES -> SubScreen.SETTINGS
+                SubScreen.VOICE_PICKER, SubScreen.LICENCES, SubScreen.HAZARD_PACKS, SubScreen.CRASH_SAFETY -> SubScreen.SETTINGS
+                SubScreen.VAULT -> SubScreen.GARAGE
                 SubScreen.HANDLEBAR_BUTTONS -> SubScreen.SETTINGS
                 SubScreen.OFFLINE_MAPS -> SubScreen.SETTINGS
                 SubScreen.MAP_CREDITS -> SubScreen.SETTINGS
