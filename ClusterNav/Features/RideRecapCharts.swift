@@ -88,7 +88,7 @@ struct RideChartSeries: Sendable {
     }
 
     func nearestIndex(to date: Date) -> Int? {
-        guard !samples.isEmpty, date.timeIntervalSinceReferenceDate.isFinite else { return nil }
+        guard !samples.isEmpty, date.timeIntervalSinceReferenceDate.isFinite, gap(at: date) == nil else { return nil }
         var low = 0, high = samples.count
         while low < high {
             let middle = (low + high) / 2
@@ -99,6 +99,19 @@ struct RideChartSeries: Sendable {
         let before = date.timeIntervalSince(samples[low - 1].timestamp)
         let after = samples[low].timestamp.timeIntervalSince(date)
         return before <= after ? low - 1 : low
+    }
+
+    func gap(at date: Date) -> (previous: RideChartPoint, next: RideChartPoint)? {
+        guard date.timeIntervalSinceReferenceDate.isFinite else { return nil }
+        var low = 0, high = samples.count
+        while low < high {
+            let middle = (low + high) / 2
+            if samples[middle].timestamp < date { low = middle + 1 } else { high = middle }
+        }
+        guard low > 0, low < samples.count else { return nil }
+        let previous = samples[low - 1], next = samples[low]
+        guard previous.timestamp < date, date < next.timestamp, previous.segment != next.segment else { return nil }
+        return (previous, next)
     }
 
     private static func downsample(_ readings: [RideChartPoint]) -> [RideChartPoint] {
@@ -146,7 +159,7 @@ struct RideRecapCharts: View {
             if let data {
                 RideMetricChart(metric: .speed, series: data.speed)
                 RideMetricChart(metric: .elevation, series: data.elevation)
-                Text("Drag to inspect the nearest recorded reading. Lines stop at recording or sensor gaps. GPS elevation can be approximate.")
+                Text("Drag or use the reading buttons to inspect recorded values. Lines stop at recording or sensor gaps. GPS elevation can be approximate.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 if data.speed.samples.count > data.speed.plotPoints.count ||
@@ -183,11 +196,19 @@ struct RideMetricChart: View {
     }
 
     var body: some View {
+        let gap = selection.flatMap { series.gap(at: $0) }
         let selected = selection.flatMap { series.nearestIndex(to: $0) }.map { series.samples[$0] }
         VStack(alignment: .leading, spacing: 8) {
             Text(metric.title).font(.subheadline.weight(.semibold))
             if let domain = series.domain {
-                if let selected {
+                if let gap {
+                    Text("No reading in this gap")
+                        .font(.subheadline.weight(.semibold))
+                    Text("Previous: \(reading(gap.previous))")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text("Next: \(reading(gap.next))")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else if let selected {
                     Text(metric.formatted(selected.value))
                         .font(.title3.weight(.semibold))
                         .monospacedDigit()
@@ -218,6 +239,9 @@ struct RideMetricChart: View {
                         PointMark(x: .value("Time", selected.timestamp), y: .value(metric.title, selected.value))
                             .symbolSize(50)
                             .foregroundStyle(.tint)
+                    } else if gap != nil, let selection {
+                        RuleMark(x: .value("Selected time", selection))
+                            .foregroundStyle(Color.secondary)
                     }
                 }
                 .chartXScale(domain: domain)
@@ -228,10 +252,16 @@ struct RideMetricChart: View {
                 .frame(height: 160)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text("\(metric.title) chart"))
-                .accessibilityValue(Text(accessibilityValue(selected)))
-                .accessibilityHint(Text("Swipe up or down to inspect recorded readings."))
+                .accessibilityValue(Text(accessibilityValue(selected, gap: gap)))
+                .accessibilityHint(Text("Swipe up or down for individual readings. Use actions to move by ten per cent of readings."))
                 .accessibilityAdjustableAction { adjust($0) }
+                .accessibilityAction(named: "Previous ten per cent of readings") { move(-1, amount: max(1, series.samples.count / 10)) }
+                .accessibilityAction(named: "Next ten per cent of readings") { move(1, amount: max(1, series.samples.count / 10)) }
                 .accessibilityIdentifier("ride\(metric.title)Chart")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 16) { readingButtons }
+                    VStack(alignment: .leading, spacing: 0) { readingButtons }
+                }
             } else {
                 Text("\(metric.title) was not recorded for this ride.")
                     .font(.subheadline)
@@ -241,20 +271,42 @@ struct RideMetricChart: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func accessibilityValue(_ point: RideChartPoint?) -> String {
+    @ViewBuilder private var readingButtons: some View {
+        Button("Previous reading") { move(-1) }
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("previous\(metric.title)Reading")
+        Button("Next reading") { move(1) }
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("next\(metric.title)Reading")
+    }
+
+    private func reading(_ point: RideChartPoint) -> String {
+        "\(metric.formatted(point.value)), \(point.timestamp.formatted(date: .abbreviated, time: .standard))"
+    }
+
+    private func accessibilityValue(_ point: RideChartPoint?, gap: (previous: RideChartPoint, next: RideChartPoint)?) -> String {
+        if let gap { return "No reading in this gap. Previous: \(reading(gap.previous)). Next: \(reading(gap.next))." }
         guard let point else { return "\(series.samples.count) recorded readings, in \(metric.unit)" }
-        return "\(metric.formatted(point.value)), \(point.timestamp.formatted(date: .abbreviated, time: .standard))"
+        return reading(point)
     }
 
     private func adjust(_ direction: AccessibilityAdjustmentDirection) {
-        guard !series.samples.isEmpty else { return }
-        let current = selection.flatMap { series.nearestIndex(to: $0) }
-        let index: Int
         switch direction {
-        case .increment: index = min((current ?? -1) + 1, series.samples.count - 1)
-        case .decrement: index = max((current ?? series.samples.count) - 1, 0)
+        case .increment: move(1)
+        case .decrement: move(-1)
         @unknown default: return
         }
+    }
+
+    private func move(_ direction: Int, amount: Int = 1) {
+        guard !series.samples.isEmpty else { return }
+        if let selection, let gap = series.gap(at: selection) {
+            self.selection = (direction > 0 ? gap.next : gap.previous).timestamp
+            return
+        }
+        let current = selection.flatMap { series.nearestIndex(to: $0) }
+        let initial = direction > 0 ? -amount : series.samples.count - 1 + amount
+        let index = min(max((current ?? initial) + direction * amount, 0), series.samples.count - 1)
         selection = series.samples[index].timestamp
     }
 }
