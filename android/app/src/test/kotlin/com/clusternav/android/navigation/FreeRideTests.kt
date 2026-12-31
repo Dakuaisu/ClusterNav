@@ -22,7 +22,10 @@ import com.clusternav.android.persistence.RideSettingsStore
 import com.clusternav.android.service.RideForegroundService
 import com.clusternav.android.ui.ride.FreeRideOverlay
 import com.clusternav.android.voice.AndroidVoiceGuide
+import com.clusternav.core.destinations.Coordinate
 import com.clusternav.core.domain.ManualClock
+import com.clusternav.core.session.DestinationProvenance
+import com.clusternav.core.session.RideDestination
 import com.clusternav.core.session.SessionCoordinator
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -281,6 +284,80 @@ class FreeRideTests {
             assertTrue("Starting simulation during Just ride must stop queued group speech", stopCount > beforeSim)
         } finally {
             nav.shutdown()
+        }
+    }
+
+    @Test
+    fun proposePlanToAndRideRouteAreRefusedDuringFreeRideAndActivePhasesAndRestoreInboxItem() {
+        val dir = Files.createTempDirectory("freeride-refuse-").toFile()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        val lm = shadowOf(app.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
+        lm.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        val clock = ManualClock()
+        val scope = TestScope(StandardTestDispatcher())
+        val settings = RideSettingsStore(app)
+        settings.update { it.copy(simulationMode = false, recordRideHistory = false, recordGpsTracks = false) }
+        val packs = OfflinePackStore(File(dir, "packs"), catalogueAddress = null, scope = scope)
+        val router = OnDeviceRouter(FakeRoutingPackSource(FakeRawRouteEngine.sampleTiles(File(dir, "tiles"))), FakeRawRouteEngine(), scope)
+        val location = AndroidLocationSource(app, clock)
+        val coord = SessionCoordinator(clock)
+        val bike = ScriptedBikeTransport(clock, coord)
+        val recovery = RecoveryStore(File(dir, "rec"), isEnabled = { false })
+        val inbox = com.clusternav.android.persistence.IncomingInbox(File(dir, "inbox"))
+        val routeLibrary = com.clusternav.android.persistence.RouteLibrary(File(dir, "routes").apply { mkdirs() })
+        val gpxPts = (0..5).map { i -> Coordinate.of(28.6000 + i * 0.001, 77.2000)!! }
+        val gpx = com.clusternav.core.routing.GPXFile.parse(
+            com.clusternav.core.routing.GPXExport.route("Loop", gpxPts, emptyList(), emptyList()).toByteArray(Charsets.UTF_8)
+        )
+        routeLibrary.add(gpx, "Loop", clock.wallNowMs)
+        val savedRef = com.clusternav.core.session.SavedRouteRef(routeLibrary.routes.value.first().id, reversed = false)
+        val voice = AndroidVoiceGuide(app, clock, speechSink = { _, _ -> }, stopSink = {})
+        val nav = OwnNavigationController(
+            app, clock, location, router, packs, coord, bike, settings, recovery, voice, scope,
+            routeLibrary = routeLibrary,
+            incomingInbox = inbox
+        )
+        var freeRideEnded = 0
+        nav.onFreeRideEnded = { _, _, _, _, _ -> freeRideEnded += 1; false }
+        try {
+            val dest = RideDestination(coordinate = Coordinate.of(28.6100, 77.2050)!!, label = "Meet", provenance = DestinationProvenance.SHARED)
+            val inboxId = inbox.add(
+                com.clusternav.android.persistence.IncomingItem(
+                    text = "meet",
+                    receivedAtMs = clock.wallNowMs,
+                    coordinate = dest.coordinate,
+                    label = "Meet",
+                    provenance = DestinationProvenance.SHARED
+                ),
+                nowMs = clock.wallNowMs
+            ).id
+            inbox.setStatus(inboxId, com.clusternav.android.persistence.IncomingStatus.RESERVED)
+
+            nav.startFreeRide(recording = false)
+            assertEquals(OwnRidePhase.FREE_RIDE, nav.ui.value.phase)
+
+            nav.propose(dest.coordinate, "Meet", DestinationProvenance.SHARED, inboxItemId = inboxId)
+            assertEquals("propose during FREE_RIDE must be refused", OwnRidePhase.FREE_RIDE, nav.ui.value.phase)
+            assertEquals(
+                "Refused propose must restore inbox item to PENDING",
+                com.clusternav.android.persistence.IncomingStatus.PENDING,
+                inbox.items.value.first { it.id == inboxId }.status
+            )
+
+            nav.planTo(dest)
+            assertEquals("planTo during FREE_RIDE must be refused", OwnRidePhase.FREE_RIDE, nav.ui.value.phase)
+
+            nav.rideRoute(savedRef)
+            assertEquals("rideRoute during FREE_RIDE must be refused", OwnRidePhase.FREE_RIDE, nav.ui.value.phase)
+            assertEquals("FREE_RIDE must not have been torn down", 0, freeRideEnded)
+
+            nav.endRide(userEnded = true)
+            assertEquals(OwnRidePhase.IDLE, nav.ui.value.phase)
+            assertEquals(1, freeRideEnded)
+        } finally {
+            nav.shutdown()
+            dir.deleteRecursively()
         }
     }
 }

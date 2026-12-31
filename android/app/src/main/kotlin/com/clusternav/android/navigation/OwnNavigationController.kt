@@ -437,6 +437,13 @@ class OwnNavigationController(
         tickerJob = null
     }
 
+    private fun isRidePhaseActive(): Boolean = _ui.value.phase in setOf(
+        OwnRidePhase.NAVIGATING,
+        OwnRidePhase.AT_STOP,
+        OwnRidePhase.ARRIVED,
+        OwnRidePhase.FREE_RIDE
+    )
+
     fun propose(
         coordinate: Coordinate,
         label: String,
@@ -444,6 +451,10 @@ class OwnNavigationController(
         stops: List<RideDestination> = emptyList(),
         inboxItemId: String? = null
     ) {
+        if (isRidePhaseActive()) {
+            inboxItemId?.let { incomingInbox?.setStatus(it, IncomingStatus.PENDING) }
+            return
+        }
         val prevPendingId = _ui.value.pendingDestination?.inboxItemId
         if (prevPendingId != null && prevPendingId != inboxItemId) {
             incomingInbox?.setStatus(prevPendingId, IncomingStatus.PENDING)
@@ -584,6 +595,7 @@ class OwnNavigationController(
         overrideContext: RideContext? = null,
         preserveBlockedRoads: Boolean = false
     ) {
+        if (isRidePhaseActive()) return
         val s = settingsStore.settings.value
         if (s.simulationMode) {
             _ui.value = _ui.value.copy(routeMessage = "Turn off Simulation mode to ride a saved route.")
@@ -966,6 +978,7 @@ class OwnNavigationController(
         overrideContext: RideContext? = null,
         preserveBlockedRoads: Boolean = false
     ) {
+        if (isRidePhaseActive()) return
         val s = settingsStore.settings.value
         val ctx = overrideContext ?: RideContext.of(
             id = RideId(),

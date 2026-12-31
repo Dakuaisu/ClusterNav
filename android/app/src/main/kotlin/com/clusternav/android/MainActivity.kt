@@ -323,7 +323,8 @@ class MainActivity : ComponentActivity() {
             val phase = container.ownNavigation.ui.value.phase
             if (phase != com.clusternav.android.navigation.OwnRidePhase.NAVIGATING &&
                 phase != com.clusternav.android.navigation.OwnRidePhase.FREE_RIDE &&
-                phase != com.clusternav.android.navigation.OwnRidePhase.AT_STOP
+                phase != com.clusternav.android.navigation.OwnRidePhase.AT_STOP &&
+                phase != com.clusternav.android.navigation.OwnRidePhase.ARRIVED
             ) {
                 requestedSub.value = SubScreen.NONE
                 requestedGroupSheet.value = false
@@ -348,7 +349,8 @@ class MainActivity : ComponentActivity() {
             val phase = container.ownNavigation.ui.value.phase
             val isBusy = phase == com.clusternav.android.navigation.OwnRidePhase.NAVIGATING ||
                 phase == com.clusternav.android.navigation.OwnRidePhase.FREE_RIDE ||
-                phase == com.clusternav.android.navigation.OwnRidePhase.AT_STOP
+                phase == com.clusternav.android.navigation.OwnRidePhase.AT_STOP ||
+                phase == com.clusternav.android.navigation.OwnRidePhase.ARRIVED
             when (host) {
                 "home" -> {
                     target.onCloseOverlay()
@@ -874,19 +876,30 @@ private fun AppShell(
 
     if (showGroupSheet && container.groupRide.isAvailable) {
         val ownUi by container.ownNavigation.ui.collectAsState()
+        val allowGroupNavigation = ownUi.phase !in setOf(
+            com.clusternav.android.navigation.OwnRidePhase.NAVIGATING,
+            com.clusternav.android.navigation.OwnRidePhase.FREE_RIDE,
+            com.clusternav.android.navigation.OwnRidePhase.AT_STOP,
+            com.clusternav.android.navigation.OwnRidePhase.ARRIVED,
+            com.clusternav.android.navigation.OwnRidePhase.CONFIRMING
+        )
         GroupSheet(
             controller = container.groupRide,
             onDismiss = { showGroupSheet = false },
-            onFollowSharedPlan = { plan ->
-                val dest = plan.places.lastOrNull() ?: return@GroupSheet
-                val stops = plan.places.dropLast(1).map {
-                    RideDestination(coordinate = it.at, label = it.label, provenance = DestinationProvenance.SHARED)
+            onFollowSharedPlan = if (allowGroupNavigation) {
+                { plan ->
+                    val dest = plan.places.lastOrNull() ?: return@GroupSheet
+                    val stops = plan.places.dropLast(1).map {
+                        RideDestination(coordinate = it.at, label = it.label, provenance = DestinationProvenance.SHARED)
+                    }
+                    container.ownNavigation.planTo(
+                        destination = RideDestination(coordinate = dest.at, label = dest.label, provenance = DestinationProvenance.SHARED),
+                        stops = stops
+                    )
+                    tab = MainTab.RIDE
                 }
-                container.ownNavigation.planTo(
-                    destination = RideDestination(coordinate = dest.at, label = dest.label, provenance = DestinationProvenance.SHARED),
-                    stops = stops
-                )
-                tab = MainTab.RIDE
+            } else {
+                null
             },
             currentPosition = ownUi.riderSample?.coordinate,
             currentDestination = ownUi.destination?.let { it.coordinate to it.label },
@@ -894,9 +907,13 @@ private fun AppShell(
                 ownUi.stops.forEach { add(it.coordinate to it.label) }
                 ownUi.destination?.let { add(it.coordinate to it.label) }
             },
-            onRideToMeet = { coord ->
-                container.ownNavigation.propose(coord, "Meeting point", DestinationProvenance.SHARED)
-                tab = MainTab.RIDE
+            onRideToMeet = if (allowGroupNavigation) {
+                { coord ->
+                    container.ownNavigation.propose(coord, "Meeting point", DestinationProvenance.SHARED)
+                    tab = MainTab.RIDE
+                }
+            } else {
+                null
             }
         )
     }

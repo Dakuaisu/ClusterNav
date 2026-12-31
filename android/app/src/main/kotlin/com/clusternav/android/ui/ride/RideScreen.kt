@@ -419,7 +419,7 @@ fun RideScreen(
                     creditStartPadding = if (showPlanningPanel && isWidePanel) panelWidthDp + 22.dp else 10.dp,
                     creditBottomPadding = mapCreditBottom,
                     onLongPress = { coord ->
-                        if (ownState.phase != OwnRidePhase.NAVIGATING) {
+                        if (ownState.phase == OwnRidePhase.IDLE || ownState.phase == OwnRidePhase.PREVIEW) {
                             scope.launch {
                                 val name = placeLookup.reverse(coord) ?: String.format(java.util.Locale.ROOT, "%.5f, %.5f", coord.latitude, coord.longitude)
                                 val picked = RideDestination(
@@ -427,10 +427,10 @@ fun RideScreen(
                                     label = name,
                                     provenance = DestinationProvenance.MAP_SELECTION
                                 )
-                                if (ownState.phase == OwnRidePhase.PREVIEW) {
-                                    previewLongPressedPlace = picked
-                                } else {
-                                    ownNav.propose(coord, name, DestinationProvenance.MAP_SELECTION)
+                                when (ownNav.ui.value.phase) {
+                                    OwnRidePhase.PREVIEW -> previewLongPressedPlace = picked
+                                    OwnRidePhase.IDLE -> ownNav.propose(coord, name, DestinationProvenance.MAP_SELECTION)
+                                    else -> Unit
                                 }
                             }
                         }
