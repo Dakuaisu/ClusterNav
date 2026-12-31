@@ -81,6 +81,7 @@ final class AppModel {
         let id: RideID
         let startedAt: Date
         var metres = 0.0
+        var hasUsableFix = false
     }
 
     /// A rider-visible route calculation during a ride (reroute or replacement).
@@ -683,6 +684,11 @@ final class AppModel {
             if freeRide != nil {
                 freeRideTotals.add(fix.fix)
                 freeRide?.metres = freeRideTotals.estimatedMetres
+                if let startedAt = freeRide?.startedAt, fix.sample.timestamp >= startedAt,
+                   (0...RideHealthEvaluator.maxGuidanceAccuracy).contains(fix.sample.horizontalAccuracy),
+                   clock.now >= fix.measuredAt, clock.now < fix.expiresAt {
+                    freeRide?.hasUsableFix = true
+                }
                 tracks.add(fix.sample, now: now)
                 liveActivity.updateFree(metres: freeRideTotals.estimatedMetres, recording: isRecording)
             }
@@ -2465,10 +2471,6 @@ final class AppModel {
         liveActivity.end()
         stage = .choosing
         group.leave()
-        // Straight to what was recorded, if anything was.
-        if history.rides.contains(where: { $0.id == ride.id }) || tracks.tracks.contains(where: { $0.id == ride.id }) {
-            selectedTab = .history
-        }
         updateHealth()
     }
 

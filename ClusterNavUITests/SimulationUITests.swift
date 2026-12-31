@@ -80,6 +80,14 @@ final class SimulationUITests: XCTestCase {
         use.tap()
     }
 
+    private func capture(_ name: String) {
+        Thread.sleep(forTimeInterval: 1)
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = name
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
     func testNoKeyLaunchShowsSimulationBadge() {
         XCTAssertTrue(app.staticTexts["simulationBadge"].waitForExistence(timeout: 5)
                       || app.descendants(matching: .any)["simulationBadge"].exists)
@@ -145,14 +153,68 @@ final class SimulationUITests: XCTestCase {
         let stop = app.buttons["stopButton"], cockpit = app.buttons["cockpitToggle"]
         XCTAssertTrue(stop.waitForExistence(timeout: 20))
         XCTAssertTrue(stop.isHittable && app.frame.contains(stop.frame), "in sight without scrolling")
+        capture("ride-map-largest")
         cockpit.tap()
         XCTAssertEqual(cockpit.label, "Show map")
         XCTAssertTrue(stop.isHittable && app.frame.contains(stop.frame))
+        capture("ride-cockpit-largest")
         stop.tap()
         let question = app.alerts["End this ride?"]
         XCTAssertTrue(question.waitForExistence(timeout: 20))
         question.buttons["End ride"].tap()
         XCTAssertTrue(app.textFields["searchField"].waitForExistence(timeout: 20))
+    }
+
+    func testJustRideCanStartAndEndWithoutRecording() {
+        checkJustRide(largestText: false)
+    }
+
+    func testJustRideCanStartAndEndAtLargestText() {
+        checkJustRide(largestText: true)
+    }
+
+    private func checkJustRide(largestText: Bool) {
+        app.terminate()
+        app.launchArguments = ["-hasCompletedOnboarding", "YES", "-simulationMode", "NO", "-disableLiveActivity", "YES",
+                               "-rideTracksEnabled", "NO", "-garageUITest", UUID().uuidString]
+        if largestText {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        }
+        app.launch()
+        let resize = app.buttons["Resize ride planning panel"]
+        XCTAssertTrue(resize.waitForExistence(timeout: 10))
+        for _ in 0..<3 where resize.value as? String != "Expanded" { resize.tap() }
+        let justRide = app.buttons["justRideButton"]
+        XCTAssertTrue(reveal(justRide, in: app.collectionViews.firstMatch))
+        justRide.tap()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.buttons["Allow While Using App"]
+        if allow.waitForExistence(timeout: 3) {
+            allow.tap()
+            XCTAssertTrue(reveal(justRide, in: app.collectionViews.firstMatch))
+            justRide.tap()
+        }
+        let recording = app.alerts["Record this ride?"]
+        XCTAssertTrue(recording.waitForExistence(timeout: 10))
+        recording.buttons["Ride without recording"].tap()
+        let end = app.buttons["endFreeRideButton"]
+        XCTAssertTrue(end.waitForExistence(timeout: 10) && end.isHittable)
+        XCTAssertTrue(app.descendants(matching: .any)["freeRideSpeed"].exists)
+        capture(largestText ? "just-ride-largest" : "just-ride-normal")
+        if largestText {
+            app.buttons["freeRideDetailsButton"].tap()
+            XCTAssertTrue(app.navigationBars["Ride details"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.descendants(matching: .any)["freeRideMetric-Distance"].exists)
+            app.buttons["Done"].tap()
+        }
+        end.tap()
+        let question = app.alerts["End this ride?"]
+        XCTAssertTrue(question.waitForExistence(timeout: 5))
+        question.buttons["End ride"].tap()
+        let ended = app.alerts["Ride ended"]
+        XCTAssertTrue(ended.waitForExistence(timeout: 10))
+        XCTAssertTrue(ended.staticTexts["Ride ended — nothing was saved."].exists)
+        ended.buttons["Done"].tap()
     }
 
     func testCockpitToggleKeepsTheRideAndReturnsToMap() {
@@ -168,11 +230,26 @@ final class SimulationUITests: XCTestCase {
         let recenter = app.buttons["recenterMapButton"]
         let cockpit = app.buttons["cockpitToggle"]
         XCTAssertTrue(turn.waitForExistence(timeout: 5))
+        XCTAssertTrue(turn.label.contains("Continue straight in"), turn.label)
         XCTAssertTrue(recenter.waitForExistence(timeout: 5))
+        capture("ride-map-normal")
+        for identifier in ["cockpitToggle", "repeatInstructionButton", "roadBlockedButton", "stopButton"] {
+            let button = app.buttons[identifier]
+            XCTAssertTrue(button.exists, identifier)
+            XCTAssertGreaterThanOrEqual(button.frame.width, 60, identifier)
+            XCTAssertGreaterThanOrEqual(button.frame.height, 60, identifier)
+        }
         XCTAssertEqual(cockpit.label, "Show cockpit")
         cockpit.tap()
         XCTAssertEqual(cockpit.label, "Show map")
         XCTAssertTrue(turn.waitForExistence(timeout: 5))
+        XCTAssertTrue(turn.isHittable, "the cue stays in view without scrolling")
+        capture("ride-cockpit-normal")
+        for identifier in ["cockpitToggle", "repeatInstructionButton", "roadBlockedButton", "stopButton"] {
+            let button = app.buttons[identifier]
+            XCTAssertGreaterThanOrEqual(button.frame.width, 60, identifier)
+            XCTAssertGreaterThanOrEqual(button.frame.height, 60, identifier)
+        }
         XCTAssertTrue(recenter.waitForNonExistence(timeout: 5), "Cockpit replaces the map")
         XCTAssertFalse(app.tabBars.firstMatch.isHittable, "Cockpit hides the tab bar")
 
@@ -304,8 +381,7 @@ final class SimulationUITests: XCTestCase {
         XCTAssertTrue(reveal(app.switches["avoidTollsToggle"]))
         XCTAssertFalse(app.buttons["testAudioButton"].exists)
         let simulation = app.switches["settingsSimulationToggle"]
-        for _ in 0..<4 where !simulation.isHittable { app.swipeUp() }
-        XCTAssertTrue(simulation.isHittable, "Simulation is in Ride settings")
+        XCTAssertTrue(reveal(simulation, attempts: 12), "Simulation is in Ride settings")
         app.buttons["Done"].tap()
     }
 
