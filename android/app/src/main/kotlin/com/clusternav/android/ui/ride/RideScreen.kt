@@ -128,7 +128,8 @@ fun RideScreen(
     groupFriendMarkers: List<MapPin> = emptyList(),
     showGroupButton: Boolean = false,
     relayHost: String? = com.clusternav.android.BuildConfig.RELAY_HOST.takeIf { it.isNotBlank() },
-    onOpenGroupInvite: ((com.clusternav.core.group.GroupLink) -> Unit)? = null
+    onOpenGroupInvite: ((com.clusternav.core.group.GroupLink) -> Unit)? = null,
+    isVisible: Boolean = true
 ) {
     val settings by settingsStore.settings.collectAsState()
     val ownState by ownNav.ui.collectAsState()
@@ -159,10 +160,12 @@ fun RideScreen(
         ownNav.startSelectedRoute()
     }
 
-    DisposableEffect(settings.navigationMode) {
-        val acquired = settings.navigationMode == NavigationMode.OWN_NAVIGATION
+    DisposableEffect(ownNav, settings.navigationMode, isVisible) {
+        val acquired = isVisible && settings.navigationMode == NavigationMode.OWN_NAVIGATION
         if (acquired) {
             ownNav.setRideTabVisible(true)
+        } else {
+            ownNav.setRideTabVisible(false)
         }
         onDispose {
             if (acquired) {

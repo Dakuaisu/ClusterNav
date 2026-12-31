@@ -340,9 +340,13 @@ class OwnNavigationController(
     fun setRideTabVisible(visible: Boolean) {
         if (visible) {
             location.acquire(LocationOwner.RIDE_TAB)
+            if (waitingPlan != null) {
+                location.acquire(LocationOwner.PLANNING)
+            }
             onLocationPermissionChanged()
         } else {
             location.release(LocationOwner.RIDE_TAB)
+            location.release(LocationOwner.PLANNING)
         }
     }
 
@@ -1135,7 +1139,7 @@ class OwnNavigationController(
             )
             return
         }
-        waitingPlan = null
+        clearWaitingPlan()
         val target = ctx.activeTarget
 
         if (!router.canRoute(origin, target.coordinate)) {

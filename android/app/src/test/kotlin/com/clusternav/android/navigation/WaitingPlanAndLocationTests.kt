@@ -200,4 +200,53 @@ class WaitingPlanAndLocationTests {
         assertEquals("Expected network fallback sample", 2, samples.size)
         location.stop()
     }
+
+    @Test
+    fun hidingRideTabReleasesRideAndPlanningGpsAndPlanningReleasesOnceOriginFound() {
+        val dir = createTempDirectory("tab-gps-").toFile()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val lm = shadowOf(app.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
+        lm.setLocationEnabled(true)
+        lm.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        val clock = ManualClock(initialWallMs = 1_700_000_000_000L)
+        val scope = TestScope(StandardTestDispatcher())
+        val settings = RideSettingsStore(app).apply { update { it.copy(simulationMode = false) } }
+        val tiles = FakeRawRouteEngine.sampleTiles(File(dir, "tiles"))
+        val packs = OfflinePackStore(File(dir, "packs"), catalogueAddress = null, scope = scope)
+        val router = OnDeviceRouter(FakeRoutingPackSource(tiles), FakeRawRouteEngine(), scope)
+        val location = AndroidLocationSource(app, clock).apply { setForeground(true) }
+        val coord = SessionCoordinator(clock)
+        val bike = ScriptedBikeTransport(clock, coord)
+        val recovery = RecoveryStore(File(dir, "rec")) { false }
+        val voice = AndroidVoiceGuide(app, clock, speechSink = { _, _ -> }, stopSink = {})
+        val nav = OwnNavigationController(app, clock, location, router, packs, coord, bike, settings, recovery, voice, scope)
+        try {
+            nav.setRideTabVisible(true)
+            assertTrue(location.activeOwners.contains(LocationOwner.RIDE_TAB))
+            val dest = RideDestination(coordinate = Coordinate.of(28.6100, 77.2050)!!, label = "Fort", provenance = DestinationProvenance.MANUAL)
+            nav.planTo(dest)
+            assertTrue("Waiting for GPS should hold PLANNING while Ride tab is visible", location.activeOwners.contains(LocationOwner.PLANNING))
+
+            // Hiding Ride tab (Settings overlay or another tab) releases both RIDE_TAB and PLANNING.
+            nav.setRideTabVisible(false)
+            assertFalse("Hidden Ride tab must release RIDE_TAB", location.activeOwners.contains(LocationOwner.RIDE_TAB))
+            assertFalse("Hidden Ride tab must release PLANNING", location.activeOwners.contains(LocationOwner.PLANNING))
+
+            // Returning to Ride tab re-acquires PLANNING because waitingPlan is still pending.
+            nav.setRideTabVisible(true)
+            assertTrue(location.activeOwners.contains(LocationOwner.RIDE_TAB))
+            assertTrue(location.activeOwners.contains(LocationOwner.PLANNING))
+
+            // Once an origin fix arrives and route planning runs, PLANNING must be released.
+            val baseNanos = SystemClock.elapsedRealtimeNanos() + 2_000_000_000L
+            lm.simulateLocation(makeGpsLocation(28.6000, 77.2000, clock.wallNowMs, accuracyM = 8f, elapsedNanos = baseNanos))
+            shadowOf(Looper.getMainLooper()).idle()
+            scope.runCurrent()
+            assertFalse("PLANNING must be released once origin fix is obtained", location.activeOwners.contains(LocationOwner.PLANNING))
+        } finally {
+            nav.shutdown()
+            dir.deleteRecursively()
+        }
+    }
 }

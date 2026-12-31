@@ -135,7 +135,7 @@ class MainActivity : ComponentActivity() {
 
     private val requestedTab = MutableStateFlow<MainTab?>(null)
     private val requestedSub = MutableStateFlow<SubScreen?>(null)
-    private val requestedGroupSheet = MutableStateFlow(false)
+    private val requestedGroupSheet = MutableStateFlow<Boolean?>(null)
     private var composeTextInputCount = 0
     private var pendingOnboardingIntent: Intent? = null
 
@@ -165,6 +165,7 @@ class MainActivity : ComponentActivity() {
                             nextHandler.startInputMethod(request)
                         } finally {
                             composeTextInputCount = (composeTextInputCount - 1).coerceAtLeast(0)
+                            container.handlebarCoordinator.linkLost()
                         }
                     }
                 ) {
@@ -518,7 +519,7 @@ private fun AppShell(
     activityWindow: Window?,
     requestedTab: MutableStateFlow<MainTab?>,
     requestedSub: MutableStateFlow<SubScreen?>,
-    requestedGroupSheet: MutableStateFlow<Boolean>,
+    requestedGroupSheet: MutableStateFlow<Boolean?>,
     onOnboardingReady: () -> Unit = {}
 ) {
     val settings by container.settingsStore.settings.collectAsState()
@@ -574,10 +575,14 @@ private fun AppShell(
         }
     }
     LaunchedEffect(pendingGroup) {
-        if (pendingGroup) {
-            sub = SubScreen.NONE
-            showGroupSheet = true
-            requestedGroupSheet.value = false
+        pendingGroup?.let { open ->
+            if (open) {
+                sub = SubScreen.NONE
+                showGroupSheet = true
+            } else {
+                showGroupSheet = false
+            }
+            requestedGroupSheet.value = null
         }
     }
 
@@ -736,6 +741,7 @@ private fun AppShell(
                         Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                             when (tab) {
                                 MainTab.RIDE -> RideScreen(
+                    isVisible = sub == SubScreen.NONE,
                     settingsStore = container.settingsStore,
                     ownNav = container.ownNavigation,
                     googleMapsBridge = container.googleMapsBridge,

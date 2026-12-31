@@ -60,6 +60,7 @@ fun GoogleMapsScreen(
     val fgsRefusal by RideForegroundService.refusalReason.collectAsState()
     var accessGranted by remember { mutableStateOf(NotificationAccessHelper.isGranted(context)) }
     var showNotificationRationale by remember { mutableStateOf(false) }
+    var settingsLaunchError by remember { mutableStateOf<String?>(null) }
 
     fun beginGoogleMapsMode() {
         bridge.start()
@@ -131,9 +132,18 @@ fun GoogleMapsScreen(
                     }
                 } else {
                     OutlinedButton(onClick = {
-                        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        runCatching {
+                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        }.onSuccess {
+                            settingsLaunchError = null
+                        }.onFailure {
+                            settingsLaunchError = "Couldn't open Android notification settings on this device."
+                        }
                     }) {
                         Text("Open Android settings")
+                    }
+                    settingsLaunchError?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                 }
             }

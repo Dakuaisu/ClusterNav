@@ -63,7 +63,11 @@ class HandlebarCoordinator(
         if (event.isShiftPressed || event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) {
             return false
         }
-        if (!learningMode && (!isOnRide() || isTypingText())) {
+        if (!learningMode && isTypingText()) {
+            linkLost()
+            return false
+        }
+        if (!learningMode && !isOnRide()) {
             return false
         }
         val button = buttonForKeyCode(event.keyCode) ?: return false
@@ -86,6 +90,10 @@ class HandlebarCoordinator(
     }
 
     fun handleDashboardEvent(event: HandlebarEvent) {
+        if (!learningMode && isTypingText()) {
+            linkLost()
+            return
+        }
         if (!learningMode && (!_usesDashboardButtons.value || !isOnRide())) return
         processEvent(event)
     }

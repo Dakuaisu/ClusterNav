@@ -170,5 +170,17 @@ class HandlebarButtonsTests {
         scope.advanceTimeBy(650L)
         scope.runCurrent()
         assertTrue("Delayed action must NOT fire once typing text starts", actions.isEmpty())
+
+        // A press started while typing must be cleared immediately so it does NOT fire after typing stops.
+        coord.isTypingText = { true }
+        coord.handleDashboardEvent(HandlebarEvent(HandlebarButton.up, HandlebarEvent.Kind.Down))
+        coord.handleKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SPACE))
+        coord.isTypingText = { false }
+        coord.handleDashboardEvent(HandlebarEvent(HandlebarButton.up, HandlebarEvent.Kind.Up))
+        coord.handleKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SPACE))
+        clock.advance(650.milliseconds)
+        scope.advanceTimeBy(650L)
+        scope.runCurrent()
+        assertTrue("Press begun while typing must NOT fire after typing ends", actions.isEmpty())
     }
 }
