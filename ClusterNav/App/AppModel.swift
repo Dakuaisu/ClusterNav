@@ -363,7 +363,7 @@ final class AppModel {
     let loop: LoopCoordinator
     let routeStyle: RouteStyleCoordinator
     let companion: CompanionCoordinator
-    @ObservationIgnored private let watchCoordinator: WatchCoordinator
+    @ObservationIgnored private let watchCoordinator: WatchCoordinator?
     @ObservationIgnored private let monitor: RouteMonitor
     /// Buttons on the handlebar: a remote's, or a dashboard's that passes them on.
     let handlebar: HandlebarCoordinator
@@ -598,8 +598,7 @@ final class AppModel {
                                    return rideGroup.say(.help, for: rider) ? rider : nil
                                }, sendAllGood: { [weak rideGroup] rider in _ = rideGroup?.say(.allGood, for: rider) })
         crashWatch = crash
-        watchCoordinator = WatchCoordinator(companion: companion, clock: clock, crash: crash,
-                                            link: deps.watchLink ?? NoWatchLink())
+        watchCoordinator = deps.watchLink.map { WatchCoordinator(companion: companion, clock: clock, crash: crash, link: $0) }
         crashEmergency = CrashEmergencyStore(directory: deps.storage)
         let info = Bundle.main.infoDictionary ?? [:]
         setup = BikeSetupModel(directory: deps.storage,

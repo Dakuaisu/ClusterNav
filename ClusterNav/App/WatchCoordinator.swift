@@ -15,14 +15,6 @@ extension WatchLink {
 }
 
 @MainActor
-final class NoWatchLink: WatchLink {
-    let isReachable = false
-    var onOkay: ((WatchOkay) -> Void)?
-    func update(_ snapshot: WatchSnapshot) {}
-    func send(_ event: WatchEvent) {}
-}
-
-@MainActor
 final class WatchCoordinator {
     private let clock: RideClock
     private let crash: CrashWatch

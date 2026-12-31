@@ -101,7 +101,11 @@ final class ManualChecklist {
     // MARK: Catalogue
 
     static func sections(statusProfile: GeneralStatusProfile) -> [Section] {
-        [releaseGate(), carPlaySafety(), crashSafety(), watchSafety(), navigation(), rerouting(), calls(statusProfile), phoneStatus(statusProfile), alerts(), arrows()]
+        var sections = [releaseGate(), carPlaySafety(), crashSafety()]
+        #if N250_WATCH
+        sections.append(watchSafety())
+        #endif
+        return sections + [navigation(), rerouting(), calls(statusProfile), phoneStatus(statusProfile), alerts(), arrows()]
     }
 
     private static func carPlaySafety() -> Section {
@@ -136,7 +140,7 @@ final class ManualChecklist {
                 ])
     }
 
-    private static func watchSafety() -> Section {
+    static func watchSafety() -> Section {
         Section(title: "Apple Watch (not verified)",
                 footer: "Never run on a watch. Do not stage a crash; these checks do not establish road safety.",
                 checks: [

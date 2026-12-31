@@ -68,7 +68,10 @@ struct AppDependencies {
                             if snapshot.save() { WidgetCenter.shared.reloadAllTimelines() }
                         }, onDeviceRouter: router, packs: packs, weatherClient: OpenMeteoWeatherClient(),
                         crashMotion: SystemCrashMotion(clock: clock), crashNotifications: SystemCrashNotifications(),
-                        crashAlarm: SystemCrashAlarm(), watchLink: SystemWatchLink())
+                        crashAlarm: SystemCrashAlarm())
+        #if N250_WATCH
+        dependencies.watchLink = SystemWatchLink()
+        #endif
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-groupLoopback") { dependencies.groupTransport = { LoopbackGroupTransport() } }
         let arguments = ProcessInfo.processInfo.arguments

@@ -5,6 +5,9 @@ targets:
   ClusterNav:
     dependencies:
       - target: ClusterNavWatch
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) N250_WATCH
   ClusterNavWatch:
     type: application
     platform: watchOS

@@ -1,3 +1,5 @@
+/// Only in the build that project-watch.yml describes.
+#if N250_WATCH
 import Foundation
 import OSLog
 import WatchConnectivity
@@ -81,3 +83,4 @@ final class SystemWatchLink: NSObject, WatchLink, WCSessionDelegate {
         Task { @MainActor [weak self] in self?.onOkay?(okay) }
     }
 }
+#endif

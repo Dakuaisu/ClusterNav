@@ -33,7 +33,8 @@ struct ManualChecklistTests {
     }
 
     @Test func watchChecksRemainUnverifiedAndAvoidAStagedCrash() throws {
-        let section = try #require(sections.first { $0.title == "Apple Watch (not verified)" })
+        #expect(!sections.contains { $0.title.contains("Watch") }, "only in the build with the companion")
+        let section = ManualChecklist.watchSafety()
         #expect(section.footer.contains("Never run on a watch."))
         #expect(section.footer.localizedCaseInsensitiveContains("do not stage a crash"))
         #expect(section.checks.map(\.id) == ["watch.install", "watch.session", "watch.haptics", "watch.crashOkay"])
