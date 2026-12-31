@@ -739,6 +739,19 @@ The optional route forecast uses weather data by Open-Meteo.com (https://open-me
 The data is under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); the app picks and rounds values from it.
 The service's own terms apply; no Open-Meteo software is included in the app.
 
+## AndroidX & optional Wear OS libraries (Android port)
+
+The default Android app (`:app`) includes the following AndroidX libraries under the [Apache License, Version 2.0](#apache-license-version-20):
+
+- `androidx.sqlite:sqlite-bundled` 2.7.1 (bundled SQLite with RTree for offline road hazard packs)
+- `androidx.biometric:biometric` 1.4.0 (biometric and device-credential prompts for the Document Vault)
+- `androidx.car.app:app` and `androidx.car.app:app-projected` 1.8.0 (Android Auto navigation templates; no Google Play Services dependency)
+
+The optional Wear OS companion module (`:wear`) and opt-in `-PwatchCompanion=true` phone build additionally include:
+
+- `androidx.wear.compose:compose-material3` and `androidx.wear.compose:compose-foundation` 1.7.2, under the [Apache License, Version 2.0](#apache-license-version-20)
+- `com.google.android.gms:play-services-wearable` 20.0.1, subject to Google's Android Software Development Kit / Play Services terms (excluded from default `:app` builds)
+
 ## Apache License, Version 2.0
 
 ```

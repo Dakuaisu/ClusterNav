@@ -45,9 +45,14 @@ class BackupRulesTests {
             "root:no_backup/",
             "file:saved-routes.json",
             "file:routes/",
+            "file:Vault/",
+            "file:Hazards/",
+            "file:crash-emergency.json",
+            "file:garage.json",
             "sharedpref:${com.clusternav.android.ble.HondaKeyStore.PREFS_NAME}.xml",
             "sharedpref:${com.clusternav.android.widgets.WidgetSnapshotStore.PREFS_NAME}.xml",
-            "sharedpref:${com.clusternav.android.group.GroupRideController.PREFS_NAME}.xml"
+            "sharedpref:${com.clusternav.android.group.GroupRideController.PREFS_NAME}.xml",
+            "sharedpref:${com.clusternav.android.garage.ReminderWorker.PREFS_NAME}.xml"
         )
         val legacy = parseExcludes(R.xml.backup_rules).getValue("full-backup-content")
         for (entry in required) {

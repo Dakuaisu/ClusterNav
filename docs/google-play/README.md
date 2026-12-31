@@ -15,7 +15,7 @@ Draft submission notes for the Android build of ClusterNav (`com.clusternav.andr
   - **ClusterNav navigation:** Downloadable offline vector maps (Protomaps / OpenStreetMap) and on-device motorcycle routing (Valhalla). No paid map keys, no tracking, no accounts.
   - **Google Maps mode:** Opt-in Notification Access reads live navigation notifications from Google Maps (`com.google.android.apps.maps` only) **only while Google Maps mode is active**, recognises turn arrows locally, and forwards the turn arrow, distance, road name and ETA to the cluster (the Google Maps mode phone screen omits the ETA).
 
-  Also includes English and Spanish spoken directions, sharp bend warnings, route rehearsal, GPX import and privacy-trimmed export, Free Ride mode, optional local ride history and GPS tracks, parked bike saver, handlebar remote bindings, and encrypted group rides when configured with a relay address.
+  Also includes English and Spanish spoken directions, route styles (Fast, Flowing, Twisty, Prefer paved), round trips, opt-in Open-Meteo route weather, sharp bend warnings, route rehearsal, GPX import and privacy-trimmed export, Free Ride mode, optional local ride history and GPS tracks, parked bike saver, handlebar remote bindings, encrypted group rides with hazard pins (when configured with a relay address), offline road hazard packs, non-automated crash detection rehearsal and emergency actions, Garage service/fuel logs, biometric-encrypted Document Vault, Android Auto navigation templates (pure AndroidX, untested on a vehicle), and an optional Wear OS companion built separately with `-PwatchCompanion=true` (default builds contain no Google Play Services).
 
   No accounts. No ads. No analytics. No tracking.
 
@@ -28,7 +28,9 @@ Draft submission notes for the Android build of ClusterNav (`com.clusternav.andr
   - Opening Offline Maps contacts GitHub to fetch the public region list and selected map/routing packs.
   - Expanding a shortened map link contacts Google or Apple with no cookies.
   - Optional Android `Geocoder` lookups use the phone's configured geocoding provider.
+  - Optional route weather (off by default) sends route points rounded to two decimal places to Open-Meteo (`api.open-meteo.com`). No weather requests are sent offline or in Simulation mode.
   - Optional group rides connect to the build's configured Cloudflare relay (`RELAY_HOST`); payloads are end-to-end encrypted.
+  - Optional Android Auto support uses pure AndroidX `androidx.car.app:1.8.0` (untested on a vehicle). Default `:app` builds contain zero Google Play Services SDK dependencies; Wear OS (`:wear` + `play-services-wearable`) is opt-in via `-PwatchCompanion=true` and untested on a watch.
 
 ## Sensitive permission justifications
 
@@ -52,4 +54,4 @@ Used strictly to discover and maintain the connection to the rider's motorcycle 
 2. On the **Ride** tab, switch between **ClusterNav** and **Google Maps** modes.
 3. Without downloading a large map pack, tap **Run simulation demo** to exercise live turn arrows, voice prompts, Cockpit HUD and the Ride Health banner.
 4. For **Google Maps mode**, tap **Allow notification access** to inspect the prominent disclosure screen before Android's Notification Access settings.
-5. Open **Settings → Offline maps** to inspect the downloadable region catalogue (currently Delhi NCR and Uttarakhand), and **Settings → Show Diagnostics tab** to unlock the parked bench arrow test screen, Bluetooth console, manual checklist, and optional Google Maps notification capture and on-phone icon naming card.
+5. Open **Settings → Offline maps** to inspect the downloadable region catalogue (currently Delhi NCR and Uttarakhand), **Settings → Route style / Route weather / Road alerts / Crash safety** (local rehearsal only), **Bike → Garage** and **Document Vault**, and **Settings → Show Diagnostics tab** to unlock the parked bench arrow test screen, Bluetooth console, manual checklist (10 sections), and optional Google Maps notification capture and on-phone icon naming card.

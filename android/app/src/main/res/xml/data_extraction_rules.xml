@@ -10,9 +10,14 @@
         <exclude domain="file" path="recovery-journal.json" />
         <exclude domain="file" path="parked-bike.json" />
         <exclude domain="file" path="diagnostics/" />
+        <exclude domain="file" path="Vault/" />
+        <exclude domain="file" path="Hazards/" />
+        <exclude domain="file" path="crash-emergency.json" />
+        <exclude domain="file" path="garage.json" />
         <exclude domain="sharedpref" path="clusternav_group.xml" />
         <exclude domain="sharedpref" path="clusternav_keystore_keys.xml" />
         <exclude domain="sharedpref" path="clusternav_widget_snapshot.xml" />
+        <exclude domain="sharedpref" path="clusternav_reminders.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="root" path="no_backup/" />
@@ -24,8 +29,13 @@
         <exclude domain="file" path="recovery-journal.json" />
         <exclude domain="file" path="parked-bike.json" />
         <exclude domain="file" path="diagnostics/" />
+        <exclude domain="file" path="Vault/" />
+        <exclude domain="file" path="Hazards/" />
+        <exclude domain="file" path="crash-emergency.json" />
+        <exclude domain="file" path="garage.json" />
         <exclude domain="sharedpref" path="clusternav_group.xml" />
         <exclude domain="sharedpref" path="clusternav_keystore_keys.xml" />
         <exclude domain="sharedpref" path="clusternav_widget_snapshot.xml" />
+        <exclude domain="sharedpref" path="clusternav_reminders.xml" />
     </device-transfer>
 </data-extraction-rules>

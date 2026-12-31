@@ -67,6 +67,13 @@ The Android port was unit-tested on a computer and smoke-checked on a **Samsung 
    - *Should happen:* Phone shows **Estimated, no GPS** in amber; the N250 dashboard and Lock Screen **never** show an estimated arrow.
 4. **Optional features**
    - Test **Just ride**, opt-in **Record ride history** + **Share as a picture**, **Bike → Handlebar & dashboard buttons** learning mode, and (only if built with a relay host) **Group ride** with a second phone.
+   - **Route styles & Round trips:** Open **Ride → Settings → Route style** (`Fast`, `Flowing`, `Twisty`, `Prefer paved`) and **Ride → Round trip**; confirm Valhalla 3.9.2 returns valid routes on an installed region.
+   - **Route weather:** Enable **Ride → Settings → Route weather** while online with a planned route (disabled in Simulation mode and offline); confirm rounded Open-Meteo chips and attribution appear.
+   - **Road alerts & Hazard packs:** Open **Ride → Settings → Road alerts → Hazard packs** and check import/toggle behaviour.
+   - **Crash safety (local rehearsal only):** Open **Ride → Settings → Crash safety**, run the local rehearsal, confirm the countdown and alarm sound, and tap **I'm OK**. Never test crash detection on a real ride.
+   - **Garage & Document Vault:** Open **Bike → Garage** to check service intervals/fuel logging and **Document Vault** to check biometric/device-credential lock, `FLAG_SECURE`, and RAM-only PDF rendering on API 30+.
+   - **Android Auto (untested on a vehicle):** Test `ClusterNavCarAppService` with the Android Auto Desktop Head Unit (DHU) before any vehicle use; confirm disconnecting leaves the phone ride running.
+   - **Optional Wear OS companion (untested on a watch):** Build with `-PwatchCompanion=true` (`:app:assembleDebug` + `:wear:assembleDebug`). The default `:app` build excludes Play Services completely.
 
 ## What to send back if anything misbehaves
 
