@@ -8,9 +8,7 @@ final class HazardAlertsUITests: XCTestCase {
         app.launchArguments = ["-hasCompletedOnboarding", "YES", "-simulationMode", "YES", "-disableLiveActivity", "YES",
                                "-roadAlertCameras", "NO", "-roadAlertBreakers", "YES", "-garageUITest", UUID().uuidString]
         app.launch()
-        let settings = app.buttons["rideSettingsButton"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 20))
-        settings.tap()
+        openRideSettings(in: app, section: .maps)
         let camera = app.switches["speedCamerasToggle"], breakers = app.switches["speedBreakersToggle"]
         for _ in 0..<8 where !camera.isHittable { app.swipeUp() }
         XCTAssertTrue(camera.waitForExistence(timeout: 10) && camera.isHittable)

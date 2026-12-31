@@ -9,7 +9,7 @@ final class OfflineMapsUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "YES", "-disableLiveActivity", "YES", "-packCatalogueURL", list.absoluteString]
         app.launch()
-        app.buttons["rideSettingsButton"].tap()
+        openRideSettings(in: app, section: .maps)
         let link = app.buttons["offlineMapsLink"], settings = app.collectionViews.firstMatch
         XCTAssertTrue(reveal(link, in: app, scrollArea: settings), "no Offline maps in Ride settings")
         // An earlier run may have been stopped half way.
