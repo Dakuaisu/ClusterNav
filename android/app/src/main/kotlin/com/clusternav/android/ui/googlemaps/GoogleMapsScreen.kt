@@ -115,7 +115,7 @@ fun GoogleMapsScreen(
                 )
                 Text(
                     text = if (accessGranted) {
-                        "ClusterNav listens only to com.google.android.apps.maps."
+                        "ClusterNav listens only to Google Maps."
                     } else {
                         "Review the disclosure before enabling Notification Access in Android settings."
                     },
@@ -146,7 +146,7 @@ fun GoogleMapsScreen(
                 )
                 val step = navState.snapshot?.step
                 if (step != null) {
-                    val stepLine = "${step.distanceMetres} m · ${step.maneuver.name.lowercase().replace('_', ' ')}${step.roadText?.let { " onto $it" }.orEmpty()}"
+                    val stepLine = "${com.clusternav.android.ui.ride.formatDistance(step.distanceMetres)} · ${com.clusternav.android.ui.ride.maneuverLabel(step.maneuver, step.roundaboutExit)}${step.roadText?.takeIf { it.isNotBlank() }?.let { " onto $it" }.orEmpty()}"
                     if (!detail.equals(stepLine, ignoreCase = true)) {
                         Text(
                             text = stepLine,

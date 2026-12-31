@@ -8,11 +8,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -57,6 +59,8 @@ fun OfflineMapsScreen(
     val storeProblem by store.problem.collectAsState()
     val usesMobileData by store.usesMobileData.collectAsState()
     var message by remember { mutableStateOf<String?>(null) }
+    var confirmRemoveRegion by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var confirmRemoveAll by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         store.refreshCatalogue()
@@ -81,7 +85,7 @@ fun OfflineMapsScreen(
                 actions = {
                     IconButton(onClick = { store.refreshCatalogue() }, enabled = !isFetching) {
                         if (isFetching) {
-                            CircularProgressIndicator(strokeWidth = 2.dp)
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                         } else {
                             Icon(Icons.Rounded.Refresh, contentDescription = "Refresh list")
                         }
@@ -132,7 +136,7 @@ fun OfflineMapsScreen(
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(err, color = MaterialTheme.colorScheme.error)
-                            Button(onClick = { store.removeAll() }) { Text("Remove all offline maps") }
+                            Button(onClick = { confirmRemoveAll = true }) { Text("Remove all offline maps") }
                         }
                     }
                 }
@@ -196,7 +200,7 @@ fun OfflineMapsScreen(
                         heldBack = store.heldBackReason(region.id),
                         onDownload = { message = store.download(region.id) },
                         onStop = { store.stop(region.id) },
-                        onRemove = { store.remove(region.id) }
+                        onRemove = { confirmRemoveRegion = region.id to region.name }
                     )
                 }
             }
@@ -216,9 +220,10 @@ fun OfflineMapsScreen(
                         },
                         status = store.statusOf(region.id),
                         heldBack = store.heldBackReason(region.id),
+                        canDownload = !region.needsNewerApp,
                         onDownload = { message = store.download(region.id) },
                         onStop = { store.stop(region.id) },
-                        onRemove = { store.remove(region.id) }
+                        onRemove = { confirmRemoveRegion = region.id to region.name }
                     )
                 }
             }
@@ -234,6 +239,39 @@ fun OfflineMapsScreen(
             item { Spacer(Modifier.height(16.dp)) }
         }
     }
+
+    confirmRemoveRegion?.let { (id, name) ->
+        AlertDialog(
+            onDismissRequest = { confirmRemoveRegion = null },
+            title = { Text("Remove $name?") },
+            text = { Text("This deletes the downloaded map and routing files for $name from this phone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmRemoveRegion = null
+                    store.remove(id)
+                }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRemoveRegion = null }) { Text("Cancel") }
+            }
+        )
+    }
+    if (confirmRemoveAll) {
+        AlertDialog(
+            onDismissRequest = { confirmRemoveAll = false },
+            title = { Text("Remove all offline maps?") },
+            text = { Text("This deletes every downloaded map and routing region from this phone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmRemoveAll = false
+                    store.removeAll()
+                }) { Text("Remove all", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRemoveAll = false }) { Text("Cancel") }
+            }
+        )
+    }
 }
 
 @Composable
@@ -242,6 +280,7 @@ private fun RegionCard(
     detail: String,
     status: PackStatus,
     heldBack: String?,
+    canDownload: Boolean = true,
     onDownload: () -> Unit,
     onStop: () -> Unit,
     onRemove: () -> Unit
@@ -258,7 +297,7 @@ private fun RegionCard(
                     Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 when (status) {
-                    PackStatus.Available -> Button(onClick = onDownload) { Text("Download") }
+                    PackStatus.Available -> Button(enabled = canDownload, onClick = onDownload) { Text("Download") }
                     is PackStatus.Downloading -> OutlinedButton(onClick = onStop) { Text("Stop") }
                     is PackStatus.Stopped -> Button(onClick = onDownload) { Text("Resume") }
                     PackStatus.Checking -> Text("Checking…", style = MaterialTheme.typography.labelMedium)

@@ -32,6 +32,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -60,6 +63,7 @@ fun RideSettingsScreen(
 ) {
     val context = LocalContext.current
     val s by settingsStore.settings.collectAsState()
+    var logStatus by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         topBar = {
@@ -110,7 +114,7 @@ fun RideSettingsScreen(
                         settingsStore.update { it.copy(allowSpeakerFallback = !it.allowSpeakerFallback) }
                         onSettingsChanged()
                     }
-                    LinkRow("Choose voice", s.voiceName ?: "Phone default", onOpenVoicePicker)
+                    LinkRow("Choose voice", friendlyVoiceLabel(s.voiceName, s.voiceLanguageCode), onOpenVoicePicker)
                 }
             }
 
@@ -213,7 +217,13 @@ fun RideSettingsScreen(
                             }
                             context.startActivity(Intent.createChooser(send, "Share diagnostic log"))
                         }) { Text("Share diagnostic log") }
-                        TextButton(onClick = { diagnosticsLog.removeAll() }) { Text("Clear log") }
+                        TextButton(onClick = {
+                            diagnosticsLog.removeAll()
+                            logStatus = "Diagnostic log cleared."
+                        }) { Text("Clear log") }
+                    }
+                    logStatus?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     }
                     HorizontalDivider()
                     LinkRow("Map credits", "© OpenStreetMap contributors", onOpenCredits)
@@ -273,4 +283,11 @@ private fun LinkRow(
         }
         Icon(Icons.Rounded.ChevronRight, contentDescription = null)
     }
+}
+
+private fun friendlyVoiceLabel(voiceName: String?, languageCode: String?): String {
+    if (voiceName.isNullOrBlank()) return "Phone default"
+    val locale = languageCode?.takeIf { it.isNotBlank() }?.let { java.util.Locale.forLanguageTag(it) }
+    val display = locale?.getDisplayName(java.util.Locale.getDefault())?.takeIf { it.isNotBlank() && it != languageCode }
+    return display ?: "Custom voice"
 }

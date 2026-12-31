@@ -110,30 +110,28 @@ private fun ShortcutPill(
     onTap: () -> Unit,
     onEdit: () -> Unit
 ) {
-    AssistChip(
-        onClick = onTap,
-        label = { Text(target.title) },
-        leadingIcon = {
-            Icon(
-                imageVector = if (target == ShortcutTarget.HOME) Icons.Rounded.Home else Icons.Rounded.Work,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-        },
-        trailingIcon = if (place != null) {
-            {
-                IconButton(onClick = onEdit, modifier = Modifier.size(20.dp)) {
-                    Icon(
-                        Icons.Rounded.Edit,
-                        contentDescription = "Edit ${target.title}",
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        AssistChip(
+            onClick = onTap,
+            label = { Text(target.title) },
+            leadingIcon = {
+                Icon(
+                    imageVector = if (target == ShortcutTarget.HOME) Icons.Rounded.Home else Icons.Rounded.Work,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
             }
-        } else {
-            null
+        )
+        if (place != null) {
+            IconButton(onClick = onEdit, modifier = Modifier.size(48.dp)) {
+                Icon(
+                    Icons.Rounded.Edit,
+                    contentDescription = "Edit ${target.title}",
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
-    )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

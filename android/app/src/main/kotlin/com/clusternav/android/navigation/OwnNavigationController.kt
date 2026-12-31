@@ -1186,11 +1186,20 @@ class OwnNavigationController(
         coordinator.beginSession(sid)
         source.preview(sid, generation)
         source.start()
+        val simLine = listOfNotNull(
+            Coordinate.of(28.6315, 77.2167),
+            Coordinate.of(28.6330, 77.2195),
+            Coordinate.of(28.6305, 77.2225),
+            Coordinate.of(28.6265, 77.2205),
+            Coordinate.of(28.6230, 77.2180),
+            Coordinate.of(28.6185, 77.2140),
+            Coordinate.of(28.6139, 77.2090)
+        )
         _ui.value = _ui.value.copy(
             phase = OwnRidePhase.NAVIGATING,
             activeContext = ctx,
             candidates = emptyList(),
-            activeRouteLine = emptyList(),
+            activeRouteLine = simLine,
             snapshot = null,
             estimate = null,
             sharpBend = null,

@@ -739,6 +739,26 @@ private fun AppShell(
         return
     }
 
+    val isDarkActiveChrome = settings.navigationMode == com.clusternav.core.navigation.NavigationMode.OWN_NAVIGATION &&
+        ownUi.phase in setOf(
+            com.clusternav.android.navigation.OwnRidePhase.NAVIGATING,
+            com.clusternav.android.navigation.OwnRidePhase.AT_STOP,
+            com.clusternav.android.navigation.OwnRidePhase.ARRIVED,
+            com.clusternav.android.navigation.OwnRidePhase.FREE_RIDE
+        )
+    val hostView = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(activityWindow, hostView, isDarkActiveChrome) {
+        if (isDarkActiveChrome && activityWindow != null) {
+            val controller = androidx.core.view.WindowCompat.getInsetsController(activityWindow, hostView)
+            val prev = controller.isAppearanceLightStatusBars
+            controller.isAppearanceLightStatusBars = false
+            onDispose { controller.isAppearanceLightStatusBars = prev }
+        } else {
+            onDispose {}
+        }
+    }
+
+    RideTheme(darkTheme = isDarkActiveChrome || androidx.compose.foundation.isSystemInDarkTheme()) {
     Scaffold(
         bottomBar = {
             NavigationBar {
@@ -815,21 +835,17 @@ private fun AppShell(
                     settingsStore = container.settingsStore,
                     onSetRememberDestinations = { container.setRememberDestinations(it) }
                 )
-                MainTab.BIKE -> Column {
-                    Box(modifier = Modifier.weight(1f)) {
-                        BikeScreen(
-                            bikeLink = container.bikeLink,
-                            coordinator = container.coordinator,
-                            reportsStore = container.bikeReportsStore,
-                            onOpenBikeCheck = { sub = SubScreen.BIKE_CHECK },
-                            onOpenUnsupportedReport = { sub = SubScreen.UNSUPPORTED_REPORT },
-                            onOpenHandlebarButtons = {
-                                handlebarReturnSub = SubScreen.NONE
-                                sub = SubScreen.HANDLEBAR_BUTTONS
-                            }
-                        )
-                    }
-                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                MainTab.BIKE -> BikeScreen(
+                    bikeLink = container.bikeLink,
+                    coordinator = container.coordinator,
+                    reportsStore = container.bikeReportsStore,
+                    onOpenBikeCheck = { sub = SubScreen.BIKE_CHECK },
+                    onOpenUnsupportedReport = { sub = SubScreen.UNSUPPORTED_REPORT },
+                    onOpenHandlebarButtons = {
+                        handlebarReturnSub = SubScreen.NONE
+                        sub = SubScreen.HANDLEBAR_BUTTONS
+                    },
+                    extraFooter = {
                         ParkedBikeSection(
                             parkedStore = container.parkedBikeStore,
                             locationSource = container.locationSource,
@@ -838,7 +854,7 @@ private fun AppShell(
                             coordinator = container.parkedBikeCoordinator
                         )
                     }
-                }
+                )
                 MainTab.DIAGNOSTICS -> DiagnosticsScreen(
                     bikeLink = container.bikeLink,
                     coordinator = container.coordinator,
@@ -850,6 +866,7 @@ private fun AppShell(
                 )
             }
         }
+    }
     }
 
     if (showGroupSheet && container.groupRide.isAvailable) {

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,6 +40,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -247,7 +249,7 @@ fun ActiveRideOverlay(
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = shownStep.roadText ?: maneuverLabel(shownStep.maneuver, shownStep.roundaboutExit),
+                                        text = shownStep.roadText?.takeIf { it.isNotBlank() } ?: maneuverLabel(shownStep.maneuver, shownStep.roundaboutExit),
                                         color = Color.White.copy(alpha = 0.9f),
                                         style = MaterialTheme.typography.titleMedium
                                     )
@@ -376,7 +378,7 @@ fun ActiveRideOverlay(
                                 fontSize = 20.sp
                             )
                             Text(
-                                state.altitudeMetres?.takeIf { eligible }?.let { "${it.roundToInt()} m" } ?: "—",
+                                state.altitudeMetres?.takeIf { eligible && !state.isSimulating }?.let { "${it.roundToInt()} m" } ?: "—",
                                 color = Color.White.copy(alpha = 0.7f),
                                 fontSize = 12.sp
                             )
@@ -428,10 +430,13 @@ fun ActiveRideOverlay(
         }
 
         if (showBlockedSheet) {
-            ModalBottomSheet(onDismissRequest = { showBlockedSheet = false }) {
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(onDismissRequest = { showBlockedSheet = false }, sheetState = sheetState) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding()
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -462,10 +467,13 @@ fun ActiveRideOverlay(
         }
 
         if (showDetailsSheet) {
-            ModalBottomSheet(onDismissRequest = { showDetailsSheet = false }) {
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(onDismissRequest = { showDetailsSheet = false }, sheetState = sheetState) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding()
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -513,10 +521,13 @@ fun ActiveRideOverlay(
 
         if (showHealthSheet) {
             val health = state.health
-            ModalBottomSheet(onDismissRequest = { showHealthSheet = false }) {
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(onDismissRequest = { showHealthSheet = false }, sheetState = sheetState) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding()
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {

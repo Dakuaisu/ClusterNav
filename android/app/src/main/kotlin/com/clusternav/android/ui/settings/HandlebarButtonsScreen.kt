@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.clusternav.android.BuildConfig
 import com.clusternav.android.input.HandlebarCoordinator
 import com.clusternav.core.input.HandlebarButton
 import com.clusternav.core.input.HandlebarPress
@@ -46,6 +47,7 @@ import com.clusternav.core.input.RiderAction
 fun HandlebarButtonsScreen(
     coordinator: HandlebarCoordinator,
     includeDashboardButtons: Boolean,
+    showGroupActions: Boolean = BuildConfig.RELAY_HOST.isNotBlank(),
     onBack: () -> Unit
 ) {
     val bindings by coordinator.bindings.collectAsState()
@@ -105,6 +107,7 @@ fun HandlebarButtonsScreen(
                             ActionPickerRow(
                                 label = "It does",
                                 current = bindings.action(btn, press),
+                                showGroupActions = showGroupActions,
                                 onSelect = { action -> coordinator.setBinding(action, btn, press) }
                             )
                         }
@@ -147,6 +150,7 @@ fun HandlebarButtonsScreen(
                     button = trigger.button,
                     press = trigger.press,
                     current = bindings.action(trigger.button, trigger.press),
+                    showGroupActions = showGroupActions,
                     onSelect = { action -> coordinator.setBinding(action, trigger.button, trigger.press) }
                 )
             }
@@ -160,6 +164,7 @@ private fun BindingCard(
     button: HandlebarButton,
     press: HandlebarPress,
     current: RiderAction?,
+    showGroupActions: Boolean,
     onSelect: (RiderAction?) -> Unit
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -167,6 +172,7 @@ private fun BindingCard(
             ActionPickerRow(
                 label = button.displayName + if (press == HandlebarPress.LONG) " (long press)" else " (short press)",
                 current = current,
+                showGroupActions = showGroupActions,
                 onSelect = onSelect
             )
         }
@@ -177,9 +183,13 @@ private fun BindingCard(
 private fun ActionPickerRow(
     label: String,
     current: RiderAction?,
+    showGroupActions: Boolean,
     onSelect: (RiderAction?) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val actions = remember(showGroupActions) {
+        if (showGroupActions) RiderAction.entries else RiderAction.entries.filter { it.note == null }
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -198,7 +208,7 @@ private fun ActionPickerRow(
                         onSelect(null)
                     }
                 )
-                RiderAction.entries.forEach { action ->
+                actions.forEach { action ->
                     DropdownMenuItem(
                         text = { Text(action.title) },
                         onClick = {

@@ -19,14 +19,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import com.clusternav.android.navigation.OwnRideUiState
 import com.clusternav.android.ui.theme.RidePalette
+import com.clusternav.android.ui.theme.RideTheme
 import kotlin.math.roundToInt
 
 @Composable
@@ -38,6 +42,16 @@ fun CockpitView(
     onOpenGroup: () -> Unit = {}
 ) {
     BackHandler(onBack = onExit)
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = (view.context as? android.app.Activity)?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        val prevLight = controller?.isAppearanceLightStatusBars
+        controller?.isAppearanceLightStatusBars = false
+        onDispose {
+            if (prevLight != null) controller.isAppearanceLightStatusBars = prevLight
+        }
+    }
     val eligible = state.directionEligible
     val eligibleSnapshot = state.eligibleSnapshot
     val currentStep = state.eligibleStep
@@ -46,6 +60,7 @@ fun CockpitView(
     val shownStep = estimate?.step ?: currentStep
     val kmh = if (eligible) state.speedMps?.let { (it * 3.6).roundToInt() } else null
 
+    RideTheme(darkTheme = true) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -94,7 +109,7 @@ fun CockpitView(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = shownStep.roadText ?: maneuverLabel(shownStep.maneuver, shownStep.roundaboutExit),
+                    text = shownStep.roadText?.takeIf { it.isNotBlank() } ?: maneuverLabel(shownStep.maneuver, shownStep.roundaboutExit),
                     color = Color.White.copy(alpha = 0.85f),
                     fontSize = 24.sp
                 )
@@ -137,5 +152,6 @@ fun CockpitView(
                 }
             }
         }
+    }
     }
 }

@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -84,7 +86,7 @@ import java.util.Locale
 import java.util.UUID
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun HistoryScreen(
     historyStore: RideHistoryStore,
@@ -246,7 +248,7 @@ fun HistoryScreen(
                 )
             }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     RideHistoryEntry.Filter.entries.forEach { choice ->
                         FilterChip(
                             selected = filter == choice,
@@ -311,6 +313,8 @@ private fun HistorySettingsScreen(
     val settings by settingsStore.settings.collectAsState()
     val context = LocalContext.current
     var status by remember { mutableStateOf<String?>(null) }
+    var confirmDeleteSummaries by remember { mutableStateOf(false) }
+    var confirmDeleteTracks by remember { mutableStateOf(false) }
 
     BackHandler(onBack = onBack)
 
@@ -332,6 +336,7 @@ private fun HistorySettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -394,16 +399,49 @@ private fun HistorySettingsScreen(
                 },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Export history JSON") }
-            TextButton(onClick = {
-                historyStore.clearAll()
-                status = "Deleted all ride summaries."
-            }) { Text("Delete all ride summaries", color = MaterialTheme.colorScheme.error) }
-            TextButton(onClick = {
-                trackStore.clearAll()
-                status = "Deleted all GPS tracks."
-            }) { Text("Delete all GPS tracks", color = MaterialTheme.colorScheme.error) }
+            TextButton(onClick = { confirmDeleteSummaries = true }) {
+                Text("Delete all ride summaries", color = MaterialTheme.colorScheme.error)
+            }
+            TextButton(onClick = { confirmDeleteTracks = true }) {
+                Text("Delete all GPS tracks", color = MaterialTheme.colorScheme.error)
+            }
             status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
+    }
+
+    if (confirmDeleteSummaries) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteSummaries = false },
+            title = { Text("Delete all ride summaries?") },
+            text = { Text("This removes every saved and archived ride summary from this phone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDeleteSummaries = false
+                    historyStore.clearAll()
+                    status = "Deleted all ride summaries."
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteSummaries = false }) { Text("Cancel") }
+            }
+        )
+    }
+    if (confirmDeleteTracks) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteTracks = false },
+            title = { Text("Delete all GPS tracks?") },
+            text = { Text("This removes every recorded GPS track from this phone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDeleteTracks = false
+                    trackStore.clearAll()
+                    status = "Deleted all GPS tracks."
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteTracks = false }) { Text("Cancel") }
+            }
+        )
     }
 }
 

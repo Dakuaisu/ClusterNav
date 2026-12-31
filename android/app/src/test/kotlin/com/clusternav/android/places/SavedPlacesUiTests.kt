@@ -116,6 +116,7 @@ class SavedPlacesUiTests {
             assertEquals(1, changedCalls)
 
             // Edit Home -> Remove Home from full-screen ShortcutSetupSheet.
+            composeRule.onNodeWithText("Search, coords or link").performScrollTo()
             composeRule.onNodeWithContentDescription("Edit Home").performScrollTo().performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithText("Remove Home").performScrollTo().performClick()
@@ -124,6 +125,7 @@ class SavedPlacesUiTests {
             assertEquals(2, changedCalls)
 
             // Tap Home pill to open full-screen ShortcutSetupSheet and set via coordinates.
+            composeRule.onNodeWithText("Search, coords or link").performScrollTo()
             composeRule.onNodeWithText("Home").performScrollTo().performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithText("Set Home").assertIsDisplayed()

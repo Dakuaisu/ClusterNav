@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.LocationOff
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
@@ -36,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.clusternav.android.navigation.OwnRideUiState
 import com.clusternav.android.ui.theme.RidePalette
+import com.clusternav.android.ui.theme.RideTheme
 import kotlin.math.roundToInt
 
 @Composable
@@ -44,12 +46,14 @@ fun FreeRideOverlay(
     showGroupButton: Boolean,
     onOpenGroup: () -> Unit,
     onOpenSettings: () -> Unit,
-    onEndRide: () -> Unit
+    onEndRide: () -> Unit,
+    onRecenter: () -> Unit = {}
 ) {
     val fr = state.freeRide ?: return
     var confirmingEnd by remember { mutableStateOf(false) }
     val speedKmh = fr.speedMps?.let { (it * 3.6).roundToInt() }
 
+    RideTheme(darkTheme = true) {
     Box(modifier = Modifier.fillMaxSize()) {
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -136,17 +140,22 @@ fun FreeRideOverlay(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    OutlinedButton(onClick = onRecenter, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Rounded.MyLocation, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
+                        Text("Re-centre", color = Color.White, maxLines = 1)
+                    }
                     if (showGroupButton) {
                         OutlinedButton(onClick = onOpenGroup, modifier = Modifier.weight(1f)) {
                             Icon(Icons.Rounded.Group, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                             androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
-                            Text("Group", color = Color.White)
+                            Text("Group", color = Color.White, maxLines = 1)
                         }
                     }
                     OutlinedButton(onClick = onOpenSettings, modifier = Modifier.weight(1f)) {
                         Icon(Icons.Rounded.Settings, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                         androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
-                        Text("Settings", color = Color.White)
+                        Text("Settings", color = Color.White, maxLines = 1)
                     }
                     Button(
                         onClick = { confirmingEnd = true },
@@ -155,7 +164,7 @@ fun FreeRideOverlay(
                     ) {
                         Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
                         androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
-                        Text("End")
+                        Text("End", maxLines = 1)
                     }
                 }
             }
@@ -180,6 +189,7 @@ fun FreeRideOverlay(
                 TextButton(onClick = { confirmingEnd = false }) { Text("Keep riding") }
             }
         )
+    }
     }
 }
 

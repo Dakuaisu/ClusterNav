@@ -515,7 +515,7 @@ class GoogleMapsBridge(
             state = snapshot.state,
             snapshot = snapshot,
             statusDetail = snapshot.step?.let { step ->
-                "${step.distanceMetres} m · ${step.maneuver.name.lowercase().replace('_', ' ')}"
+                "${com.clusternav.android.ui.ride.formatDistance(step.distanceMetres)} · ${com.clusternav.android.ui.ride.maneuverLabel(step.maneuver, step.roundaboutExit)}"
             } ?: snapshot.state::class.simpleName
         )
     }

@@ -412,7 +412,10 @@ fun StopsEditorScreen(
                                     }
                                     scope.launch {
                                         placeLookup.search(searchQuery)
-                                            .onSuccess { searchResults = it }
+                                            .onSuccess {
+                                                searchResults = it
+                                                error = if (it.isEmpty()) "No matching place found." else null
+                                            }
                                             .onFailure { error = it.message }
                                     }
                                 }) {

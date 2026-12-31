@@ -190,21 +190,27 @@ class AndroidVoiceGuide internal constructor(
         } catch (_: Exception) {
             emptySet()
         }
-        _availableVoices.value = voices
+        val sorted = voices
             .filter { v ->
                 val lang = v.locale.language.lowercase(Locale.ROOT)
                 (lang == "en" || lang == "es") && !v.isNetworkConnectionRequired
             }
             .sortedWith(compareBy<Voice> { it.locale.language }.thenBy { it.locale.country }.thenBy { it.name })
-            .map { v ->
-                val display = "${v.locale.displayLanguage} (${v.locale.displayCountry.ifBlank { v.locale.language }}) · ${v.name}"
-                InstalledVoiceInfo(
-                    name = v.name,
-                    languageTag = v.locale.toLanguageTag(),
-                    displayLabel = display,
-                    isSpanish = v.locale.language.equals("es", ignoreCase = true)
-                )
-            }
+        val seenCounts = HashMap<String, Int>()
+        _availableVoices.value = sorted.map { v ->
+            val country = v.locale.displayCountry.ifBlank { v.locale.language.uppercase(Locale.ROOT) }
+            val base = "${v.locale.displayLanguage} ($country)"
+            val index = (seenCounts[base] ?: 0) + 1
+            seenCounts[base] = index
+            val quality = if (v.quality >= Voice.QUALITY_HIGH) "High quality" else "Standard"
+            val display = if (index == 1) "$base · $quality" else "$base · Voice $index ($quality)"
+            InstalledVoiceInfo(
+                name = v.name,
+                languageTag = v.locale.toLanguageTag(),
+                displayLabel = display,
+                isSpanish = v.locale.language.equals("es", ignoreCase = true)
+            )
+        }
     }
 
     fun setEligible(on: Boolean) {

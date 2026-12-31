@@ -40,7 +40,15 @@ abstract class SyncAssetsDirTask : DefaultTask() {
             if (src.isDirectory) {
                 src.copyRecursively(dest, overwrite = true)
             } else if (src.isFile) {
-                src.copyTo(File(dest, src.name), overwrite = true)
+                val target = File(dest, src.name)
+                if (src.name == "OFFLINE_NOTICES.md") {
+                    val rewritten = src.readText(Charsets.UTF_8)
+                        .replace("MapLibre Native for iOS 7.1.0", "MapLibre Native Android 13.9.0")
+                        .replace("MapLibre Native iOS", "MapLibre Native Android")
+                    target.writeText(rewritten, Charsets.UTF_8)
+                } else {
+                    src.copyTo(target, overwrite = true)
+                }
             }
         }
     }

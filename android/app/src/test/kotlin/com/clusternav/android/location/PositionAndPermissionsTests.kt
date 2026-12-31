@@ -326,7 +326,7 @@ class PositionAndPermissionsTests {
                     onOpenBikeTab = {}
                 )
             }
-            composeRule.onNodeWithText("Start ride").performScrollTo().performClick()
+            composeRule.onNodeWithText("Start ride").performClick()
             composeRule.waitForIdle()
             shadowOf(Looper.getMainLooper()).idle()
             composeRule.onNodeWithText("Allow notifications").assertIsDisplayed()

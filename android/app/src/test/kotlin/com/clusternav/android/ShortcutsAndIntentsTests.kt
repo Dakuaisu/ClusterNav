@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.test.core.app.ApplicationProvider
 import com.clusternav.android.ble.ScriptedBikeTransport
@@ -214,7 +215,7 @@ class ShortcutsAndIntentsTests {
                 )
             }
             composeRule.onNodeWithText("No offline map downloaded yet").assertIsDisplayed()
-            composeRule.onNodeWithText("Run simulation demo").assertIsDisplayed()
+            composeRule.onNodeWithText("Run simulation demo").performScrollTo().assertIsDisplayed()
         } finally {
             nav.shutdown()
         }

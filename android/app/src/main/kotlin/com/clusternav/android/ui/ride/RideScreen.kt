@@ -4,14 +4,18 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -49,10 +54,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -127,12 +135,17 @@ fun RideScreen(
     val locationGranted by ownNav.locationGrantedFlow.collectAsState()
     val bikeState by bikeLink.state.collectAsState()
     val packRevision by packStore.revision.collectAsState()
+    val googleRunning by googleMapsBridge.isRunning.collectAsState()
+    val googleState by googleMapsBridge.state.collectAsState()
     val isDark = isSystemInDarkTheme()
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var showNotificationRationale by remember { mutableStateOf(false) }
     var askedNotificationThisSession by remember { mutableStateOf(false) }
+    var pendingModeSwitch by remember { mutableStateOf<NavigationMode?>(null) }
+    var sheetExpanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var sheetDragAccum by remember { mutableFloatStateOf(0f) }
 
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -261,6 +274,19 @@ fun RideScreen(
             ?: packStore.installed.firstOrNull { it.map != null }?.map?.let { packStore.folder.map(it.file) }?.takeIf { it.exists() }
     }
 
+    fun requestModeSwitch(target: NavigationMode) {
+        if (target == settings.navigationMode) return
+        val ownBusy = settings.navigationMode == NavigationMode.OWN_NAVIGATION &&
+            ownState.phase in setOf(OwnRidePhase.NAVIGATING, OwnRidePhase.FREE_RIDE, OwnRidePhase.AT_STOP)
+        val gmBusy = settings.navigationMode == NavigationMode.GOOGLE_MAPS &&
+            googleRunning && googleState.state == com.clusternav.core.domain.NavigationState.Active
+        if (ownBusy || gmBusy) {
+            pendingModeSwitch = target
+        } else {
+            onSelectMode(target)
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -272,21 +298,23 @@ fun RideScreen(
             SingleChoiceSegmentedButtonRow(modifier = Modifier.weight(1f)) {
                 SegmentedButton(
                     selected = settings.navigationMode == NavigationMode.OWN_NAVIGATION,
-                    onClick = { onSelectMode(NavigationMode.OWN_NAVIGATION) },
+                    onClick = { requestModeSwitch(NavigationMode.OWN_NAVIGATION) },
                     shape = SegmentedButtonDefaults.itemShape(0, 2)
                 ) {
                     Text("ClusterNav")
                 }
                 SegmentedButton(
                     selected = settings.navigationMode == NavigationMode.GOOGLE_MAPS,
-                    onClick = { onSelectMode(NavigationMode.GOOGLE_MAPS) },
+                    onClick = { requestModeSwitch(NavigationMode.GOOGLE_MAPS) },
                     shape = SegmentedButtonDefaults.itemShape(1, 2)
                 ) {
                     Text("Google Maps")
                 }
             }
-            IconButton(onClick = onOpenSettings) {
-                Icon(Icons.Rounded.Settings, contentDescription = "Settings")
+            if (ownState.phase != OwnRidePhase.FREE_RIDE) {
+                IconButton(onClick = onOpenSettings) {
+                    Icon(Icons.Rounded.Settings, contentDescription = "Settings")
+                }
             }
         }
 
@@ -295,7 +323,31 @@ fun RideScreen(
             return
         }
 
-        Box(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isWidePanel = maxWidth >= 600.dp
+            val density = LocalDensity.current
+            val panelWidthDp = 360.dp
+            val collapsedHeightDp = (maxHeight * 0.44f).coerceIn(260.dp, 420.dp)
+            val expandedHeightDp = (maxHeight * 0.78f).coerceAtLeast(collapsedHeightDp)
+            val sheetHeightDp = if (sheetExpanded) expandedHeightDp else collapsedHeightDp
+            val showPlanningPanel = ownState.phase != OwnRidePhase.FREE_RIDE &&
+                ownState.phase != OwnRidePhase.NAVIGATING &&
+                ownState.phase != OwnRidePhase.AT_STOP &&
+                ownState.phase != OwnRidePhase.ARRIVED
+            val mapInsets = if (showPlanningPanel) {
+                if (isWidePanel) {
+                    com.clusternav.android.map.MapInsets(leftPx = with(density) { (panelWidthDp + 12.dp).roundToPx() })
+                } else {
+                    com.clusternav.android.map.MapInsets(bottomPx = with(density) { sheetHeightDp.roundToPx() })
+                }
+            } else {
+                com.clusternav.android.map.MapInsets()
+            }
+            val mapCreditBottom = when {
+                ownState.phase == OwnRidePhase.NAVIGATING || ownState.phase == OwnRidePhase.FREE_RIDE -> 182.dp
+                showPlanningPanel && !isWidePanel -> sheetHeightDp + 10.dp
+                else -> 10.dp
+            }
             if (activePackFile != null) {
                 val framing = when {
                     (ownState.phase == OwnRidePhase.NAVIGATING || ownState.phase == OwnRidePhase.FREE_RIDE) && ownState.followRider -> MapFraming.RIDER
@@ -344,22 +396,20 @@ fun RideScreen(
                     line = shownLine,
                     alternativeLines = altLines,
                     pins = pins,
-                    rider = riderCoord?.let { MapRider(it, ownState.riderSample?.travelCourse) },
+                    rider = if (ownState.isSimulating) null else riderCoord?.let { MapRider(it, ownState.riderSample?.travelCourse) },
                     framing = framing,
                     focusPlace = ownState.destination?.coordinate,
                     pose = pose,
+                    insets = mapInsets,
                     animates = !settings.energySaving && !ownState.isPhoneHot,
-                    dark = if (ownState.phase == OwnRidePhase.NAVIGATING) true else isDark,
+                    dark = if (ownState.phase == OwnRidePhase.NAVIGATING || ownState.phase == OwnRidePhase.FREE_RIDE) true else isDark,
                     friendMarkers = groupFriendMarkers
                 )
                 OfflineMapView(
                     packFile = activePackFile,
                     scene = scene,
                     modifier = Modifier.fillMaxSize(),
-                    creditBottomPadding = if (
-                        ownState.phase == OwnRidePhase.NAVIGATING ||
-                        ownState.phase == OwnRidePhase.FREE_RIDE
-                    ) 182.dp else 10.dp,
+                    creditBottomPadding = mapCreditBottom,
                     onLongPress = { coord ->
                         if (ownState.phase != OwnRidePhase.NAVIGATING) {
                             scope.launch {
@@ -444,7 +494,8 @@ fun RideScreen(
                     showGroupButton = showGroupButton && onOpenGroupSheet != null,
                     onOpenGroup = { onOpenGroupSheet?.invoke() },
                     onOpenSettings = onOpenSettings,
-                    onEndRide = { ownNav.endFreeRide() }
+                    onEndRide = { ownNav.endFreeRide() },
+                    onRecenter = { ownNav.recenter() }
                 )
             } else if (ownState.phase == OwnRidePhase.NAVIGATING ||
                 ownState.phase == OwnRidePhase.AT_STOP ||
@@ -490,21 +541,79 @@ fun RideScreen(
                     onOpenGroup = { onOpenGroupSheet?.invoke() }
                 )
             } else {
-                Surface(
-                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-                    tonalElevation = 4.dp,
-                    modifier = Modifier
+                val panelModifier = if (isWidePanel) {
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(12.dp)
+                        .width(panelWidthDp)
+                        .fillMaxHeight()
+                } else {
+                    Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(top = 120.dp)
+                        .height(sheetHeightDp)
+                }
+                val panelShape = if (isWidePanel) RoundedCornerShape(20.dp) else RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+                Surface(
+                    shape = panelShape,
+                    tonalElevation = 4.dp,
+                    modifier = panelModifier
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        if (!isWidePanel) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { sheetExpanded = !sheetExpanded }
+                                    .pointerInput(Unit) {
+                                        detectVerticalDragGestures(
+                                            onDragStart = { sheetDragAccum = 0f },
+                                            onVerticalDrag = { _, dragAmount ->
+                                                sheetDragAccum += dragAmount
+                                            },
+                                            onDragEnd = {
+                                                if (sheetDragAccum < -40f) sheetExpanded = true
+                                                else if (sheetDragAccum > 40f) sheetExpanded = false
+                                            }
+                                        )
+                                    }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(40.dp)
+                                        .height(4.dp)
+                                        .background(
+                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                            RoundedCornerShape(2.dp)
+                                        )
+                                )
+                            }
+                        }
+                        if (ownState.candidates.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(onClick = { requestStartSelectedRoute() }, modifier = Modifier.weight(1f)) {
+                                    Text("Start ride")
+                                }
+                                OutlinedButton(onClick = { ownNav.cancelDestination() }) {
+                                    Text("Cancel")
+                                }
+                            }
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .verticalScroll(rememberScrollState())
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                         ownState.recoveryOffer?.let {
                             Card(modifier = Modifier.fillMaxWidth()) {
                                 Row(
@@ -551,7 +660,10 @@ fun RideScreen(
                         val voiceHeld by ownNav.voice.heldReason.collectAsState()
                         PreRideReadyCard(
                             routeReady = activePackFile != null,
-                            routeLabel = if (activePackFile != null) "${packStore.installed.size} region" else "Missing",
+                            routeLabel = if (activePackFile != null) {
+                                val count = packStore.installed.size
+                                "$count ${if (count == 1) "region" else "regions"}"
+                            } else "Missing",
                             positionReady = locationGranted && ownState.riderSample != null,
                             positionLabel = when {
                                 !locationGranted -> "Permission off"
@@ -801,6 +913,7 @@ fun RideScreen(
                                 ownState.candidates.forEachIndexed { idx, candidate ->
                                     val selected = idx == ownState.selectedCandidateIndex
                                     Card(
+                                        border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clickable { ownNav.selectCandidate(idx) }
@@ -808,13 +921,27 @@ fun RideScreen(
                                         Column(modifier = Modifier.padding(12.dp)) {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Text(
-                                                    "${formatDurationSeconds(candidate.option.expectedSeconds.toInt())} · ${formatDistance(candidate.option.distanceMetres.toInt())}",
-                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    if (selected) {
+                                                        Icon(
+                                                            Icons.Rounded.CheckCircle,
+                                                            contentDescription = "Selected route",
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                    Text(
+                                                        "${formatDurationSeconds(candidate.option.expectedSeconds.toInt())} · ${formatDistance(candidate.option.distanceMetres.toInt())}",
+                                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                }
                                                 Text("On this phone", style = MaterialTheme.typography.labelSmall, color = RidePalette.Success)
                                             }
                                             if (candidate.option.name.isNotBlank()) {
@@ -866,16 +993,10 @@ fun RideScreen(
                                     RouteWaypointsCard(ownState.activeWaypoints)
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                    Button(onClick = { requestStartSelectedRoute() }, modifier = Modifier.weight(1f)) {
-                                        Text("Start ride")
-                                    }
-                                    OutlinedButton(onClick = { ownNav.cancelDestination() }) {
-                                        Text("Cancel")
-                                    }
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                    OutlinedButton(onClick = { editingPreviewStops = true }, modifier = Modifier.weight(1f)) {
-                                        Text("Add/Edit stops")
+                                    if (ownState.activeContext?.savedRoute == null) {
+                                        OutlinedButton(onClick = { editingPreviewStops = true }, modifier = Modifier.weight(1f)) {
+                                            Text("Add/Edit stops")
+                                        }
                                     }
                                     OutlinedButton(onClick = onOpenRehearsal, modifier = Modifier.weight(1f)) {
                                         Text("Rehearse")
@@ -1037,9 +1158,35 @@ fun RideScreen(
                             )
                         }
                     }
+                    }
                 }
             }
         }
+    }
+
+    pendingModeSwitch?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingModeSwitch = null },
+            title = { Text("Switch navigation mode?") },
+            text = {
+                Text(
+                    if (target == NavigationMode.GOOGLE_MAPS) {
+                        "Switching to Google Maps mode ends your current ClusterNav session."
+                    } else {
+                        "Switching to ClusterNav stops Google Maps mode."
+                    }
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    pendingModeSwitch = null
+                    onSelectMode(target)
+                }) { Text("Switch") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingModeSwitch = null }) { Text("Cancel") }
+            }
+        )
     }
 
     if (ownState.asksAboutFreeRide) {
