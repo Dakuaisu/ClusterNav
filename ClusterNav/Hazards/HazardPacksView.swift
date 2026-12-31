@@ -31,7 +31,7 @@ struct HazardPacksView: View {
                 Section {
                     Button("Remove unreadable data", role: .destructive) {
                         Task {
-                            do { try await store.removeUnreadable(); await refresh() }
+                            do { try await store.removeUnreadable(); onChange(); await refresh() }
                             catch { problem = error.localizedDescription }
                         }
                     }
