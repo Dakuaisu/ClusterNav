@@ -65,6 +65,12 @@ fun RideSettingsScreen(
     canPreferPaved: Boolean = true,
     onSetAnnouncesArrivals: ((Boolean) -> Unit)? = null,
     voiceOutputDescription: String? = null,
+    roadAlertBreakers: Boolean = true,
+    roadAlertCameras: Boolean = false,
+    hazardPackCount: Int = 0,
+    onSetRoadAlertBreakers: ((Boolean) -> Unit)? = null,
+    onSetRoadAlertCameras: ((Boolean) -> Unit)? = null,
+    onOpenHazardPacks: (() -> Unit)? = null,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -254,6 +260,27 @@ fun RideSettingsScreen(
                     ) {
                         settingsStore.update { it.copy(weatherAlongRoute = !it.weatherAlongRoute) }
                         onSettingsChanged()
+                    }
+                }
+            }
+
+            if (onOpenHazardPacks != null) {
+                SectionTitle("Road alerts")
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ToggleRow("Speed breakers", "Warn about mapped bumps, humps and rumble strips.", roadAlertBreakers) {
+                            onSetRoadAlertBreakers?.invoke(!roadAlertBreakers)
+                        }
+                        ToggleRow("Speed cameras", "Warn about mapped speed cameras where permitted.", roadAlertCameras) {
+                            onSetRoadAlertCameras?.invoke(!roadAlertCameras)
+                        }
+                        LinkRow("Hazard data", "$hazardPackCount installed", onOpenHazardPacks)
+                        Text(
+                            "Check that camera warnings are allowed where you ride." +
+                                if (hazardPackCount == 0) " No hazard data is installed, so no road alerts are available." else "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }

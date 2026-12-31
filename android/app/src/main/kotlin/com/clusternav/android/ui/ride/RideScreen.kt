@@ -129,6 +129,7 @@ fun RideScreen(
     groupHazardMarkers: List<MapPin> = emptyList(),
     showGroupButton: Boolean = false,
     onMarkHazard: ((com.clusternav.core.group.GroupMessage.HazardKind) -> Unit)? = null,
+    roadWarning: com.clusternav.android.hazards.RoadWarning? = null,
     relayHost: String? = com.clusternav.android.BuildConfig.RELAY_HOST.takeIf { it.isNotBlank() },
     onOpenGroupInvite: ((com.clusternav.core.group.GroupLink) -> Unit)? = null,
     isVisible: Boolean = true
@@ -206,7 +207,8 @@ fun RideScreen(
             onEndRide = { ownNav.endRide() },
             showGroupButton = showGroupButton && onOpenGroupSheet != null,
             onOpenGroup = { onOpenGroupSheet?.invoke() },
-            onMarkHazard = onMarkHazard
+            onMarkHazard = onMarkHazard,
+            roadWarning = roadWarning
         )
         return
     }
@@ -529,7 +531,8 @@ fun RideScreen(
                     onOpenSettings = onOpenSettings,
                     onEndRide = { ownNav.endFreeRide() },
                     onRecenter = { ownNav.recenter() },
-                    onMarkHazard = onMarkHazard
+                    onMarkHazard = onMarkHazard,
+                    roadWarning = roadWarning
                 )
             } else if (ownState.phase == OwnRidePhase.NAVIGATING ||
                 ownState.phase == OwnRidePhase.AT_STOP ||
@@ -573,7 +576,8 @@ fun RideScreen(
                     onRideBack = { ownNav.rideBack() },
                     showGroupButton = showGroupButton && onOpenGroupSheet != null,
                     onOpenGroup = { onOpenGroupSheet?.invoke() },
-                    onMarkHazard = onMarkHazard
+                    onMarkHazard = onMarkHazard,
+                    roadWarning = roadWarning
                 )
             } else {
                 val panelModifier = if (isWidePanel) {

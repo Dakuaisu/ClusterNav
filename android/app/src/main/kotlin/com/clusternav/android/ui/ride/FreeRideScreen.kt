@@ -48,7 +48,8 @@ fun FreeRideOverlay(
     onOpenSettings: () -> Unit,
     onEndRide: () -> Unit,
     onRecenter: () -> Unit = {},
-    onMarkHazard: ((com.clusternav.core.group.GroupMessage.HazardKind) -> Unit)? = null
+    onMarkHazard: ((com.clusternav.core.group.GroupMessage.HazardKind) -> Unit)? = null,
+    roadWarning: com.clusternav.android.hazards.RoadWarning? = null
 ) {
     val fr = state.freeRide ?: return
     var confirmingEnd by remember { mutableStateOf(false) }
@@ -90,6 +91,7 @@ fun FreeRideOverlay(
                     )
                 }
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    RoadAlertBanner(warning = roadWarning)
                     if (!fr.hasGpsFix) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,

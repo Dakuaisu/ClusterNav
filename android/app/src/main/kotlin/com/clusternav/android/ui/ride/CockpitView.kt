@@ -46,7 +46,8 @@ fun CockpitView(
     onEndRide: () -> Unit,
     showGroupButton: Boolean = false,
     onOpenGroup: () -> Unit = {},
-    onMarkHazard: ((com.clusternav.core.group.GroupMessage.HazardKind) -> Unit)? = null
+    onMarkHazard: ((com.clusternav.core.group.GroupMessage.HazardKind) -> Unit)? = null,
+    roadWarning: com.clusternav.android.hazards.RoadWarning? = null
 ) {
     var showHazardPicker by remember { mutableStateOf(false) }
     BackHandler(onBack = onExit)
@@ -173,6 +174,7 @@ fun CockpitView(
             if (isLandscapeTwoCol) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     headerRow()
+                    RoadAlertBanner(warning = roadWarning)
                     Row(
                         modifier = Modifier.fillMaxSize(),
                         horizontalArrangement = Arrangement.spacedBy(24.dp),
@@ -203,6 +205,7 @@ fun CockpitView(
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     headerRow()
+                    RoadAlertBanner(warning = roadWarning)
                     turnBlock()
                     if (state.weather.forecasts.isNotEmpty()) {
                         ActiveWeatherCard(forecasts = state.weather.forecasts, modifier = Modifier.fillMaxWidth())

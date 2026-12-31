@@ -85,7 +85,8 @@ fun ActiveRideOverlay(
     onRideBack: () -> Unit = {},
     showGroupButton: Boolean = false,
     onOpenGroup: () -> Unit = {},
-    onMarkHazard: ((com.clusternav.core.group.GroupMessage.HazardKind) -> Unit)? = null
+    onMarkHazard: ((com.clusternav.core.group.GroupMessage.HazardKind) -> Unit)? = null,
+    roadWarning: com.clusternav.android.hazards.RoadWarning? = null
 ) {
     var showBlockedSheet by remember { mutableStateOf(false) }
     var showDetailsSheet by remember { mutableStateOf(false) }
@@ -285,6 +286,8 @@ fun ActiveRideOverlay(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+
+                RoadAlertBanner(warning = roadWarning)
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     eligibleSnapshot?.followingStep?.takeIf { currentStep != null && !isEstimate }?.let { next ->

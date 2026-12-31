@@ -203,6 +203,7 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.glance.material3)
+    implementation(libs.androidx.sqlite.bundled)
 
     implementation(libs.okhttp)
     implementation(libs.maplibre)
@@ -216,5 +217,6 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.androidx.sqlite.bundled.jvm)
     testImplementation(libs.androidx.compose.ui.test.junit4)
 }

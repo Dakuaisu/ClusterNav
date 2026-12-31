@@ -107,7 +107,8 @@ internal enum class SubScreen {
     MAP_CREDITS,
     REHEARSAL,
     HANDLEBAR_BUTTONS,
-    NOTIFICATION_CONSENT
+    NOTIFICATION_CONSENT,
+    HAZARD_PACKS
 }
 
 internal data class IntentHandlerTarget(
@@ -122,7 +123,7 @@ internal fun previousSubScreen(
     offlineMapsReturn: SubScreen = SubScreen.NONE,
     mapCreditsReturn: SubScreen = SubScreen.NONE
 ): SubScreen = when (current) {
-    SubScreen.VOICE_PICKER, SubScreen.LICENCES -> SubScreen.SETTINGS
+    SubScreen.VOICE_PICKER, SubScreen.LICENCES, SubScreen.HAZARD_PACKS -> SubScreen.SETTINGS
     SubScreen.HANDLEBAR_BUTTONS -> handlebarReturn
     SubScreen.OFFLINE_MAPS -> offlineMapsReturn
     SubScreen.MAP_CREDITS -> mapCreditsReturn
@@ -782,6 +783,7 @@ private fun AppShell(
                     groupHazardMarkers = hazardMarkers,
                     showGroupButton = container.groupRide.isAvailable,
                     onMarkHazard = if (groupState.active) { kind -> container.groupRide.markHazard(kind) } else null,
+                    roadWarning = container.roadAlerts.current.collectAsState().value,
                     relayHost = container.groupRide.relayHost.takeIf { it.isNotBlank() },
                     onOpenGroupInvite = { link ->
                         container.groupRide.openInvite(link)
@@ -874,36 +876,55 @@ private fun AppShell(
                         router = container.router,
                         onBack = { sub = offlineMapsReturnSub }
                     )
-                    SubScreen.SETTINGS -> RideSettingsScreen(
-                        settingsStore = container.settingsStore,
-                        diagnosticsLog = container.diagnosticsLog,
-                        onSettingsChanged = { container.ownNavigation.syncVoiceConfig() },
-                        onOpenOfflineMaps = {
-                            offlineMapsReturnSub = SubScreen.SETTINGS
-                            sub = SubScreen.OFFLINE_MAPS
-                        },
-                        onOpenVoicePicker = { sub = SubScreen.VOICE_PICKER },
-                        onOpenCredits = {
-                            mapCreditsReturnSub = SubScreen.SETTINGS
-                            sub = SubScreen.MAP_CREDITS
-                        },
-                        onOpenLicences = { sub = SubScreen.LICENCES },
-                        onOpenHandlebarButtons = {
-                            handlebarReturnSub = SubScreen.SETTINGS
-                            sub = SubScreen.HANDLEBAR_BUTTONS
-                        },
-                        onSetRecoveryEnabled = { container.setRecoveryEnabled(it) },
-                        onSetRememberDestinations = { container.setRememberDestinations(it) },
-                        onRoutePreferencesChanged = { tolls, highways ->
-                            container.ownNavigation.updateRoutePreferences(tolls, highways)
-                        },
-                        onRouteStyleChanged = { curviness, prefersPaved ->
-                            container.ownNavigation.updateRouteStyle(curviness, prefersPaved)
-                        },
-                        canPreferPaved = true,
-                        onSetAnnouncesArrivals = { container.groupRide.setAnnouncesArrivals(it) },
-                        voiceOutputDescription = container.voiceGuide.outputDescription.collectAsState().value,
-                        onBack = { sub = SubScreen.NONE }
+                    SubScreen.SETTINGS -> {
+                        var packCount by remember { mutableStateOf(0) }
+                        LaunchedEffect(Unit) {
+                            packCount = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                runCatching { container.hazardPackStore.installedPacks().size }.getOrDefault(0)
+                            }
+                        }
+                        RideSettingsScreen(
+                            settingsStore = container.settingsStore,
+                            diagnosticsLog = container.diagnosticsLog,
+                            onSettingsChanged = { container.ownNavigation.syncVoiceConfig() },
+                            onOpenOfflineMaps = {
+                                offlineMapsReturnSub = SubScreen.SETTINGS
+                                sub = SubScreen.OFFLINE_MAPS
+                            },
+                            onOpenVoicePicker = { sub = SubScreen.VOICE_PICKER },
+                            onOpenCredits = {
+                                mapCreditsReturnSub = SubScreen.SETTINGS
+                                sub = SubScreen.MAP_CREDITS
+                            },
+                            onOpenLicences = { sub = SubScreen.LICENCES },
+                            onOpenHandlebarButtons = {
+                                handlebarReturnSub = SubScreen.SETTINGS
+                                sub = SubScreen.HANDLEBAR_BUTTONS
+                            },
+                            onSetRecoveryEnabled = { container.setRecoveryEnabled(it) },
+                            onSetRememberDestinations = { container.setRememberDestinations(it) },
+                            onRoutePreferencesChanged = { tolls, highways ->
+                                container.ownNavigation.updateRoutePreferences(tolls, highways)
+                            },
+                            onRouteStyleChanged = { curviness, prefersPaved ->
+                                container.ownNavigation.updateRouteStyle(curviness, prefersPaved)
+                            },
+                            canPreferPaved = true,
+                            onSetAnnouncesArrivals = { container.groupRide.setAnnouncesArrivals(it) },
+                            voiceOutputDescription = container.voiceGuide.outputDescription.collectAsState().value,
+                            roadAlertBreakers = container.roadAlerts.speedBreakers.collectAsState().value,
+                            roadAlertCameras = container.roadAlerts.speedCameras.collectAsState().value,
+                            hazardPackCount = packCount,
+                            onSetRoadAlertBreakers = { container.roadAlerts.setSpeedBreakers(it) },
+                            onSetRoadAlertCameras = { container.roadAlerts.setSpeedCameras(it) },
+                            onOpenHazardPacks = { sub = SubScreen.HAZARD_PACKS },
+                            onBack = { sub = SubScreen.NONE }
+                        )
+                    }
+                    SubScreen.HAZARD_PACKS -> com.clusternav.android.ui.settings.HazardPacksScreen(
+                        store = container.hazardPackStore,
+                        onChange = { container.roadAlerts.invalidate() },
+                        onBack = { sub = SubScreen.SETTINGS }
                     )
                     SubScreen.VOICE_PICKER -> VoicePickerScreen(
                         voice = container.voiceGuide,

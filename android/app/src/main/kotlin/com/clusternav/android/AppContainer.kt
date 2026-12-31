@@ -11,6 +11,8 @@ import com.clusternav.android.ble.BikeLinkController
 import com.clusternav.android.ble.HondaKeyStore
 import com.clusternav.android.googlemaps.GoogleMapsBridge
 import com.clusternav.android.group.GroupRideController
+import com.clusternav.android.hazards.HazardPackStore
+import com.clusternav.android.hazards.RoadAlertsCoordinator
 import com.clusternav.android.input.HandlebarCoordinator
 import com.clusternav.android.location.AndroidLocationSource
 import com.clusternav.android.navigation.OnDeviceRouter
@@ -140,6 +142,15 @@ class AppContainer(
     )
     val placeLookup = AndroidPlaceLookup(appContext)
     val voiceGuide = AndroidVoiceGuide(appContext, clock)
+    val hazardPackStore = HazardPackStore(appContext.noBackupFilesDir)
+    val roadAlerts = RoadAlertsCoordinator(
+        context = appContext,
+        store = hazardPackStore,
+        prefs = prefs,
+        clock = clock,
+        scope = appScope,
+        voice = voiceGuide
+    )
     val routeWeather = RouteWeatherCoordinator(
         host = BuildConfig.WEATHER_HOST.takeIf { it.isNotBlank() },
         client = OpenMeteoWeatherClient.forContext(appContext),
@@ -258,6 +269,20 @@ class AppContainer(
         groupRide.setAnnouncesArrivals(settingsStore.settings.value.groupAnnouncesArrivals)
         routeWeather.namePlace = { coord -> placeLookup.reverse(coord) }
         ownNavigation.attachWeather(routeWeather)
+        ownNavigation.onRoadAlertsStop = { roadAlerts.stop() }
+        locationSource.addAdmittedFixListener { fix ->
+            val state = ownNavigation.ui.value
+            val live = !state.isSimulating &&
+                (state.phase == OwnRidePhase.NAVIGATING || state.phase == OwnRidePhase.FREE_RIDE)
+            if (live) {
+                roadAlerts.moved(
+                    sample = fix.sample,
+                    route = if (state.phase == OwnRidePhase.NAVIGATING) ownNavigation.currentRouteProgress() else null
+                )
+            } else {
+                roadAlerts.stop()
+            }
+        }
         registerNetworkDiagnostics()
         locationSource.addSampleListener { sample -> parkedBikeCoordinator.moved(sample) }
         appScope.launch {

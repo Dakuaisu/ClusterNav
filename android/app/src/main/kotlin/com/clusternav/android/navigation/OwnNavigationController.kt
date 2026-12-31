@@ -226,6 +226,7 @@ class OwnNavigationController(
     val loopCoordinator = LoopCoordinator(scope)
     private var weatherCoordinator: RouteWeatherCoordinator? = null
     private var weatherCollectJob: Job? = null
+    var onRoadAlertsStop: (() -> Unit)? = null
     private var thermalListener: Any? = null
     private var engine: GuidanceEngine? = null
     private var routeLine: RouteLine? = null
@@ -1773,6 +1774,7 @@ class OwnNavigationController(
             cancelPendingRoute()
             retireOperation()
             location.release(LocationOwner.FREE_RIDE)
+            onRoadAlertsStop?.invoke()
             try {
                 com.clusternav.android.service.RideForegroundService.stop(context)
             } catch (_: Exception) {
@@ -1827,6 +1829,7 @@ class OwnNavigationController(
         sessionId = null
         voice.newRoute()
         weatherCoordinator?.end()
+        onRoadAlertsStop?.invoke()
         if (userEnded && ctx != null && !_ui.value.isSimulating &&
             prevPhase in setOf(OwnRidePhase.NAVIGATING, OwnRidePhase.AT_STOP)
         ) {
