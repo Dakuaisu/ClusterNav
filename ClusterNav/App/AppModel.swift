@@ -693,6 +693,18 @@ final class AppModel {
                                                   timestamp: fix.sample.timestamp,
                                                   session: session, generation: coordinator.generation)
             }
+            if mode == .live, isRiding, var current = guidance, current.state == .active,
+               current.session == coordinator.session, current.generation == coordinator.generation,
+               !guidancePositionIsEligible(fix, measured: fix.measuredAt) {
+                current.observedAt = clock.now
+                current.measurementAt = fix.measuredAt
+                current.step = nil
+                current.followingStep = nil
+                current.remainingMetres = nil
+                current.remainingSeconds = nil
+                current.destinationETA = nil
+                receive(current)
+            }
             updateHealth()
             updateCompanion()
             scheduleWake()
@@ -1902,6 +1914,7 @@ final class AppModel {
         guidance = nil
         updateNavigationState()
         updateHealth()
+        liveActivity.routeChanged()
         updateCompanion()
         provider?.guideFromLastFix()
     }
@@ -2771,7 +2784,26 @@ final class AppModel {
         return provider?.riddenLine
     }
 
-    private func receive(_ snapshot: NavigationSnapshot) {
+    private func guidancePositionIsEligible(_ fix: AdmittedFix?, measured: MonotonicInstant?) -> Bool {
+        guard let fix, let measured, measured <= clock.now, fix.measuredAt <= clock.now,
+              clock.now < measured + RideHealthEvaluator.maxMeasurementAge,
+              clock.now < fix.measuredAt + RideHealthEvaluator.maxMeasurementAge,
+              clock.now < fix.expiresAt, fix.sample.horizontalAccuracy.isFinite,
+              (0...RideHealthEvaluator.maxGuidanceAccuracy).contains(fix.sample.horizontalAccuracy) else { return false }
+        return true
+    }
+
+    private func receive(_ incoming: NavigationSnapshot) {
+        var snapshot = incoming
+        if mode == .live, snapshot.state == .active,
+           !guidancePositionIsEligible(provider?.lastFix, measured: snapshot.measurementAt) {
+            if snapshot.measurementAt == nil { snapshot.state = .noLocation }
+            snapshot.step = nil
+            snapshot.followingStep = nil
+            snapshot.remainingMetres = nil
+            snapshot.remainingSeconds = nil
+            snapshot.destinationETA = nil
+        }
         counters.snapshots += 1
         if case .success = coordinator.receive(snapshot) {
             guidance = snapshot

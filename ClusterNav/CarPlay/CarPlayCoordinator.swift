@@ -194,7 +194,7 @@ final class CarPlayCoordinator: CarPlaySurfaceDelegate {
         if let error, error != lastError {
             surface.showNavigationAlert(urgent: false) { [weak self] in
                 guard let self, connected, case .failed(_, let current) = model.stage, current == error else { return nil }
-                return current
+                return "Route unavailable. Try again when stopped."
             }
         }
         lastError = error

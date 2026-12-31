@@ -30,7 +30,7 @@ struct RideLiveActivityWidget: Widget {
                 DynamicIslandExpandedRegion(.trailing) {
                     if let arrival = state.arrival {
                         VStack(alignment: .trailing, spacing: 2) {
-                            Text("Arrive").font(.caption2).foregroundStyle(.secondary)
+                            Text("Est. arrival").font(.caption2).foregroundStyle(.secondary)
                             Text(arrival, style: .time).font(.headline)
                         }
                     } else if let since = state.since, !state.warning {
@@ -132,7 +132,7 @@ struct LockScreenRideView: View {
                     lines {
                         if let arrival = state.arrival {
                             HStack(spacing: 4) {
-                                Text("Arrive")
+                                Text("Est. arrival")
                                 Text(arrival, style: .time)
                             }
                         }
@@ -260,7 +260,7 @@ private struct RideActivityPresentation {
         case "Rerouting…": return "Reroute"
         case "Ride to route": return "To route"
         case "No GPS": return "No GPS"
-        case "Paused", "Guidance paused": return "Paused"
+        case "Paused", "Guidance paused", "Guidance unavailable": return "Paused"
         case "Follow the route": return "Route"
         case "Arrived": return "Arrived"
         case "No updates": return "Paused"

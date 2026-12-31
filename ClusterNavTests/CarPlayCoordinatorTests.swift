@@ -363,6 +363,115 @@ struct CarPlayCoordinatorTests {
         #expect(h.model.isRiding && h.spy.stops == 0 && surface.ended == [false])
     }
 
+    @Test func routeFailuresDoNotAskForThePhone() async {
+        let h = RideHarness(), surface = FakeCarPlaySurface()
+        let coordinator = CarPlaySceneBootstrap.connect(surface: surface) { h.model }
+        coordinator.selectDestination(.place(Favourite(label: "Office", coordinate: h.office)))
+        h.spy.pendingRoute?(.failure(.network))
+        await settle()
+        #expect(surface.alerts.last?.text == "Route unavailable. Try again when stopped.")
+        coordinator.disconnect()
+    }
+
+    @Test func freshnessAndReroutingClearEveryGuidanceOutput() async throws {
+        let sink = FakeActivitySink(), h = RideHarness(activities: sink), surface = FakeCarPlaySurface()
+        let watchLink = FakeWatchLink()
+        let watch = WatchCoordinator(companion: h.model.companion, clock: h.clock, crash: h.model.crashWatch, link: watchLink)
+        h.spy.riddenLine = (try #require(RouteLine(points: [h.spy.origin, h.office], seconds: 1_200)), 0)
+        let coordinator = CarPlaySceneBootstrap.connect(surface: surface) { h.model }
+        h.startRide()
+        h.emit(metres: 250)
+        h.emit(metres: 50)
+        await settle()
+        await h.model.liveActivity.settle()
+        #expect(h.model.health.directionEligible && surface.guidance?.step != nil)
+        #expect(watchLink.snapshots.last?.guidanceIsFresh(at: h.clock.wallNow) == true)
+        #expect(sink.updatedStates.last?.symbol == TurnCard.symbol(for: .turnLeft))
+
+        h.timers.advance(by: .milliseconds(4_999))
+        await settle()
+        #expect(h.model.health.directionEligible && surface.guidance?.step != nil)
+        #expect(watchLink.snapshots.last?.guidanceIsFresh(at: h.clock.wallNow) == true)
+        #expect(sink.updatedStates.last?.symbol == TurnCard.symbol(for: .turnLeft))
+        if case .guidance = h.model.intent {} else { Issue.record("Dashboard lost an eligible turn") }
+        h.timers.advance(by: .milliseconds(1))
+        await settle()
+        await h.model.liveActivity.settle()
+        #expect(!h.model.health.directionEligible && surface.guidance == nil)
+        if case .clear = h.model.intent {} else { Issue.record("Dashboard still has a turn after expiry") }
+        #expect(watchLink.snapshots.last?.guidanceIsFresh(at: h.clock.wallNow) == false)
+        #expect(sink.updatedStates.last?.headline == "Guidance unavailable" && sink.updatedStates.last?.actions == nil)
+        let spoken = h.speech.texts.count
+        h.speech.finish()
+        #expect(h.speech.texts.count == spoken, "a queued turn must not play after expiry")
+
+        h.emit(metres: 400)
+        h.wait()
+        h.model.requestReroute(.manual)
+        h.spy.pendingReroute?(.success(()))
+        h.emit(metres: 200, generation: 0)
+        await settle()
+        await h.model.liveActivity.settle()
+        #expect(h.model.companion.state.navigation == nil && surface.guidance == nil)
+        #expect(watchLink.snapshots.last?.symbol == nil)
+        #expect(sink.updatedStates.last?.symbol != TurnCard.symbol(for: .turnLeft) && sink.updatedStates.last?.actions == nil)
+        if case .clear = h.model.intent {} else { Issue.record("Dashboard kept the replaced route's turn") }
+        let spokenAfterReroute = h.speech.texts.count
+        h.speech.finish()
+        #expect(h.speech.texts.count == spokenAfterReroute, "the replaced route must not speak later")
+        h.emit(metres: 350, generation: 1)
+        await settle()
+        #expect(h.model.companion.state.navigation?.generation == RouteGeneration(1))
+        coordinator.disconnect()
+        withExtendedLifetime(watch) {}
+    }
+
+    @Test func accuracyAndFutureFixesApplyAcrossGuidanceOutputs() async throws {
+        for (accuracy, future, eligible) in [(50.0, false, true), (50.1, false, false),
+                                              (-1.0, false, false), (Double.nan, false, false), (5.0, true, false)] {
+            let sink = FakeActivitySink(), h = RideHarness(activities: sink), surface = FakeCarPlaySurface()
+            let watchLink = FakeWatchLink()
+            let watch = WatchCoordinator(companion: h.model.companion, clock: h.clock, crash: h.model.crashWatch, link: watchLink)
+            h.spy.riddenLine = (try #require(RouteLine(points: [h.spy.origin, h.office], seconds: 1_200)), 0)
+            let coordinator = CarPlaySceneBootstrap.connect(surface: surface) { h.model }
+            h.startRide()
+            h.emit(metres: 250)
+            h.timers.advance(by: .milliseconds(1))
+            let measured = h.clock.now + (future ? .milliseconds(1) : .zero)
+            let sample = LocationSample(coordinate: h.office, horizontalAccuracy: accuracy,
+                                        timestamp: h.clock.wallNow.addingTimeInterval(future ? 0.001 : 0))
+            let fix = AdmittedFix(sample: sample, measuredAt: measured, expiresAt: measured + .seconds(5))
+            h.spy.lastFix = fix
+            h.spy.onFix?(fix)
+            if !eligible {
+                await settle()
+                await h.model.liveActivity.settle()
+                if case .clear = h.model.intent {} else { Issue.record("Dashboard retained a turn after an invalid fix") }
+                #expect(surface.guidance == nil && watchLink.snapshots.last?.guidanceIsFresh(at: h.clock.wallNow) == false)
+                #expect(sink.updatedStates.last?.actions == nil && sink.updatedStates.last?.symbol != TurnCard.symbol(for: .turnLeft))
+            }
+            h.spy.onSnapshot?(NavigationSnapshot(session: h.session, generation: RouteGeneration(0), observedAt: h.clock.now,
+                                                 state: .active, step: GuidanceStep(maneuver: .turnRight, distanceMetres: 100),
+                                                 remainingMetres: 4_000, remainingSeconds: 600, measurementAt: measured))
+            await settle()
+            await h.model.liveActivity.settle()
+            #expect(h.model.health.directionEligible == eligible, "accuracy \(accuracy), future \(future)")
+            if eligible {
+                #expect(surface.guidance?.step != nil && watchLink.snapshots.last?.guidanceIsFresh(at: h.clock.wallNow) == true)
+                if case .guidance = h.model.intent {} else { Issue.record("Dashboard lost an eligible 50 m fix") }
+            } else {
+                if case .clear = h.model.intent {} else { Issue.record("Dashboard kept a turn for an invalid fix") }
+                #expect(surface.guidance == nil && watchLink.snapshots.last?.guidanceIsFresh(at: h.clock.wallNow) == false)
+                #expect(sink.updatedStates.last?.actions == nil && sink.updatedStates.last?.symbol != TurnCard.symbol(for: .turnLeft))
+                let spoken = h.speech.texts.count
+                h.speech.finish()
+                #expect(h.speech.texts.count == spoken, "an ineligible fix must not release queued turn speech")
+            }
+            coordinator.disconnect()
+            withExtendedLifetime(watch) {}
+        }
+    }
+
     @Test func arrivalFinishesOnceWithoutRestartingTheCarPlaySession() async throws {
         let h = RideHarness()
         h.spy.riddenLine = (try #require(RouteLine(points: [h.spy.origin, h.office], seconds: 1_200)), 0)
