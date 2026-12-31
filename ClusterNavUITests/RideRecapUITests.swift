@@ -2,6 +2,29 @@ import XCTest
 
 final class RideRecapUITests: XCTestCase {
     @MainActor
+    func testHistorySettingsIsVisibleAndSearchCanBeCleared() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "YES", "-disableLiveActivity", "YES"]
+        app.launch()
+        app.buttons["History"].tap()
+        let settings = app.buttons["historySettingsButton"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        XCTAssertEqual(settings.label, "History settings")
+        let search = app.searchFields.firstMatch
+        if !search.isHittable { app.swipeDown() }
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText(UUID().uuidString)
+        let clear = app.buttons["clearHistorySearchAndFilters"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 10))
+        if !clear.isHittable { app.keyboards.buttons["Search"].tap() }
+        XCTAssertTrue(clear.isHittable)
+        clear.tap()
+        XCTAssertTrue(clear.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
     func testHistorySettingsRecordingDisclosureCanBeCancelled() {
         continueAfterFailure = false
         let app = XCUIApplication()

@@ -40,6 +40,12 @@ struct RideHistoryView: View {
                     RideHistorySummary(metrics: metrics, period: period, hasStorageProblem: hasStorageProblem)
                 }
             }
+            if everything.rideCount > 0, looking {
+                Section {
+                    Text("Totals are hidden while search or filters are active. They cover all rides in the selected period, not just the results.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
 
             if !entries.isEmpty {
                 Section { filters }
@@ -51,6 +57,11 @@ struct RideHistoryView: View {
                 Section {
                     Text(emptySearchMessage).foregroundStyle(.secondary)
                         .accessibilityIdentifier("noMatchingRides")
+                    Button("Clear search and filters") {
+                        search = ""
+                        filter = .all
+                    }
+                    .accessibilityIdentifier("clearHistorySearchAndFilters")
                 }
             } else if groupedDays.isEmpty {
                 Section {
@@ -91,9 +102,7 @@ struct RideHistoryView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     showingSettings = true
-                } label: {
-                    Image(systemName: "gearshape")
-                }
+                } label: { Text("History settings") }
                 .accessibilityLabel("History settings")
                 .accessibilityIdentifier("historySettingsButton")
             }
@@ -226,8 +235,8 @@ struct RideHistorySummary: View {
     }
 
     private var qualification: String {
-        var notes = [period == .recent ? "Only saved rides are included."
-            : "Includes rides whose summaries were removed because of their age, from this version on."]
+        var notes = [period == .recent ? "Totals cover all saved rides in the last 30 days."
+            : "All-time totals include archived rides whose individual summaries are no longer available, from this version on."]
         if metrics.distanceMetres != nil { notes.append("Distance is estimated from GPS, not the odometer.") }
         if metrics.elapsedTimeCount > 0 {
             notes.append("Time includes elapsed time, including stops, for \(rides(metrics.elapsedTimeCount)).")
@@ -251,8 +260,7 @@ private struct RideHistorySummaryStat: View {
             Text(value)
                 .font(.system(.title2, design: .rounded).weight(.bold))
                 .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
+                .fixedSize(horizontal: false, vertical: true)
             Text(title).font(.caption.weight(.medium)).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -413,7 +421,7 @@ private struct RideHistorySettingsView: View {
                     } header: {
                         Text("Ride summaries")
                     } footer: {
-                        Text("Off by default. Saves the date, ride time, an estimated distance, whether you rode in a group, and the name of your destination, on this phone, for 30 days (up to 100 rides). After that only the totals are kept. Never positions or a track. Turn off Remember destinations to leave the names out, here and with GPS tracks; it also removes those already saved. Starts with your next ride. Rides under a minute are not kept. Deleting summaries does not delete GPS tracks or exported copies.")
+                        Text("Off by default. Saves the date, ride time, an estimated distance, whether you rode in a group, and the name of your destination, on this phone, for 30 days (up to 100 rides). After that only the totals are kept. Never positions or a track. Summary JSON can include remembered destinations but no GPS positions. Turn off Remember destinations to leave the names out, here and with GPS tracks; it also removes those already saved. Starts with your next ride. Rides under a minute are not kept. Deleting summaries does not delete GPS tracks or exported copies.")
                     }
 
                     Section {
@@ -470,7 +478,7 @@ private struct RideHistorySettingsView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This stops the current summary recording. GPS tracks and exported copies are not deleted.")
+                Text("This deletes saved summaries and archived totals, and stops the current summary recording. GPS tracks, separately saved routes and exported copies are not deleted.")
             }
             .alert("Discard the stored history?", isPresented: $confirmingDiscard) {
                 Button("Discard", role: .destructive) {
