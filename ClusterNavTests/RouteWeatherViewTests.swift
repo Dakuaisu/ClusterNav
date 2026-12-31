@@ -4,6 +4,11 @@ import Testing
 @testable import ClusterNav
 
 struct RouteWeatherViewTests {
+    @Test func forecastDisclosureDoesNotSuggestCurrentConditionsOrCompleteWarnings() {
+        #expect(WeatherPresentation.disclaimer.contains("Forecast, not current conditions"))
+        #expect(WeatherPresentation.disclaimer.contains("without warnings"))
+    }
+
     @Test func forecastSummariesShowConditionsAndSafetyHazards() {
         let weather = WeatherConditions(temperatureCelsius: 10, rainProbability: 75, precipitationMillimetres: 1.5,
                                         gustsKilometresPerHour: 40, weatherCode: 95)

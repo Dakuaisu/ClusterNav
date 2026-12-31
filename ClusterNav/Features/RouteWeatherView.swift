@@ -3,6 +3,7 @@ import SwiftUI
 
 enum WeatherPresentation {
     static let source = URL(string: "https://open-meteo.com/")!
+    static let disclaimer = "Forecast, not current conditions. A forecast without warnings can still miss changing conditions."
 
     static func summary(_ conditions: WeatherConditions, startTemperature: Double?) -> String {
         var parts: [String] = []
