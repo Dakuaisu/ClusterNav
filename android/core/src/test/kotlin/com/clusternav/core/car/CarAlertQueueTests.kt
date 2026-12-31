@@ -28,12 +28,12 @@ class CarAlertQueueTests {
         var sosAlive = true
         queue.enqueue(urgent = false) { "weather" }
         queue.enqueueGroupSOS { if (sosAlive) "Alex needs help" else null }
-        assertEquals(CarResolvedAlert("Alex needs help", urgent = true), queue.next())
+        assertEquals(CarResolvedAlert("Alex needs help", urgent = true, isGroupSOS = true), queue.next())
 
         queue.enqueue(urgent = true) { "bend" }
         queue.endGuidance()
 
-        assertEquals(CarResolvedAlert("Alex needs help", urgent = true), queue.next())
+        assertEquals(CarResolvedAlert("Alex needs help", urgent = true, isGroupSOS = true), queue.next())
         assertNull(queue.next())
 
         sosAlive = false
