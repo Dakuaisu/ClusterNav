@@ -1,3 +1,4 @@
+import MapKit
 import RideCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -111,11 +112,16 @@ private struct SavedRouteRow: View {
 }
 
 struct SavedRouteShareReview: View {
+    typealias Selection = (points: [Coordinate], gaps: [Int], waypoints: [RouteWaypoint])
+
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let route: SavedRoute
     @State private(set) var hideEnds: Bool
     @State private var canHideEnds: Bool?
+    @State private var preview: Selection?
+    @State private var exported: String?
+    @State private var routeUnavailable = false
 
     init(route: SavedRoute) {
         self.route = route
@@ -129,9 +135,14 @@ struct SavedRouteShareReview: View {
                     Text("The GPX contains the route name, line coordinates and included pins. It does not contain recorded ride times or measurements.")
                 }
                 Section("Choose what to share") {
-                    if let canHideEnds {
+                    if routeUnavailable {
+                        Text("This route can't be read, so it can't be shared.")
+                    } else if let canHideEnds {
                         if canHideEnds {
-                            Picker("Route", selection: $hideEnds) {
+                            Picker("Route", selection: Binding(get: { hideEnds }, set: { choice in
+                                hideEnds = choice
+                                updatePreview(hidingEnds: choice)
+                            })) {
                                 Text("Hide at least 500 m around both ends").tag(true)
                                 Text("Share the whole route").tag(false)
                             }
@@ -143,12 +154,35 @@ struct SavedRouteShareReview: View {
                         Text("Hiding the ends does not make the route anonymous. Its name, pins and remaining shape can still reveal places.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
+                    } else {
+                        ProgressView("Checking the route…")
+                    }
+                }
+                if let preview {
+                    Section("Preview of the file") {
+                        Map(initialPosition: .automatic) {
+                            ForEach(Array(Self.segments(points: preview.points, gaps: preview.gaps).enumerated()), id: \.offset) { _, segment in
+                                if segment.count > 1 {
+                                    MapPolyline(coordinates: segment.map(Self.mapCoordinate))
+                                        .stroke(RideTheme.cobalt, lineWidth: 4)
+                                } else if let point = segment.first {
+                                    Marker("Route point", coordinate: Self.mapCoordinate(point))
+                                }
+                            }
+                            ForEach(Array(preview.waypoints.enumerated()), id: \.offset) { _, pin in
+                                Marker(pin.title, coordinate: Self.mapCoordinate(pin.at))
+                            }
+                        }
+                        .id(hideEnds)
+                        .frame(height: 200)
+                        .allowsHitTesting(false)
+                        .accessibilityLabel("Map of the route and pins included in the file")
+                        Text("\(preview.points.count) route points · \(preview.waypoints.count) \(preview.waypoints.count == 1 ? "pin" : "pins")")
+                        ForEach(Array(preview.waypoints.enumerated()), id: \.offset) { _, pin in Text(pin.title) }
                         ShareLink(item: file, preview: file.preview) {
                             Label("Share GPX", systemImage: "square.and.arrow.up")
                         }
                         .accessibilityIdentifier("confirmRouteShare")
-                    } else {
-                        ProgressView("Checking the route…")
                     }
                 }
             }
@@ -159,15 +193,53 @@ struct SavedRouteShareReview: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
             .onAppear {
-                let available = model.routeFile(route.id, withoutEnds: true) != nil
+                guard let followed = model.routes.followed(SavedRouteRef(id: route.id)) else {
+                    routeUnavailable = true
+                    return
+                }
+                let available = Self.selection(for: followed, hidingEnds: true) != nil
                 hideEnds = available
+                updatePreview(hidingEnds: available)
                 canHideEnds = available
             }
         }
     }
 
     private var file: SharedGPX {
-        let id = route.id, hiding = hideEnds
-        return SharedGPX(name: route.name) { [model] in model.routeFile(id, withoutEnds: hiding) }
+        let text = exported
+        return SharedGPX(name: route.name) { text }
+    }
+
+    private func updatePreview(hidingEnds: Bool) {
+        guard let followed = model.routes.followed(SavedRouteRef(id: route.id)),
+              let selected = Self.selection(for: followed, hidingEnds: hidingEnds) else {
+            preview = nil
+            exported = nil
+            routeUnavailable = true
+            return
+        }
+        exported = GPXExport.route(name: route.name, points: selected.points, gaps: selected.gaps, waypoints: selected.waypoints)
+        preview = selected
+    }
+
+    static func selection(for route: FollowedRoute, hidingEnds: Bool) -> Selection? {
+        if hidingEnds {
+            return GPXExport.withoutEnds(route.line.points, gaps: route.line.gaps, waypoints: route.waypoints, of: route.ref.id)
+        }
+        return (route.line.points, route.line.gaps, route.waypoints)
+    }
+
+    static func segments(points: [Coordinate], gaps: [Int]) -> [[Coordinate]] {
+        let breaks = Set(gaps)
+        var result: [[Coordinate]] = []
+        for (index, point) in points.enumerated() {
+            if result.isEmpty || breaks.contains(index) { result.append([]) }
+            result[result.count - 1].append(point)
+        }
+        return result
+    }
+
+    private static func mapCoordinate(_ point: Coordinate) -> CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: point.latitude, longitude: point.longitude)
     }
 }

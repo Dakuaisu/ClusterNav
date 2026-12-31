@@ -67,11 +67,23 @@ struct SharingTests {
     @Test func aSavedRouteCanBeHandedOnWithOrWithoutItsEnds() async throws {
         let h = RideHarness()
         let points = (0...100).map { Coordinate(latitude: 12.97 + Double($0) * 0.00045, longitude: 77.59)! }
-        await h.model.importRoute(from: try file(GPXExport.route(name: "Hills", points: points, gaps: [], waypoints: [])))
+        let pins = [RouteWaypoint(at: points[0], name: "Start", kind: .other, alongMetres: 0),
+                    RouteWaypoint(at: points[50], name: "Viewpoint", kind: .view, alongMetres: 2_500)]
+        await h.model.importRoute(from: try file(GPXExport.route(name: "Hills", points: points, gaps: [], waypoints: pins)))
         let route = try #require(h.model.routes.routes.first)
         #expect(SavedRouteShareReview(route: route).hideEnds)
+        let followed = try #require(h.model.routes.followed(SavedRouteRef(id: route.id)))
+        let visible = try #require(SavedRouteShareReview.selection(for: followed, hidingEnds: true))
+        let full = try #require(SavedRouteShareReview.selection(for: followed, hidingEnds: false))
+        #expect(GPXExport.route(name: route.name, points: visible.points, gaps: visible.gaps, waypoints: visible.waypoints)
+                == h.model.routes.gpx(route.id, withoutEnds: true))
+        #expect(GPXExport.route(name: route.name, points: full.points, gaps: full.gaps, waypoints: full.waypoints)
+                == h.model.routes.gpx(route.id, withoutEnds: false))
+        #expect(visible.waypoints.map(\.name) == ["Viewpoint"] && full.waypoints.count == 2)
+        #expect(SavedRouteShareReview.segments(points: visible.points, gaps: visible.gaps).flatMap { $0 } == visible.points)
         let whole = try GPXFile.parse(Data(try #require(h.model.routes.gpx(route.id, withoutEnds: false)).utf8))
         let cut = try GPXFile.parse(Data(try #require(h.model.routes.gpx(route.id, withoutEnds: true)).utf8))
+        #expect(SavedRouteShareReview.segments(points: whole.points, gaps: [50]).map(\.count) == [50, 51])
         #expect(whole.name == "Hills" && whole.points.count == 101 && cut.points[0].distance(to: points[0]) >= 499)
         #expect(h.model.routes.gpx(UUID(), withoutEnds: false) == nil)
         #expect(route.canShareWithoutEnds)
