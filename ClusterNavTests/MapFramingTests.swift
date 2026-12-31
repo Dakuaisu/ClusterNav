@@ -70,6 +70,24 @@ struct MapFramingTests {
         #expect(map.userTrackingMode == .none && isInView(at(9_000, 0)))
     }
 
+    @Test func panelInsetsDoNotReframeAMapTheRiderMoved() throws {
+        location.deliver(start, clock: timers.clock)
+        var handle: PreparedRouteHandle?
+        provider.prepareRoute(NavigationRouteRequest(operationID: UUID(), session: SessionID(), generation: RouteGeneration(0), target: at(0, 2_000),
+                                                     title: "", preferences: RoutePreferences(), reason: .initial, alternatives: true, fix: .initial)) {
+            handle = try? $0.get().handle
+        }
+        directions.answer(.success([planned([start, at(0, 2_000)], twistiness: 20, seconds: 300)]))
+        #expect(provider.previewPrepared(try #require(handle), option: 0))
+        provider.mapMovedByRider()
+        let moved = at(8_000, 8_000)
+        map.setCenter(CLLocationCoordinate2D(latitude: moved.latitude, longitude: moved.longitude), animated: false)
+        let before = map.centerCoordinate
+        RideMap.setInsets(UIEdgeInsets(top: 100, left: 8, bottom: 500, right: 8), provider: provider, preserveCamera: true)
+        #expect(abs(map.centerCoordinate.latitude - before.latitude) < 0.00001)
+        #expect(abs(map.centerCoordinate.longitude - before.longitude) < 0.00001)
+    }
+
     @Test func theGroupIsFollowedOnlyWhileTheMapIsSeen() {
         location.deliver(start, clock: timers.clock)
         show(at(3_000, 0))

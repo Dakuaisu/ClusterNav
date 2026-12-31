@@ -134,6 +134,9 @@ struct OfflineMapViewTests {
         shown.rider = .init(at: FakeDirections.point(panaji, x: 5_000, y: 0), course: 0)
         map.show(shown)
         #expect(try #require(map.centre).distance(to: ahead) < 50, "the rider moved the map, and it stays")
+        shown.insets.bottom += 180
+        map.show(shown)
+        #expect(try #require(map.centre).distance(to: ahead) < 50, "a panel drag must not reframe a moved map")
         shown.framing = .route
         shown.line = [FakeDirections.point(panaji, x: 8_000, y: 0), FakeDirections.point(panaji, x: 12_000, y: 3_000)]
         map.show(shown)
