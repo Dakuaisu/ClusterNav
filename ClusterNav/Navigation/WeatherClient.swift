@@ -16,6 +16,7 @@ final class OpenMeteoWeatherClient: WeatherClient {
         configuration.httpShouldSetCookies = false
         configuration.httpCookieStorage = nil
         configuration.urlCache = nil
+        configuration.allowsConstrainedNetworkAccess = false
         session = URLSession(configuration: configuration)
     }
 

@@ -7,7 +7,9 @@ extension AppModel {
             guard !weatherHasArrived, let context = ride, let ridden = provider?.riddenLine else { return weather.pause() }
             let line = ridden.line
             let points = line.ahead(from: ridden.along, metres: line.length)
-            let seconds = guidance?.remainingSeconds.map { Double($0) }
+            // Right after a change of route the last guidance still belongs to the old one.
+            let current = guidance.flatMap { $0.session == coordinator.session && $0.generation == coordinator.generation ? $0 : nil }
+            let seconds = current?.remainingSeconds.map { Double($0) } ?? provider?.heldRoute?.option.expectedSeconds
                 ?? line.seconds * max(line.length - ridden.along, 0) / line.length
             let elevation = context.isFinalLeg ? context.savedRoute.flatMap { routes.elevation($0) } : nil
             let elevationLine = context.isFinalLeg ? context.savedRoute.flatMap { routes.followed($0)?.line } : nil

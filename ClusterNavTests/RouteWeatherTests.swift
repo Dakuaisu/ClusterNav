@@ -99,6 +99,47 @@ struct RouteWeatherTests {
         #expect(h.speech.texts.filter { $0.contains("Rain near Hilltown") }.count == 1)
     }
 
+    @Test func essentialVoiceLeavesTheWeatherOut() async {
+        let h = WeatherHarness()
+        h.model.voice.style = .essential
+        h.model.weatherAlongRoute = true
+        h.preview()
+        await h.settle()
+        h.model.startNavigation()
+        await h.settle()
+        #expect(!h.model.weather.forecasts.isEmpty && !h.speech.texts.contains { $0.contains("Rain") })
+    }
+
+    @Test func aRiderWhoLeftTheRouteHearsTheWeatherOnlyOnceBack() async {
+        let h = WeatherHarness()
+        var onRoute = false
+        h.model.weather.isOnRoute = { onRoute }
+        h.model.weatherAlongRoute = true
+        h.preview()
+        await h.settle()
+        h.model.startNavigation()
+        await h.settle()
+        #expect(!h.speech.texts.contains { $0.contains("Rain") })
+        onRoute = true
+        h.model.refreshWeather()
+        await h.settle()
+        #expect(h.speech.texts.filter { $0.contains("Rain near Hilltown") }.count == 1)
+    }
+
+    @Test func aPlaceIsNamedFromItsRoundedPosition() async {
+        let h = WeatherHarness()
+        var asked: [Coordinate] = []
+        h.model.weather.namePlace = { asked.append($0); return "Hilltown" }
+        h.spy.line = [Coordinate(latitude: 12.90123, longitude: 77.50456)!, h.destination]
+        h.spy.riddenLine = (RouteLine(points: h.spy.line, seconds: 1_200)!, 0)
+        h.model.weatherAlongRoute = true
+        h.preview()
+        await h.settle()
+        h.model.startNavigation()
+        await h.settle()
+        #expect(!asked.isEmpty && asked.allSatisfy { $0 == Coordinate(latitude: 12.9, longitude: 77.5)! })
+    }
+
     @Test func forecastHazardsReachTheCompanionWhenTheRideStarts() async {
         let h = WeatherHarness()
         var events: [CompanionFeed.Event] = []

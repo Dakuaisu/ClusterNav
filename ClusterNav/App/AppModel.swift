@@ -403,7 +403,7 @@ final class AppModel {
 
     @ObservationIgnored let clock: RideClock
     @ObservationIgnored private let timers: RideTimers
-    @ObservationIgnored private let coordinator: SessionCoordinator
+    @ObservationIgnored let coordinator: SessionCoordinator
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let locationManager = CLLocationManager()
     /// Injectable for tests; reads the app's Core Location authorisation.
@@ -741,6 +741,7 @@ final class AppModel {
             guard let self, speaksGroupNews else { return }
             voice.announce(line, importance: importance, whileRelevant: relevant)
         }
+        weather.isOnRoute = { [weak self] in self?.guidance.map { $0.state == .active } ?? true }
         if dependencies == nil {
             heatChanged = NotificationToken(ProcessInfo.thermalStateDidChangeNotification) { [weak self] _ in
                 MainActor.assumeIsolated { self?.thermalStateChanged(ProcessInfo.processInfo.thermalState) }

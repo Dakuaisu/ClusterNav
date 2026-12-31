@@ -736,6 +736,7 @@ Contains information from OpenStreetMap, © OpenStreetMap contributors, made ava
 ## Open-Meteo (weather forecasts)
 
 The optional route forecast uses weather data by Open-Meteo.com (https://open-meteo.com/).
+The data is under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); the app picks and rounds values from it.
 The service's own terms apply; no Open-Meteo software is included in the app.
 
 ## Apache License, Version 2.0

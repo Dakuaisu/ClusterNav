@@ -18,6 +18,8 @@ final class RouteWeather {
     private(set) var isUnavailable = false
     @ObservationIgnored var onRefresh: (() -> Void)?
     @ObservationIgnored var onForecastsChanged: (() -> Void)?
+    /// What lies ahead on a route says nothing to a rider who has left it.
+    @ObservationIgnored var isOnRoute: () -> Bool = { true }
     @ObservationIgnored var namePlace: (Coordinate) async -> String? = { _ in nil }
     @ObservationIgnored private let host: String?
     @ObservationIgnored private let client: (any WeatherClient)?
@@ -149,15 +151,15 @@ final class RouteWeather {
             guard let self else { return }
             var names: [Coordinate: String] = [:]
             for (_, coordinate) in news where names[coordinate] == nil {
-                names[coordinate] = await namePlace(coordinate) ?? ""
+                names[coordinate] = await namePlace(WeatherRequest.rounded(coordinate)) ?? ""
                 guard !Task.isCancelled, requestID == id, riding else { return }
             }
             let lines = news.map { hazard, coordinate in Self.line(for: hazard, place: names[coordinate] ?? "") }
             guard !Task.isCancelled, requestID == id, riding else { return }
-            spoken.formUnion(news.map(\.0))
             announcement = nil
             voice.announce(SpokenLine(lines.map(\.english).joined(separator: " "), lines.map(\.spanish).joined(separator: " ")),
-                           aboutRoute: true)
+                           aboutRoute: true, importance: .routine, whileRelevant: { [weak self] in self?.riding == true && self?.isOnRoute() == true },
+                           didStart: { [weak self] in self?.spoken.formUnion(news.map(\.0)) })
         }
     }
 

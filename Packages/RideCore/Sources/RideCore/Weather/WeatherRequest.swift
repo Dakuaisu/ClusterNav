@@ -1,6 +1,12 @@
 import Foundation
 
 public enum WeatherRequest {
+    /// Two decimals, about a kilometre: enough for a forecast or a place name.
+    public static func rounded(_ coordinate: Coordinate) -> Coordinate {
+        Coordinate(latitude: (coordinate.latitude * 100).rounded() / 100,
+                   longitude: (coordinate.longitude * 100).rounded() / 100) ?? coordinate
+    }
+
     /// A single request for all places; only rounded coordinates leave the phone.
     public static func url(host: String, samples: [WeatherSample]) -> URL? {
         guard !samples.isEmpty,
