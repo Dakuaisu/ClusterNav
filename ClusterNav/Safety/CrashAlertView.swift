@@ -9,6 +9,7 @@ struct CrashAlertView: View {
     @State private var confirmsCall = false
     @State private var showsMessage = false
     @State private var messageUnavailable = false
+    @State private var openedCallOrMessage = false
     @AccessibilityFocusState private var titleFocused: Bool
 
     var body: some View {
@@ -68,6 +69,7 @@ struct CrashAlertView: View {
         .interactiveDismissDisabled()
         .alert("Call emergency services?", isPresented: $confirmsCall) {
             Button("Call \(model.crashEmergency.details.emergencyNumber)") {
+                openedCallOrMessage = true
                 if let url = URL(string: "tel:\(model.crashEmergency.details.emergencyNumber)") { openURL(url) }
             }
             .accessibilityIdentifier("crashConfirmCallButton")
@@ -107,7 +109,8 @@ struct CrashAlertView: View {
 
     @ViewBuilder
     private func emergency(_ incident: CrashIncident) -> some View {
-        Text("No call or text has been made.").font(.headline)
+        Text(openedCallOrMessage ? "The app cannot confirm the outcome of a call or message." : "No call or text has been made.")
+            .font(.headline)
         if incident.helpRequested {
             if !model.group.isActive {
                 Text("The group is no longer active. Delivery of the help request is not guaranteed.").font(.title3)
@@ -125,7 +128,8 @@ struct CrashAlertView: View {
             .buttonStyle(.bordered).controlSize(.large)
             .accessibilityIdentifier("crashCallButton")
         Button("Message saved contact") {
-            if MFMessageComposeViewController.canSendText() { showsMessage = true } else { messageUnavailable = true }
+            if MFMessageComposeViewController.canSendText() { openedCallOrMessage = true; showsMessage = true }
+            else { messageUnavailable = true }
         }
         .buttonStyle(.bordered).controlSize(.large)
         .disabled(model.crashEmergency.details.contactNumber.isEmpty)
