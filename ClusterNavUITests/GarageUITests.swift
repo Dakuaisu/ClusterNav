@@ -71,6 +71,39 @@ final class GarageUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["No bikes in your garage yet."].waitForExistence(timeout: 10))
     }
 
+    func testServiceRecordingRemainsReachableAtLargestTextSize() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "YES", "-disableLiveActivity", "YES",
+                                "-garageUITest", UUID().uuidString, "-UIPreferredContentSizeCategoryName",
+                                "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Bike"].waitForExistence(timeout: 20))
+        app.buttons["Bike"].tap()
+        let garage = app.buttons["garageLink"]
+        for _ in 0..<10 where !garage.isHittable { app.swipeUp() }
+        XCTAssertTrue(garage.isHittable)
+        garage.tap()
+        let addBike = app.buttons["addGarageBikeButton"]
+        for _ in 0..<5 where !addBike.isHittable { app.swipeUp() }
+        XCTAssertTrue(addBike.isHittable)
+        addBike.tap()
+        let name = app.textFields["garageBikeNameField"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.tap()
+        name.typeText("Tourer")
+        app.buttons["saveGarageBikeButton"].tap()
+        let record = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'garageServiceDone-'")).firstMatch
+        for _ in 0..<8 where !record.isHittable { app.swipeUp() }
+        XCTAssertTrue(record.isHittable)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "garage-service-large-text"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        record.tap()
+        XCTAssertTrue(app.textFields["garageServiceOdometer"].waitForExistence(timeout: 10))
+    }
+
     private func addFuel(_ app: XCUIApplication, odometer: String) {
         let add = app.buttons["addGarageFuelButton"]
         for _ in 0..<5 where !add.isHittable { app.swipeUp() }

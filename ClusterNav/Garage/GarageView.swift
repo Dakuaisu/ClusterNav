@@ -194,6 +194,7 @@ struct GarageView: View {
 
 private struct GarageServiceRow: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let bike: GarageBike
     let item: ServiceItem
     @State private var recording = false
@@ -202,20 +203,27 @@ private struct GarageServiceRow: View {
     var body: some View {
         let reading = model.garage.estimatedOdometer(for: bike.id) ?? bike.odometerKm
         let status = item.status(odometerKm: reading, now: model.clock.wallNow)
+        let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout())
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
+            layout {
                 VStack(alignment: .leading) {
                     Text(item.kind.title)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text(!model.garage.isServiceBaselineKnown(item.id) ? "Last service unknown"
                          : status == .overdue ? "Overdue" : status == .dueSoon ? "Due soon" : "Up to date")
                         .font(.caption).foregroundStyle(!model.garage.isServiceBaselineKnown(item.id) || status == .fine ? Color.secondary : Color.orange)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer()
-                Button("Record service") { recording = true }
-                    .accessibilityIdentifier("garageServiceDone-\(item.id.uuidString)")
-                    .buttonStyle(.borderless)
-                RowMenu(name: item.kind.title) {
-                    Button("Delete", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                if !dynamicTypeSize.isAccessibilitySize { Spacer() }
+                HStack {
+                    Button("Record service") { recording = true }
+                        .frame(minHeight: RideTheme.parkedTarget)
+                        .accessibilityIdentifier("garageServiceDone-\(item.id.uuidString)")
+                        .buttonStyle(.borderless)
+                    if dynamicTypeSize.isAccessibilitySize { Spacer() }
+                    RowMenu(name: item.kind.title) {
+                        Button("Delete", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                    }
                 }
             }
             if item.kind == .engineOil {
