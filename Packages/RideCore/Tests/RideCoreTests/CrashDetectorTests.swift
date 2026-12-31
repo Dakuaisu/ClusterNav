@@ -19,23 +19,13 @@ struct CrashDetectorTests {
     }
 
     private func positionFix(_ milliseconds: Int, northMetres: Double = 0, eastMetres: Double = 0, accuracy: Double = 0.5,
-                             speed: Double? = nil, speedAccuracy: Double? = nil, expiry: Int? = nil) -> AdmittedFix {
+                             speed: Double? = nil, expiry: Int? = nil) -> AdmittedFix {
         let longitudeScale = 111_195 * cos(12.97 * Double.pi / 180)
         let coordinate = Coordinate(latitude: 12.97 + northMetres / 111_195, longitude: 77.59 + eastMetres / longitudeScale)!
         let sample = LocationSample(coordinate: coordinate, horizontalAccuracy: accuracy,
                                     timestamp: Date(timeIntervalSince1970: Double(milliseconds) / 1_000),
-                                    speed: speed, speedAccuracy: speedAccuracy)
+                                     speed: speed)
         return AdmittedFix(sample: sample, measuredAt: time(milliseconds), expiresAt: time(expiry ?? milliseconds + 5_000))
-    }
-
-    private func noisyPositionFix(_ milliseconds: Int, jitter: Double, northDrift: Double = 0,
-                                  accuracy: Double? = nil) -> AdmittedFix {
-        let offsets: [(Double, Double)] = [(0, 0), (1, -0.35), (-0.55, 0.4), (0.3, -0.6),
-                                           (-0.15, 0.25), (0.1, 0.1), (-0.35, 0.3), (0.2, -0.2)]
-        let index = (milliseconds / 1_000 - 2) % offsets.count
-        let variation = [0.0, 1.0, -1.0, 2.0][index % 4]
-        return positionFix(milliseconds, northMetres: offsets[index].0 * jitter + northDrift,
-                           eastMetres: offsets[index].1 * jitter, accuracy: accuracy ?? max(2, jitter + variation))
     }
 
     private func replayPositions(preSpeed: Double? = 9, preSpeedAccuracy: Double? = nil,
@@ -106,259 +96,32 @@ struct CrashDetectorTests {
         #expect(!evidence.suspectedDrop && evidence.tilted)
     }
 
-    @Test func accurateStationaryPositionsCanSupplyMissingPostImpactSpeed() throws {
-        let result = replayPositions { ms in
-            positionFix(ms, northMetres: ms.isMultiple(of: 2_000) ? 0.1 : -0.1)
+    @Test(arguments: [4_000, 6_000], 0..<32)
+    func measuredZeroSpeedWithNoisyPositionsStillConfirmsAfterSettling(settlingMilliseconds: Int, seed: Int) {
+        var state = UInt64(seed + 1)
+        func noise() -> Double {
+            var sum = 0.0
+            for _ in 0..<12 {
+                state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+                sum += Double(state >> 11) / 9_007_199_254_740_992
+            }
+            return 3 * (sum - 6)
         }
-        #expect(peaks(result.events).map(\.measuredAt) == [time(1_000)])
-        #expect(crashes(result.events).count == 1)
-        let evidence = try #require(crashes(result.events).first)
-        #expect(evidence.measuredAt == time(1_000) && evidence.peakG == 5)
-        #expect(evidence.speedBeforeMetresPerSecond == 9)
-        #expect(evidence.speedAfterMetresPerSecond >= 0 && evidence.speedAfterMetresPerSecond <= 1.5)
-        #expect(result.confirmedAt.count == 1 && (result.confirmedAt.first ?? 0) >= 11_000)
-    }
 
-    @Test(arguments: [3.0, 5.0, 8.0, 10.0])
-    func realisticOneHertzJitterCanConfirmAStationaryCrash(jitter: Double) throws {
-        let first = noisyPositionFix(2_000, jitter: jitter)
-        let second = noisyPositionFix(3_000, jitter: jitter)
-        #expect(first.sample.coordinate.distance(to: second.sample.coordinate) >= jitter)
-        #expect(first.sample.horizontalAccuracy != second.sample.horizontalAccuracy)
-        let result = replayPositions { noisyPositionFix($0, jitter: jitter) }
-        #expect(crashes(result.events).count == 1)
-        let evidence = try #require(crashes(result.events).first)
-        #expect(evidence.measuredAt == time(1_000) && evidence.speedBeforeMetresPerSecond == 9)
-        #expect(evidence.speedAfterMetresPerSecond <= 1.5 && (result.confirmedAt.first ?? 0) >= 11_000)
-    }
-
-    @Test(arguments: [8.0, 10.0])
-    func realisticJitterDoesNotResetAStablePositionWindow(jitter: Double) {
-        var positions = CrashPositionSpeed()
-        let tuning = CrashTuning()
-        var rejected: [Int] = []
-        var unavailable: [Int] = []
-        for ms in stride(from: 2_000, through: 13_000, by: 1_000) {
-            let estimate = positions.accept(noisyPositionFix(ms, jitter: jitter), at: time(ms), tuning: tuning)
-            if positions.lastObservationRejected { rejected.append(ms) }
-            if ms >= 6_000, estimate == nil { unavailable.append(ms) }
-        }
-        #expect(rejected.isEmpty, "stable jitter reset at \(rejected)")
-        #expect(unavailable.isEmpty, "stable jitter had no current estimate at \(unavailable)")
-    }
-
-    @Test func anInconclusiveNoisyFixDoesNotRefreshThePriorEstimate() throws {
-        var positions = CrashPositionSpeed()
-        var tuning = CrashTuning()
-        tuning.positionTrendUncertaintyFactor = 0
-        for ms in stride(from: 2_000, through: 10_000, by: 1_000) {
-            _ = positions.accept(noisyPositionFix(ms, jitter: 10), at: time(ms), tuning: tuning)
-        }
-        let before = try #require(positions.current(at: time(10_000)))
-        let after = positions.accept(noisyPositionFix(11_000, jitter: 10), at: time(11_000), tuning: tuning)
-        #expect(!positions.lastObservationRejected && after?.expiresAt == before.expiresAt)
-        #expect(positions.current(at: time(12_000)) == nil)
-    }
-
-    @Test func positionFallbackHonorsConfiguredAccuracyAndWindow() {
-        var tuning = CrashTuning()
-        tuning.maximumFallbackPositionAccuracy = 8
-        tuning.minimumPositionSampleSpan = .seconds(3)
-        tuning.minimumPositionSamples = 4
-        tuning.maximumPositionSamples = 4
-        tuning.positionPatternSamples = 4
-        tuning.positionPersistentTrendSamples = 4
-        var allowed = CrashPositionSpeed()
-        var rejected = CrashPositionSpeed()
-        for ms in stride(from: 0, through: 3_000, by: 1_000) {
-            _ = allowed.accept(positionFix(ms, accuracy: 8), at: time(ms), tuning: tuning)
-            _ = rejected.accept(positionFix(ms, accuracy: 8.01), at: time(ms), tuning: tuning)
-        }
-        #expect(allowed.current(at: time(3_000))?.trendMetresPerSecond == 0)
-        #expect(rejected.current(at: time(3_000))?.trendMetresPerSecond == nil)
-    }
-
-    @Test func positionWindowCannotOutgrowItsConfiguredCapacity() {
-        var tuning = CrashTuning()
-        tuning.maximumPositionSamples = 5
-        tuning.positionPersistentTrendSamples = 5
-        var positions = CrashPositionSpeed()
-        for ms in stride(from: 0, through: 10_000, by: 100) {
-            _ = positions.accept(positionFix(ms, accuracy: 5), at: time(ms), tuning: tuning)
-        }
-        #expect(positions.current(at: time(10_000))?.trendMetresPerSecond == nil)
-    }
-
-    @Test(arguments: [3.0, 5.0, 8.0, 10.0])
-    func noisyMovingPositionsCannotConfirmAStop(jitter: Double) {
-        let result = replayPositions { ms in
-            noisyPositionFix(ms, jitter: jitter * 0.1, northDrift: Double(ms - 2_000) * 0.005, accuracy: jitter)
-        }
-        #expect(peaks(result.events).count == 1 && crashes(result.events).isEmpty)
-    }
-
-    @Test func severalMetreAccuracyDoesNotHideSteadyDrift() {
-        let result = replayPositions { ms in positionFix(ms, northMetres: Double(ms - 2_000) * 0.00035, accuracy: 5) }
-        #expect(peaks(result.events).count == 1 && crashes(result.events).isEmpty)
-    }
-
-    @Test(arguments: [3.0, 5.0, 8.0, 10.0], [0.5, 1.0, 2.0, 3.0])
-    func realisticJitterCannotHideSteadyDrift(jitter: Double, drift: Double) {
-        let result = replayPositions { ms in
-            noisyPositionFix(ms, jitter: jitter, northDrift: Double(ms - 2_000) * drift / 1_000, accuracy: 15)
-        }
-        #expect(peaks(result.events).count == 1 && crashes(result.events).isEmpty)
-    }
-
-    @Test(arguments: [false, true], [-1.0, 1.0])
-    func noisyUnevenProgressCannotConfirmAStop(eastward: Bool, direction: Double) {
-        let offsets: [Double] = [0, 7, 5, 6, 13, 11, 12, 19, 17]
-        var tuning = CrashTuning()
-        tuning.filterAlpha = 1
-        var detector = CrashDetector(tuning: tuning)
+        var detector = CrashDetector()
         var events: [CrashDetector.Event] = []
-        for ms in stride(from: 0, through: 12_000, by: 100) {
-            if ms == 0 || ms == 1_000 { events += detector.accept(positionFix(ms, speed: 9), at: time(ms)) }
-            if ms >= 2_000, (ms - 2_000).isMultiple(of: 1_100) {
-                let index = (ms - 2_000) / 1_100
-                if index < offsets.count {
-                    let distance = direction * offsets[index]
-                    events += detector.accept(positionFix(ms, northMetres: eastward ? 0 : distance,
-                                                          eastMetres: eastward ? distance : 0, accuracy: 5), at: time(ms))
-                }
+        for ms in stride(from: 0, through: 13_000, by: 100) {
+            if ms == 0 || ms == 900 { events += detector.accept(positionFix(ms, speed: 9), at: time(ms)) }
+            if ms >= 2_000, ms.isMultiple(of: 1_000) {
+                events += detector.accept(positionFix(ms, northMetres: noise(), eastMetres: noise(),
+                                                      accuracy: 5, speed: 0), at: time(ms))
             }
-            let total = ms == 1_000 ? CrashVector(x: 0, y: 0, z: -5) : CrashVector(x: 0, y: 0, z: -1)
-            events += detector.accept(motion(ms, total: total), at: time(ms))
+            let settling = ms > 1_000 && ms < 1_000 + settlingMilliseconds
+            let strength = ms == 1_000 ? 5.0 : settling ? 1.3 : 1.0
+            let rotation = CrashVector(x: 0, y: 0, z: settling ? 1 : 0.05)
+            events += detector.accept(motion(ms, total: .init(x: 0, y: 0, z: -strength), rotation: rotation), at: time(ms))
         }
-        #expect(peaks(events).count == 1 && crashes(events).isEmpty)
-    }
-
-    @Test(arguments: [false, true], [-1.0, 1.0])
-    func aTwoStepShuttleCannotConfirmAStop(eastward: Bool, direction: Double) {
-        let offsets: [Double] = [0, 6, 12, 6]
-        let result = replayPositions { ms in
-            let distance = direction * offsets[(ms / 1_000 - 2) % offsets.count]
-            return positionFix(ms, northMetres: eastward ? 0 : distance, eastMetres: eastward ? distance : 0, accuracy: 3)
-        }
-        #expect(peaks(result.events).count == 1 && crashes(result.events).isEmpty)
-    }
-
-    @Test func slightlySubsecondDelayedStationaryFixesCanConfirmAStop() throws {
-        var tuning = CrashTuning()
-        tuning.filterAlpha = 1
-        var positions = CrashPositionSpeed()
-        for index in 0..<5 {
-            let measured = 2_000 + index * 990
-            _ = positions.accept(positionFix(measured, accuracy: 5), at: time(measured + 100), tuning: tuning)
-        }
-        let estimate = try #require(positions.current(at: time(6_060)))
-        #expect(estimate.measuredAt == time(5_960) && estimate.expiresAt == time(7_960))
-        #expect(positions.current(at: time(7_960)) == nil)
-
-        var detector = CrashDetector(tuning: tuning)
-        var confirmedAt: [Int] = []
-        for ms in stride(from: 0, through: 13_000, by: 10) {
-            var events: [CrashDetector.Event] = []
-            if ms == 0 || ms == 1_000 { events += detector.accept(positionFix(ms, speed: 9), at: time(ms)) }
-            if ms >= 2_100, (ms - 2_100).isMultiple(of: 990) {
-                events += detector.accept(positionFix(ms - 100, accuracy: 5), at: time(ms))
-            }
-            if ms.isMultiple(of: 100) {
-                let total = ms == 1_000 ? CrashVector(x: 0, y: 0, z: -5) : CrashVector(x: 0, y: 0, z: -1)
-                events += detector.accept(motion(ms, total: total), at: time(ms))
-            }
-            if !crashes(events).isEmpty { confirmedAt.append(ms) }
-        }
-        #expect(confirmedAt == [11_100])
-    }
-
-    @Test func positionSpanAndDelayedFixFreshnessRemainBounded() {
-        let tuning = CrashTuning()
-        var positions = CrashPositionSpeed()
-        for measured in [2_000, 2_975, 3_950, 4_925, 5_899] {
-            _ = positions.accept(positionFix(measured, accuracy: 5), at: time(measured + 100), tuning: tuning)
-        }
-        #expect(positions.current(at: time(5_999)) == nil)
-        let atBoundary = positions.accept(positionFix(5_900, accuracy: 5), at: time(6_000), tuning: tuning)
-        #expect(atBoundary?.measuredAt == time(5_900))
-        #expect(positions.accept(positionFix(7_000, accuracy: 5), at: time(9_000), tuning: tuning) == nil)
-        #expect(positions.lastObservationRejected)
-    }
-
-    @Test func sparseNoisyPositionsCannotConfirmAStop() {
-        let result = replayPositions { ms in ms.isMultiple(of: 3_000) ? noisyPositionFix(ms, jitter: 5, accuracy: 8) : nil }
-        #expect(peaks(result.events).count == 1 && crashes(result.events).isEmpty)
-    }
-
-    @Test func movementAfterNoisyStationaryPositionsRestartsStillness() {
-        let result = replayPositions { ms in
-            positionFix(ms, northMetres: max(0, Double(ms - 8_000) * 0.001), accuracy: 5)
-        }
-        #expect(peaks(result.events).count == 1 && crashes(result.events).isEmpty)
-    }
-
-    @Test(arguments: [3.0, 5.0, 8.0, 10.0])
-    func movementAfterRealisticJitterCannotReuseStillness(jitter: Double) {
-        let result = replayPositions { ms in
-            noisyPositionFix(ms, jitter: jitter, northDrift: max(0, Double(ms - 8_000) * 0.002), accuracy: 15)
-        }
-        #expect(peaks(result.events).count == 1 && crashes(result.events).isEmpty)
-    }
-
-    @Test func zigzagProgressCannotPassAsNoisyStationaryPositions() {
-        let result = replayPositions { ms in
-            positionFix(ms, northMetres: Double(ms - 2_000) * 0.002,
-                        eastMetres: ms.isMultiple(of: 2_000) ? 3 : -3, accuracy: 5)
-        }
-        #expect(peaks(result.events).count == 1 && crashes(result.events).isEmpty)
-    }
-
-    @Test func zigzagMovementAfterNoisyStoppingInterruptsConfirmation() {
-        let result = replayPositions { ms in
-            let moving = ms >= 9_000
-            return positionFix(ms, northMetres: moving ? Double(ms - 8_000) * 0.002 : 0,
-                               eastMetres: moving ? (ms.isMultiple(of: 2_000) ? 3 : -3) : 0, accuracy: 5)
-        }
-        #expect(peaks(result.events).count == 1 && crashes(result.events).isEmpty)
-    }
-
-    @Test(arguments: [0, 1])
-    func repeatedCircularOrShuttleMovementCannotConfirmAStop(pattern: Int) {
-        let result = replayPositions { ms in
-            let circle: [(Double, Double)] = [(6, 0), (0, 6), (-6, 0), (0, -6)]
-            let shuttle: [(Double, Double)] = [(6, 0), (-6, 0), (6, 0), (-6, 0)]
-            let points = pattern == 0 ? circle : shuttle
-            let point = points[(ms / 1_000 - 2) % points.count]
-            return positionFix(ms, northMetres: point.0, eastMetres: point.1, accuracy: 5)
-        }
-        #expect(peaks(result.events).count == 1 && crashes(result.events).isEmpty)
-    }
-
-    @Test(arguments: [0, 1])
-    func driftingCircularOrShuttleMovementCannotConfirmAStop(pattern: Int) {
-        let result = replayPositions { ms in
-            let circle: [(Double, Double)] = [(6, 0), (0, 6), (-6, 0), (0, -6)]
-            let shuttle: [(Double, Double)] = [(6, 0), (-6, 0), (6, 0), (-6, 0)]
-            let points = pattern == 0 ? circle : shuttle
-            let point = points[(ms / 1_000 - 2) % points.count]
-            return positionFix(ms, northMetres: point.0 + Double(ms - 2_000) * 0.0005,
-                               eastMetres: point.1, accuracy: 15)
-        }
-        #expect(peaks(result.events).count == 1 && crashes(result.events).isEmpty)
-    }
-
-    @Test func noisyPositionsCannotBypassEjectionOrMissingPreImpactSpeed() {
-        let ejected = replayPositions(freeFall: true) { noisyPositionFix($0, jitter: 8) }
-        let missing = replayPositions(preSpeed: nil) { noisyPositionFix($0, jitter: 8) }
-        #expect(peaks(ejected.events).first?.suspectedDrop == true && crashes(ejected.events).isEmpty)
-        #expect(peaks(missing.events).first?.speedBeforeMetresPerSecond == nil && crashes(missing.events).isEmpty)
-    }
-
-    @Test func positionsAloneCannotSupplyPreImpactRideSpeed() {
-        let result = replayPositions(preSpeed: nil) { positionFix($0) }
-        #expect(peaks(result.events).count == 1)
-        #expect(peaks(result.events).first?.speedBeforeMetresPerSecond == nil)
-        #expect(crashes(result.events).isEmpty)
+        #expect(crashes(events).map(\.measuredAt) == [time(1_000)], "settling \(settlingMilliseconds) ms, seed \(seed)")
     }
 
     @Test func aLatePreImpactPositionCannotSeedPostImpactStillness() {
@@ -377,10 +140,10 @@ struct CrashDetectorTests {
             received += detector.accept(motion(ms), at: time(ms))
             if !crashes(received).isEmpty { confirmedAt.append(ms) }
         }
-        #expect(confirmedAt == [11_000])
+        #expect(confirmedAt.isEmpty)
     }
 
-    @Test func inferredStoppedSpeedCannotReplaceThePreImpactSpeedOfANewCandidate() throws {
+    @Test func missingStoppedSpeedCannotConfirmAfterASecondImpact() {
         var tuning = CrashTuning()
         tuning.filterAlpha = 1
         var detector = CrashDetector(tuning: tuning)
@@ -392,12 +155,38 @@ struct CrashDetectorTests {
             events += detector.accept(motion(ms, total: .init(x: 0, y: 0, z: -strength)), at: time(ms))
         }
         #expect(peaks(events).map(\.measuredAt) == [time(1_000)])
-        #expect(crashes(events).count == 1)
-        let evidence = try #require(crashes(events).first)
-        #expect(evidence.measuredAt == time(1_000) && evidence.speedBeforeMetresPerSecond == 9)
+        #expect(crashes(events).isEmpty)
     }
 
-    @Test(arguments: [-1.0, -Double.infinity])
+    @Test func entirelyMissingPostImpactSpeedCannotConfirmACrash() {
+        let result = replayPositions { positionFix($0, accuracy: 5) }
+        #expect(peaks(result.events).map(\.measuredAt) == [time(1_000)])
+        #expect(crashes(result.events).isEmpty)
+    }
+
+    @Test func missingPreImpactSpeedCannotConfirmEvenWithMeasuredStop() {
+        let result = replayPositions(preSpeed: nil) { positionFix($0, speed: 0) }
+        #expect(peaks(result.events).count == 1 && peaks(result.events).first?.speedBeforeMetresPerSecond == nil)
+        #expect(crashes(result.events).isEmpty)
+    }
+
+    @Test func nilSpeedFixCannotConfirmOrClearFreshMeasuredStillness() {
+        var tuning = CrashTuning()
+        tuning.filterAlpha = 1
+        var detector = CrashDetector(tuning: tuning)
+        var events: [CrashDetector.Event] = []
+        for ms in stride(from: 0, through: 6_900, by: 100) {
+            if ms == 0 || ms == 1_000 { events += detector.accept(fix(ms, speed: 9), at: time(ms)) }
+            if ms >= 2_000, ms.isMultiple(of: 1_000) { events += detector.accept(fix(ms, speed: 0), at: time(ms)) }
+            let total = ms == 1_000 ? CrashVector(x: 0, y: 0, z: -5) : CrashVector(x: 0, y: 0, z: -1)
+            events += detector.accept(motion(ms, total: total), at: time(ms))
+        }
+        #expect(crashes(events).isEmpty)
+        #expect(detector.accept(positionFix(7_000, northMetres: 100, accuracy: 5), at: time(7_000)).isEmpty)
+        #expect(crashes(detector.accept(motion(7_000), at: time(7_000))).map(\.measuredAt) == [time(1_000)])
+    }
+
+    @Test(arguments: [-1.0, -Double.infinity, Double.infinity, Double.nan, 3.01])
     func invalidMeasuredSpeedAccuracyCannotSupplyPreImpactSpeed(accuracy: Double) {
         let result = replayPositions(preSpeedAccuracy: accuracy) { positionFix($0) }
         #expect(peaks(result.events).count == 1)
@@ -405,7 +194,7 @@ struct CrashDetectorTests {
         #expect(crashes(result.events).isEmpty)
     }
 
-    @Test(arguments: [-1.0, -Double.infinity])
+    @Test(arguments: [-1.0, -Double.infinity, Double.infinity, Double.nan, 3.01])
     func invalidMeasuredSpeedAccuracyCannotSupplyStoppedSpeed(accuracy: Double) {
         let result = replayPositions { ms in
             var fix = positionFix(ms, speed: 0)
@@ -415,113 +204,56 @@ struct CrashDetectorTests {
         #expect(peaks(result.events).count == 1 && crashes(result.events).isEmpty)
     }
 
-    @Test func movingPositionsCannotSupplyStoppedSpeed() {
-        let result = replayPositions { ms in positionFix(ms, northMetres: Double(ms - 2_000) * 0.003) }
-        #expect(peaks(result.events).count == 1 && crashes(result.events).isEmpty)
-    }
-
-    @Test(arguments: [0, 1, 2])
-    func slowDriftOrOscillatingMovementCannotSupplyStoppedSpeed(pattern: Int) {
-        let result = replayPositions { ms in
-            let north = pattern == 0 ? Double(ms - 2_000) * 0.00035
-                : pattern == 1 ? (ms.isMultiple(of: 2_000) ? 0 : 2) : Double(ms - 2_000) * 0.0001
-            return positionFix(ms, northMetres: north)
-        }
-        #expect(peaks(result.events).count == 1 && crashes(result.events).isEmpty)
-    }
-
-    @Test func sparsePositionsCannotSupplyStoppedSpeed() {
-        let result = replayPositions { ms in ms.isMultiple(of: 3_000) ? positionFix(ms) : nil }
-        #expect(peaks(result.events).count == 1 && crashes(result.events).isEmpty)
-    }
-
-    @Test func positionsAtTheTwoSecondGapBoundaryCannotBridgeStillness() {
-        let result = replayPositions { ms in ms.isMultiple(of: 2_000) ? positionFix(ms) : nil }
-        #expect(peaks(result.events).count == 1 && crashes(result.events).isEmpty)
-    }
-
-    @Test func positionFallbackAccuracyRemainsBounded() {
-        let atBoundary = replayPositions { positionFix($0, accuracy: 15) }
-        let overBoundary = replayPositions { positionFix($0, accuracy: 15.01) }
-        #expect(crashes(atBoundary.events).count == 1)
-        #expect(crashes(overBoundary.events).isEmpty)
-    }
-
-    @Test func expiredPositionEvidenceCannotBridgeAStillnessInterval() {
-        let result = replayPositions { ms in ms <= 6_000 ? positionFix(ms) : nil }
-        #expect(peaks(result.events).count == 1 && crashes(result.events).isEmpty)
-    }
-
-    @Test(arguments: [0, 1, 2, 3, 4, 5, 6])
-    func untrustworthyPositionsCannotSupplyStoppedSpeed(kind: Int) {
-        let result = replayPositions { ms in
-            switch kind {
-            case 0: positionFix(ms, accuracy: 15.01)
-            case 1: positionFix(ms, accuracy: .nan)
-            case 2: positionFix(ms, accuracy: -1)
-            case 3: positionFix(ms - 5_000, expiry: ms)
-            case 4: positionFix(ms + 100)
-            case 5: positionFix(2_000)
-            default: positionFix(ms, speed: 0, speedAccuracy: 10)
-            }
-        }
-        #expect(peaks(result.events).count == 1 && crashes(result.events).isEmpty)
-    }
-
-    @Test func resumedMeasuredMovementOverridesPositionFallback() {
+    @Test func resumedMeasuredMovementCannotConfirmAfterMissingSpeed() {
         let result = replayPositions { ms in
             ms < 7_000 ? positionFix(ms) : positionFix(ms, speed: 9)
         }
         #expect(peaks(result.events).count == 1 && crashes(result.events).isEmpty)
     }
 
-    @Test func oneMeasuredMovingFixInterruptsPositionStillness() {
-        let result = replayPositions { ms in positionFix(ms, speed: ms == 8_000 ? 9 : nil) }
-        #expect(peaks(result.events).count == 1 && crashes(result.events).isEmpty)
+    @Test func oneMeasuredMovingFixInterruptsMeasuredStillness() {
+        let result = replayPositions { ms in
+            positionFix(ms, speed: ms <= 3_000 || ms >= 6_000 ? 0 : ms == 5_000 ? 9 : nil)
+        }
+        #expect(peaks(result.events).count == 1 && result.confirmedAt == [11_000])
+        #expect(crashes(result.events).map(\.measuredAt) == [time(1_000)])
     }
 
-    @Test func movingPositionsInterruptEarlierMeasuredStoppedEvidence() {
+    @Test func missingSpeedMovementDoesNotInterruptMeasuredStoppedEvidence() {
         let result = replayPositions { ms in
             if ms <= 3_000 { return positionFix(ms, speed: 0) }
             return positionFix(ms, northMetres: Double(ms - 4_000) * 0.003)
         }
-        #expect(peaks(result.events).count == 1 && crashes(result.events).isEmpty)
+        #expect(peaks(result.events).count == 1 && result.confirmedAt == [7_000])
+        #expect(crashes(result.events).map(\.measuredAt) == [time(1_000)])
     }
 
     @Test(arguments: [6_500, 7_000])
-    func interleavedMeasuredMovementCannotBeHiddenByANewerPosition(measuredAt: Int) {
+    func interleavedMeasuredMovementCannotBeHiddenByANewerUnknownFix(measuredAt: Int) {
         var tuning = CrashTuning()
         tuning.filterAlpha = 1
         var detector = CrashDetector(tuning: tuning)
         var events: [CrashDetector.Event] = []
+        var confirmedAt: [Int] = []
         for ms in stride(from: 0, through: 13_000, by: 100) {
-            if ms == 0 || ms == 1_000 { events += detector.accept(positionFix(ms, speed: 9), at: time(ms)) }
-            if ms >= 2_000, ms.isMultiple(of: 1_000) { events += detector.accept(positionFix(ms), at: time(ms)) }
-            if ms == 7_000 { events += detector.accept(positionFix(measuredAt, speed: 9), at: time(ms)) }
-            let total = ms == 1_000 ? CrashVector(x: 0, y: 0, z: -5) : CrashVector(x: 0, y: 0, z: -1)
-            events += detector.accept(motion(ms, total: total), at: time(ms))
-        }
-        #expect(peaks(events).count == 1 && crashes(events).isEmpty)
-    }
-
-    @Test func olderMeasuredStoppedFixesCannotOverrideNewerMovingPositions() {
-        var tuning = CrashTuning()
-        tuning.filterAlpha = 1
-        var detector = CrashDetector(tuning: tuning)
-        var events: [CrashDetector.Event] = []
-        for ms in stride(from: 0, through: 13_000, by: 100) {
-            if ms == 0 || ms == 1_000 { events += detector.accept(positionFix(ms, speed: 9), at: time(ms)) }
-            if ms >= 2_000, ms.isMultiple(of: 1_000) {
-                events += detector.accept(positionFix(ms, northMetres: Double(ms - 2_000) * 0.003), at: time(ms))
-                events += detector.accept(positionFix(ms - 100, speed: 0), at: time(ms))
+            var received: [CrashDetector.Event] = []
+            if ms == 0 || ms == 1_000 { received += detector.accept(positionFix(ms, speed: 9), at: time(ms)) }
+            if ms == 2_000 || ms == 3_000 || (ms >= 8_000 && ms.isMultiple(of: 1_000)) {
+                received += detector.accept(positionFix(ms, speed: 0), at: time(ms))
+            } else if ms >= 4_000, ms <= 7_000, ms.isMultiple(of: 1_000) {
+                received += detector.accept(positionFix(ms), at: time(ms))
             }
+            if ms == 7_000 { received += detector.accept(positionFix(measuredAt, speed: 9), at: time(ms)) }
             let total = ms == 1_000 ? CrashVector(x: 0, y: 0, z: -5) : CrashVector(x: 0, y: 0, z: -1)
-            events += detector.accept(motion(ms, total: total), at: time(ms))
+            received += detector.accept(motion(ms, total: total), at: time(ms))
+            if !crashes(received).isEmpty { confirmedAt.append(ms) }
+            events += received
         }
-        #expect(peaks(events).count == 1 && crashes(events).isEmpty)
+        #expect(peaks(events).count == 1 && confirmedAt == [13_000])
+        #expect(crashes(events).map(\.measuredAt) == [time(1_000)])
     }
 
-    @Test func newerUnknownPositionStillBlocksAnOlderStoppedFix() {
+    @Test func newerUnknownPositionDoesNotBlockAnOlderFreshStoppedFix() {
         var tuning = CrashTuning()
         tuning.filterAlpha = 1
         var detector = CrashDetector(tuning: tuning)
@@ -538,22 +270,7 @@ struct CrashDetectorTests {
             received += detector.accept(motion(ms, total: total), at: time(ms))
             if !crashes(received).isEmpty { confirmedAt.append(ms) }
         }
-        #expect(confirmedAt == [10_000])
-    }
-
-    @Test func alternatingInaccuratePositionsCannotBridgeAStoppedInterval() {
-        let result = replayPositions { ms in positionFix(ms, accuracy: ms.isMultiple(of: 2_000) ? 0.5 : 15.01) }
-        #expect(peaks(result.events).count == 1 && crashes(result.events).isEmpty)
-    }
-
-    @Test func movementNearConfirmationRequiresANewStoppedInterval() {
-        let result = replayPositions { ms in positionFix(ms, northMetres: ms >= 10_000 ? 4 : 0) }
-        #expect(peaks(result.events).count == 1 && crashes(result.events).isEmpty)
-    }
-
-    @Test func movementAndReturnCannotReuseTheEarlierStoppedInterval() {
-        let result = replayPositions { ms in positionFix(ms, northMetres: ms == 7_000 ? 4 : 0) }
-        #expect(peaks(result.events).count == 1 && crashes(result.events).isEmpty)
+        #expect(confirmedAt == [9_000])
     }
 
     @Test func resumedMeasuredStoppedSpeedCanConfirmTheCrash() throws {
@@ -563,7 +280,7 @@ struct CrashDetectorTests {
         #expect(crashes(result.events).count == 1)
         let evidence = try #require(crashes(result.events).first)
         #expect(evidence.measuredAt == time(1_000) && evidence.speedBeforeMetresPerSecond == 9)
-        #expect((result.confirmedAt.first ?? 0) >= 11_000)
+        #expect(result.confirmedAt == [12_000])
     }
 
     @Test(arguments: [2, 3], [5.0, 20.0])
@@ -613,7 +330,7 @@ struct CrashDetectorTests {
         #expect(peaks(events).count == 1 && crashes(events).isEmpty)
     }
 
-    @Test func inferredPositionsCannotExtendAnExpiredMeasuredStopInterval() {
+    @Test func frequentUnknownPositionsCannotExtendAnExpiredMeasuredStopInterval() {
         var tuning = CrashTuning()
         tuning.filterAlpha = 1
         tuning.stillness = .seconds(6)
@@ -631,11 +348,11 @@ struct CrashDetectorTests {
             received += detector.accept(motion(ms, total: total), at: time(ms))
             if !crashes(received).isEmpty { confirmedAt.append(ms) }
         }
-        #expect(confirmedAt == [14_100])
+        #expect(confirmedAt.isEmpty)
     }
 
     @Test(arguments: [5.0, 20.0])
-    func credibleDisplacementRestartsMeasuredStoppedStillness(accuracy: Double) {
+    func unknownDisplacementDoesNotResetMeasuredStoppedStillness(accuracy: Double) {
         var tuning = CrashTuning()
         tuning.filterAlpha = 1
         var detector = CrashDetector(tuning: tuning)
@@ -653,11 +370,11 @@ struct CrashDetectorTests {
             received += detector.accept(motion(ms, total: total), at: time(ms))
             if !crashes(received).isEmpty { confirmedAt.append(ms) }
         }
-        #expect(confirmedAt == [11_000])
+        #expect(confirmedAt == [7_000])
     }
 
     @Test(arguments: [-1.0, 1.0])
-    func resumedMeasuredStopChecksThePreviousAnchor(direction: Double) {
+    func resumedMeasuredStopIgnoresPositionDisplacement(direction: Double) {
         var tuning = CrashTuning()
         tuning.filterAlpha = 1
         var detector = CrashDetector(tuning: tuning)
@@ -678,12 +395,12 @@ struct CrashDetectorTests {
             received += detector.accept(motion(ms, total: total), at: time(ms))
             if !crashes(received).isEmpty { confirmedAt.append(ms) }
         }
-        #expect(confirmedAt == [11_000])
+        #expect(confirmedAt == [7_000])
     }
 
-    @Test func stationaryPositionsCannotOverrideTheDropOrMotionGuards() {
-        let drop = replayPositions(freeFall: true) { positionFix($0) }
-        let moving = replayPositions(rotating: true) { positionFix($0) }
+    @Test func measuredStopCannotOverrideTheDropOrMotionGuards() {
+        let drop = replayPositions(freeFall: true) { positionFix($0, speed: 0) }
+        let moving = replayPositions(rotating: true) { positionFix($0, speed: 0) }
         #expect(peaks(drop.events).first?.suspectedDrop == true && crashes(drop.events).isEmpty)
         #expect(peaks(moving.events).count == 1 && crashes(moving.events).isEmpty)
     }
