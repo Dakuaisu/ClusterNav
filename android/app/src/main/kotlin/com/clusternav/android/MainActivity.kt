@@ -149,6 +149,13 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        lifecycleScope.launch {
+            container.crashWatch.incident.collect { activeIncident ->
+                val show = activeIncident != null
+                setShowWhenLocked(show)
+                setTurnScreenOn(show)
+            }
+        }
         syncGroupDynamicShortcut(this, container.groupRide.isAvailable)
         container.handlebarCoordinator.isTypingText = {
             composeTextInputCount > 0 || currentFocus is android.widget.EditText
@@ -831,7 +838,9 @@ private fun AppShell(
                     trackStore = container.trackStore,
                     routeLibrary = container.routeLibrary,
                     settingsStore = container.settingsStore,
-                    onSetRememberDestinations = { container.setRememberDestinations(it) }
+                    onSetRememberDestinations = { container.setRememberDestinations(it) },
+                    onSetRecordRideHistory = { container.setRecordRideHistory(it) },
+                    onSetRecordGpsTracks = { container.setRecordGpsTracks(it) }
                 )
                 MainTab.BIKE -> BikeScreen(
                     bikeLink = container.bikeLink,
@@ -940,6 +949,8 @@ private fun AppShell(
                             },
                             onSetRecoveryEnabled = { container.setRecoveryEnabled(it) },
                             onSetRememberDestinations = { container.setRememberDestinations(it) },
+                            onSetRecordRideHistory = { container.setRecordRideHistory(it) },
+                            onSetRecordGpsTracks = { container.setRecordGpsTracks(it) },
                             onRoutePreferencesChanged = { tolls, highways ->
                                 container.ownNavigation.updateRoutePreferences(tolls, highways)
                             },

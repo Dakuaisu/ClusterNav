@@ -251,11 +251,11 @@ class RouteLibrary(storageDir: File) {
 
     private fun open() {
         if (!directory.exists()) directory.mkdirs()
-        if (!indexFile.exists() && legacyFile.exists()) {
+        if (!SafeFileIO.existsAtomic(indexFile) && SafeFileIO.existsAtomic(legacyFile)) {
             migrateLegacy()
             return
         }
-        if (!indexFile.exists()) {
+        if (!SafeFileIO.existsAtomic(indexFile)) {
             _routes.value = emptyList()
             _isBlocked.value = false
             _problem.value = null
@@ -310,7 +310,7 @@ class RouteLibrary(storageDir: File) {
                 _routes.value = migrated
                 _isBlocked.value = false
                 _problem.value = null
-                runCatching { legacyFile.delete() }
+                SafeFileIO.deleteAtomic(legacyFile)
                 removeForgottenLines()
             }
         } catch (_: Exception) {
@@ -358,14 +358,14 @@ class RouteLibrary(storageDir: File) {
             writeLine(id, file.points)
             val next = listOf(route) + _routes.value
             if (!persistIndex(next)) {
-                runCatching { lineFile(id).delete() }
+                SafeFileIO.deleteAtomic(lineFile(id))
                 "Couldn't save the route on this phone."
             } else {
                 _routes.value = next
                 null
             }
         } catch (_: Exception) {
-            runCatching { lineFile(id).delete() }
+            SafeFileIO.deleteAtomic(lineFile(id))
             "Couldn't save the route on this phone."
         }
     }
@@ -398,16 +398,16 @@ class RouteLibrary(storageDir: File) {
             writeLine(id, file.points)
             val next = listOf(route) + retained
             if (!persistIndex(next)) {
-                runCatching { lineFile(id).delete() }
+                SafeFileIO.deleteAtomic(lineFile(id))
                 null to "Couldn't save the route on this phone."
             } else {
                 _routes.value = next
                 if (replaced.any { it.id == cached?.first }) cached = null
-                replaced.forEach { runCatching { lineFile(it.id).delete() } }
+                replaced.forEach { SafeFileIO.deleteAtomic(lineFile(it.id)) }
                 id to null
             }
         } catch (_: Exception) {
-            runCatching { lineFile(id).delete() }
+            SafeFileIO.deleteAtomic(lineFile(id))
             null to "Couldn't save the route on this phone."
         }
     }
@@ -452,7 +452,7 @@ class RouteLibrary(storageDir: File) {
             _routes.value = next
             null
         } else {
-            if (!alreadyExists && pts.isNotEmpty()) runCatching { lineFile(id).delete() }
+            if (!alreadyExists && pts.isNotEmpty()) SafeFileIO.deleteAtomic(lineFile(id))
             "Couldn't save routes on this phone."
         }
     }
@@ -475,7 +475,7 @@ class RouteLibrary(storageDir: File) {
         if (!persistIndex(next)) return
         _routes.value = next
         if (cached?.first == id) cached = null
-        runCatching { lineFile(id).delete() }
+        SafeFileIO.deleteAtomic(lineFile(id))
     }
 
     fun leading(to: Coordinate): List<SavedRouteRef> = _routes.value.mapNotNull { route ->
@@ -597,11 +597,15 @@ class RouteLibrary(storageDir: File) {
         val known = _routes.value.map { it.id }.toSet()
         val files = directory.listFiles() ?: return
         for (f in files) {
-            if (!f.name.endsWith(".json") || f.name == "index.json") continue
-            val stem = f.name.removeSuffix(".json")
+            val stem = when {
+                f.name == "index.json" || f.name == "index.json.bak" -> continue
+                f.name.endsWith(".json") -> f.name.removeSuffix(".json")
+                f.name.endsWith(".json.bak") -> f.name.removeSuffix(".json.bak")
+                else -> continue
+            }
             val isUuid = runCatching { UUID.fromString(stem) }.isSuccess
             if (isUuid && stem !in known) {
-                runCatching { f.delete() }
+                SafeFileIO.deleteAtomic(File(directory, "$stem.json"))
             }
         }
     }
@@ -673,9 +677,9 @@ class RideHistoryStore(
     val isRecording: Boolean get() = recording != null
 
     fun discardStored(): Boolean {
-        val activeOk = !activeFile.exists() || runCatching { activeFile.delete() }.getOrDefault(false)
-        val archiveOk = !archiveFile.exists() || runCatching { archiveFile.delete() }.getOrDefault(false)
-        val totalsOk = !archiveTotalsFile.exists() || runCatching { archiveTotalsFile.delete() }.getOrDefault(false)
+        val activeOk = SafeFileIO.deleteAtomic(activeFile)
+        val archiveOk = SafeFileIO.deleteAtomic(archiveFile)
+        val totalsOk = SafeFileIO.deleteAtomic(archiveTotalsFile)
         if (!activeOk || !archiveOk || !totalsOk) {
             _problem.value = "Couldn't remove saved ride history on this phone."
             return false
@@ -808,6 +812,10 @@ class RideHistoryStore(
         return summary
     }
 
+    fun discardCurrentRecording() {
+        recording?.id?.let { discardActive(it) }
+    }
+
     fun discardActive(id: RideId) {
         if (recording?.id == id) recording = null
         delete(id)
@@ -852,7 +860,12 @@ class RideHistoryStore(
         _rides.value = nextActive
         _archived.value = nextArchive
         if (archivedItem != null) {
-            val updatedTotals = _archiveTotals.value.removing(archivedItem)
+            val remainingLongest = if (_archiveTotals.value.rides - 1 == nextArchive.size) {
+                nextArchive.maxOfOrNull { it.estimatedMetres.takeIf { m -> m.isFinite() && m > 0.0 } ?: 0.0 } ?: 0.0
+            } else {
+                null
+            }
+            val updatedTotals = _archiveTotals.value.removing(archivedItem, remainingLongestMetres = remainingLongest)
             _archiveTotals.value = updatedTotals
             persistArchiveTotals(updatedTotals)
         }
@@ -1019,8 +1032,11 @@ class RideTrackStore(storageDir: File) {
             }
         }
         val diskIds = files
-            .filter { it.name.endsWith(".json") && it.name != "index.json" }
-            .map { RideId(it.name.removeSuffix(".json")) }
+            .filter {
+                it.isFile && it.name != "index.json" && it.name != "index.json.bak" &&
+                    (it.name.endsWith(".json") || it.name.endsWith(".json.bak"))
+            }
+            .map { RideId(it.name.removeSuffix(".bak").removeSuffix(".json")) }
             .toSet()
         val merged = mutableListOf<RideTrackMetadata>()
         val known = mutableSetOf<RideId>()
@@ -1069,20 +1085,30 @@ class RideTrackStore(storageDir: File) {
     }
 
     fun closeAbandonedDrafts() {
-        val activeId = active?.rideId
-        val drafts = _tracks.value.filter { it.endedAtMs == null && it.rideId != activeId && !it.unreadable }
-        if (drafts.isEmpty()) return
-        val ids = drafts.map { it.rideId }
-        val token = finishTokenSeq.incrementAndGet()
-        ids.forEach { pendingFinishTokens[it] = token }
-        val marked = _tracks.value.map { if (it.rideId in ids) it.copy(finishing = true) else it }
-        _tracks.value = marked
-        persistIndex(marked)
+        val ids: List<RideId>
+        val token: Long
+        synchronized(this) {
+            val activeId = active?.rideId
+            val drafts = _tracks.value.filter { it.endedAtMs == null && it.rideId != activeId && !it.unreadable }
+            if (drafts.isEmpty()) return
+            ids = drafts.map { it.rideId }
+            token = finishTokenSeq.incrementAndGet()
+            ids.forEach { pendingFinishTokens[it] = token }
+            val marked = _tracks.value.map { if (it.rideId in ids) it.copy(finishing = true) else it }
+            _tracks.value = marked
+            persistIndex(marked)
+        }
         writeExecutor.execute {
             val updates = mutableMapOf<RideId, RideTrackMetadata>()
+            val unreadableIds = mutableSetOf<RideId>()
             for (id in ids) {
-                if (pendingFinishTokens[id] != token) continue
-                val track = loadRaw(id) ?: continue
+                val isCurrent = synchronized(this) { pendingFinishTokens[id] == token }
+                if (!isCurrent) continue
+                val track = loadRaw(id)
+                if (track == null) {
+                    unreadableIds.add(id)
+                    continue
+                }
                 if (track.endedAtMs != null) {
                     updates[id] = RideTrackMetadata.from(track)
                     continue
@@ -1095,16 +1121,23 @@ class RideTrackStore(storageDir: File) {
                     updates[id] = RideTrackMetadata.from(closed)
                 }
             }
-            if (updates.isNotEmpty()) {
-                synchronized(this) {
-                    val next = _tracks.value.map { meta ->
-                        if (pendingFinishTokens[meta.rideId] == token) {
-                            pendingFinishTokens.remove(meta.rideId)
-                            updates[meta.rideId] ?: meta.copy(finishing = false)
-                        } else {
-                            meta
+            synchronized(this) {
+                var changed = false
+                val next = _tracks.value.map { meta ->
+                    if (pendingFinishTokens[meta.rideId] == token) {
+                        pendingFinishTokens.remove(meta.rideId)
+                        changed = true
+                        when {
+                            updates.containsKey(meta.rideId) -> updates[meta.rideId]!!
+                            meta.rideId in unreadableIds -> meta.copy(finishing = false, unreadable = true)
+                            else -> meta.copy(finishing = false)
                         }
+                    } else {
+                        meta
                     }
+                }
+                ids.forEach { if (pendingFinishTokens[it] == token) pendingFinishTokens.remove(it) }
+                if (changed) {
                     _tracks.value = next
                     persistIndex(next)
                 }
@@ -1166,13 +1199,15 @@ class RideTrackStore(storageDir: File) {
     }
 
     fun describe(rideId: RideId, about: RideAbout) {
-        if (active?.rideId == rideId) {
-            active = active?.copy(about = about)
-        }
-        val next = _tracks.value.map { if (it.rideId == rideId) it.copy(about = about) else it }
-        if (next != _tracks.value) {
-            _tracks.value = next
-            persistIndex(next)
+        synchronized(this) {
+            if (active?.rideId == rideId) {
+                active = active?.copy(about = about)
+            }
+            val next = _tracks.value.map { if (it.rideId == rideId) it.copy(about = about) else it }
+            if (next != _tracks.value) {
+                _tracks.value = next
+                persistIndex(next)
+            }
         }
     }
 
@@ -1232,8 +1267,10 @@ class RideTrackStore(storageDir: File) {
         )
         awaitPendingWrites()
         writeTrack(capped)
-        upsertMetadata(RideTrackMetadata.from(capped))
-        pruneOld()
+        synchronized(this) {
+            upsertMetadata(RideTrackMetadata.from(capped))
+            pruneOld()
+        }
     }
 
     fun load(rideId: RideId): RideTrack? {
@@ -1293,41 +1330,48 @@ class RideTrackStore(storageDir: File) {
                 }
             }
         }
-        var changed = removedIds.isNotEmpty()
-        val next = _tracks.value.mapNotNull { meta ->
-            if (meta.rideId in removedIds) {
-                null
-            } else if (meta.about?.title != null) {
-                changed = true
-                meta.copy(about = meta.about?.copy(title = null))
-            } else {
-                meta
+        synchronized(this) {
+            var changed = removedIds.isNotEmpty()
+            val next = _tracks.value.mapNotNull { meta ->
+                if (meta.rideId in removedIds) {
+                    null
+                } else if (meta.about?.title != null) {
+                    changed = true
+                    meta.copy(about = meta.about?.copy(title = null))
+                } else {
+                    meta
+                }
+            }
+            if (changed) {
+                _tracks.value = next
+                persistIndex(next)
+            }
+            if (scrubProblem != null) {
+                _problem.value = scrubProblem
             }
         }
-        if (changed) {
-            _tracks.value = next
-            persistIndex(next)
-        }
-        if (scrubProblem != null) {
-            _problem.value = scrubProblem
-        }
+    }
+
+    fun discardActive() {
+        val activeId = synchronized(this) { active?.rideId } ?: return
+        delete(activeId)
     }
 
     fun delete(rideId: RideId) {
         awaitPendingWrites()
         synchronized(this) {
             pendingFinishTokens.remove(rideId)
+            if (active?.rideId == rideId) {
+                active = null
+                activePoints = mutableListOf()
+                hitLimit = false
+                incomplete = false
+            }
+            deleteTrackFile(rideId)
+            val next = _tracks.value.filterNot { it.rideId == rideId }
+            _tracks.value = next
+            persistIndex(next)
         }
-        if (active?.rideId == rideId) {
-            active = null
-            activePoints = mutableListOf()
-            hitLimit = false
-            incomplete = false
-        }
-        deleteTrackFile(rideId)
-        val next = _tracks.value.filterNot { it.rideId == rideId }
-        _tracks.value = next
-        persistIndex(next)
     }
 
     fun clearAll() {
@@ -1344,13 +1388,8 @@ class RideTrackStore(storageDir: File) {
         _tracks.value = emptyList()
     }
 
-    private fun deleteTrackFile(rideId: RideId): Boolean {
-        val f = File(dir, "${rideId.raw}.json")
-        val bak = File(dir, "${rideId.raw}.json.bak")
-        val fileOk = !f.exists() || runCatching { f.delete() }.getOrDefault(false)
-        val bakOk = !bak.exists() || runCatching { bak.delete() }.getOrDefault(false)
-        return fileOk && bakOk
-    }
+    private fun deleteTrackFile(rideId: RideId): Boolean =
+        SafeFileIO.deleteAtomic(File(dir, "${rideId.raw}.json"))
 
     private fun writeTrack(track: RideTrack): Boolean {
         dir.mkdirs()
@@ -1484,7 +1523,7 @@ class ParkedBikeStore(storageDir: File) {
         waitingForStop = false
         _parked.value = null
         _problem.value = null
-        file.delete()
+        SafeFileIO.deleteAtomic(file)
         onChange?.invoke()
     }
 
@@ -1548,7 +1587,7 @@ class IncomingInbox(storageDir: File) {
         get() = _items.value.filter { it.status != IncomingStatus.RESERVED }
 
     fun discardStored(): Boolean {
-        val ok = !file.exists() || runCatching { file.delete() }.getOrDefault(false)
+        val ok = SafeFileIO.deleteAtomic(file)
         if (!ok) {
             _problem.value = "Couldn't remove waiting places on this phone."
             return false
@@ -1790,7 +1829,7 @@ class HeldRoutes(
         ensureLoaded()
         if (activeRecord?.rideId == rideId) {
             activeRecord = null
-            if (activeFile.exists()) activeFile.delete()
+            SafeFileIO.deleteAtomic(activeFile)
         }
     }
 
@@ -1805,8 +1844,8 @@ class HeldRoutes(
         hasRead = true
         _items.value = emptyList()
         activeRecord = null
-        if (file.exists()) file.delete()
-        if (activeFile.exists()) activeFile.delete()
+        SafeFileIO.deleteAtomic(file)
+        SafeFileIO.deleteAtomic(activeFile)
     }
 
     private fun persistActive(record: HeldRideRecord) {

@@ -92,12 +92,23 @@ class GroupRideController(
     val relayHost: String = BuildConfig.RELAY_HOST,
     transportOverride: GroupTransportPort? = null,
     private val storageDir: File = context.noBackupFilesDir,
-    private val savesEnergy: () -> Boolean = { false }
+    private val savesEnergy: () -> Boolean = { false },
+    httpClient: okhttp3.OkHttpClient? = null
 ) {
     val isAvailable: Boolean get() = relayHost.isNotBlank()
     val currentRiderId: UUID? get() = if (_ui.value.active) riderId else null
 
-    private val transport: GroupTransportPort = transportOverride ?: GroupTransport(context, relayHost, scope)
+    private val transport: GroupTransportPort = transportOverride ?: GroupTransport(
+        context = context,
+        relayHost = relayHost,
+        scope = scope,
+        clientOverride = httpClient?.newBuilder()
+            ?.cookieJar(okhttp3.CookieJar.NO_COOKIES)
+            ?.followSslRedirects(false)
+            ?.readTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS)
+            ?.pingInterval(10, java.util.concurrent.TimeUnit.SECONDS)
+            ?.build()
+    )
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val jsonCodec = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val membershipFile = File(storageDir, "group.json")
@@ -208,17 +219,13 @@ class GroupRideController(
         transport.onMessage = { frame -> handleIncoming(frame) }
         transport.onGot = { id ->
             if (!expireIfEnded()) {
-                lastHeard = clock.now
-                admitted = true
-                persistCurrentMembership()
+                markAdmitted()
                 prove { it.id == id }
             }
         }
         transport.onVersion = {
             if (_ui.value.active && !expireIfEnded()) {
-                lastHeard = clock.now
-                admitted = true
-                persistCurrentMembership()
+                markAdmitted()
                 if (offeredPlan != null && confirms() && !planIsKept) {
                     sendNow(keepOverride = true)
                 }
@@ -379,7 +386,7 @@ class GroupRideController(
 
     fun forgetRejoinable() {
         rejoinableMembership = null
-        runCatching { membershipFile.delete() }
+        SafeFileIO.deleteAtomic(membershipFile)
         _ui.value = _ui.value.copy(rejoinable = null)
     }
 
@@ -420,7 +427,7 @@ class GroupRideController(
                 saveMembership(saved)
             } else {
                 rejoinableMembership = null
-                runCatching { membershipFile.delete() }
+                SafeFileIO.deleteAtomic(membershipFile)
             }
             val leaveMsg = GroupMessage(
                 rider = riderId,
@@ -434,7 +441,7 @@ class GroupRideController(
             }
         } else {
             rejoinableMembership = null
-            runCatching { membershipFile.delete() }
+            SafeFileIO.deleteAtomic(membershipFile)
         }
         transport.disconnect()
         location.release(LocationOwner.GROUP)
@@ -492,10 +499,10 @@ class GroupRideController(
         }
         val sample = fix.sample
         val stands = (sample.cleanSpeed ?: Double.POSITIVE_INFINITY) < 1.0
-        val maxAgeMs = if (stands) 30_000L else 5_000L
-        val ageMs = clock.wallNowMs - sample.timestampMs
+        val maxAge = if (stands) 30.seconds else 5.seconds
+        val age = clock.now - fix.measuredAt
         if (!sample.horizontalAccuracy.isFinite() || sample.horizontalAccuracy < 0.0 ||
-            sample.horizontalAccuracy > 50.0 || ageMs < 0L || ageMs > maxAgeMs
+            sample.horizontalAccuracy > 50.0 || age < Duration.ZERO || age > maxAge
         ) {
             if (calls.isEmpty()) _ui.value = _ui.value.copy(latestAlert = "No current position. Nothing was marked.")
             return false
@@ -611,7 +618,7 @@ class GroupRideController(
                 if (conn == GroupConnectionState.CONNECTING && silence > CONNECT_LIMIT) {
                     transport.dropForReconnect()
                     handleDisconnect(null)
-                } else if (conn == GroupConnectionState.ONLINE && silence > SILENCE_LIMIT) {
+                } else if (conn == GroupConnectionState.ONLINE && (confirms() || !transport.hasTransportKeepAlive) && silence > SILENCE_LIMIT) {
                     transport.dropForReconnect()
                     handleDisconnect(null)
                 }
@@ -782,14 +789,20 @@ class GroupRideController(
         )
     }
 
+    private fun markAdmitted() {
+        lastHeard = clock.now
+        if (!admitted) {
+            admitted = true
+            persistCurrentMembership()
+        }
+    }
+
     private fun handleIncoming(frame: String) {
         if (expireIfEnded()) return
         val invite = _ui.value.invite ?: return
         val (msg, heldFor) = GroupMessage.open(frame, invite, clock.wallNowMs / 1000.0) ?: return
         if (msg.rider == riderId) return
-        lastHeard = clock.now
-        admitted = true
-        persistCurrentMembership()
+        markAdmitted()
         val events = roster.receive(msg, heldFor, clock.now)
         for (ev in events) {
             when (ev) {
@@ -800,12 +813,24 @@ class GroupRideController(
                         importance = VoiceImportance.ROUTINE
                     )
                 }
-                is GroupRoster.Event.Left -> if (speaksGroupNews()) {
-                    voice.announce(
-                        "${ev.name} left the group.",
-                        "${ev.name} salió del grupo.",
-                        importance = VoiceImportance.ROUTINE
-                    )
+                is GroupRoster.Event.Left -> {
+                    val removedCall = calls.removeAll { it.first == msg.rider }
+                    apartSince.remove(msg.rider)
+                    warnedRiders.remove(msg.rider)
+                    if (removedCall) {
+                        _ui.value = _ui.value.copy(
+                            latestAlert = if (calls.isEmpty()) "${ev.name} left the group." else calls.joinToString("\n") { it.second },
+                            hasPinnedHelp = calls.isNotEmpty()
+                        )
+                        onHelpChanged?.invoke(calls.isNotEmpty())
+                    }
+                    if (speaksGroupNews()) {
+                        voice.announce(
+                            "${ev.name} left the group.",
+                            "${ev.name} salió del grupo.",
+                            importance = VoiceImportance.ROUTINE
+                        )
+                    }
                 }
                 is GroupRoster.Event.Note -> {
                     val label = when (ev.kind) {
@@ -890,9 +915,10 @@ class GroupRideController(
     }
 
     private fun isAhead(pin: HazardPin): Boolean {
-        val sample = currentFix?.sample ?: return false
-        val ageMs = clock.wallNowMs - sample.timestampMs
-        if (ageMs < 0L || ageMs >= GroupRoster.STALE_AFTER.inWholeMilliseconds) return false
+        val fix = currentFix ?: return false
+        val sample = fix.sample
+        val age = clock.now - fix.measuredAt
+        if (age < Duration.ZERO || age >= GroupRoster.STALE_AFTER) return false
         val route = routeProgressProvider()
         if (route != null) {
             val along = route.first.along(pin.at, near = route.second, within = 40.0)
@@ -1041,27 +1067,81 @@ class GroupRideController(
     private fun saveMembership(membership: GroupMembership) {
         storageDir.mkdirs()
         runCatching {
-            SafeFileIO.writeTextAtomic(
-                membershipFile,
-                jsonCodec.encodeToString(GroupMembership.serializer(), membership)
-            )
+            val plain = jsonCodec.encodeToString(GroupMembership.serializer(), membership)
+            val encoded = encryptMembership(plain) ?: plain
+            SafeFileIO.writeTextAtomic(membershipFile, encoded)
         }
     }
 
     private fun loadMembership(): GroupMembership? {
-        val text = SafeFileIO.readTextAtomic(membershipFile) ?: return null
+        val raw = SafeFileIO.readTextAtomic(membershipFile) ?: return null
+        val text = if (raw.startsWith(ENC_PREFIX)) {
+            decryptMembership(raw.removePrefix(ENC_PREFIX)) ?: run {
+                SafeFileIO.deleteAtomic(membershipFile)
+                return null
+            }
+        } else {
+            raw
+        }
         val loaded = runCatching {
             jsonCodec.decodeFromString(GroupMembership.serializer(), text)
         }.getOrNull() ?: return null
         return if (isMembershipCurrent(loaded, clock.wallNowMs)) {
             loaded
         } else {
-            runCatching { membershipFile.delete() }
+            SafeFileIO.deleteAtomic(membershipFile)
             null
         }
     }
 
+    private fun getOrCreateMembershipKey(): javax.crypto.SecretKey? = runCatching {
+        val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(MEMBERSHIP_KEY_ALIAS, null) as? javax.crypto.SecretKey) ?: run {
+            val kg = javax.crypto.KeyGenerator.getInstance(
+                android.security.keystore.KeyProperties.KEY_ALGORITHM_AES,
+                "AndroidKeyStore"
+            )
+            kg.init(
+                android.security.keystore.KeyGenParameterSpec.Builder(
+                    MEMBERSHIP_KEY_ALIAS,
+                    android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or
+                        android.security.keystore.KeyProperties.PURPOSE_DECRYPT
+                )
+                    .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build()
+            )
+            kg.generateKey()
+        }
+    }.getOrNull()
+
+    private fun encryptMembership(plain: String): String? = runCatching {
+        val key = getOrCreateMembershipKey() ?: return null
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key)
+        val iv = cipher.iv
+        val ct = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+        val out = ByteArray(iv.size + ct.size)
+        iv.copyInto(out, 0)
+        ct.copyInto(out, iv.size)
+        ENC_PREFIX + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(out)
+    }.getOrNull()
+
+    private fun decryptMembership(encoded: String): String? = runCatching {
+        val key = getOrCreateMembershipKey() ?: return null
+        val raw = java.util.Base64.getUrlDecoder().decode(encoded)
+        if (raw.size <= 12) return null
+        val iv = raw.copyOfRange(0, 12)
+        val ct = raw.copyOfRange(12, raw.size)
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.DECRYPT_MODE, key, javax.crypto.spec.GCMParameterSpec(128, iv))
+        cipher.doFinal(ct).toString(Charsets.UTF_8)
+    }.getOrNull()
+
     companion object {
+        private const val ENC_PREFIX = "enc1:"
+        private const val MEMBERSHIP_KEY_ALIAS = "clusternav.group.membership.v1"
         const val PREFS_NAME = "clusternav_group"
         const val GROUP_FULL_CODE = 4_001
         private const val MAX_UNPROVEN = 30

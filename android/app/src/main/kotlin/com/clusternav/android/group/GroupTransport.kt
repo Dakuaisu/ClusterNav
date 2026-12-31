@@ -30,6 +30,7 @@ enum class GroupConnectionState {
 interface GroupTransportPort {
     val state: StateFlow<GroupConnectionState>
     val relayVersion: Int
+    val hasTransportKeepAlive: Boolean get() = false
     var onConnecting: (() -> Unit)?
     var onMessage: ((String) -> Unit)?
     var onGot: ((String) -> Unit)?
@@ -51,10 +52,14 @@ class GroupTransport(
     clientOverride: OkHttpClient? = null
 ) : GroupTransportPort {
     private val client = clientOverride ?: OkHttpClient.Builder()
+        .cookieJar(okhttp3.CookieJar.NO_COOKIES)
+        .followSslRedirects(false)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .pingInterval(10, TimeUnit.SECONDS)
         .build()
+
+    override val hasTransportKeepAlive: Boolean = true
 
     private val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     private var socket: WebSocket? = null
@@ -83,8 +88,8 @@ class GroupTransport(
         room = roomHex
         closedByUser = false
         attempt = 0
-        registerNetworkCallback()
         openSocket()
+        registerNetworkCallback()
     }
 
     override fun send(text: String, keep: Boolean): Boolean {
@@ -120,7 +125,9 @@ class GroupTransport(
 
     private fun openSocket() {
         val activeRoom = room ?: return
-        if (closedByUser) return
+        if (closedByUser || socket != null) return
+        reconnectJob?.cancel()
+        reconnectJob = null
         _state.value = GroupConnectionState.CONNECTING
         onConnecting?.invoke()
         val url = "$scheme://$relayHost/v1/room/$activeRoom"
@@ -188,13 +195,13 @@ class GroupTransport(
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 val caps = cm.getNetworkCapabilities(network)
-                if (caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
-                    !closedByUser && socket == null
-                ) {
+                if (caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true) {
                     scope.launch {
-                        attempt = 0
-                        reconnectJob?.cancel()
-                        openSocket()
+                        if (!closedByUser && socket == null) {
+                            attempt = 0
+                            reconnectJob?.cancel()
+                            openSocket()
+                        }
                     }
                 }
             }

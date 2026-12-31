@@ -100,7 +100,9 @@ fun HistoryScreen(
     trackStore: RideTrackStore,
     routeLibrary: RouteLibrary,
     settingsStore: RideSettingsStore? = null,
-    onSetRememberDestinations: ((Boolean) -> Unit)? = null
+    onSetRememberDestinations: ((Boolean) -> Unit)? = null,
+    onSetRecordRideHistory: ((Boolean) -> Unit)? = null,
+    onSetRecordGpsTracks: ((Boolean) -> Unit)? = null
 ) {
     val active by historyStore.rides.collectAsState()
     val archived by historyStore.archived.collectAsState()
@@ -124,6 +126,8 @@ fun HistoryScreen(
             historyStore = historyStore,
             trackStore = trackStore,
             onSetRememberDestinations = onSetRememberDestinations,
+            onSetRecordRideHistory = onSetRecordRideHistory,
+            onSetRecordGpsTracks = onSetRecordGpsTracks,
             onBack = { showingSettings = false }
         )
         return
@@ -315,6 +319,8 @@ private fun HistorySettingsScreen(
     historyStore: RideHistoryStore,
     trackStore: RideTrackStore,
     onSetRememberDestinations: ((Boolean) -> Unit)? = null,
+    onSetRecordRideHistory: ((Boolean) -> Unit)? = null,
+    onSetRecordGpsTracks: ((Boolean) -> Unit)? = null,
     onBack: () -> Unit
 ) {
     val settings by settingsStore.settings.collectAsState()
@@ -356,11 +362,11 @@ private fun HistorySettingsScreen(
                 Switch(
                     checked = settings.recordRideHistory,
                     onCheckedChange = { on ->
-                        settingsStore.update { it.copy(recordRideHistory = on) }
-                        if (!on && historyStore.isRecording) {
-                            historyStore.rides.value.firstOrNull { it.outcome == RideSummary.Outcome.INTERRUPTED }?.let {
-                                historyStore.discardActive(it.id)
-                            }
+                        if (onSetRecordRideHistory != null) {
+                            onSetRecordRideHistory(on)
+                        } else {
+                            settingsStore.update { it.copy(recordRideHistory = on) }
+                            if (!on) historyStore.discardCurrentRecording()
                         }
                     }
                 )
@@ -373,7 +379,14 @@ private fun HistorySettingsScreen(
                 Text("Record GPS tracks", modifier = Modifier.weight(1f))
                 Switch(
                     checked = settings.recordGpsTracks,
-                    onCheckedChange = { on -> settingsStore.update { it.copy(recordGpsTracks = on) } }
+                    onCheckedChange = { on ->
+                        if (onSetRecordGpsTracks != null) {
+                            onSetRecordGpsTracks(on)
+                        } else {
+                            settingsStore.update { it.copy(recordGpsTracks = on) }
+                            if (!on) trackStore.discardActive()
+                        }
+                    }
                 )
             }
             Row(

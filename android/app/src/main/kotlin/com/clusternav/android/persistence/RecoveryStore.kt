@@ -50,7 +50,7 @@ class RecoveryStore(
 
     init {
         if (!isEnabled()) {
-            runCatching { finishedFile.delete() }
+            SafeFileIO.deleteAtomic(finishedFile)
         } else {
             // Inspect existing journal immediately so isBlocked is accurate before writes.
             loadInternal()
@@ -60,26 +60,23 @@ class RecoveryStore(
     fun load(): RecoveryJournal = loadInternal()
 
     private fun loadInternal(): RecoveryJournal {
-        if (!file.exists()) {
+        if (!SafeFileIO.existsAtomic(file)) {
             _isBlocked = false
             return RecoveryJournal()
         }
-        if (file.length() > MAX_BYTES) {
+        val bytes = try {
+            SafeFileIO.readBytesAtomicLimited(file, MAX_BYTES)
+        } catch (_: Exception) {
             _isBlocked = true
             _problem.value = "The saved ride was too large. Discard it to continue."
             return RecoveryJournal()
         }
-        val text = runCatching { SafeFileIO.readTextAtomic(file) }.getOrNull()
-        if (text == null) {
+        if (bytes == null) {
             _isBlocked = true
             _problem.value = "The saved ride can't be opened right now."
             return RecoveryJournal()
         }
-        if (text.toByteArray(Charsets.UTF_8).size > MAX_BYTES) {
-            _isBlocked = true
-            _problem.value = "The saved ride was too large. Discard it to continue."
-            return RecoveryJournal()
-        }
+        val text = bytes.toString(Charsets.UTF_8)
         return try {
             val obj = json.parseToJsonElement(text) as? JsonObject ?: return markDamaged()
             val hasSchema = obj.containsKey("schemaVersion")
@@ -130,7 +127,7 @@ class RecoveryStore(
         val pruned = pruneExpired(journal, nowMs)
         if (pruned != journal) {
             if (pruned.isEmpty) {
-                runCatching { file.delete() }
+                SafeFileIO.deleteAtomic(file)
             } else {
                 save(pruned)
             }
@@ -158,7 +155,7 @@ class RecoveryStore(
         if (_isBlocked || current.pendingStart == null) return
         val updated = current.copy(pendingStart = null)
         if (updated.isEmpty) {
-            runCatching { file.delete() }
+            SafeFileIO.deleteAtomic(file)
         } else {
             save(updated)
         }
@@ -166,8 +163,8 @@ class RecoveryStore(
 
     fun clearRide(rideId: RideId, nowMs: Long = System.currentTimeMillis()) {
         if (!isEnabled()) {
-            runCatching { finishedFile.delete() }
-            runCatching { file.delete() }
+            SafeFileIO.deleteAtomic(finishedFile)
+            SafeFileIO.deleteAtomic(file)
             return
         }
         val currentFinished = loadFinished(nowMs).filterNot { it.rideId == rideId.raw } +
@@ -180,7 +177,7 @@ class RecoveryStore(
             pendingStart = current.pendingStart?.takeUnless { it.context.id == rideId }
         )
         if (updated.isEmpty) {
-            runCatching { file.delete() }
+            SafeFileIO.deleteAtomic(file)
         } else {
             save(updated)
         }
@@ -192,8 +189,8 @@ class RecoveryStore(
         _isBlocked = false
         _problem.value = null
         onDiscard?.invoke()
-        runCatching { finishedFile.delete() }
-        if (file.exists() && !file.delete()) {
+        SafeFileIO.deleteAtomic(finishedFile)
+        if (SafeFileIO.existsAtomic(file) && !SafeFileIO.deleteAtomic(file)) {
             _problem.value = "Couldn't remove saved recovery state."
         }
     }

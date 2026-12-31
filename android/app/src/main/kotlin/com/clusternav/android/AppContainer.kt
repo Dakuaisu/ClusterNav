@@ -81,6 +81,12 @@ class AppContainer(
     relayHost: String = BuildConfig.RELAY_HOST
 ) {
     val appContext: Context = context.applicationContext
+    val httpClient: okhttp3.OkHttpClient = okhttp3.OkHttpClient.Builder()
+        .cookieJar(okhttp3.CookieJar.NO_COOKIES)
+        .followSslRedirects(false)
+        .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+        .build()
     val prefs = appContext.getSharedPreferences("clusternav_prefs", Context.MODE_PRIVATE)
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val diagnosticsLog = DiagnosticsLog(capacity = 500)
@@ -211,7 +217,8 @@ class AppContainer(
         },
         sendAllGood = { rider ->
             groupRide.say(com.clusternav.core.input.GroupQuickNote.ALL_GOOD, forRider = rider)
-        }
+        },
+        wakeLock = com.clusternav.android.safety.SystemCrashWakeLock(appContext)
     )
     val watchLink = WatchLinkFactory.create(appContext)
     val watchCoordinator = WatchCoordinator(
@@ -231,8 +238,11 @@ class AppContainer(
         isInBackground = { !isAppInForeground },
         backgroundSaveEnabled = { settingsStore.settings.value.parkedBackgroundSave }
     )
-    @Volatile
-    var isAppInForeground: Boolean = false
+    private val _isAppInForeground = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val isAppInForegroundFlow: kotlinx.coroutines.flow.StateFlow<Boolean> = _isAppInForeground
+    var isAppInForeground: Boolean
+        get() = _isAppInForeground.value
+        set(value) { _isAppInForeground.value = value }
     private var wasBikeReady = false
     val recoveryStore = RecoveryStore(
         storageDir = appContext.noBackupFilesDir,
@@ -245,7 +255,8 @@ class AppContainer(
         voiceGuide,
         appScope,
         relayHost = relayHost,
-        savesEnergy = { settingsStore.settings.value.energySaving }
+        savesEnergy = { settingsStore.settings.value.energySaving },
+        httpClient = httpClient
     )
     val ownNavigation = OwnNavigationController(
         context = appContext,
@@ -298,6 +309,7 @@ class AppContainer(
         }
         packStore.start()
         recoveryStore.onDiscard = { heldRoutes.clearAll() }
+        garageStore.onChange = { garageReminders.refreshDates(clock.wallNowMs) }
         savedPlacesStore.onChanged = { updateWidgetSnapshot() }
         parkedBikeStore.onChange = { updateWidgetSnapshot() }
         bikeLink.onBikeForgotten = { bikeId ->
@@ -519,8 +531,9 @@ class AppContainer(
                     RideSummary.Outcome.ENDED_BY_RIDER
                 }
                 if (elapsedSec >= 60.0) {
-                    historyStore.finish(ctx.id, outcome, nowMs)
-                    trackStore.finish(ctx.id, endedAtMs = nowMs, complete = true)
+                    val s = settingsStore.settings.value
+                    if (s.recordRideHistory) historyStore.finish(ctx.id, outcome, nowMs) else historyStore.discardActive(ctx.id)
+                    if (s.recordGpsTracks) trackStore.finish(ctx.id, endedAtMs = nowMs, complete = true) else trackStore.delete(ctx.id)
                 } else {
                     historyStore.discardActive(ctx.id)
                     trackStore.delete(ctx.id)
@@ -633,6 +646,16 @@ class AppContainer(
             historyStore.forgetDestinationNames()
             trackStore.forgetDestinationNames()
         }
+    }
+
+    fun setRecordRideHistory(enabled: Boolean) {
+        settingsStore.update { it.copy(recordRideHistory = enabled) }
+        if (!enabled) historyStore.discardCurrentRecording()
+    }
+
+    fun setRecordGpsTracks(enabled: Boolean) {
+        settingsStore.update { it.copy(recordGpsTracks = enabled) }
+        if (!enabled) trackStore.discardActive()
     }
 
     fun diagnosticsLockReason(): String? {

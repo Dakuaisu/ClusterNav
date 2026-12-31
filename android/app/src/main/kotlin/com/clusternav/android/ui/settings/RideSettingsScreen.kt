@@ -60,6 +60,8 @@ fun RideSettingsScreen(
     onOpenHandlebarButtons: (() -> Unit)? = null,
     onSetRecoveryEnabled: ((Boolean) -> Unit)? = null,
     onSetRememberDestinations: ((Boolean) -> Unit)? = null,
+    onSetRecordRideHistory: ((Boolean) -> Unit)? = null,
+    onSetRecordGpsTracks: ((Boolean) -> Unit)? = null,
     onRoutePreferencesChanged: ((Boolean, Boolean) -> Unit)? = null,
     onRouteStyleChanged: ((RouteCurviness, Boolean) -> Unit)? = null,
     canPreferPaved: Boolean = true,
@@ -314,10 +316,12 @@ fun RideSettingsScreen(
                         if (onSetRecoveryEnabled != null) onSetRecoveryEnabled(next) else settingsStore.update { it.copy(recoveryEnabled = next) }
                     }
                     ToggleRow("Record ride history", "Opt-in summaries of rides over 60 seconds.", s.recordRideHistory) {
-                        settingsStore.update { it.copy(recordRideHistory = !it.recordRideHistory) }
+                        val next = !s.recordRideHistory
+                        if (onSetRecordRideHistory != null) onSetRecordRideHistory(next) else settingsStore.update { it.copy(recordRideHistory = next) }
                     }
                     ToggleRow("Record GPS tracks", "Separate opt-in route tracks on this phone.", s.recordGpsTracks) {
-                        settingsStore.update { it.copy(recordGpsTracks = !it.recordGpsTracks) }
+                        val next = !s.recordGpsTracks
+                        if (onSetRecordGpsTracks != null) onSetRecordGpsTracks(next) else settingsStore.update { it.copy(recordGpsTracks = next) }
                     }
                     ToggleRow("Remember destinations", "Save recent destinations and ride names locally. Turning this off removes those already saved.", s.rememberDestinations) {
                         val next = !s.rememberDestinations

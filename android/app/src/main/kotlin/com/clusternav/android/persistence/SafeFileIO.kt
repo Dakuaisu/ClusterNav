@@ -9,6 +9,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
 object SafeFileIO {
+    class FileTooLargeException(message: String) : IOException(message)
     private val moveLock = Any()
 
     fun writeTextAtomic(target: File, content: String) {
@@ -47,14 +48,50 @@ object SafeFileIO {
         }
     }
 
+    fun bakFile(target: File): File = File(target.parentFile, "${target.name}.bak")
+
+    fun existsAtomic(target: File): Boolean =
+        target.isFile || bakFile(target).isFile
+
     fun readBytesAtomic(target: File): ByteArray? {
-        val bak = File(target.parentFile, "${target.name}.bak")
+        val bak = bakFile(target)
         if (!target.exists() && !bak.exists()) return null
         if (target.isDirectory) {
             throw IOException("Cannot read directory as file: ${target.path}")
         }
         val atomic = AtomicFile(target)
         return atomic.readFully()
+    }
+
+    fun readBytesAtomicLimited(target: File, maxBytes: Int): ByteArray? {
+        val bak = bakFile(target)
+        val hasTarget = target.exists()
+        val hasBak = bak.exists()
+        if (!hasTarget && !hasBak) return null
+        if (target.isDirectory) {
+            throw IOException("Cannot read directory as file: ${target.path}")
+        }
+        val sourceLen = when {
+            hasTarget -> target.length()
+            else -> bak.length()
+        }
+        if (sourceLen > maxBytes.toLong()) {
+            throw FileTooLargeException("File exceeds maximum size of $maxBytes bytes: ${target.path}")
+        }
+        val bytes = readBytesAtomic(target) ?: return null
+        if (bytes.size > maxBytes) {
+            throw FileTooLargeException("File exceeds maximum size of $maxBytes bytes: ${target.path}")
+        }
+        return bytes
+    }
+
+    fun deleteAtomic(target: File): Boolean {
+        val bak = bakFile(target)
+        val pendingNew = File("${target.path}.new")
+        if (pendingNew.isFile) pendingNew.delete()
+        if (target.exists()) target.delete()
+        if (bak.exists()) bak.delete()
+        return !target.exists() && !bak.exists()
     }
 
     fun readTextAtomic(target: File): String? =

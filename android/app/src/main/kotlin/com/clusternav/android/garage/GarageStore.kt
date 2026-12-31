@@ -87,7 +87,7 @@ class GarageStore(
         }
 
     private fun open() {
-        if (!file.exists()) {
+        if (!SafeFileIO.existsAtomic(file)) {
             contents = Contents()
             _isBlocked.value = false
             recovering = false
@@ -97,11 +97,11 @@ class GarageStore(
             return
         }
         try {
-            if (file.length() > MAX_BYTES) {
+            val bytes = SafeFileIO.readBytesAtomicLimited(file, MAX_BYTES) ?: run {
                 blockUnreadable()
                 return
             }
-            val env = json.decodeFromString<Envelope>(file.readText(Charsets.UTF_8))
+            val env = json.decodeFromString<Envelope>(bytes.toString(Charsets.UTF_8))
             if (env.schemaVersion != SCHEMA_VERSION || !isValid(env.payload)) {
                 blockUnreadable()
                 return
@@ -141,10 +141,15 @@ class GarageStore(
                 clearPendingUnlinks(unlinks)
             }
             publish()
-        } catch (_: Exception) {
+        } catch (_: SafeFileIO.FileTooLargeException) {
+            blockUnreadable()
+        } catch (_: java.io.IOException) {
             _isBlocked.value = true
-            _problem.value = "Stored garage data can't be read. Discard it to start again."
+            fileUnavailable = true
+            _problem.value = "Stored garage data is temporarily unavailable. Try again."
             publish()
+        } catch (_: Exception) {
+            blockUnreadable()
         }
     }
 
@@ -189,7 +194,7 @@ class GarageStore(
         }
     }
 
-    private fun save(clearing: Set<String> = emptySet()): Boolean = try {
+    private fun save(clearing: Set<String> = emptySet(), notifyChange: Boolean = true): Boolean = try {
         val encoded = json.encodeToString(Envelope(SCHEMA_VERSION, contents))
         if (encoded.toByteArray(Charsets.UTF_8).size > MAX_BYTES) {
             _problem.value = "Couldn't save the garage. Try again."
@@ -199,7 +204,7 @@ class GarageStore(
             clearPendingUnlinks(clearing)
             _problem.value = null
             publish()
-            onChange?.invoke()
+            if (notifyChange) onChange?.invoke()
             true
         }
     } catch (_: Exception) {
@@ -207,7 +212,7 @@ class GarageStore(
         false
     }
 
-    private fun change(update: (Contents) -> Contents?): Boolean {
+    private fun change(notifyChange: Boolean = true, update: (Contents) -> Contents?): Boolean {
         if (_isBlocked.value) return false
         val before = contents
         val unlinks = pendingDashboardUnlinks()
@@ -215,7 +220,7 @@ class GarageStore(
         val candidate = update(cleaned) ?: return false
         if (!isValid(candidate)) return false
         contents = candidate
-        return if (save(clearing = unlinks)) {
+        return if (save(clearing = unlinks, notifyChange = notifyChange)) {
             true
         } else {
             contents = before
@@ -323,8 +328,13 @@ class GarageStore(
         return change { c ->
             val idx = c.bikes.indexOfFirst { it.id == bikeId }
             if (idx < 0 || c.bikes[idx].fuelEntries.size >= MAX_FUEL_ENTRIES) return@change null
-            val updated = c.bikes[idx].addFuel(entry)?.copy(odometerKm = entry.odometerKm, odometerSetAtMs = entry.dateMs)
-                ?: return@change null
+            val bike = c.bikes[idx]
+            val added = bike.addFuel(entry) ?: return@change null
+            val updated = if (entry.odometerKm >= bike.odometerKm) {
+                added.copy(odometerKm = entry.odometerKm, odometerSetAtMs = entry.dateMs)
+            } else {
+                added
+            }
             c.copy(bikes = c.bikes.toMutableList().apply { this[idx] = updated })
         }
     }
@@ -426,7 +436,7 @@ class GarageStore(
         val lastCp = lastCheckpointMs
         if (lastCp != null && nowMs - lastCp >= CHECKPOINT_INTERVAL_MS) {
             val pend = Pending(bikeId = id, kilometres = accumulator.estimatedMetres / 1_000.0)
-            if (change { it.copy(pending = pend) }) {
+            if (change(notifyChange = false) { it.copy(pending = pend) }) {
                 lastCheckpointMs = nowMs
             }
         }
@@ -455,7 +465,10 @@ class GarageStore(
 
     fun discardStored() {
         try {
-            if (file.exists()) file.delete()
+            if (SafeFileIO.existsAtomic(file) && !SafeFileIO.deleteAtomic(file)) {
+                _problem.value = "Couldn't remove the stored garage."
+                return
+            }
             contents = Contents()
             accumulator = RideAccumulator()
             recordingBikeId = null

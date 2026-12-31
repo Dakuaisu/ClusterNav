@@ -33,8 +33,9 @@ class GarageReminders(
         if (on) {
             refreshDates(nowMs)
         } else {
-            val toCancel = scheduler.pending().filter { it.startsWith(PREFIX) }
+            val toCancel = (scheduler.pending() + scheduler.delivered()).toSet().filter { it.startsWith(PREFIX) }
             scheduler.cancel(toCancel)
+            scheduler.removeDelivered(toCancel)
         }
     }
 
@@ -75,8 +76,9 @@ class GarageReminders(
                 }
             }
         }
-        val obsolete = scheduler.pending().filter { it.startsWith(PREFIX) && it !in keep }
+        val obsolete = (scheduler.pending() + scheduler.delivered()).toSet().filter { it.startsWith(PREFIX) && it !in keep }
         scheduler.cancel(obsolete)
+        scheduler.removeDelivered(obsolete)
         for (req in requests) {
             try {
                 scheduler.schedule(req)

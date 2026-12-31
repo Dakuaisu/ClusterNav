@@ -48,7 +48,7 @@ class RideSettingsStore(context: Context) {
     private val _settings = MutableStateFlow(read())
     val settings: StateFlow<RideSettings> = _settings.asStateFlow()
 
-    fun update(transform: (RideSettings) -> RideSettings) {
+    fun update(transform: (RideSettings) -> RideSettings) = synchronized(this) {
         val next = transform(_settings.value)
         _settings.value = next
         write(next)
