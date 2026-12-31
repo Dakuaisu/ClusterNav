@@ -316,7 +316,7 @@ struct BikeView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         case .unavailable(.unsupported):
-            Text("Bluetooth is not supported on this phone. Phone directions still work.")
+            Text("Bluetooth is not supported on this phone.")
         case .unavailable(.resetting):
             Text("Bluetooth is restarting. Wait, then try scanning again.")
         case .idle, .failed, .needsCode, .checkingCode, .needsModel:
