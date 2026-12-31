@@ -31,7 +31,6 @@ final class DashboardInspector: NSObject {
     @ObservationIgnored private var unread: Set<CBUUID> = []
     @ObservationIgnored private var timeout: TimerToken?
 
-    private static let radioOff = "Turn Bluetooth on and allow it for ClusterNav first."
     static let scanLimit: Duration = .seconds(30)
     static let readLimit: Duration = .seconds(20)
 
@@ -51,7 +50,7 @@ final class DashboardInspector: NSObject {
     func read(_ device: Device) {
         guard step == .scanning || step == .idle, let central else { return }
         stop()
-        guard central.state == .poweredOn else { return step = .failed(Self.radioOff) }
+        guard central.state == .poweredOn else { return step = .failed(Self.radioProblem(central.state, authorization: CBManager.authorization)) }
         guard let peripheral = central.known(device.id) else { return step = .failed("It's out of reach now. Look for it again.") }
         target = peripheral
         peripheral.delegate = self
@@ -97,7 +96,18 @@ final class DashboardInspector: NSObject {
         case .resetting where step == .scanning: break
         default:
             stop()
-            step = .failed(Self.radioOff)
+            step = .failed(Self.radioProblem(central.state, authorization: CBManager.authorization))
+        }
+    }
+
+    static func radioProblem(_ state: CBManagerState, authorization: CBManagerAuthorization) -> String {
+        switch state {
+        case .poweredOff: "Bluetooth is off. Turn it on, then look for the dashboard again."
+        case .unauthorized where authorization == .restricted: "Bluetooth access is restricted. Check the phone's restrictions."
+        case .unauthorized: "Bluetooth access is denied. Allow it in Settings, then try again."
+        case .unsupported: "Bluetooth is unavailable on this phone."
+        case .resetting: "Bluetooth is restarting. Wait, then try again."
+        default: "Bluetooth is unavailable. Check Settings, then try again."
         }
     }
 
