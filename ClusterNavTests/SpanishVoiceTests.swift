@@ -48,6 +48,7 @@ struct SpanishVoiceTests {
         h.timers.advance(by: .seconds(299))
         h.emit(metres: 2_000)
         h.wait(1)
+        h.speech.finish()
         let offer = FasterRouteOffer(handle: PreparedRouteHandle(id: UUID()), option: option(300, tolls: true), savedSeconds: 360, forkAlong: 5_000)
         h.spy.checks.last?.answer(RouteCheck(offer: offer))
         #expect(h.speech.texts.last == "Hay una ruta más rápida. Ahorra unos 6 minutos. Tiene peajes. Cambiaremos pronto, a menos que canceles.")

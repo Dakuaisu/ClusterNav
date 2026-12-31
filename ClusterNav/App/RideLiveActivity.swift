@@ -292,8 +292,7 @@ final class RideLiveActivity {
             case .noLocation: "No GPS"
             default: "Paused"
             }
-            let detail = health.estimating ? "No GPS signal"
-                : approach.map { "\(Format.distance($0.metres)) to the \($0.compass)" } ?? health.primary.message
+            let detail = approach.map { "\(Format.distance($0.metres)) to the \($0.compass)" } ?? health.primary.message
             return .init(symbol: snapshot.state == .rerouting ? "arrow.triangle.branch" : "exclamationmark.triangle",
                          headline: headline, detail: detail, arrival: nil, remaining: "", warning: true)
         }

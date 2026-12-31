@@ -389,10 +389,6 @@ final class AppModel {
     private(set) var routeMessage: String?
     /// The way to a saved route when there are no directions to it: previewed or being ridden.
     private(set) var routeApproach: RouteApproach?
-    /// The next turn as a guess during a gap in GPS. Shown on the phone's screen only: the
-    /// dashboard and the Lock Screen can't say that it is one.
-    private(set) var estimate: GuidanceEstimate?
-    @ObservationIgnored private var estimateWarned: Int?
     @ObservationIgnored private var lastRideFix: MonotonicInstant?
     /// Runs once the group sheet has closed; two sheets can't be up at once.
     @ObservationIgnored private var afterGroupSheet: (() -> Void)?
@@ -404,6 +400,9 @@ final class AppModel {
     @ObservationIgnored let clock: RideClock
     @ObservationIgnored private let timers: RideTimers
     @ObservationIgnored let coordinator: SessionCoordinator
+    @ObservationIgnored private var positionLostAt: MonotonicInstant?
+    @ObservationIgnored private var saidPositionLost = false
+    private static let lostPositionNotice: Duration = .seconds(10)
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let locationManager = CLLocationManager()
     /// Injectable for tests; reads the app's Core Location authorisation.
@@ -2912,36 +2911,27 @@ final class AppModel {
         default: bike.rememberedBikeID == nil ? .notPaired : .down
         }
         let voiceState: RideHealthInput.Voice = !voiceEnabled ? .off : (voice.holdReason.map { [voice] in .held($0, speakerCanHelp: voice.holds.contains(.speakerFallback)) } ?? .ok)
-        var input = RideHealthInput(
+        let input = RideHealthInput(
             phase: phase, position: position, navigationState: navigationState, intent: intent, route: route,
             link: link, delivery: coordinator.delivery, voice: voiceState,
             approaching: routeApproach != nil, isHot: isHot)
-        var next = RideHealthEvaluator.evaluate(input)
-        let guess = isRiding && mode == .live && !arrivalFinalized && next.items.contains { $0.kind == .position }
-            ? provider?.estimate(at: clock.now) : nil
-        input.estimating = guess != nil
-        if guess != nil { next = RideHealthEvaluator.evaluate(input) }
-        if !next.estimating { showEstimate(nil) } else { showEstimate(guess) }
+        let next = RideHealthEvaluator.evaluate(input)
         if next != health { health = next }
         voice.setEligible(isRiding && health.directionEligible)
+        announceLostPosition()
     }
 
-    /// One early spoken warning for each turn, and word when the guessing stops.
-    private func showEstimate(_ new: GuidanceEstimate?) {
-        let had = estimate != nil
-        if had != (new != nil) { record(.estimate(on: new != nil)) }
-        if new != estimate { estimate = new }
-        guard let new else {
-            let hasFix = provider?.lastFix.map { clock.now < $0.expiresAt } ?? false
-            if had, isRiding, !arrivalFinalized, health.estimating, !hasFix, guidance.map({ !isCurrent($0) }) ?? true {
-                voice.announce(SpokenLine("Directions are paused until GPS is back.", "Indicaciones en pausa hasta que vuelva el GPS."), aboutRoute: true)
-            }
-            estimateWarned = nil
+    /// Said once for each gap that lasts: without an arrow the rider may not notice that directions have stopped.
+    private func announceLostPosition() {
+        guard isRiding, mode == .live, !arrivalFinalized, guidance != nil, health.items.contains(where: { $0.kind == .position }) else {
+            (positionLostAt, saidPositionLost) = (nil, false)
             return
         }
-        guard new.isNear || new.step.distanceMetres <= 500, estimateWarned != new.step.sequence else { return }
-        estimateWarned = new.step.sequence
-        voice.announce(new.spokenWarning, aboutRoute: true)
+        let lost = positionLostAt ?? clock.now
+        positionLostAt = lost
+        guard !saidPositionLost, clock.now >= lost + Self.lostPositionNotice else { return }
+        saidPositionLost = true
+        voice.announce(SpokenLine("Directions are paused until GPS is back.", "Indicaciones en pausa hasta que vuelva el GPS."), aboutRoute: true)
     }
 
     private func isCurrent(_ snapshot: NavigationSnapshot) -> Bool {
@@ -2959,7 +2949,7 @@ final class AppModel {
         if isRiding, let measured = guidance?.measurementAt {
             let expiry = measured + RideHealthEvaluator.maxMeasurementAge
             if expiry > clock.now { deadlines.append(expiry) }
-            if estimate != nil { deadlines.append(clock.now + .seconds(1)) }
+            if let positionLostAt, !saidPositionLost { deadlines.append(positionLostAt + Self.lostPositionNotice) }
         }
         guard let earliest = deadlines.min() else {
             wake?.cancel()

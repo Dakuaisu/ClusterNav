@@ -107,7 +107,7 @@ On watchOS 11 and later the iPhone's Live Activity can also appear on the wrist 
 - **What still needs signal:** searching for a place by name, the name of a place held on the map, fuel and rest suggestions, short map links, traffic and faster routes, later legs fetched ahead, and group rides.
 - **Places you ride to often.** Open a recorded ride in **History** and tap **Save as a route to ride again**, with or without at least 500 m at each end. It can be ridden with no connection, and if no route can be found to a place, your own routes that lead there are offered.
 - **If the app was closed.** Turn on **Offer to resume interrupted rides** to also carry on after the app was closed with no signal.
-- **Gaps in GPS.** In a tunnel or underpass the phone estimates the distance to the next turn from your last speed, for up to about a minute, or three with no turn near. It is marked **Estimated, no GPS**, gives one early warning and never says "now". The dashboard and Lock Screen pause, because they can't show that a distance is a guess. Slow traffic makes the estimate run ahead of you. Not yet tried on the road.
+- **Gaps in GPS.** When the last position is five seconds old or worse than 50 m, in a tunnel for example, turn arrows, distances and spoken turns stop on every surface the app controls. The phone shows **Guidance paused** and says once that directions are paused. They return with the next good position on the route. A dashboard that has lost its connection may keep showing its last arrow. Not yet tried on the road.
 
 ## Lock Screen, widgets and Siri
 

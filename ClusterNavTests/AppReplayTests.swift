@@ -140,10 +140,9 @@ struct AppReplayTests {
         let back = try line("signal(true)").index
         let routed = try line("routeFrom").index
 
-        // In the tunnel: an estimate on the phone, nothing on the dashboard, no route asked for.
+        // In the tunnel: no direction anywhere, and no route asked for.
         let inside = log[(lost + 3)..<out]
         #expect(inside.allSatisfy { $0.contains("health=paused intent=clear(stale)") && $0.contains("queries=1") }, "\(inside)")
-        #expect(inside.map { $0.components(separatedBy: "estimate=").last?.prefix(4) } == ["400m", "200m", "near"])
 
         // Out of the wrong exit: the turn from before the tunnel never comes back.
         #expect(log[out..<routed].allSatisfy {
@@ -159,8 +158,7 @@ struct AppReplayTests {
         #expect(runner.model.group.riders.map(\.name) == ["Ravi"] && runner.mine.connects <= 6)
 
         let spoken = runner.speech.texts
-        #expect(spoken.first == "No GPS. In about 400 metres, turn left. Watch for it.")
-        #expect(!spoken.contains { $0.hasPrefix("Now") || $0.contains("paused until GPS") }, "\(spoken)")
+        #expect(spoken.filter { $0.contains("paused until GPS") }.count == 1 && !spoken.contains { $0.hasPrefix("Now") || $0.contains("about 400") }, "\(spoken)")
     }
 
     @Test func theTunnelReplayIsDeterministic() {

@@ -64,8 +64,6 @@ final class SpyProvider: LiveNavigationProvider {
     var approach: RouteApproach?
     var sharpBend: SharpBend?
     var heldRoute: PlannedCandidate?
-    var guess: GuidanceEstimate?
-    func estimate(at instant: MonotonicInstant) -> GuidanceEstimate? { guess }
     var legs: [(from: Coordinate, to: Coordinate, answer: @MainActor (PlannedCandidate?) -> Void)] = []
     var cancelledLegs = 0
     func cancelLegCalculation() { cancelledLegs += 1 }

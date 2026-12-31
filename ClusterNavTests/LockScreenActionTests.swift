@@ -164,7 +164,7 @@ struct LockScreenActionTests {
         h.wait(6)
         await h.model.liveActivity.settle()
         let expired = try #require(sink.staleDates.last)
-        #expect(sink.updatedStates.last?.detail.hasPrefix("GPS lost") == true && expired == nil)
+        #expect(sink.updatedStates.last?.detail.hasPrefix("Guidance paused") == true && expired == nil)
     }
 
     @Test func aRideWithoutADestinationIsShownInOneGo() async {

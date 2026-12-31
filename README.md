@@ -64,7 +64,7 @@ ClusterNav is not affiliated with or endorsed by Bajaj Auto, Suzuki, TVS, Royal 
 | **Crash detection** | Optional experimental aid and local rehearsal; it sends nothing by itself, and group help is not emergency dispatch. **Never tried on a ride. Thresholds are estimates.** |
 | **Apple Watch** | Optional companion build for turn cues and a crash-alert action. **Never run on a watch.** |
 | **Stops** | Up to eight in a trip, with fuel, food and rest places ranked by the minutes they add. Save a trip as a plan and share it with a friend. |
-| **No signal** | The routes of the current ride stay on the phone. In a short GPS gap the phone shows an estimate, marked as one. Where an offline map is installed, the phone also finds new routes by itself and draws its own map. |
+| **No signal** | The routes of the current ride stay on the phone. In a GPS gap, directions pause everywhere until there is a good position again. Where an offline map is installed, the phone also finds new routes by itself and draws its own map. |
 | **Handlebar buttons** | A Bluetooth keyboard-style remote repeats a direction, skips a stop, reports a blocked road, or re-centres and zooms the map, with the app open. |
 | **Just ride** | No destination needed: speed, time, distance, altitude, the map and your group. |
 | **Parked bike** | Saves where the bike was when it disconnected, with walking directions back to it. |

@@ -16,7 +16,6 @@ public struct DiagnosticsLog: Sendable, Equatable {
         case permission(PermissionSummary)
         /// Seconds without a position during a ride.
         case gpsGap(seconds: Int)
-        case estimate(on: Bool)
         case group(GroupLinkSummary)
         case network(online: Bool)
         case heat(hot: Bool)
@@ -176,7 +175,6 @@ public struct DiagnosticsLog: Sendable, Equatable {
         case .routeRequest: "route"
         case .permission: "permission"
         case .gpsGap: "gps gap"
-        case .estimate: "estimate"
         case .group: "group"
         case .network: "network"
         case .heat: "heat"
@@ -194,7 +192,6 @@ public struct DiagnosticsLog: Sendable, Equatable {
         case .routeRequest(let s): "route \(s.rawValue)"
         case .permission(let s): "permission \(s.rawValue)"
         case .gpsGap(let seconds): "gps gap \(seconds) s"
-        case .estimate(let on): "estimate \(on ? "started" : "ended")"
         case .group(.connecting): "group connecting"
         case .group(.online): "group online"
         case .group(.offline): "group offline"

@@ -160,9 +160,9 @@ struct FasterRouteTests {
         for _ in 0..<500 where r.model.fasterRoute == nil { try await Task.sleep(for: .milliseconds(5)) }
         _ = r.run([.advance(milliseconds: 28_000), .fix(x: 0, y: 900, speed: 10), .advance(milliseconds: 2_500)])
         #expect(r.model.fasterRoute == nil && r.model.isRiding && r.provider.riddenLine?.line.length ?? 0 > 8_500)
-        _ = r.run([.advance(milliseconds: 6_000)])
-        let guess = try #require(r.model.estimate)
-        #expect(abs(guess.step.distanceMetres - 2_000) <= 100 && guess.step.maneuver == .turnRight)
+        _ = r.run([.fix(x: 0, y: 1_000, speed: 10)])
+        let step = try #require(r.model.guidance?.step)
+        #expect(abs(step.distanceMetres - 2_000) <= 100 && step.maneuver == .turnRight)
     }
 
     @Test func aRerouteOrTheEndOfTheRideDropsIt() throws {
@@ -268,10 +268,12 @@ struct FasterRouteTests {
         check(3_420, 55_000)
         #expect(h.model.trafficDelay == nil, "two minutes")
         check(3_240, 50_000)
+        h.speech.finish()
+        h.speech.finish()
         check(3_060, 45_000)
         #expect((5...7).contains(h.model.trafficDelay ?? 0))
         h.speech.finish()
-        #expect(h.speech.texts.last?.hasPrefix("Traffic ahead") == true)
+        #expect(h.speech.texts.contains { $0.hasPrefix("Traffic ahead") })
         h.wait(60)
         #expect(h.model.trafficDelay == nil)
         h.wait(239)

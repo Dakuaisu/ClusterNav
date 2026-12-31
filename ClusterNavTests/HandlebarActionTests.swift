@@ -31,6 +31,7 @@ struct HandlebarActionTests {
         h.speech.finish()
         h.wait(20)
         h.model.foregroundSafetyCheck()
+        h.speech.finish()
         press("n")
         #expect(h.speech.texts.last == "There's no direction to repeat right now.", "the position is too old")
     }
