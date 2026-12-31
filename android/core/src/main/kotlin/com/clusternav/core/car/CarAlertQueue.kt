@@ -2,7 +2,8 @@ package com.clusternav.core.car
 
 data class CarResolvedAlert(
     val text: String,
-    val urgent: Boolean
+    val urgent: Boolean,
+    val isGroupSOS: Boolean = false
 )
 
 class CarAlertQueue {
@@ -71,7 +72,7 @@ class CarAlertQueue {
             val text = candidate.currentText()
             if (text != null) {
                 current = candidate
-                return CarResolvedAlert(text = text, urgent = candidate.urgent)
+                return CarResolvedAlert(text = text, urgent = candidate.urgent, isGroupSOS = candidate.groupSOS)
             }
         }
         return null

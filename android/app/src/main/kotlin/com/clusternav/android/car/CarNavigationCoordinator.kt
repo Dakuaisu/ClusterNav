@@ -44,7 +44,7 @@ interface CarNavigationPorts {
     val groupUi: StateFlow<GroupUiState>
     val latestFix: StateFlow<AdmittedFix?>
     val places: StateFlow<SavedPlaces>
-    val favourites: StateFlow<List<Favourite>>
+    val favourites: List<Favourite>
     val savedRoutes: List<CarSavedRouteItem>
     fun catchUpCrashSafety()
     fun realCrashIncidentId(): UUID?
@@ -65,19 +65,8 @@ class AppContainerCarPorts(private val container: AppContainer) : CarNavigationP
     override val groupUi: StateFlow<GroupUiState> get() = container.groupRide.ui
     override val latestFix: StateFlow<AdmittedFix?> get() = container.locationSource.latestFix
     override val places: StateFlow<SavedPlaces> get() = container.savedPlacesStore.places
-    override val favourites: StateFlow<List<Favourite>>
-        get() = _favouritesShim
-    private val _favouritesShim = kotlinx.coroutines.flow.MutableStateFlow(
-        container.savedPlacesStore.favourites.value.items
-    )
-
-    init {
-        container.appScope.launch {
-            container.savedPlacesStore.favourites.collect { list ->
-                _favouritesShim.value = list.items
-            }
-        }
-    }
+    override val favourites: List<Favourite>
+        get() = container.savedPlacesStore.favourites.value.items
 
     override val savedRoutes: List<CarSavedRouteItem>
         get() = container.routeLibrary.routes.value.map { CarSavedRouteItem(it.id, it.name) }
@@ -232,13 +221,19 @@ class CarNavigationCoordinator(
         }
         if (shortcuts.isNotEmpty()) sections.add(CarPlaceSection("Shortcuts", shortcuts))
 
-        val favourites = ports.favourites.value.map { CarPlace(it.label, CarDestination.Place(it)) }
+        val favourites = ports.favourites.map {
+            CarPlace(it.label.trim().ifEmpty { "Saved place" }, CarDestination.Place(it))
+        }
         if (favourites.isNotEmpty()) sections.add(CarPlaceSection("Favourites", favourites))
 
-        val recents = places.recents.map { CarPlace(it.label, CarDestination.Place(it)) }
+        val recents = places.recents.map {
+            CarPlace(it.label.trim().ifEmpty { "Saved place" }, CarDestination.Place(it))
+        }
         if (recents.isNotEmpty()) sections.add(CarPlaceSection("Recent", recents))
 
-        val routes = ports.savedRoutes.map { CarPlace(it.name, CarDestination.Route(SavedRouteRef(id = it.id))) }
+        val routes = ports.savedRoutes.map {
+            CarPlace(it.name.trim().ifEmpty { "Saved route" }, CarDestination.Route(SavedRouteRef(id = it.id)))
+        }
         if (routes.isNotEmpty()) sections.add(CarPlaceSection("Saved routes", routes))
 
         surface.showPlaces(sections)
@@ -335,8 +330,8 @@ class CarNavigationCoordinator(
                     surface.hidePreview()
                     preview = null
                 }
-                if (activeTrip == null && arrivedSession != state.session) {
-                    val trip = buildTrip(ui, line, fix)
+                if (activeTrip == null && (arrivedSession == null || arrivedSession != state.session)) {
+                    val trip = buildActiveTrip(ui, line, fix)
                     if (trip != null) {
                         activeTrip = trip
                         surface.beginGuidance(trip)
@@ -431,6 +426,18 @@ class CarNavigationCoordinator(
         return CarTrip(origin = origin, destination = destination, title = title, choices = options)
     }
 
+    private fun buildActiveTrip(ui: OwnRideUiState, line: List<Coordinate>, fix: LocationSample?): CarTrip? {
+        val destination = ui.destination?.coordinate ?: return null
+        val title = ui.destination.label.ifBlank { "Destination" }
+        val origin = line.firstOrNull() ?: fix?.coordinate ?: destination
+        return CarTrip(
+            origin = origin,
+            destination = destination,
+            title = title,
+            choices = ui.candidates.take(3).map { it.option }
+        )
+    }
+
     private fun receive(events: List<CompanionFeed.Event>) {
         if (!connected) return
         for (event in events) {
@@ -455,7 +462,7 @@ class CarNavigationCoordinator(
                 is CompanionFeed.Event.GroupSOS -> {
                     val call = event.call
                     surface.showGroupSOS(
-                        currentText = currentAlert(sameGeneration = false) { state ->
+                        currentText = currentAlert(sameGeneration = false, checkSession = false) { state ->
                             state.calls.firstOrNull { it.id == call.id }?.text
                         }
                     )
@@ -513,6 +520,7 @@ class CarNavigationCoordinator(
 
     private fun currentAlert(
         sameGeneration: Boolean,
+        checkSession: Boolean = true,
         text: (CompanionFeed.State) -> String?
     ): () -> String? {
         val session = ports.companion.state.value.session
@@ -523,7 +531,9 @@ class CarNavigationCoordinator(
                 null
             } else {
                 val state = ports.companion.state.value
-                if (state.session != session || (sameGeneration && state.generation != generation)) {
+                if ((checkSession && state.session != session) ||
+                    (sameGeneration && state.generation != generation)
+                ) {
                     null
                 } else {
                     text(state)

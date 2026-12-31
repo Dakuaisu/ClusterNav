@@ -109,7 +109,7 @@ private class FakeCarPorts(
     override val groupUi = MutableStateFlow(GroupUiState())
     override val latestFix = MutableStateFlow<AdmittedFix?>(null)
     override val places = MutableStateFlow(SavedPlaces())
-    override val favourites = MutableStateFlow<List<Favourite>>(emptyList())
+    override var favourites: List<Favourite> = emptyList()
     override var savedRoutes: List<CarSavedRouteItem> = emptyList()
 
     var catchUpCalls = 0
@@ -182,7 +182,7 @@ class CarNavigationCoordinatorTests {
         val fav = Favourite(label = "Cafe", coordinate = coord(28.63, 77.22))
         val recent = Favourite(label = "Pass", coordinate = coord(28.70, 77.30))
         ports.places.value = SavedPlaces(home = home, work = work, recents = listOf(recent))
-        ports.favourites.value = listOf(fav)
+        ports.favourites = listOf(fav)
         ports.savedRoutes = listOf(CarSavedRouteItem("route-1", "Hills Loop"))
 
         val surface = FakeCarSurface()
@@ -390,5 +390,30 @@ class CarNavigationCoordinatorTests {
         assertEquals(1, ports.selectedCandidateIndex)
         assertEquals(1, ports.startedCount)
         assertFalse(surface.alerts.any { it.first })
+    }
+
+    @Test
+    fun activeGuidanceStartsEvenWhenCandidatesAreEmpty() {
+        val dispatcher = StandardTestDispatcher()
+        val scope = TestScope(dispatcher)
+        val clock = FakeClock()
+        val ports = FakeCarPorts(clock, scope)
+        val surface = FakeCarSurface()
+        val coordinator = CarNavigationCoordinator(ports, surface)
+        coordinator.connect()
+        scope.runCurrent()
+
+        val dest = RideDestination(coordinate = coord(28.62, 77.21), label = "Cafe", provenance = DestinationProvenance.MANUAL)
+        ports.ownUi.value = OwnRideUiState(
+            phase = OwnRidePhase.NAVIGATING,
+            destination = dest,
+            candidates = emptyList(),
+            activeRouteLine = listOf(coord(28.61, 77.20), dest.coordinate)
+        )
+        scope.runCurrent()
+
+        assertNotNull(surface.activeTrip)
+        assertEquals("Cafe", surface.activeTrip?.title)
+        assertTrue(surface.activeTrip!!.choices.isEmpty())
     }
 }

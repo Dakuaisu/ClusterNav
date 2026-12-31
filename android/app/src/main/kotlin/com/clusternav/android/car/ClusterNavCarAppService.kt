@@ -5,6 +5,7 @@ import androidx.car.app.CarAppService
 import androidx.car.app.Session
 import androidx.car.app.validation.HostValidator
 import com.clusternav.android.BuildConfig
+import com.clusternav.android.R
 
 class ClusterNavCarAppService : CarAppService() {
     override fun createHostValidator(): HostValidator {
@@ -13,7 +14,7 @@ class ClusterNavCarAppService : CarAppService() {
             HostValidator.ALLOW_ALL_HOSTS_VALIDATOR
         } else {
             HostValidator.Builder(applicationContext)
-                .addAllowedHosts(androidx.car.app.R.array.hosts_allowlist_sample)
+                .addAllowedHosts(R.array.car_hosts_allowlist)
                 .build()
         }
     }

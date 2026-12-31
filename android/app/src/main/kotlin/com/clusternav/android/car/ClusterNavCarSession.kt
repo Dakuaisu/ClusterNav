@@ -8,15 +8,21 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.view.Surface
 import androidx.car.app.AppManager
+import androidx.car.app.CarContext
 import androidx.car.app.Screen
 import androidx.car.app.Session
 import androidx.car.app.SurfaceCallback
 import androidx.car.app.SurfaceContainer
 import androidx.car.app.navigation.NavigationManager
+import androidx.car.app.navigation.NavigationManagerCallback
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.clusternav.android.ClusterNavApplication
 import com.clusternav.core.destinations.Coordinate
+import com.clusternav.core.destinations.MapLinkParser
+import com.clusternav.core.destinations.MapLinkResult
+import com.clusternav.core.session.DestinationProvenance
+import com.clusternav.core.session.RideDestination
 import kotlin.math.cos
 
 class ClusterNavCarSession : Session(), SurfaceCallback {
@@ -29,11 +35,15 @@ class ClusterNavCarSession : Session(), SurfaceCallback {
     private lateinit var hostSurface: CarTemplateSurface
     private lateinit var coordinator: CarNavigationCoordinator
     private lateinit var rootScreen: CarNavigationScreen
+    private var navigationManagerRef: NavigationManager? = null
+    private var appManagerRef: AppManager? = null
 
     override fun onCreateScreen(intent: Intent): Screen {
         val app = carContext.applicationContext as ClusterNavApplication
         val navigationManager = carContext.getCarService(NavigationManager::class.java)
         val appManager = carContext.getCarService(AppManager::class.java)
+        navigationManagerRef = navigationManager
+        appManagerRef = appManager
         appManager.setSurfaceCallback(this)
 
         hostSurface = CarTemplateSurface(
@@ -41,6 +51,7 @@ class ClusterNavCarSession : Session(), SurfaceCallback {
             appManager = appManager,
             navigationManager = navigationManager,
             onMapChanged = { content ->
+                if (lastContent == content) return@CarTemplateSurface
                 lastContent = content
                 drawMap()
             }
@@ -51,19 +62,50 @@ class ClusterNavCarSession : Session(), SurfaceCallback {
             ports = AppContainerCarPorts(app.container),
             surface = hostSurface
         )
+        runCatching {
+            navigationManager.setNavigationManagerCallback(object : NavigationManagerCallback {
+                override fun onStopNavigation() {
+                    coordinator.cancelRoute()
+                }
+            })
+        }
 
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 coordinator.connect()
+                handleNavigateIntent(intent)
             }
 
             override fun onDestroy(owner: LifecycleOwner) {
                 // Disconnect cleans up Car templates/observers only; never ends the phone ride.
                 coordinator.disconnect()
+                runCatching { navigationManagerRef?.clearNavigationManagerCallback() }
+                runCatching { appManagerRef?.setSurfaceCallback(null) }
+                navigationManagerRef = null
+                appManagerRef = null
                 surface = null
             }
         })
         return rootScreen
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleNavigateIntent(intent)
+    }
+
+    private fun handleNavigateIntent(intent: Intent?) {
+        if (intent?.action != CarContext.ACTION_NAVIGATE) return
+        val raw = intent.dataString ?: return
+        val parsed = MapLinkParser.parse(raw) as? MapLinkResult.Place ?: return
+        val app = carContext.applicationContext as ClusterNavApplication
+        app.container.ownNavigation.planTo(
+            RideDestination(
+                coordinate = parsed.coordinate,
+                label = parsed.name?.trim()?.ifEmpty { null } ?: "Destination",
+                provenance = DestinationProvenance.SHARED
+            )
+        )
     }
 
     override fun onSurfaceAvailable(surfaceContainer: SurfaceContainer) {

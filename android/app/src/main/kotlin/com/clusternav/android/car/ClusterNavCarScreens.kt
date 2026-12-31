@@ -1,14 +1,22 @@
 package com.clusternav.android.car
 
+import android.text.SpannableString
+import android.text.Spanned
+import androidx.activity.OnBackPressedCallback
 import androidx.car.app.AppManager
 import androidx.car.app.CarContext
+import androidx.car.app.CarToast
 import androidx.car.app.Screen
+import androidx.car.app.constraints.ConstraintManager
 import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.Alert
 import androidx.car.app.model.AlertCallback
 import androidx.car.app.model.CarText
+import androidx.car.app.model.DateTimeWithZone
 import androidx.car.app.model.Distance
+import androidx.car.app.model.DistanceSpan
+import androidx.car.app.model.DurationSpan
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.MessageTemplate
@@ -24,10 +32,8 @@ import androidx.car.app.navigation.model.RoutingInfo
 import androidx.car.app.navigation.model.Step
 import androidx.car.app.navigation.model.TravelEstimate
 import androidx.car.app.navigation.model.Trip
-import androidx.car.app.model.DateTimeWithZone
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
-import com.clusternav.android.ui.ride.formatDurationSeconds
 import com.clusternav.android.ui.ride.maneuverLabel
 import com.clusternav.core.car.CarAlertQueue
 import com.clusternav.core.companion.CompanionCrashAlert
@@ -35,6 +41,7 @@ import com.clusternav.core.domain.NavigationSnapshot
 import com.clusternav.core.domain.NavigationState
 import com.clusternav.core.protocol.Maneuver
 import java.util.TimeZone
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 class CarTemplateSurface(
@@ -59,10 +66,16 @@ class CarTemplateSurface(
         private set
     internal var arrivedNotice: Boolean = false
         private set
+    internal var activeCrashNotice: String? = null
+        private set
 
     private val alertQueue = CarAlertQueue()
     private var showingAlertId: Int? = null
+    private var showingAlertUrgent: Boolean = false
+    private var showingAlertIsGroupSos: Boolean = false
     private var showingCrashId: java.util.UUID? = null
+    private var showingCrashText: String? = null
+    private var hiddenCrashId: java.util.UUID? = null
     private var nextAlertId = 100
 
     fun attachRoot(screen: CarNavigationScreen) {
@@ -125,10 +138,10 @@ class CarTemplateSurface(
 
     override fun hidePreview() {
         val root = rootScreen ?: return
-        if (previewScreen != null) {
-            previewScreen = null
-            root.screenManager.popToRoot()
-        }
+        val existing = previewScreen ?: return
+        existing.markDismissedByCoordinator()
+        previewScreen = null
+        root.screenManager.popToRoot()
     }
 
     override fun beginGuidance(trip: CarTrip) {
@@ -142,6 +155,7 @@ class CarTemplateSurface(
     }
 
     override fun updateGuidance(snapshot: NavigationSnapshot?) {
+        if (guidanceSnapshot == snapshot) return
         guidanceSnapshot = snapshot
         if (snapshot != null && activeTrip != null) {
             try {
@@ -161,7 +175,12 @@ class CarTemplateSurface(
             navigationManager.navigationEnded()
         } catch (_: Exception) {
         }
-        if (showingCrashId == null) showNextAlertIfIdle()
+        if (showingCrashId == null) {
+            if (!showingAlertIsGroupSos) {
+                dismissCurrentAlert()
+            }
+            showNextAlertIfIdle()
+        }
         rootScreen?.invalidate()
     }
 
@@ -171,15 +190,27 @@ class CarTemplateSurface(
 
     override fun showNavigationAlert(urgent: Boolean, currentText: () -> String?) {
         alertQueue.enqueue(urgent, currentText)
-        if (showingCrashId == null && showingAlertId == null) {
-            showNextAlertIfIdle()
+        if (showingCrashId == null) {
+            if (urgent && showingAlertId != null && !showingAlertUrgent && !showingAlertIsGroupSos) {
+                dismissCurrentAlert()
+                alertQueue.finishCurrent()
+            }
+            if (showingAlertId == null) {
+                showNextAlertIfIdle()
+            }
         }
     }
 
     override fun showGroupSOS(currentText: () -> String?) {
         alertQueue.enqueueGroupSOS(currentText)
-        if (showingCrashId == null && showingAlertId == null) {
-            showNextAlertIfIdle()
+        if (showingCrashId == null) {
+            if (showingAlertId != null && !showingAlertIsGroupSos) {
+                dismissCurrentAlert()
+                alertQueue.finishCurrent()
+            }
+            if (showingAlertId == null) {
+                showNextAlertIfIdle()
+            }
         }
     }
 
@@ -193,19 +224,45 @@ class CarTemplateSurface(
 
     override fun updateCrashAlert(alert: CompanionCrashAlert?) {
         if (alert == null) {
+            hiddenCrashId = null
+            activeCrashNotice = null
             if (showingCrashId != null) {
                 showingCrashId = null
+                showingCrashText = null
                 dismissCurrentAlert()
                 showNextAlertIfIdle()
             }
+            rootScreen?.invalidate()
             return
         }
-        if (showingCrashId == alert.id) return
-        alertQueue.interruptCurrent()
-        dismissCurrentAlert()
-        val alertId = nextAlertId++
+        if (hiddenCrashId != null && hiddenCrashId != alert.id) {
+            hiddenCrashId = null
+        }
+        if (hiddenCrashId == alert.id) {
+            activeCrashNotice = alert.text
+            rootScreen?.invalidate()
+            return
+        }
+        if (showingCrashId == alert.id && showingCrashText == alert.text) return
+        val alertId = if (showingCrashId == alert.id && showingAlertId != null) {
+            showingAlertId!!
+        } else {
+            alertQueue.interruptCurrent()
+            dismissCurrentAlert()
+            nextAlertId++
+        }
         showingCrashId = alert.id
+        showingCrashText = alert.text
         showingAlertId = alertId
+        showingAlertUrgent = true
+        showingAlertIsGroupSos = false
+        activeCrashNotice = alert.text
+        rootScreen?.invalidate()
+
+        if (carContext.carAppApiLevel < 5) {
+            runCatching { CarToast.makeText(carContext, "Possible crash: ${alert.text}", CarToast.LENGTH_LONG).show() }
+            return
+        }
         val incidentId = alert.id
         val okAction = Action.Builder()
             .setTitle("I'm OK")
@@ -216,7 +273,11 @@ class CarTemplateSurface(
         val hideAction = Action.Builder()
             .setTitle("Hide")
             .setOnClickListener {
+                hiddenCrashId = incidentId
+                showingCrashId = null
+                showingCrashText = null
                 dismissCurrentAlert()
+                showNextAlertIfIdle()
             }
             .build()
         val carAlert = Alert.Builder(alertId, CarText.create("Possible crash"), Alert.DURATION_SHOW_INDEFINITELY.toLong())
@@ -228,6 +289,8 @@ class CarTemplateSurface(
                     if (showingAlertId == alertId) {
                         showingAlertId = null
                         showingCrashId = null
+                        showingCrashText = null
+                        showingAlertUrgent = false
                         showNextAlertIfIdle()
                     }
                 }
@@ -236,6 +299,8 @@ class CarTemplateSurface(
                     if (showingAlertId == alertId) {
                         showingAlertId = null
                         showingCrashId = null
+                        showingCrashText = null
+                        showingAlertUrgent = false
                         showNextAlertIfIdle()
                     }
                 }
@@ -244,6 +309,10 @@ class CarTemplateSurface(
         try {
             appManager.showAlert(carAlert)
         } catch (_: Exception) {
+            showingAlertId = null
+            showingCrashId = null
+            showingCrashText = null
+            showingAlertUrgent = false
         }
     }
 
@@ -251,21 +320,26 @@ class CarTemplateSurface(
         onMapChanged(content)
     }
 
-    fun onPlacesPopped() {
-        placesScreen = null
-    }
-
     private fun showNextAlertIfIdle() {
         if (showingCrashId != null || showingAlertId != null) return
         val next = alertQueue.next() ?: return
+        if (carContext.carAppApiLevel < 5) {
+            runCatching { CarToast.makeText(carContext, next.text, CarToast.LENGTH_LONG).show() }
+            alertQueue.finishCurrent()
+            return
+        }
         val alertId = nextAlertId++
         showingAlertId = alertId
+        showingAlertUrgent = next.urgent
+        showingAlertIsGroupSos = next.isGroupSOS
         val duration = if (next.urgent) 10_000L else 6_000L
         val carAlert = Alert.Builder(alertId, CarText.create(next.text), duration)
             .setCallback(object : AlertCallback {
                 override fun onCancel(reason: Int) {
                     if (showingAlertId == alertId) {
                         showingAlertId = null
+                        showingAlertUrgent = false
+                        showingAlertIsGroupSos = false
                         alertQueue.finishCurrent()
                         showNextAlertIfIdle()
                     }
@@ -274,6 +348,8 @@ class CarTemplateSurface(
                 override fun onDismiss() {
                     if (showingAlertId == alertId) {
                         showingAlertId = null
+                        showingAlertUrgent = false
+                        showingAlertIsGroupSos = false
                         alertQueue.finishCurrent()
                         showNextAlertIfIdle()
                     }
@@ -284,6 +360,8 @@ class CarTemplateSurface(
             appManager.showAlert(carAlert)
         } catch (_: Exception) {
             showingAlertId = null
+            showingAlertUrgent = false
+            showingAlertIsGroupSos = false
             alertQueue.finishCurrent()
         }
     }
@@ -291,6 +369,9 @@ class CarTemplateSurface(
     private fun dismissCurrentAlert() {
         val id = showingAlertId ?: return
         showingAlertId = null
+        showingAlertUrgent = false
+        showingAlertIsGroupSos = false
+        if (carContext.carAppApiLevel < 5) return
         try {
             appManager.dismissAlert(id)
         } catch (_: Exception) {
@@ -311,15 +392,15 @@ class CarTemplateSurface(
             val carStep = Step.Builder(cue)
                 .setManeuver(carManeuver(step.maneuver, step.roundaboutExit))
                 .build()
-            builder.addStep(carStep, travelEstimate(step.distanceMetres, snapshot.remainingSeconds ?: 0))
+            builder.addStep(carStep, travelEstimate(step.distanceMetres, remainingSeconds = null))
         }
         val remaining = snapshot.remainingMetres
         if (remaining != null) {
             builder.addDestination(
                 androidx.car.app.navigation.model.Destination.Builder()
-                    .setName(trip.title)
+                    .setName(trip.title.trim().ifEmpty { "Destination" })
                     .build(),
-                travelEstimate(remaining, snapshot.remainingSeconds ?: 0)
+                travelEstimate(remaining, snapshot.remainingSeconds)
             )
         }
         return builder.build()
@@ -373,8 +454,12 @@ class CarNavigationScreen(
             builder.setNavigationInfo(routingInfo)
             val remaining = snapshot.remainingMetres
             if (remaining != null) {
-                builder.setDestinationTravelEstimate(travelEstimate(remaining, snapshot.remainingSeconds ?: 0))
+                builder.setDestinationTravelEstimate(travelEstimate(remaining, snapshot.remainingSeconds))
             }
+        } else if (surface.activeCrashNotice != null && carContext.carAppApiLevel < 5) {
+            builder.setNavigationInfo(
+                MessageInfo.Builder("Possible crash: ${surface.activeCrashNotice}").build()
+            )
         } else if (surface.arrivedNotice) {
             builder.setNavigationInfo(
                 MessageInfo.Builder("Arrived at destination").build()
@@ -405,20 +490,41 @@ class CarPlacesScreen(
                 .setHeaderAction(Action.BACK)
                 .build()
         }
+        val limit = runCatching {
+            carContext.getCarService(ConstraintManager::class.java)
+                .getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)
+        }.getOrDefault(6).coerceAtLeast(1)
+        var remainingRows = limit
         val builder = ListTemplate.Builder()
             .setTitle("Places")
             .setHeaderAction(Action.BACK)
+        var addedAny = false
         for (section in sections) {
+            if (remainingRows <= 0) break
             val listBuilder = ItemList.Builder()
+            var sectionCount = 0
             for (place in section.places) {
+                if (remainingRows <= 0) break
+                val title = place.title.trim().ifEmpty { "Saved place" }
                 listBuilder.addItem(
                     Row.Builder()
-                        .setTitle(place.title)
+                        .setTitle(title)
                         .setOnClickListener { onSelect(place.destination) }
                         .build()
                 )
+                remainingRows -= 1
+                sectionCount += 1
             }
-            builder.addSectionedList(SectionedItemList.create(listBuilder.build(), section.title))
+            if (sectionCount > 0) {
+                builder.addSectionedList(SectionedItemList.create(listBuilder.build(), section.title.trim().ifEmpty { "Places" }))
+                addedAny = true
+            }
+        }
+        if (!addedAny) {
+            return MessageTemplate.Builder("No saved places or routes yet.")
+                .setTitle("Places")
+                .setHeaderAction(Action.BACK)
+                .build()
         }
         return builder.build()
     }
@@ -432,6 +538,26 @@ class CarRoutePreviewScreen(
     private val onCancel: () -> Unit
 ) : Screen(carContext) {
     private var selectedIndex = 0
+    private var dismissedByCoordinator = false
+
+    init {
+        carContext.onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    if (!dismissedByCoordinator) {
+                        onCancel()
+                    }
+                    isEnabled = false
+                    screenManager.pop()
+                }
+            }
+        )
+    }
+
+    fun markDismissedByCoordinator() {
+        dismissedByCoordinator = true
+    }
 
     fun updateTrip(next: CarTrip) {
         trip = next
@@ -440,27 +566,33 @@ class CarRoutePreviewScreen(
     }
 
     override fun onGetTemplate(): Template {
+        val safeSelected = if (trip.choices.isEmpty()) 0 else selectedIndex.coerceIn(0, trip.choices.lastIndex)
         val listBuilder = ItemList.Builder()
+            .setSelectedIndex(safeSelected)
             .setOnSelectedListener { idx ->
                 selectedIndex = idx
                 onPreview(idx)
             }
-        trip.choices.forEachIndexed { _, option ->
-            val mins = formatDurationSeconds(option.expectedSeconds.toInt())
-            val km = String.format(java.util.Locale.ROOT, "%.1f km", option.distanceMetres / 1_000.0)
+        trip.choices.forEach { option ->
+            val summary = SpannableString("  ·  ").apply {
+                val secs = if (option.expectedSeconds.isFinite()) option.expectedSeconds.roundToLong().coerceAtLeast(0L) else 0L
+                val metres = if (option.distanceMetres.isFinite()) option.distanceMetres.roundToInt().coerceAtLeast(0) else 0
+                setSpan(DurationSpan.create(secs), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(DistanceSpan.create(carDistance(metres)), 4, 5, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
             listBuilder.addItem(
                 Row.Builder()
-                    .setTitle(option.name.ifBlank { "Route" })
-                    .addText("$mins · $km")
+                    .setTitle(option.name.trim().ifEmpty { "Route" })
+                    .addText(summary)
                     .build()
             )
         }
         val navigateAction = Action.Builder()
             .setTitle("Start")
-            .setOnClickListener { onStart(selectedIndex) }
+            .setOnClickListener { onStart(safeSelected) }
             .build()
         return RoutePreviewNavigationTemplate.Builder()
-            .setTitle(trip.title)
+            .setTitle(trip.title.trim().ifEmpty { "Route preview" })
             .setHeaderAction(Action.BACK)
             .setItemList(listBuilder.build())
             .setNavigateAction(navigateAction)
@@ -487,13 +619,14 @@ private fun carDistance(metres: Int): Distance {
     }
 }
 
-private fun travelEstimate(remainingMetres: Int, remainingSeconds: Int): TravelEstimate {
-    val arrivalMs = System.currentTimeMillis() + remainingSeconds.coerceAtLeast(0) * 1_000L
+private fun travelEstimate(remainingMetres: Int, remainingSeconds: Int?): TravelEstimate {
+    val safeSeconds = remainingSeconds?.coerceAtLeast(0)?.toLong()
+    val arrivalMs = System.currentTimeMillis() + (safeSeconds ?: 0L) * 1_000L
     val tz = TimeZone.getDefault()
     val offsetSeconds = tz.getOffset(arrivalMs) / 1_000
     val dateTime = DateTimeWithZone.create(arrivalMs, offsetSeconds, tz.id)
     return TravelEstimate.Builder(carDistance(remainingMetres), dateTime)
-        .setRemainingTimeSeconds(remainingSeconds.coerceAtLeast(0).toLong())
+        .setRemainingTimeSeconds(safeSeconds ?: TravelEstimate.REMAINING_TIME_UNKNOWN)
         .build()
 }
 
@@ -515,8 +648,16 @@ private fun carManeuver(maneuver: Maneuver, exit: Int?): CarManeuver {
         Maneuver.MERGE -> CarManeuver.TYPE_MERGE_SIDE_UNSPECIFIED
         Maneuver.U_TURN_LEFT -> CarManeuver.TYPE_U_TURN_LEFT
         Maneuver.U_TURN_RIGHT -> CarManeuver.TYPE_U_TURN_RIGHT
-        Maneuver.ROUNDABOUT_CLOCKWISE -> CarManeuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CW
-        Maneuver.ROUNDABOUT_COUNTER_CLOCKWISE -> CarManeuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CCW
+        Maneuver.ROUNDABOUT_CLOCKWISE -> if (exit != null) {
+            CarManeuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CW
+        } else {
+            CarManeuver.TYPE_ROUNDABOUT_ENTER_CW
+        }
+        Maneuver.ROUNDABOUT_COUNTER_CLOCKWISE -> if (exit != null) {
+            CarManeuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CCW
+        } else {
+            CarManeuver.TYPE_ROUNDABOUT_ENTER_CCW
+        }
         Maneuver.FERRY, Maneuver.FERRY_TRAIN -> CarManeuver.TYPE_FERRY_BOAT
         Maneuver.ARRIVAL -> CarManeuver.TYPE_DESTINATION
         Maneuver.UNSUPPORTED -> CarManeuver.TYPE_UNKNOWN
