@@ -930,7 +930,11 @@ class OwnNavigationController(
         )
         onFreeRideStarted?.invoke(rideId, nowMs, activeRecording)
         try {
-            com.clusternav.android.service.RideForegroundService.startFreeRide(context, nowMs, activeRecording)
+            if (!com.clusternav.android.service.RideForegroundService.startFreeRide(context, nowMs, activeRecording)) {
+                _ui.value = _ui.value.copy(
+                    freeRideMessage = com.clusternav.android.service.RideForegroundService.refusalReason.value
+                )
+            }
         } catch (_: Exception) {
         }
         startTicker()
@@ -1412,11 +1416,16 @@ class OwnNavigationController(
         location.acquire(LocationOwner.NAVIGATION)
         try {
             if (ensureForegroundService) {
-                com.clusternav.android.service.RideForegroundService.start(
-                    context,
-                    ctx.itinerary.final.label,
-                    "Turn-by-turn directions active"
-                )
+                if (!com.clusternav.android.service.RideForegroundService.start(
+                        context,
+                        ctx.itinerary.final.label,
+                        "Turn-by-turn directions active"
+                    )
+                ) {
+                    _ui.value = _ui.value.copy(
+                        routeMessage = com.clusternav.android.service.RideForegroundService.refusalReason.value
+                    )
+                }
             } else {
                 com.clusternav.android.service.RideForegroundService.updateRideNotification(context)
             }

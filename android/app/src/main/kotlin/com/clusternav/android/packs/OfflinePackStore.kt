@@ -563,6 +563,11 @@ class OfflinePackStore(
                 failures[part.region] = "The download stopped. Try again when you have a connection."
                 bump()
             }
+            PackTransferFailure.TimeLimit -> {
+                stopped.add(part.region)
+                failures[part.region] = "Android reached its background download time limit. Tap Resume to continue."
+                bump()
+            }
             PackTransferFailure.Gone -> failPart(part, GONE)
             PackTransferFailure.NoSpace -> failPart(part, NOT_SAVED)
             is PackTransferFailure.Refused, PackTransferFailure.Other ->

@@ -291,6 +291,9 @@ class StopChangeAtomicityTests {
         var resumed: Pair<com.clusternav.core.session.RideId, Long>? = null
         controller.onRideResumed = { rc, started -> resumed = rc.id to started }
         val lm = shadowOf(ctx.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
+        lm.setLocationEnabled(true)
+        lm.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        (ctx as? com.clusternav.android.ClusterNavApplication)?.container?.isAppInForeground = true
         lm.simulateLocation(makeGpsLocation(stopCoord.latitude, stopCoord.longitude, clock.wallNowMs, accuracyM = 8f, speedMps = 0f))
         shadowOf(android.os.Looper.getMainLooper()).idle()
 

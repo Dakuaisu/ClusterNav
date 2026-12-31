@@ -330,4 +330,16 @@ class PackDownloadAndProbeTests {
         assertEquals(listOf("in-ncr.pmtiles"), reattached)
         dir.deleteRecursively()
     }
+
+    @Test
+    fun packDownloadWorkerMapsFgsTimeoutToFailureAndEncodesTimeLimit() {
+        val timeoutResult = PackDownloadWorker.resultForOutcome(PackDownloadOutcome.Cancelled, isFgsTimeout = true)
+        assertTrue("FGS timeout must return Result.failure, got $timeoutResult", timeoutResult is androidx.work.ListenableWorker.Result.Failure)
+        val failureData = (timeoutResult as androidx.work.ListenableWorker.Result.Failure).outputData
+        assertEquals("timelimit", failureData.getString(PackDownloadWorker.KEY_FAILURE))
+        assertEquals(PackTransferFailure.TimeLimit, OkHttpPackDownloader.decodeFailure("timelimit"))
+
+        val cancelResult = PackDownloadWorker.resultForOutcome(PackDownloadOutcome.Cancelled, isFgsTimeout = false)
+        assertTrue("Ordinary cancellation should retry, got $cancelResult", cancelResult is androidx.work.ListenableWorker.Result.Retry)
+    }
 }

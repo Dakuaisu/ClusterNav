@@ -322,6 +322,15 @@ fun RideScreen(
                 }
             }
         }
+        val fgsRefusal by com.clusternav.android.service.RideForegroundService.refusalReason.collectAsState()
+        fgsRefusal?.let { reason ->
+            Text(
+                text = reason,
+                style = MaterialTheme.typography.bodySmall,
+                color = RidePalette.Warning,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+            )
+        }
 
         if (settings.navigationMode == NavigationMode.GOOGLE_MAPS) {
             GoogleMapsScreen(bridge = googleMapsBridge, onOpenConsent = onOpenNotificationConsent)

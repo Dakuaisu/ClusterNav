@@ -38,6 +38,7 @@ sealed class PackTransferFailure {
     data object Gone : PackTransferFailure()
     data class Refused(val code: Int) : PackTransferFailure()
     data object NoSpace : PackTransferFailure()
+    data object TimeLimit : PackTransferFailure()
     data object Other : PackTransferFailure()
 }
 
@@ -247,6 +248,7 @@ class OkHttpPackDownloader(
             PackTransferFailure.Gone -> "gone"
             is PackTransferFailure.Refused -> "refused:${failure.code}"
             PackTransferFailure.NoSpace -> "nospace"
+            PackTransferFailure.TimeLimit -> "timelimit"
             PackTransferFailure.Other -> "other"
         }
 
@@ -254,6 +256,7 @@ class OkHttpPackDownloader(
             raw == "connection" -> PackTransferFailure.Connection
             raw == "gone" -> PackTransferFailure.Gone
             raw == "nospace" -> PackTransferFailure.NoSpace
+            raw == "timelimit" -> PackTransferFailure.TimeLimit
             raw?.startsWith("refused:") == true -> PackTransferFailure.Refused(raw.removePrefix("refused:").toIntOrNull() ?: 500)
             else -> PackTransferFailure.Other
         }
@@ -303,41 +306,79 @@ class PackDownloadWorker(
             return Result.success(Data.Builder().putString(KEY_LOCATION, existing.absolutePath).build())
         }
 
-        runCatching {
+        val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val notifId = notificationIdFor(file)
+        val foregroundGranted = try {
             setForeground(buildForegroundInfo(applicationContext, file, folder.partial(file).length(), expectedBytes))
+            true
+        } catch (_: Exception) {
+            false
+        }
+        val activeCall = java.util.concurrent.atomic.AtomicReference<okhttp3.Call?>(null)
+        val completionHandle = kotlin.coroutines.coroutineContext[Job]?.invokeOnCompletion { cause ->
+            if (cause != null) {
+                activeCall.get()?.cancel()
+            }
         }
         var lastReportMs = 0L
-        val outcome = executeDownload(
-            client = OkHttpPackDownloader.defaultClient(),
-            file = file,
-            url = url,
-            expectedBytes = expectedBytes,
-            mobileData = mobileData,
-            folder = folder,
-            networkCheck = { OkHttpPackDownloader.currentNetwork(applicationContext) },
-            isCancelled = { isStopped },
-            onProgress = { received, total ->
-                val now = System.currentTimeMillis()
-                if (now - lastReportMs >= 500L || received >= total) {
-                    lastReportMs = now
-                    setProgressAsync(
-                        Data.Builder()
-                            .putLong(KEY_RECEIVED, received)
-                            .putLong(KEY_TOTAL, total)
-                            .build()
-                    )
-                    runCatching {
-                        val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                        nm.notify(notificationIdFor(file), buildForegroundInfo(applicationContext, file, received, total).notification)
+        return try {
+            val outcome = executeDownload(
+                client = OkHttpPackDownloader.defaultClient(),
+                file = file,
+                url = url,
+                expectedBytes = expectedBytes,
+                mobileData = mobileData,
+                folder = folder,
+                networkCheck = { OkHttpPackDownloader.currentNetwork(applicationContext) },
+                isCancelled = { isStopped },
+                onCallCreated = { call ->
+                    activeCall.set(call)
+                    if (isStopped) call.cancel()
+                },
+                onProgress = { received, total ->
+                    val now = System.currentTimeMillis()
+                    if (now - lastReportMs >= 500L || received >= total) {
+                        lastReportMs = now
+                        setProgressAsync(
+                            Data.Builder()
+                                .putLong(KEY_RECEIVED, received)
+                                .putLong(KEY_TOTAL, total)
+                                .build()
+                        )
+                        if (foregroundGranted && !isStopped) {
+                            try {
+                                nm.notify(notifId, buildForegroundInfo(applicationContext, file, received, total).notification)
+                            } catch (_: Exception) {
+                            }
+                        }
                     }
                 }
+            )
+            val isFgsTimeout = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                stopReason == WorkInfo.STOP_REASON_FOREGROUND_SERVICE_TIMEOUT
+            resultForOutcome(outcome, isFgsTimeout = isFgsTimeout)
+        } finally {
+            completionHandle?.dispose()
+            activeCall.getAndSet(null)?.cancel()
+            try {
+                nm.cancel(notifId)
+            } catch (_: Exception) {
             }
-        )
-        return when (outcome) {
+        }
+    }
+
+    companion object {
+        internal fun resultForOutcome(outcome: PackDownloadOutcome, isFgsTimeout: Boolean): Result = when (outcome) {
             is PackDownloadOutcome.Finished -> Result.success(
                 Data.Builder().putString(KEY_LOCATION, outcome.location.absolutePath).build()
             )
-            PackDownloadOutcome.Cancelled -> Result.retry()
+            PackDownloadOutcome.Cancelled -> if (isFgsTimeout) {
+                Result.failure(
+                    Data.Builder().putString(KEY_FAILURE, OkHttpPackDownloader.encodeFailure(PackTransferFailure.TimeLimit)).build()
+                )
+            } else {
+                Result.retry()
+            }
             is PackDownloadOutcome.Failed -> when (outcome.failure) {
                 PackTransferFailure.Connection -> Result.retry()
                 else -> Result.failure(
@@ -345,9 +386,6 @@ class PackDownloadWorker(
                 )
             }
         }
-    }
-
-    companion object {
         const val CHANNEL_ID = "pack_downloads"
         const val KEY_FILE = "file"
         const val KEY_URL = "url"
@@ -397,7 +435,8 @@ class PackDownloadWorker(
             networkCheck: () -> PackNetwork,
             isCancelled: () -> Boolean,
             onProgress: (received: Long, expected: Long) -> Unit,
-            allowRestartFromZero: Boolean = true
+            allowRestartFromZero: Boolean = true,
+            onCallCreated: ((okhttp3.Call) -> Unit)? = null
         ): PackDownloadOutcome {
             return try {
                 val network = networkCheck()
@@ -416,7 +455,9 @@ class PackDownloadWorker(
                 if (resumeOffset > 0L) {
                     reqBuilder.header("Range", "bytes=$resumeOffset-")
                 }
-                client.newCall(reqBuilder.build()).execute().use { response ->
+                val call = client.newCall(reqBuilder.build())
+                onCallCreated?.invoke(call)
+                call.execute().use { response ->
                     val code = response.code
                     if (code == 404 || code == 410) {
                         part.delete()
@@ -426,7 +467,8 @@ class PackDownloadWorker(
                         part.delete()
                         return executeDownload(
                             client, file, url, expectedBytes, mobileData, folder,
-                            networkCheck, isCancelled, onProgress, allowRestartFromZero = false
+                            networkCheck, isCancelled, onProgress, allowRestartFromZero = false,
+                            onCallCreated = onCallCreated
                         )
                     }
                     if (code != 200 && code != 206) {

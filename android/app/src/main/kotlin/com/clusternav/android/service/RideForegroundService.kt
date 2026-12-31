@@ -9,14 +9,19 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.location.LocationManager
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationManagerCompat
 import com.clusternav.android.ClusterNavApplication
 import com.clusternav.android.MainActivity
 import com.clusternav.core.domain.BikeLinkState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 class RideForegroundService : Service() {
 
@@ -28,16 +33,23 @@ class RideForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
         if (action == null) {
+            isRunning = false
+            cancelNotification(this)
             stopSelf()
             return START_NOT_STICKY
         }
         if (action == ACTION_STOP) {
+            isRunning = false
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            cancelNotification(this)
             stopSelf()
             return START_NOT_STICKY
         }
         val fgsType = computeAllowedForegroundServiceType(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && fgsType == 0) {
+            isRunning = false
+            _refusalReason.value = "Grant Bluetooth or turn on Location and location permission to keep ClusterNav running in the background."
+            cancelNotification(this)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -64,20 +76,44 @@ class RideForegroundService : Service() {
                 buildNotification(title, detail)
             }
             else -> {
+                isRunning = false
+                cancelNotification(this)
                 stopSelf()
                 return START_NOT_STICKY
             }
         }
         try {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
+            isRunning = true
+            _refusalReason.value = null
         } catch (_: SecurityException) {
+            isRunning = false
+            _refusalReason.value = "Android denied starting the background ride service."
+            cancelNotification(this)
             stopSelf()
             return START_NOT_STICKY
         } catch (_: IllegalStateException) {
+            isRunning = false
+            _refusalReason.value = "Open ClusterNav to start the background ride service."
+            cancelNotification(this)
             stopSelf()
             return START_NOT_STICKY
         }
         return START_NOT_STICKY
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        isRunning = false
+        _refusalReason.value = "Android stopped the background ride service after its time limit."
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        cancelNotification(this)
+        stopSelf(startId)
+    }
+
+    override fun onDestroy() {
+        isRunning = false
+        cancelNotification(this)
+        super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -117,6 +153,29 @@ class RideForegroundService : Service() {
         const val EXTRA_STARTED_AT_MS = "started_at_ms"
         const val EXTRA_RECORDING = "recording"
 
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
+        private val _refusalReason = MutableStateFlow<String?>(null)
+        val refusalReason: StateFlow<String?> = _refusalReason.asStateFlow()
+
+        var isAppInForegroundProvider: (Context) -> Boolean = { ctx ->
+            (ctx.applicationContext as? ClusterNavApplication)?.container?.isAppInForeground == true
+        }
+
+        fun clearRefusalReason() {
+            _refusalReason.value = null
+        }
+
+        private fun cancelNotification(context: Context) {
+            try {
+                val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+                manager.cancel(NOTIFICATION_ID)
+            } catch (_: Exception) {
+            }
+        }
+
         private fun ensureChannel(context: Context) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
             val channel = NotificationChannel(
@@ -146,44 +205,81 @@ class RideForegroundService : Service() {
             )
         }
 
-        fun start(context: Context, title: String, detail: String) {
+        fun canStartFromCurrentState(context: Context): String? {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
                 computeAllowedForegroundServiceType(context) == 0
             ) {
-                return
+                return "Grant Bluetooth or turn on Location and location permission to keep ClusterNav running in the background."
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !isRunning && !isAppInForegroundProvider(context)) {
+                return "Open ClusterNav to start the background ride service."
+            }
+            return null
+        }
+
+        fun start(context: Context, title: String, detail: String): Boolean {
+            val refusal = canStartFromCurrentState(context)
+            if (refusal != null) {
+                _refusalReason.value = refusal
+                cancelNotification(context)
+                return false
             }
             val intent = Intent(context, RideForegroundService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_TITLE, title)
                 putExtra(EXTRA_DETAIL, detail)
             }
-            runCatching { ContextCompat.startForegroundService(context, intent) }
+            return try {
+                ContextCompat.startForegroundService(context, intent)
+                _refusalReason.value = null
+                true
+            } catch (_: Exception) {
+                _refusalReason.value = "Android refused to start the background ride service."
+                cancelNotification(context)
+                false
+            }
         }
 
-        fun startFreeRide(context: Context, startedAtMs: Long, recording: Boolean) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
-                computeAllowedForegroundServiceType(context) == 0
-            ) {
-                return
+        fun startFreeRide(context: Context, startedAtMs: Long, recording: Boolean): Boolean {
+            val refusal = canStartFromCurrentState(context)
+            if (refusal != null) {
+                _refusalReason.value = refusal
+                cancelNotification(context)
+                return false
             }
             val intent = Intent(context, RideForegroundService::class.java).apply {
                 action = ACTION_START_FREE_RIDE
                 putExtra(EXTRA_STARTED_AT_MS, startedAtMs)
                 putExtra(EXTRA_RECORDING, recording)
             }
-            runCatching { ContextCompat.startForegroundService(context, intent) }
+            return try {
+                ContextCompat.startForegroundService(context, intent)
+                _refusalReason.value = null
+                true
+            } catch (_: Exception) {
+                _refusalReason.value = "Android refused to start the background ride service."
+                cancelNotification(context)
+                false
+            }
         }
 
         fun updateRideNotification(context: Context) {
-            runCatching {
+            if (!isRunning) return
+            try {
                 ensureChannel(context)
                 val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
                 manager.notify(NOTIFICATION_ID, buildCurrentRideNotification(context))
+            } catch (_: Exception) {
             }
         }
 
         fun stop(context: Context) {
-            runCatching { context.stopService(Intent(context, RideForegroundService::class.java)) }
+            isRunning = false
+            cancelNotification(context)
+            try {
+                context.stopService(Intent(context, RideForegroundService::class.java))
+            } catch (_: Exception) {
+            }
         }
 
         fun computeAllowedForegroundServiceType(context: Context): Int {
@@ -204,8 +300,10 @@ class RideForegroundService : Service() {
                 context,
                 Manifest.permission.ACCESS_COARSE_LOCATION
             ) == PackageManager.PERMISSION_GRANTED
+            val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            val locationOn = lm != null && LocationManagerCompat.isLocationEnabled(lm)
             if (hasBt) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-            if (hasFine || hasCoarse) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            if ((hasFine || hasCoarse) && locationOn) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
             return type
         }
     }
