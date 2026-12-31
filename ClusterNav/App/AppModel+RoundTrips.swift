@@ -3,6 +3,34 @@ import Foundation
 import RideCore
 
 extension AppModel {
+    func locationAccessProblem(requirePrecise: Bool = true) -> String? {
+        switch locationAuthorization() {
+        case .denied:
+            return locationServicesAreEnabled()
+                ? "Location access is off. Enable it in Settings > ClusterNav > Location."
+                : "Location Services are off for this iPhone. Turn them on in Settings > Privacy & Security > Location Services."
+        case .restricted:
+            return "Location access is restricted on this iPhone. Live location features are unavailable."
+        case .authorizedAlways, .authorizedWhenInUse:
+            if requirePrecise && locationAccuracyAuthorization() == .reducedAccuracy {
+                return "Precise Location is off. Turn it on in Settings > ClusterNav > Location for current turn guidance."
+            }
+            return nil
+        case .notDetermined:
+            return nil
+        @unknown default:
+            return "Location access is unavailable on this iPhone."
+        }
+    }
+
+    var locationSettingsUseful: Bool {
+        switch locationAuthorization() {
+        case .denied: locationServicesAreEnabled()
+        case .authorizedAlways, .authorizedWhenInUse: locationAccuracyAuthorization() == .reducedAccuracy
+        default: false
+        }
+    }
+
     var canOfferRoundTrip: Bool {
         guard stage == .choosing, mode == .live, provider != nil, packs.isOffered, case .unmetered = routeGate.policy else { return false }
         return true
@@ -11,14 +39,14 @@ extension AppModel {
     func findRoundTrips(kilometres: Int, direction: LoopDirection) {
         guard canOfferRoundTrip, let provider else { return loop.unavailable("Round trips are not available right now.") }
         guard termsAccepted else { return loop.unavailable("Accept the navigation notice on the Ride tab first.") }
-        switch locationAuthorization() {
-        case .authorizedAlways, .authorizedWhenInUse: break
-        case .notDetermined:
+        if let problem = locationAccessProblem() { return loop.unavailable(problem) }
+        if locationAuthorization() == .notDetermined {
             askForLocation()
-            return loop.unavailable("Allow location access, then try again.")
-        default: return loop.unavailable("Location access is off. Enable it in Settings, then try again.")
+            return loop.unavailable("Location finds where your round trip starts. Respond to the iOS request, then try again.")
         }
-        guard let fix = provider.lastFix, clock.now < fix.expiresAt, fix.sample.horizontalAccuracy <= 50 else {
+        guard let fix = provider.lastFix, clock.now >= fix.measuredAt, clock.now < fix.expiresAt,
+              clock.now.duration(since: fix.measuredAt) < RideHealthEvaluator.maxMeasurementAge,
+              (0...RideHealthEvaluator.maxGuidanceAccuracy).contains(fix.sample.horizontalAccuracy) else {
             return loop.unavailable("No current GPS fix. Move to open sky and try again.")
         }
         let here = fix.sample.coordinate

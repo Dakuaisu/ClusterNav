@@ -340,6 +340,7 @@ final class AppModel {
     @ObservationIgnored private var published: WidgetSnapshot?
     /// A widget asked for a ride without a destination; the rider still has to say yes.
     var asksAboutFreeRide = false
+    var asksForFreeRideLocation = false
     @ObservationIgnored let heldRoutes: HeldRoutes
     /// Nil in a build without the routing library.
     let onDeviceRouter: OnDeviceRouter?
@@ -401,6 +402,10 @@ final class AppModel {
     @ObservationIgnored private let locationManager = CLLocationManager()
     /// Injectable for tests; reads the app's Core Location authorisation.
     @ObservationIgnored var locationAuthorization: () -> CLAuthorizationStatus = { CLLocationManager().authorizationStatus }
+    @ObservationIgnored var locationServicesAreEnabled: () -> Bool = { CLLocationManager.locationServicesEnabled() }
+    @ObservationIgnored lazy var locationAccuracyAuthorization: () -> CLAccuracyAuthorization = { [locationManager] in
+        locationManager.accuracyAuthorization
+    }
     /// Injectable for tests.
     @ObservationIgnored var isInBackground: () -> Bool = { UIApplication.shared.applicationState == .background }
     @ObservationIgnored lazy var askForAlwaysLocation: () -> Void = { [locationManager] in locationManager.requestAlwaysAuthorization() }
@@ -1263,10 +1268,7 @@ final class AppModel {
     var groupBlocker: String? {
         if group.relayHost == nil { return "This build has no relay for group rides yet. relay/README.md explains how to set one up." }
         if mode == .simulation { return "Turn off Simulation mode to ride with a group." }
-        switch locationAuthorization() {
-        case .denied, .restricted: return "Location access is off. Enable it in Settings > ClusterNav > Location."
-        default: return nil
-        }
+        return locationAccessProblem(requirePrecise: false)
     }
 
     func startGroup() { whenLocationIsAllowed { group.start() } }
@@ -1295,7 +1297,7 @@ final class AppModel {
     private func whenLocationIsAllowed(_ join: () -> Void) {
         guard groupBlocker == nil else { return }
         // Joining doesn't wait for the answer: friends show up either way.
-        if locationAuthorization() == .notDetermined { locationManager.requestWhenInUseAuthorization() }
+        if locationAuthorization() == .notDetermined { askForLocation() }
         join()
     }
 
@@ -1670,17 +1672,15 @@ final class AppModel {
                 refuseRoute(reason, pending: pending, message: "Accept the navigation notice first.")
                 return
             }
-            switch locationAuthorization() {
-            case .denied, .restricted:
+            if let problem = locationAccessProblem() {
                 record(.permission(.locationDenied))
-                refuseRoute(reason, pending: pending, message: "Location access is off. Enable it in Settings > ClusterNav > Location.")
+                refuseRoute(reason, pending: pending, message: problem)
                 return
-            case .notDetermined:
-                locationManager.requestWhenInUseAuthorization()
-                refuseRoute(reason, pending: pending, message: "Allow location access when asked, then try again.")
+            }
+            if locationAuthorization() == .notDetermined {
+                askForLocation()
+                refuseRoute(reason, pending: pending, message: "Location finds your position for this route. Respond to the iOS request, then try again.")
                 return
-            default:
-                break
             }
         } else if reason == .replacement, !provider.supportsTransactionalReplacement {
             refuseRoute(reason, pending: pending, message: "This navigation provider can't change the route during a ride.")
@@ -2415,6 +2415,11 @@ final class AppModel {
         asksAboutFreeRide = freeRideMessage == nil
     }
 
+    func continueFreeRideLocationRequest() {
+        asksForFreeRideLocation = false
+        askForLocation()
+    }
+
     /// Out without a destination: recording, the map and the group, but no directions.
     /// `recording` turns GPS tracks on, for later rides too.
     func startFreeRide(recording: Bool = false) {
@@ -2444,13 +2449,12 @@ final class AppModel {
         if mode == .simulation { return "Turn off Simulation mode first." }
         // Starting would close its recording for good.
         if recoveryOffer != nil { return "Resume or discard your unfinished ride first." }
-        switch locationAuthorization() {
-        case .denied, .restricted: return "Location access is off. Enable it in Settings > ClusterNav > Location."
-        case .notDetermined:
-            locationManager.requestWhenInUseAuthorization()
-            return "Allow location access when asked, then try again."
-        default: return nil
+        if let problem = locationAccessProblem() { return problem }
+        if locationAuthorization() == .notDetermined {
+            asksForFreeRideLocation = true
+            return "Location is needed to show your position and speed on a ride."
         }
+        return nil
     }
 
     var isRecording: Bool { tracks.isRecording || history.isRecording }
