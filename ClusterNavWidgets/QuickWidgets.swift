@@ -168,7 +168,12 @@ struct QuickRideWidgetView: View {
         case .accessoryCircular:
             VStack(spacing: 1) {
                 Image(systemName: target.symbol).font(.title3)
-                Text(title(target)).font(.caption2).minimumScaleFactor(0.6).lineLimit(1)
+                if snapshot == nil {
+                    Text("Couldn't read").font(.caption2).lineLimit(1)
+                    Text("Open app").font(.caption2).lineLimit(1)
+                } else {
+                    Text(title(target)).font(.caption2).minimumScaleFactor(0.6).lineLimit(1)
+                }
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(spoken(target))
