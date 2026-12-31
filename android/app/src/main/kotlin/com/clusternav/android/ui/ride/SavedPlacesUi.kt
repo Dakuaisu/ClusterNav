@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,23 +42,25 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clusternav.android.persistence.SavedPlacesStore
 import com.clusternav.android.places.AndroidPlaceLookup
 import com.clusternav.android.places.FoundPlace
 import com.clusternav.core.destinations.DestinationInputParser
 import com.clusternav.core.destinations.DestinationParseResult
 import com.clusternav.core.destinations.Favourite
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -73,7 +76,7 @@ fun SavedPlacesPillsRow(
     onOpenShortcutSetup: (ShortcutTarget) -> Unit,
     trailing: @Composable () -> Unit = {}
 ) {
-    val places by store.places.collectAsState()
+    val places by store.places.collectAsStateWithLifecycle()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -140,13 +143,13 @@ fun SavedPlacesSections(
     store: SavedPlacesStore,
     onSelectPlace: (Favourite) -> Unit
 ) {
-    val places by store.places.collectAsState()
-    val favourites by store.favourites.collectAsState()
-    val problem by store.problem.collectAsState()
+    val places by store.places.collectAsStateWithLifecycle()
+    val favourites by store.favourites.collectAsStateWithLifecycle()
+    val problem by store.problem.collectAsStateWithLifecycle()
 
-    var expandedId by remember { mutableStateOf<String?>(null) }
-    var renamingId by remember { mutableStateOf<String?>(null) }
-    var renameText by remember { mutableStateOf("") }
+    var expandedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var renamingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var renameText by rememberSaveable { mutableStateOf("") }
     var replacing by remember { mutableStateOf<Pair<Favourite, ShortcutTarget>?>(null) }
 
     problem?.let {
@@ -189,15 +192,12 @@ fun SavedPlacesSections(
             favourites.items.forEach { fav ->
                 val isExpanded = expandedId == fav.id
                 val isRenaming = renamingId == fav.id
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onSelectPlace(fav) }
-                ) {
+                Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.fillMaxWidth().padding(bottom = if (isExpanded || isRenaming) 8.dp else 0.dp)) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clickable(enabled = !isRenaming) { onSelectPlace(fav) }
                                 .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -314,11 +314,12 @@ fun ShortcutSetupSheet(
     onDismiss: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    val places by store.places.collectAsState()
-    var query by remember { mutableStateOf("") }
-    var coordsInput by remember { mutableStateOf("") }
-    var labelInput by remember { mutableStateOf("") }
+    val places by store.places.collectAsStateWithLifecycle()
+    var query by rememberSaveable { mutableStateOf("") }
+    var coordsInput by rememberSaveable { mutableStateOf("") }
+    var labelInput by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf<List<FoundPlace>>(emptyList()) }
+    var searchJob by remember { mutableStateOf<Job?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var candidate by remember { mutableStateOf<Favourite?>(null) }
     var confirmReplace by remember { mutableStateOf(false) }
@@ -356,6 +357,7 @@ fun ShortcutSetupSheet(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -405,10 +407,28 @@ fun ShortcutSetupSheet(
                         }
                     }
                 }
+                fun runShortcutSearch() {
+                    if (com.clusternav.core.group.GroupLink.looksLikeInvite(query)) {
+                        searchJob?.cancel()
+                        results = emptyList()
+                        error = "That looks like a group invitation, not a place."
+                        return
+                    }
+                    searchJob?.cancel()
+                    searchJob = scope.launch {
+                        placeLookup.search(query)
+                            .onSuccess {
+                                results = it
+                                if (it.isEmpty()) error = "No matching place found."
+                            }
+                            .onFailure { error = it.message }
+                    }
+                }
                 OutlinedTextField(
                     value = query,
                     onValueChange = {
                         query = it
+                        results = emptyList()
                         error = null
                     },
                     label = { Text("Search for ${target.title}") },
@@ -417,38 +437,10 @@ fun ShortcutSetupSheet(
                         imeAction = androidx.compose.ui.text.input.ImeAction.Search
                     ),
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(
-                        onSearch = {
-                            if (com.clusternav.core.group.GroupLink.looksLikeInvite(query)) {
-                                results = emptyList()
-                                error = "That looks like a group invitation, not a place."
-                            } else {
-                                scope.launch {
-                                    placeLookup.search(query)
-                                        .onSuccess {
-                                            results = it
-                                            if (it.isEmpty()) error = "No matching place found."
-                                        }
-                                        .onFailure { error = it.message }
-                                }
-                            }
-                        }
+                        onSearch = { runShortcutSearch() }
                     ),
                     trailingIcon = {
-                        IconButton(onClick = {
-                            if (com.clusternav.core.group.GroupLink.looksLikeInvite(query)) {
-                                results = emptyList()
-                                error = "That looks like a group invitation, not a place."
-                                return@IconButton
-                            }
-                            scope.launch {
-                                placeLookup.search(query)
-                                    .onSuccess {
-                                        results = it
-                                        if (it.isEmpty()) error = "No matching place found."
-                                    }
-                                    .onFailure { error = it.message }
-                            }
-                        }) {
+                        IconButton(onClick = { runShortcutSearch() }) {
                             Icon(Icons.Rounded.Search, contentDescription = "Search")
                         }
                     },

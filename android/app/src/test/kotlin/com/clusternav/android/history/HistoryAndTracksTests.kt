@@ -219,14 +219,19 @@ class HistoryAndTracksTests {
         }
 
         composeRule.onNodeWithText("Morning Ride").performClick()
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Export GPX")).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Export GPX").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Delete GPS track").performScrollTo().performClick()
+        composeRule.onNodeWithText("Delete").performClick()
         composeRule.waitForIdle()
 
         // Track-only UI must vanish immediately while summary recap stays open.
         assertTrue(composeRule.onAllNodes(androidx.compose.ui.test.hasText("Export GPX")).fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodes(androidx.compose.ui.test.hasText("Route shape")).fetchSemanticsNodes().isEmpty())
         composeRule.onNodeWithText("Delete ride summary").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("Delete").performClick()
         composeRule.waitForIdle()
 
         // Deleting the last remaining summary closes the recap back to the History list.
@@ -335,6 +340,9 @@ class HistoryAndTracksTests {
             HistoryScreen(historyStore = history, trackStore = tracks, routeLibrary = library)
         }
         composeRule.onNodeWithText("Full Check").performClick()
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(androidx.compose.ui.test.hasText("Save as a route to ride again")).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Save as a route to ride again").performScrollTo().performClick()
         composeRule.onNodeWithText("Save the whole ride").performClick()
         composeRule.waitForIdle()
@@ -487,6 +495,9 @@ class HistoryAndTracksTests {
                 HistoryScreen(historyStore = historyStore, trackStore = trackStore, routeLibrary = routes)
             }
             composeRule.onNodeWithText("Climb").performClick()
+            composeRule.waitUntil(5_000L) {
+                composeRule.onAllNodes(androidx.compose.ui.test.hasText("Elevation (drag to inspect)")).fetchSemanticsNodes().isNotEmpty()
+            }
             composeRule.onNodeWithText("Elevation (drag to inspect)").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithContentDescription("Elevation chart").performScrollTo().performTouchInput {
                 down(centerLeft)

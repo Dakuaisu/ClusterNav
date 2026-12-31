@@ -3,6 +3,7 @@ package com.clusternav.android.ui.ride
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,7 +39,6 @@ import androidx.compose.ui.unit.sp
 import com.clusternav.android.navigation.OwnRideUiState
 import com.clusternav.android.ui.theme.RidePalette
 import com.clusternav.android.ui.theme.RideTheme
-import kotlin.math.roundToInt
 
 @Composable
 fun FreeRideOverlay(
@@ -54,7 +54,7 @@ fun FreeRideOverlay(
     val fr = state.freeRide ?: return
     var confirmingEnd by remember { mutableStateOf(false) }
     var showHazardPicker by remember { mutableStateOf(false) }
-    val speedKmh = fr.speedMps?.let { (it * 3.6).roundToInt() }
+    val speedKmh = fr.speedMps?.let { (it * 3.6).safeRoundToInt() }
 
     RideTheme(darkTheme = true) {
     Box(modifier = Modifier.fillMaxSize()) {
@@ -136,9 +136,9 @@ fun FreeRideOverlay(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    FreeRideMetric("Time", formatElapsedSeconds(fr.elapsedSeconds.roundToInt()))
-                    FreeRideMetric("Distance", formatDistance(fr.distanceMetres.roundToInt()))
-                    FreeRideMetric("Altitude", fr.altitudeMetres?.let { "${it.roundToInt()} m" } ?: "--")
+                    FreeRideMetric("Time", formatElapsedSeconds(fr.elapsedSeconds.safeRoundToInt()))
+                    FreeRideMetric("Distance", formatDistance(fr.distanceMetres.safeRoundToInt()))
+                    FreeRideMetric("Altitude", fr.altitudeMetres?.let { "${it.safeRoundToInt()} m" } ?: "--")
                 }
                 if (showHazardPicker && onMarkHazard != null) {
                     HazardPickerStrip(
@@ -146,40 +146,49 @@ fun FreeRideOverlay(
                         onDismiss = { showHazardPicker = false }
                     )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(onClick = onRecenter, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Rounded.MyLocation, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                        androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
-                        Text("Re-centre", color = Color.White, maxLines = 1)
-                    }
-                    if (showGroupButton && onMarkHazard != null) {
-                        OutlinedButton(onClick = { showHazardPicker = !showHazardPicker }, modifier = Modifier.weight(1f)) {
-                            Text("Hazard", color = Color(0xFFFF9500), maxLines = 1)
-                        }
-                    }
-                    if (showGroupButton) {
-                        OutlinedButton(onClick = onOpenGroup, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Rounded.Group, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                            androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
-                            Text("Group", color = Color.White, maxLines = 1)
-                        }
-                    }
-                    OutlinedButton(onClick = onOpenSettings, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Rounded.Settings, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                        androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
-                        Text("Settings", color = Color.White, maxLines = 1)
-                    }
-                    Button(
-                        onClick = { confirmingEnd = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = RidePalette.Danger, contentColor = Color.White),
-                        modifier = Modifier.weight(1f)
+                val compactPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
-                        androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
-                        Text("End", maxLines = 1)
+                        OutlinedButton(onClick = onRecenter, contentPadding = compactPadding, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Rounded.MyLocation, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
+                            Text("Re-centre", color = Color.White, maxLines = 1)
+                        }
+                        if (showGroupButton && onMarkHazard != null) {
+                            OutlinedButton(onClick = { showHazardPicker = !showHazardPicker }, contentPadding = compactPadding, modifier = Modifier.weight(1f)) {
+                                Text("Hazard", color = Color(0xFFFF9500), maxLines = 1)
+                            }
+                        }
+                        if (showGroupButton) {
+                            OutlinedButton(onClick = onOpenGroup, contentPadding = compactPadding, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Rounded.Group, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
+                                Text("Group", color = Color.White, maxLines = 1)
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(onClick = onOpenSettings, contentPadding = compactPadding, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Rounded.Settings, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
+                            Text("Settings", color = Color.White, maxLines = 1)
+                        }
+                        Button(
+                            onClick = { confirmingEnd = true },
+                            contentPadding = compactPadding,
+                            colors = ButtonDefaults.buttonColors(containerColor = RidePalette.Danger, contentColor = Color.White),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                            androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
+                            Text("End", maxLines = 1)
+                        }
                     }
                 }
             }

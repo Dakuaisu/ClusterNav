@@ -1,5 +1,6 @@
 package com.clusternav.android.ui.googlemaps
 
+import android.content.ClipData
 import android.content.Intent
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -19,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -27,7 +29,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -43,15 +44,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clusternav.android.googlemaps.CapturedTurnIcon
 import com.clusternav.android.googlemaps.GoogleMapsBridge
 import com.clusternav.android.googlemaps.ImportLabelsResult
+import com.clusternav.android.ui.theme.RidePalette
 import com.clusternav.core.googlemaps.TurnIconLabel
 import com.clusternav.core.protocol.Maneuver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.util.Locale
 
 private val NameableManeuvers: List<Pair<Maneuver, String>> = listOf(
     Maneuver.STRAIGHT to "Straight",
@@ -79,12 +83,13 @@ private val NameableManeuvers: List<Pair<Maneuver, String>> = listOf(
 @Composable
 fun TurnIconCaptureCard(bridge: GoogleMapsBridge) {
     val context = LocalContext.current
-    val captureEnabled by bridge.captureEnabled.collectAsState()
-    val captureCount by bridge.captureCount.collectAsState()
-    val capturedIcons by bridge.capturedIcons.collectAsState()
-    val knownTurnCount by bridge.knownTurnCount.collectAsState()
+    val captureEnabled by bridge.captureEnabled.collectAsStateWithLifecycle()
+    val captureCount by bridge.captureCount.collectAsStateWithLifecycle()
+    val capturedIcons by bridge.capturedIcons.collectAsStateWithLifecycle()
+    val knownTurnCount by bridge.knownTurnCount.collectAsStateWithLifecycle()
     var namingIcon by remember { mutableStateOf<CapturedTurnIcon?>(null) }
     var importMessage by remember { mutableStateOf<String?>(null) }
+    var confirmingClear by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -112,7 +117,7 @@ fun TurnIconCaptureCard(bridge: GoogleMapsBridge) {
                 importMessage = "Couldn't open that file."
                 return@launch
             }
-            importMessage = when (val res = bridge.importIconLabels(bytes)) {
+            importMessage = when (val res = withContext(Dispatchers.IO) { bridge.importIconLabels(bytes) }) {
                 is ImportLabelsResult.Success -> "Imported ${res.added + res.updated} turn ${if (res.added + res.updated == 1) "name" else "names"} (${res.total} total)."
                 is ImportLabelsResult.Failure -> res.reason
             }
@@ -139,7 +144,11 @@ fun TurnIconCaptureCard(bridge: GoogleMapsBridge) {
                     )
                 }
                 OutlinedButton(onClick = {
-                    importLauncher.launch(arrayOf("application/zip", "application/json", "*/*"))
+                    runCatching {
+                        importLauncher.launch(arrayOf("application/zip", "application/json", "*/*"))
+                    }.onFailure {
+                        importMessage = "No file picker is available on this phone."
+                    }
                 }) { Text("Import names") }
             }
             importMessage?.let {
@@ -192,7 +201,7 @@ fun TurnIconCaptureCard(bridge: GoogleMapsBridge) {
                                 Text(
                                     text = icon.label?.let { label ->
                                         val exit = label.roundaboutExit?.let { " exit $it" }.orEmpty()
-                                        label.maneuver.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() } + exit
+                                        label.maneuver.name.lowercase(Locale.ROOT).replace('_', ' ').replaceFirstChar { it.titlecase(Locale.ROOT) } + exit
                                     } ?: "Unknown icon",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold
@@ -228,21 +237,46 @@ fun TurnIconCaptureCard(bridge: GoogleMapsBridge) {
                         OutlinedButton(onClick = {
                             scope.launch {
                                 val zip = withContext(Dispatchers.IO) { bridge.exportCaptureBundle() } ?: return@launch
-                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", zip)
-                                val send = Intent(Intent.ACTION_SEND).apply {
-                                    type = "application/zip"
-                                    putExtra(Intent.EXTRA_SUBJECT, "ClusterNav Google Maps capture")
-                                    putExtra(Intent.EXTRA_STREAM, uri)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                runCatching {
+                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", zip)
+                                    val send = Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/zip"
+                                        putExtra(Intent.EXTRA_SUBJECT, "ClusterNav Google Maps capture")
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        clipData = ClipData.newRawUri("ClusterNav Google Maps capture", uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(send, "Share Google Maps capture"))
+                                }.onFailure {
+                                    importMessage = "Couldn't share capture bundle."
                                 }
-                                context.startActivity(Intent.createChooser(send, "Share Google Maps capture"))
                             }
                         }) { Text("Share capture (.zip)") }
                     }
-                    OutlinedButton(onClick = { bridge.clearCapture() }) { Text("Delete capture & names") }
+                    OutlinedButton(onClick = { confirmingClear = true }) { Text("Delete capture & names") }
                 }
             }
         }
+    }
+
+    if (confirmingClear) {
+        AlertDialog(
+            onDismissRequest = { confirmingClear = false },
+            title = { Text("Delete capture & names?") },
+            text = { Text("This removes captured Google Maps notifications, icons and saved turn names from this phone.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmingClear = false
+                        bridge.clearCapture()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = RidePalette.Danger, contentColor = Color.White)
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingClear = false }) { Text("Cancel") }
+            }
+        )
     }
 
     namingIcon?.let { target ->

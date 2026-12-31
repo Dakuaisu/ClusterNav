@@ -158,6 +158,7 @@ class GoogleMapsBridge(
         }
         active = true
         _isRunning.value = true
+        coordinator.phoneStatus = coordinator.phoneStatus.copy(rawOverrides = emptyMap())
         val newSession = SessionId()
         session = newSession
         generation = RouteGeneration(0)

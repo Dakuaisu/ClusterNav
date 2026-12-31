@@ -44,14 +44,15 @@ import androidx.compose.material3.Text
 import androidx.core.net.toUri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.clusternav.android.persistence.IncomingItem
 import com.clusternav.android.persistence.SavedRoute
@@ -335,7 +336,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         requestedSub.value = SubScreen.NONE
         requestedGroupSheet.value = false
         requestedTab.value = MainTab.RIDE
-        lifecycleScope.launch {
+        container.appScope.launch {
             val outcome = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 when (val read = com.clusternav.android.persistence.GpxUriReader.readBounded(contentResolver, uri)) {
                     is com.clusternav.android.persistence.GpxReadResult.TooLarge ->
@@ -343,21 +344,23 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     is com.clusternav.android.persistence.GpxReadResult.Unreadable ->
                         "That file couldn't be opened." to null
                     is com.clusternav.android.persistence.GpxReadResult.Ok -> {
-                        val fallback = uri.lastPathSegment
-                            ?.substringAfterLast('/')
-                            ?.substringBeforeLast('.')
-                            ?.ifBlank { "Imported route" }
-                            ?: "Imported route"
+                        val fallback = com.clusternav.android.ui.ride.gpxDisplayName(
+                            contentResolver,
+                            uri,
+                            fallback = "Imported route"
+                        )
                         null to (read.bytes to fallback)
                     }
                 }
             }
             val (err, payload) = outcome
-            if (err != null) {
-                container.ownNavigation.setRouteMessage(err)
-            } else if (payload != null) {
-                val (bytes, fallback) = payload
-                container.ownNavigation.importGpxBytes(bytes, fallback)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                if (err != null) {
+                    container.ownNavigation.setRouteMessage(err)
+                } else if (payload != null) {
+                    val (bytes, fallback) = payload
+                    container.ownNavigation.importGpxBytes(bytes, fallback)
+                }
             }
         }
     }
@@ -551,19 +554,26 @@ private fun AppShell(
     requestedGroupSheet: MutableStateFlow<Boolean?>,
     onOnboardingReady: () -> Unit = {}
 ) {
-    val settings by container.settingsStore.settings.collectAsState()
+    val settings by container.settingsStore.settings.collectAsStateWithLifecycle()
     LaunchedEffect(settings.onboardingDone) {
         if (settings.onboardingDone) {
             onOnboardingReady()
         }
     }
-    val ownUi by container.ownNavigation.ui.collectAsState()
-    val googleState by container.googleMapsBridge.state.collectAsState()
-    val googleRunning by container.googleMapsBridge.isRunning.collectAsState()
-    val groupState by container.groupRide.ui.collectAsState()
-    val pendingTab by requestedTab.collectAsState()
-    val pendingSub by requestedSub.collectAsState()
-    val pendingGroup by requestedGroupSheet.collectAsState()
+    val ownUi by container.ownNavigation.ui.collectAsStateWithLifecycle()
+    val googleState by container.googleMapsBridge.state.collectAsStateWithLifecycle()
+    val googleRunning by container.googleMapsBridge.isRunning.collectAsStateWithLifecycle()
+    val groupState by container.groupRide.ui.collectAsStateWithLifecycle()
+    val pendingTab by requestedTab.collectAsStateWithLifecycle()
+    val pendingSub by requestedSub.collectAsStateWithLifecycle()
+    val pendingGroup by requestedGroupSheet.collectAsStateWithLifecycle()
+    val roadWarning by container.roadAlerts.current.collectAsStateWithLifecycle()
+    val voiceOutputDescription by container.voiceGuide.outputDescription.collectAsStateWithLifecycle()
+    val roadAlertBreakers by container.roadAlerts.speedBreakers.collectAsStateWithLifecycle()
+    val roadAlertCameras by container.roadAlerts.speedCameras.collectAsStateWithLifecycle()
+    val rememberedBikeId by container.bikeLink.rememberedBikeId.collectAsStateWithLifecycle()
+    val rememberedBikeName by container.bikeLink.rememberedBikeName.collectAsStateWithLifecycle()
+    val isAppInForeground by container.isAppInForegroundFlow.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(MainTab.RIDE) }
     var sub by rememberSaveable { mutableStateOf(SubScreen.NONE) }
     var handlebarReturnSub by rememberSaveable { mutableStateOf(SubScreen.SETTINGS) }
@@ -648,8 +658,10 @@ private fun AppShell(
         return
     }
 
-    if (tab == MainTab.DIAGNOSTICS && !settings.showDiagnosticsTab) {
-        tab = MainTab.RIDE
+    LaunchedEffect(tab, settings.showDiagnosticsTab) {
+        if (tab == MainTab.DIAGNOSTICS && !settings.showDiagnosticsTab) {
+            tab = MainTab.RIDE
+        }
     }
 
     val friendMarkers = remember(groupState.riders, groupState.meet) {
@@ -670,7 +682,7 @@ private fun AppShell(
             com.clusternav.android.map.MapPin(
                 id = "hazard-${pin.id}",
                 coordinate = pin.at,
-                title = pin.kind.wireValue.replaceFirstChar { it.uppercase() },
+                title = pin.kind.wireValue.replaceFirstChar { it.titlecase(java.util.Locale.ROOT) },
                 symbol = "hazard"
             )
         }
@@ -679,12 +691,13 @@ private fun AppShell(
     val inCockpit = settings.navigationMode == com.clusternav.core.navigation.NavigationMode.OWN_NAVIGATION &&
         ownUi.cockpitMode &&
         ownUi.phase == com.clusternav.android.navigation.OwnRidePhase.NAVIGATING
-    val garageBikes by container.garageStore.bikes.collectAsState()
+    val garageBikes by container.garageStore.bikes.collectAsStateWithLifecycle()
     val garageDueCount = remember(garageBikes, ownUi.phase) {
         container.garageStore.dueCount(container.clock.wallNowMs)
     }
 
-    val isDarkActiveChrome = settings.navigationMode == com.clusternav.core.navigation.NavigationMode.OWN_NAVIGATION &&
+    val isDarkActiveChrome = sub == SubScreen.NONE &&
+        settings.navigationMode == com.clusternav.core.navigation.NavigationMode.OWN_NAVIGATION &&
         ownUi.phase in setOf(
             com.clusternav.android.navigation.OwnRidePhase.NAVIGATING,
             com.clusternav.android.navigation.OwnRidePhase.AT_STOP,
@@ -695,9 +708,14 @@ private fun AppShell(
     androidx.compose.runtime.DisposableEffect(activityWindow, hostView, isDarkActiveChrome) {
         if (isDarkActiveChrome && activityWindow != null) {
             val controller = androidx.core.view.WindowCompat.getInsetsController(activityWindow, hostView)
-            val prev = controller.isAppearanceLightStatusBars
+            val prevStatus = controller.isAppearanceLightStatusBars
+            val prevNav = controller.isAppearanceLightNavigationBars
             controller.isAppearanceLightStatusBars = false
-            onDispose { controller.isAppearanceLightStatusBars = prev }
+            controller.isAppearanceLightNavigationBars = false
+            onDispose {
+                controller.isAppearanceLightStatusBars = prevStatus
+                controller.isAppearanceLightNavigationBars = prevNav
+            }
         } else {
             onDispose {}
         }
@@ -831,7 +849,7 @@ private fun AppShell(
                     groupHazardMarkers = hazardMarkers,
                     showGroupButton = container.groupRide.isAvailable,
                     onMarkHazard = if (groupState.active) { kind -> container.groupRide.markHazard(kind) } else null,
-                    roadWarning = container.roadAlerts.current.collectAsState().value,
+                    roadWarning = roadWarning,
                     garageDueCount = garageDueCount,
                     onOpenGarage = { sub = SubScreen.GARAGE },
                     relayHost = container.groupRide.relayHost.takeIf { it.isNotBlank() },
@@ -894,7 +912,9 @@ private fun AppShell(
                 onExit = { container.ownNavigation.setCockpitMode(false) },
                 onEndRide = { container.ownNavigation.endRide() },
                 showGroupButton = container.groupRide.isAvailable,
-                onOpenGroup = { showGroupSheet = true }
+                onOpenGroup = { showGroupSheet = true },
+                onMarkHazard = if (groupState.active) { kind -> container.groupRide.markHazard(kind) } else null,
+                roadWarning = roadWarning
             )
         }
 
@@ -931,7 +951,7 @@ private fun AppShell(
                         onBack = { sub = offlineMapsReturnSub }
                     )
                     SubScreen.SETTINGS -> {
-                        var packCount by remember { mutableStateOf(0) }
+                        var packCount by remember { mutableIntStateOf(0) }
                         LaunchedEffect(Unit) {
                             packCount = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                                 runCatching { container.hazardPackStore.installedPacks().size }.getOrDefault(0)
@@ -967,9 +987,9 @@ private fun AppShell(
                             },
                             canPreferPaved = true,
                             onSetAnnouncesArrivals = { container.groupRide.setAnnouncesArrivals(it) },
-                            voiceOutputDescription = container.voiceGuide.outputDescription.collectAsState().value,
-                            roadAlertBreakers = container.roadAlerts.speedBreakers.collectAsState().value,
-                            roadAlertCameras = container.roadAlerts.speedCameras.collectAsState().value,
+                            voiceOutputDescription = voiceOutputDescription,
+                            roadAlertBreakers = roadAlertBreakers,
+                            roadAlertCameras = roadAlertCameras,
                             hazardPackCount = packCount,
                             onSetRoadAlertBreakers = { container.roadAlerts.setSpeedBreakers(it) },
                             onSetRoadAlertCameras = { container.roadAlerts.setSpeedCameras(it) },
@@ -995,14 +1015,14 @@ private fun AppShell(
                     SubScreen.GARAGE -> com.clusternav.android.ui.garage.GarageScreen(
                         store = container.garageStore,
                         reminders = container.garageReminders,
-                        rememberedBikeId = container.bikeLink.rememberedBikeId.collectAsState().value,
-                        rememberedBikeName = container.bikeLink.rememberedBikeName.collectAsState().value,
+                        rememberedBikeId = rememberedBikeId,
+                        rememberedBikeName = rememberedBikeName,
                         onOpenVault = { sub = SubScreen.VAULT },
                         onBack = { sub = SubScreen.NONE }
                     )
                     SubScreen.VAULT -> com.clusternav.android.ui.vault.VaultScreen(
                         vault = container.documentVault,
-                        isSceneActive = container.isAppInForegroundFlow.collectAsState().value,
+                        isSceneActive = isAppInForeground,
                         onBack = { sub = SubScreen.GARAGE }
                     )
                     SubScreen.VOICE_PICKER -> VoicePickerScreen(
@@ -1048,7 +1068,6 @@ private fun AppShell(
     }
 
     if (showGroupSheet && container.groupRide.isAvailable) {
-        val ownUi by container.ownNavigation.ui.collectAsState()
         val allowGroupNavigation = ownUi.phase !in setOf(
             com.clusternav.android.navigation.OwnRidePhase.NAVIGATING,
             com.clusternav.android.navigation.OwnRidePhase.FREE_RIDE,
@@ -1090,9 +1109,9 @@ private fun AppShell(
         )
     }
 
-    val crashIncident by container.crashWatch.incident.collectAsState()
-    val emergencyDetails by container.crashEmergencyStore.details.collectAsState()
-    val crashNotifProblem by container.crashWatch.notificationProblem.collectAsState()
+    val crashIncident by container.crashWatch.incident.collectAsStateWithLifecycle()
+    val emergencyDetails by container.crashEmergencyStore.details.collectAsStateWithLifecycle()
+    val crashNotifProblem by container.crashWatch.notificationProblem.collectAsStateWithLifecycle()
     crashIncident?.let { activeIncident ->
         com.clusternav.android.ui.safety.CrashAlertScreen(
             incident = activeIncident,

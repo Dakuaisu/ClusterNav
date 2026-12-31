@@ -28,7 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,12 +39,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clusternav.android.BuildConfig
 import com.clusternav.android.ble.BikeLinkController
 import com.clusternav.core.domain.ClusterGATT
 import com.clusternav.core.protocol.GeneralStatusProfile
 import com.clusternav.core.session.SessionCoordinator
 import com.clusternav.core.setup.ManualChecklistCatalog
+import kotlinx.coroutines.delay
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.time.Duration.Companion.seconds
@@ -62,7 +64,7 @@ fun ManualChecklistScreen(
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("clusternav_prefs", Context.MODE_PRIVATE) }
     val json = remember { Json { ignoreUnknownKeys = true } }
-    val state by bikeLink.state.collectAsState()
+    val state by bikeLink.state.collectAsStateWithLifecycle()
     val effectiveLock = lockReason ?: if (coordinator.session != null) "End the active ride to send bench commands." else null
     val profile = coordinator.statusProfile ?: GeneralStatusProfile.LEGACY_55
     val sections = remember(profile) { ManualChecklistCatalog.sections(profile) }
@@ -73,16 +75,28 @@ fun ManualChecklistScreen(
             }.orEmpty()
         )
     }
+    var dirty by remember { mutableStateOf(false) }
 
     fun persist(updated: Map<String, ManualChecklistCatalog.Result>) {
         results = updated
-        prefs.edit { putString(PREF_KEY, json.encodeToString(updated)) }
+        dirty = true
+    }
+
+    LaunchedEffect(results, dirty) {
+        if (!dirty) return@LaunchedEffect
+        delay(400L)
+        prefs.edit { putString(PREF_KEY, json.encodeToString(results)) }
+        dirty = false
     }
 
     val (gatePassed, gateTotal) = ManualChecklistCatalog.releaseGateSummary(sections, results)
 
     DisposableEffect(coordinator) {
         onDispose {
+            if (dirty) {
+                prefs.edit { putString(PREF_KEY, json.encodeToString(results)) }
+                dirty = false
+            }
             coordinator.setStatusPaused("manual_checklist", false)
             coordinator.stopDiagnosticFrame()
         }
@@ -136,7 +150,7 @@ fun ManualChecklistScreen(
                                 putExtra(Intent.EXTRA_SUBJECT, "ClusterNav manual checklist")
                                 putExtra(Intent.EXTRA_TEXT, report)
                             }
-                            context.startActivity(Intent.createChooser(send, "Share checklist report"))
+                            runCatching { context.startActivity(Intent.createChooser(send, "Share checklist report")) }
                         }) { Text("Export") }
                         OutlinedButton(onClick = { persist(emptyMap()) }) { Text("Reset") }
                     }

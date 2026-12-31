@@ -1,5 +1,6 @@
 package com.clusternav.android.ui.ride
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -7,11 +8,14 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -31,19 +35,19 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clusternav.android.navigation.LoopCoordinator
 import com.clusternav.core.routing.LoopDirection
-import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -53,10 +57,12 @@ fun RoundTripScreen(
     onPick: (Int, Boolean) -> Boolean,
     onDismiss: () -> Unit
 ) {
-    val state by loop.ui.collectAsState()
-    var kilometres by remember { mutableIntStateOf(60) }
-    var direction by remember { mutableStateOf(LoopDirection.NORTH) }
-    var keep by remember { mutableStateOf(false) }
+    val state by loop.ui.collectAsStateWithLifecycle()
+    var kilometres by rememberSaveable { mutableIntStateOf(60) }
+    var direction by rememberSaveable { mutableStateOf(LoopDirection.NORTH) }
+    var keep by rememberSaveable { mutableStateOf(false) }
+
+    BackHandler(onBack = onDismiss)
 
     DisposableEffect(Unit) {
         loop.clear()
@@ -64,9 +70,11 @@ fun RoundTripScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
                 title = { Text("Round trip") },
+                windowInsets = WindowInsets(0),
                 navigationIcon = {
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Rounded.Close, contentDescription = "Cancel")
@@ -139,7 +147,7 @@ fun RoundTripScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            CircularProgressIndicator(modifier = Modifier.height(20.dp))
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                             Text("Finding roads: ${state.completedLegs} legs checked")
                         }
                         OutlinedButton(onClick = { loop.cancel() }) { Text("Stop searching") }
@@ -163,12 +171,15 @@ fun RoundTripScreen(
             if (state.candidates.isNotEmpty()) {
                 Text("Routes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(value = keep, role = Role.Switch, onValueChange = { keep = it })
+                        .padding(vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Keep this round trip", style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = keep, onCheckedChange = { keep = it })
+                    Switch(checked = keep, onCheckedChange = null)
                 }
                 state.candidates.forEach { cand ->
                     Card(
@@ -180,12 +191,12 @@ fun RoundTripScreen(
                     ) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                "${formatDistance(cand.rating.distanceMetres.roundToInt())} · ${formatDurationSeconds(cand.route.expectedTravelSeconds.roundToInt())}",
+                                "${formatDistance(cand.rating.distanceMetres.safeRoundToInt())} · ${formatDurationSeconds(cand.route.expectedTravelSeconds.safeRoundToInt())}",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                "Twistiness ${cand.rating.twistiness.roundToInt()} · repeated road ${formatDistance(cand.rating.repeatedMetres.roundToInt())}",
+                                "Twistiness ${cand.rating.twistiness.safeRoundToInt()} · repeated road ${formatDistance(cand.rating.repeatedMetres.safeRoundToInt())}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

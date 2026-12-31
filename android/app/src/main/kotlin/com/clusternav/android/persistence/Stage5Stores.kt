@@ -1,5 +1,6 @@
 package com.clusternav.android.persistence
 
+import androidx.core.content.edit
 import com.clusternav.core.destinations.Coordinate
 import com.clusternav.core.destinations.Favourite
 import com.clusternav.core.destinations.FavouritesList
@@ -690,7 +691,10 @@ class RideHistoryStore(
         _archiveTotals.value = RideHistoryArchive()
         isBlocked = false
         _problem.value = null
-        pendingPrefs?.edit()?.remove(KEY_OPT_OUT_PENDING)?.remove(KEY_FINISH_PENDING)?.apply()
+        pendingPrefs?.edit {
+            remove(KEY_OPT_OUT_PENDING)
+            remove(KEY_FINISH_PENDING)
+        }
         return true
     }
 

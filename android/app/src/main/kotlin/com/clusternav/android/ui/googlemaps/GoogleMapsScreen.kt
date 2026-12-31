@@ -27,7 +27,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clusternav.android.googlemaps.GoogleMapsBridge
 import com.clusternav.android.googlemaps.NotificationAccessHelper
 import com.clusternav.android.service.RideForegroundService
@@ -54,10 +54,10 @@ fun GoogleMapsScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val navState by bridge.state.collectAsState()
-    val relayActive by bridge.isRunning.collectAsState()
-    val storageProblem by bridge.problem.collectAsState()
-    val fgsRefusal by RideForegroundService.refusalReason.collectAsState()
+    val navState by bridge.state.collectAsStateWithLifecycle()
+    val relayActive by bridge.isRunning.collectAsStateWithLifecycle()
+    val storageProblem by bridge.problem.collectAsStateWithLifecycle()
+    val fgsRefusal by RideForegroundService.refusalReason.collectAsStateWithLifecycle()
     var accessGranted by remember { mutableStateOf(NotificationAccessHelper.isGranted(context)) }
     var showNotificationRationale by remember { mutableStateOf(false) }
     var settingsLaunchError by remember { mutableStateOf<String?>(null) }
@@ -230,7 +230,6 @@ fun GoogleMapsScreen(
         AlertDialog(
             onDismissRequest = {
                 showNotificationRationale = false
-                beginGoogleMapsMode()
             },
             title = { Text("Allow notifications and Bluetooth") },
             text = {

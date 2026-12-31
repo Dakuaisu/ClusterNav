@@ -40,7 +40,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clusternav.android.ble.AndroidBleLink
 import com.clusternav.android.ble.BikeLinkController
 import com.clusternav.android.ble.DiscoveredBike
@@ -81,18 +81,18 @@ fun BikeScreen(
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("clusternav_prefs", android.content.Context.MODE_PRIVATE) }
-    val state by bikeLink.state.collectAsState()
-    val discovered by bikeLink.discovered.collectAsState()
-    val connected by bikeLink.connectedBike.collectAsState()
-    val rememberedId by bikeLink.rememberedBikeId.collectAsState()
-    val rememberedName by bikeLink.rememberedBikeName.collectAsState()
-    val selectedTvs by bikeLink.selectedTvsModel.collectAsState()
+    val state by bikeLink.state.collectAsStateWithLifecycle()
+    val discovered by bikeLink.discovered.collectAsStateWithLifecycle()
+    val connected by bikeLink.connectedBike.collectAsStateWithLifecycle()
+    val rememberedId by bikeLink.rememberedBikeId.collectAsStateWithLifecycle()
+    val rememberedName by bikeLink.rememberedBikeName.collectAsStateWithLifecycle()
+    val selectedTvs by bikeLink.selectedTvsModel.collectAsStateWithLifecycle()
     val savedReport = remember(rememberedId, reportsStore, state) {
         rememberedId?.let { id -> reportsStore?.load()?.get(id) }
     }
     var showForgetDialog by remember { mutableStateOf(false) }
     var pinInput by remember { mutableStateOf("") }
-    val activeStatusProfile by coordinator.statusProfileFlow.collectAsState()
+    val activeStatusProfile by coordinator.statusProfileFlow.collectAsStateWithLifecycle()
     val statusEnabled = activeStatusProfile != null
 
     val requiredPermissions = remember {
@@ -229,11 +229,16 @@ fun BikeScreen(
                                             context.startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
                                         } catch (_: SecurityException) {
                                             permissionLauncher.launch(requiredPermissions)
+                                        } catch (_: Exception) {
                                         }
                                     }
                                 ) { Text("Turn on Bluetooth") }
                                 BluetoothUnavailableReason.UNSUPPORTED -> OutlinedButton(
-                                    onClick = { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                                        }
+                                    }
                                 ) { Text("Open Bluetooth settings") }
                                 BluetoothUnavailableReason.RESETTING -> Unit
                             }

@@ -30,7 +30,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clusternav.android.ble.BikeLinkController
 import com.clusternav.android.ble.ConsoleLinkEvent
 import com.clusternav.core.domain.ClusterGATT
@@ -70,8 +70,8 @@ fun BluetoothConsoleScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val state by bikeLink.state.collectAsState()
-    val services by bikeLink.gattServices.collectAsState()
+    val state by bikeLink.state.collectAsStateWithLifecycle()
+    val services by bikeLink.gattServices.collectAsStateWithLifecycle()
     val effectiveLock = lockReason ?: if (coordinator.session != null) "End the active ride to send bench commands." else null
     val logEntries = remember { mutableStateListOf<String>() }
     var target by remember { mutableStateOf(ClusterGATT.NAVIGATION) }
@@ -287,7 +287,7 @@ fun BluetoothConsoleScreen(
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_TEXT, logEntries.reversed().joinToString("\n"))
                             }
-                            context.startActivity(Intent.createChooser(send, "Share console log"))
+                            runCatching { context.startActivity(Intent.createChooser(send, "Share console log")) }
                         }) { Text("Share") }
                         OutlinedButton(onClick = { logEntries.clear() }) { Text("Clear") }
                     }

@@ -21,11 +21,18 @@ import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.clusternav.core.protocol.Maneuver
 import java.util.Locale
+import kotlin.math.roundToInt
 
-fun formatDistance(metres: Int): String = when {
-    metres < 1_000 -> "$metres m"
-    metres < 10_000 -> String.format(Locale.ROOT, "%.1f km", metres / 1_000.0)
-    else -> "${(metres + 500) / 1_000} km"
+fun Double.safeRoundToInt(fallback: Int = 0): Int =
+    if (isFinite()) coerceIn(Int.MIN_VALUE.toDouble(), Int.MAX_VALUE.toDouble()).roundToInt() else fallback
+
+fun formatDistance(metres: Int): String {
+    val safe = metres.coerceAtLeast(0)
+    return when {
+        safe < 1_000 -> "$safe m"
+        safe < 10_000 -> String.format(Locale.ROOT, "%.1f km", safe / 1_000.0)
+        else -> "${(safe + 500) / 1_000} km"
+    }
 }
 
 fun formatDurationSeconds(seconds: Int): String {

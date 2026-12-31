@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,10 +17,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -37,7 +42,7 @@ import androidx.core.view.WindowCompat
 import com.clusternav.android.navigation.OwnRideUiState
 import com.clusternav.android.ui.theme.RidePalette
 import com.clusternav.android.ui.theme.RideTheme
-import kotlin.math.roundToInt
+import com.clusternav.android.ui.vault.findActivity
 
 @Composable
 fun CockpitView(
@@ -50,15 +55,19 @@ fun CockpitView(
     roadWarning: com.clusternav.android.hazards.RoadWarning? = null
 ) {
     var showHazardPicker by remember { mutableStateOf(false) }
+    var confirmingEnd by remember { mutableStateOf(false) }
     BackHandler(onBack = onExit)
     val view = LocalView.current
     DisposableEffect(view) {
-        val window = (view.context as? android.app.Activity)?.window
+        val window = view.context.findActivity()?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        val prevLight = controller?.isAppearanceLightStatusBars
+        val prevLightStatus = controller?.isAppearanceLightStatusBars
+        val prevLightNav = controller?.isAppearanceLightNavigationBars
         controller?.isAppearanceLightStatusBars = false
+        controller?.isAppearanceLightNavigationBars = false
         onDispose {
-            if (prevLight != null) controller.isAppearanceLightStatusBars = prevLight
+            if (prevLightStatus != null) controller.isAppearanceLightStatusBars = prevLightStatus
+            if (prevLightNav != null) controller.isAppearanceLightNavigationBars = prevLightNav
         }
     }
     val eligible = state.directionEligible
@@ -67,7 +76,7 @@ fun CockpitView(
     val estimate = state.labelledEstimate
     val isEstimate = estimate != null
     val shownStep = estimate?.step ?: currentStep
-    val kmh = if (eligible) state.speedMps?.let { (it * 3.6).roundToInt() } else null
+    val kmh = if (eligible) state.speedMps?.let { (it * 3.6).safeRoundToInt() } else null
 
     RideTheme(darkTheme = true) {
         BoxWithConstraints(
@@ -75,6 +84,7 @@ fun CockpitView(
                 .fillMaxSize()
                 .background(RidePalette.CockpitBg)
                 .systemBarsPadding()
+                .displayCutoutPadding()
                 .padding(24.dp)
         ) {
             val isLandscapeTwoCol = maxWidth >= 600.dp && maxWidth > maxHeight
@@ -151,13 +161,6 @@ fun CockpitView(
                             Text(formatDurationSeconds(it), color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp)
                         }
                         Spacer(Modifier.height(8.dp))
-                        if (showHazardPicker && onMarkHazard != null) {
-                            HazardPickerStrip(
-                                onSelect = onMarkHazard,
-                                onDismiss = { showHazardPicker = false }
-                            )
-                            Spacer(Modifier.height(8.dp))
-                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (showGroupButton && onMarkHazard != null) {
                                 FilledTonalButton(onClick = { showHazardPicker = !showHazardPicker }) { Text("Hazard") }
@@ -165,7 +168,7 @@ fun CockpitView(
                             if (showGroupButton) {
                                 FilledTonalButton(onClick = onOpenGroup) { Text("Group") }
                             }
-                            FilledTonalButton(onClick = onEndRide) { Text("End ride") }
+                            FilledTonalButton(onClick = { confirmingEnd = true }) { Text("End ride") }
                         }
                     }
                 }
@@ -175,6 +178,13 @@ fun CockpitView(
                 Column(modifier = Modifier.fillMaxSize()) {
                     headerRow()
                     RoadAlertBanner(warning = roadWarning)
+                    if (showHazardPicker && onMarkHazard != null) {
+                        Spacer(Modifier.height(8.dp))
+                        HazardPickerStrip(
+                            onSelect = onMarkHazard,
+                            onDismiss = { showHazardPicker = false }
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxSize(),
                         horizontalArrangement = Arrangement.spacedBy(24.dp),
@@ -210,9 +220,34 @@ fun CockpitView(
                     if (state.weather.forecasts.isNotEmpty()) {
                         ActiveWeatherCard(forecasts = state.weather.forecasts, modifier = Modifier.fillMaxWidth())
                     }
+                    if (showHazardPicker && onMarkHazard != null) {
+                        HazardPickerStrip(
+                            onSelect = onMarkHazard,
+                            onDismiss = { showHazardPicker = false }
+                        )
+                    }
                     metricsBlock(Modifier.fillMaxWidth())
                 }
             }
+        }
+        if (confirmingEnd) {
+            AlertDialog(
+                onDismissRequest = { confirmingEnd = false },
+                title = { Text("End this ride?") },
+                text = { Text("This stops your current navigation session.") },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            confirmingEnd = false
+                            onEndRide()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = RidePalette.Danger, contentColor = Color.White)
+                    ) { Text("End ride") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmingEnd = false }) { Text("Keep riding") }
+                }
+            )
         }
     }
 }

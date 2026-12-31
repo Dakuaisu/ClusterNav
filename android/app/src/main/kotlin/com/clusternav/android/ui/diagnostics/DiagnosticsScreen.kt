@@ -22,7 +22,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clusternav.android.BuildConfig
 import com.clusternav.android.ble.BikeLinkController
 import com.clusternav.android.googlemaps.GoogleMapsBridge
@@ -79,11 +80,17 @@ fun DiagnosticsScreen(
     lockReason: String? = null
 ) {
     val context = LocalContext.current
-    val state by bikeLink.state.collectAsState()
-    val frames by bikeLink.recentFrames.collectAsState()
-    val logRevision by diagnosticsLog.revision.collectAsState()
+    val state by bikeLink.state.collectAsStateWithLifecycle()
+    val frames by bikeLink.recentFrames.collectAsStateWithLifecycle()
+    val logRevision by diagnosticsLog.revision.collectAsStateWithLifecycle()
     val logCount = remember(logRevision) { diagnosticsLog.entries.size }
-    val selectedStatus by coordinator.statusProfileFlow.collectAsState()
+    val selectedStatus by coordinator.statusProfileFlow.collectAsStateWithLifecycle()
+
+    DisposableEffect(coordinator) {
+        onDispose {
+            coordinator.phoneStatus = coordinator.phoneStatus.copy(rawOverrides = emptyMap())
+        }
+    }
 
     var roundaboutClockwise by remember { mutableStateOf(true) }
     var exitNibble by remember { mutableIntStateOf(4) }
@@ -240,7 +247,7 @@ fun DiagnosticsScreen(
                                 putExtra(Intent.EXTRA_SUBJECT, "ClusterNav diagnostic log")
                                 putExtra(Intent.EXTRA_TEXT, text)
                             }
-                            context.startActivity(Intent.createChooser(send, "Share diagnostic log"))
+                            runCatching { context.startActivity(Intent.createChooser(send, "Share diagnostic log")) }
                         }) { Text("Share log") }
                         OutlinedButton(onClick = { diagnosticsLog.removeAll() }) { Text("Delete log") }
                     }

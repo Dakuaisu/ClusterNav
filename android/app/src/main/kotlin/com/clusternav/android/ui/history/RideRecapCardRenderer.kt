@@ -12,6 +12,8 @@ import android.graphics.Shader
 import androidx.core.graphics.createBitmap
 import com.clusternav.android.ui.ride.formatDistance
 import com.clusternav.android.ui.ride.formatDurationSeconds
+import com.clusternav.android.ui.ride.safeRoundToInt
+import com.clusternav.core.destinations.Coordinate
 import com.clusternav.core.history.RideSummary
 import com.clusternav.core.history.RideTrack
 import com.clusternav.core.routing.GPXExport
@@ -20,7 +22,6 @@ import java.io.FileOutputStream
 import java.text.DateFormat
 import java.util.Date
 import java.util.UUID
-import kotlin.math.roundToInt
 
 data class RideCardSpec(
     val titleText: String,
@@ -34,11 +35,11 @@ object RideRecapCardRenderer {
     /**
      * Builds the share picture text without place or destination names (matching Swift RideCard).
      */
-    fun buildSpec(ride: RideSummary): RideCardSpec = RideCardSpec(
+    fun buildSpec(ride: RideSummary, hasTrimmedTrack: Boolean = true): RideCardSpec = RideCardSpec(
         titleText = DateFormat.getDateInstance(DateFormat.FULL).format(Date(ride.startedAtMs)),
-        distanceText = formatDistance(ride.estimatedMetres.roundToInt()),
-        durationText = formatDurationSeconds(ride.activeSeconds.roundToInt()),
-        footerText = "ClusterNav · Start and finish trimmed for privacy",
+        distanceText = formatDistance(ride.estimatedMetres.safeRoundToInt()),
+        durationText = formatDurationSeconds(ride.activeSeconds.safeRoundToInt()),
+        footerText = if (hasTrimmedTrack) "ClusterNav · Start and finish trimmed for privacy" else "ClusterNav",
         fileName = "Ride.png"
     )
 
@@ -64,45 +65,61 @@ object RideRecapCardRenderer {
             val trimmed = GPXExport.withoutEnds(rawPoints, track?.gapIndices.orEmpty(), emptyList(), parsedId)
             val drawPoints = trimmed?.points ?: emptyList()
 
-            if (drawPoints.size >= 2) {
-                val minLat = drawPoints.minOf { it.latitude }
-                val maxLat = drawPoints.maxOf { it.latitude }
-                val minLon = drawPoints.minOf { it.longitude }
-                val maxLon = drawPoints.maxOf { it.longitude }
-                val latSpan = (maxLat - minLat).coerceAtLeast(1e-4)
-                val lonSpan = (maxLon - minLon).coerceAtLeast(1e-4)
-                val padX = 110f
-                val topY = 180f
-                val boxW = width - 2 * padX
-                val boxH = 540f
-                val scale = minOf(boxW / lonSpan, boxH / latSpan)
-                val offsetX = padX + (boxW - lonSpan * scale).toFloat() / 2f
-                val offsetY = topY + (boxH - latSpan * scale).toFloat() / 2f
+            val hasTrimmedTrack = drawPoints.size >= 2
+            if (hasTrimmedTrack) {
                 val breaks = trimmed?.gaps?.toSet().orEmpty()
-
-                val path = Path()
+                val rawSegments = mutableListOf<MutableList<Coordinate>>()
                 drawPoints.forEachIndexed { idx, coord ->
-                    val x = offsetX + ((coord.longitude - minLon) * scale).toFloat()
-                    val y = offsetY + ((maxLat - coord.latitude) * scale).toFloat()
-                    if (idx == 0 || idx in breaks) path.moveTo(x, y) else path.lineTo(x, y)
+                    if (idx == 0 || idx in breaks) {
+                        rawSegments.add(mutableListOf(coord))
+                    } else {
+                        rawSegments.last().add(coord)
+                    }
                 }
-                val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.argb(140, 34, 211, 238)
-                    style = Paint.Style.STROKE
-                    strokeWidth = 24f
-                    strokeCap = Paint.Cap.ROUND
-                    strokeJoin = Paint.Join.ROUND
-                    maskFilter = BlurMaskFilter(18f, BlurMaskFilter.Blur.NORMAL)
+                val simplifiedSegments = rawSegments.map { simplifyRecapSegment(unwrapLongitudeSegment(it), maxPoints = 2_000) }
+                val allPts = simplifiedSegments.flatten()
+                if (allPts.isNotEmpty()) {
+                    val minLat = allPts.minOf { it.latitude }
+                    val maxLat = allPts.maxOf { it.latitude }
+                    val minLon = allPts.minOf { it.lon }
+                    val maxLon = allPts.maxOf { it.lon }
+                    val latSpan = (maxLat - minLat).coerceAtLeast(1e-4)
+                    val lonSpan = (maxLon - minLon).coerceAtLeast(1e-4)
+                    val padX = 110f
+                    val topY = 180f
+                    val boxW = width - 2 * padX
+                    val boxH = 540f
+                    val scale = minOf(boxW / lonSpan, boxH / latSpan)
+                    val offsetX = padX + (boxW - lonSpan * scale).toFloat() / 2f
+                    val offsetY = topY + (boxH - latSpan * scale).toFloat() / 2f
+
+                    val path = Path()
+                    for (seg in simplifiedSegments) {
+                        if (seg.size < 2) continue
+                        seg.forEachIndexed { idx, p ->
+                            val x = offsetX + ((p.lon - minLon) * scale).toFloat()
+                            val y = offsetY + ((maxLat - p.latitude) * scale).toFloat()
+                            if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        }
+                    }
+                    val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.argb(140, 34, 211, 238)
+                        style = Paint.Style.STROKE
+                        strokeWidth = 24f
+                        strokeCap = Paint.Cap.ROUND
+                        strokeJoin = Paint.Join.ROUND
+                        maskFilter = BlurMaskFilter(18f, BlurMaskFilter.Blur.NORMAL)
+                    }
+                    val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.rgb(34, 211, 238)
+                        style = Paint.Style.STROKE
+                        strokeWidth = 9f
+                        strokeCap = Paint.Cap.ROUND
+                        strokeJoin = Paint.Join.ROUND
+                    }
+                    canvas.drawPath(path, glowPaint)
+                    canvas.drawPath(path, corePaint)
                 }
-                val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.rgb(34, 211, 238)
-                    style = Paint.Style.STROKE
-                    strokeWidth = 9f
-                    strokeCap = Paint.Cap.ROUND
-                    strokeJoin = Paint.Join.ROUND
-                }
-                canvas.drawPath(path, glowPaint)
-                canvas.drawPath(path, corePaint)
             }
 
             val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -120,7 +137,7 @@ object RideRecapCardRenderer {
                 textSize = 30f
             }
 
-            val spec = buildSpec(ride)
+            val spec = buildSpec(ride, hasTrimmedTrack = hasTrimmedTrack)
             canvas.drawText(spec.titleText.take(32), 80f, 110f, titlePaint)
             canvas.drawText(spec.distanceText, 80f, 860f, metricPaint)
             canvas.drawText("DISTANCE", 80f, 905f, labelPaint)

@@ -1,5 +1,6 @@
 package com.clusternav.android.ui.history
 
+import android.content.ClipData
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -47,13 +49,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -79,6 +82,7 @@ import com.clusternav.android.persistence.SafeFileIO
 import com.clusternav.android.persistence.SavedRoute
 import com.clusternav.android.ui.ride.formatDistance
 import com.clusternav.android.ui.ride.formatDurationSeconds
+import com.clusternav.android.ui.ride.safeRoundToInt
 import com.clusternav.android.ui.theme.RidePalette
 import com.clusternav.core.history.HistoryMetrics
 import com.clusternav.core.history.RideHistoryEntry
@@ -104,10 +108,10 @@ fun HistoryScreen(
     onSetRecordRideHistory: ((Boolean) -> Unit)? = null,
     onSetRecordGpsTracks: ((Boolean) -> Unit)? = null
 ) {
-    val active by historyStore.rides.collectAsState()
-    val archived by historyStore.archived.collectAsState()
-    val archiveTotals by historyStore.archiveTotals.collectAsState()
-    val trackMetas by trackStore.tracks.collectAsState()
+    val active by historyStore.rides.collectAsStateWithLifecycle()
+    val archived by historyStore.archived.collectAsStateWithLifecycle()
+    val archiveTotals by historyStore.archiveTotals.collectAsStateWithLifecycle()
+    val trackMetas by trackStore.tracks.collectAsStateWithLifecycle()
     var rangeTab by remember { mutableIntStateOf(0) }
     var search by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(RideHistoryEntry.Filter.ALL) }
@@ -118,7 +122,7 @@ fun HistoryScreen(
     }
     var showingSettings by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
 
-    val dayFmt = remember { SimpleDateFormat("EEE d MMM yyyy", Locale.UK) }
+    val dayFmt = remember { SimpleDateFormat("EEE d MMM yyyy", Locale.getDefault()) }
 
     if (showingSettings && settingsStore != null) {
         HistorySettingsScreen(
@@ -144,7 +148,9 @@ fun HistoryScreen(
             if (entry == null) setSelectedId(null)
         }
         val ride = entry?.summary
-        val track = remember(id, entry?.track) { if (entry?.track != null) trackStore.load(id) else null }
+        val track by produceState<RideTrack?>(initialValue = null, id, entry?.track) {
+            value = if (entry?.track != null) withContext(Dispatchers.IO) { trackStore.load(id) } else null
+        }
         if (entry != null) {
             RideRecapDetailScreen(
                 entry = entry,
@@ -243,9 +249,9 @@ fun HistoryScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         SummaryStat("Rides", "${metrics.rideCount}")
-                        SummaryStat("Distance", formatDistance(metrics.totalMetres.roundToInt()))
-                        SummaryStat("Time", formatDurationSeconds(metrics.totalSeconds.roundToInt()))
-                        SummaryStat("Longest", formatDistance(metrics.longestMetres.roundToInt()))
+                        SummaryStat("Distance", formatDistance(metrics.totalMetres.safeRoundToInt()))
+                        SummaryStat("Time", formatDurationSeconds(metrics.totalSeconds.safeRoundToInt()))
+                        SummaryStat("Longest", formatDistance(metrics.longestMetres.safeRoundToInt()))
                     }
                 }
             }
@@ -292,9 +298,9 @@ fun HistoryScreen(
                         Column(modifier = Modifier.padding(14.dp)) {
                             Text(entry.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             val detail = buildString {
-                                append(formatDistance(entry.estimatedMetres.roundToInt()))
+                                append(formatDistance(entry.estimatedMetres.safeRoundToInt()))
                                 append(" · ")
-                                append(formatDurationSeconds(entry.activeSeconds.roundToInt()))
+                                append(formatDurationSeconds(entry.activeSeconds.safeRoundToInt()))
                                 if (entry.summary == null) append(" · Track only")
                                 entry.track?.takeIf { !it.complete }?.let { append(" · Incomplete") }
                             }
@@ -323,7 +329,7 @@ private fun HistorySettingsScreen(
     onSetRecordGpsTracks: ((Boolean) -> Unit)? = null,
     onBack: () -> Unit
 ) {
-    val settings by settingsStore.settings.collectAsState()
+    val settings by settingsStore.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var status by remember { mutableStateOf<String?>(null) }
     var confirmDeleteSummaries by remember { mutableStateOf(false) }
@@ -493,6 +499,8 @@ fun RideRecapDetailScreen(
     var hideEndsOnExport by remember { mutableStateOf(true) }
     var choosingSaveTrim by remember { mutableStateOf(false) }
     var exportingPicture by remember { mutableStateOf(false) }
+    var confirmDeleteSummary by remember { mutableStateOf(false) }
+    var confirmDeleteTrack by remember { mutableStateOf(false) }
 
     val speeds = remember(track) { track?.points?.mapNotNull { it.speedMps?.times(3.6) }.orEmpty() }
     val altitudes = remember(track) { track?.points?.mapNotNull { it.altitudeMetres }.orEmpty() }
@@ -534,9 +542,9 @@ fun RideRecapDetailScreen(
                         .padding(14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    SummaryStat("Distance", formatDistance(entry.estimatedMetres.roundToInt()))
-                    SummaryStat("Time", formatDurationSeconds(entry.activeSeconds.roundToInt()))
-                    SummaryStat("Highest", highest?.let { "${it.roundToInt()} m" } ?: "—")
+                    SummaryStat("Distance", formatDistance(entry.estimatedMetres.safeRoundToInt()))
+                    SummaryStat("Time", formatDurationSeconds(entry.activeSeconds.safeRoundToInt()))
+                    SummaryStat("Highest", highest?.let { "${it.safeRoundToInt()} m" } ?: "—")
                     ride?.let {
                         SummaryStat("Outcome", it.outcome.name.lowercase(Locale.ROOT).replace('_', ' '))
                     }
@@ -552,7 +560,7 @@ fun RideRecapDetailScreen(
 
             if (speeds.size >= 2) {
                 val activeLabel = if (scrubbedIdx in speeds.indices) {
-                    "Speed: ${speeds[scrubbedIdx].roundToInt()} km/h"
+                    "Speed: ${speeds[scrubbedIdx].safeRoundToInt()} km/h"
                 } else {
                     "Speed (drag to inspect)"
                 }
@@ -570,7 +578,7 @@ fun RideRecapDetailScreen(
 
             if (altitudes.size >= 2) {
                 val altLabel = if (scrubbedAltIdx in altitudes.indices) {
-                    "Elevation: ${altitudes[scrubbedAltIdx].roundToInt()} m"
+                    "Elevation: ${altitudes[scrubbedAltIdx].safeRoundToInt()} m"
                 } else {
                     "Elevation (drag to inspect)"
                 }
@@ -659,15 +667,15 @@ fun RideRecapDetailScreen(
             }
 
             HorizontalDivider()
-            onDeleteSummary?.let { del ->
-                TextButton(onClick = del) {
+            onDeleteSummary?.let {
+                TextButton(onClick = { confirmDeleteSummary = true }) {
                     Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                     androidx.compose.foundation.layout.Spacer(Modifier.height(0.dp).padding(start = 6.dp))
                     Text("Delete ride summary", color = MaterialTheme.colorScheme.error)
                 }
             }
-            onDeleteTrack?.let { del ->
-                TextButton(onClick = del) {
+            onDeleteTrack?.let {
+                TextButton(onClick = { confirmDeleteTrack = true }) {
                     Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                     androidx.compose.foundation.layout.Spacer(Modifier.height(0.dp).padding(start = 6.dp))
                     Text("Delete GPS track", color = MaterialTheme.colorScheme.error)
@@ -677,6 +685,46 @@ fun RideRecapDetailScreen(
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+    }
+
+    if (confirmDeleteSummary && onDeleteSummary != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteSummary = false },
+            title = { Text("Delete ride summary?") },
+            text = { Text("This removes the saved summary for this ride from this phone.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmDeleteSummary = false
+                        onDeleteSummary()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = RidePalette.Danger, contentColor = Color.White)
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteSummary = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (confirmDeleteTrack && onDeleteTrack != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteTrack = false },
+            title = { Text("Delete GPS track?") },
+            text = { Text("This removes the recorded GPS track for this ride from this phone.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmDeleteTrack = false
+                        onDeleteTrack()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = RidePalette.Danger, contentColor = Color.White)
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteTrack = false }) { Text("Cancel") }
+            }
+        )
     }
 
     if (choosingSaveTrim && track != null) {
@@ -733,26 +781,29 @@ fun RideRecapDetailScreen(
 
 @Composable
 private fun RecapMapCanvas(track: RideTrack, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
+    val prepared = remember(track) {
         val pts = track.coordinates
-        if (pts.size < 2) return@Canvas
-        val breaks = track.gapIndices.toSet()
-        val rawSegments = mutableListOf<MutableList<Coordinate>>()
-        pts.forEachIndexed { idx, c ->
-            if (idx == 0 || idx in breaks) {
-                rawSegments.add(mutableListOf(c))
-            } else {
-                rawSegments.last().add(c)
+        if (pts.size < 2) {
+            null
+        } else {
+            val breaks = track.gapIndices.toSet()
+            val rawSegments = mutableListOf<MutableList<Coordinate>>()
+            pts.forEachIndexed { idx, c ->
+                if (idx == 0 || idx in breaks) {
+                    rawSegments.add(mutableListOf(c))
+                } else {
+                    rawSegments.last().add(c)
+                }
             }
+            val simplifiedSegments = rawSegments.map { simplifyRecapSegment(unwrapLongitudeSegment(it), maxPoints = 2_000) }
+            val allPts = simplifiedSegments.flatten()
+            if (allPts.isEmpty()) null else Triple(simplifiedSegments, allPts.minOf { it.latitude } to allPts.maxOf { it.latitude }, allPts.minOf { it.lon } to allPts.maxOf { it.lon })
         }
-        val unwrappedSegments = rawSegments.map { unwrapLongitudeSegment(it) }
-        val simplifiedSegments = unwrappedSegments.map { simplifyRecapSegment(it, maxPoints = 2_000) }
-        val allPts = simplifiedSegments.flatten()
-        if (allPts.isEmpty()) return@Canvas
-        val minLat = allPts.minOf { it.latitude }
-        val maxLat = allPts.maxOf { it.latitude }
-        val minLon = allPts.minOf { it.lon }
-        val maxLon = allPts.maxOf { it.lon }
+    }
+    Canvas(modifier = modifier) {
+        val (simplifiedSegments, latBounds, lonBounds) = prepared ?: return@Canvas
+        val (minLat, maxLat) = latBounds
+        val (minLon, maxLon) = lonBounds
         val latSpan = (maxLat - minLat).coerceAtLeast(1e-4)
         val lonSpan = (maxLon - minLon).coerceAtLeast(1e-4)
         val scale = minOf(size.width / lonSpan, size.height / latSpan)
@@ -803,7 +854,7 @@ internal fun simplifyRecapSegment(
     if (current.size <= maxPoints) return current
     val step = (points.size - 1).toDouble() / (maxPoints - 1).toDouble()
     return List(maxPoints) { i ->
-        points[(i * step).roundToInt().coerceIn(0, points.lastIndex)]
+        points[(i * step).safeRoundToInt().coerceIn(0, points.lastIndex)]
     }
 }
 
@@ -863,8 +914,9 @@ private fun ScrubChart(
                 onDragEnd = { onScrub(-1) },
                 onDragCancel = { onScrub(-1) }
             ) { change, _ ->
+                if (size.width <= 0 || values.size < 2) return@detectHorizontalDragGestures
                 val frac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                onScrub((frac * (values.size - 1)).roundToInt())
+                onScrub((frac * (values.size - 1)).roundToInt().coerceIn(0, values.lastIndex))
             }
         }
     ) {
@@ -887,11 +939,14 @@ private fun ScrubChart(
 }
 
 private fun shareFile(context: android.content.Context, file: File, mimeType: String, title: String) {
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-    val intent = Intent(Intent.ACTION_SEND).apply {
-        type = mimeType
-        putExtra(Intent.EXTRA_STREAM, uri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    runCatching {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri(title, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, title))
     }
-    context.startActivity(Intent.createChooser(intent, title))
 }

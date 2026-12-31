@@ -27,7 +27,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clusternav.android.BuildConfig
 import com.clusternav.android.input.HandlebarCoordinator
 import com.clusternav.core.input.HandlebarButton
@@ -50,9 +50,9 @@ fun HandlebarButtonsScreen(
     showGroupActions: Boolean = BuildConfig.RELAY_HOST.isNotBlank(),
     onBack: () -> Unit
 ) {
-    val bindings by coordinator.bindings.collectAsState()
-    val lastPressed by coordinator.lastPressed.collectAsState()
-    val usesDashboard by coordinator.usesDashboardButtons.collectAsState()
+    val bindings by coordinator.bindings.collectAsStateWithLifecycle()
+    val lastPressed by coordinator.lastPressed.collectAsStateWithLifecycle()
+    val usesDashboard by coordinator.usesDashboardButtons.collectAsStateWithLifecycle()
 
     DisposableEffect(coordinator) {
         coordinator.learningMode = true

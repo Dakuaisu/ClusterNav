@@ -1,8 +1,8 @@
 package com.clusternav.android.ui.ride
 
 import android.content.Intent
-import android.net.Uri
 import android.text.format.DateFormat
+import androidx.core.net.toUri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -109,7 +110,8 @@ fun WeatherForecastChip(
     darkSurface: Boolean = false
 ) {
     val context = LocalContext.current
-    val time = DateFormat.getTimeFormat(context).format(Date(forecast.sample.arrivalMs))
+    val timeFormat = remember(context) { DateFormat.getTimeFormat(context) }
+    val time = remember(forecast.sample.arrivalMs, timeFormat) { timeFormat.format(Date(forecast.sample.arrivalMs)) }
     val summary = WeatherPresentation.summary(forecast.conditions, startTemperature)
     val largeText = LocalConfiguration.current.fontScale >= 1.5f
     val chipColor = if (darkSurface) Color(0xEE182233) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
@@ -172,9 +174,8 @@ fun WeatherAttribution(
         style = MaterialTheme.typography.bodySmall,
         color = if (darkSurface) Color(0xFF90CAF9) else MaterialTheme.colorScheme.primary,
         modifier = modifier.clickable {
-            try {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(WeatherPresentation.SOURCE_URL)))
-            } catch (_: Exception) {
+            runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW, WeatherPresentation.SOURCE_URL.toUri()))
             }
         }
     )

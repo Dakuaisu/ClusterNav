@@ -1,7 +1,11 @@
 package com.clusternav.android.ui.ride
 
+import android.content.ClipData
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -22,7 +26,9 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -33,18 +39,19 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -54,6 +61,7 @@ import androidx.core.content.FileProvider
 import com.clusternav.android.persistence.RidePlanStore
 import com.clusternav.android.persistence.RouteLibrary
 import com.clusternav.android.persistence.SavedRoute
+import com.clusternav.android.ui.theme.RidePalette
 import com.clusternav.core.destinations.RidePlan
 import com.clusternav.core.routing.ElevationProfile
 import com.clusternav.core.routing.GPXExport
@@ -61,7 +69,21 @@ import com.clusternav.core.routing.RouteWaypoint
 import com.clusternav.core.session.SavedRouteRef
 import java.io.File
 import java.util.Locale
-import kotlin.math.roundToInt
+
+internal fun gpxDisplayName(contentResolver: ContentResolver, uri: Uri, fallback: String): String {
+    val queried = runCatching {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && !cursor.isNull(idx)) cursor.getString(idx) else null
+            } else {
+                null
+            }
+        }
+    }.getOrNull()
+    val raw = queried?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/')
+    return raw?.substringBeforeLast('.')?.trim()?.ifBlank { fallback } ?: fallback
+}
 
 fun shareGpxContent(context: Context, name: String, gpxXml: String): Boolean = try {
     val shares = File(context.cacheDir, "shares").apply { mkdirs() }
@@ -75,6 +97,7 @@ fun shareGpxContent(context: Context, name: String, gpxXml: String): Boolean = t
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "application/gpx+xml"
         putExtra(Intent.EXTRA_STREAM, uri)
+        clipData = ClipData.newRawUri(safe, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(intent, "Share $safe").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -84,17 +107,17 @@ fun shareGpxContent(context: Context, name: String, gpxXml: String): Boolean = t
 }
 
 fun savedRouteDetailLine(route: SavedRoute): String {
-    var detail = formatDistance(route.distanceMetres.roundToInt())
+    var detail = formatDistance(route.distanceMetres.safeRoundToInt())
     val climb = route.elevation?.ascent
     if (climb != null && climb >= 50.0) {
-        detail += " · ${climb.roundToInt()} m of climbing"
+        detail += " · ${climb.safeRoundToInt()} m of climbing"
     }
     if (route.waypoints.isNotEmpty()) {
         val count = route.waypoints.size
         detail += " · $count ${if (count == 1) "pin" else "pins"}"
     }
     return if (route.longestGapMetres > 500.0) {
-        "$detail · has a ${formatDistance(route.longestGapMetres.roundToInt())} gap with no road shown"
+        "$detail · has a ${formatDistance(route.longestGapMetres.safeRoundToInt())} gap with no road shown"
     } else {
         detail
     }
@@ -106,9 +129,10 @@ fun RidePlansSection(
     onUsePlan: (RidePlan) -> Unit,
     onDeletePlan: (String) -> Unit
 ) {
-    val planList by planStore.plans.collectAsState()
+    val planList by planStore.plans.collectAsStateWithLifecycle()
     if (planList.items.isEmpty()) return
     val context = LocalContext.current
+    var confirmingDelete by remember { mutableStateOf<RidePlan?>(null) }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Ride plans", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -134,7 +158,7 @@ fun RidePlansSection(
                     IconButton(onClick = { shareGpxContent(context, plan.name, GPXExport.plan(plan)) }) {
                         Icon(Icons.Rounded.Share, contentDescription = "Share ${plan.name}")
                     }
-                    IconButton(onClick = { onDeletePlan(plan.id) }) {
+                    IconButton(onClick = { confirmingDelete = plan }) {
                         Icon(Icons.Rounded.Delete, contentDescription = "Delete ${plan.name}")
                     }
                 }
@@ -144,6 +168,25 @@ fun RidePlansSection(
             "A plan keeps the destination, stops and route choices. Sharing sends the places and their names; a friend opens the file in ClusterNav.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+    confirmingDelete?.let { plan ->
+        AlertDialog(
+            onDismissRequest = { confirmingDelete = null },
+            title = { Text("Delete ride plan?") },
+            text = { Text("Remove \"${plan.name}\" from your ride plans?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmingDelete = null
+                        onDeletePlan(plan.id)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = RidePalette.Danger, contentColor = Color.White)
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingDelete = null }) { Text("Cancel") }
+            }
         )
     }
 }
@@ -157,8 +200,8 @@ fun SavedRoutesSection(
     onRideRoute: (SavedRouteRef) -> Unit,
     onClearMessage: () -> Unit = {}
 ) {
-    val routes by routeLibrary.routes.collectAsState()
-    val problem by routeLibrary.problem.collectAsState()
+    val routes by routeLibrary.routes.collectAsStateWithLifecycle()
+    val problem by routeLibrary.problem.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var expandedId by remember { mutableStateOf<String?>(null) }
@@ -178,11 +221,7 @@ fun SavedRoutesSection(
                 is com.clusternav.android.persistence.GpxReadResult.Unreadable ->
                     onImportError("That file couldn't be opened.")
                 is com.clusternav.android.persistence.GpxReadResult.Ok -> {
-                    val displayName = uri.lastPathSegment
-                        ?.substringAfterLast('/')
-                        ?.substringBeforeLast('.')
-                        ?.ifBlank { "GPX route" }
-                        ?: "GPX route"
+                    val displayName = gpxDisplayName(context.contentResolver, uri, fallback = "GPX route")
                     onImportBytes(result.bytes, displayName)
                 }
             }
@@ -297,7 +336,13 @@ fun SavedRoutesSection(
         }
 
         OutlinedButton(
-            onClick = { picker.launch(arrayOf("application/gpx+xml", "application/xml", "text/xml", "*/*")) },
+            onClick = {
+                runCatching {
+                    picker.launch(arrayOf("application/gpx+xml", "application/xml", "text/xml", "*/*"))
+                }.onFailure {
+                    onImportError("No file picker is available on this phone.")
+                }
+            },
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -379,9 +424,9 @@ fun ElevationProfileCard(profile: ElevationProfile) {
                 }
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Up ${profile.ascent.roundToInt()} m", style = MaterialTheme.typography.bodySmall)
-                Text("Down ${profile.descent.roundToInt()} m", style = MaterialTheme.typography.bodySmall)
-                Text("Highest ${profile.highest.roundToInt()} m", style = MaterialTheme.typography.bodySmall)
+                Text("Up ${profile.ascent.safeRoundToInt()} m", style = MaterialTheme.typography.bodySmall)
+                Text("Down ${profile.descent.safeRoundToInt()} m", style = MaterialTheme.typography.bodySmall)
+                Text("Highest ${profile.highest.safeRoundToInt()} m", style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -431,7 +476,7 @@ fun RouteWaypointsCard(waypoints: List<RouteWaypoint>) {
                             Text(label, style = MaterialTheme.typography.bodySmall)
                         }
                         Text(
-                            formatDistance(pin.alongMetres.roundToInt()),
+                            formatDistance(pin.alongMetres.safeRoundToInt()),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

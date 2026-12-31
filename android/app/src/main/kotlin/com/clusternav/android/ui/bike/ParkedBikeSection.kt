@@ -27,7 +27,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,11 +39,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clusternav.android.location.AndroidLocationSource
 import com.clusternav.android.parked.ParkedBikeCoordinator
 import com.clusternav.android.persistence.ParkedBikeStore
 import com.clusternav.android.persistence.RideSettingsStore
 import com.clusternav.core.domain.RideClock
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -59,20 +60,28 @@ fun ParkedBikeSection(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val parked by parkedStore.parked.collectAsState()
-    val problem by parkedStore.problem.collectAsState()
-    val settings by settingsStore.settings.collectAsState()
-    val isLocating by (coordinator?.isLocating?.collectAsState() ?: remember { mutableStateOf(false) })
-    val latestSample by locationSource.latestSample.collectAsState()
+    val parked by parkedStore.parked.collectAsStateWithLifecycle()
+    val problem by parkedStore.problem.collectAsStateWithLifecycle()
+    val settings by settingsStore.settings.collectAsStateWithLifecycle()
+    val isLocatingFlow = remember(coordinator) { coordinator?.isLocating ?: MutableStateFlow(false) }
+    val isLocating by isLocatingFlow.collectAsStateWithLifecycle()
+    val latestSample by locationSource.latestSample.collectAsStateWithLifecycle()
     var bgGranted by remember { mutableStateOf(locationSource.hasBackgroundPermission()) }
     var showBgDisclosure by remember { mutableStateOf(false) }
-    val timeFmt = remember { SimpleDateFormat("d MMM, HH:mm", Locale.UK) }
+    val timeFmt = remember { SimpleDateFormat("d MMM, HH:mm", Locale.getDefault()) }
 
     val bgPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         bgGranted = granted || locationSource.hasBackgroundPermission()
         settingsStore.update { it.copy(parkedBackgroundSave = bgGranted) }
+    }
+    val finePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        if (locationSource.hasFinePermission()) {
+            bgPermissionLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        }
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -113,23 +122,30 @@ fun ParkedBikeSection(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = {
-                        val uri = String.format(
-                            Locale.ROOT,
-                            "geo:%f,%f?q=%f,%f(Parked%%20bike)",
-                            current.coordinate.latitude,
-                            current.coordinate.longitude,
-                            current.coordinate.latitude,
-                            current.coordinate.longitude
-                        ).toUri()
-                        val chooser = Intent.createChooser(Intent(Intent.ACTION_VIEW, uri), "Walk back to parked bike").apply {
-                            putExtra(
-                                Intent.EXTRA_EXCLUDE_COMPONENTS,
-                                arrayOf(ComponentName(context, MainActivity::class.java))
-                            )
-                        }
-                        runCatching {
-                            context.startActivity(chooser)
-                        }.onFailure {
+                        val geoIntent = Intent(
+                            Intent.ACTION_VIEW,
+                            String.format(
+                                Locale.ROOT,
+                                "geo:%f,%f?q=%f,%f(Parked%%20bike)",
+                                current.coordinate.latitude,
+                                current.coordinate.longitude,
+                                current.coordinate.latitude,
+                                current.coordinate.longitude
+                            ).toUri()
+                        )
+                        val externalHandlers = runCatching {
+                            context.packageManager.queryIntentActivities(geoIntent, 0)
+                                .any { it.activityInfo?.packageName != context.packageName }
+                        }.getOrDefault(false)
+                        if (externalHandlers) {
+                            val chooser = Intent.createChooser(geoIntent, "Walk back to parked bike").apply {
+                                putExtra(
+                                    Intent.EXTRA_EXCLUDE_COMPONENTS,
+                                    arrayOf(ComponentName(context, MainActivity::class.java))
+                                )
+                            }
+                            runCatching { context.startActivity(chooser) }
+                        } else {
                             val webUri = String.format(
                                 Locale.ROOT,
                                 "https://www.openstreetmap.org/?mlat=%f&mlon=%f#map=18/%f/%f",
@@ -236,7 +252,16 @@ fun ParkedBikeSection(
             confirmButton = {
                 Button(onClick = {
                     showBgDisclosure = false
-                    bgPermissionLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                    if (!locationSource.hasFinePermission()) {
+                        finePermissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
+                        )
+                    } else {
+                        bgPermissionLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                    }
                 }) { Text("Allow") }
             },
             dismissButton = {

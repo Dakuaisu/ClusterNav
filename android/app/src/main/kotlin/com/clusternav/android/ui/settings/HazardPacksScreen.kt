@@ -168,7 +168,13 @@ fun HazardPacksScreen(
             }
 
             Button(
-                onClick = { importer.launch(arrayOf("*/*")) },
+                onClick = {
+                    runCatching {
+                        importer.launch(arrayOf("*/*"))
+                    }.onFailure {
+                        problem = "No file picker is available on this phone."
+                    }
+                },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Import hazard data") }
             Text(

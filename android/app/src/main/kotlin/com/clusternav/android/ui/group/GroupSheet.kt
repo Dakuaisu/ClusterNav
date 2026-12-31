@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,15 +35,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.graphics.createBitmap
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.Locale
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -51,6 +53,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.clusternav.android.group.GroupRideController
+import com.clusternav.android.ui.theme.LocalRideSemanticColors
 import com.clusternav.android.ui.theme.RidePalette
 import com.clusternav.core.destinations.Coordinate
 import com.clusternav.core.group.GroupMessage
@@ -69,7 +72,8 @@ fun GroupSheet(
     onRideToMeet: ((Coordinate) -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val state by controller.ui.collectAsState()
+    val semantic = LocalRideSemanticColors.current
+    val state by controller.ui.collectAsStateWithLifecycle()
     var nameInput by remember { mutableStateOf(state.displayName) }
     var confirmingHelp by remember { mutableStateOf(false) }
 
@@ -84,6 +88,7 @@ fun GroupSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 12.dp),
@@ -94,7 +99,7 @@ fun GroupSheet(
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = warning,
-                        color = RidePalette.Warning,
+                        color = semantic.warning,
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(12.dp)
                     )
@@ -154,12 +159,12 @@ fun GroupSheet(
                 }
             } else {
                 Text(
-                    "Status: ${state.connection.name.lowercase()} · ${state.riders.size} other rider(s)",
+                    "Status: ${state.connection.name.lowercase(Locale.ROOT)} · ${state.riders.size} other rider(s)",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 state.separationWarning?.let {
-                    Text(it, color = RidePalette.Warning, fontWeight = FontWeight.SemiBold)
+                    Text(it, color = semantic.warning, fontWeight = FontWeight.SemiBold)
                 }
                 state.latestAlert?.let { alert ->
                     Card(modifier = Modifier.fillMaxWidth()) {
@@ -171,7 +176,7 @@ fun GroupSheet(
                             Text(
                                 alert,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = if (state.hasHelpAlert) RidePalette.Danger else MaterialTheme.colorScheme.primary,
+                                color = if (state.hasHelpAlert) semantic.danger else MaterialTheme.colorScheme.primary,
                                 fontWeight = if (state.hasHelpAlert) FontWeight.Bold else FontWeight.Normal,
                                 modifier = Modifier.weight(1f)
                             )
@@ -189,7 +194,7 @@ fun GroupSheet(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                val title = rider.name + (rider.role?.let { " · ${it.name.lowercase().replaceFirstChar(Char::uppercase)}" } ?: "")
+                                val title = rider.name + (rider.role?.let { " · ${it.name.lowercase(Locale.ROOT).replaceFirstChar { c -> c.titlecase(Locale.ROOT) }}" } ?: "")
                                 Text(title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
                                 Text(
                                     state.riderDistances[rider.id] ?: "Waiting for GPS",
@@ -223,7 +228,7 @@ fun GroupSheet(
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_TEXT, "Join my ClusterNav group ride: $link")
                             }
-                            context.startActivity(Intent.createChooser(send, "Share group invite"))
+                            runCatching { context.startActivity(Intent.createChooser(send, "Share group invite")) }
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -307,7 +312,7 @@ fun GroupSheet(
                             onClick = { controller.markHazard(kind) },
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(kind.wireValue.replaceFirstChar { it.uppercase() }, maxLines = 1)
+                            Text(kind.wireValue.replaceFirstChar { it.titlecase(Locale.ROOT) }, maxLines = 1)
                         }
                     }
                 }
@@ -317,14 +322,14 @@ fun GroupSheet(
                             onClick = { controller.markHazard(kind) },
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(kind.wireValue.replaceFirstChar { it.uppercase() }, maxLines = 1)
+                            Text(kind.wireValue.replaceFirstChar { it.titlecase(Locale.ROOT) }, maxLines = 1)
                         }
                     }
                 }
 
                 Text("Quick messages", style = MaterialTheme.typography.titleSmall)
                 if (state.noteIsWaiting) {
-                    Text("Waiting for relay confirmation…", style = MaterialTheme.typography.bodySmall, color = RidePalette.Warning)
+                    Text("Waiting for relay confirmation…", style = MaterialTheme.typography.bodySmall, color = semantic.warning)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(onClick = { controller.sendQuickNote(GroupQuickNote.FUEL) }, modifier = Modifier.weight(1f)) {
@@ -386,10 +391,12 @@ fun GroupSheet(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text("Route from ${plan.by}", modifier = Modifier.weight(1f))
-                            TextButton(onClick = {
-                                onFollowSharedPlan?.invoke(plan)
-                                onDismiss()
-                            }) { Text("Follow") }
+                            if (onFollowSharedPlan != null) {
+                                TextButton(onClick = {
+                                    onFollowSharedPlan(plan)
+                                    onDismiss()
+                                }) { Text("Follow") }
+                            }
                         }
                     }
                 }

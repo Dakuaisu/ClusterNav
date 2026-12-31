@@ -33,14 +33,46 @@ internal object GarageFormat {
         }.format(value)
 
     fun editable(value: Double): String =
-        String.format(Locale.ROOT, "%.3f", value).trimEnd('0').trimEnd('.')
+        NumberFormat.getNumberInstance(Locale.getDefault()).apply {
+            isGroupingUsed = false
+            maximumFractionDigits = 3
+            minimumFractionDigits = 0
+        }.format(value)
 
     fun currency(value: Double): String = runCatching {
         NumberFormat.getCurrencyInstance(Locale.getDefault()).format(value)
     }.getOrElse { number(value) }
 
-    fun parse(text: String): Double? =
-        text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
+    fun parse(text: String): Double? {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return null
+        val locale = Locale.getDefault()
+        val syms = java.text.DecimalFormatSymbols.getInstance(locale)
+        val dec = syms.decimalSeparator
+        val grp = syms.groupingSeparator
+        val normalized = if (grp.isWhitespace()) {
+            trimmed.replace('\u00A0', grp).replace('\u202F', grp).replace(' ', grp)
+        } else {
+            trimmed
+        }
+        val decEsc = Regex.escape(dec.toString())
+        val grpEsc = Regex.escape(grp.toString())
+        val groupedRegex = Regex("^[-+]?\\d{1,3}(?:$grpEsc\\d{2,3})*$grpEsc\\d{3}(?:$decEsc\\d+)?$")
+        val ungroupedRegex = Regex("^[-+]?\\d+(?:$decEsc\\d+)?$")
+        if (groupedRegex.matches(normalized) || ungroupedRegex.matches(normalized)) {
+            val localeFmt = NumberFormat.getNumberInstance(locale).apply { isGroupingUsed = true }
+            val pos = java.text.ParsePosition(0)
+            val parsed = localeFmt.parse(normalized, pos)?.toDouble()
+            if (parsed != null && pos.index == normalized.length && parsed.isFinite()) {
+                return parsed
+            }
+        }
+        val rootRegex = Regex("^[-+]?\\d+(?:\\.\\d+)?$")
+        if (rootRegex.matches(trimmed)) {
+            return trimmed.toDoubleOrNull()?.takeIf { it.isFinite() }
+        }
+        return null
+    }
 }
 
 @Composable

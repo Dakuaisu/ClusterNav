@@ -7,7 +7,7 @@ The full feature-by-feature scope is tracked in [android-parity.md](android-pari
 ## SDK and architecture decisions
 
 - **Minimum Android version: API 29 (Android 10).** Covers modern foreground service types (`connectedDevice`, `location`), system dark theme, hardware-backed Android Keystore RSA/AES, Jetpack Compose, Jetpack Glance, MapLibre Android, and `io.github.rallista:valhalla-mobile:0.6.6`, while remaining usable on older and budget phones commonly mounted on motorcycles.
-- **Compile SDK: API 37.2; Target SDK: API 36 (Android 16).** The latest stable Jetpack Compose, AndroidX Core and OkHttp AARs require compiling against API 37.2 headers, while `targetSdk = 36` keeps runtime behaviour aligned with Android 16 foreground service, Bluetooth runtime permission, and notification rules.
+- **Compile SDK: API 37.2; Target SDK: API 37 (Android 17).** The latest stable Jetpack Compose, AndroidX Core and OkHttp AARs require compiling against API 37.2 headers, and `targetSdk = 37` matches the `:app` and `:wear` Gradle builds.
 - **Application ID: `com.clusternav.android`.** Retains the `n250ride://` URL scheme and `https://<relayHost>/join#<secret>` invitation links for interoperability with the iPhone app and browser client.
 - **Two Gradle modules:**
   - `android/core`: pure Kotlin for the JVM with zero Android imports (counterpart of `Packages/RideCore`). Clocks and timers are injected so tests replay time deterministically.

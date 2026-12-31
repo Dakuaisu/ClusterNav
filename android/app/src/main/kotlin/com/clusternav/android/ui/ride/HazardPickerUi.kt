@@ -2,6 +2,7 @@ package com.clusternav.android.ui.ride
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -53,30 +54,33 @@ fun HazardPickerStrip(
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White.copy(alpha = 0.8f)
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                GroupMessage.HazardKind.entries.forEach { kind ->
-                    FilledTonalButton(
-                        onClick = {
-                            onSelect(kind)
-                            onDismiss()
-                        },
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = Color(0xFFFF9500),
-                            contentColor = Color.Black
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 52.dp)
-                    ) {
-                        Text(
-                            kind.displayTitle(),
-                            maxLines = 1,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold
-                        )
+            GroupMessage.HazardKind.entries.chunked(3).forEach { rowKinds ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    rowKinds.forEach { kind ->
+                        FilledTonalButton(
+                            onClick = {
+                                onSelect(kind)
+                                onDismiss()
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = Color(0xFFFF9500),
+                                contentColor = Color.Black
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Text(
+                                kind.displayTitle(),
+                                maxLines = 1,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }

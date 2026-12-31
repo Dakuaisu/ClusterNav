@@ -28,7 +28,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +39,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clusternav.android.ble.DashboardInspector
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -48,8 +48,8 @@ fun DashboardReportScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val inspector = remember { DashboardInspector(context.applicationContext, scope) }
-    val step by inspector.step.collectAsState()
-    val devices by inspector.devices.collectAsState()
+    val step by inspector.step.collectAsStateWithLifecycle()
+    val devices by inspector.devices.collectAsStateWithLifecycle()
     var pendingDevice by remember { mutableStateOf<DashboardInspector.Device?>(null) }
 
     val btPermissions = remember {
@@ -143,7 +143,7 @@ fun DashboardReportScreen(onBack: () -> Unit) {
                                 putExtra(Intent.EXTRA_SUBJECT, "ClusterNav unsupported dashboard report")
                                 putExtra(Intent.EXTRA_TEXT, s.reportJson)
                             }
-                            context.startActivity(Intent.createChooser(send, "Share report"))
+                            runCatching { context.startActivity(Intent.createChooser(send, "Share report")) }
                         }) { Text("Share report") }
                     }
                 }

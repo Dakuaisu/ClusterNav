@@ -37,7 +37,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -55,6 +54,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.createBitmap
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clusternav.android.vault.DocumentVault
 import com.clusternav.android.vault.VaultDocument
 import kotlinx.coroutines.Dispatchers
@@ -78,8 +78,8 @@ fun VaultDocumentViewer(
 ) {
     val context = LocalContext.current
     val view = LocalView.current
-    val state by vault.state.collectAsState()
-    val docs by vault.documents.collectAsState()
+    val state by vault.state.collectAsStateWithLifecycle()
+    val docs by vault.documents.collectAsStateWithLifecycle()
     val doc = if (isSceneActive && state == DocumentVault.State.UNLOCKED) {
         docs.firstOrNull { it.id == documentId }
     } else {

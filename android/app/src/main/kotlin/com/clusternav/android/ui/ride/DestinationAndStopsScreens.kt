@@ -10,12 +10,14 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -41,17 +43,20 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clusternav.android.navigation.PendingDestination
 import com.clusternav.android.persistence.SavedPlacesStore
 import com.clusternav.android.places.AndroidPlaceLookup
@@ -59,12 +64,23 @@ import com.clusternav.android.places.FoundPlace
 import com.clusternav.core.destinations.Coordinate
 import com.clusternav.core.destinations.DestinationInputParser
 import com.clusternav.core.destinations.DestinationParseResult
+import com.clusternav.core.destinations.FavouritesList
+import com.clusternav.core.destinations.SavedPlaces
 import com.clusternav.core.routing.StopPlanner
 import com.clusternav.core.session.DestinationProvenance
 import com.clusternav.core.session.Itinerary
 import com.clusternav.core.session.RideDestination
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.util.Locale
+
+private val RideDestinationsListSaver: Saver<List<RideDestination>, String> = Saver(
+    save = { Json.encodeToString(it) },
+    restore = { raw -> runCatching { Json.decodeFromString<List<RideDestination>>(raw) }.getOrDefault(emptyList()) }
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -80,17 +96,18 @@ fun DestinationConfirmationSheet(
     val existingFav = remember(pending.coordinate, savedPlacesStore) {
         savedPlacesStore?.favourites?.value?.matching(pending.coordinate) != null
     }
-    var label by remember(pending.coordinate) { mutableStateOf(pending.label) }
-    var saveAsFavourite by remember(pending.coordinate) { mutableStateOf(existingFav) }
-    var shortcut by remember(pending.coordinate) { mutableStateOf<ShortcutTarget?>(null) }
-    var stops by remember(pending.coordinate) { mutableStateOf(pending.stops) }
-    var editingStops by remember { mutableStateOf(false) }
+    var label by rememberSaveable(pending.coordinate) { mutableStateOf(pending.label) }
+    var saveAsFavourite by rememberSaveable(pending.coordinate) { mutableStateOf(existingFav) }
+    var shortcut by rememberSaveable(pending.coordinate) { mutableStateOf<ShortcutTarget?>(null) }
+    var stops by rememberSaveable(pending.coordinate, stateSaver = RideDestinationsListSaver) { mutableStateOf(pending.stops) }
+    var editingStops by rememberSaveable { mutableStateOf(false) }
     var confirmReplace by remember { mutableStateOf(false) }
 
-    val placesState = savedPlacesStore?.places?.collectAsState()?.value
+    val placesFlow = remember(savedPlacesStore) { savedPlacesStore?.places ?: MutableStateFlow(SavedPlaces()) }
+    val placesState by placesFlow.collectAsStateWithLifecycle()
     val shortcutOccupied = when (shortcut) {
-        ShortcutTarget.HOME -> placesState?.home != null
-        ShortcutTarget.WORK -> placesState?.work != null
+        ShortcutTarget.HOME -> placesState.home != null
+        ShortcutTarget.WORK -> placesState.work != null
         null -> false
     }
 
@@ -134,6 +151,7 @@ fun DestinationConfirmationSheet(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -155,13 +173,13 @@ fun DestinationConfirmationSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { saveAsFavourite = !saveAsFavourite }
+                        .toggleable(value = saveAsFavourite, role = Role.Switch, onValueChange = { saveAsFavourite = it })
                         .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text("Save as favourite", style = MaterialTheme.typography.titleSmall)
-                    Switch(checked = saveAsFavourite, onCheckedChange = { saveAsFavourite = it })
+                    Switch(checked = saveAsFavourite, onCheckedChange = null)
                 }
 
                 Text("Set as a one-tap shortcut", style = MaterialTheme.typography.titleSmall)
@@ -255,18 +273,21 @@ fun StopsEditorScreen(
     savedPlacesStore: SavedPlacesStore? = null
 ) {
     val scope = rememberCoroutineScope()
-    var stops by remember { mutableStateOf(initialStops) }
-    var searchQuery by remember { mutableStateOf("") }
+    var stops by rememberSaveable(stateSaver = RideDestinationsListSaver) { mutableStateOf(initialStops) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<FoundPlace>>(emptyList()) }
-    var newStopInput by remember { mutableStateOf("") }
-    var newStopLabel by remember { mutableStateOf("") }
+    var searchJob by remember { mutableStateOf<Job?>(null) }
+    var newStopInput by rememberSaveable { mutableStateOf("") }
+    var newStopLabel by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var proposedOrder by remember { mutableStateOf<List<RideDestination>?>(null) }
     var orderMessage by remember { mutableStateOf<String?>(null) }
 
-    val savedPlaces = savedPlacesStore?.let { store ->
-        val places = store.places.collectAsState().value
-        val favs = store.favourites.collectAsState().value
+    val placesFlow = remember(savedPlacesStore) { savedPlacesStore?.places ?: MutableStateFlow(SavedPlaces()) }
+    val favsFlow = remember(savedPlacesStore) { savedPlacesStore?.favourites ?: MutableStateFlow(FavouritesList()) }
+    val places by placesFlow.collectAsStateWithLifecycle()
+    val favs by favsFlow.collectAsStateWithLifecycle()
+    val savedPlaces = if (savedPlacesStore != null) {
         buildList {
             places.home?.let { add(it) }
             places.work?.let { add(it) }
@@ -277,7 +298,9 @@ fun StopsEditorScreen(
                 cand.coordinate != destination.coordinate &&
                     stops.none { it.coordinate == cand.coordinate }
             }
-    }.orEmpty()
+    } else {
+        emptyList()
+    }
 
     BackHandler(onBack = onBack)
 
@@ -299,6 +322,7 @@ fun StopsEditorScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .imePadding()
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -399,26 +423,33 @@ fun StopsEditorScreen(
             if (stops.size < Itinerary.MAX_STOPS) {
                 if (placeLookup != null) {
                     item {
+                        fun runStopSearch() {
+                            if (com.clusternav.core.group.GroupLink.looksLikeInvite(searchQuery)) {
+                                searchJob?.cancel()
+                                searchResults = emptyList()
+                                error = "That looks like a group invitation, not a place."
+                                return
+                            }
+                            searchJob?.cancel()
+                            searchJob = scope.launch {
+                                placeLookup.search(searchQuery)
+                                    .onSuccess {
+                                        searchResults = it
+                                        error = if (it.isEmpty()) "No matching place found." else null
+                                    }
+                                    .onFailure { error = it.message }
+                            }
+                        }
                         OutlinedTextField(
                             value = searchQuery,
-                            onValueChange = { searchQuery = it },
+                            onValueChange = {
+                                searchQuery = it
+                                searchResults = emptyList()
+                                error = null
+                            },
                             label = { Text("Search for a stop") },
                             trailingIcon = {
-                                IconButton(onClick = {
-                                    if (com.clusternav.core.group.GroupLink.looksLikeInvite(searchQuery)) {
-                                        searchResults = emptyList()
-                                        error = "That looks like a group invitation, not a place."
-                                        return@IconButton
-                                    }
-                                    scope.launch {
-                                        placeLookup.search(searchQuery)
-                                            .onSuccess {
-                                                searchResults = it
-                                                error = if (it.isEmpty()) "No matching place found." else null
-                                            }
-                                            .onFailure { error = it.message }
-                                    }
-                                }) {
+                                IconButton(onClick = { runStopSearch() }) {
                                     Icon(Icons.Rounded.Search, contentDescription = "Search stop")
                                 }
                             },
@@ -427,21 +458,7 @@ fun StopsEditorScreen(
                                 imeAction = androidx.compose.ui.text.input.ImeAction.Search
                             ),
                             keyboardActions = androidx.compose.foundation.text.KeyboardActions(
-                                onSearch = {
-                                    if (com.clusternav.core.group.GroupLink.looksLikeInvite(searchQuery)) {
-                                        searchResults = emptyList()
-                                        error = "That looks like a group invitation, not a place."
-                                    } else {
-                                        scope.launch {
-                                            placeLookup.search(searchQuery)
-                                                .onSuccess {
-                                                    searchResults = it
-                                                    error = if (it.isEmpty()) "No matching place found." else null
-                                                }
-                                                .onFailure { error = it.message }
-                                        }
-                                    }
-                                }
+                                onSearch = { runStopSearch() }
                             ),
                             modifier = Modifier.fillMaxWidth()
                         )

@@ -1081,6 +1081,7 @@ class OwnNavigationController(
             _ui.value = _ui.value.copy(freeRideMessage = blocker, asksAboutFreeRide = false)
             return
         }
+        coordinator.phoneStatus = coordinator.phoneStatus.copy(rawOverrides = emptyMap())
         if (recording) {
             settingsStore.update { it.copy(recordGpsTracks = true) }
         }
@@ -1551,6 +1552,7 @@ class OwnNavigationController(
         if (isOtherModeActive()) return
         val current = _ui.value
         val ctx = current.activeContext ?: return
+        coordinator.phoneStatus = coordinator.phoneStatus.copy(rawOverrides = emptyMap())
         if (current.isSimulating) {
             beginSimulationNavigation(ctx)
             return
@@ -1565,6 +1567,7 @@ class OwnNavigationController(
 
     fun startSimulationRide() {
         if (isOtherModeActive()) return
+        coordinator.phoneStatus = coordinator.phoneStatus.copy(rawOverrides = emptyMap())
         if (_ui.value.phase != OwnRidePhase.IDLE) {
             endRide(userEnded = true, openHistory = false)
         }
@@ -2368,6 +2371,10 @@ class OwnNavigationController(
         } else {
             rawJoin to false
         }
+    }
+
+    fun retryRoute() {
+        requestReroute(isExplicit = true)
     }
 
     private fun requestReroute(isExplicit: Boolean = false) {

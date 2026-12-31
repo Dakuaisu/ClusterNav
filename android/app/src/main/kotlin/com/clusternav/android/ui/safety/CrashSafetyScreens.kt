@@ -40,7 +40,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,12 +51,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clusternav.android.safety.CrashEmergencyDetails
 import com.clusternav.android.safety.CrashEmergencyStore
 import com.clusternav.android.safety.CrashIncident
 import com.clusternav.android.safety.CrashIncidentPhase
 import com.clusternav.android.safety.CrashMotionStatus
 import com.clusternav.android.safety.CrashWatch
+import com.clusternav.android.ui.theme.LocalRideSemanticColors
 import com.clusternav.android.ui.theme.RidePalette
 
 @Composable
@@ -70,6 +71,7 @@ fun CrashAlertScreen(
     onRequestGroupHelp: () -> Unit
 ) {
     val context = LocalContext.current
+    val semantic = LocalRideSemanticColors.current
     var confirmsCall by remember { mutableStateOf(false) }
 
     BackHandler(enabled = true) {
@@ -108,14 +110,14 @@ fun CrashAlertScreen(
                     Icon(
                         Icons.Rounded.Warning,
                         contentDescription = null,
-                        tint = RidePalette.Warning,
+                        tint = semantic.warning,
                         modifier = Modifier.size(40.dp)
                     )
                     Text(
                         text = if (incident.rehearsal) "Rehearsal" else "Possible crash",
                         style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.Bold,
-                        color = RidePalette.Warning
+                        color = semantic.warning
                     )
                 }
 
@@ -130,7 +132,7 @@ fun CrashAlertScreen(
                             Text(
                                 notificationProblem,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = RidePalette.Warning
+                                color = semantic.warning
                             )
                         }
                         Text(
@@ -232,14 +234,15 @@ fun CrashSafetySettingsScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    val enabled by crashWatch.enabled.collectAsState()
-    val monitoring by crashWatch.monitoring.collectAsState()
-    val motionStatus by crashWatch.motionStatus.collectAsState()
-    val notificationsAllowed by crashWatch.notificationsAllowed.collectAsState()
-    val stored by emergencyStore.details.collectAsState()
-    val problem by emergencyStore.problem.collectAsState()
-    val traceEnabled by crashWatch.trace.enabled.collectAsState()
-    val hasTrace by crashWatch.trace.hasTrace.collectAsState()
+    val semantic = LocalRideSemanticColors.current
+    val enabled by crashWatch.enabled.collectAsStateWithLifecycle()
+    val monitoring by crashWatch.monitoring.collectAsStateWithLifecycle()
+    val motionStatus by crashWatch.motionStatus.collectAsStateWithLifecycle()
+    val notificationsAllowed by crashWatch.notificationsAllowed.collectAsStateWithLifecycle()
+    val stored by emergencyStore.details.collectAsStateWithLifecycle()
+    val problem by emergencyStore.problem.collectAsStateWithLifecycle()
+    val traceEnabled by crashWatch.trace.enabled.collectAsStateWithLifecycle()
+    val hasTrace by crashWatch.trace.hasTrace.collectAsStateWithLifecycle()
 
     var showDisclosure by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
@@ -303,7 +306,7 @@ fun CrashSafetySettingsScreen(
                             Text(
                                 "Notifications are unavailable. A Lock Screen alert may not appear.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = RidePalette.Warning
+                                color = semantic.warning
                             )
                         }
                     }
@@ -365,10 +368,10 @@ fun CrashSafetySettingsScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Save emergency details") }
                     TextButton(onClick = { confirmClear = true }) {
-                        Text("Clear emergency details", color = RidePalette.Danger)
+                        Text("Clear emergency details", color = semantic.danger)
                     }
                     problem?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = RidePalette.Warning)
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = semantic.warning)
                     }
                     Text(
                         "Stored on this phone and excluded from backups when the phone allows it. A call or message is made only when you choose it.",

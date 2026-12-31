@@ -24,11 +24,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clusternav.android.persistence.RideSettingsStore
 import com.clusternav.android.voice.AndroidVoiceGuide
 
@@ -39,8 +39,8 @@ fun VoicePickerScreen(
     settingsStore: RideSettingsStore,
     onBack: () -> Unit
 ) {
-    val settings by settingsStore.settings.collectAsState()
-    val voices by voice.availableVoices.collectAsState()
+    val settings by settingsStore.settings.collectAsStateWithLifecycle()
+    val voices by voice.availableVoices.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) { voice.refreshVoices() }
 

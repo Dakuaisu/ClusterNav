@@ -1,11 +1,14 @@
 package com.clusternav.android.ui.ride
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -29,7 +32,9 @@ import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -50,19 +55,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.clusternav.android.navigation.OwnNavigationController
+import androidx.core.net.toUri
 import com.clusternav.android.navigation.OwnRidePhase
 import com.clusternav.android.navigation.OwnRideUiState
 import com.clusternav.android.persistence.IncomingItem
 import com.clusternav.android.ui.theme.RidePalette
 import com.clusternav.android.ui.theme.RideTheme
 import com.clusternav.core.session.RideHealth
-import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ActiveRideOverlay(
     state: OwnRideUiState,
@@ -86,13 +92,16 @@ fun ActiveRideOverlay(
     showGroupButton: Boolean = false,
     onOpenGroup: () -> Unit = {},
     onMarkHazard: ((com.clusternav.core.group.GroupMessage.HazardKind) -> Unit)? = null,
-    roadWarning: com.clusternav.android.hazards.RoadWarning? = null
+    roadWarning: com.clusternav.android.hazards.RoadWarning? = null,
+    onRetryRoute: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     var showBlockedSheet by remember { mutableStateOf(false) }
     var showDetailsSheet by remember { mutableStateOf(false) }
     var showHealthSheet by remember { mutableStateOf(false) }
     var showQueuedSheet by remember { mutableStateOf(false) }
     var showHazardPicker by remember { mutableStateOf(false) }
+    var confirmingEnd by remember { mutableStateOf(false) }
 
     if (showQueuedSheet) {
         BackHandler { showQueuedSheet = false }
@@ -154,7 +163,7 @@ fun ActiveRideOverlay(
     val estimate = state.labelledEstimate
     val isEstimate = estimate != null
     val shownStep = estimate?.step ?: currentStep
-    val kmh = if (eligible) state.speedMps?.let { (it * 3.6).roundToInt() } else null
+    val kmh = if (eligible) state.speedMps?.let { (it * 3.6).safeRoundToInt() } else null
     val canRepeat = eligible && state.voiceEnabled
 
     RideTheme(darkTheme = true) {
@@ -193,7 +202,7 @@ fun ActiveRideOverlay(
                                 Button(onClick = onContinueFromStop, modifier = Modifier.weight(1f)) {
                                     Text("Continue ride")
                                 }
-                                OutlinedButton(onClick = onEndRide) {
+                                OutlinedButton(onClick = { confirmingEnd = true }) {
                                     Text("End ride")
                                 }
                             }
@@ -223,7 +232,7 @@ fun ActiveRideOverlay(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                "${formatDistance(approach.metres.roundToInt())} to join your route. Turns begin when you reach it.",
+                                "${formatDistance(approach.metres.safeRoundToInt())} to join your route. Turns begin when you reach it.",
                                 color = Color.White.copy(alpha = 0.9f),
                                 style = MaterialTheme.typography.bodyMedium
                             )
@@ -289,7 +298,35 @@ fun ActiveRideOverlay(
 
                 RoadAlertBanner(warning = roadWarning)
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    state.sharpBend?.takeIf { currentStep != null && !isEstimate }?.let { bend ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (bend.isHeavy) Color(0xEEB91C1C) else Color(0xEEB45309)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Rounded.Warning, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = buildString {
+                                        append(if (bend.isHairpin) "Hairpin" else "Sharp bend")
+                                        append(if (bend.isLeft) " left" else " right")
+                                        append(" · ${bend.distanceMetres} m")
+                                    },
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+
                     eligibleSnapshot?.followingStep?.takeIf { currentStep != null && !isEstimate }?.let { next ->
                         Surface(
                             shape = RoundedCornerShape(14.dp),
@@ -312,31 +349,6 @@ fun ActiveRideOverlay(
                                     color = Color.White,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
-                    }
-
-                    state.sharpBend?.takeIf { currentStep != null && !isEstimate }?.let { bend ->
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (bend.isHeavy) Color(0xEEB91C1C) else Color(0xEEB45309)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(Icons.Rounded.Warning, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                Text(
-                                    text = buildString {
-                                        append(if (bend.isHairpin) "Hairpin" else "Sharp bend")
-                                        append(if (bend.isLeft) " left" else " right")
-                                        append(" · ${bend.distanceMetres} m")
-                                    },
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
                                 )
                             }
                         }
@@ -390,7 +402,7 @@ fun ActiveRideOverlay(
                                 fontSize = 20.sp
                             )
                             Text(
-                                state.altitudeMetres?.takeIf { eligible && !state.isSimulating }?.let { "${it.roundToInt()} m" } ?: "—",
+                                state.altitudeMetres?.takeIf { eligible && !state.isSimulating }?.let { "${it.safeRoundToInt()} m" } ?: "—",
                                 color = Color.White.copy(alpha = 0.7f),
                                 fontSize = 12.sp
                             )
@@ -409,7 +421,7 @@ fun ActiveRideOverlay(
                             )
                         }
                         FilledTonalButton(
-                            onClick = onEndRide,
+                            onClick = { confirmingEnd = true },
                             colors = ButtonDefaults.filledTonalButtonColors(
                                 containerColor = RidePalette.Danger.copy(alpha = 0.85f),
                                 contentColor = Color.White
@@ -439,12 +451,10 @@ fun ActiveRideOverlay(
                         Modifier.weight(1f),
                         onClick = onRecenter
                     )
-                    GloveButton(Icons.Rounded.Block, "Blocked", Modifier.weight(1f)) { showBlockedSheet = true }
-                    if (showGroupButton && onMarkHazard != null) {
-                        GloveButton(Icons.Rounded.Warning, "Hazard", Modifier.weight(1f)) { showHazardPicker = !showHazardPicker }
-                    }
                     if (showGroupButton) {
                         GloveButton(Icons.Rounded.Group, "Group", Modifier.weight(1f), onClick = onOpenGroup)
+                    } else {
+                        GloveButton(Icons.Rounded.Block, "Blocked", Modifier.weight(1f)) { showBlockedSheet = true }
                     }
                     GloveButton(Icons.Rounded.Info, "Details", Modifier.weight(1f)) { showDetailsSheet = true }
                 }
@@ -524,6 +534,26 @@ fun ActiveRideOverlay(
                             Text("Skip next stop")
                         }
                     }
+                    if (showGroupButton) {
+                        OutlinedButton(
+                            onClick = { showDetailsSheet = false; showBlockedSheet = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.Block, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Road blocked ahead")
+                        }
+                        if (onMarkHazard != null) {
+                            OutlinedButton(
+                                onClick = { showDetailsSheet = false; showHazardPicker = true },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Rounded.Warning, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Mark hazard")
+                            }
+                        }
+                    }
                     OutlinedButton(
                         onClick = { showDetailsSheet = false; onOpenSettings() },
                         modifier = Modifier.fillMaxWidth()
@@ -531,7 +561,7 @@ fun ActiveRideOverlay(
                         Text("Ride settings")
                     }
                     OutlinedButton(
-                        onClick = { showDetailsSheet = false; onEndRide() },
+                        onClick = { showDetailsSheet = false; confirmingEnd = true },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("End ride")
@@ -565,12 +595,53 @@ fun ActiveRideOverlay(
                                 FilledTonalButton(onClick = { showHealthSheet = false; onOpenBike() }) {
                                     Text("Open Bike tab")
                                 }
+                            RideHealth.Action.OPEN_SETTINGS ->
+                                FilledTonalButton(onClick = {
+                                    showHealthSheet = false
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(
+                                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                "package:${context.packageName}".toUri()
+                                            )
+                                        )
+                                    }
+                                }) {
+                                    Text("Open app settings")
+                                }
+                            RideHealth.Action.RETRY_ROUTE ->
+                                FilledTonalButton(onClick = { showHealthSheet = false; onRetryRoute() }) {
+                                    Text("Retry route")
+                                }
+                            RideHealth.Action.CONFIRM_LEG ->
+                                FilledTonalButton(onClick = { showHealthSheet = false; onContinueFromStop() }) {
+                                    Text("Continue ride")
+                                }
                             else -> Unit
                         }
                     }
                     Spacer(Modifier.height(16.dp))
                 }
             }
+        }
+        if (confirmingEnd) {
+            AlertDialog(
+                onDismissRequest = { confirmingEnd = false },
+                title = { Text("End this ride?") },
+                text = { Text("This stops your current navigation session.") },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            confirmingEnd = false
+                            onEndRide()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = RidePalette.Danger, contentColor = Color.White)
+                    ) { Text("End ride") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmingEnd = false }) { Text("Keep riding") }
+                }
+            )
         }
     }
 }
@@ -588,7 +659,7 @@ private fun GloveButton(
         color = if (enabled) Color(0xEE182030) else Color(0x88182030),
         modifier = modifier
             .height(58.dp)
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
@@ -596,7 +667,7 @@ private fun GloveButton(
             verticalArrangement = Arrangement.Center
         ) {
             val tint = if (enabled) Color.White else Color.White.copy(alpha = 0.4f)
-            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
             Text(label, color = tint, fontSize = 11.sp, maxLines = 1)
         }
     }

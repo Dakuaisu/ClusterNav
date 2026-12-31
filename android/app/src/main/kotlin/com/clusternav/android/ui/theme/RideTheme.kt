@@ -5,7 +5,34 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+
+@Immutable
+data class RideSemanticColors(
+    val warning: Color,
+    val success: Color,
+    val danger: Color,
+    val successContainer: Color
+)
+
+private val LightSemanticColors = RideSemanticColors(
+    warning = Color(0xFF9A5800),
+    success = Color(0xFF126B46),
+    danger = Color(0xFFDC2626),
+    successContainer = Color(0xFFD8F3E5)
+)
+
+private val DarkSemanticColors = RideSemanticColors(
+    warning = Color(0xFFFBBF24),
+    success = Color(0xFF34D399),
+    danger = Color(0xFFF87171),
+    successContainer = Color(0xFF0E3B2B)
+)
+
+val LocalRideSemanticColors = staticCompositionLocalOf { LightSemanticColors }
 
 object RidePalette {
     val Cobalt = Color(0xFF2E5EC4)
@@ -98,8 +125,11 @@ fun RideTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
-        content = content
-    )
+    val semanticColors = if (darkTheme) DarkSemanticColors else LightSemanticColors
+    CompositionLocalProvider(LocalRideSemanticColors provides semanticColors) {
+        MaterialTheme(
+            colorScheme = if (darkTheme) DarkColors else LightColors,
+            content = content
+        )
+    }
 }

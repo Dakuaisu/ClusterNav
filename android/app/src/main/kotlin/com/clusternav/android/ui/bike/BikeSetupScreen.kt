@@ -29,12 +29,15 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import java.util.Locale
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -103,6 +106,14 @@ class BikeReportsStore(directory: File) {
     }
 }
 
+private val BikeCapabilityReportSaver: Saver<BikeCapabilityReport, String> = Saver(
+    save = { Json.encodeToString(it) },
+    restore = { raw ->
+        runCatching { Json { ignoreUnknownKeys = true }.decodeFromString<BikeCapabilityReport>(raw) }
+            .getOrElse { BikeCapabilityReport(appVersion = BuildConfig.VERSION_NAME, dateEpochMs = System.currentTimeMillis()) }
+    }
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BikeSetupScreen(
@@ -113,27 +124,27 @@ fun BikeSetupScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    val state by bikeLink.state.collectAsState()
-    val connected by bikeLink.connectedBike.collectAsState()
-    val rememberedId by bikeLink.rememberedBikeId.collectAsState()
+    val state by bikeLink.state.collectAsStateWithLifecycle()
+    val connected by bikeLink.connectedBike.collectAsStateWithLifecycle()
+    val rememberedId by bikeLink.rememberedBikeId.collectAsStateWithLifecycle()
 
     val existingReport = remember(rememberedId) {
         rememberedId?.let { id -> reportsStore.load()[id] }
     }
-    var step by androidx.compose.runtime.saveable.rememberSaveable(rememberedId) {
+    var step by rememberSaveable(rememberedId) {
         mutableStateOf(if (existingReport != null) BikeSetupStep.REPORT else BikeSetupStep.PARKED)
     }
-    var report by remember(rememberedId) {
+    var report by rememberSaveable(rememberedId, stateSaver = BikeCapabilityReportSaver) {
         mutableStateOf(
             existingReport ?: BikeCapabilityReport(
                 appVersion = BuildConfig.VERSION_NAME,
-                statusProfile = coordinator.statusProfile?.name?.lowercase(),
+                statusProfile = coordinator.statusProfile?.name?.lowercase(Locale.ROOT),
                 dateEpochMs = System.currentTimeMillis()
             )
         )
     }
-    var clearRequestId by remember { mutableStateOf<Int?>(null) }
-    var stopFrameRequested by remember { mutableStateOf(false) }
+    var clearRequestId by rememberSaveable(rememberedId) { mutableStateOf<Int?>(null) }
+    var stopFrameRequested by rememberSaveable(rememberedId) { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(Unit) {
@@ -368,10 +379,10 @@ fun BikeSetupScreen(
                                 putExtra(Intent.EXTRA_SUBJECT, "ClusterNav dashboard report")
                                 putExtra(Intent.EXTRA_TEXT, report.shareText())
                             }
-                            context.startActivity(Intent.createChooser(send, "Share report"))
+                            runCatching { context.startActivity(Intent.createChooser(send, "Share report")) }
                         }) { Text("Share report") }
                         OutlinedButton(onClick = {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, BikeSetupCatalog.REPORT_FORM_URL.toUri()))
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, BikeSetupCatalog.REPORT_FORM_URL.toUri())) }
                         }) { Text("Open form") }
                     }
                     OutlinedButton(onClick = {
@@ -380,7 +391,7 @@ fun BikeSetupScreen(
                         clearRequestId = null
                         report = BikeCapabilityReport(
                             appVersion = BuildConfig.VERSION_NAME,
-                            statusProfile = coordinator.statusProfile?.name?.lowercase(),
+                            statusProfile = coordinator.statusProfile?.name?.lowercase(Locale.ROOT),
                             dateEpochMs = System.currentTimeMillis()
                         )
                     }) { Text("Start over") }
@@ -406,7 +417,7 @@ fun BikeSetupScreen(
                                 gatt = SetupObservation.PASS,
                                 writeMode = if (ready.info.navigationWriteMode == WriteMode.WITH_RESPONSE) "acknowledged" else "unacknowledged",
                                 maximumWrite = ready.info.maximumWriteLength,
-                                statusProfile = coordinator.statusProfile?.name?.lowercase(),
+                                statusProfile = coordinator.statusProfile?.name?.lowercase(Locale.ROOT),
                                 dashboard = connected?.profile?.id?.raw,
                                 model = connected?.modelName ?: connected?.profile?.name,
                                 osVersion = "Android ${Build.VERSION.RELEASE}",

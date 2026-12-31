@@ -36,7 +36,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +49,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.clusternav.android.ui.theme.LocalRideSemanticColors
 import com.clusternav.android.ui.theme.RidePalette
 import com.clusternav.android.vault.DocumentVault
 import com.clusternav.android.vault.VaultDocument
@@ -70,17 +71,18 @@ fun VaultScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val semantic = LocalRideSemanticColors.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
-    val state by vault.state.collectAsState()
-    val documents by vault.documents.collectAsState()
-    val missing by vault.missingDocuments.collectAsState()
-    val problem by vault.problem.collectAsState()
-    val deletionNeedsRetry by vault.deletionNeedsRetry.collectAsState()
+    val state by vault.state.collectAsStateWithLifecycle()
+    val documents by vault.documents.collectAsStateWithLifecycle()
+    val missing by vault.missingDocuments.collectAsStateWithLifecycle()
+    val problem by vault.problem.collectAsStateWithLifecycle()
+    val deletionNeedsRetry by vault.deletionNeedsRetry.collectAsStateWithLifecycle()
     val remindersEnabledFlow = remember(vault.reminders) { vault.reminders?.enabled ?: MutableStateFlow(false) }
     val reminderProblemFlow = remember(vault.reminders) { vault.reminders?.problem ?: MutableStateFlow(null) }
-    val remindersEnabled by remindersEnabledFlow.collectAsState()
-    val reminderProblem by reminderProblemFlow.collectAsState()
+    val remindersEnabled by remindersEnabledFlow.collectAsStateWithLifecycle()
+    val reminderProblem by reminderProblemFlow.collectAsStateWithLifecycle()
 
     var viewingId by remember { mutableStateOf<String?>(null) }
     var pendingImport by remember { mutableStateOf<VaultPendingImport?>(null) }
@@ -188,7 +190,7 @@ fun VaultScreen(
         ) {
             (problem ?: message)?.let { msg ->
                 Card(modifier = Modifier.fillMaxWidth()) {
-                    Text(msg, color = RidePalette.Warning, modifier = Modifier.padding(14.dp))
+                    Text(msg, color = semantic.warning, modifier = Modifier.padding(14.dp))
                 }
             }
             if (rebindSucceeded) {
@@ -262,7 +264,7 @@ fun VaultScreen(
                                     }
                                     TextButton(onClick = { editingDoc = doc }) { Text("Edit") }
                                     TextButton(onClick = { confirmingDeleteDoc = doc }) {
-                                        Text("Delete", color = RidePalette.Danger)
+                                        Text("Delete", color = semantic.danger)
                                     }
                                 }
                             }
@@ -321,7 +323,7 @@ fun VaultScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 reminderProblem?.let {
-                                    Text(it, style = MaterialTheme.typography.bodySmall, color = RidePalette.Warning)
+                                    Text(it, style = MaterialTheme.typography.bodySmall, color = semantic.warning)
                                 }
                             }
                         }
@@ -331,7 +333,7 @@ fun VaultScreen(
 
             if (vault.canDeleteAll) {
                 TextButton(onClick = { confirmingDeleteAll = true }) {
-                    Text("Delete all documents", color = RidePalette.Danger)
+                    Text("Delete all documents", color = semantic.danger)
                 }
             }
         }

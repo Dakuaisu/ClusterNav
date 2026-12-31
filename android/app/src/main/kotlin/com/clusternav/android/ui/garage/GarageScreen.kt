@@ -1,5 +1,11 @@
 package com.clusternav.android.ui.garage
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,7 +34,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,10 +41,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clusternav.android.garage.GarageReminders
 import com.clusternav.android.garage.GarageStore
+import com.clusternav.android.ui.theme.LocalRideSemanticColors
 import com.clusternav.android.ui.theme.RidePalette
 import com.clusternav.core.garage.FuelEntry
 import com.clusternav.core.garage.ServiceItem
@@ -56,12 +65,20 @@ fun GarageScreen(
     onOpenVault: () -> Unit,
     onBack: () -> Unit
 ) {
-    val bikes by store.bikes.collectAsState()
-    val selectedId by store.selectedBikeId.collectAsState()
-    val isBlocked by store.isBlocked.collectAsState()
-    val problem by store.problem.collectAsState()
-    val remindersOn by reminders.enabled.collectAsState()
-    val reminderProblem by reminders.problem.collectAsState()
+    val context = LocalContext.current
+    val semantic = LocalRideSemanticColors.current
+    val bikes by store.bikes.collectAsStateWithLifecycle()
+    val selectedId by store.selectedBikeId.collectAsStateWithLifecycle()
+    val isBlocked by store.isBlocked.collectAsStateWithLifecycle()
+    val problem by store.problem.collectAsStateWithLifecycle()
+    val remindersOn by reminders.enabled.collectAsStateWithLifecycle()
+    val reminderProblem by reminders.problem.collectAsStateWithLifecycle()
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        reminders.setEnabled(true, System.currentTimeMillis())
+    }
 
     val nowMs = System.currentTimeMillis()
     val selectedBike = bikes.firstOrNull { it.id == selectedId }
@@ -71,6 +88,7 @@ fun GarageScreen(
     var showFuel by remember { mutableStateOf(false) }
     var editingFuel by remember { mutableStateOf<FuelEntry?>(null) }
     var removingFuel by remember { mutableStateOf<FuelEntry?>(null) }
+    var removingService by remember { mutableStateOf<ServiceItem?>(null) }
     var showService by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var renameText by remember { mutableStateOf("") }
@@ -100,10 +118,10 @@ fun GarageScreen(
             problem?.let { msg ->
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(msg, color = RidePalette.Warning, style = MaterialTheme.typography.bodyMedium)
+                        Text(msg, color = semantic.warning, style = MaterialTheme.typography.bodyMedium)
                         if (store.isDiscardable) {
                             TextButton(onClick = { confirmingDiscard = true }) {
-                                Text("Discard stored garage", color = RidePalette.Danger)
+                                Text("Discard stored garage", color = semantic.danger)
                             }
                         }
                     }
@@ -115,14 +133,17 @@ fun GarageScreen(
                     Text(
                         "Service is due or coming up",
                         modifier = Modifier.padding(14.dp),
-                        color = RidePalette.Warning,
+                        color = semantic.warning,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
             }
 
             if (bikes.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     bikes.forEach { bike ->
                         FilterChip(
                             selected = bike.id == selectedId,
@@ -176,17 +197,16 @@ fun GarageScreen(
                                                 ServiceItem.Status.FINE -> "Up to date"
                                             },
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = if (status == ServiceItem.Status.FINE) MaterialTheme.colorScheme.onSurfaceVariant else RidePalette.Warning
+                                            color = if (status == ServiceItem.Status.FINE) MaterialTheme.colorScheme.onSurfaceVariant else semantic.warning
                                         )
                                     }
                                     TextButton(onClick = {
                                         store.completeService(item.id, selectedBike.id, System.currentTimeMillis())
                                         reminders.refreshDates(System.currentTimeMillis())
                                     }) { Text("Done") }
-                                    TextButton(onClick = {
-                                        store.removeService(item.id, selectedBike.id)
-                                        reminders.refreshDates(System.currentTimeMillis())
-                                    }) { Text("Remove", color = RidePalette.Danger) }
+                                    TextButton(onClick = { removingService = item }) {
+                                        Text("Remove", color = semantic.danger)
+                                    }
                                 }
                                 if (item.kind == ServiceItem.Kind.EngineOil) {
                                     val km = (item.everyKm ?: 5_000.0).toInt()
@@ -284,10 +304,22 @@ fun GarageScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Switch(checked = remindersOn, onCheckedChange = { reminders.setEnabled(it, System.currentTimeMillis()) })
+                        Switch(
+                            checked = remindersOn,
+                            onCheckedChange = { on ->
+                                if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                                    PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    reminders.setEnabled(on, System.currentTimeMillis())
+                                }
+                            }
+                        )
                     }
                     reminderProblem?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = RidePalette.Warning)
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = semantic.warning)
                     }
                 }
             }
@@ -346,6 +378,27 @@ fun GarageScreen(
                 ) { Text("Delete") }
             },
             dismissButton = { TextButton(onClick = { removingFuel = null }) { Text("Cancel") } }
+        )
+    }
+
+    removingService?.let { item ->
+        AlertDialog(
+            onDismissRequest = { removingService = null },
+            title = { Text("Remove service item?") },
+            text = { Text("Remove ${item.kind.title} from ${selectedBike?.name ?: "this bike"}?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        selectedBike?.let {
+                            store.removeService(item.id, it.id)
+                            reminders.refreshDates(System.currentTimeMillis())
+                        }
+                        removingService = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = RidePalette.Danger, contentColor = Color.White)
+                ) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { removingService = null }) { Text("Cancel") } }
         )
     }
 

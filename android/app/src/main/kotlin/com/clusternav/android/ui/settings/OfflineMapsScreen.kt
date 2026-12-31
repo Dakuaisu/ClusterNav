@@ -31,19 +31,23 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clusternav.android.navigation.OnDeviceRouter
 import com.clusternav.android.navigation.RouterState
 import com.clusternav.android.packs.OfflinePackStore
 import com.clusternav.android.packs.PackStatus
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -52,12 +56,13 @@ fun OfflineMapsScreen(
     router: OnDeviceRouter? = null,
     onBack: () -> Unit
 ) {
-    val routerState = router?.state?.collectAsState()?.value
-    val revision by store.revision.collectAsState()
-    val isFetching by store.isFetchingList.collectAsState()
-    val listProblem by store.listProblem.collectAsState()
-    val storeProblem by store.problem.collectAsState()
-    val usesMobileData by store.usesMobileData.collectAsState()
+    val routerStateFlow = remember(router) { router?.state ?: MutableStateFlow<RouterState?>(null) }
+    val routerState by routerStateFlow.collectAsStateWithLifecycle()
+    val revision by store.revision.collectAsStateWithLifecycle()
+    val isFetching by store.isFetchingList.collectAsStateWithLifecycle()
+    val listProblem by store.listProblem.collectAsStateWithLifecycle()
+    val storeProblem by store.problem.collectAsStateWithLifecycle()
+    val usesMobileData by store.usesMobileData.collectAsStateWithLifecycle()
     var message by remember { mutableStateOf<String?>(null) }
     var confirmRemoveRegion by remember { mutableStateOf<Pair<String, String>?>(null) }
     var confirmRemoveAll by remember { mutableStateOf(false) }
@@ -69,9 +74,12 @@ fun OfflineMapsScreen(
     // Read revision so state updates recompose this screen whenever transfer/install progress ticks.
     val installed = remember(revision) { store.installed }
     val offered = remember(revision) { store.offered }
+    val offeredById = remember(offered) { offered.flatMap { it.second }.associateBy { it.id } }
     val updates = remember(revision) { store.updates }
     val installedBytes = remember(revision) { store.installedBytes }
-    val freeBytes = remember(revision) { store.freeBytes }
+    val freeBytes by produceState<Long?>(initialValue = null, installed.size, offered.size) {
+        value = withContext(Dispatchers.IO) { store.freeBytes }
+    }
 
     Scaffold(
         topBar = {
@@ -142,11 +150,12 @@ fun OfflineMapsScreen(
                 }
             }
 
-            if (routerState is RouterState.Broken) {
+            val brokenRouter = routerState as? RouterState.Broken
+            if (brokenRouter != null) {
                 item {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            "Offline routing failed its self-check (error ${routerState.code}). Remove and re-download the region.",
+                            "Offline routing failed its self-check (error ${brokenRouter.code}). Remove and re-download the region.",
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(14.dp)
@@ -198,6 +207,7 @@ fun OfflineMapsScreen(
                         },
                         status = store.statusOf(region.id),
                         heldBack = store.heldBackReason(region.id),
+                        canDownload = offeredById[region.id]?.needsNewerApp != true,
                         onDownload = { message = store.download(region.id) },
                         onStop = { store.stop(region.id) },
                         onRemove = { confirmRemoveRegion = region.id to region.name }
@@ -299,16 +309,16 @@ private fun RegionCard(
                 when (status) {
                     PackStatus.Available -> Button(enabled = canDownload, onClick = onDownload) { Text("Download") }
                     is PackStatus.Downloading -> OutlinedButton(onClick = onStop) { Text("Stop") }
-                    is PackStatus.Stopped -> Button(onClick = onDownload) { Text("Resume") }
+                    is PackStatus.Stopped -> Button(enabled = canDownload, onClick = onDownload) { Text("Resume") }
                     PackStatus.Checking -> Text("Checking…", style = MaterialTheme.typography.labelMedium)
                     PackStatus.Installing -> Text("Installing…", style = MaterialTheme.typography.labelMedium)
                     is PackStatus.Installed -> Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (status.updateAvailable) {
-                            Button(onClick = onDownload) { Text("Update") }
+                            Button(enabled = canDownload, onClick = onDownload) { Text("Update") }
                         }
                         TextButton(onClick = onRemove) { Text("Remove") }
                     }
-                    is PackStatus.Failed -> Button(onClick = onDownload) { Text("Retry") }
+                    is PackStatus.Failed -> Button(enabled = canDownload, onClick = onDownload) { Text("Retry") }
                 }
             }
             when (status) {
