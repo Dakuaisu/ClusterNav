@@ -544,6 +544,7 @@ private struct ElevationSummary: View {
 
 private struct PreviewActions: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -590,6 +591,10 @@ private struct PreviewActions: View {
                 .font(.footnote)
                 .foregroundStyle(.orange)
                 .accessibilityIdentifier("startBlocked")
+            if model.locationAccessProblem() != nil, model.locationSettingsUseful,
+               let settings = URL(string: UIApplication.openSettingsURLString) {
+                Button("Open Settings") { openURL(settings) }
+            }
             recalculate
         case .idle:
             if model.previewExpired {
