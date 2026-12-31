@@ -43,7 +43,7 @@ struct ActiveRideView: View {
             if !model.blocked.isEmpty { Button("The road is open again") { model.reopenRoads() } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Finds a way round, and stays off that road until this ride ends.")
+            Text("Tries to avoid that road until this ride ends. If no route is found, the current route is kept.")
         }
         .modifier(EndRideQuestion(isPresented: $confirmingEnd))
     }
