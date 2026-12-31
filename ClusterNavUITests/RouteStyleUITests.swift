@@ -60,7 +60,12 @@ final class RouteStyleUITests: XCTestCase {
         app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "YES", "-disableLiveActivity", "YES",
                                 "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
-        openRideSettings(in: app, section: .routes)
+        openRideSettings(in: app)
+        let overview = XCTAttachment(screenshot: app.screenshot())
+        overview.name = "ride-settings-groups-large-text"
+        overview.lifetime = .keepAlways
+        add(overview)
+        openSettingsSection(in: app, section: .routes)
         let picker = app.buttons["curvinessPicker"]
         for _ in 0..<12 where !picker.isHittable { app.swipeUp() }
         XCTAssertTrue(picker.isHittable)
