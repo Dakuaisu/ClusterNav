@@ -1,0 +1,193 @@
+package com.clusternav.core.watch
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+@Serializable
+data class WatchScope(
+    val session: String,
+    val generation: Int
+)
+
+@Serializable
+data class WatchCrash(
+    val id: String,
+    val deadlineMs: Long? = null
+)
+
+@Serializable
+data class WatchSnapshot(
+    val stream: String,
+    val revision: Long,
+    val capturedAtMs: Long,
+    val scope: WatchScope? = null,
+    val symbol: String? = null,
+    val distance: String? = null,
+    val guidanceExpiresAtMs: Long? = null,
+    val crash: WatchCrash? = null,
+    val confirmedArrival: Boolean? = null
+) {
+    fun positionIsFresh(nowMs: Long): Boolean {
+        val expires = guidanceExpiresAtMs ?: return false
+        return scope != null && nowMs < expires
+    }
+
+    fun guidanceIsFresh(nowMs: Long): Boolean =
+        symbol != null && distance != null && positionIsFresh(nowMs)
+
+    fun currentCrash(nowMs: Long): WatchCrash? =
+        if (WatchTiming.isFresh(capturedAtMs, nowMs)) crash else null
+
+    fun directionAccessibilityLabel(): String = when (symbol) {
+        "arrow.turn.up.left", "arrow.up.left" -> "Turn left"
+        "arrow.turn.up.right", "arrow.up.right" -> "Turn right"
+        "arrow.uturn.left" -> "U-turn left"
+        "arrow.uturn.right" -> "U-turn right"
+        "arrow.triangle.merge" -> "Merge"
+        "arrow.triangle.turn.up.right.circle" -> "Roundabout"
+        "ferry" -> "Ferry"
+        "flag.checkered" -> if (confirmedArrival == true) "Arrived" else "Approaching destination"
+        "arrow.up" -> "Continue straight"
+        else -> "Follow directions on the phone"
+    }
+}
+
+@Serializable
+enum class WatchCue {
+    @SerialName("left") LEFT,
+    @SerialName("right") RIGHT,
+    @SerialName("maneuver") MANEUVER,
+    @SerialName("sharpBend") SHARP_BEND,
+    @SerialName("groupSOS") GROUP_SOS,
+    @SerialName("weather") WEATHER,
+    @SerialName("crash") CRASH,
+    @SerialName("distance") DISTANCE,
+    @SerialName("arrival") ARRIVAL,
+    @SerialName("stopped") STOPPED
+}
+
+@Serializable
+data class WatchEvent(
+    val id: String,
+    val sentAtMs: Long,
+    val snapshot: WatchSnapshot,
+    val cue: WatchCue
+)
+
+@Serializable
+data class WatchOkay(
+    val incident: String,
+    val sentAtMs: Long
+) {
+    fun isFresh(nowMs: Long): Boolean = WatchTiming.isFresh(sentAtMs, nowMs)
+}
+
+@Serializable
+sealed class WatchMessage {
+    @Serializable
+    @SerialName("snapshot")
+    data class Snapshot(val value: WatchSnapshot) : WatchMessage()
+
+    @Serializable
+    @SerialName("event")
+    data class Event(val value: WatchEvent) : WatchMessage()
+
+    @Serializable
+    @SerialName("okay")
+    data class Okay(val value: WatchOkay) : WatchMessage()
+}
+
+object WatchCodec {
+    val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = false
+        classDiscriminator = "type"
+    }
+
+    fun encode(message: WatchMessage): ByteArray =
+        json.encodeToString(WatchMessage.serializer(), message).toByteArray(Charsets.UTF_8)
+
+    fun decode(bytes: ByteArray): WatchMessage? =
+        runCatching { json.decodeFromString(WatchMessage.serializer(), bytes.toString(Charsets.UTF_8)) }.getOrNull()
+}
+
+object WatchTiming {
+    const val MIN_AGE_MS = -1_000L
+    const val MAX_AGE_MS = 5_000L
+
+    fun isFresh(sentAtMs: Long, nowMs: Long): Boolean {
+        val ageMs = try {
+            Math.subtractExact(nowMs, sentAtMs)
+        } catch (_: ArithmeticException) {
+            return false
+        }
+        return ageMs in MIN_AGE_MS..MAX_AGE_MS
+    }
+}
+
+class WatchInbox {
+    var snapshot: WatchSnapshot? = null
+        private set
+    private val recentEvents = ArrayDeque<String>()
+    private val recentEventSet = HashSet<String>()
+
+    fun receive(message: WatchMessage, nowMs: Long): WatchCue? = when (message) {
+        is WatchMessage.Snapshot -> {
+            accept(message.value, nowMs)
+            null
+        }
+        is WatchMessage.Event -> {
+            val event = message.value
+            if (!WatchTiming.isFresh(event.sentAtMs, nowMs) || event.id in recentEventSet) {
+                null
+            } else if (!accept(event.snapshot, nowMs)) {
+                null
+            } else {
+                val requiresFreshPosition = when (event.cue) {
+                    WatchCue.LEFT, WatchCue.RIGHT, WatchCue.MANEUVER,
+                    WatchCue.SHARP_BEND, WatchCue.DISTANCE, WatchCue.ARRIVAL -> true
+                    WatchCue.GROUP_SOS, WatchCue.WEATHER, WatchCue.CRASH, WatchCue.STOPPED -> false
+                }
+                if (requiresFreshPosition && !event.snapshot.positionIsFresh(nowMs)) {
+                    null
+                } else {
+                    recentEvents.addLast(event.id)
+                    recentEventSet.add(event.id)
+                    if (recentEvents.size > MAX_RECENT_EVENTS) {
+                        val dropped = recentEvents.removeFirst()
+                        recentEventSet.remove(dropped)
+                    }
+                    event.cue
+                }
+            }
+        }
+        is WatchMessage.Okay -> null
+    }
+
+    private fun accept(incoming: WatchSnapshot, nowMs: Long): Boolean {
+        val ageMs = try {
+            Math.subtractExact(nowMs, incoming.capturedAtMs)
+        } catch (_: ArithmeticException) {
+            return false
+        }
+        if (ageMs < WatchTiming.MIN_AGE_MS) return false
+        val current = snapshot
+        if (current != null) {
+            if (current.stream == incoming.stream) {
+                if (incoming.revision < current.revision) return false
+                if (incoming.revision == current.revision && incoming != current) return false
+            } else {
+                if (incoming.capturedAtMs <= current.capturedAtMs) return false
+                recentEvents.clear()
+                recentEventSet.clear()
+            }
+        }
+        snapshot = incoming
+        return true
+    }
+
+    companion object {
+        const val MAX_RECENT_EVENTS = 256
+    }
+}

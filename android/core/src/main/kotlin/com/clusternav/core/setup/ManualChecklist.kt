@@ -63,7 +63,9 @@ object ManualChecklistCatalog {
         phoneStatus(statusProfile),
         alerts(),
         arrows(),
-        crashSafety()
+        crashSafety(),
+        androidAutoSafety(),
+        watchSafety()
     )
 
     fun releaseGateSummary(sections: List<Section>, results: Map<String, Result>): Pair<Int, Int> {
@@ -229,6 +231,27 @@ object ManualChecklistCatalog {
             Check("crash.rehearsal", "Local rehearsal", "Alarm sounds, countdown ticks, tapping I'm OK stops it, and nothing is sent to group or contacts."),
             Check("crash.medical", "Lock Screen medical line", "Appears only when opted in and only on a real incident (never rehearsal)."),
             Check("crash.manual_help", "Manual emergency actions", "Call confirms before opening the dialer; Message opens SMS composer; Group help sends only when tapped.")
+        )
+    )
+
+    private fun androidAutoSafety(): Section = Section(
+        title = "Android Auto (vehicle / Desktop Head Unit)",
+        footer = "Untested on a real vehicle. Disconnect must never stop the phone ride.",
+        checks = listOf(
+            Check("auto.preview", "Route preview & start", "Destinations show Shortcuts, Favourites, Recent, and Saved routes; selecting starts preview and Start navigates."),
+            Check("auto.disconnect", "Disconnect preserves phone ride", "Unplugging or closing Android Auto leaves the phone ride running."),
+            Check("auto.crash", "Real crash alert only", "Real incident shows I'm OK / Hide alert; rehearsal never appears on Android Auto."),
+            Check("auto.sos", "Group SOS survives ride end", "Active Group SOS alert remains at the front after ending guidance.")
+        )
+    )
+
+    private fun watchSafety(): Section = Section(
+        title = "Wear OS companion (optional build)",
+        footer = "Only present in -PwatchCompanion=true builds. Default :app build has zero Play Services.",
+        checks = listOf(
+            Check("watch.haptics", "Turn and hazard haptics", "Turn cues pulse only when watch navigation is active; arrival step sends manoeuvre cue."),
+            Check("watch.crash", "Double-pulse crash alert", "Two failure pulses at 0 s and 1 s; stops pulse 2 if acknowledged or stopped."),
+            Check("watch.okay", "I'm OK acknowledgement", "Only fresh, reachable real incidents can be acknowledged from the watch.")
         )
     )
 }

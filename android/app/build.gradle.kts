@@ -170,6 +170,12 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+
+    sourceSets {
+        getByName("main") {
+            kotlin.directories.add(if (watchCompanionEnabled) "src/watchCompanion/kotlin" else "src/noWatch/kotlin")
+        }
+    }
 }
 
 androidComponents {
@@ -207,6 +213,9 @@ dependencies {
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.car.app)
     implementation(libs.androidx.car.app.projected)
+    if (watchCompanionEnabled) {
+        implementation(libs.play.services.wearable)
+    }
 
     implementation(libs.okhttp)
     implementation(libs.maplibre)

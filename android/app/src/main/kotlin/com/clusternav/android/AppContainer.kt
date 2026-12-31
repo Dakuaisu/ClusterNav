@@ -53,6 +53,8 @@ import com.clusternav.android.places.ShortLinkExpander
 import com.clusternav.android.status.PhoneStatusProvider
 import com.clusternav.android.ui.bike.BikeReportsStore
 import com.clusternav.android.voice.AndroidVoiceGuide
+import com.clusternav.android.watch.WatchCoordinator
+import com.clusternav.android.watch.WatchLinkFactory
 import com.clusternav.android.weather.OpenMeteoWeatherClient
 import com.clusternav.android.weather.RouteWeatherCoordinator
 import com.clusternav.android.widgets.WidgetSnapshotStore
@@ -210,6 +212,14 @@ class AppContainer(
         sendAllGood = { rider ->
             groupRide.say(com.clusternav.core.input.GroupQuickNote.ALL_GOOD, forRider = rider)
         }
+    )
+    val watchLink = WatchLinkFactory.create(appContext)
+    val watchCoordinator = WatchCoordinator(
+        companion = companionCoordinator,
+        clock = clock,
+        currentIncident = { crashWatch.incident.value },
+        acknowledgeCrash = { crashWatch.okay(it) },
+        link = watchLink
     )
     val parkedBikeCoordinator = ParkedBikeCoordinator(
         store = parkedBikeStore,
@@ -603,6 +613,7 @@ class AppContainer(
             DiagnosticsLog.Event.AppLaunched(live = !settingsStore.settings.value.simulationMode),
             clock.now
         )
+        watchLink.start()
         bikeLink.connectRemembered(automatically = true)
     }
 

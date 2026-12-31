@@ -17,3 +17,4 @@ dependencyResolutionManagement {
 rootProject.name = "ClusterNav"
 include(":core")
 include(":app")
+include(":wear")
