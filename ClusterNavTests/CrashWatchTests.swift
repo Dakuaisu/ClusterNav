@@ -193,4 +193,16 @@ struct CrashWatchTests {
         h.watch.refreshMotionStatus()
         #expect(h.watch.monitoring && h.motion.starts == 2)
     }
+
+    @Test func notificationSettingsCanChangeWithoutAnotherPermissionPrompt() {
+        let h = CrashWatchHarness()
+        h.watch.setEnabled(true)
+        #expect(h.notifications.permissionRequests == 1 && h.watch.notificationsAllowed == true)
+        h.notifications.allowed = false
+        h.watch.refreshNotificationStatus()
+        #expect(h.watch.notificationsAllowed == false && h.notifications.permissionRequests == 1)
+        h.notifications.allowed = true
+        h.watch.refreshNotificationStatus()
+        #expect(h.watch.notificationsAllowed == true && h.notifications.permissionRequests == 1)
+    }
 }

@@ -41,6 +41,7 @@ final class CrashWatch {
     @ObservationIgnored private var detector = CrashDetector()
     @ObservationIgnored private var timer: TimerToken?
     @ObservationIgnored private var notificationIncident: UUID?
+    @ObservationIgnored private var notificationRevision = 0
     @ObservationIgnored private var helpInFlight: UUID?
     @ObservationIgnored private var acknowledgedDuringHelp: UUID?
     @ObservationIgnored private var helpMembership: (incident: UUID, rider: UUID)?
@@ -86,8 +87,13 @@ final class CrashWatch {
         guard enabled != on else { return }
         enabled = on
         defaults.set(on, forKey: Self.enabledKey)
+        notificationRevision += 1
+        let revision = notificationRevision
         if on {
-            notifications.requestPermission { [weak self] allowed in self?.notificationsAllowed = allowed }
+            notifications.requestPermission { [weak self] allowed in
+                guard let self, enabled, notificationRevision == revision else { return }
+                notificationsAllowed = allowed
+            }
         } else if let incident, !incident.rehearsal, incident.phase == .countdown {
             dismiss(incident)
         }
@@ -197,6 +203,16 @@ final class CrashWatch {
     }
 
     func refreshMotionStatus() { statusChanged(motion.status) }
+
+    func refreshNotificationStatus() {
+        guard enabled else { return }
+        notificationRevision += 1
+        let revision = notificationRevision
+        notifications.permissionStatus { [weak self] allowed in
+            guard let self, enabled, notificationRevision == revision else { return }
+            notificationsAllowed = allowed
+        }
+    }
 
     private func schedule(_ id: UUID) {
         timer?.cancel()
