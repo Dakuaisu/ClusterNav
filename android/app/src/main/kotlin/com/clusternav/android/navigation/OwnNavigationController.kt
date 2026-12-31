@@ -428,6 +428,7 @@ class OwnNavigationController(
         } else {
             cancelPendingRoute()
             retireOperation()
+            _ui.value = _ui.value.copy(isSimulating = false)
         }
         waitingPlan = null
         location.release(LocationOwner.RIDE_TAB)
@@ -475,7 +476,8 @@ class OwnNavigationController(
                 stops = stops.take(Itinerary.MAX_STOPS),
                 inboxItemId = inboxItemId
             ),
-            routeError = null
+            routeError = null,
+            isSimulating = false
         )
     }
 
@@ -542,7 +544,8 @@ class OwnNavigationController(
             joinsNearest = false,
             activeElevation = null,
             activeWaypoints = emptyList(),
-            savedRoutesLeadingToDestination = emptyList()
+            savedRoutesLeadingToDestination = emptyList(),
+            isSimulating = false
         )
     }
 
@@ -913,6 +916,7 @@ class OwnNavigationController(
             phase = OwnRidePhase.FREE_RIDE,
             asksAboutFreeRide = false,
             freeRideMessage = null,
+            isSimulating = false,
             freeRide = FreeRideState(
                 rideId = rideId,
                 startedAtMs = nowMs,
@@ -1119,6 +1123,7 @@ class OwnNavigationController(
                 }
                 onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.RouteRequest(denial))
                 restorePreviewInboxItem()
+                _ui.value = _ui.value.copy(isSimulating = false)
                 return
             }
         }
@@ -1343,6 +1348,7 @@ class OwnNavigationController(
         coordinator.bend = null
         voice.newRoute()
         if (isNewRide) {
+            _ui.value = _ui.value.copy(isSimulating = false)
             consumePreviewInboxItem()
             lastAdmittedFix = location.latestFix.value
             val isResuming = resumingRideId == ctx.id
@@ -1619,7 +1625,7 @@ class OwnNavigationController(
         blockedRoads.clear()
         heldRoutes?.blockedFor(ctx.id, clock.wallNowMs)?.let { blockedRoads.addAll(it) }
         rideStartedAtMs = origStartMs
-        _ui.value = _ui.value.copy(recoveryOffer = null, blockedRoadsCount = blockedRoads.size)
+        _ui.value = _ui.value.copy(recoveryOffer = null, blockedRoadsCount = blockedRoads.size, isSimulating = false)
 
         if (ctx.phase == LegPhase.AT_STOP) {
             cancelPendingRoute()

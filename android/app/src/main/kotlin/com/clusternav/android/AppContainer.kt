@@ -193,6 +193,7 @@ class AppContainer(
     private var activeRideId: RideId? = null
     private var activeRideArrived = false
     private var activeRideStartedAtMs = 0L
+    private var activeRideSimulated = false
 
     init {
         ownNavigation.isOtherModeActive = { googleMapsBridge.isRunning.value }
@@ -276,7 +277,8 @@ class AppContainer(
 
         ownNavigation.onRideStarted = { ctx ->
             val s = settingsStore.settings.value
-            if (!s.simulationMode && !ownNavigation.ui.value.isSimulating) {
+            activeRideSimulated = s.simulationMode || ownNavigation.ui.value.isSimulating
+            if (!activeRideSimulated) {
                 val nowMs = clock.wallNowMs
                 activeRideId = ctx.id
                 activeRideArrived = false
@@ -302,7 +304,7 @@ class AppContainer(
         }
         ownNavigation.onRideAdmittedFix = { admitted ->
             val rideId = activeRideId
-            if (rideId != null && !settingsStore.settings.value.simulationMode && !ownNavigation.ui.value.isSimulating) {
+            if (rideId != null && !activeRideSimulated) {
                 val nowMs = clock.wallNowMs
                 if (settingsStore.settings.value.recordRideHistory) {
                     historyStore.add(rideId, admitted.fix, nowMs)
@@ -311,7 +313,7 @@ class AppContainer(
         }
         ownNavigation.onRideLocationSample = { sample ->
             val rideId = activeRideId
-            if (rideId != null && !settingsStore.settings.value.simulationMode && !ownNavigation.ui.value.isSimulating && settingsStore.settings.value.recordGpsTracks) {
+            if (rideId != null && !activeRideSimulated && settingsStore.settings.value.recordGpsTracks) {
                 trackStore.add(
                     rideId,
                     TrackPoint(
@@ -330,7 +332,8 @@ class AppContainer(
         }
         ownNavigation.onRideResumed = { ctx, startedAtMs ->
             val s = settingsStore.settings.value
-            if (!s.simulationMode) {
+            activeRideSimulated = s.simulationMode || ownNavigation.ui.value.isSimulating
+            if (!activeRideSimulated) {
                 activeRideId = ctx.id
                 activeRideArrived = false
                 activeRideStartedAtMs = startedAtMs
@@ -350,10 +353,12 @@ class AppContainer(
                         trackStore.begin(ctx.id, startedAtMs = startedAtMs, about = about)
                     }
                 }
+            } else {
+                activeRideId = null
             }
         }
         ownNavigation.onRideCompleted = { ctx, startedAtMs, _ ->
-            if (!settingsStore.settings.value.simulationMode && !ownNavigation.ui.value.isSimulating) {
+            if (!activeRideSimulated) {
                 val nowMs = clock.wallNowMs
                 val start = if (activeRideStartedAtMs > 0L) activeRideStartedAtMs else startedAtMs
                 val elapsedSec = ((nowMs - start) / 1000.0).coerceAtLeast(0.0)
@@ -373,6 +378,7 @@ class AppContainer(
             activeRideId = null
             activeRideArrived = false
             activeRideStartedAtMs = 0L
+            activeRideSimulated = false
         }
         ownNavigation.onRideEnded = {
             activeRideId?.let { id ->
@@ -382,6 +388,7 @@ class AppContainer(
             activeRideId = null
             activeRideArrived = false
             activeRideStartedAtMs = 0L
+            activeRideSimulated = false
             parkedBikeCoordinator.rideEnds(locationSource.latestSample.value)
             groupRide.leaveGroup()
         }
@@ -393,11 +400,13 @@ class AppContainer(
             activeRideId = null
             activeRideArrived = false
             activeRideStartedAtMs = 0L
+            activeRideSimulated = false
             parkedBikeCoordinator.rideEnds(locationSource.latestSample.value)
         }
         ownNavigation.onFreeRideStarted = { rideId, startedAtMs, recording ->
             val s = settingsStore.settings.value
-            if (recording && !s.simulationMode) {
+            activeRideSimulated = s.simulationMode || ownNavigation.ui.value.isSimulating
+            if (recording && !activeRideSimulated) {
                 activeRideId = rideId
                 activeRideArrived = false
                 activeRideStartedAtMs = startedAtMs
@@ -416,7 +425,7 @@ class AppContainer(
             val nowMs = clock.wallNowMs
             val s = settingsStore.settings.value
             var savedAny = false
-            if (recording && !s.simulationMode && elapsedSec >= 60.0) {
+            if (recording && !activeRideSimulated && elapsedSec >= 60.0) {
                 if (s.recordRideHistory) {
                     val sum = historyStore.finish(rideId, RideSummary.Outcome.COMPLETED, nowMs)
                     if (sum != null) savedAny = true
@@ -432,6 +441,7 @@ class AppContainer(
             activeRideId = null
             activeRideArrived = false
             activeRideStartedAtMs = 0L
+            activeRideSimulated = false
             parkedBikeCoordinator.rideEnds(locationSource.latestSample.value)
             groupRide.leaveGroup()
             savedAny

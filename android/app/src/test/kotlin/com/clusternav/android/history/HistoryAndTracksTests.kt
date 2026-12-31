@@ -35,6 +35,7 @@ import org.robolectric.annotation.Config
 import java.nio.file.Files
 import kotlin.time.Duration.Companion.seconds
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w411dp-h915dp-xxhdpi")
 class HistoryAndTracksTests {
@@ -335,5 +336,116 @@ class HistoryAndTracksTests {
         assertNotNull(trimmed)
         assertTrue("Trimmed distance (${trimmed!!.distanceMetres}) must be shorter than full (~4447 m)", trimmed.distanceMetres in 2_000.0..3_500.0)
         dir.deleteRecursively()
+    }
+
+    @Test
+    fun simulationFlagLatchesAtRideStartAndResetsOnEveryPreviewExit() {
+        val ctx = ApplicationProvider.getApplicationContext<Application>()
+        org.robolectric.Shadows.shadowOf(ctx).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        val lm = org.robolectric.Shadows.shadowOf(ctx.getSystemService(android.content.Context.LOCATION_SERVICE) as android.location.LocationManager)
+        lm.setProviderEnabled(android.location.LocationManager.GPS_PROVIDER, true)
+        val dir = Files.createTempDirectory("sim-latch-").toFile()
+        try {
+            val clock = com.clusternav.core.domain.ManualClock(initialWallMs = 1_767_000_000_000L)
+            val container = com.clusternav.android.AppContainer(ctx, clock)
+            container.historyStore.clearAll()
+            container.trackStore.clearAll()
+            container.locationSource.setForeground(true)
+            container.settingsStore.update {
+                it.copy(
+                    simulationMode = false,
+                    recordRideHistory = true,
+                    recordGpsTracks = true,
+                    recoveryEnabled = true
+                )
+            }
+            val tiles = com.clusternav.android.navigation.FakeRawRouteEngine.sampleTiles(java.io.File(dir, "tiles"))
+            val scope = kotlinx.coroutines.test.TestScope(kotlinx.coroutines.test.UnconfinedTestDispatcher())
+            val nav = com.clusternav.android.navigation.OwnNavigationController(
+                ctx, clock, container.locationSource,
+                com.clusternav.android.navigation.OnDeviceRouter(
+                    com.clusternav.android.navigation.FakeRoutingPackSource(tiles),
+                    com.clusternav.android.navigation.FakeRawRouteEngine(),
+                    scope
+                ),
+                com.clusternav.android.packs.OfflinePackStore(java.io.File(dir, "packs"), null, scope = scope),
+                container.coordinator, container.bikeLink, container.settingsStore, container.recoveryStore,
+                container.ownNavigation.voice, scope
+            )
+            nav.onRideStarted = container.ownNavigation.onRideStarted
+            nav.onRideAdmittedFix = container.ownNavigation.onRideAdmittedFix
+            nav.onRideLocationSample = container.ownNavigation.onRideLocationSample
+            nav.onRideResumed = container.ownNavigation.onRideResumed
+            nav.onRideCompleted = container.ownNavigation.onRideCompleted
+            nav.onRideEnded = container.ownNavigation.onRideEnded
+            nav.onFreeRideStarted = container.ownNavigation.onFreeRideStarted
+            nav.onFreeRideEnded = container.ownNavigation.onFreeRideEnded
+
+            val baseNanos = android.os.SystemClock.elapsedRealtimeNanos() + 2_000_000_000L
+            container.locationSource.acquire(com.clusternav.android.location.LocationOwner.PLANNING)
+            lm.simulateLocation(com.clusternav.android.navigation.makeGpsLocation(28.6000, 77.2000, clock.wallNowMs, accuracyM = 8f, elapsedNanos = baseNanos))
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+
+            // 1. Turning simulationMode ON during Just ride must NOT discard recording at end.
+            nav.startFreeRide(recording = true)
+            val freeId = nav.ui.value.freeRide!!.rideId
+            container.settingsStore.update { it.copy(simulationMode = true) }
+            clock.advance(75.seconds)
+            lm.simulateLocation(com.clusternav.android.navigation.makeGpsLocation(28.6010, 77.2010, clock.wallNowMs, accuracyM = 8f, elapsedNanos = baseNanos + 75_000_000_000L))
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            nav.endFreeRide()
+            assertTrue("Just ride recording must survive mid-ride simulationMode toggle", container.historyStore.rides.value.any { it.id == freeId })
+            assertTrue("Just ride track must survive mid-ride simulationMode toggle", container.trackStore.tracks.value.any { it.rideId == freeId })
+
+            // 2. Turning simulationMode ON during guided ride must NOT discard recording at end.
+            container.settingsStore.update { it.copy(simulationMode = false) }
+            nav.planTo(com.clusternav.core.session.RideDestination(coordinate = Coordinate.of(28.6100, 77.2050)!!, label = "Cafe", provenance = com.clusternav.core.session.DestinationProvenance.MANUAL))
+            val deadline = System.currentTimeMillis() + 3_000L
+            while (nav.ui.value.candidates.isEmpty() && System.currentTimeMillis() < deadline) {
+                Thread.sleep(15)
+            }
+            assertTrue(nav.ui.value.candidates.isNotEmpty())
+            nav.startSelectedRoute()
+            val guidedId = nav.ui.value.activeContext!!.id
+            container.settingsStore.update { it.copy(simulationMode = true) }
+            clock.advance(75.seconds)
+            lm.simulateLocation(com.clusternav.android.navigation.makeGpsLocation(28.6020, 77.2020, clock.wallNowMs, accuracyM = 8f, elapsedNanos = baseNanos + 150_000_000_000L))
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            nav.endRide(userEnded = true)
+            assertTrue("Guided ride recording must survive mid-ride simulationMode toggle", container.historyStore.rides.value.any { it.id == guidedId })
+            assertTrue("Guided track must survive mid-ride simulationMode toggle", container.trackStore.tracks.value.any { it.rideId == guidedId })
+
+            // 3. Exiting simulation preview via cancelDestination, propose, stop, startFreeRide clears isSimulating.
+            val dest = com.clusternav.core.session.RideDestination(coordinate = Coordinate.of(28.6200, 77.2100)!!, label = "Demo", provenance = com.clusternav.core.session.DestinationProvenance.MANUAL)
+            nav.planTo(dest)
+            assertTrue(nav.ui.value.isSimulating)
+            nav.cancelDestination()
+            assertFalse("cancelDestination must clear isSimulating", nav.ui.value.isSimulating)
+
+            nav.planTo(dest)
+            assertTrue(nav.ui.value.isSimulating)
+            nav.propose(dest.coordinate, "New place")
+            assertFalse("propose must clear isSimulating", nav.ui.value.isSimulating)
+
+            nav.planTo(dest)
+            assertTrue(nav.ui.value.isSimulating)
+            nav.stop()
+            assertFalse("stop() must clear isSimulating", nav.ui.value.isSimulating)
+
+            nav.planTo(dest)
+            assertTrue(nav.ui.value.isSimulating)
+            container.settingsStore.update { it.copy(simulationMode = false) }
+            nav.startFreeRide(recording = true)
+            assertFalse("startFreeRide must clear isSimulating", nav.ui.value.isSimulating)
+            val realFreeId = nav.ui.value.freeRide!!.rideId
+            clock.advance(75.seconds)
+            lm.simulateLocation(com.clusternav.android.navigation.makeGpsLocation(28.6030, 77.2030, clock.wallNowMs, accuracyM = 8f, elapsedNanos = baseNanos + 225_000_000_000L))
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            nav.endFreeRide()
+            assertTrue("Real free ride after cancelled demo must be recorded", container.historyStore.rides.value.any { it.id == realFreeId })
+            nav.shutdown()
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }
