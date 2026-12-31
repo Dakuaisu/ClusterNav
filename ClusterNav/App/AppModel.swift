@@ -1871,6 +1871,7 @@ final class AppModel {
         guard switchesToFasterRoutes else { return declineFasterRoute() }
         // Without a current position the turn-off may already be behind the rider.
         guard health.directionEligible else { return monitor.withdrawOffer() }
+        guard RideAlertPriority.forRide(self).automaticSwitch else { return monitor.deferOffer() }
         if takeFasterRoute() { voice.announce(SpokenLine("Switched to the faster route.", "Ahora vas por la ruta más rápida.")) }
     }
 

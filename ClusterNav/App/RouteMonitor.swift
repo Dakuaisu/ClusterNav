@@ -2,6 +2,52 @@ import Observation
 import Foundation
 import RideCore
 
+enum RideAlertPriority {
+    struct Input {
+        var guidanceEligible = true
+        var crash = false
+        var imminentTurn = false
+        var bend = false
+        var hazard = false
+        var groupHelp = false
+        var routeFailure = false
+    }
+
+    struct Selection: Equatable {
+        let turn: Bool
+        let warning: Bool
+        let groupHelp: Bool
+        let routeFailure: Bool
+        let routine: Bool
+        let automaticSwitch: Bool
+    }
+
+    static func select(_ input: Input) -> Selection {
+        let turn = input.guidanceEligible && !input.crash
+        let warning = turn && (input.bend || input.hazard)
+        let help = input.groupHelp && !input.crash
+        let failure = input.routeFailure && !input.crash && !input.imminentTurn && !warning && !help
+        let routine = turn && !input.imminentTurn && !warning && !help && !input.routeFailure
+        return Selection(turn: turn, warning: warning, groupHelp: help, routeFailure: failure,
+                         routine: routine, automaticSwitch: routine)
+    }
+
+    static func imminent(_ step: GuidanceStep?) -> Bool {
+        guard let step, (0...150).contains(step.distanceMetres) else { return false }
+        return step.maneuver != .straight && step.maneuver != .arrival && step.maneuver != .unsupported
+    }
+
+    @MainActor static func forRide(_ model: AppModel) -> Selection {
+        let failed: Bool
+        if case .failed = model.routeOperation { failed = true } else { failed = false }
+        return select(Input(guidanceEligible: model.health.directionEligible,
+                            crash: model.crashWatch.incident != nil,
+                            imminentTurn: imminent(model.guidance?.step),
+                            bend: model.bend != nil, hazard: model.roadAlerts.current != nil,
+                            groupHelp: model.group.someoneNeedsHelp, routeFailure: failed))
+    }
+}
+
 /// What is said and shown about the road ahead during a ride: a faster route, traffic, sharp bends. It decides what is
 /// worth mentioning and for how long; changing the route stays with `AppModel`.
 @MainActor
@@ -137,6 +183,12 @@ final class RouteMonitor {
     func declineOffer() {
         pausedUntil = clock.now + AppModel.fasterPause
         withdrawOffer()
+    }
+
+    func deferOffer() {
+        guard fasterRoute != nil else { return }
+        offerTimer?.cancel()
+        offerTimer = timers.schedule(after: AppModel.fasterSwitchDelay) { [weak self] in self?.onOfferUnanswered?() }
     }
 
     /// It is the route being ridden now, so there is nothing to discard.
