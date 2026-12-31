@@ -184,6 +184,7 @@ struct HazardButton: View {
 struct GroupSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var pasted = ""
     @State private var pasteFailed = false
     @State private var confirmingHelp = false
@@ -236,16 +237,29 @@ struct GroupSheet: View {
             Text("What friends see next to your arrow.")
         }
         Section {
+            Text("Everyone with this link can see your name, position, speed, direction and shared messages. Anyone with the link can pass it on. Sharing stops when you leave, end your ride, or 12 hours pass. Messages are encrypted; the relay can't read them.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        Section {
             if let offered = group.offered {
                 Button("Join this group", systemImage: "person.2.fill") { model.joinGroup(offered) }
                     .bold()
+                    .disabled(!group.hasName || model.groupBlocker != nil)
                     .accessibilityIdentifier("joinGroupButton")
             } else {
                 if group.rejoinable != nil {
-                    HStack {
-                        Button("Rejoin your last group", systemImage: "arrow.uturn.forward") { model.rejoinGroup() }
+                    let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                    layout {
+                        Button { model.rejoinGroup() } label: {
+                            Label {
+                                Text("Rejoin your last group").fixedSize(horizontal: false, vertical: true)
+                            } icon: {
+                                Image(systemName: "arrow.uturn.forward")
+                            }
+                        }
+                            .disabled(!group.hasName || model.groupBlocker != nil)
                             .accessibilityIdentifier("rejoinGroupButton")
-                        Spacer()
+                        if !dynamicTypeSize.isAccessibilitySize { Spacer() }
                         RowMenu(name: "Rejoin your last group") {
                             Button("Forget it", systemImage: "trash", role: .destructive) { group.forget() }
                         }
@@ -254,12 +268,10 @@ struct GroupSheet: View {
                     .swipeActions { Button("Forget it", role: .destructive) { group.forget() } }
                 }
                 Button("Start a group", systemImage: "plus.circle.fill") { model.startGroup() }
+                    .disabled(!group.hasName || model.groupBlocker != nil)
                     .accessibilityIdentifier("startGroupButton")
             }
-        } footer: {
-            Text("Everyone with this link can see your name, position, speed, direction and shared messages. Anyone with the link can pass it on. Sharing stops when you leave, end your ride, or 12 hours pass. Messages are encrypted; the relay can't read them.")
         }
-        .disabled(!group.hasName || model.groupBlocker != nil)
         if group.offered != nil {
             Section {
                 Button("Don't join", role: .cancel) { group.dismissOffer() }.accessibilityIdentifier("declineGroupButton")
@@ -341,10 +353,12 @@ struct GroupSheet: View {
         Section("Riders") {
             if group.riders.isEmpty { Text("Nobody else yet.").foregroundStyle(.secondary) }
             ForEach(group.riders) { rider in
-                HStack(spacing: 12) {
-                    Circle().fill(rider.isStale(at: group.now) ? .gray : GroupPalette.color(rider.slot)).frame(width: 14, height: 14)
-                    Text(GroupRide.titled(rider))
-                    Spacer()
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 12) {
+                        Circle().fill(rider.isStale(at: group.now) ? .gray : GroupPalette.color(rider.slot)).frame(width: 14, height: 14)
+                            .accessibilityHidden(true)
+                        Text(GroupRide.titled(rider))
+                    }
                     Text(group.detail(rider)).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
                 }
             }
