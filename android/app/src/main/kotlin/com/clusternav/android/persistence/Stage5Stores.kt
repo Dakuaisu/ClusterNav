@@ -900,6 +900,7 @@ class RideTrackStore(storageDir: File) {
     private var lastCheckpointMs: Long = 0L
     private var breakNextPoint = false
     private var hitLimit = false
+    private var incomplete = false
 
     init {
         loadIndex()
@@ -981,6 +982,7 @@ class RideTrackStore(storageDir: File) {
         lastCheckpointMs = startedAtMs
         breakNextPoint = false
         hitLimit = false
+        incomplete = false
     }
 
     fun resume(rideId: RideId) {
@@ -993,7 +995,8 @@ class RideTrackStore(storageDir: File) {
         activePoints = existing.points.toMutableList()
         lastCheckpointMs = existing.points.lastOrNull()?.timestampMs ?: existing.startedAtMs
         breakNextPoint = true
-        hitLimit = false
+        hitLimit = existing.points.size >= RideTrack.MAX_POINTS_PER_TRACK
+        incomplete = !existing.complete || hitLimit
     }
 
     fun add(rideId: RideId, point: TrackPoint, nowMs: Long) {
@@ -1001,6 +1004,7 @@ class RideTrackStore(storageDir: File) {
         if (current.rideId != rideId) return
         if (activePoints.size >= RideTrack.MAX_POINTS_PER_TRACK) {
             hitLimit = true
+            incomplete = true
             active = current.copy(complete = false)
             return
         }
@@ -1042,9 +1046,10 @@ class RideTrackStore(storageDir: File) {
         if (current.rideId != rideId) return
         active = null
         val capped = activePoints.takeLast(RideTrack.MAX_POINTS_PER_TRACK)
-        val finalComplete = complete && !hitLimit
+        val finalComplete = complete && !hitLimit && !incomplete
         activePoints = mutableListOf()
         hitLimit = false
+        incomplete = false
         if (capped.isEmpty()) return
         val finalTrack = current.copy(points = capped, endedAtMs = endedAtMs, complete = finalComplete)
         writeTrack(finalTrack)
@@ -1135,6 +1140,7 @@ class RideTrackStore(storageDir: File) {
             active = null
             activePoints = mutableListOf()
             hitLimit = false
+            incomplete = false
         }
         deleteTrackFile(rideId)
         val next = _tracks.value.filterNot { it.rideId == rideId }
@@ -1146,6 +1152,7 @@ class RideTrackStore(storageDir: File) {
         active = null
         activePoints = mutableListOf()
         hitLimit = false
+        incomplete = false
         dir.deleteRecursively()
         _tracks.value = emptyList()
     }

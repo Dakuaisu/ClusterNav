@@ -76,6 +76,12 @@ class HistoryAndTracksTests {
         // Forgetting destination names scrubs track metadata too
         reopened.forgetDestinationNames()
         assertNull(reopened.tracks.value.first { it.rideId == rideId }.about?.title)
+
+        // Resuming a cut/incomplete track and finishing with complete=true must preserve complete=false
+        reopened.resume(rideId)
+        reopened.add(rideId, TrackPoint(28.6020, 77.2000, timestampMs = 30_000L, speedMps = 10.0), nowMs = 30_000L)
+        reopened.finish(rideId, endedAtMs = 35_000L, complete = true)
+        assertFalse("Resumed incomplete track must stay marked incomplete", reopened.load(rideId)!!.complete)
     }
 
     @Test

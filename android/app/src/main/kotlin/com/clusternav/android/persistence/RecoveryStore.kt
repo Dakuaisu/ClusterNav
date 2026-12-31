@@ -26,6 +26,7 @@ class RecoveryStore(
     private val file = File(storageDir, "recovery-journal.json")
     private val finishedFile = File(storageDir, "recovery-finished.json")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val strictJson = Json { ignoreUnknownKeys = false; encodeDefaults = true }
 
     @Serializable
     private data class WrappedJournal(
@@ -83,6 +84,9 @@ class RecoveryStore(
             val obj = json.parseToJsonElement(text) as? JsonObject ?: return markDamaged()
             val hasSchema = obj.containsKey("schemaVersion")
             if (hasSchema) {
+                if (obj.keys != setOf("schemaVersion", "journal")) {
+                    return markDamaged()
+                }
                 val version = (obj["schemaVersion"] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull
                     ?: return markDamaged()
                 if (version != RecoveryJournal.SCHEMA_VERSION) {
@@ -91,17 +95,19 @@ class RecoveryStore(
                     return RecoveryJournal()
                 }
                 val journalObj = obj["journal"] as? JsonObject ?: return markDamaged()
-                val journal = json.decodeFromJsonElement(RecoveryJournal.serializer(), journalObj)
+                if (journalObj.isEmpty()) return markDamaged()
+                val journal = strictJson.decodeFromJsonElement(RecoveryJournal.serializer(), journalObj)
                 _isBlocked = false
                 _problem.value = null
                 journal
             } else {
+                if (obj.isEmpty()) return markDamaged()
                 val hasLegacyCommitted = obj["lastCommitted"]?.let { it is JsonObject || it === JsonNull } == true
                 val hasLegacyPending = obj["pendingStart"]?.let { it is JsonObject || it === JsonNull } == true
                 if (!hasLegacyCommitted && !hasLegacyPending) {
                     return markDamaged()
                 }
-                val legacy = json.decodeFromJsonElement(RecoveryJournal.serializer(), obj)
+                val legacy = strictJson.decodeFromJsonElement(RecoveryJournal.serializer(), obj)
                 _isBlocked = false
                 _problem.value = null
                 legacy

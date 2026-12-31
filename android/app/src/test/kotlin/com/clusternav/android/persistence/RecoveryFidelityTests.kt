@@ -108,8 +108,18 @@ class RecoveryFidelityTests {
         assertTrue(future.isBlocked)
         future.discard()
 
-        // Empty or malformed JSON objects must be treated as damaged, not empty legacy journals
-        for (bad in listOf("{}", """{"garbage":123}""", """{"schemaVersion":1}""")) {
+        // Empty or malformed JSON objects or unknown keys must be treated as damaged, not empty journals
+        for (
+            bad in listOf(
+                "{}",
+                """{"garbage":123}""",
+                """{"schemaVersion":1}""",
+                """{"schemaVersion":1,"journal":{}}""",
+                """{"schemaVersion":1,"extra":true,"journal":{"lastCommitted":null,"pendingStart":null}}""",
+                """{"schemaVersion":1,"journal":{"lastCommitted":null,"pendingStart":null,"extra":1}}""",
+                """{"lastCommitted":null,"pendingStart":null,"extra":1}"""
+            )
+        ) {
             journalFile.writeText(bad)
             val badStore = RecoveryStore(dir, isEnabled = { true })
             assertNull("Malformed payload $bad must not offer recovery", badStore.pendingOffer(nowMs))
@@ -361,6 +371,77 @@ class RecoveryFidelityTests {
             assertEquals(rideId2, nav.ui.value.activeContext?.id)
             assertEquals(ref, nav.ui.value.activeContext?.savedRoute)
             assertEquals(1, nav.ui.value.blockedRoadsCount)
+        } finally {
+            nav.shutdown()
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun cancellingOrReplacingPlanClearsPendingStartSoRestartDoesNotReOfferIt() {
+        val dir = Files.createTempDirectory("rec-cancel-").toFile()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val lm = shadowOf(app.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
+        lm.setLocationEnabled(true)
+        lm.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        val clock = ManualClock()
+        val scope = TestScope(StandardTestDispatcher())
+        val settings = RideSettingsStore(app).apply { update { it.copy(simulationMode = false, recoveryEnabled = true) } }
+        val tiles = FakeRawRouteEngine.sampleTiles(File(dir, "tiles"))
+        val router = OnDeviceRouter(FakeRoutingPackSource(tiles), FakeRawRouteEngine(), scope)
+        val packs = OfflinePackStore(File(dir, "packs"), catalogueAddress = null, scope = scope)
+        val location = AndroidLocationSource(app, clock).apply { setForeground(true) }
+        val coord = SessionCoordinator(clock)
+        val bike = ScriptedBikeTransport(clock, coord)
+        val recoveryDir = File(dir, "recovery")
+        val recovery = RecoveryStore(recoveryDir, isEnabled = { settings.settings.value.recoveryEnabled })
+        val routeLibrary = RouteLibrary(File(dir, "routes"))
+        val voice = AndroidVoiceGuide(app, clock, speechSink = { _, _ -> }, stopSink = {})
+        val nav = OwnNavigationController(
+            app, clock, location, router, packs, coord, bike, settings, recovery, voice, scope,
+            routeLibrary = routeLibrary
+        )
+        try {
+            val dest = RideDestination(coordinate = Coordinate.of(28.6100, 77.2050)!!, label = "Fort", provenance = DestinationProvenance.MANUAL)
+            // 1. cancelDestination clears pendingStart
+            nav.planTo(dest)
+            assertNotNull(RecoveryStore(recoveryDir) { true }.pendingOffer(clock.wallNowMs))
+            nav.cancelDestination()
+            assertNull("cancelDestination must clear pendingStart", RecoveryStore(recoveryDir) { true }.pendingOffer(clock.wallNowMs))
+
+            // 2. propose clears pendingStart
+            nav.planTo(dest)
+            nav.propose(dest.coordinate, "New")
+            assertNull("propose must clear pendingStart", RecoveryStore(recoveryDir) { true }.pendingOffer(clock.wallNowMs))
+
+            // 3. startFreeRide clears pendingStart
+            nav.planTo(dest)
+            nav.startFreeRide(recording = false)
+            assertNull("startFreeRide must clear pendingStart", RecoveryStore(recoveryDir) { true }.pendingOffer(clock.wallNowMs))
+            nav.endRide()
+
+            // 4. simulation preview clears pendingStart
+            nav.planTo(dest)
+            settings.update { it.copy(simulationMode = true) }
+            nav.planTo(dest)
+            assertNull("simulation preview must clear pendingStart", RecoveryStore(recoveryDir) { true }.pendingOffer(clock.wallNowMs))
+            nav.cancelDestination()
+            settings.update { it.copy(simulationMode = false) }
+
+            // 5. rideRoute (overrideContext == null) clears pendingStart
+            val pts = listOf(Coordinate.of(28.6000, 77.2000)!!, Coordinate.of(28.6100, 77.2050)!!, Coordinate.of(28.6200, 77.2100)!!)
+            routeLibrary.add(SavedRoute(name = "Loop", points = pts, distanceMetres = 3_000.0, createdAtMs = clock.wallNowMs))
+            val ref = com.clusternav.core.session.SavedRouteRef(routeLibrary.routes.value.first().id, reversed = false)
+            nav.planTo(dest)
+            nav.rideRoute(ref)
+            assertNull("rideRoute must clear pendingStart", RecoveryStore(recoveryDir) { true }.pendingOffer(clock.wallNowMs))
+            nav.cancelDestination()
+
+            // 6. endRide from PREVIEW clears pendingStart
+            nav.planTo(dest)
+            nav.endRide(userEnded = false)
+            assertNull("endRide from PREVIEW must clear pendingStart", RecoveryStore(recoveryDir) { true }.pendingOffer(clock.wallNowMs))
         } finally {
             nav.shutdown()
             dir.deleteRecursively()

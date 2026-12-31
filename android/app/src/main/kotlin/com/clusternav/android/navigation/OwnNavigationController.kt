@@ -468,6 +468,7 @@ class OwnNavigationController(
         cancelPendingRoute()
         clearWaitingPlan()
         retireOperation()
+        recoveryStore.clearPendingStart(clock.wallNowMs)
         _ui.value = _ui.value.copy(
             phase = OwnRidePhase.CONFIRMING,
             pendingDestination = PendingDestination(
@@ -528,6 +529,7 @@ class OwnNavigationController(
             incomingInbox?.setStatus(it, IncomingStatus.PENDING)
         }
         restorePreviewInboxItem()
+        recoveryStore.clearPendingStart(clock.wallNowMs)
         resumingRideId = null
         resumingStartedAtMs = 0L
         previewFollow = null
@@ -637,6 +639,9 @@ class OwnNavigationController(
             incomingInbox?.setStatus(it, IncomingStatus.PENDING)
         }
         restorePreviewInboxItem()
+        if (overrideContext == null) {
+            recoveryStore.clearPendingStart(clock.wallNowMs)
+        }
         if (!preserveBlockedRoads) blockedRoads.clear()
         val origin = location.latestSample.value?.coordinate
         val side = s.drivingSide.resolved()
@@ -915,6 +920,7 @@ class OwnNavigationController(
             incomingInbox?.setStatus(it, IncomingStatus.PENDING)
         }
         restorePreviewInboxItem()
+        recoveryStore.clearPendingStart(clock.wallNowMs)
         val rideId = RideId()
         val nowMs = clock.wallNowMs
         freeRideAccumulator = com.clusternav.core.history.RideAccumulator()
@@ -1280,6 +1286,7 @@ class OwnNavigationController(
             incomingInbox?.setStatus(it, IncomingStatus.PENDING)
         }
         restorePreviewInboxItem()
+        recoveryStore.clearPendingStart(clock.wallNowMs)
         _ui.value = _ui.value.copy(
             phase = OwnRidePhase.PREVIEW,
             destination = ctx.itinerary.final,
@@ -1508,6 +1515,9 @@ class OwnNavigationController(
         }
         val prevPhase = _ui.value.phase
         val wasRiding = prevPhase in setOf(OwnRidePhase.NAVIGATING, OwnRidePhase.AT_STOP, OwnRidePhase.ARRIVED)
+        if (prevPhase in setOf(OwnRidePhase.PREVIEW, OwnRidePhase.CONFIRMING)) {
+            recoveryStore.clearPendingStart(clock.wallNowMs)
+        }
         val ctx = _ui.value.activeContext
         val ownedSession = sessionId
         val dist = engine?.progressMetres ?: 0.0
