@@ -75,7 +75,7 @@ final class CrashWatch {
 
     var companionAlert: CompanionCrashAlert? {
         guard let incident, !incident.rehearsal else { return nil }
-        let text = incident.phase == .countdown ? "Possible crash. Alert in \(incident.remainingSeconds) seconds."
+        let text = incident.phase == .countdown ? "Possible crash. Are you OK? \(incident.remainingSeconds) seconds."
             : "Possible crash. Check the phone for emergency options."
         return CompanionCrashAlert(id: incident.id, text: text)
     }
@@ -173,6 +173,24 @@ final class CrashWatch {
         if needsAllGood, let rider { sendAllGood(rider) }
     }
 
+    /// Only when the rider asks: a pothole and a red light after it can look like a crash.
+    func requestHelp(_ id: UUID) {
+        guard let current = incident, current.id == id, !current.rehearsal, current.phase == .emergency, !current.helpRequested else { return }
+        helpInFlight = id
+        let rider = sendHelp()
+        helpInFlight = nil
+        if acknowledgedDuringHelp == id {
+            acknowledgedDuringHelp = nil
+            if let rider { sendAllGood(rider) }
+            return
+        }
+        guard var active = incident, active.id == id, active.phase == .emergency else { return }
+        active.helpRequested = rider != nil
+        helpMembership = rider.map { (incident: id, rider: $0) }
+        incident = active
+        onChange?()
+    }
+
     func catchUp() {
         guard let incident, incident.phase == .countdown else { return }
         tick(incident.id)
@@ -197,18 +215,6 @@ final class CrashWatch {
             alarm.stop()
             if !current.rehearsal {
                 clearNotification(id)
-                helpInFlight = id
-                let rider = sendHelp()
-                helpInFlight = nil
-                if acknowledgedDuringHelp == id {
-                    acknowledgedDuringHelp = nil
-                    if let rider { sendAllGood(rider) }
-                    return
-                }
-                guard var active = incident, active.id == id, active.phase == .emergency else { return }
-                active.helpRequested = rider != nil
-                helpMembership = rider.map { (incident: id, rider: $0) }
-                incident = active
             }
             onChange?()
             return

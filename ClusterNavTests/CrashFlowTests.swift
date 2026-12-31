@@ -137,6 +137,8 @@ struct CrashFlowTests {
         h.model.crashWatch.possibleCrash()
         let incident = try #require(h.model.crashWatch.incident)
         h.timers.advance(by: .seconds(30))
+        #expect(h.model.crashWatch.incident?.helpRequested == false)
+        h.model.crashWatch.requestHelp(incident.id)
         #expect(h.model.crashWatch.incident?.helpRequested == true)
         #expect(friend.model.group.banner?.text == "Asha: needs help")
         h.model.crashWatch.okay(incident.id)
@@ -155,6 +157,8 @@ struct CrashFlowTests {
         h.model.crashWatch.possibleCrash()
         let incident = try #require(h.model.crashWatch.incident)
         h.timers.advance(by: .seconds(30))
+        #expect(h.model.crashWatch.incident?.helpRequested == false)
+        h.model.crashWatch.requestHelp(incident.id)
         #expect(h.model.crashWatch.incident?.helpRequested == true)
         #expect(h.model.group.banner?.text.contains("back online") == true)
         h.model.crashWatch.okay(incident.id)
@@ -172,6 +176,8 @@ struct CrashFlowTests {
         h.model.crashWatch.possibleCrash()
         let incident = try #require(h.model.crashWatch.incident?.id)
         h.timers.advance(by: .seconds(30))
+        #expect(h.model.crashWatch.incident?.helpRequested == false)
+        h.model.crashWatch.requestHelp(incident)
         #expect(original.model.group.banner?.text == "Asha: needs help")
 
         h.model.group.leave()
@@ -201,6 +207,8 @@ struct CrashFlowTests {
         h.model.crashWatch.possibleCrash()
         let incident = try #require(h.model.crashWatch.incident?.id)
         h.timers.advance(by: .seconds(30))
+        #expect(h.model.crashWatch.incident?.helpRequested == false)
+        h.model.crashWatch.requestHelp(incident)
         #expect(h.model.group.noteIsWaiting && friend.model.group.banner?.urgent != true)
 
         h.transport.reachable = true
@@ -220,6 +228,8 @@ struct CrashFlowTests {
         h.model.crashWatch.possibleCrash()
         let incident = try #require(h.model.crashWatch.incident?.id)
         h.timers.advance(by: .seconds(30))
+        #expect(h.model.crashWatch.incident?.helpRequested == false)
+        h.model.crashWatch.requestHelp(incident)
         h.model.group.leave()
         h.model.group.rejoin()
         #expect(h.model.group.membership?.rider == original)
@@ -237,6 +247,8 @@ struct CrashFlowTests {
         h.model.crashWatch.possibleCrash()
         let incident = try #require(h.model.crashWatch.incident?.id)
         h.timers.advance(by: .seconds(30))
+        #expect(h.model.crashWatch.incident?.helpRequested == false)
+        h.model.crashWatch.requestHelp(incident)
         let replacement = RideHarness(relay: h.relay)
         replacement.model.group.name = "Mira"
         let once = ReentryOnce()
@@ -268,6 +280,8 @@ struct CrashFlowTests {
         h.model.crashWatch.possibleCrash()
         let incident = try #require(h.model.crashWatch.incident?.id)
         h.timers.advance(by: .seconds(30))
+        #expect(h.model.crashWatch.incident?.helpRequested == false)
+        h.model.crashWatch.requestHelp(incident)
         #expect(!h.model.group.noteIsWaiting)
         let replacement = RideHarness(relay: h.relay)
         replacement.model.group.name = "Mira"
@@ -298,6 +312,8 @@ struct CrashFlowTests {
         h.model.crashWatch.possibleCrash()
         let incident = try #require(h.model.crashWatch.incident?.id)
         h.timers.advance(by: .seconds(30))
+        #expect(h.model.crashWatch.incident?.helpRequested == false)
+        h.model.crashWatch.requestHelp(incident)
         let replacement = RideHarness(relay: h.relay)
         replacement.model.group.name = "Mira"
         let once = ReentryOnce()

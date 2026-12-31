@@ -29,7 +29,7 @@ struct CrashSafetySettings: View {
             } header: {
                 Text("Crash detection")
             } footer: {
-                Text("Never tried on a ride. Thresholds are estimates. It can miss a crash or raise a false alarm. It asks your group for help, not emergency services. Focus can silence notifications; motion may stop while the phone is locked. Rehearse while not riding.")
+                Text("Never tried on a ride. Thresholds are estimates. It can miss a crash or raise a false alarm. It sounds an alarm and offers ways to get help; it sends nothing by itself. Focus can silence notifications; motion may stop while the phone is locked. Rehearse while not riding.")
             }
 
             Section {
@@ -79,7 +79,7 @@ struct CrashSafetySettings: View {
             Button("Turn on") { model.crashWatch.setEnabled(true) }.accessibilityIdentifier("crashEnableConfirm")
             Button("Cancel", role: .cancel) {}.accessibilityIdentifier("crashEnableCancel")
         } message: {
-            Text("Never tried on a ride. Thresholds are estimates. It can miss a crash or raise a false alarm. Apple's Crash Detection is designed for passenger cars. If not cancelled, this app asks your current group for help; it does not contact emergency services. Focus can silence notifications, and locked-phone motion delivery is unverified.")
+            Text("Never tried on a ride. Thresholds are estimates. It can miss a crash or raise a false alarm. Apple's Crash Detection is designed for passenger cars. It sounds an alarm and offers to ask your group, call or message; nothing is sent or called by itself. Focus can silence notifications, and locked-phone motion delivery is unverified.")
         }
         .alert("Clear emergency details?", isPresented: $confirmClear) {
             Button("Clear", role: .destructive) {

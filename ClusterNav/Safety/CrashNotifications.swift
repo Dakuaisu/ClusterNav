@@ -59,7 +59,7 @@ final class SystemCrashNotifications: NSObject, CrashNotificationClient, CrashNo
     func schedule(_ incident: UUID, completion: @escaping @MainActor @Sendable (Bool) -> Void) {
         let content = UNMutableNotificationContent()
         content.title = "Possible crash"
-        content.body = "Tap I'm OK to cancel. If not cancelled, group help will be requested."
+        content.body = "Tap I'm OK to stop the alarm, or open the app to get help. Nothing is sent by itself."
         content.categoryIdentifier = CrashNotificationIdentity.category
         content.sound = .default
         let identifier = CrashNotificationIdentity.request(for: incident)

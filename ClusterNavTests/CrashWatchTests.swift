@@ -96,7 +96,7 @@ struct CrashWatchTests {
         #expect(h.watch.incident == nil && h.helps == 0 && h.allGoods == 0)
     }
 
-    @Test func timeoutRequestsGroupHelpOnceAndOkayAfterwardsSendsAllGoodOnce() throws {
+    @Test func theRiderAsksForGroupHelpOnceAndOkayAfterwardsSendsAllGoodOnce() throws {
         let h = CrashWatchHarness()
         h.watch.setEnabled(true)
         h.watch.setRideActive(true)
@@ -104,7 +104,10 @@ struct CrashWatchTests {
         let id = try #require(h.watch.incident?.id)
         #expect(h.watch.companionAlert?.id == id && h.notifications.posted == [id])
         h.timers.advance(by: .seconds(30))
-        #expect(h.watch.incident?.phase == .emergency && h.watch.incident?.helpRequested == true && h.helps == 1)
+        #expect(h.watch.incident?.phase == .emergency && h.helps == 0, "nothing is sent by itself")
+        h.watch.requestHelp(id)
+        h.watch.requestHelp(id)
+        #expect(h.watch.incident?.helpRequested == true && h.helps == 1)
         h.watch.catchUp()
         #expect(h.helps == 1 && h.notifications.cleared == [id])
         h.watch.okay(id)
@@ -132,6 +135,7 @@ struct CrashWatchTests {
         let id = try #require(h.watch.incident?.id)
         h.onHelp = { h.watch.okay(id) }
         h.timers.advance(by: .seconds(30))
+        h.watch.requestHelp(id)
         #expect(h.watch.incident == nil && h.helps == 1 && h.allGoods == 1)
         h.timers.advance(by: .seconds(5))
         #expect(h.helps == 1 && h.allGoods == 1)
@@ -146,6 +150,7 @@ struct CrashWatchTests {
         let original = h.helpMembership
         h.onHelp = { h.watch.okay(id); h.helpMembership = UUID() }
         h.timers.advance(by: .seconds(30))
+        h.watch.requestHelp(id)
         #expect(h.watch.incident == nil && h.allGoodMemberships == [original])
     }
 

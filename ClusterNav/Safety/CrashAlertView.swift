@@ -27,7 +27,7 @@ struct CrashAlertView: View {
                             }
                             Text(incident.rehearsal
                                  ? "This is a rehearsal. Nothing will be sent."
-                                 : "Tap I'm OK to cancel. If time runs out, the app will request help from your current group, not emergency services.")
+                                 : "Tap I'm OK to stop the alarm. If time runs out, you can ask for help here. Nothing is sent by itself.")
                                 .font(dynamicTypeSize >= .accessibility1 ? .body : .title3)
                         case .rehearsalFinished:
                             Text("Rehearsal finished. Nothing was sent.").font(.title3)
@@ -95,8 +95,13 @@ struct CrashAlertView: View {
 
     @ViewBuilder
     private func emergency(_ incident: CrashIncident) -> some View {
-        Text(incident.helpRequested ? "Group help requested." : "No group help requested.")
-            .font(.title3)
+        if incident.helpRequested {
+            Text("Your group was asked for help. Without signal it goes out later.").font(.title3)
+        } else if model.group.isActive {
+            Button("Ask my group for help") { model.crashWatch.requestHelp(incident.id) }
+                .buttonStyle(.borderedProminent).tint(.red).controlSize(.large)
+                .accessibilityIdentifier("crashGroupHelpButton")
+        }
         Button("Call \(model.crashEmergency.details.emergencyNumber)") { confirmsCall = true }
             .buttonStyle(.bordered).controlSize(.large)
             .accessibilityIdentifier("crashCallButton")
@@ -109,7 +114,7 @@ struct CrashAlertView: View {
         if !model.crashEmergency.details.medicalLine.isEmpty {
             Text("Medical: \(model.crashEmergency.details.medicalLine)").privacySensitive()
         }
-        Text("Group help is not emergency services, and delivery is not guaranteed. Calls and messages are made only when you choose them. I'm OK after a group request sends an all-clear to that group.")
+        Text("Group help is not emergency services, and delivery is not guaranteed. Nothing is sent, and no call is made, unless you choose it. I'm OK after a group request sends an all-clear to that group.")
             .font(.footnote).foregroundStyle(.secondary)
     }
 }
