@@ -96,7 +96,7 @@ They show the real app in the simulator, with sample rides, places and friends a
 | Support URL | `https://dakuaisu.github.io/ClusterNav/support.html` (needs GitHub Pages, as below) |
 | Marketing URL | `https://github.com/Dakuaisu/ClusterNav` |
 | Privacy Policy URL | `https://dakuaisu.github.io/ClusterNav/privacy.html` (needs GitHub Pages: **Settings → Pages → Deploy from a branch → main, /docs**) |
-| App Privacy | Data Not Collected, the same as the app's privacy manifest |
+| App Privacy | Data Not Collected, the same as the app's privacy manifest. With route weather in the build, check this first: Open-Meteo says its logs may hold the rounded points for up to 90 days |
 | Age rating | **Messaging and Chat** and **Shared Location**: yes, because of group rides. Everything else: no. It should come out as 4+ |
 | Content rights | Yes, it shows third-party content, and you have the rights: Apple Maps through MapKit, and OpenStreetMap data under its open licence, credited in the app, in a build that offers offline maps |
 | Sign-in required | No |
