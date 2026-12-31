@@ -25,14 +25,14 @@ The Android port was unit-tested on a computer and smoke-checked on a **Samsung 
    - Switch on **Capture Google Maps notifications** (off by default; saved locally under `noBackupFilesDir`).
    - Start a route in Google Maps (driving or walking/short trip around your area) so Google Maps posts active turn notifications with turn icons.
    - Return to **Ride → Google Maps** (or **Diagnostics** tab).
-   - *Should happen:* Known phrasing/shapes appear as the parsed turn arrow, distance, road name and ETA; unknown turn pictures clear the dashboard rather than guessing and show up as thumbnails with sample title/text.
+   - *Should happen:* Known phrasing/shapes appear as the parsed turn arrow, distance and road name on the phone (ETA is forwarded to the dashboard and omitted on the Google Maps mode phone screen); unknown turn pictures clear the dashboard rather than guessing and show up as thumbnails with sample title/text. Notifications are extracted only while Google Maps mode is active.
    - For each thumbnail labelled **Unknown icon**, tap **Name turn**, choose the matching manoeuvre (and roundabout exit **1–8** if applicable), then tap **Save**. The label takes effect immediately for Google Maps mode.
    - Dismissing Google Maps navigation clears the status immediately.
    - Tap **Share capture (.zip)** to export `capture.jsonl`, `icon-labels.json` and `icons/*.png` (remove any private road names from `capture.jsonl` before sending back).
 6. **Offline maps download**
    - Open **Settings → Offline maps**, wait for the list (`in-ncr`, `in-uk`), and download a region on Wi-Fi.
    - Test **Stop** mid-download and **Resume** (checks Range resume and background `dataSync` foreground notification).
-   - *Should happen:* Download completes, verifies SHA-256 and PMTiles header, unpacks routing tiles, runs the automatic routing self-check probe on install, and displays the map with the `Offline map · © OpenStreetMap` credit pill. In Google Maps mode, Google Maps keeps its own turn notification while ClusterNav posts an ongoing status notification keeping the Bluetooth dashboard link open.
+   - *Should happen:* Download completes, verifies SHA-256 and PMTiles header, unpacks routing tiles, runs the automatic routing self-check probe on every installed routing region on install, and displays the map with the `Offline map · © OpenStreetMap` credit pill. In Google Maps mode, Google Maps keeps its own turn notification while ClusterNav posts an ongoing status notification keeping the Bluetooth dashboard link open.
 
 ## Phase 2: Parked with your Bajaj Pulsar N250
 

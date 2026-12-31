@@ -317,4 +317,64 @@ class GoogleMapsPollingTests {
         assertTrue("Changed distance must renew guidance", coordinator.intent is DashboardIntent.Guidance)
         bridge.stop()
     }
+
+    @Test
+    fun listenerDoesNotExtractOrReadActiveNotificationsWhileGoogleMapsModeIsStopped() {
+        val app = ApplicationProvider.getApplicationContext<Application>() as com.clusternav.android.ClusterNavApplication
+        val bridge = app.container.googleMapsBridge
+        bridge.stop()
+        assertFalse(bridge.isRunning.value)
+
+        val svc = org.robolectric.Robolectric.buildService(ClusterNotificationListener::class.java).create().get()
+        svc.onListenerConnected()
+        assertEquals(emptyList<ExtractedNotification>(), ClusterNotificationListener.activeNotificationsProvider?.invoke())
+
+        val notif = android.app.Notification.Builder(app, "nav")
+            .setContentTitle("250 m")
+            .setContentText("Turn right onto Ring Rd")
+            .setSubText("10 min · 3.1 km · 14:30")
+            .setCategory(android.app.Notification.CATEGORY_NAVIGATION)
+            .setOngoing(true)
+            .build()
+        val sbn = android.service.notification.StatusBarNotification(
+            GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE,
+            GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE,
+            1,
+            null,
+            1000,
+            0,
+            0,
+            notif,
+            android.os.Process.myUserHandle(),
+            System.currentTimeMillis()
+        )
+        bridge.setCaptureEnabled(true)
+        try {
+            // While stopped, listener MUST skip extraction and capture.
+            svc.onNotificationPosted(sbn)
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            assertEquals("Stopped mode must not capture posted notifications", 0, bridge.captureCount.value)
+            assertFalse(app.container.coordinator.intent is DashboardIntent.Guidance)
+
+            // Once Google Maps mode starts, listener extracts and forwards posted notifications.
+            bridge.start()
+            svc.onNotificationPosted(sbn)
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            assertEquals("Active mode must capture and forward posted notifications", 1, bridge.captureCount.value)
+            assertTrue(
+                "Expected Guidance intent, got ${app.container.coordinator.intent} / state=${bridge.state.value}",
+                app.container.coordinator.intent is DashboardIntent.Guidance
+            )
+
+            // onNotificationRemoved still runs unguarded when stopped.
+            bridge.stop()
+            svc.onNotificationRemoved(sbn)
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+        } finally {
+            bridge.setCaptureEnabled(false)
+            bridge.clearCapture()
+            bridge.stop()
+            svc.onListenerDisconnected()
+        }
+    }
 }

@@ -65,6 +65,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -472,6 +474,7 @@ fun RideRecapDetailScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var scrubbedIdx by remember { mutableIntStateOf(-1) }
+    var scrubbedAltIdx by remember { mutableIntStateOf(-1) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var hideEndsOnExport by remember { mutableStateOf(true) }
     var choosingSaveTrim by remember { mutableStateOf(false) }
@@ -552,14 +555,23 @@ fun RideRecapDetailScreen(
             }
 
             if (altitudes.size >= 2) {
-                Text("Elevation", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                val altLabel = if (scrubbedAltIdx in altitudes.indices) {
+                    "Elevation: ${altitudes[scrubbedAltIdx].roundToInt()} m"
+                } else {
+                    "Elevation (drag to inspect)"
+                }
+                Text(altLabel, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Card(modifier = Modifier.fillMaxWidth()) {
                     ScrubChart(
                         values = altitudes,
                         colour = RidePalette.Success,
-                        scrubbedIdx = -1,
-                        onScrub = {},
-                        modifier = Modifier.fillMaxWidth().height(120.dp).padding(12.dp)
+                        scrubbedIdx = scrubbedAltIdx,
+                        onScrub = { scrubbedAltIdx = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(120.dp)
+                            .padding(12.dp)
+                            .semantics { contentDescription = "Elevation chart" }
                     )
                 }
             }

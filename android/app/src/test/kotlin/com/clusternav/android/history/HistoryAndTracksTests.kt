@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import com.clusternav.android.persistence.RideHistoryStore
 import com.clusternav.android.persistence.RideSettingsStore
@@ -450,6 +451,47 @@ class HistoryAndTracksTests {
             nav.endFreeRide()
             assertTrue("Real free ride after cancelled demo must be recorded", container.historyStore.rides.value.any { it.id == realFreeId })
             nav.shutdown()
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun elevationChartDragUpdatesScrubbedElevationLabel() {
+        val dir = Files.createTempDirectory("elev-scrub-").toFile()
+        try {
+            val historyStore = RideHistoryStore(dir)
+            val trackStore = RideTrackStore(dir)
+            val routes = RouteLibrary(dir)
+            val nowMs = 1_700_000_000_000L
+            val id = RideId()
+            historyStore.begin(id, startedAtMs = nowMs, nowMs = nowMs, title = "Climb", about = RideAbout(title = "Climb"))
+            historyStore.finish(id, RideSummary.Outcome.COMPLETED, nowMs + 120_000L)
+            trackStore.save(
+                RideTrack(
+                    rideId = id,
+                    points = listOf(
+                        TrackPoint(28.6000, 77.2000, nowMs, speedMps = 8.0, altitudeMetres = 200.0),
+                        TrackPoint(28.6100, 77.2000, nowMs + 60_000L, speedMps = 8.0, altitudeMetres = 350.0),
+                        TrackPoint(28.6200, 77.2000, nowMs + 120_000L, speedMps = 8.0, altitudeMetres = 500.0)
+                    ),
+                    startedAtMs = nowMs,
+                    endedAtMs = nowMs + 120_000L,
+                    complete = true,
+                    about = RideAbout(title = "Climb")
+                )
+            )
+            composeRule.setContent {
+                HistoryScreen(historyStore = historyStore, trackStore = trackStore, routeLibrary = routes)
+            }
+            composeRule.onNodeWithText("Climb").performClick()
+            composeRule.onNodeWithText("Elevation (drag to inspect)").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("Elevation chart").performScrollTo().performTouchInput {
+                down(centerLeft)
+                moveTo(centerRight)
+            }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("Elevation: 500 m").assertIsDisplayed()
         } finally {
             dir.deleteRecursively()
         }

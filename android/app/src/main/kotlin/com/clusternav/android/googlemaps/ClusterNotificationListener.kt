@@ -13,19 +13,26 @@ class ClusterNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         activeNotificationsProvider = {
-            runCatching { activeNotifications }.getOrNull()
-                ?.filter { it.packageName == GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE }
-                ?.map { NotificationExtractor.extract(this, it) }
+            if (bridge?.isRunning?.value != true) {
+                emptyList()
+            } else {
+                runCatching { activeNotifications }.getOrNull()
+                    ?.filter { it.packageName == GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE }
+                    ?.map { NotificationExtractor.extract(this, it) }
+            }
         }
         bridge?.onListenerConnected()
-        val active = runCatching { activeNotifications }.getOrNull().orEmpty()
-        active.filter { it.packageName == GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE }
-            .forEach { onNotificationPosted(it) }
+        if (bridge?.isRunning?.value == true) {
+            val active = runCatching { activeNotifications }.getOrNull().orEmpty()
+            active.filter { it.packageName == GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE }
+                .forEach { onNotificationPosted(it) }
+        }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         sbn ?: return
         if (sbn.packageName != GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE) return
+        if (bridge?.isRunning?.value != true) return
         val extracted = NotificationExtractor.extract(this, sbn)
         bridge?.onNotificationPosted(extracted.raw, extracted.iconPngBytes)
     }
