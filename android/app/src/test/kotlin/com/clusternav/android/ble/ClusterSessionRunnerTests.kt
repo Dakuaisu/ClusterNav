@@ -221,7 +221,8 @@ class ClusterSessionRunnerTests {
         })
         assertEquals(BikeLinkFailure.CharacteristicNotWritable("FFF1"), incompatible)
 
-        // Fallback from requested response=true to WITHOUT_RESPONSE when only WWR exists.
+        // Fallback from requested response=true to WITHOUT_RESPONSE when only WWR exists:
+        // must STILL wait for onWriteCompleted before Ready so Hero's credits finish first.
         val wwrPort = FakeSessionPort(mapOf("FFF1" to CharacteristicProperties.WRITE_WITHOUT_RESPONSE))
         var ready = false
         val runner3 = ClusterSessionRunner(scope, wwrPort, { ready = true }, {}, {}, { incompatible = it }, { interrupted++ })
@@ -230,6 +231,8 @@ class ClusterSessionRunnerTests {
             override fun received(bytes: ByteArray, characteristic: String) = emptyList<ClusterStep>()
         })
         assertEquals(WriteMode.WITHOUT_RESPONSE, wwrPort.writes.single().third)
+        assertFalse("Must wait for write completion before Ready even when falling back to WITHOUT_RESPONSE", ready)
+        runner3.onWriteCompleted("FFF1", success = true)
         assertTrue(ready)
 
         // GATT error on write interrupts link; post-ready answer timeout interrupts after 3 s.

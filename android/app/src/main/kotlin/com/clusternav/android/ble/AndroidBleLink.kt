@@ -116,6 +116,10 @@ class AndroidBleLink(
     },
     private val serviceDiscoverer: (BluetoothGatt) -> Boolean = { activeGatt ->
         runCatching { activeGatt.discoverServices() }.getOrDefault(false)
+    },
+    private val notificationSetter: (BluetoothGatt, BluetoothGattCharacteristic, Boolean) -> Boolean = { activeGatt, ch, enabled ->
+        @Suppress("MissingPermission")
+        runCatching { activeGatt.setCharacteristicNotification(ch, enabled) }.getOrDefault(false)
     }
 ) : BikeLinkController, ClusterWriteTransport {
 
@@ -1402,7 +1406,7 @@ class AndroidBleLink(
     @SuppressLint("MissingPermission")
     private fun enableNotify(gatt: BluetoothGatt, uuid: String): Boolean {
         val ch = findCharacteristic(uuid) ?: return false
-        gatt.setCharacteristicNotification(ch, true)
+        if (!notificationSetter(gatt, ch, true)) return false
         val cccd = ch.getDescriptor(UUID.fromString(CCCD_UUID)) ?: return false
         val value = if ((ch.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY) != 0) {
             BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE

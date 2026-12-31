@@ -98,7 +98,8 @@ class AndroidBleOpeningOrderTests {
             },
             servicesProvider = { listOf(svc) },
             mtuRequester = { _, _ -> true },
-            serviceDiscoverer = { true }
+            serviceDiscoverer = { true },
+            notificationSetter = { _, _, _ -> true }
         )
 
         var coordinatorReadyAtReadyTransition = false
@@ -367,6 +368,200 @@ class AndroidBleOpeningOrderTests {
             clk.advance(kotlin.time.Duration.parse("5100ms"))
             sc.advanceTimeBy(5_100L)
             sc.runCurrent()
+        }
+    }
+
+    @Test
+    fun enableNotifyFailsCleanlyAndRetriesWhenSetCharacteristicNotificationReturnsFalse() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+        val adapter = (app.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+        shadowOf(adapter).setEnabled(true)
+
+        val prefs = app.getSharedPreferences("notify-setter-fail", Context.MODE_PRIVATE).apply { edit().clear().commit() }
+        val bikeMac = "EE:11:22:33:44:55"
+        shadowOf(adapter.getRemoteDevice(bikeMac)).setName("SBM210000000")
+        prefs.edit().putString("bike_id", bikeMac).putString("bike_name", "SBM210000000").apply()
+
+        val svc = BluetoothGattService(UUID.fromString("0000FFF0-0000-1000-8000-00805F9B34FB"), BluetoothGattService.SERVICE_TYPE_PRIMARY)
+        val writeCh = BluetoothGattCharacteristic(
+            UUID.fromString("0000FFF1-0000-1000-8000-00805F9B34FB"),
+            BluetoothGattCharacteristic.PROPERTY_WRITE,
+            BluetoothGattCharacteristic.PERMISSION_WRITE
+        )
+        val notifyCh = BluetoothGattCharacteristic(
+            UUID.fromString("0000FFF2-0000-1000-8000-00805F9B34FB"),
+            BluetoothGattCharacteristic.PROPERTY_NOTIFY,
+            BluetoothGattCharacteristic.PERMISSION_READ
+        )
+        val cccd = BluetoothGattDescriptor(
+            UUID.fromString("00002902-0000-1000-8000-00805F9B34FB"),
+            BluetoothGattDescriptor.PERMISSION_WRITE
+        )
+        notifyCh.addDescriptor(cccd)
+        svc.addCharacteristic(writeCh)
+        svc.addCharacteristic(notifyCh)
+
+        val clock = ManualClock()
+        val coordinator = SessionCoordinator(clock)
+        val scope = TestScope(StandardTestDispatcher())
+        var callback: BluetoothGattCallback? = null
+        var gatt: BluetoothGatt? = null
+        var descriptorWrites = 0
+
+        val link = AndroidBleLink(
+            context = app,
+            scope = scope,
+            clock = clock,
+            coordinator = coordinator,
+            prefs = prefs,
+            hondaKeyStore = HondaKeyStore(app),
+            gattConnector = { device, cb ->
+                callback = cb
+                @Suppress("DEPRECATION")
+                device.connectGatt(app, false, cb, BluetoothDevice.TRANSPORT_LE).also { gatt = it }
+            },
+            descriptorWriter = { _, _, _ ->
+                descriptorWrites++
+                true
+            },
+            servicesProvider = { listOf(svc) },
+            mtuRequester = { _, _ -> true },
+            serviceDiscoverer = { true },
+            notificationSetter = { _, _, _ -> false }
+        )
+        try {
+            link.connect(bikeMac)
+            val activeGatt = gatt!!
+            val cb = callback!!
+            cb.onConnectionStateChange(activeGatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+            scope.runCurrent()
+            cb.onMtuChanged(activeGatt, 185, BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            cb.onServicesDiscovered(activeGatt, BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+
+            assertEquals("Must not write CCCD when setCharacteristicNotification returns false", 0, descriptorWrites)
+            assertFalse(link.state.value.isReady)
+            assertTrue("Expected Reconnecting retry, got ${link.state.value}", link.state.value is BikeLinkState.Reconnecting)
+        } finally {
+            link.close()
+        }
+    }
+
+    @Test
+    fun heroSessionWithWriteWithoutResponseCreditsWaitsForCharacteristicWriteBeforeReady() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+        val adapter = (app.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+        shadowOf(adapter).setEnabled(true)
+
+        val prefs = app.getSharedPreferences("hero-wwr-credits", Context.MODE_PRIVATE).apply { edit().clear().commit() }
+        val bikeMac = "EF:11:22:33:44:55"
+        shadowOf(adapter.getRemoteDevice(bikeMac)).setName("MDL01000000")
+        prefs.edit().putString("bike_id", bikeMac).putString("bike_name", "MDL01000000").apply()
+
+        val svc = BluetoothGattService(
+            UUID.fromString("E837D9A2-9C49-4493-9547-8E6918A59CA8"),
+            BluetoothGattService.SERVICE_TYPE_PRIMARY
+        )
+        val navCh = BluetoothGattCharacteristic(
+            UUID.fromString("64AECB40-849A-44F1-934F-ADDC4B316423"),
+            BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE,
+            BluetoothGattCharacteristic.PERMISSION_WRITE
+        )
+        val bikeCreditsCh = BluetoothGattCharacteristic(
+            UUID.fromString(com.clusternav.core.drivers.HeroSession.BIKE_CREDITS),
+            BluetoothGattCharacteristic.PROPERTY_NOTIFY,
+            BluetoothGattCharacteristic.PERMISSION_READ
+        ).apply {
+            addDescriptor(
+                BluetoothGattDescriptor(
+                    UUID.fromString("00002902-0000-1000-8000-00805F9B34FB"),
+                    BluetoothGattDescriptor.PERMISSION_WRITE
+                )
+            )
+        }
+        val dataCh = BluetoothGattCharacteristic(
+            UUID.fromString(com.clusternav.core.drivers.HeroSession.DATA),
+            BluetoothGattCharacteristic.PROPERTY_NOTIFY,
+            BluetoothGattCharacteristic.PERMISSION_READ
+        ).apply {
+            addDescriptor(
+                BluetoothGattDescriptor(
+                    UUID.fromString("00002902-0000-1000-8000-00805F9B34FB"),
+                    BluetoothGattDescriptor.PERMISSION_WRITE
+                )
+            )
+        }
+        val creditsCh = BluetoothGattCharacteristic(
+            UUID.fromString(com.clusternav.core.drivers.HeroSession.CREDITS),
+            BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE,
+            BluetoothGattCharacteristic.PERMISSION_WRITE
+        )
+        svc.addCharacteristic(navCh)
+        svc.addCharacteristic(bikeCreditsCh)
+        svc.addCharacteristic(dataCh)
+        svc.addCharacteristic(creditsCh)
+
+        val clock = ManualClock()
+        val coordinator = SessionCoordinator(clock)
+        val scope = TestScope(StandardTestDispatcher())
+        var callback: BluetoothGattCallback? = null
+        var gatt: BluetoothGatt? = null
+        val writes = mutableListOf<Pair<String, Int>>()
+
+        val link = AndroidBleLink(
+            context = app,
+            scope = scope,
+            clock = clock,
+            coordinator = coordinator,
+            prefs = prefs,
+            hondaKeyStore = HondaKeyStore(app),
+            gattConnector = { device, cb ->
+                callback = cb
+                @Suppress("DEPRECATION")
+                device.connectGatt(app, false, cb, BluetoothDevice.TRANSPORT_LE).also { gatt = it }
+            },
+            characteristicWriter = { _, ch, payload, writeType ->
+                writes.add(ch.uuid.toString().uppercase() to writeType)
+                if (ch.uuid.toString().equals(com.clusternav.core.drivers.HeroSession.CREDITS, ignoreCase = true)) {
+                    assertEquals(10, payload.single().toInt())
+                }
+                true
+            },
+            descriptorWriter = { _, _, _ -> true },
+            servicesProvider = { listOf(svc) },
+            mtuRequester = { _, _ -> true },
+            serviceDiscoverer = { true },
+            notificationSetter = { _, _, _ -> true }
+        )
+        try {
+            link.connect(bikeMac)
+            val activeGatt = gatt!!
+            val cb = callback!!
+            cb.onConnectionStateChange(activeGatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+            scope.runCurrent()
+            cb.onMtuChanged(activeGatt, 185, BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            cb.onServicesDiscovered(activeGatt, BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+
+            cb.onDescriptorWrite(activeGatt, bikeCreditsCh.getDescriptor(UUID.fromString("00002902-0000-1000-8000-00805F9B34FB")), BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            cb.onDescriptorWrite(activeGatt, dataCh.getDescriptor(UUID.fromString("00002902-0000-1000-8000-00805F9B34FB")), BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+
+            assertEquals("state=${link.state.value}, writes=$writes", 1, writes.size)
+            assertEquals(com.clusternav.core.drivers.HeroSession.CREDITS, writes[0].first)
+            assertEquals(BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE, writes[0].second)
+            assertFalse("Hero session must NOT become Ready before credit write finishes", link.state.value.isReady)
+
+            cb.onCharacteristicWrite(activeGatt, creditsCh, BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            assertTrue("Hero session must become Ready after credit write callback, got ${link.state.value}", link.state.value.isReady)
+        } finally {
+            link.close()
         }
     }
 }

@@ -189,12 +189,13 @@ class ClusterSessionRunner(
                         return
                     }
                 }
-                val waitedStep = if (mode == WriteMode.WITH_RESPONSE && !step.response) {
+                val waitsForCompletion = step.response || mode == WriteMode.WITH_RESPONSE
+                val waitedStep = if (waitsForCompletion && !step.response) {
                     step.copy(response = true)
                 } else {
                     step
                 }
-                if (mode == WriteMode.WITH_RESPONSE) {
+                if (waitsForCompletion) {
                     awaitAnswer(waitedStep)
                 }
                 if (!port.write(step.bytes, step.characteristic, mode)) {
