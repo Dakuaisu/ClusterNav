@@ -5,6 +5,7 @@ import SwiftUI
 struct RideView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openURL) private var openURL
     @State private var showSettings = false
     @State private var panelSize: RidePanelSize = .medium
     @State private var showingCockpit = false
@@ -45,6 +46,13 @@ struct RideView: View {
             .navigationTitle("Ride")
             .sheet(isPresented: $showSettings) { RideSettingsView() }
             .modifier(FreeRideQuestion())
+            .alert("Location for Just ride", isPresented: Binding(get: { model.asksForFreeRideLocation },
+                                                                   set: { model.asksForFreeRideLocation = $0 })) {
+                Button("Continue") { model.continueFreeRideLocationRequest() }
+                Button("Not now", role: .cancel) {}
+            } message: {
+                Text("Location shows your position and speed. If you record, the GPS track is saved on this phone. Respond to iOS, then tap Just ride again.")
+            }
             .alert(model.droppedPin.map { $0.label.isEmpty ? "Place on the map" : $0.label } ?? "",
                    isPresented: Binding(get: { model.droppedPin != nil }, set: { if !$0 { model.droppedPin = nil } })) {
                 if model.canSuggestStops {
@@ -157,6 +165,10 @@ struct RideView: View {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
                     .accessibilityIdentifier("routeError")
+                if model.locationAccessProblem() != nil, model.locationSettingsUseful,
+                   let settings = URL(string: UIApplication.openSettingsURLString) {
+                    Button("Open Settings") { openURL(settings) }
+                }
                 Button("Try again") { model.retry() }
                 Button("Choose another destination") { model.cancelDestination() }
             } header: {

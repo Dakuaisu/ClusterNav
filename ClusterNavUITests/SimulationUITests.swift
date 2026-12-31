@@ -564,6 +564,29 @@ final class RideTabUITests: XCTestCase {
         XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.waitForExistence(timeout: 2))
     }
 
+    func testJustRideExplainsLocationBeforeAsking() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.resetAuthorizationStatus(for: .location)
+        app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "NO", "-disableLiveActivity", "YES",
+                                "-savedPlaces", "{}", "-favourites", "{}"]
+        app.launch()
+        let resize = app.buttons["Resize ride planning panel"]
+        XCTAssertTrue(resize.waitForExistence(timeout: 20))
+        for _ in 0..<3 where resize.value as? String != "Expanded" { resize.tap() }
+        let justRide = app.buttons["justRideButton"]
+        for _ in 0..<8 where !justRide.isHittable { app.collectionViews.firstMatch.swipeUp(velocity: .slow) }
+        for _ in 0..<8 where !justRide.isHittable { app.collectionViews.firstMatch.swipeDown(velocity: .slow) }
+        XCTAssertTrue(justRide.isHittable, app.debugDescription)
+        justRide.tap()
+        let explanation = app.alerts["Location for Just ride"]
+        XCTAssertTrue(explanation.waitForExistence(timeout: 5))
+        explanation.buttons["Not now"].tap()
+        XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.waitForExistence(timeout: 2))
+        XCTAssertFalse(app.buttons["endFreeRideButton"].exists)
+        app.resetAuthorizationStatus(for: .location)
+    }
+
     func testDiagnosticsIsAParkedDestinationInAdvancedSettings() {
         continueAfterFailure = false
         let app = XCUIApplication()
