@@ -107,4 +107,37 @@ class PrivacyToggleDeletionTests {
         assertTrue(reloadedHistory.archived.value.none { it.title.contains("Secret Office") || it.about?.title != null })
         assertEquals("Ride", reloadedHistory.rides.value.first { it.id == activeId }.title)
     }
+
+    @Test
+    fun clearRideWithRecoveryDisabledDoesNotWriteOrKeepRecoveryFinishedFile() {
+        val dir = java.nio.file.Files.createTempDirectory("rec-off-").toFile()
+        try {
+            var enabled = false
+            val store = RecoveryStore(dir, isEnabled = { enabled })
+            val finishedFile = File(dir, "recovery-finished.json")
+            val journalFile = File(dir, "recovery-journal.json")
+            val rideId = RideId()
+
+            store.clearRide(rideId, nowMs = 1_767_000_000_000L)
+            assertFalse("recovery-finished.json must not be created when recovery is off", finishedFile.exists())
+            assertFalse("recovery-journal.json must not be created when recovery is off", journalFile.exists())
+
+            finishedFile.writeText("""[{"rideId":"${rideId.raw}","atMs":1767000000000}]""")
+            journalFile.writeText("{}")
+            store.clearRide(rideId, nowMs = 1_767_000_000_000L)
+            assertFalse("stale recovery-finished.json must be deleted when recovery is off", finishedFile.exists())
+            assertFalse("stale recovery-journal.json must be deleted when recovery is off", journalFile.exists())
+
+            enabled = true
+            val secondId = RideId()
+            store.clearRide(secondId, nowMs = 1_767_000_000_000L)
+            assertTrue("recovery-finished.json should be written while recovery is on", finishedFile.exists())
+
+            enabled = false
+            store.clearRide(secondId, nowMs = 1_767_000_000_000L)
+            assertFalse("turning recovery off must delete recovery-finished.json and not recreate it", finishedFile.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

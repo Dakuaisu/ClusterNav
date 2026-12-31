@@ -1079,13 +1079,47 @@ class RideTrackStore(storageDir: File) {
 
     fun forgetDestinationNames() {
         active = active?.let { it.copy(about = it.about?.copy(title = null)) }
-        var changed = false
-        val next = _tracks.value.map { meta ->
-            if (meta.about?.title != null) {
+        val removedIds = mutableSetOf<RideId>()
+        val candidateIds = dir.listFiles { f ->
+            f.isFile && f.name != "index.json" &&
+                (f.name.endsWith(".json") || f.name.endsWith(".json.bak"))
+        }.orEmpty()
+            .map { RideId(it.name.removeSuffix(".bak").removeSuffix(".json")) }
+            .toSet()
+        candidateIds.forEach { id ->
+            val file = File(dir, "${id.raw}.json")
+            val parsed = AtomicJsonStore.readTextOrNull(file)?.let {
+                try {
+                    AtomicJsonStore.json.decodeFromString(RideTrack.serializer(), it)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            if (parsed == null) {
+                if (deleteTrackFile(id)) {
+                    removedIds.add(id)
+                } else {
+                    _problem.value = "Couldn't remove a saved GPS track containing a destination name."
+                }
+            } else if (parsed.about?.title != null) {
+                val scrubbed = parsed.copy(about = parsed.about?.copy(title = null))
+                if (!writeTrack(scrubbed)) {
+                    if (deleteTrackFile(id)) {
+                        removedIds.add(id)
+                        _problem.value = "Couldn't rewrite a saved GPS track to forget its destination name, so it was removed."
+                    } else {
+                        _problem.value = "Couldn't remove a saved GPS track containing a destination name."
+                    }
+                }
+            }
+        }
+        var changed = removedIds.isNotEmpty()
+        val next = _tracks.value.mapNotNull { meta ->
+            if (meta.rideId in removedIds) {
+                null
+            } else if (meta.about?.title != null) {
                 changed = true
-                val updated = meta.copy(about = meta.about?.copy(title = null))
-                load(meta.rideId)?.let { t -> writeTrack(t.copy(about = updated.about)) }
-                updated
+                meta.copy(about = meta.about?.copy(title = null))
             } else {
                 meta
             }
@@ -1102,7 +1136,7 @@ class RideTrackStore(storageDir: File) {
             activePoints = mutableListOf()
             hitLimit = false
         }
-        File(dir, "${rideId.raw}.json").delete()
+        deleteTrackFile(rideId)
         val next = _tracks.value.filterNot { it.rideId == rideId }
         _tracks.value = next
         persistIndex(next)
@@ -1116,16 +1150,26 @@ class RideTrackStore(storageDir: File) {
         _tracks.value = emptyList()
     }
 
-    private fun writeTrack(track: RideTrack) {
+    private fun deleteTrackFile(rideId: RideId): Boolean {
+        val f = File(dir, "${rideId.raw}.json")
+        val bak = File(dir, "${rideId.raw}.json.bak")
+        val fileOk = !f.exists() || runCatching { f.delete() }.getOrDefault(false)
+        val bakOk = !bak.exists() || runCatching { bak.delete() }.getOrDefault(false)
+        return fileOk && bakOk
+    }
+
+    private fun writeTrack(track: RideTrack): Boolean {
         dir.mkdirs()
-        try {
+        return try {
             AtomicJsonStore.write(
                 File(dir, "${track.rideId.raw}.json"),
                 AtomicJsonStore.json.encodeToString(RideTrack.serializer(), track)
             )
             _problem.value = null
+            true
         } catch (_: Exception) {
             _problem.value = "Couldn't save GPS track on this phone."
+            false
         }
     }
 

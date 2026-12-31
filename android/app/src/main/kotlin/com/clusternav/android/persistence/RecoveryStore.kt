@@ -159,6 +159,11 @@ class RecoveryStore(
     }
 
     fun clearRide(rideId: RideId, nowMs: Long = System.currentTimeMillis()) {
+        if (!isEnabled()) {
+            runCatching { finishedFile.delete() }
+            runCatching { file.delete() }
+            return
+        }
         val currentFinished = loadFinished(nowMs).filterNot { it.rideId == rideId.raw } +
             FinishedRide(rideId.raw, nowMs)
         saveFinished(currentFinished)

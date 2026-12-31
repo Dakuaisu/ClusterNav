@@ -11,6 +11,8 @@ import com.clusternav.core.history.RideTrack
 import com.clusternav.core.history.TrackPoint
 import com.clusternav.core.session.RideId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -85,6 +87,77 @@ class DestinationPrivacyTests {
             assertTrue(held.items.value.isEmpty())
             assertTrue(!File(dir, "held-routes.json").exists())
             assertTrue(!File(dir, "held-active.json").exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun forgettingDestinationsDeletesUnrewritableCorruptAndActiveDraftTracksAndScrubsUnindexedFiles() {
+        val dir = Files.createTempDirectory("track-forget-").toFile()
+        try {
+            val store = RideTrackStore(dir)
+            val tracksDir = File(dir, "tracks")
+            val coord = Coordinate.of(28.6100, 77.2100)!!
+            val nowMs = 1_767_000_000_000L
+
+            val unrewritableId = RideId()
+            store.save(
+                RideTrack(
+                    rideId = unrewritableId,
+                    points = listOf(TrackPoint(coord.latitude, coord.longitude, nowMs)),
+                    startedAtMs = nowMs,
+                    endedAtMs = nowMs + 60_000L,
+                    complete = true,
+                    about = RideAbout(title = "Secret Unrewritable", isFree = false, inGroup = false)
+                )
+            )
+            val unrewritableFile = File(tracksDir, "${unrewritableId.raw}.json")
+            assertTrue(unrewritableFile.exists())
+            val blocker1 = File(tracksDir, "${unrewritableId.raw}.json.new")
+            assertTrue(blocker1.mkdirs())
+            File(blocker1, "keep").writeText("block")
+
+            val unindexedId = RideId()
+            val unindexedFile = File(tracksDir, "${unindexedId.raw}.json")
+            unindexedFile.writeText(
+                AtomicJsonStore.json.encodeToString(
+                    RideTrack.serializer(),
+                    RideTrack(
+                        rideId = unindexedId,
+                        points = listOf(TrackPoint(coord.latitude, coord.longitude, nowMs)),
+                        startedAtMs = nowMs,
+                        endedAtMs = nowMs + 60_000L,
+                        complete = true,
+                        about = RideAbout(title = "Secret Unindexed", isFree = false, inGroup = false)
+                    )
+                )
+            )
+
+            val corruptId = RideId()
+            val corruptFile = File(tracksDir, "${corruptId.raw}.json")
+            corruptFile.writeText("{not-valid-json")
+
+            val activeId = RideId()
+            store.begin(activeId, nowMs, about = RideAbout(title = "Secret Draft", isFree = false, inGroup = false))
+            store.add(activeId, TrackPoint(coord.latitude, coord.longitude, nowMs), nowMs)
+            store.checkpoint(activeId, nowMs)
+            val activeFile = File(tracksDir, "${activeId.raw}.json")
+            assertTrue(activeFile.exists())
+            val blocker2 = File(tracksDir, "${activeId.raw}.json.new")
+            assertTrue(blocker2.mkdirs())
+            File(blocker2, "keep").writeText("block")
+
+            store.forgetDestinationNames()
+
+            assertFalse("Unrewritable track file must be deleted", unrewritableFile.exists())
+            assertTrue(store.tracks.value.none { it.rideId == unrewritableId })
+            assertNotNull(store.problem.value)
+            assertTrue("Unindexed track file should remain scrubbed", unindexedFile.exists())
+            assertFalse("Unindexed track name must be scrubbed", unindexedFile.readText().contains("Secret Unindexed"))
+            assertFalse("Corrupt track file must be deleted", corruptFile.exists())
+            assertFalse("Unrewritable active draft file must be deleted", activeFile.exists())
+            assertNull("Active draft title in memory must be scrubbed", store.load(activeId)?.about?.title)
         } finally {
             dir.deleteRecursively()
         }
