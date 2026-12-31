@@ -10,6 +10,9 @@ import com.clusternav.android.ble.AndroidBleLink
 import com.clusternav.android.ble.BikeLinkController
 import com.clusternav.android.ble.HondaKeyStore
 import com.clusternav.android.companion.CompanionCoordinator
+import com.clusternav.android.garage.GarageReminders
+import com.clusternav.android.garage.GarageStore
+import com.clusternav.android.garage.WorkManagerReminderScheduler
 import com.clusternav.android.googlemaps.GoogleMapsBridge
 import com.clusternav.android.group.GroupRideController
 import com.clusternav.android.hazards.HazardPackStore
@@ -149,6 +152,9 @@ class AppContainer(
     val placeLookup = AndroidPlaceLookup(appContext)
     val voiceGuide = AndroidVoiceGuide(appContext, clock)
     val hazardPackStore = HazardPackStore(appContext.noBackupFilesDir)
+    val garageStore = GarageStore(appContext.noBackupFilesDir, prefs)
+    val reminderScheduler = WorkManagerReminderScheduler(appContext, nowMs = { clock.wallNowMs })
+    val garageReminders = GarageReminders(garageStore, reminderScheduler, prefs)
     val roadAlerts = RoadAlertsCoordinator(
         context = appContext,
         store = hazardPackStore,
@@ -267,7 +273,10 @@ class AppContainer(
         recoveryStore.onDiscard = { heldRoutes.clearAll() }
         savedPlacesStore.onChanged = { updateWidgetSnapshot() }
         parkedBikeStore.onChange = { updateWidgetSnapshot() }
-        bikeLink.onBikeForgotten = { bikeId -> bikeReportsStore.delete(bikeId) }
+        bikeLink.onBikeForgotten = { bikeId ->
+            bikeReportsStore.delete(bikeId)
+            garageStore.forgetDashboard(bikeId)
+        }
         bikeLink.onWriteEvent = { event ->
             diagnosticsLog.record(
                 DiagnosticsLog.Event.Write(DiagnosticsLog.WriteSummary.from(event)),
@@ -312,6 +321,12 @@ class AppContainer(
                 val live = !state.isSimulating &&
                     (state.phase == OwnRidePhase.NAVIGATING || state.phase == OwnRidePhase.FREE_RIDE)
                 crashWatch.setRideActive(live)
+                if (live) {
+                    garageReminders.beginRide()
+                } else {
+                    garageStore.flush()
+                    garageReminders.endRide(clock.wallNowMs)
+                }
                 syncCompanionFeed()
             }
         }
@@ -326,6 +341,16 @@ class AppContainer(
             val live = !state.isSimulating &&
                 (state.phase == OwnRidePhase.NAVIGATING || state.phase == OwnRidePhase.FREE_RIDE)
             if (live) {
+                val connectedDash = bikeLink.connectedBike.value?.id?.takeIf { bikeLink.state.value.isReady }
+                garageStore.add(
+                    com.clusternav.core.guidance.LocationFix(
+                        coordinate = fix.sample.coordinate,
+                        horizontalAccuracy = fix.sample.horizontalAccuracy,
+                        observedAt = fix.measuredAt
+                    ),
+                    clock.wallNowMs,
+                    connectedBikeId = connectedDash
+                )
                 crashWatch.receive(fix)
                 roadAlerts.moved(
                     sample = fix.sample,

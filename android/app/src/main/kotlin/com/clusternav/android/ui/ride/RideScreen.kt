@@ -130,6 +130,8 @@ fun RideScreen(
     showGroupButton: Boolean = false,
     onMarkHazard: ((com.clusternav.core.group.GroupMessage.HazardKind) -> Unit)? = null,
     roadWarning: com.clusternav.android.hazards.RoadWarning? = null,
+    garageDueCount: Int = 0,
+    onOpenGarage: (() -> Unit)? = null,
     relayHost: String? = com.clusternav.android.BuildConfig.RELAY_HOST.takeIf { it.isNotBlank() },
     onOpenGroupInvite: ((com.clusternav.core.group.GroupLink) -> Unit)? = null,
     isVisible: Boolean = true
@@ -1167,6 +1169,14 @@ fun RideScreen(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text("Round trip · Find a loop back here")
+                            }
+                            if (garageDueCount > 0 && onOpenGarage != null) {
+                                OutlinedButton(
+                                    onClick = onOpenGarage,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Service is due or coming up ($garageDueCount)")
+                                }
                             }
                         }
                         TextButton(onClick = { ownNav.startSimulationRide() }) {

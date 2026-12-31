@@ -109,7 +109,8 @@ internal enum class SubScreen {
     HANDLEBAR_BUTTONS,
     NOTIFICATION_CONSENT,
     HAZARD_PACKS,
-    CRASH_SAFETY
+    CRASH_SAFETY,
+    GARAGE
 }
 
 internal data class IntentHandlerTarget(
@@ -125,6 +126,7 @@ internal fun previousSubScreen(
     mapCreditsReturn: SubScreen = SubScreen.NONE
 ): SubScreen = when (current) {
     SubScreen.VOICE_PICKER, SubScreen.LICENCES, SubScreen.HAZARD_PACKS, SubScreen.CRASH_SAFETY -> SubScreen.SETTINGS
+    SubScreen.GARAGE -> SubScreen.NONE
     SubScreen.HANDLEBAR_BUTTONS -> handlebarReturn
     SubScreen.OFFLINE_MAPS -> offlineMapsReturn
     SubScreen.MAP_CREDITS -> mapCreditsReturn
@@ -654,6 +656,10 @@ private fun AppShell(
     val inCockpit = settings.navigationMode == com.clusternav.core.navigation.NavigationMode.OWN_NAVIGATION &&
         ownUi.cockpitMode &&
         ownUi.phase == com.clusternav.android.navigation.OwnRidePhase.NAVIGATING
+    val garageBikes by container.garageStore.bikes.collectAsState()
+    val garageDueCount = remember(garageBikes, ownUi.phase) {
+        container.garageStore.dueCount(container.clock.wallNowMs)
+    }
 
     val isDarkActiveChrome = settings.navigationMode == com.clusternav.core.navigation.NavigationMode.OWN_NAVIGATION &&
         ownUi.phase in setOf(
@@ -707,7 +713,15 @@ private fun AppShell(
                                 NavigationBarItem(
                                     selected = tab == MainTab.BIKE,
                                     onClick = { tab = MainTab.BIKE },
-                                    icon = { Icon(Icons.Rounded.TwoWheeler, contentDescription = null) },
+                                    icon = {
+                                        if (garageDueCount > 0) {
+                                            androidx.compose.material3.BadgedBox(
+                                                badge = { androidx.compose.material3.Badge { Text("$garageDueCount") } }
+                                            ) { Icon(Icons.Rounded.TwoWheeler, contentDescription = null) }
+                                        } else {
+                                            Icon(Icons.Rounded.TwoWheeler, contentDescription = null)
+                                        }
+                                    },
                                     label = { Text(MainTab.BIKE.label) }
                                 )
                                 if (settings.showDiagnosticsTab) {
@@ -740,7 +754,15 @@ private fun AppShell(
                                 NavigationRailItem(
                                     selected = tab == MainTab.BIKE,
                                     onClick = { tab = MainTab.BIKE },
-                                    icon = { Icon(Icons.Rounded.TwoWheeler, contentDescription = null) },
+                                    icon = {
+                                        if (garageDueCount > 0) {
+                                            androidx.compose.material3.BadgedBox(
+                                                badge = { androidx.compose.material3.Badge { Text("$garageDueCount") } }
+                                            ) { Icon(Icons.Rounded.TwoWheeler, contentDescription = null) }
+                                        } else {
+                                            Icon(Icons.Rounded.TwoWheeler, contentDescription = null)
+                                        }
+                                    },
                                     label = { Text(MainTab.BIKE.label) }
                                 )
                                 if (settings.showDiagnosticsTab) {
@@ -787,6 +809,8 @@ private fun AppShell(
                     showGroupButton = container.groupRide.isAvailable,
                     onMarkHazard = if (groupState.active) { kind -> container.groupRide.markHazard(kind) } else null,
                     roadWarning = container.roadAlerts.current.collectAsState().value,
+                    garageDueCount = garageDueCount,
+                    onOpenGarage = { sub = SubScreen.GARAGE },
                     relayHost = container.groupRide.relayHost.takeIf { it.isNotBlank() },
                     onOpenGroupInvite = { link ->
                         container.groupRide.openInvite(link)
@@ -811,6 +835,8 @@ private fun AppShell(
                         handlebarReturnSub = SubScreen.NONE
                         sub = SubScreen.HANDLEBAR_BUTTONS
                     },
+                    onOpenGarage = { sub = SubScreen.GARAGE },
+                    garageDueCount = garageDueCount,
                     extraFooter = {
                         ParkedBikeSection(
                             parkedStore = container.parkedBikeStore,
@@ -938,6 +964,14 @@ private fun AppShell(
                             com.clusternav.android.navigation.OwnRidePhase.FREE_RIDE
                         ),
                         onBack = { sub = SubScreen.SETTINGS }
+                    )
+                    SubScreen.GARAGE -> com.clusternav.android.ui.garage.GarageScreen(
+                        store = container.garageStore,
+                        reminders = container.garageReminders,
+                        rememberedBikeId = container.bikeLink.rememberedBikeId.collectAsState().value,
+                        rememberedBikeName = container.bikeLink.rememberedBikeName.collectAsState().value,
+                        onOpenVault = { },
+                        onBack = { sub = SubScreen.NONE }
                     )
                     SubScreen.VOICE_PICKER -> VoicePickerScreen(
                         voice = container.voiceGuide,

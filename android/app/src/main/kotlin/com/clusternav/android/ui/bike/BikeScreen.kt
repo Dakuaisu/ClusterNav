@@ -74,6 +74,8 @@ fun BikeScreen(
     onOpenBikeCheck: () -> Unit = {},
     onOpenUnsupportedReport: () -> Unit = {},
     onOpenHandlebarButtons: () -> Unit = {},
+    onOpenGarage: (() -> Unit)? = null,
+    garageDueCount: Int = 0,
     reportsStore: BikeReportsStore? = null,
     extraFooter: @Composable () -> Unit = {}
 ) {
@@ -357,6 +359,14 @@ fun BikeScreen(
                             Text("View")
                         }
                     }
+                }
+            }
+        }
+
+        if (onOpenGarage != null) {
+            item {
+                OutlinedButton(onClick = onOpenGarage, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (garageDueCount > 0) "Garage ($garageDueCount service due)" else "Garage")
                 }
             }
         }
