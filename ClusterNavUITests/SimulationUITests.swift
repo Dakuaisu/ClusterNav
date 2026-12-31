@@ -526,11 +526,28 @@ final class RideTabUITests: XCTestCase {
         XCTAssertTrue(next.isHittable, "the introduction stays")
         next.tap()
         next.tap()
-        let refuse = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons
-            .matching(NSPredicate(format: "label BEGINSWITH 'Don'")).firstMatch
-        if refuse.waitForExistence(timeout: 20) { refuse.tap() }
+        XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.waitForExistence(timeout: 2),
+                       "finishing the introduction must not ask for location")
         XCTAssertTrue(join.waitForExistence(timeout: 20), "then the invitation")
+        XCTAssertTrue(app.buttons["declineGroupButton"].exists, "joining remains an explicit choice")
         app.resetAuthorizationStatus(for: .location)
+    }
+
+    func testIntroductionCanGoBackOrBeSkipped() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.resetAuthorizationStatus(for: .location)
+        app.launchArguments += ["-hasCompletedOnboarding", "NO", "-favourites", "{}", "-simulationMode", "NO", "-disableLiveActivity", "YES"]
+        app.launch()
+        let next = app.buttons["onboardingContinue"]
+        XCTAssertTrue(next.waitForExistence(timeout: 20))
+        next.tap()
+        XCTAssertTrue(app.staticTexts["What the app asks for"].waitForExistence(timeout: 5))
+        app.buttons["onboardingBack"].tap()
+        XCTAssertTrue(app.staticTexts["Directions made for riding"].waitForExistence(timeout: 5))
+        app.buttons["onboardingSkip"].tap()
+        XCTAssertTrue(app.textFields["searchField"].waitForExistence(timeout: 20))
+        XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.waitForExistence(timeout: 2))
     }
 
     func testDiagnosticsIsAParkedDestinationInAdvancedSettings() {
