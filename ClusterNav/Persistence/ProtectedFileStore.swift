@@ -25,6 +25,16 @@ struct RecordIO: Sendable {
             var target = url
             try target.setResourceValues(values)
         })
+
+    static let vault = RecordIO.vault(
+        write: { data, url, options in try data.write(to: url, options: options) },
+        excludeFromBackup: RecordIO.real.excludeFromBackup)
+
+    static func vault(write: @escaping @Sendable (Data, URL, Data.WritingOptions) throws -> Void,
+                      excludeFromBackup: @escaping @Sendable (URL) throws -> Void) -> RecordIO {
+        RecordIO(write: { data, url in try write(data, url, [.atomic, .completeFileProtection]) },
+                 excludeFromBackup: excludeFromBackup)
+    }
 }
 
 /// One small versioned record in a file under Application Support: atomic
@@ -86,15 +96,23 @@ final class RecordFile<Payload: Codable> {
         try Self.read(url, schemaVersion: schemaVersion, maxBytes: maxBytes)
     }
 
+    nonisolated static func isMissing(_ error: any Error) -> Bool {
+        if case CocoaError.fileReadNoSuchFile = error { return true }
+        let error = error as NSError
+        let underlying = error.userInfo[NSUnderlyingErrorKey] as? NSError
+        return [error, underlying].compactMap { $0 }.contains {
+            $0.domain == NSPOSIXErrorDomain && $0.code == Int(ENOENT)
+        }
+    }
+
     nonisolated static func read(_ url: URL, schemaVersion: Int, maxBytes: Int) throws(StoreError) -> Payload? {
         let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int ?? 0
         guard size <= maxBytes else { throw .tooLarge(bytes: size, limit: maxBytes) }
         let data: Data
         do {
             data = try Data(contentsOf: url)
-        } catch CocoaError.fileReadNoSuchFile {
-            return nil
         } catch {
+            if isMissing(error) { return nil }
             throw .unavailable((error as NSError).domain)
         }
         // It may have grown since, or its size couldn't be told.
@@ -107,6 +125,7 @@ final class RecordFile<Payload: Codable> {
 
     func save(_ payload: Payload) throws(StoreError) {
         if !checked { _ = try? load() }
+        // The owner must reopen its own state first; rereading only the file could overwrite it with an empty list.
         if let blocked { throw blocked }
         backupExclusionFailed = try Self.write(payload, to: url, schemaVersion: schemaVersion, maxBytes: maxBytes, io: io)
     }
@@ -128,8 +147,8 @@ final class RecordFile<Payload: Codable> {
     }
 
     /// True when the bytes are in place but could not be excluded from backups.
-    nonisolated private static func write(_ payload: Payload, to url: URL, schemaVersion: Int, maxBytes: Int,
-                                          io: RecordIO) throws(StoreError) -> Bool {
+    nonisolated static func write(_ payload: Payload, to url: URL, schemaVersion: Int, maxBytes: Int,
+                                  io: RecordIO) throws(StoreError) -> Bool {
         let data: Data
         do {
             data = try JSONEncoder().encode(Envelope(schemaVersion: schemaVersion, payload: payload))

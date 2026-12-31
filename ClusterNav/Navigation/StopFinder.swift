@@ -147,6 +147,59 @@ final class MapKitStopFinder: StopFinderClient {
     }
 }
 
+final class LegTravelReply: @unchecked Sendable {
+    private let lock = NSLock()
+    private var receiver: (@Sendable (LegTravel?) -> Void)?
+    private var answered = false
+    private var value: LegTravel?
+
+    func install(_ receiver: @escaping @Sendable (LegTravel?) -> Void) {
+        lock.lock()
+        if answered {
+            let value = value
+            lock.unlock()
+            return receiver(value)
+        }
+        self.receiver = receiver
+        lock.unlock()
+    }
+
+    func answer(_ value: LegTravel?) {
+        lock.lock()
+        guard !answered else { lock.unlock(); return }
+        answered = true
+        self.value = value
+        let receiver = receiver
+        self.receiver = nil
+        lock.unlock()
+        receiver?(value)
+    }
+}
+
+private final class LegTravelDirections: @unchecked Sendable {
+    private let lock = NSLock()
+    private let directions: MKDirections
+    private var cancelled = false
+
+    init(_ request: MKDirections.Request) { directions = MKDirections(request: request) }
+
+    func start(_ reply: LegTravelReply) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !cancelled else { return }
+        directions.calculateETA { response, _ in
+            reply.answer(response.map { LegTravel(seconds: $0.expectedTravelTime, metres: $0.distance) })
+        }
+    }
+
+    func cancel() {
+        lock.lock()
+        defer { lock.unlock() }
+        cancelled = true
+        directions.cancel()
+    }
+}
+
 struct LegTravel: Equatable, Sendable {
     var seconds: Double
     var metres: Double
@@ -158,10 +211,15 @@ struct LegTravel: Equatable, Sendable {
         request.transportType = .automobile
         request.tollPreference = preferences.avoidTolls ? .avoid : .any
         request.highwayPreference = preferences.avoidHighways ? .avoid : .any
-        return await withCheckedContinuation { done in
-            MKDirections(request: request).calculateETA { response, _ in
-                done.resume(returning: response.map { LegTravel(seconds: $0.expectedTravelTime, metres: $0.distance) })
+        let reply = LegTravelReply(), directions = LegTravelDirections(request)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { done in
+                reply.install { done.resume(returning: $0) }
+                directions.start(reply)
             }
+        } onCancel: {
+            reply.answer(nil)
+            directions.cancel()
         }
     }
 }

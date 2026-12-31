@@ -11,7 +11,7 @@ struct RideTrackTests {
     let point = Coordinate(latitude: 12.97, longitude: 77.59)!
     let start = Date(timeIntervalSince1970: 1_700_000_000)
 
-    @Test func segmentedRoutePersistsAndExportsOriginalMeasurements() throws {
+    @Test func segmentedRoutePersistsAndExportsOriginalMeasurements() async throws {
         let store = RideTrackStore(directory: directory, defaults: defaults)
         let id = RideID()
         store.setEnabled(true)
@@ -23,6 +23,7 @@ struct RideTrackTests {
         store.add(LocationSample(coordinate: point, horizontalAccuracy: 7, timestamp: start.addingTimeInterval(11)),
                   now: start.addingTimeInterval(11))
         store.finish(id, now: start.addingTimeInterval(12))
+        await store.settle()
         let reloaded = RideTrackStore(directory: directory, defaults: defaults)
         let route = try #require(reloaded.route(id))
         #expect(route.complete)
@@ -36,7 +37,7 @@ struct RideTrackTests {
         #expect(reloaded.route(id) == nil)
     }
 
-    @Test func sensorMeasurementsPersistAndInvalidValuesAreDiscarded() throws {
+    @Test func sensorMeasurementsPersistAndInvalidValuesAreDiscarded() async throws {
         let store = RideTrackStore(directory: directory, defaults: defaults)
         let id = RideID()
         store.setEnabled(true)
@@ -47,6 +48,7 @@ struct RideTrackTests {
         sample.speed = .nan
         store.add(sample, now: start)
         store.finish(id, now: start.addingTimeInterval(1))
+        await store.settle()
         let saved = try #require(RideTrackStore(directory: directory, defaults: defaults).route(id)?.segments.first?.first)
         #expect(saved.altitude == -12 && saved.verticalAccuracy == 3)
         #expect(saved.speed == nil && saved.speedAccuracy == nil)
@@ -81,7 +83,7 @@ struct RideTrackTests {
         #expect(try #require(second.route(id)).complete == false)
     }
 
-    @Test func sourceTimesRejectOldFixesAndSplitOnlyUnexpectedGaps() throws {
+    @Test func sourceTimesRejectOldFixesAndSplitOnlyUnexpectedGaps() async throws {
         let store = RideTrackStore(directory: directory, defaults: defaults)
         let id = RideID()
         store.setEnabled(true)
@@ -102,6 +104,7 @@ struct RideTrackTests {
         add(29)
         add(30)
         store.finish(id, now: start.addingTimeInterval(31))
+        await store.settle()
         let route = try #require(RideTrackStore(directory: directory, defaults: defaults).route(id))
         #expect(route.segments.map(\.count) == [2, 1, 1])
         #expect(!route.complete)
@@ -136,12 +139,13 @@ struct RideTrackTests {
         #expect(RideTrackStore(directory: directory, defaults: defaults).route(id) == nil)
     }
 
-    @Test func deletionIsDurableEvenWhenNothingCanBeWritten() throws {
+    @Test func deletionIsDurableEvenWhenNothingCanBeWritten() async throws {
         let id = RideID()
         let store = RideTrackStore(directory: directory, defaults: defaults)
         store.setEnabled(true)
         store.begin(id, startedAt: start)
         store.finish(id, now: start)
+        await store.settle()
         let io = RecordIO(write: { _, _ in throw CocoaError(.fileWriteNoPermission) },
                           excludeFromBackup: RecordIO.real.excludeFromBackup)
         let failing = RideTrackStore(directory: directory, defaults: defaults, io: io)
@@ -184,7 +188,7 @@ struct RideTrackTests {
         LocationSample(coordinate: point, horizontalAccuracy: 5, timestamp: start.addingTimeInterval(seconds))
     }
 
-    @Test func aFullLengthTrackSavesAndTheNextPointMarksItIncomplete() throws {
+    @Test func aFullLengthTrackSavesAndTheNextPointMarksItIncomplete() async throws {
         let store = RideTrackStore(directory: directory, defaults: defaults)
         let id = RideID()
         store.setEnabled(true)
@@ -194,11 +198,12 @@ struct RideTrackTests {
         #expect(store.problem == nil, "the documented point cap fits in the track's file")
         store.add(sample(Double(RideTrackStore.maxPoints)), now: start)
         store.finish(id, now: start.addingTimeInterval(Double(RideTrackStore.maxPoints)))
+        await store.settle()
         let saved = try #require(RideTrackStore(directory: directory, defaults: defaults).route(id))
         #expect(saved.pointCount == RideTrackStore.maxPoints && !saved.complete)
     }
 
-    @Test func anEndingThatCouldNotBeSavedIsFinishedByTheNextRide() throws {
+    @Test func anEndingThatCouldNotBeSavedIsFinishedByTheNextRide() async throws {
         let state = TrackIOState()
         let io = RecordIO(write: { data, url in
             if state.shouldFail { throw CocoaError(.fileWriteOutOfSpace) }
@@ -212,9 +217,11 @@ struct RideTrackTests {
         store.flush()
         state.failExclusion()
         store.finish(id, now: start.addingTimeInterval(60))
+        await store.settle()
         #expect(store.problem != nil && store.tracks.first?.endedAt == nil && store.route(id)?.endedAt == nil)
         state.recover()
         store.begin(RideID(), startedAt: start.addingTimeInterval(100))
+        await store.settle()
         let closed = try #require(RideTrackStore(directory: directory, defaults: defaults).route(id))
         #expect(closed.endedAt == start.addingTimeInterval(2) && !closed.complete)
         #expect(store.route(id) == closed, "also in what is shown without reading the file again")
@@ -233,20 +240,73 @@ struct RideTrackTests {
         #expect(store.problem?.contains("limit") == true, "the reason isn't replaced by a vaguer one")
     }
 
-    @Test func aRideCutOffDoesNotAddToTheMostThatIsKept() throws {
+    @Test func aRideCutOffDoesNotAddToTheMostThatIsKept() async throws {
         let store = RideTrackStore(directory: directory, defaults: defaults)
         store.setEnabled(true)
         for ride in 0..<RideTrackStore.maxTracks {
             let began = start.addingTimeInterval(Double(ride) * 60), id = RideID()
             store.begin(id, startedAt: began)
             store.finish(id, now: began.addingTimeInterval(30))
+            await store.settle()
         }
         let interrupted = RideID()
         store.begin(interrupted, startedAt: start.addingTimeInterval(100_000))
         let reopened = RideTrackStore(directory: directory, defaults: defaults)
         #expect(reopened.tracks.count == RideTrackStore.maxTracks + 1, "it may still be resumed")
         reopened.closeAbandonedDrafts()
+        await reopened.settle()
         #expect(reopened.tracks.count == RideTrackStore.maxTracks && reopened.tracks.first?.id == interrupted)
+    }
+
+    private func completedTracksBeyondTheLimit() throws -> [RideID] {
+        let folder = directory.appendingPathComponent("PrivateRideTracks", isDirectory: true)
+        return try (0...RideTrackStore.maxTracks).map { number in
+            let id = RideID(), began = start.addingTimeInterval(Double(number) * 60)
+            let track = RideTrack(id: id, startedAt: began, consentEpoch: "test", endedAt: began.addingTimeInterval(30),
+                                  complete: true, segments: [])
+            try RecordFile<RideTrack>(directory: folder, name: "\(id).json", schemaVersion: 1, maxBytes: 32 * 1_024 * 1_024).save(track)
+            return id
+        }
+    }
+
+    /// A rebuilt index can contain more completed tracks than the retention limit.
+    @Test func openingTracksMakesRoomForTheNewest() throws {
+        let ids = try completedTracksBeyondTheLimit()
+        let opened = RideTrackStore(directory: directory, defaults: defaults)
+        #expect(opened.tracks.count == RideTrackStore.maxTracks)
+        #expect(opened.route(ids[0]) == nil && opened.route(ids[ids.count - 1]) != nil)
+    }
+
+    /// An incomplete index must not be used to decide which track to delete.
+    @Test func openingUnavailableTracksDoesNotDeleteUntilReopened() throws {
+        let ids = try completedTracksBeyondTheLimit()
+        let folder = directory.appendingPathComponent("PrivateRideTracks", isDirectory: true)
+        let locked = folder.appendingPathComponent("\(ids[ids.count - 1]).json")
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: locked.path) }
+        let opened = RideTrackStore(directory: directory, defaults: defaults)
+        #expect(opened.isUnavailable)
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("\(ids[0]).json").path))
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: locked.path)
+        opened.reopen()
+        #expect(!opened.isUnavailable && opened.tracks.count == RideTrackStore.maxTracks)
+        #expect(opened.route(ids[0]) == nil && opened.route(ids[ids.count - 1]) != nil)
+    }
+
+    @Test func finishingARideDeletesNothingWhileTheListIsIncomplete() async throws {
+        let ids = try completedTracksBeyondTheLimit()
+        let folder = directory.appendingPathComponent("PrivateRideTracks", isDirectory: true)
+        let locked = folder.appendingPathComponent("\(ids[ids.count - 1]).json")
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: locked.path) }
+        let opened = RideTrackStore(directory: directory, defaults: defaults)
+        opened.setEnabled(true)
+        let ride = RideID(), began = start.addingTimeInterval(1_000_000)
+        opened.begin(ride, startedAt: began)
+        opened.finish(ride, now: began.addingTimeInterval(120))
+        await opened.settle()
+        #expect(opened.isUnavailable)
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("\(ids[0]).json").path))
     }
 
     @Test func theLongestRecordingCanBeReadBackAsARoute() throws {
@@ -264,7 +324,7 @@ struct RideTrackTests {
         #expect(size(1) + (size(2) - size(1)) * RideTrackStore.maxPoints < GPXFile.maxBytes)
     }
 
-    @Test func theOldestRecapMakesRoomForANewRide() throws {
+    @Test func theOldestRecapMakesRoomForANewRide() async throws {
         let store = RideTrackStore(directory: directory, defaults: defaults)
         store.setEnabled(true)
         var ids: [RideID] = []
@@ -275,6 +335,7 @@ struct RideTrackTests {
             store.begin(id, startedAt: began)
             store.add(LocationSample(coordinate: point, horizontalAccuracy: 5, timestamp: began), now: began)
             store.finish(id, now: began.addingTimeInterval(30))
+            await store.settle()
         }
         #expect(store.problem == nil)
         let short = RideID()
@@ -299,7 +360,7 @@ struct RideTrackTests {
         #expect(store.tracks.first?.complete == false && store.tracks.first?.segmentCount == 2)
     }
 
-    @Test func aDraftThatCanNoLongerContinueIsClosedAtItsLastPoint() throws {
+    @Test func aDraftThatCanNoLongerContinueIsClosedAtItsLastPoint() async throws {
         let id = RideID()
         let first = RideTrackStore(directory: directory, defaults: defaults)
         first.setEnabled(true)
@@ -309,6 +370,7 @@ struct RideTrackTests {
         let relaunched = RideTrackStore(directory: directory, defaults: defaults)
         #expect(relaunched.tracks.first?.endedAt == nil)
         relaunched.closeAbandonedDrafts()
+        await relaunched.settle()
         let closed = try #require(RideTrackStore(directory: directory, defaults: defaults).route(id))
         #expect(closed.endedAt == start.addingTimeInterval(3) && !closed.complete)
         relaunched.resume(id, at: start.addingTimeInterval(10))
@@ -316,13 +378,14 @@ struct RideTrackTests {
         #expect(relaunched.route(id)?.pointCount == 1, "a closed draft is never continued")
     }
 
-    @Test func aDamagedIndexIsRebuiltFromTheTrackFiles() throws {
+    @Test func aDamagedIndexIsRebuiltFromTheTrackFiles() async throws {
         let id = RideID()
         let store = RideTrackStore(directory: directory, defaults: defaults)
         store.setEnabled(true)
         store.begin(id, startedAt: start)
         store.add(sample(0), now: start)
         store.finish(id, now: start.addingTimeInterval(1))
+        await store.settle()
         let index = directory.appendingPathComponent("PrivateRideTracks/index.json")
         try Data("not json".utf8).write(to: index)
         let damaged = RideTrackStore(directory: directory, defaults: defaults)
@@ -410,7 +473,7 @@ struct RideTrackTests {
         #expect(summary.maximumKmh == 108)
     }
 
-    @Test func richGPXExportsSensorValuesAndSummarizesWithinSegmentsAfterReload() throws {
+    @Test func richGPXExportsSensorValuesAndSummarizesWithinSegmentsAfterReload() async throws {
         let store = RideTrackStore(directory: directory, defaults: defaults)
         let id = RideID()
         store.setEnabled(true)
@@ -428,6 +491,7 @@ struct RideTrackTests {
         ]
         for fix in fixes { try #require(store.add(fix, now: fix.timestamp)) }
         store.finish(id, now: start.addingTimeInterval(21))
+        await store.settle()
 
         let reloaded = RideTrackStore(directory: directory, defaults: defaults)
         let track = try exportedTrack(reloaded, id: id)
@@ -454,7 +518,7 @@ struct RideTrackTests {
         #expect(abs(distance - withinSegments) < 0.001)
     }
 
-    @Test func unsupportedDashboardClearIsCapturedOnlyForTheMatchingFixAndSurvivesReload() throws {
+    @Test func unsupportedDashboardClearIsCapturedOnlyForTheMatchingFixAndSurvivesReload() async throws {
         let spy = SpyProvider()
         let timers = ManualRideTimers(clock: ManualClock(wallNow: start))
         let model = AppModel(configuration: AppConfiguration(navigationProvider: .apple, googleAPIKey: nil,
@@ -487,6 +551,7 @@ struct RideTrackTests {
         }
         timers.advance(by: .seconds(60))
         model.stopNavigation()
+        await model.tracks.settle()
 
         let reloaded = RideTrackStore(directory: directory, defaults: defaults)
         let recorded = try #require(reloaded.route(id)).segments.flatMap { $0 }
@@ -707,6 +772,40 @@ struct RideTrackTests {
         #expect(latest.pointCount == 2)
         let document = RideRecapGPXDocument(track: preview)
         #expect(document.data == Data(preview.gpx.utf8) && document.data != Data(latest.gpx.utf8))
+    }
+
+    /// The drawing can be smaller without changing the recorded distance or point count.
+    @Test func recapDrawingKeepsTheShapeAndBoundsItsWork() throws {
+        let coordinates = (0...5_000).map { index in
+            Coordinate(latitude: point.latitude + Double(index) / 1_000_000,
+                       longitude: point.longitude + (index == 2_500 ? 0.002 : 0))!
+        }
+        let points = coordinates.map { RideTrackPoint(coordinate: $0, timestamp: start, horizontalAccuracy: 5) }
+        let singles = (0..<70).map { _ in [RideTrackPoint(coordinate: point, timestamp: start, horizontalAccuracy: 5)] }
+        let track = RideTrack(id: RideID(), startedAt: start, consentEpoch: "e", endedAt: start, complete: true,
+                              segments: [points] + singles)
+        let geometry = RideRecapGeometry(track: track), drawn = try #require(geometry.drawingSegments.first)
+        let distance = zip(coordinates, coordinates.dropFirst()).reduce(0.0) { $0 + $1.0.distance(to: $1.1) }
+        #expect(geometry.segments.first?.count == points.count)
+        #expect(drawn.count <= 2_000)
+        #expect(drawn.first?.latitude == coordinates.first?.latitude && drawn.last?.latitude == coordinates.last?.latitude)
+        #expect(drawn.contains { $0.latitude == coordinates[2_500].latitude && $0.longitude == coordinates[2_500].longitude })
+        #expect(geometry.isolatedPoints.count + 1 <= 50, "the final singleton also has an endpoint marker")
+        #expect(abs((geometry.distance ?? 0) - distance) < 0.001)
+    }
+
+    /// A long line crossing the date line must not be simplified as a trip around the world.
+    @Test func recapDrawingKeepsBendsAcrossTheDateLine() throws {
+        let coordinates = (0...3_000).map { index in
+            Coordinate(latitude: -16.8 + (index == 1_500 ? 0.005 : 0),
+                       longitude: (179.99 + Double(index) / 100_000).remainder(dividingBy: 360))!
+        }
+        let points = coordinates.map { RideTrackPoint(coordinate: $0, timestamp: start, horizontalAccuracy: 5) }
+        let track = RideTrack(id: RideID(), startedAt: start, consentEpoch: "e", endedAt: start, complete: true, segments: [points])
+        let geometry = RideRecapGeometry(track: track), drawn = try #require(geometry.drawingSegments.first)
+        #expect(drawn.count <= 2_000)
+        #expect(drawn.contains { $0.latitude == coordinates[1_500].latitude && $0.longitude == coordinates[1_500].longitude })
+        #expect(try #require(geometry.region).span.longitudeDelta < 0.1)
     }
 
     @Test func recapGeometryMeasuresWithinSegmentsAndFitsEveryPoint() throws {

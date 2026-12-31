@@ -66,6 +66,7 @@ struct RideView: View {
             .sensoryFeedback(.selection, trigger: model.selectedRouteID) { old, new in
                 old != nil && new != nil && old != new
             }
+            .sensoryFeedback(.warning, trigger: model.roadAlerts.hapticCount)
         }
     }
 
@@ -128,6 +129,12 @@ struct RideView: View {
 
         switch model.stage {
         case .choosing, .confirming:
+            if model.showsGarageDueOnRide {
+                Section {
+                    Label("A service is due or coming up", systemImage: "wrench.and.screwdriver")
+                        .accessibilityIdentifier("garageDueRow")
+                }
+            }
             if model.recoveryOffer != nil { RecoveryPrompt() }
             DestinationPicker(expandPanel: { panelSize = .expanded }, collapsePanel: { panelSize = .compact })
         case .requesting(let pending):
@@ -321,6 +328,18 @@ private struct RouteChoice: View {
             } else if pending.savedRoute != nil {
                 Text("Follows your saved route. Turns come from its shape, so there are no road names.")
             } else if let label = model.selectedRouteLabel { Text(label) }
+        }
+
+        if !model.weather.forecasts.isEmpty {
+            Section("Weather along the route") {
+                WeatherForecastChips(forecasts: model.weather.forecasts, identifier: "weatherPreview")
+                WeatherAttribution(identifier: "weatherPreviewAttribution")
+            }
+        } else if model.weather.isLoading {
+            Section { ProgressView("Checking weather…").accessibilityIdentifier("weatherPreviewLoading") }
+        } else if model.weather.isUnavailable {
+            Section { Label("Weather is unavailable right now.", systemImage: "cloud.slash")
+                .accessibilityIdentifier("weatherPreviewUnavailable") }
         }
 
         if pending.savedRoute != nil, let skips = model.nearestSkips {

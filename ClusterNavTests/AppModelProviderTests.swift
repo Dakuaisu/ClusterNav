@@ -12,6 +12,7 @@ final class SpyProvider: LiveNavigationProvider {
     var onLongPress: ((Coordinate) -> Void)?
     var onRerouteNeeded: (() -> Void)?
     var onFix: ((AdmittedFix) -> Void)?
+    var onFixHandled: ((AdmittedFix) -> Void)?
     var onPreviewRouteSelection: ((PreparedRouteHandle, RouteOption.ID) -> Void)?
     var onGroupViewChange: ((Bool) -> Void)?
     var isOffline: () -> Bool = { false }
@@ -29,6 +30,7 @@ final class SpyProvider: LiveNavigationProvider {
     let sdkVersion: String? = nil
     let mapHostView = UIView()
     var supportsTransactionalReplacement = true
+    var capabilities = NavigationCapabilities.none
     var lastFix: AdmittedFix?
 
     /// New-destination calculations (initial, recovery, next leg, replacement).
@@ -57,6 +59,7 @@ final class SpyProvider: LiveNavigationProvider {
     }
     var markers: [GroupMarker] = []
     var meeting: Coordinate?
+    var hazards: [HazardPin] = []
     var riddenLine: (line: RouteLine, along: Double)?
     var approach: RouteApproach?
     var sharpBend: SharpBend?
@@ -64,6 +67,8 @@ final class SpyProvider: LiveNavigationProvider {
     var guess: GuidanceEstimate?
     func estimate(at instant: MonotonicInstant) -> GuidanceEstimate? { guess }
     var legs: [(from: Coordinate, to: Coordinate, answer: @MainActor (PlannedCandidate?) -> Void)] = []
+    var cancelledLegs = 0
+    func cancelLegCalculation() { cancelledLegs += 1 }
     func calculateLeg(from: Coordinate, to: Coordinate, preferences: RoutePreferences,
                       completion: @escaping @MainActor (PlannedCandidate?) -> Void) {
         legs.append((from, to, completion))
@@ -71,7 +76,9 @@ final class SpyProvider: LiveNavigationProvider {
 
     var checks: [(request: NavigationRouteRequest, answer: @MainActor (RouteCheck) -> Void)] = []
     var twistySearches: [@MainActor (RouteOption?) -> Void] = []
+    var cancelledTwistySearches = 0
     func findTwistierRoute(_ handle: PreparedRouteHandle, completion: @escaping @MainActor (RouteOption?) -> Void) { twistySearches.append(completion) }
+    func cancelTwistierSearch() { cancelledTwistySearches += 1 }
     var fasterCommitted: [PreparedRouteHandle] = []
     func checkRoute(_ request: NavigationRouteRequest, secondsLeft: Double,
                     completion: @escaping @MainActor (RouteCheck) -> Void) {
@@ -87,6 +94,7 @@ final class SpyProvider: LiveNavigationProvider {
         self.markers = markers
         self.meeting = meeting
     }
+    func showHazards(_ pins: [HazardPin]) { hazards = pins }
     var started = 0
     var stops = 0
     var startCheck = StartCheck.ready

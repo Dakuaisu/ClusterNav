@@ -55,10 +55,20 @@ struct KawasakiDriverTests {
         #expect(driver.icon(turn(.roundaboutClockwise, 400)) == nil && driver.display(turn(.straight, 0, phase: .rerouting)) == nil)
     }
 
+    /// A subscription may deliver an old frame before the first question is sent.
+    @Test func anUnsolicitedFrameDoesNotAdvanceTheQuestions() {
+        var session = KawasakiSession()
+        let start = session.start()
+        #expect(start == KawasakiFrame.notify.map { .listen($0) } + [.timer(milliseconds: 1)])
+        #expect(session.received([0x03, 0, 0], from: "") == [])
+        #expect(session.timedOut().contains(.write([0x03, 0, 0], to: KawasakiFrame.control, response: true)))
+    }
+
     @Test func itAsksOneQuestionAtATimeAndChangesNothing() {
         var session = KawasakiSession(), asked: [UInt8] = []
         var steps = session.start()
         #expect(steps.prefix(3).allSatisfy { if case .listen = $0 { true } else { false } })
+        steps = session.timedOut()
         while steps != [.ready] {
             guard case .write(let bytes, KawasakiFrame.control, true)? = steps.dropLast().last else { Issue.record("no question"); return }
             asked.append(bytes[0])
@@ -80,7 +90,7 @@ struct KawasakiDriverTests {
     @Test func aRefusalCountsEvenAfterTheNextQuestionIsOnItsWay() {
         let no: [UInt8] = [0x1A, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xF0, 0]
         var session = KawasakiSession()
-        _ = session.start(); _ = session.timedOut(); _ = session.timedOut()
+        _ = session.start(); _ = session.timedOut(); _ = session.timedOut(); _ = session.timedOut()
         #expect(session.received([0x20, 0, 0, 0x1A], from: "").contains(.write([0x1D, 0, 0], to: KawasakiFrame.control, response: true)))
         guard case .refuse? = session.received(no, from: "").first else { Issue.record("not refused"); return }
         while session.timedOut() != [.ready] {}

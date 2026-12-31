@@ -148,6 +148,7 @@ public final class GuidanceEngine {
     /// Where each step ends.
     private let ends: [Double]
     private let polyline: RoutePolyline
+    private let closesAtStart: Bool
     private var expectedTravelSeconds: Double
     private var configuration: GuidanceEngineConfiguration
     private(set) lazy var bends = RoadBend.all(on: polyline, junctions: maneuvers.map { min($0.countdownAlong, $0.along)...$0.along })
@@ -175,6 +176,7 @@ public final class GuidanceEngine {
         guard let polyline = RoutePolyline(points), route.expectedTravelSeconds.isFinite,
               route.expectedTravelSeconds >= 0 else { return nil }
         self.polyline = polyline
+        closesAtStart = points.first == points.last
         self.session = session
         self.generation = generation
         self.configuration = configuration
@@ -323,7 +325,8 @@ public final class GuidanceEngine {
         progressMetres += advanced
         // Forgotten little by little, because a map's line is always a bit shorter than the road.
         missingMetres = max(missingMetres * exp(-ridden / Self.forgetMetres) + ridden - advanced, 0)
-        if totalMetres - progressMetres <= configuration.arrivalMetres {
+        let arrivalWindow = closesAtStart ? min(configuration.arrivalMetres, totalMetres * 0.1) : configuration.arrivalMetres
+        if totalMetres - progressMetres <= arrivalWindow {
             arrived = true
             return GuidanceUpdate(snapshot: snapshot(.arrived, at: fix.observedAt), requestReroute: false)
         }

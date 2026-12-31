@@ -65,6 +65,17 @@ struct SharpBendWarningTests {
         #expect(h.speech.texts.last == "Hairpin left.")
     }
 
+    /// A bend passed while a direction was playing is no longer useful news.
+    @Test func aPassedBendIsNotAnnouncedAfterADirection() {
+        h.startRide()
+        h.spy.sharpBend = SharpBend(isLeft: true, isHairpin: true, distanceMetres: 100, isHeavy: true, along: 500)
+        h.emit(metres: 290)
+        h.spy.sharpBend = nil
+        h.emit(metres: 200)
+        h.speech.finish()
+        #expect(h.speech.texts == ["In 300 metres, turn left."])
+    }
+
     @Test func aBendOfTheOldRouteIsNotShownOnTheNewOne() {
         h.startRide()
         meet(500)
@@ -74,6 +85,25 @@ struct SharpBendWarningTests {
         h.spy.onRerouteNeeded?()
         h.spy.pendingReroute?(.success(()))
         #expect(h.model.bend == nil)
+    }
+
+    /// A new route can have a different bend at the same distance along it.
+    @Test func aBendOnTheNewRouteIsSpokenAfterThePause() {
+        let clock = ManualClock(), timers = ManualRideTimers(clock: clock)
+        let speech = FakeSpeech(), audio = FakeAudio()
+        let voice = VoiceGuide(speech: speech, audio: audio)
+        let monitor = RouteMonitor(clock: clock, timers: timers, voice: voice)
+        let bend = SharpBend(isLeft: true, isHairpin: true, distanceMetres: 100, isHeavy: true, along: 500)
+        monitor.showBend(bend)
+        speech.finish()
+        #expect(speech.texts == ["Hairpin left."])
+        monitor.routeChanged(to: nil)
+        timers.advance(by: .seconds(1))
+        monitor.showBend(bend)
+        #expect(speech.texts.count == 1, "the pause is still in force")
+        timers.advance(by: .seconds(20))
+        monitor.showBend(bend)
+        #expect(speech.texts.count == 2, "the old route's bend is no longer the same one")
     }
 
     @Test func aTurnBeforeTheBendComesFirstAndTheSettingIsRespected() {

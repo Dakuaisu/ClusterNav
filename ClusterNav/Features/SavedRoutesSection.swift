@@ -76,6 +76,10 @@ private struct SavedRouteRow: View {
             .accessibilityIdentifier("route-\(route.name)")
             RowShareButton(file: SharedGPX(name: route.name) { [model] in model.routeFile(route.id, withoutEnds: false) })
             RowMenu(name: route.name) {
+                if route.generated == true {
+                    Button("Keep this round trip", systemImage: "bookmark") { model.routes.keepGenerated(route.id) }
+                        .accessibilityIdentifier("keepRoundTrip-\(route.id)")
+                }
                 Button("Ride it in reverse", systemImage: "arrow.uturn.backward") {
                     model.rideRoute(SavedRouteRef(id: route.id, reversed: true))
                 }

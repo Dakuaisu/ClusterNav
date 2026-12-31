@@ -43,20 +43,50 @@ struct AppDependencies {
     var mapPacks: (any MapPackSource)?
     /// Nil for MapLibre's.
     var makeMapSurface: OfflineMapController.MakeSurface?
+    var reminderScheduler: any ReminderScheduler = SystemReminderScheduler()
+    var vaultKeys: any VaultKeyStore = KeychainVaultKeyStore()
+    var roadAlertQuery: RoadAlerts.Query? = nil
+    var weatherClient: (any WeatherClient)? = nil
+    var crashMotion: (any CrashMotionClient)? = nil
+    var crashNotifications: (any CrashNotificationClient)? = nil
+    var crashAlarm: (any CrashAlarmClient)? = nil
+    var watchLink: (any WatchLink)? = nil
 
     static func live() -> AppDependencies {
         let network = MobileNetwork()
+        let clock = SystemRideClock()
         // A file on this Mac, in tests, can't be read by the background session.
         let isLocalFile = AppConfiguration.packCatalogue(configured: nil, override: UserDefaults.standard.string(forKey: "packCatalogueURL"))?.isFileURL == true
         let packs = OfflinePackStore(directory: StorageLocation.standard, transfers: PackDownloader(configuration: isLocalFile ? .ephemeral : nil))
         let router = OnDeviceEngineFactory.make().map { OnDeviceRouter(engine: $0, packs: packs) }
         if let router { packs.changeRoutingTiles = { router.changeTiles($0, completion: $1) } }
-        return AppDependencies(clock: SystemRideClock(), timers: SystemRideTimers(), storage: StorageLocation.standard,
+        var dependencies = AppDependencies(clock: clock, timers: SystemRideTimers(), storage: StorageLocation.standard,
                         calls: CallMonitor(), speech: SystemSpeechClient(), audio: SystemAudioSessionClient(),
                         liveActivities: true, activitySink: ActivityKitSink(),
                         bluetoothWaits: CBManager.authorization == .notDetermined,
                         parking: CoreLocationParkingLocator(), connectivity: PathConnectivity(), networkBars: network.bars, publishWidgets: { snapshot in
                             if snapshot.save() { WidgetCenter.shared.reloadAllTimelines() }
-                        }, onDeviceRouter: router, packs: packs)
+                        }, onDeviceRouter: router, packs: packs, weatherClient: OpenMeteoWeatherClient(),
+                        crashMotion: SystemCrashMotion(clock: clock), crashNotifications: SystemCrashNotifications(),
+                        crashAlarm: SystemCrashAlarm())
+        #if N250_WATCH
+        dependencies.watchLink = SystemWatchLink()
+        #endif
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-groupLoopback") { dependencies.groupTransport = { LoopbackGroupTransport() } }
+        let arguments = ProcessInfo.processInfo.arguments
+        if let option = arguments.firstIndex(of: "-garageUITest"), arguments.indices.contains(option + 1),
+           let id = UUID(uuidString: arguments[option + 1]) {
+            dependencies.storage = StorageLocation.standard.appendingPathComponent("GarageUITest-\(id.uuidString)", isDirectory: true)
+        }
+        #if targetEnvironment(simulator)
+        if let option = arguments.firstIndex(of: "-vaultUITest"), arguments.indices.contains(option + 1),
+           let id = UUID(uuidString: arguments[option + 1]) {
+            dependencies.storage = StorageLocation.standard.appendingPathComponent("VaultUITest-\(id.uuidString)", isDirectory: true)
+            dependencies.vaultKeys = MemoryVaultKeyStore()
+        }
+        #endif
+        #endif
+        return dependencies
     }
 }

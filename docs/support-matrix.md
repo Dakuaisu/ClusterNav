@@ -53,9 +53,21 @@ The app marks a dashboard experimental until every model in its rows is rider-ve
 
 ## Software checks and open device questions
 
+**Not ridden:** Essential voice, headset wake, group hazard pins and arrival callouts, Garage and Documents, and imported road alerts. See the [rider guide](user-guide.md) for the limits of each feature.
+
+| Check | Status | What to try |
+| --- | --- | --- |
+| Document vault on an iPhone | **Open** | Unlock with Face ID, lock the vault and unlock it again. Close the app fully, reopen it and unlock once more. Check that the same documents open each time. Unlock with the passcode while the face is covered. Enrol another appearance and check that Face ID alone no longer opens it but the passcode still does. Remove the passcode and check for the screen that says the documents can no longer be opened. |
+| Helmet headset wake | **Open** | On Cardo or Sena, check whether Silent preserves the first syllable and at which lead time. |
+| Hazard pins between two phones | **Open** | Mark a pin on one phone. Check that the other warns once on approach. |
+| Mapped speed breaker on a divided road | **Open** | Pass the same mapped speed breaker in both directions and check which carriageway gets a warning. |
+| Protected storage after restart (F02) | **Open** | Check that protected stores are unavailable before first unlock and are read after unlocking without opening the app. |
+
 Unit tests, simulator runs, and route replays do not establish real-device background reliability or road safety.
 
-Latest test run (2026-12-29, Xcode 27.2): all 508 core tests, all 113 relay tests, the Open HUD decoder's and the 9 of the offline packs passed. On iPhone 17 simulators all 887 app unit tests passed with iOS 27.2 and with iOS 26.0. With iOS 27.2 all 29 UI tests passed in one run; a first try ran into a time limit after 24 had passed, because the Mac was overloaded. With iOS 26.0, 27 of 29 passed. The two that failed fail there on the code from before these changes as well: the link shared from another process and the long list of favourites. The second also failed once with iOS 27.2 while something was compiling, and passed alone. On an iPad simulator the smoke test passed. The app was also opened on a Mac, where the map took touches; that was before these changes. The live Apple Maps test is skipped in normal runs; it last passed on its own on 2026-12-27, with a position moving through Bengaluru. GitHub's Xcode 26.3 last built the app and passed the core tests on 2026-12-28, before the changes that this run covers.
+Latest test run (2026-12-31, Xcode 27.2, iPhone 17 simulator with iOS 26.0): all 622 core tests passed. Of 1,262 app unit tests one failed while the Mac was overloaded and passed when run again. Of 45 UI tests 42 passed and 1 is skipped without a live route; `testSharedLinkFromAnotherProcessOpensConfirmation` and `testAFavouriteFarDownTheListCanBeRenamedAndMadeHome` failed, as they did before.
+
+The run before it: 2026-12-29, Xcode 27.2, all 508 core tests, all 113 relay tests, the Open HUD decoder's and the 9 of the offline packs passed. On iPhone 17 simulators all 887 app unit tests passed with iOS 27.2 and with iOS 26.0. With iOS 27.2 all 29 UI tests passed in one run; a first try ran into a time limit after 24 had passed, because the Mac was overloaded. With iOS 26.0, 27 of 29 passed. The two that failed fail there on the code from before these changes as well: the link shared from another process and the long list of favourites. The second also failed once with iOS 27.2 while something was compiling, and passed alone. On an iPad simulator the smoke test passed. The app was also opened on a Mac, where the map took touches; that was before these changes. The live Apple Maps test is skipped in normal runs; it last passed on its own on 2026-12-27, with a position moving through Bengaluru. GitHub's Xcode 26.3 last built the app and passed the core tests on 2026-12-28, before the changes that this run covers.
 
 | Area | Status | Evidence |
 | --- | --- | --- |
@@ -66,6 +78,9 @@ Latest test run (2026-12-29, Xcode 27.2): all 508 core tests, all 113 relay test
 | Diagnostics exclude keys, coordinates, road text | Verified with sentinel values | RideCore tests |
 | iOS app build | Verified: simulator and generic-device (arm64, unsigned) builds succeed, Xcode 27.2, Swift 6 strict concurrency. Two harmless warnings in app code | task-11-14-app-tests.txt |
 | Simulation UI flow (paste → confirm → start → stop, favourites, short-code rejection) | Covered by simulator UI tests; earlier screenshots small/large, light/dark, largest text size | [SimulationUITests](../ClusterNavUITests/SimulationUITests.swift), task-01-tests.xcresult, task-14-screens/ |
+| CarPlay | Built with an optional navigation entitlement; coordinator and cancellation tested with fake templates. **Never run on a CarPlay screen.** Locked-phone launch, map following and actual signing/install remain unverified; app-wide active state may keep the hidden phone map working and affect the explanation after a failed parked-bike lookup. | CarPlayCoordinatorTests, CarPlayMapControllerTests, CarPlayConfigurationTests |
+| Crash detection | Opt-in; synthetic motion/GPS and fake incident flows only. **Never tried on a ride. Thresholds are estimates.** Locked-phone motion delivery, notification, alarm, haptics and real crash performance remain unverified; it can miss crashes or raise false alarms. | CrashDetectorTests, CrashWatchTests, CrashFlowTests |
+| Apple Watch | Optional companion built separately; message and fake-link logic tested and built plist/embedding inspected. **Never run on a watch.** Pairing, installation, layout, accessibility, background location and haptics remain unverified. | WatchMessageTests, WatchCoordinatorTests, WatchAppFlowTests |
 | Pre-Ride Ready | Route preview shows Route, Position, Bike, and Helmet audio. In live mode, Start checks current position; Bluetooth and spoken directions are informational, not start requirements. Not a road-readiness guarantee. | Ready panel simulator test passed |
 | Google SDK adapter | Excluded from the current build (owner chose Apple MapKit 2026-11-12); code kept behind `canImport`, compiled and fixture-tested against SDK 11.3.0 before exclusion | task-11-14-app-tests.txt |
 | Google eligibility (GATE-1) | **Open**: policy says commercial applications only | [Feasibility](feasibility.md) |

@@ -54,13 +54,21 @@ ClusterNav is not affiliated with or endorsed by Bajaj Auto, Suzuki, TVS, Royal 
 | Feature | What it does |
 | --- | --- |
 | **Guidance** | The app's own engine follows the route, finds a new one when you leave it, and handles roundabout exits for left- and right-hand traffic. A position older than 5 s or worse than 50 m pauses the arrows everywhere. |
-| **Voice** | Detailed or concise directions in English or Spanish, through the helmet, earphones or speaker. |
-| **Routes** | Up to three alternatives, a **Twistiest** tag, and options to avoid tolls and highways. On the ride it looks for faster routes, warns about traffic and finds a way round a blocked road. |
+| **Voice** | Detailed, Concise or Essential directions in English or Spanish, with adjustable headset wake. |
+| **Group alerts** | Mark hazards for friends in the app and opt into spoken arrivals. |
+| **Road alerts** | Import local hazard data for mapped speed breakers. Camera warnings are off by default. |
+| **Routes** | Up to three alternatives, Fast/Flowing/Twisty route styles, and options to avoid tolls and highways. On the ride it looks for faster routes, warns about traffic and finds a way round a blocked road. |
+| **Round trips** | Find a route back to the start by distance and direction, worked out on the phone from a downloaded offline map; optionally keep it as a GPX route. Not yet tried on the road. |
+| **Weather** | Optional forecasts along the route, off until enabled. Not yet tried on the road. |
+| **CarPlay** | Optional interface requiring Apple's navigation entitlement and a matching profile. **Never run on a CarPlay screen.** |
+| **Crash detection** | Optional experimental aid and local rehearsal; it sends nothing by itself, and group help is not emergency dispatch. **Never tried on a ride. Thresholds are estimates.** |
+| **Apple Watch** | Optional companion build for turn cues and a crash-alert action. **Never run on a watch.** |
 | **Stops** | Up to eight in a trip, with fuel, food and rest places ranked by the minutes they add. Save a trip as a plan and share it with a friend. |
 | **No signal** | The routes of the current ride stay on the phone. In a short GPS gap the phone shows an estimate, marked as one. Where an offline map is installed, the phone also finds new routes by itself and draws its own map. |
 | **Handlebar buttons** | A Bluetooth keyboard-style remote repeats a direction, skips a stop, reports a blocked road, or re-centres and zooms the map, with the app open. |
 | **Just ride** | No destination needed: speed, time, distance, altitude, the map and your group. |
 | **Parked bike** | Saves where the bike was when it disconnected, with walking directions back to it. |
+| **Garage and documents** | Track service and fuel, and keep sealed copies of documents on this phone. |
 | **Widgets and Siri** | Start for home, work or a favourite from the Home Screen or by voice. |
 | **Private by default** | Ride history, GPS tracks and ride recovery are opt-in, stay on the phone and are left out of backups. See the [privacy policy](docs/privacy.html). |
 
@@ -211,8 +219,8 @@ scripts/test.sh all    # core, relay and app
 
 | Suite | Covers |
 | --- | --- |
-| RideCore (508 tests) | Frame encoding against golden vectors from the upstream protocol, write scheduling, route matching, rerouting, roundabouts, ride health, and deterministic replays of route fixtures. |
-| App unit tests (887 tests) | The app model on virtual time: route transactions, stops, recovery, history, GPS recaps, voice, and the Apple provider adapter with scripted locations and directions. |
+| RideCore (622 tests) | Frame encoding against golden vectors from the upstream protocol, write scheduling, route matching, rerouting, roundabouts, ride health, and deterministic replays of route fixtures. |
+| App unit tests (1,262 tests) | The app model on virtual time: route transactions, stops, recovery, history, GPS recaps, voice, and the Apple provider adapter with scripted locations and directions. |
 | Relay (113 tests) | The relay itself, and the page for joining from a browser: its codec and keys against vectors shared with the app, the list of riders, sending, positions, notes and working offline. |
 | Open HUD | The C decoder and the app's frames against the protocol's golden vectors. |
 | Offline packs (9 tests) | The scripts that cut, list and check the regions. |

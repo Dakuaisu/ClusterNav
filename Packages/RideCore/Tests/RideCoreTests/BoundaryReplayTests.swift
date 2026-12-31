@@ -150,6 +150,47 @@ struct BoundaryReplayTests {
         ])
     }
 
+    @Test func aClosedLoopMatchesSyntheticFixesUntilItReturnsToTheStart() throws {
+        let points = [at(0, 0), at(0, 200), at(200, 200), at(200, 0), at(0, 0)]
+        let route = PlannedRoute(steps: [PlannedStep(points: points, instructions: "")], expectedTravelSeconds: 120)
+        let fixes = [(0.0, 0.0), (0, 50), (0, 100), (0, 150), (0, 200), (50, 200), (100, 200),
+                     (150, 200), (200, 200), (200, 150), (200, 100), (200, 50), (200, 0),
+                     (150, 0), (100, 0), (50, 0), (0, 0)]
+        let runner = CoreReplayRunner(route: route)
+        _ = runner.run(try trace(fixes, everyMilliseconds: 5_000))
+        #expect(runner.snapshots.count == fixes.count)
+        #expect(runner.snapshots.dropLast().allSatisfy { $0.state == .active })
+        #expect(runner.snapshots.last?.state == .arrived)
+        let remaining = runner.snapshots.compactMap(\.remainingMetres)
+        #expect(remaining == remaining.sorted(by: >))
+        #expect(runner.rerouteRequests.isEmpty)
+    }
+
+    @Test func aShortClosedLoopDoesNotArriveAtItsFirstSyntheticFix() throws {
+        let route = PlannedRoute(steps: [PlannedStep(points: [at(0, 0), at(0, 5), at(5, 5), at(5, 0), at(0, 0)],
+                                                     instructions: "")], expectedTravelSeconds: 10)
+        let runner = CoreReplayRunner(route: route)
+        _ = runner.run(try trace([(0, 0), (0, 5), (5, 5), (5, 0), (0, 0)], everyMilliseconds: 5_000))
+        #expect(runner.snapshots.first?.state == .active)
+        #expect(runner.snapshots.dropLast().allSatisfy { $0.state == .active })
+        #expect(runner.snapshots.last?.state == .arrived)
+    }
+
+    @Test func aGeneratedGPXLoopGuidesSyntheticFixesBackToItsStart() throws {
+        let points = [at(0, 0), at(0, 200), at(200, 200), at(200, 0), at(0, 0)]
+        let file = try GPXFile.generated(points: points, name: "Round trip", seconds: 120)
+        let line = try #require(RouteLine(points: file.points, seconds: file.recordedSeconds))
+        let route = line.route(from: 0, drivingSide: .left)
+        let fixes = [(0.0, 0.0), (0, 50), (0, 100), (0, 150), (0, 200), (50, 200), (100, 200),
+                     (150, 200), (200, 200), (200, 150), (200, 100), (200, 50), (200, 0),
+                     (150, 0), (100, 0), (50, 0), (0, 0)]
+        let runner = CoreReplayRunner(route: route)
+        _ = runner.run(try trace(fixes, everyMilliseconds: 5_000))
+        #expect(runner.snapshots.count == fixes.count)
+        #expect(runner.snapshots.dropLast().allSatisfy { $0.state == .active })
+        #expect(runner.snapshots.last?.state == .arrived && runner.rerouteRequests.isEmpty)
+    }
+
     @Test func stopsAreRankedByAddedMinutesNotByDistanceFromTheRoute() throws {
         let line = [at(0, 0), at(0, 6_000), at(4_000, 6_000)]
         let points = StopPlanner.searchPoints(along: line)

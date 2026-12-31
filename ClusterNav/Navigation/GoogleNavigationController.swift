@@ -84,6 +84,7 @@ final class GoogleNavigationController: NSObject, LiveNavigationProvider {
     /// separated from activation: replacements during a ride are refused.
     let supportsTransactionalReplacement = false
     var onFix: ((AdmittedFix) -> Void)?
+    var onFixHandled: ((AdmittedFix) -> Void)?
     private(set) var lastFix: AdmittedFix?
     private var prepared: PreparedRouteHandle?
 

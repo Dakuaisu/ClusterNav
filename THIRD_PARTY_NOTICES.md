@@ -1,6 +1,6 @@
 # Third-party notices
 
-ClusterNav contains code that follows the projects below. Those parts keep the licences given here; everything else is under [ClusterNav's own licence](LICENSE.md).
+ClusterNav contains code that follows the projects below and uses the service noted here. The code keeps the licences given here; everything else is under [ClusterNav's own licence](LICENSE.md).
 
 ## Ride Relay (protocol encoders)
 
@@ -717,6 +717,13 @@ The maps and routing data the app can download are made from OpenStreetMap data,
 offered under the Open Database License 1.0 (https://opendatacommons.org/licenses/odbl/1-0/). See
 https://www.openstreetmap.org/copyright. The scripts that make them are in scripts/packs.
 
+## OpenStreetMap data in road hazard packs
+
+Imported road hazard packs are derived from OpenStreetMap data, © OpenStreetMap contributors, and are offered under the
+Open Database License 1.0 (https://opendatacommons.org/licenses/odbl/1-0/). See https://www.openstreetmap.org/copyright.
+The method for making the derived database is in scripts/hazards. It uses pyosmium 4.4.0, BSD 2-Clause
+(https://github.com/osmcode/pyosmium), as a build tool; pyosmium is not included in the app.
+
 ## Test data from OpenStreetMap (not part of the app)
 
 The app's tests hold a small routing region, Gozo in Malta, and answers worked out from it
@@ -725,6 +732,12 @@ The app's tests hold a small routing region, Gozo in Malta, and answers worked o
 
 Contains information from OpenStreetMap, © OpenStreetMap contributors, made available under the Open Database License 1.0
 (https://opendatacommons.org/licenses/odbl/1-0/). Extract by Geofabrik GmbH.
+
+## Open-Meteo (weather forecasts)
+
+The optional route forecast uses weather data by Open-Meteo.com (https://open-meteo.com/).
+The data is under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); the app picks and rounds values from it.
+The service's own terms apply; no Open-Meteo software is included in the app.
 
 ## Apache License, Version 2.0
 

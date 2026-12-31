@@ -88,7 +88,7 @@ struct KawasakiDriver: ClusterDriver {
 struct KawasakiSession: ClusterSession {
     private var next = 0
 
-    mutating func start() -> [ClusterStep] { KawasakiFrame.notify.map { .listen($0) } + ask() }
+    mutating func start() -> [ClusterStep] { KawasakiFrame.notify.map { .listen($0) } + [.timer(milliseconds: 1)] }
 
     private mutating func ask() -> [ClusterStep] {
         guard next < KawasakiFrame.questions.count else {

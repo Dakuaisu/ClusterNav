@@ -59,6 +59,9 @@ struct DiagnosticsView: View {
                         }
                         Button("Clear dashboard", role: .destructive) { model.clearTestFrame() }
                             .accessibilityIdentifier("clearDashboardButton")
+                            #if DEBUG
+                            .accessibilityValue(model.diagnosticFrameIsShowing ? "Showing" : "Expired")
+                            #endif
                     } header: {
                         Text("Test frames")
                     } footer: {

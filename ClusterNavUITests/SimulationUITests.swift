@@ -243,7 +243,8 @@ final class SimulationUITests: XCTestCase {
         XCTAssertTrue(reveal(clear))
         XCTAssertTrue(clear.isEnabled)
         clear.tap()
-        sleep(6)
+        let expired = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'Expired'"), object: clear)
+        XCTAssertEqual(XCTWaiter.wait(for: [expired], timeout: 10), .completed)
         XCTAssertTrue(reveal(left, up: false))
         XCTAssertTrue(left.isEnabled, "panel stays usable after the frame expires")
         left.tap()
@@ -387,9 +388,8 @@ final class SimulationUITests: XCTestCase {
         settings.tap()
         XCTAssertTrue(app.segmentedControls["voiceStylePicker"].waitForExistence(timeout: 5))
         let recovery = app.switches["recoveryToggle"]
-        for _ in 0..<4 where !recovery.isHittable { app.swipeUp() }
-        recovery.switches.firstMatch.tap()
-        XCTAssertTrue(app.alerts["Keep interrupted rides?"].waitForExistence(timeout: 5), "turning it on explains first")
+        for _ in 0..<8 where !recovery.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(openDisclosure(recovery, alert: app.alerts["Keep interrupted rides?"]), "turning it on explains first")
         app.alerts.buttons["Cancel"].tap()
         let support = app.descendants(matching: .any)["supportLink"]
         for _ in 0..<4 where !support.exists { app.swipeUp() }
@@ -564,9 +564,8 @@ final class RideTabUITests: XCTestCase {
         for _ in 0..<4 where !recording.isHittable { app.swipeUp() }
         XCTAssertTrue(recording.waitForExistence(timeout: 5))
         XCTAssertEqual(recording.value as? String, "0")
-        recording.switches.firstMatch.tap()
         let disclosure = app.alerts["Record GPS tracks?"]
-        XCTAssertTrue(disclosure.waitForExistence(timeout: 5))
+        XCTAssertTrue(openDisclosure(recording, alert: disclosure))
         disclosure.buttons["Cancel"].tap()
         XCTAssertEqual(recording.value as? String, "0", "Cancelling must not enable GPS recording")
     }

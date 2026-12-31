@@ -1,8 +1,17 @@
 import Foundation
 import MapKit
 import RideCore
+import SwiftUI
 import Testing
 @testable import ClusterNav
+
+private final class PictureEncodingThread: @unchecked Sendable {
+    private let lock = NSLock()
+    private var main: Bool?
+
+    func record() { lock.lock(); defer { lock.unlock() }; main = Thread.isMainThread }
+    var wasMain: Bool? { lock.lock(); defer { lock.unlock() }; return main }
+}
 
 @MainActor
 struct NextFeaturesTests {
@@ -262,9 +271,40 @@ struct NextFeaturesTests {
         #expect(!location.isRunning)
     }
 
+    /// The map controls should not be rebuilt just because the clock advanced.
+    @Test func freeRideClockDoesNotRebuildMapControls() async throws {
+        final class Count { var value = 0 }
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let count = Count(), window = UIWindow(windowScene: scene)
+        h.model.startFreeRide()
+        window.rootViewController = UIHostingController(rootView: FreeRideView(coveredTop: .constant(0), coveredBottom: .constant(0),
+                                                                                onControlsEvaluation: { count.value += 1 })
+            .environment(h.model))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        for _ in 0..<100 where count.value == 0 { try await Task.sleep(for: .milliseconds(30)) }
+        try await Task.sleep(for: .milliseconds(250))
+        let before = count.value
+        try await Task.sleep(for: .milliseconds(2_200))
+        #expect(before > 0 && count.value == before)
+    }
+
     // MARK: Ride picture
 
-    @Test func theRidePictureHidesTheEndsButKeepsTheTotals() throws {
+    /// Encoding the rendered image should not hold up the ride screen.
+    @Test func ridePictureEncodingRunsOffTheMainThread() async {
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        let track = RideTrack(id: RideID(), startedAt: date, consentEpoch: "test", endedAt: date,
+                              complete: true, segments: [])
+        let thread = PictureEncodingThread()
+        let picture = await RideRecapCardView.picture(RideCard(track, hidingEnds: false)) { image in
+            thread.record()
+            return image.pngData()
+        }
+        #expect(picture != nil && thread.wasMain == false)
+    }
+
+    @Test func theRidePictureHidesTheEndsButKeepsTheTotals() async throws {
         let start = Date(timeIntervalSince1970: 1_700_000_000)
         func track(_ metres: Int) -> RideTrack {
             RideTrack(id: RideID(), startedAt: start, consentEpoch: "x", endedAt: start.addingTimeInterval(1_800), complete: true,
@@ -281,7 +321,8 @@ struct NextFeaturesTests {
         #expect((385...410).contains(climbed))
         #expect(whole.shape.flatMap { $0 }.allSatisfy { (0...1).contains($0.x) && (0...1).contains($0.y) })
         #expect(hidden.shape[0].count < whole.shape[0].count && RideCard(track(800), hidingEnds: true).shape.isEmpty)
-        let picture = try #require(RideRecapCardView.picture(hidden).flatMap { UIImage(data: $0) })
+        let data = await RideRecapCardView.picture(hidden)
+        let picture = try #require(data.flatMap { UIImage(data: $0) })
         #expect(picture.size.width * picture.scale == 1_080 && picture.size.height * picture.scale == 1_350)
     }
 

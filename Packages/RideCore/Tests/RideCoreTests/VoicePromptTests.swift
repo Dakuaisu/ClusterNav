@@ -19,6 +19,30 @@ struct VoicePromptTests {
         NavigationSnapshot(session: session, generation: RouteGeneration(0), observedAt: MonotonicInstant(offset: .zero), state: s)
     }
 
+    /// Essential speaks one nearby turn, without road names, and keeps the following turn.
+    @Test func essentialAnnouncesOneTurnAndKeepsItsChain() throws {
+        let style = try #require(VoiceStyle(rawValue: "essential"))
+        var planner = VoicePromptPlanner(style: style)
+        var turn = active(.turnLeft, 201)
+        turn.followingStep = GuidanceStep(maneuver: .turnRight, distanceMetres: 40, roadText: "Park Road")
+        #expect(planner.prompt(for: turn) == nil)
+        turn.step?.distanceMetres = 200
+        #expect(planner.prompt(for: turn) == "In 200 metres, turn left, then turn right.")
+        turn.step?.distanceMetres = 40
+        #expect(planner.prompt(for: turn) == nil)
+        #expect(planner.prompt(for: active(.straight, 2_000)) == nil)
+    }
+
+    /// Starting close says now, while safety and arrival state changes remain audible.
+    @Test func essentialKeepsCloseTurnsAndStatusChanges() throws {
+        let style = try #require(VoiceStyle(rawValue: "essential"))
+        var planner = VoicePromptPlanner(style: style)
+        #expect(planner.prompt(for: active(.turnRight, 60)) == "Now, turn right.")
+        #expect(planner.prompt(for: state(.rerouting)) == "Rerouting.")
+        #expect(planner.prompt(for: state(.noLocation)) == "GPS signal lost.")
+        #expect(planner.prompt(for: state(.arrived)) == "You have arrived.")
+    }
+
     @Test func announcesEachStageOnceAsTheTurnApproaches() {
         var planner = VoicePromptPlanner()
         let spoken = [2_000, 1_150, 1_100, 800, 290, 250, 120, 55, 20].compactMap { planner.prompt(for: active(.turnLeft, $0)) }
@@ -105,6 +129,12 @@ struct VoicePromptTests {
         #expect(RouteRehearsal.cue(for: GuidanceStep(maneuver: .turnRight, distanceMetres: 0), style: .detailed) == "Now, turn right.")
         var spoken = VoicePromptPlanner()
         #expect(spoken.prompt(for: active(.arrival, 40, road: nil)) == "You are arriving at your destination.")
+    }
+
+    @Test func approachingAndConfirmedArrivalHaveDifferentSpeech() {
+        var planner = VoicePromptPlanner()
+        #expect(planner.prompt(for: active(.arrival, 200, road: nil)) == "In 200 metres, you will arrive at your destination.")
+        #expect(planner.prompt(for: state(.arrived, at: 1)) == "You have arrived.")
     }
 
     @Test func anotherExitOfTheSameRoundaboutIsAnotherTurn() {

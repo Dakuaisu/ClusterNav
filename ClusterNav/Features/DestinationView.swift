@@ -170,6 +170,7 @@ struct DestinationPicker: View {
         if model.search.suggestions.isEmpty {
             WaitingDestinations()
             FreeRideSection()
+            RoundTripSection()
 
             if !model.plans.items.isEmpty {
                 Section {

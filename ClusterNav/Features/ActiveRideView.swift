@@ -80,8 +80,10 @@ struct ActiveRideView: View {
     private var hud: some View {
         VStack(spacing: 12) {
             rideBackButton
+            RoadAlertBanner()
             fasterRouteCard
             trafficCard
+            weatherCard
             metrics(font: .title2)
             statusRow
         }
@@ -146,8 +148,10 @@ struct ActiveRideView: View {
                             .accessibilityLabel("GPS speed \(gpsSpeed)")
                     }
                     rideBackButton
+                    RoadAlertBanner()
                     fasterRouteCard
                     trafficCard
+                    weatherCard
                     GroupStrip()
                     LinkNotice()
                     metrics(font: .title2)
@@ -215,6 +219,22 @@ struct ActiveRideView: View {
                 }
                 .accessibilityLabel("Dismiss")
             }
+        }
+    }
+
+    @ViewBuilder private var weatherCard: some View {
+        if !model.weather.forecasts.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("Weather along the route", systemImage: "cloud.sun.fill").font(.headline)
+                WeatherForecastChips(forecasts: model.weather.forecasts, identifier: "weatherRide")
+                WeatherAttribution(identifier: "weatherRideAttribution")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("weatherRideCard")
+        } else if model.weather.isUnavailable {
+            Label("Weather is unavailable right now.", systemImage: "cloud.slash")
+                .font(.subheadline)
+                .accessibilityIdentifier("weatherRideUnavailable")
         }
     }
 
@@ -359,24 +379,27 @@ struct ActiveRideView: View {
     }
 
     private var actions: some View {
-        HStack(spacing: 10) {
-            action("ellipsis", label: "Ride details and controls") { showingDetails = true }
-            action(showingCockpit ? "map.fill" : "gauge.with.dots.needle.67percent",
-                   label: showingCockpit ? "Show map" : "Show cockpit") { showingCockpit.toggle() }
-                .accessibilityIdentifier("cockpitToggle")
-            action(canRepeat ? "speaker.wave.2.fill" : "speaker.slash.fill", label: "Repeat instruction") {
-                model.repeatInstruction()
+        VStack(spacing: 10) {
+            HazardButton()
+            HStack(spacing: 10) {
+                action("ellipsis", label: "Ride details and controls") { showingDetails = true }
+                action(showingCockpit ? "map.fill" : "gauge.with.dots.needle.67percent",
+                       label: showingCockpit ? "Show map" : "Show cockpit") { showingCockpit.toggle() }
+                    .accessibilityIdentifier("cockpitToggle")
+                action(canRepeat ? "speaker.wave.2.fill" : "speaker.slash.fill", label: "Repeat instruction") {
+                    model.repeatInstruction()
+                }
+                .disabled(!canRepeat)
+                .accessibilityHint(repeatHint)
+                .accessibilityIdentifier("repeatInstructionButton")
+                action("nosign", label: "Road blocked ahead", fill: model.blocked.isEmpty ? .white.opacity(0.16) : .orange.opacity(0.5)) {
+                    reportingBlock = true
+                }
+                .disabled(!model.canReportBlockedRoad)
+                .accessibilityIdentifier("roadBlockedButton")
+                action("stop.fill", label: "End ride", fill: RideTheme.red) { confirmingEnd = true }
+                    .accessibilityIdentifier("stopButton")
             }
-            .disabled(!canRepeat)
-            .accessibilityHint(repeatHint)
-            .accessibilityIdentifier("repeatInstructionButton")
-            action("nosign", label: "Road blocked ahead", fill: model.blocked.isEmpty ? .white.opacity(0.16) : .orange.opacity(0.5)) {
-                reportingBlock = true
-            }
-            .disabled(!model.canReportBlockedRoad)
-            .accessibilityIdentifier("roadBlockedButton")
-            action("stop.fill", label: "End ride", fill: RideTheme.red) { confirmingEnd = true }
-                .accessibilityIdentifier("stopButton")
         }
         .foregroundStyle(.white)
         .buttonStyle(PressStyle())

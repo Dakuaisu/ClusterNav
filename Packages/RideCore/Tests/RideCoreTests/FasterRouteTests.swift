@@ -54,6 +54,14 @@ struct FasterRouteTests {
         #expect(found.index == 0 && found.savedSeconds == 400 && abs(found.forkMetres - 3_000) <= 100, "\(found)")
     }
 
+    /// One point of the way back is nearer to the way there, and the next one isn't.
+    @Test func aNarrowHairpinDrawnUnevenlyIsTheSameRoad() {
+        let line = RouteLine(points: [at(0, 0), at(0, 1_000), at(12, 1_000), at(12, 0)])!
+        let candidate = route([at(0, 0), at(0, 1_000), at(12, 1_000), at(4, 962), at(12, 912), at(12, 0)], seconds: 1_000)
+        let check = FasterRoute.check([candidate], riding: line, along: 0, secondsLeft: 1_500, speed: 10)
+        #expect(check.faster == nil && check.secondsLeft == 1_000, "\(check)")
+    }
+
     @Test func aFlyoverBesideTheRoadIsAnotherRoad() throws {
         let beside = route([at(0, 1_000), at(0, 3_000), at(22, 3_150), at(22, 7_000), at(0, 7_150), at(0, 10_000)], seconds: 1_000)
         let found = FasterRoute.check([beside, same(1_500)], riding: riding, along: 1_000, secondsLeft: 1_200, speed: 10)

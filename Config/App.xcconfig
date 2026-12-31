@@ -3,6 +3,10 @@ N250_BUNDLE_ID = com.n250ride.app
 // apple (MapKit car routing) or google (needs the SDK packages re-enabled in project.yml)
 N250_NAV_PROVIDER = apple
 N250_DEVELOPMENT_TEAM =
+// The ordinary build keeps its generated entitlement. CarPlay needs a separately granted profile.
+N250_CODE_SIGN_STYLE = Automatic
+N250_APP_PROFILE =
+N250_APP_ENTITLEMENTS = ClusterNav/ClusterNav.entitlements
 N250_GOOGLE_API_KEY =
 N250_LIVE_NAVIGATION_AUTHORIZED = NO
 // Phone battery and signal on Bajaj's one-colour dashboards: legacy55, v2_89, or empty for none.
@@ -12,6 +16,8 @@ N250_STATUS_PROFILE = legacy55
 N250_GROUP_RELAY_HOST = clusternav-relay.clusternav.workers.dev
 // Server with the offline maps (scripts/packs/README.md): its host name only. Empty hides them.
 N250_PACK_HOST =
+// Forecast host; empty turns route weather off. Weather is never requested until enabled in Ride settings.
+N250_WEATHER_HOST = api.open-meteo.com
 
 // Machine-local overrides (ignored by version control). Copy Local.example.xcconfig.
 #include? "Local.xcconfig"

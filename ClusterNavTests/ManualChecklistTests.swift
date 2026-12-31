@@ -14,6 +14,39 @@ struct ManualChecklistTests {
         #expect(checks.allSatisfy { !$0.steps.isEmpty || $0.howTo != nil })
     }
 
+    @Test func carPlayChecksRemainExplicitlyUnverified() throws {
+        let section = try #require(sections.first { $0.title == "CarPlay (not verified)" })
+        #expect(section.footer.contains("Never run on a CarPlay screen."))
+        #expect(section.footer.contains("Future owner-authorised checks"))
+        #expect(section.checks.map(\.id) == ["carplay.lockedFollow", "carplay.lockedLaunch", "carplay.parkingExplanation"])
+        #expect(section.checks.allSatisfy { $0.steps.isEmpty && $0.howTo != nil })
+    }
+
+    @Test func crashChecksRemainExplicitlyUnverifiedAndDoNotRequireAStagedCrash() throws {
+        let section = try #require(sections.first { $0.title == "Crash safety (not road-validated)" })
+        #expect(section.footer.contains("Never tried on a ride. Thresholds are estimates."))
+        #expect(section.checks.map(\.id) == ["crash.rehearsal", "crash.lockedMotion", "crash.thresholds"])
+        #expect(section.checks.allSatisfy { $0.steps.isEmpty && $0.howTo != nil })
+        #expect(section.footer.localizedCaseInsensitiveContains("do not stage a crash"))
+        let thresholds = try #require(section.checks.first { $0.id == "crash.thresholds" })
+        #expect(thresholds.howTo?.localizedCaseInsensitiveContains("do not stage a crash") == true)
+    }
+
+    @Test func watchChecksRemainUnverifiedAndAvoidAStagedCrash() throws {
+        #expect(!sections.contains { $0.title.contains("Watch") }, "only in the build with the companion")
+        let section = ManualChecklist.watchSafety()
+        #expect(section.footer.contains("Never run on a watch."))
+        #expect(section.footer.localizedCaseInsensitiveContains("do not stage a crash"))
+        #expect(section.checks.map(\.id) == ["watch.install", "watch.session", "watch.haptics", "watch.crashOkay"])
+        #expect(section.checks.allSatisfy { $0.steps.isEmpty && $0.howTo != nil })
+        let haptics = try #require(section.checks.first { $0.id == "watch.haptics" })
+        let okay = try #require(section.checks.first { $0.id == "watch.crashOkay" })
+        #expect(haptics.howTo?.localizedCaseInsensitiveContains("parked") == true)
+        #expect(haptics.howTo?.localizedCaseInsensitiveContains("active watch session") == true)
+        #expect(haptics.howTo?.localizedCaseInsensitiveContains("wrist") == true)
+        #expect(okay.howTo?.localizedCaseInsensitiveContains("no real group") == true)
+    }
+
     @Test func everyStepIsAWellFormedPacketForItsChannel() {
         for step in steps {
             switch step.target {

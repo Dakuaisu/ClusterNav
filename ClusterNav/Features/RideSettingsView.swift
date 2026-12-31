@@ -4,12 +4,14 @@ import SwiftUI
 struct RideSettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showRecoveryDisclosure = false
     @State private var confirmingRecoveryDiscard = false
     @State private var voices: [SpokenVoice] = []
 
     var body: some View {
         @Bindable var model = model
+        @Bindable var group = model.group
         NavigationStack {
             Form {
                 Group {
@@ -19,6 +21,7 @@ struct RideSettingsView: View {
                         Picker("Style", selection: $model.voiceStyle) {
                             Text("Detailed").tag(VoiceStyle.detailed)
                             Text("Concise").tag(VoiceStyle.concise)
+                            Text("Essential").tag(VoiceStyle.essential)
                         }
                         .pickerStyle(.segmented)
                         .disabled(!model.voiceEnabled)
@@ -30,13 +33,27 @@ struct RideSettingsView: View {
                         }
                         .disabled(!model.voiceEnabled)
                         .accessibilityIdentifier("voicePickerLink")
-                        Toggle("Chime before directions", isOn: $model.chimesBeforeDirections)
-                            .disabled(!model.voiceEnabled)
-                            .accessibilityIdentifier("chimeToggle")
+                        Picker("Headset wake", selection: $model.headsetWake) {
+                            Text("Off").tag(HeadsetWake.off)
+                            Text("Silent").tag(HeadsetWake.silent)
+                            Text("Chime").tag(HeadsetWake.chime)
+                        }
+                        .disabled(!model.voiceEnabled)
+                        .accessibilityIdentifier("headsetWakePicker")
+                        Picker("Lead time", selection: $model.wakeLead) {
+                            Text("0.2 s").tag(Duration.milliseconds(200))
+                            Text("0.3 s").tag(Duration.milliseconds(300))
+                            Text("0.6 s").tag(Duration.milliseconds(600))
+                        }
+                        .disabled(!model.voiceEnabled || model.headsetWake == .off)
+                        .accessibilityIdentifier("headsetWakeLeadPicker")
                         Toggle("Speak group ride news", isOn: $model.speaksGroupNews)
                             .disabled(!model.voiceEnabled)
                             .accessibilityIdentifier("groupVoiceToggle")
-                        LabeledContent("Plays through", value: model.voice.outputName)
+                        Toggle("Announce arrivals", isOn: $group.announcesArrivals)
+                            .disabled(!model.voiceEnabled || !model.speaksGroupNews)
+                            .accessibilityIdentifier("groupArrivalsToggle")
+                        LabeledContent("Plays through", value: model.voice.outputDescription)
                         if let reason = model.voice.holdReason {
                             Label(reason, systemImage: "speaker.slash").foregroundStyle(.orange)
                             if model.voice.holds.contains(.speakerFallback) {
@@ -46,7 +63,7 @@ struct RideSettingsView: View {
                     } header: {
                         Text("Voice")
                     } footer: {
-                        Text("Uses whatever audio output the phone has chosen (helmet, earphones or speaker). Concise skips the early 1 km warning and road names. The chime plays only through a headset that has been quiet for a few seconds, to wake it before the first word. With group ride news off, messages from friends, calls for help included, only show on the screen. If your headset disconnects, voice pauses until it's back or you allow the speaker.")
+                        Text("Uses whatever audio output the phone has chosen (helmet, earphones or speaker). Concise skips the early 1 km warning and road names. Essential gives one cue near each turn. Headset wake plays only after a headset has been quiet for a few seconds. Silent uses a very quiet tone; neither mode has been tried on a helmet headset. Open Voice for headset settings and firmware tips. With group ride news off, messages from friends, calls for help included, only show on the screen. If your headset disconnects, voice pauses until it's back or you allow the speaker.")
                     }
 
                     Section {
@@ -54,6 +71,26 @@ struct RideSettingsView: View {
                             .accessibilityIdentifier("avoidTollsToggle")
                         Toggle("Avoid highways", isOn: $model.routePreferences.avoidHighways)
                             .accessibilityIdentifier("avoidHighwaysToggle")
+                        if dynamicTypeSize >= .accessibility1 {
+                            Picker("Route style", selection: $model.routePreferences.curviness) {
+                                ForEach(RouteCurviness.allCases) { style in Text(style.title).tag(style) }
+                            }
+                            .pickerStyle(.menu)
+                            .accessibilityIdentifier("curvinessPicker")
+                        } else {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Route style")
+                                Picker("Route style", selection: $model.routePreferences.curviness) {
+                                    ForEach(RouteCurviness.allCases) { style in Text(style.title).tag(style) }
+                                }
+                                .pickerStyle(.segmented)
+                                .accessibilityIdentifier("curvinessPicker")
+                            }
+                        }
+                        if model.canPreferPaved {
+                            Toggle("Prefer paved roads", isOn: $model.routePreferences.prefersPaved)
+                                .accessibilityIdentifier("preferPavedToggle")
+                        }
                         Toggle("Look for faster routes", isOn: $model.looksForFasterRoutes)
                             .accessibilityIdentifier("fasterRoutesToggle")
                         Toggle("Switch unless I cancel", isOn: $model.switchesToFasterRoutes)
@@ -64,8 +101,10 @@ struct RideSettingsView: View {
                     } header: {
                         Text("Routes")
                     } footer: {
-                        Text("Applies to new routes and reroutes. Apple Maps may still use a toll road or highway when there is no other way. On a ride, Apple Maps is asked about every five minutes whether another way is quicker. With Switch unless I cancel on, a faster route is taken after about 30 seconds, or sooner if its turn-off is near. With it off, your route only changes if you tap Switch. Traffic delays are mentioned once they add up to five minutes."
+                        Text("Applies to new routes and reroutes. Apple Maps may still use a toll road or highway when there is no other way. Flowing picks a twistier alternative within the time limit; Twisty also looks once more without highways when they are allowed. A paved preference, where available, favours suitable roads but does not rule out unpaved ones. On a ride, Apple Maps is asked about every five minutes whether another way is quicker. With Switch unless I cancel on, a faster route is taken after about 30 seconds, or sooner if its turn-off is near. With it off, your route only changes if you tap Switch. Traffic delays are mentioned once they add up to five minutes."
                              + (model.onDeviceRouter?.canAnswer == true ? " Routes found on this phone avoid them the same way, and know nothing of traffic." : ""))
+                            .foregroundStyle(Color.primary)
+                            .accessibilityIdentifier("routeSettingsExplanation")
                     }
 
                     if model.packs.isOffered {
@@ -80,6 +119,18 @@ struct RideSettingsView: View {
                             Text("Maps and routes for riding without signal, one region at a time.")
                         }
                     }
+
+                    Section {
+                        Toggle("Weather along the route", isOn: $model.weatherAlongRoute)
+                            .disabled(!model.weather.isAvailable)
+                            .accessibilityIdentifier("weatherToggle")
+                    } footer: {
+                        Text(model.weather.isAvailable
+                             ? "Off until you turn it on. Rounded points along your route are sent to Open-Meteo for a forecast. Weather is not checked in simulation or without a connection."
+                             : "This build has no weather service configured.")
+                    }
+
+                    CrashSafetySettings()
 
                     Section {
                         Picker("Driving side", selection: $model.drivingSidePreference) {
@@ -99,6 +150,8 @@ struct RideSettingsView: View {
                     } footer: {
                         Text("Shows a bend ahead when your speed would need a strong lean, and says the sharpest aloud. It only knows the shape of the road on the map, so some bends are missed. No warning doesn't mean the road is clear.")
                     }
+
+                    RoadAlertsSection()
 
                     Section {
                         Toggle("Zoom the map with speed", isOn: $model.zoomsWithSpeed)

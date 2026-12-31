@@ -3,6 +3,10 @@ import ObjectiveC
 import Observation
 import RideCore
 
+enum HeadsetWake: String, CaseIterable {
+    case off, silent, chime
+}
+
 /// Speaks text; reports when an utterance with a given tag finished or was cancelled.
 @MainActor
 protocol SpeechClient: AnyObject {
@@ -11,15 +15,15 @@ protocol SpeechClient: AnyObject {
     var voiceIdentifier: String? { get set }
     /// What the voice in use speaks.
     var language: SpeechLanguage { get }
-    /// With `chime`, a soft tone first and a moment for a headset to wake up.
-    func speak(_ text: String, tag: Int, chime: Bool)
+    /// A sleeping headset may need a quiet signal before the first word.
+    func speak(_ text: String, tag: Int, wake: HeadsetWake, lead: Duration)
     func stop()
     /// After the audio system was restarted: nothing made before that makes a sound any more.
     func rebuild()
 }
 
 extension SpeechClient {
-    func speak(_ text: String, tag: Int) { speak(text, tag: tag, chime: false) }
+    func speak(_ text: String, tag: Int) { speak(text, tag: tag, wake: .off, lead: .zero) }
 }
 
 enum AudioRouteChange: Equatable {
@@ -39,9 +43,14 @@ protocol AudioSessionClient: AnyObject {
     var onReset: (() -> Void)? { get set }
     var outputName: String { get }
     var isExternalOutput: Bool { get }
+    var isHandsFreeOutput: Bool { get }
     /// Configures for spoken prompts and activates; false when the system refused.
     func activate() -> Bool
     func deactivate()
+}
+
+extension AudioSessionClient {
+    var isHandsFreeOutput: Bool { false }
 }
 
 /// Spoken directions through whatever output the system chose (helmet, earphones,
@@ -64,10 +73,15 @@ final class VoiceGuide {
         case interruption, speakerFallback
     }
 
+    /// Nothing less important takes the place of one that waits.
+    enum Importance: Int { case routine, essential, urgent }
+
     private(set) var holds: Set<Hold> = []
     private(set) var outputName: String
     /// Earphones or a helmet, not the phone itself.
     private(set) var isExternalOutput: Bool
+    private(set) var isHandsFreeOutput: Bool
+    var outputDescription: String { outputName + (isHandsFreeOutput ? " (call mode)" : "") }
     private(set) var activationFailed = false
     /// Nil for the best one installed.
     var voiceIdentifier: String? {
@@ -85,7 +99,8 @@ final class VoiceGuide {
     @ObservationIgnored private var interruptedAt: ContinuousClock.Instant?
 
     /// Helmet headsets sleep between directions and swallow the first words.
-    @ObservationIgnored var chimes = true
+    @ObservationIgnored var wake: HeadsetWake = .chime
+    @ObservationIgnored var wakeLead: Duration = .milliseconds(600)
     static let headsetSleepsAfter: Duration = .seconds(3)
     @ObservationIgnored private var lastSound: ContinuousClock.Instant?
     @ObservationIgnored private let now: () -> ContinuousClock.Instant
@@ -103,6 +118,10 @@ final class VoiceGuide {
         let line: SpokenLine
         /// Wrong once the rider is on another route.
         let isAboutRoute: Bool
+        let importance: Importance
+        let validUntil: ContinuousClock.Instant?
+        let whileRelevant: (() -> Bool)?
+        let didStart: (() -> Void)?
     }
     /// News being spoken, which any direction cuts, and news waiting for directions to finish.
     @ObservationIgnored private var announcing: Announcement?
@@ -122,6 +141,7 @@ final class VoiceGuide {
         planner = VoicePromptPlanner(style: style)
         outputName = audio.outputName
         isExternalOutput = audio.isExternalOutput
+        isHandsFreeOutput = audio.isHandsFreeOutput
         speech.onFinish = { [weak self] in self?.finished($0) }
         audio.onInterruption = { [weak self] began in self?.interruption(began) }
         audio.onRouteChange = { [weak self] in self?.routeChanged($0) }
@@ -163,6 +183,13 @@ final class VoiceGuide {
         activationFailed = false
         setHold(.interruption, false)
         report()
+    }
+
+    func retryIfAudible() {
+        guard holds.contains(.interruption) else { return retry() }
+        guard audio.activate() else { return }
+        retry()
+        if current == nil { audio.deactivate() }
     }
 
     private func report() {
@@ -257,21 +284,33 @@ final class VoiceGuide {
 
     /// News, for instance about the group. Waits for directions to finish and never delays one. What is
     /// about the route being ridden is dropped with it.
-    func announce(_ line: SpokenLine, aboutRoute: Bool = false) {
-        announce(Announcement(line: line, isAboutRoute: aboutRoute))
+    func announce(_ line: SpokenLine, aboutRoute: Bool = false, importance: Importance = .essential,
+                  validUntil: ContinuousClock.Instant? = nil, whileRelevant: (() -> Bool)? = nil,
+                  didStart: (() -> Void)? = nil) {
+        guard style != .essential || importance != .routine else { return }
+        announce(Announcement(line: line, isAboutRoute: aboutRoute, importance: importance,
+                              validUntil: validUntil, whileRelevant: whileRelevant, didStart: didStart))
         report()
     }
 
     private func announce(_ news: Announcement) {
         endOldInterruption()
         guard enabled, holds.isEmpty else { return }
+        guard (style != .essential || news.importance != .routine),
+              news.validUntil.map({ now() < $0 }) ?? true, news.whileRelevant?() ?? true else {
+            if current == nil { announcement = nil; audio.deactivate() }
+            return
+        }
         guard current == nil else {
+            if let waiting = announcement, waiting.importance.rawValue > news.importance.rawValue,
+               waiting.validUntil.map({ now() < $0 }) ?? true, waiting.whileRelevant?() ?? true { return }
             announcement = news
             return
         }
         announcement = nil
         say(VoicePrompt(text: news.line.text(in: language), priority: .status, session: SessionID(), generation: RouteGeneration(0)))
         announcing = current == nil ? nil : news
+        if announcing != nil { news.didStart?() }
     }
 
     /// A call never silences directions. The interruption it causes (in either order) is ignored.
@@ -315,7 +354,7 @@ final class VoiceGuide {
         nextTag += 1
         current = (nextTag, prompt)
         let asleep = lastSound.map { now() - $0 > Self.headsetSleepsAfter } ?? true
-        speech.speak(prompt.text, tag: nextTag, chime: chimes && asleep && audio.isExternalOutput)
+        speech.speak(prompt.text, tag: nextTag, wake: asleep && audio.isExternalOutput ? wake : .off, lead: wakeLead)
         lastSound = now()
     }
 
@@ -354,9 +393,16 @@ final class VoiceGuide {
     }
 
     private func dropObsoleteTurns() {
-        if let pending, !isCurrent(pending, speaking: false) { self.pending = nil }
-        if let lost, !isCurrent(lost, speaking: false) { self.lost = nil }
+        if let pending, !isCurrent(pending, speaking: false) {
+            planner.unheard(pending.step)
+            self.pending = nil
+        }
+        if let lost, !isCurrent(lost, speaking: false) {
+            planner.unheard(lost.step)
+            self.lost = nil
+        }
         if let current, !isCurrent(current.prompt, speaking: true) {
+            planner.unheard(current.prompt.step)
             stopSpeaking()
             goOn()
         }
@@ -421,6 +467,7 @@ final class VoiceGuide {
         let isExternal = audio.isExternalOutput
         isExternalOutput = isExternal
         outputName = audio.outputName
+        isHandsFreeOutput = audio.isHandsFreeOutput
         switch change {
         case .outputLost where wasExternal && !isExternal:
             setHold(.speakerFallback, true)
@@ -438,15 +485,14 @@ final class VoiceGuide {
 
 enum HeadsetChime {
     static let seconds = 0.15
-    /// From the start of the tone to the first word.
-    static let leadSeconds = 0.6
-
     /// One soft note that fades in and out, as a small WAV file.
-    static let wave: Data = {
+    static let wave = wave(seconds: seconds, amplitude: 0.25)
+
+    static func wave(seconds: Double, amplitude: Double) -> Data {
         let rate = 22_050.0, count = Int(seconds * rate)
         let samples = (0..<count).map { i -> Int16 in
             let time = Double(i) / rate
-            return Int16(sin(2 * .pi * 880 * time) * pow(sin(.pi * time / seconds), 2) * 0.25 * Double(Int16.max))
+            return Int16(sin(2 * .pi * 880 * time) * pow(sin(.pi * time / seconds), 2) * amplitude * Double(Int16.max))
         }
         var data = Data()
         func add<T: FixedWidthInteger>(_ value: T) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
@@ -455,7 +501,7 @@ enum HeadsetChime {
         data.append(contentsOf: Array("data".utf8)); add(UInt32(count * 2))
         samples.forEach { add($0) }
         return data
-    }()
+    }
 }
 
 @MainActor
@@ -476,7 +522,7 @@ final class SystemSpeechClient: NSObject, SpeechClient, AVSpeechSynthesizerDeleg
     /// Looking through the installed voices takes a moment, so the answer is kept until they change.
     private var voice: AVSpeechSynthesisVoice?
     private var voicesChanged: NotificationToken?
-    private lazy var tone = try? AVAudioPlayer(data: HeadsetChime.wave)
+    private var tone: AVAudioPlayer?
 
     init(_ make: @escaping () -> AVSpeechSynthesizer = { AVSpeechSynthesizer() }) {
         self.make = make
@@ -506,7 +552,7 @@ final class SystemSpeechClient: NSObject, SpeechClient, AVSpeechSynthesizerDeleg
 
     var language: SpeechLanguage { SpeechLanguage(code: currentVoice()?.language) }
 
-    func speak(_ text: String, tag: Int, chime: Bool) {
+    func speak(_ text: String, tag: Int, wake: HeadsetWake, lead: Duration) {
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = currentVoice()
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
@@ -514,10 +560,15 @@ final class SystemSpeechClient: NSObject, SpeechClient, AVSpeechSynthesizerDeleg
         let id = UUID()
         objc_setAssociatedObject(utterance, Self.utteranceIDPointer, id, .OBJC_ASSOCIATION_RETAIN)
         tags[id] = tag
-        if chime, let tone {
-            tone.currentTime = 0
-            tone.play()
-            utterance.preUtteranceDelay = HeadsetChime.leadSeconds
+        let sound: Data? = switch wake {
+        case .off: nil
+        case .silent: HeadsetChime.wave(seconds: lead.seconds, amplitude: 0.001)
+        case .chime: HeadsetChime.wave
+        }
+        if let sound, let player = try? AVAudioPlayer(data: sound) {
+            tone = player
+            player.play()
+            utterance.preUtteranceDelay = lead.seconds
         }
         synthesizer.speak(utterance)
     }
@@ -534,7 +585,7 @@ final class SystemSpeechClient: NSObject, SpeechClient, AVSpeechSynthesizerDeleg
         synthesizer.delegate = nil
         synthesizer = make()
         synthesizer.delegate = self
-        tone = try? AVAudioPlayer(data: HeadsetChime.wave)
+        tone = nil
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
@@ -558,6 +609,10 @@ final class SystemSpeechClient: NSObject, SpeechClient, AVSpeechSynthesizerDeleg
 
 @MainActor
 final class SystemAudioSessionClient: AudioSessionClient {
+    static let category: AVAudioSession.Category = .playback
+    static let mode: AVAudioSession.Mode = .voicePrompt
+    static let options: AVAudioSession.CategoryOptions = [.duckOthers, .interruptSpokenAudioAndMixWithOthers]
+
     var onInterruption: ((Bool) -> Void)?
     var onRouteChange: ((AudioRouteChange) -> Void)?
     var onReset: (() -> Void)?
@@ -598,11 +653,11 @@ final class SystemAudioSessionClient: AudioSessionClient {
 
     var outputName: String { externalOutput?.portName ?? "iPhone" }
     var isExternalOutput: Bool { externalOutput != nil }
+    var isHandsFreeOutput: Bool { session.currentRoute.outputs.contains { $0.portType == .bluetoothHFP } }
 
     func activate() -> Bool {
         do {
-            try session.setCategory(.playback, mode: .voicePrompt,
-                                    options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
+            try session.setCategory(Self.category, mode: Self.mode, options: Self.options)
             try session.setActive(true)
             active = true
             return true

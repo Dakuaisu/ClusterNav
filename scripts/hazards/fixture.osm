@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6" generator="ClusterNav test fixture">
+  <bounds minlat="-1" minlon="-180" maxlat="1" maxlon="180"/>
+  <node id="10" lat="0.0100000" lon="0.0090000"/>
+  <node id="11" lat="0.0100000" lon="0.0110000"/>
+  <node id="12" lat="0.0190000" lon="0.0100000"/>
+  <node id="13" lat="0.0210000" lon="0.0100000"/>
+  <node id="14" lat="0.0300000" lon="0.0090000"/>
+  <node id="15" lat="0.0300000" lon="0.0110000"/>
+  <node id="16" lat="0.0400000" lon="0.0090000"/>
+  <node id="17" lat="0.0400000" lon="0.0110000"/>
+  <node id="18" lat="0.0500000" lon="0.0090000"/>
+  <node id="19" lat="0.0500000" lon="0.0110000"/>
+  <node id="1001" lat="0.0000001" lon="0.0000001"><tag k="highway" v="speed_camera"/><tag k="direction" v="270"/></node>
+  <node id="1002" lat="0.0000000" lon="0.0100000"><tag k="highway" v="speed_camera"/></node>
+  <node id="1003" lat="0.0100000" lon="0.0100000"><tag k="traffic_calming" v="bump"/></node>
+  <node id="1004" lat="0.0200000" lon="0.0100000"><tag k="traffic_calming" v="hump"/></node>
+  <node id="1005" lat="0.0300000" lon="0.0100000"><tag k="traffic_calming" v="rumble_strip"/></node>
+  <node id="1006" lat="0.0400000" lon="0.0100000"><tag k="highway" v="speed_camera"/></node>
+  <node id="1007" lat="0.0500000" lon="0.0100000"><tag k="traffic_calming" v="bump"/></node>
+  <node id="1008" lat="0.0600000" lon="0.0100000"><tag k="traffic_calming" v="table"/></node>
+  <node id="1009" lat="0.0000000" lon="-179.9999000"><tag k="highway" v="speed_camera"/></node>
+  <node id="12345678901" lat="0.0000000" lon="179.9999000"><tag k="highway" v="speed_camera"/></node>
+  <way id="2001"><nd ref="10"/><nd ref="1003"/><nd ref="11"/><tag k="highway" v="residential"/><tag k="oneway" v="-1"/></way>
+  <way id="2002"><nd ref="12"/><nd ref="1004"/><nd ref="13"/><tag k="highway" v="primary"/></way>
+  <way id="2003"><nd ref="14"/><nd ref="1005"/><nd ref="15"/><tag k="highway" v="motorway"/></way>
+  <way id="2004"><nd ref="16"/><nd ref="1006"/><nd ref="17"/><tag k="highway" v="footway"/></way>
+  <way id="2005"><nd ref="18"/><nd ref="1007"/><nd ref="19"/><tag k="highway" v="motorway"/><tag k="oneway" v="no"/></way>
+</osm>

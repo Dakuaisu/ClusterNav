@@ -6,14 +6,24 @@ import SwiftUI
 /// What the recap map and summary draw from a track, computed once per render.
 struct RideRecapGeometry: Equatable {
     let segments: [[CLLocationCoordinate2D]]
+    let drawingSegments: [[CLLocationCoordinate2D]]
+    let isolatedPoints: [CLLocationCoordinate2D]
     /// Summed within each segment, never across a gap; nil without two points in a segment.
     let distance: CLLocationDistance?
 
     init(track: RideTrack) {
         let recorded = track.segments.filter { !$0.isEmpty }
-        segments = recorded.map { segment in
+        let segments = recorded.map { segment in
             segment.map { CLLocationCoordinate2D(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude) }
         }
+        self.segments = segments
+        drawingSegments = segments.map(Self.simplified)
+        let isolated = segments.enumerated().compactMap { index, segment in
+            segment.count == 1 && index != 0 && index != segments.count - 1 ? segment.first : nil
+        }
+        let endpoints = (segments.first?.count == 1 ? 1 : 0) + (segments.count > 1 && segments.last?.count == 1 ? 1 : 0)
+        let limit = 50 - endpoints
+        isolatedPoints = isolated.count <= limit ? isolated : (0..<limit).map { isolated[$0 * (isolated.count - 1) / (limit - 1)] }
         let pairs = recorded.flatMap { zip($0, $0.dropFirst()) }
         distance = pairs.isEmpty ? nil
             : pairs.reduce(0) { $0 + $1.0.coordinate.distance(to: $1.1.coordinate) }
@@ -23,6 +33,55 @@ struct RideRecapGeometry: Equatable {
         lhs.distance == rhs.distance && lhs.segments.elementsEqual(rhs.segments) { left, right in
             left.elementsEqual(right) { $0.latitude == $1.latitude && $0.longitude == $1.longitude }
         }
+    }
+
+    /// Keeps the largest bends while limiting only the map's drawing geometry.
+    private static func simplified(_ coordinates: [CLLocationCoordinate2D]) -> [CLLocationCoordinate2D] {
+        guard coordinates.count > 2_000 else { return coordinates }
+        let world = MKMapSize.world.width
+        var points: [CGPoint] = []
+        for coordinate in coordinates {
+            let point = MKMapPoint(coordinate)
+            var x = point.x
+            // Keep consecutive points together across the date line.
+            if let previous = points.last { x += ((previous.x - x) / world).rounded() * world }
+            points.append(CGPoint(x: x, y: point.y))
+        }
+        let scale = max(MKMetersPerMapPointAtLatitude(coordinates[coordinates.count / 2].latitude), .leastNonzeroMagnitude)
+        var tolerance = 3 / scale
+        while true {
+            if let indices = keptIndices(points, tolerance: tolerance) { return indices.map { coordinates[$0] } }
+            tolerance *= 2
+        }
+    }
+
+    private static func keptIndices(_ points: [CGPoint], tolerance: Double) -> [Int]? {
+        var kept = [Bool](repeating: false, count: points.count)
+        kept[0] = true
+        kept[points.count - 1] = true
+        var count = 2
+        var pending = [(0, points.count - 1)]
+        while let (first, last) = pending.popLast() {
+            guard last > first + 1 else { continue }
+            let start = points[first], end = points[last], dx = end.x - start.x, dy = end.y - start.y
+            let length = dx * dx + dy * dy
+            var farthest: Int?, greatest = tolerance * tolerance
+            for index in (first + 1)..<last {
+                let point = points[index]
+                let fraction = length > 0 ? max(0, min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / length)) : 0
+                let x = point.x - start.x - fraction * dx, y = point.y - start.y - fraction * dy
+                let distance = x * x + y * y
+                if distance > greatest { (farthest, greatest) = (index, distance) }
+            }
+            if let farthest {
+                kept[farthest] = true
+                count += 1
+                if count > 2_000 { return nil }
+                pending.append((first, farthest))
+                pending.append((farthest, last))
+            }
+        }
+        return kept.indices.filter { kept[$0] }
     }
 
     var region: MKCoordinateRegion? {
@@ -52,29 +111,26 @@ struct RideRecapMap: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Map(position: $position) {
-                ForEach(Array(geometry.segments.enumerated()), id: \.offset) { _, segment in
+                ForEach(Array(geometry.drawingSegments.enumerated()), id: \.offset) { _, segment in
                     if segment.count > 1 {
                         MapPolyline(coordinates: segment)
                             .stroke(.white, style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round))
                     }
                 }
-                ForEach(Array(geometry.segments.enumerated()), id: \.offset) { _, segment in
+                ForEach(Array(geometry.drawingSegments.enumerated()), id: \.offset) { _, segment in
                     if segment.count > 1 {
                         MapPolyline(coordinates: segment)
                             .stroke(RideTheme.cobalt, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
                     }
                 }
-                ForEach(Array(geometry.segments.enumerated()), id: \.offset) { index, segment in
-                    if segment.count == 1, index != 0, index != geometry.segments.count - 1,
-                       let point = segment.first {
-                        Annotation("Visible recorded point", coordinate: point) {
-                            Circle()
-                                .fill(RideTheme.cobalt)
-                                .frame(width: 10, height: 10)
-                                .overlay(Circle().strokeBorder(.white, lineWidth: 2))
-                        }
-                        .annotationTitles(.hidden)
+                ForEach(Array(geometry.isolatedPoints.enumerated()), id: \.offset) { _, point in
+                    Annotation("Visible recorded point", coordinate: point) {
+                        Circle()
+                            .fill(RideTheme.cobalt)
+                            .frame(width: 10, height: 10)
+                            .overlay(Circle().strokeBorder(.white, lineWidth: 2))
                     }
+                    .annotationTitles(.hidden)
                 }
                 if let first = geometry.segments.first?.first, let last = geometry.segments.last?.last {
                     if pointCount == 1 {

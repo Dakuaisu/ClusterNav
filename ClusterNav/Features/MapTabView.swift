@@ -269,9 +269,15 @@ enum RoutePreviewGeometry {
         }
     }
 
-    private static func screenPoints(for overlay: MKPolyline, on map: MKMapView) -> [CGPoint] {
+    static func screenPoints(for overlay: MKPolyline, on map: MKMapView) -> [CGPoint] {
+        let count = min(overlay.pointCount, 200)
+        guard count > 0 else { return [] }
         let points = overlay.points()
-        return (0..<overlay.pointCount).map { map.convert(points[$0].coordinate, toPointTo: map) }
+        let last = overlay.pointCount - 1
+        return (0..<count).map { index in
+            let position = count == 1 ? 0 : index * last / (count - 1)
+            return map.convert(points[position].coordinate, toPointTo: map)
+        }
     }
 
     private static func distance(from point: CGPoint, to line: [CGPoint]) -> CGFloat? {

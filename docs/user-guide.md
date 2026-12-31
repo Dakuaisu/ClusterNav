@@ -6,11 +6,15 @@ What the app can do and how to use it. To install it, see the [README](../README
 - [Where to](#where-to)
 - [Choosing a route](#choosing-a-route)
 - [While riding](#while-riding)
+- [Crash detection](#crash-detection)
+- [CarPlay](#carplay)
+- [Apple Watch](#apple-watch)
 - [Without signal or GPS](#without-signal-or-gps)
 - [Lock Screen, widgets and Siri](#lock-screen-widgets-and-siri)
 - [GPX routes](#gpx-routes)
 - [Just ride](#just-ride)
 - [Group rides](#group-rides)
+- [Road alerts](#road-alerts)
 - [Your bike](#your-bike)
 - [History](#history)
 - [Privacy and problems](#privacy-and-problems)
@@ -33,12 +37,13 @@ To look around without riding, turn on **Ride settings → Advanced → Simulati
 - **Stops on the way.** A trip can have up to eight. Add them when confirming a destination or with **Add stops** in a live preview, and reorder or remove them before the ride. Each leg ends at its stop; continuing calculates a fresh route from where you are. A stop added during a ride comes next.
 - **Fuel, food or rest.** **Fuel, food or rest on the way** in the preview suggests places from Apple Maps, least added time first. During a ride, **Fuel, food or rest ahead** in the ride details does the same for the next 30 km. Not yet tried against live Apple Maps results.
 - **Shorter order of stops.** With two or more stops, **Find a shorter order** compares your order with the shortest one by road and shows the saving; nothing changes until you tap **Use this order**.
-- **Ride plans.** In the route preview, tap **Save as a ride plan** to keep the destination, its stops and the toll and highway choices together. Plans appear on the Ride tab; using one sets Avoid tolls and Avoid highways to the plan's choices and asks for a fresh route. The share button sends the places and choices as a file. A friend opens it in ClusterNav and finds it in their own plans; other apps see its places as a GPX route.
+- **Round trip.** In live mode, tap **Round trip**, choose 10–300 km and a compass direction, then **Find round trips**. It needs a current GPS position and the offline map of the area: the phone works these routes out itself, because Apple's may not be kept. No connection is needed. A build without offline maps doesn't show the button. Choose a result to preview it, then tap **Start**. Distances are estimates and can differ from what you asked for. Turn on **Keep this round trip**, or choose **Keep this round trip** from its GPX route menu later, to retain it; otherwise the next generated round trip replaces it. It can be exported as GPX, but a saved-route ride cannot be shared with a group as a ride plan. Not yet tried on the road.
+- **Ride plans.** In the route preview, tap **Save as a ride plan** to keep the destination, its stops and route choices together. Plans appear on the Ride tab; using one restores its choices and asks for a fresh route. The share button sends the places and choices as a file. A friend opens it in ClusterNav and finds it in their own plans; other apps see its places as a GPX route.
 
 ## Choosing a route
 
 - **Alternatives.** Apple Maps gives up to three from one request, drawn on the map behind the panel. Pick one in the list, or tap its line or time-and-distance label, then tap **Start**. **Avoid tolls** and **Avoid highways** look for routes again.
-- **Twisty routes.** A **Twistiest** tag marks a route that is clearly twistier than the others. **Look for a twistier route** asks once more without highways, up to 60% longer than the quickest. If you start a slower route on purpose, a faster one is only offered when it saves at least two minutes more than you gave up. A missed turn still leads to the quickest route.
+- **Route style.** Under **Ride settings → Routes**, **Fast** keeps the usual first route. **Flowing** selects the twistiest available alternative up to 60% longer than the quickest. **Twisty** does the same and, when highways are allowed, automatically looks once more without them; it keeps your own selection if you change it while searching. A **Twistiest** tag marks a clearly twistier route. You can also ask to **Look for a twistier route** yourself. Apple Maps does not support the paved-road preference, so it is hidden there; a provider that does offer it can only favour paved roads, not guarantee them. If you start a slower route on purpose, a faster one is only offered when it saves at least two minutes more than you gave up. A missed turn still leads to the quickest route. Routes worked out on the phone without signal ignore the style and the paved-road preference; they do follow the toll and highway choices.
 - **Rehearse the route.** In the preview, open **Rehearse this route** to step through each turn and tap **Hear it**. The cue plays on the audio output in use, so it also checks the headset.
 
 Routes are Apple's car routes, because Apple Maps has no motorcycle profile.
@@ -49,15 +54,49 @@ Routes are Apple's car routes, because Apple Maps has no motorcycle profile.
 - **Old positions are never shown as directions.** A position older than 5 s or worse than 50 m pauses the arrows on the phone, the dashboard and the Lock Screen.
 - **Cockpit.** Tap the gauge button for a black, high-contrast view of the next turn; tap the map button to go back. The screen stays awake while riding.
 - **Map zoom.** The map is closer in slow streets and before a turn, and further away with more road ahead when fast. Moving the map stops it until you tap the arrow button. Turn it off with **Zoom the map with speed**. With a handlebar remote, + and - (or the up and down keys) move the map up to two steps closer or further than the speed would choose, until the ride ends. They need **Zoom the map with speed** on and the map on the screen. Not yet tried with a remote.
-- **Voice.** Directions are detailed or concise, through the helmet, earphones or speaker. The speaker button repeats the last one, and speech is held when a headset disconnects. The best English voice installed is used, a woman's where there is one, or a Spanish one when the iPhone's language is Spanish. Directions are spoken in the voice's own language; the screens and Siri's answers are in English only. **Ride settings → Voice** lists the others and plays a sample. Apps can't download voices: get an Enhanced or Premium one in the iPhone's Settings under **Accessibility → Spoken Content → Voices**. A short chime wakes a headset that has been quiet for a few seconds; turn it off with **Chime before directions**.
+- **Voice.** Choose Detailed, Concise or Essential. Essential gives one cue near each turn and keeps warnings, rerouting and arrival, but skips routine traffic and group news. The speaker button repeats the last direction, and speech pauses if the headset disconnects. **Ride settings → Voice** lists the installed voices and plays a sample. Get more voices in iPhone Settings under **Accessibility → Spoken Content → Voices**. Directions speak English or Spanish; screens and Siri's answers are in English only. **Essential has not been tried on the road.**
+- **Helmet headsets.** After a quiet spell, **Headset wake** can play a chime, a very quiet tone (**Silent**), or nothing (**Off**). The default is Chime with a 0.6 s lead; you can try 0.2 or 0.3 s while parked. Keep headset firmware current. Look for **Audio Multitasking** on Sena or **Parallel Audio Streaming** on Cardo, which may not work on some iPhones. **Headset wake settings have not been checked on a Cardo or Sena or tried on the road.**
 - **Driving side.** Decides which way round roundabouts go and the side of U-turns. **Auto** follows the region set in the iPhone's settings, not where you are, so choose a side under **Ride settings → Driving side** when you ride in a country that drives on the other one. A change also applies to the ride in progress.
 - **Missed turns.** Off the route, the app finds a new one. Above 20 km/h a route that carries on is preferred to one that turns you round, if it takes less than two minutes longer.
 - **Sharp bends.** The next bend is shown when your speed and the bend's radius would need a strong lean, early enough to brake gently. The sharpest are spoken, at most every 20 seconds. This comes from the line on the map: bends the map doesn't show are missed, so no warning doesn't mean the road is clear. Turn it off in **Ride settings**.
 - **Faster routes.** About every five minutes Apple Maps is asked whether another way is now quicker. It is offered when at least ten minutes are left and it saves two minutes or more (up to five on long rides), early enough to take the turn. Without a tap the ride switches to it after about 30 seconds, or sooner when the turn-off is near, but not while GPS is lost. After **Cancel**, nothing is offered for a quarter of an hour. Turn off **Ride settings → Switch unless I cancel** to change only when you tap **Switch**; an unanswered offer then goes away after a minute. It needs a connection, doesn't apply to GPX routes, and can be turned off altogether with **Look for faster routes**. Not yet tried on the road.
 - **Traffic.** The same check keeps the arrival time up to date, and says so once the way ahead has become five minutes slower. It compares only the road still ahead, so a break doesn't count as a delay, and a jam that grows slowly does. Nothing is said when Apple's answers don't include the road you are on. Turn it off with **Warn about traffic delays**. It doesn't apply to GPX routes.
+- **Weather along the route.** Off until you turn it on in **Ride settings**. The preview and ride show hourly forecasts for three to five points, including the ends and, where possible, stops or the highest part of a saved route. Rain, gusts, a large temperature drop and thunderstorms may be spoken once per ride, except with Essential voice. Similar forecasts are kept in memory for up to 20 minutes; there are no checks while offline or in Simulation mode. Arrival times are estimates, exclude time stopped, and later legs not yet calculated are approximated in a straight line. Forecasts cover only two days and can miss conditions between points; missing data or no warning does not mean the road is safe. Rounded route coordinates and your internet address go to Open-Meteo. Not yet tried on the road.
 - **Road blocked.** Tap the no-entry button and choose how much to avoid: the next 500 m or 2 km. Every later route of the ride stays off that stretch, though crossing the road at a junction is still allowed. If every route uses it, places on either side are tried, up to 2.5 km away; if that fails too, you are told and the route stays. On a divided road there is often no way round until you turn back. The same button has **The road is open again**. On a GPX route you rejoin the line past the blocked part. Not yet tried on the road.
 - **Hot phone.** When iOS reports that the phone is overheating, map animation and Lock Screen updates are reduced until it cools down, and friends in your group see you move every six seconds instead of every two. **Energy saving** in Ride settings does the same at any time.
 - **Handlebar buttons.** A Bluetooth remote that works as a keyboard (BarButtons, WunderLINQ, SilverFox, Carpe Iter, Remotek, DMD and others) can repeat the direction (N or Enter), re-centre the map (C or L), skip the next stop (D), report a blocked road (B), turn spoken directions on or off (M) and zoom the map (+ and -). Pair it in the iPhone's Settings. It works only while ClusterNav is open on the screen and the phone is unlocked, and only during a ride. The answer is spoken, so with spoken directions off you hear nothing. **Ride settings → Handlebar buttons** shows what each button sends and lets you change it. On a DMD Remote 2, B is a single click. Need help and End ride can't be put on a button. **Not yet tried with a remote.**
+
+## Crash detection
+
+**Never tried on a ride. Thresholds are estimates.** This optional aid can miss a crash or raise a false alarm; do not rely on it as your only way to get help. Apple's own Crash Detection is designed for passenger cars.
+
+Turn it on only after reading the disclosure under **Ride settings → Crash detection**. During a live navigation or Just ride session, it looks for an impact, a drop in fresh GPS speed and sustained stillness or tilt. Crash detection needs GPS speed readings before and after impact; missing speed can't be inferred from GPS positions. A phone drop may be ignored. Missing, old or inaccurate sensor evidence can prevent an alert. Motion delivery with the phone locked has not been verified.
+
+A possible crash starts a 30-second warning with **I'm OK**, an alarm and spoken warning. If it is not cancelled, the screen offers to ask your group for help, to call the emergency number you saved, and a prepared message to an optional contact. **Nothing is sent and no call is made by itself**, because a pothole and a stop after it can look like a crash. **I'm OK** after a group request asks the group to clear it. Focus, notification settings, silent conditions or iOS suspending the app can prevent an alert or countdown from working.
+
+**Rehearse the alert** is available while not riding and is local: it sends no group message or notification and never calls or texts anyone. Emergency numbers and the optional medical line stay on this phone in a protected record; the app warns if it cannot exclude the record from backups. You may opt to show the medical line on the ride's Lock Screen activity during a real incident; iOS privacy settings may hide it. Optional motion diagnostics retain a short bounded trace and the longest observed sampling gap in memory, without coordinates, until switched off or the app closes; sharing is always your choice. A trace cannot prove what happened after iOS stopped the app.
+
+The app does not include a learned crash classifier or Apple's paid Critical Messaging capability.
+
+## CarPlay
+
+**Never run on a CarPlay screen.** The interface is built and tested against fake templates, not a vehicle. It requires Apple's navigation entitlement and a matching manually selected provisioning profile; the ordinary build does not include that entitlement. See [setup](setup.md#optional-carplay-signing).
+
+The intended interface offers Home, Work, favourites, recent places and saved routes, then a choice of routes before starting. It has a separate map with template controls for panning, zooming and following, and shows current guidance, group calls and enabled route warnings. **End** ends the ride immediately; disconnecting CarPlay does not itself end a ride on the phone. Stale guidance is cleared rather than shown as current. At a stop between legs, use the phone to continue the journey.
+
+On a possible-crash alert, **I'm OK** cancels the current incident. **Hide** only hides the CarPlay alert; an active countdown keeps running, and the options described above wait on the phone if it expires.
+
+The app keeps its existing protection against reading inaccessible settings immediately after a restart: unlock the phone once before a CarPlay-only launch. Neither locked-phone launch nor continued map following with the phone screen off has been verified on a device. While CarPlay is active, iOS may report the app as active even with the phone locked: the hidden phone map may still do work, and a failed automatic parked-bike lookup may not explain that Always location could be needed. The CarPlay map uses its own freshness-checked positions.
+
+## Apple Watch
+
+**Never run on a watch.** The optional companion is built separately and is not in the ordinary build; see [setup](setup.md#optional-apple-watch-build). Installation, pairing, screen layout, accessibility, background location and haptics have not been verified on a watch.
+
+The intended screen shows the next arrow and distance from the phone. While parked, start the watch's own navigation session and allow its location request; use **Stop** to end it. The watch uses background location while that session is active. Left, right and other manoeuvres have distinct intended taps, with separate patterns for a sharp bend, group SOS, possible crash and arrival. A possible crash is intended to repeat the warning pattern twice, spaced apart; a group SOS uses it once. Taps may not be delivered, especially with the wrist down. Do not rely on them as your only directions.
+
+The phone and watch must be reachable for immediate cues and the watch cannot be woken by a phone message. Old cues are discarded and old guidance is hidden. A current, fresh real crash incident can offer **I'm OK** when the phone is reachable; the phone accepts the request only if it still matches that incident. Sending the request is not confirmation that the phone acted on it. If the watch says the phone status is out of date or unreachable, check the phone. The phone-only rehearsal does not reach the watch.
+
+On watchOS 11 and later the iPhone's Live Activity can also appear on the wrist without installing this companion, but it has no directional taps from this app.
 
 ## Without signal or GPS
 
@@ -100,9 +139,15 @@ Tap **Just ride** on the Ride tab for a ride without a destination: live speed, 
 - **Messages.** One tap sends one, such as **Fuel stop** or **Wait for me**. It says **Sent** once the relay has it, not when a friend has read it. **Need help** keeps being sent for ten minutes. You can also set a meeting point.
 - **Friends without the app.** The link opens a page where they enter a name and see everyone. They can share their position, send the same messages and set a meeting point, but only while the page is open and their screen is on; you see them as "Seen … ago" otherwise. Somebody who only watches shows as "Waiting for GPS". The page can't share a route or pick Lead or Sweep. **Not tried on a phone yet.**
 - **Routes and roles.** **Share my route with the group** offers your destination and stops (not GPX lines); friends tap **Follow** to use them. Pick Lead or Sweep under **My place**, and how far apart is worth a warning.
+- **Hazard pins.** While stopped, tap **Hazard** and choose a pin, such as pothole or gravel. Friends using the app can see it and get an approach warning. Pins expire after 30 minutes. **Not tried between phones on the road.**
+- **Arrival callouts.** Turn on **Announce arrivals** under **Speak group ride news** to hear when a friend reaches the meeting point or a stop. This is off by default, and Essential skips these callouts. **Not tried on the road.**
 - **Who sees you.** Everyone with the link sees your live position until you leave, end your ride, or 12 hours pass. Messages are end-to-end encrypted, so the relay can't read them.
 
 Needs mobile data, and is not a way to call emergency services.
+
+## Road alerts
+
+In **Ride settings → Road alerts → Hazard data**, use **Import hazard data** to select a compatible pack from Files. No alerts are available without a pack. Speed breaker alerts are on by default; camera alerts are off. Check local law before enabling cameras. The app can warn by banner, vibration and voice, including in Essential mode. Not every hazard is mapped. **Not tried on the road, including on divided roads.**
 
 ## Your bike
 
@@ -111,6 +156,8 @@ Needs mobile data, and is not a way to call emergency services.
 - **A bike the app doesn't know.** **My dashboard isn't supported** reads its list of Bluetooth services, without sending anything, into a report you can share in the same form.
 - **Parked bike.** The Bike tab shows the last saved spot, with walking directions back to it. It is saved when the bike disconnects during a ride or with the app open. **Save with the phone locked too** asks iOS to allow location always, so that it also works at any other time; that has not been tried on a bike yet. A link lost on the move saves where you next stop, and a spot you saved yourself at the same stop is kept; use **Save where it's parked** otherwise.
 - **Test tools.** For use while parked: a step-by-step bike check, a manual checklist, and a Bluetooth console for seeing what the dashboard really does. **Ride settings → Advanced → Show Diagnostics tab** opens the last two.
+- **Garage.** Open **Bike → Garage** to add a bike, set its odometer and log service and fuel. A selected or linked bike counts live ride distance even with history off. Full fills let the app calculate fuel economy. The menu beside a fill edits or deletes it, and a bike can be renamed or deleted with its records. Service reminders are optional. **Distance counting and reminders have not been tried on the road.**
+- **Documents.** Open **Bike → Garage → Documents** to import a photo or PDF. The original stays where it was. Open the vault with Face ID or your device passcode. Expiry reminders are optional. Copies are sealed on this phone and aren't backed up; a new or reset phone won't have them. **Vault authentication has not been verified on a real iPhone. The vault and reminders have not been tried on the road.**
 
 ## History
 

@@ -1,0 +1,5 @@
+[
+  {"hourly":{"time":[1704067200,1704070800,1704074400],"temperature_2m":[20,21,22],"precipitation_probability":[10,20,30],"precipitation":[0,0,0],"weather_code":[0,1,2],"wind_gusts_10m":[10,11,12]}},
+  {"hourly":{"time":[1704067200,1704070800,1704074400],"temperature_2m":[15,14,13],"precipitation_probability":[40,70,80],"precipitation":[0,1.2,2],"weather_code":[3,95,99],"wind_gusts_10m":[20,36,40]}},
+  {"hourly":{"time":[1704067200,1704070800,1704074400],"temperature_2m":[12,11,10],"precipitation_probability":[null,null,null],"precipitation":[0,0,0],"weather_code":[2,2,2],"wind_gusts_10m":[5,6,7]}}
+]

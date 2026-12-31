@@ -91,6 +91,71 @@ struct GroupFriends: View {
     }
 }
 
+struct HazardTiles: View {
+    let select: (GroupMessage.HazardKind) -> Void
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
+            ForEach(GroupMessage.HazardKind.allCases, id: \.self) { kind in
+                Button { select(kind) } label: {
+                    VStack(spacing: 6) {
+                        Image(systemName: Self.symbol(kind)).font(.title2)
+                        Text(kind.rawValue.capitalized).font(.subheadline.weight(.semibold)).multilineTextAlignment(.center)
+                    }
+                    .foregroundStyle(Color.primary)
+                    .frame(maxWidth: .infinity, minHeight: 76)
+                    .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+                    .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("groupHazard-\(kind.rawValue)")
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private static func symbol(_ kind: GroupMessage.HazardKind) -> String {
+        switch kind {
+        case .pothole: "circle.dotted"
+        case .gravel: "mountain.2.fill"
+        case .water: "drop.fill"
+        case .police: "shield.fill"
+        case .roadblock: "nosign"
+        }
+    }
+}
+
+struct HazardButton: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if model.group.isActive {
+            Button { model.openHazardPicker() } label: {
+                Label("Hazard", systemImage: "exclamationmark.triangle.fill")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 60)
+                    .background(.orange, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            }
+            .buttonStyle(PressStyle())
+            .disabled(!model.group.knowsPosition)
+            .accessibilityIdentifier("markHazardButton")
+            .sheet(isPresented: Binding(get: { model.showingHazardPicker }, set: { if !$0 { model.closeHazardPicker() } })) {
+                NavigationStack {
+                    List {
+                        Section {
+                            HazardTiles { _ = model.markHazard($0) }
+                        } footer: {
+                            Text("Use these only while stopped, or ask a pillion to.")
+                        }
+                    }
+                    .rideListStyle()
+                    .navigationTitle("Mark a hazard")
+                    .navigationBarTitleDisplayMode(.inline)
+                }
+            }
+        }
+    }
+}
+
 /// Start, join or run a group ride.
 struct GroupSheet: View {
     @Environment(AppModel.self) private var model
@@ -116,7 +181,7 @@ struct GroupSheet: View {
             }
         }
         .tint(RideTheme.cobalt)
-        .onDisappear { group.dismissOffer() }
+        .onDisappear { pasted = ""; group.dismissOffer() }
     }
 
     /// Why nothing can be done about a group now, or what is wrong with an invitation.
@@ -153,9 +218,16 @@ struct GroupSheet: View {
                     .accessibilityIdentifier("joinGroupButton")
             } else {
                 if group.rejoinable != nil {
-                    Button("Rejoin your last group", systemImage: "arrow.uturn.forward") { model.rejoinGroup() }
-                        .accessibilityIdentifier("rejoinGroupButton")
-                        .swipeActions { Button("Forget it", role: .destructive) { group.forget() } }
+                    HStack {
+                        Button("Rejoin your last group", systemImage: "arrow.uturn.forward") { model.rejoinGroup() }
+                            .accessibilityIdentifier("rejoinGroupButton")
+                        Spacer()
+                        RowMenu(name: "Rejoin your last group") {
+                            Button("Forget it", systemImage: "trash", role: .destructive) { group.forget() }
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                    .swipeActions { Button("Forget it", role: .destructive) { group.forget() } }
                 }
                 Button("Start a group", systemImage: "plus.circle.fill") { model.startGroup() }
                     .accessibilityIdentifier("startGroupButton")
@@ -224,6 +296,19 @@ struct GroupSheet: View {
         .alert("Tell everyone you need help?", isPresented: $confirmingHelp) {
             Button("Send", role: .destructive) { send(.help) }
             Button("Cancel", role: .cancel) {}
+        }
+
+        Section {
+            HazardTiles { kind in
+                _ = model.markHazard(kind)
+                dismiss()
+            }
+            .disabled(!group.knowsPosition)
+            .listRowInsets(EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10))
+        } header: {
+            Text("Mark a hazard")
+        } footer: {
+            Text("Use these only while stopped, or ask a pillion to.")
         }
 
         Section("Riders") {
@@ -353,13 +438,16 @@ struct GroupSheet: View {
 }
 
 /// Its own view, so it is drawn once per invite and not each time a friend moves.
-private struct InviteCode: View {
+struct InviteCode: View {
+    @Environment(\.scenePhase) private var scenePhase
     let text: String
     /// Slow to make.
     private static let context = CIContext()
 
+    static func revealsCode(in phase: ScenePhase) -> Bool { phase == .active }
+
     var body: some View {
-        if let code = Self.qrCode(text) {
+        if Self.revealsCode(in: scenePhase), let code = Self.qrCode(text) {
             Image(uiImage: code)
                 .interpolation(.none)
                 .resizable()
@@ -369,6 +457,13 @@ private struct InviteCode: View {
                 .frame(maxWidth: 210)
                 .frame(maxWidth: .infinity)
                 .accessibilityLabel("QR code to join this group")
+                .privacySensitive()
+        } else if !Self.revealsCode(in: scenePhase) {
+            Text("Invite hidden")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 180)
+                .accessibilityIdentifier("groupInviteHidden")
         }
     }
 

@@ -5,6 +5,8 @@ public enum VoiceStyle: String, Sendable, Codable, CaseIterable {
     case detailed
     /// No early 1 km warning and no road names: shorter, fewer interruptions.
     case concise
+    /// One nearby cue for each turn, without road names.
+    case essential
 }
 
 public struct VoicePrompt: Sendable, Equatable {
@@ -39,6 +41,7 @@ public struct VoicePromptPlanner: Sendable {
     public static let farMetres = 1_200
     public static let farFloorMetres = 700
     public static let midMetres = 300
+    public static let essentialMetres = 200
     public static let nowMetres = 60
 
     private struct StepKey: Equatable {
@@ -86,6 +89,11 @@ public struct VoicePromptPlanner: Sendable {
             VoicePrompt(text: $0, priority: status ? .status : .turn, session: snapshot.session,
                         generation: snapshot.generation, step: status ? nil : snapshot.step?.sequence)
         }
+    }
+
+    /// Essential has one cue for each turn. Dropped before it was heard, it is due again.
+    public mutating func unheard(_ sequence: Int?) {
+        if style == .essential, let sequence, step?.sequence == sequence { stage = .none }
     }
 
     /// The current instruction again, on request. Nil unless guidance is active.
@@ -150,6 +158,11 @@ public struct VoicePromptPlanner: Sendable {
         let d = next.distanceMetres
         let phrase = phrase(next)
 
+        if style == .essential {
+            guard next.maneuver != .straight, d <= Self.essentialMetres, stage == .none else { return nil }
+            stage = .now
+            return d <= Self.nowMetres ? now(snapshot, next) : ahead(d, phrase + chained(snapshot))
+        }
         if next.maneuver == .straight {
             guard stage == .none, d >= 1_000 else { return nil }
             stage = .now

@@ -34,6 +34,19 @@ public enum Twistiness {
         }.max { found[$0].score < found[$1].score }
     }
 
+    public static func flowing(_ options: [(score: Double, seconds: Double)]) -> Int? {
+        guard let fastest = options.filter({ $0.seconds.isFinite && $0.seconds >= 0 }).map(\.seconds).min() else { return nil }
+        return options.indices.filter {
+            options[$0].score.isFinite && options[$0].seconds.isFinite && options[$0].seconds >= 0
+                && options[$0].seconds <= fastest * mostExtraTime
+        }.min {
+            let a = options[$0], b = options[$1]
+            if a.score != b.score { return a.score > b.score }
+            if a.seconds != b.seconds { return a.seconds < b.seconds }
+            return $0 < $1
+        }
+    }
+
     /// The one that is clearly twistier than every other, if there is one.
     public static func standout(_ scores: [Double]) -> Int? {
         guard scores.count > 1, let best = scores.indices.max(by: { scores[$0] < scores[$1] }), scores[best] >= least,

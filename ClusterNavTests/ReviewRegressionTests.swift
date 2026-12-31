@@ -319,6 +319,21 @@ struct ReviewRegressionTests {
         #expect(failing.item(id) != nil, "a failed delete doesn't pretend to have deleted")
     }
 
+    /// Expired destinations still on disk must not disappear only from memory.
+    @Test func aFailedPruneKeepsTheStoredDestinations() {
+        let storage = TestStorage.directory(), now = Date(timeIntervalSince1970: 1_800_000_000)
+        let good = IncomingInbox(directory: storage, now: now)
+        _ = good.add(coordinate: nil, label: "Earlier", link: nil, now: now)
+        let later = now.addingTimeInterval(IncomingInbox.lifetime / 2)
+        _ = good.add(coordinate: nil, label: "Later", link: nil, now: later)
+        let failing = IncomingInbox(directory: storage, now: later, io: Self.failingIO())
+        let before = failing.items
+        #expect(before.count == 2)
+        failing.prune(now: now.addingTimeInterval(IncomingInbox.lifetime + 1))
+        #expect(failing.items == before && failing.problem != nil)
+        #expect(IncomingInbox(directory: storage, now: later).items == before)
+    }
+
     @Test func m5AcceptanceMustBeStoredBeforeAnyRequest() throws {
         let storage = TestStorage.directory()
         let h = RideHarness(storage: storage)

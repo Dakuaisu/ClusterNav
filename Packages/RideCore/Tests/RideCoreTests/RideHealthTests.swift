@@ -35,6 +35,26 @@ struct RideHealthTests {
         #expect(!health.directionEligible)
     }
 
+    /// A future measurement is no more trustworthy than a missing position.
+    @Test func aFuturePositionDoesNotPermitDirections() {
+        let future = RideHealthEvaluator.evaluate(input(.measured(age: .milliseconds(-1), accuracy: 8)))
+        let missing = RideHealthEvaluator.evaluate(input(.none))
+        #expect(future == missing)
+    }
+
+    /// A measurement made now is not in the future.
+    @Test func aPositionMeasuredNowCanPermitDirections() {
+        let health = RideHealthEvaluator.evaluate(input(.measured(age: .zero, accuracy: 8)))
+        #expect(health.directionEligible)
+    }
+
+    /// Arrival remains visible even when the last measurement is in the future.
+    @Test func aFuturePositionDoesNotUndoArrival() {
+        let future = RideHealthEvaluator.evaluate(input(.measured(age: .milliseconds(-1), accuracy: 8), state: .arrived))
+        let missing = RideHealthEvaluator.evaluate(input(.none, state: .arrived))
+        #expect(future == missing)
+    }
+
     @Test func imprecisePositionSuppressesDirections() {
         #expect(!RideHealthEvaluator.evaluate(input(.measured(age: .seconds(1), accuracy: 70))).directionEligible)
     }

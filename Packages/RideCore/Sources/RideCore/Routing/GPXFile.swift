@@ -78,6 +78,39 @@ public struct GPXFile: Sendable, Equatable {
     public let elevation: ElevationProfile?
     public let waypoints: [RouteWaypoint]
 
+    public static func generated(points: [Coordinate], name: String? = nil, seconds: Double? = nil) throws(Problem) -> GPXFile {
+        let line = thinned([densified(points)]).first ?? []
+        guard line.count >= 2 else { throw .noLine }
+        let distances = zip(line, line.dropFirst()).map { $0.distance(to: $1) }
+        let distance = distances.reduce(0, +)
+        guard distance >= 100 else { throw .noLine }
+        let duration = seconds.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        return GPXFile(name: name.map { String($0.prefix(FavouritesList.maxLabelLength)) }, points: line,
+                       distanceMetres: distance, gaps: [], longestGapMetres: distances.max() ?? 0,
+                       recordedSeconds: duration, elevation: nil, waypoints: [])
+    }
+
+    private static func densified(_ points: [Coordinate]) -> [Coordinate] {
+        let total = zip(points, points.dropFirst()).reduce(0.0) { $0 + $1.0.distance(to: $1.1) }
+        guard total.isFinite, let last = points.last else { return points }
+        let spacing = max(100, total / 8_000)
+        var dense: [Coordinate] = []
+        for (a, b) in zip(points, points.dropFirst()) {
+            dense.append(a)
+            let count = max(1, Int((a.distance(to: b) / spacing).rounded(.up)))
+            let longitude = RoutePolyline.turn(from: a.longitude, to: b.longitude)
+            for i in 1..<count {
+                let fraction = Double(i) / Double(count)
+                if let point = Coordinate(latitude: a.latitude + (b.latitude - a.latitude) * fraction,
+                                          longitude: RoutePolyline.turn(from: 0, to: a.longitude + longitude * fraction)) {
+                    dense.append(point)
+                }
+            }
+        }
+        dense.append(last)
+        return dense
+    }
+
     public static func parse(_ data: Data) throws(Problem) -> GPXFile {
         guard data.count <= maxBytes else { throw .tooLarge }
         let reader = Reader()

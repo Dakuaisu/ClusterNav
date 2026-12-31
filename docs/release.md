@@ -34,7 +34,7 @@ The eight parked checks of the [support matrix](support-matrix.md) ("Release gat
 
 ## 5. App Store Connect
 
-Accept the agreements; a free app needs no banking. Create the app record. The [listing](app-store/README.md) has the texts and answers: name, categories, age rating, content rights, licence agreement, privacy policy, App Privacy ("Data Not Collected"), price, countries and trader status.
+Accept the agreements; a free app needs no banking. Create the app record. The [listing](app-store/README.md) has the texts and answers: name, categories, age rating, content rights, licence agreement, privacy policy, App Privacy ("Data Not Collected", which holds only with `N250_WEATHER_HOST` empty or once Open-Meteo's logs are settled: they may keep the rounded points for 90 days), price, countries and trader status.
 
 *Done when* no field of the version page is marked as missing, apart from the build and the screenshots.
 
@@ -100,4 +100,4 @@ If Apple refuses the `bluetooth-peripheral` background mode, take it out of `UIB
 
 - Screenshots for the iPhone Duo, before April 2027.
 - Keep the relay deployed, and without logs: the App Privacy answer rests on that.
-- Possible with the membership, and not built: weather from WeatherKit (500,000 calls a month are included), CarPlay (Apple has to grant the navigation entitlement), Universal Links for invitations (the first paid-only entitlement; [CONTRIBUTING.md](../CONTRIBUTING.md) has the recipe), and a tip jar, which needs the Paid Apps Agreement, tax and banking, and contradicts "no purchases" in the notes and the listing.
+- Possible with the membership, and not built: weather from WeatherKit (500,000 calls a month are included), Universal Links for invitations (the first paid-only entitlement; [CONTRIBUTING.md](../CONTRIBUTING.md) has the recipe), and a tip jar, which needs the Paid Apps Agreement, tax and banking, and contradicts "no purchases" in the notes and the listing.

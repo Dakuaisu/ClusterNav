@@ -4,6 +4,15 @@ import RideCore
 import Testing
 @testable import ClusterNav
 
+@MainActor
+private final class ReusableAnnotationMap: MKMapView {
+    var reusable: [String: MKAnnotationView] = [:]
+
+    override func dequeueReusableAnnotationView(withIdentifier identifier: String) -> MKAnnotationView? {
+        reusable.removeValue(forKey: identifier)
+    }
+}
+
 /// Two complete app models in one group, each on its own virtual clock.
 @MainActor
 struct GroupRideFlowTests {
@@ -68,6 +77,29 @@ struct GroupRideFlowTests {
         me.model.group.dismissBanner()
         #expect(try !help(), "seen and dismissed")
     }
+    #if DEBUG
+    /// The UI-test relay answers in process and never opens a network connection.
+    @Test func loopbackTransportAcknowledgesWithoutARelay() throws {
+        let transport = LoopbackGroupTransport()
+        var events: [String] = []
+        transport.onOpen = { events.append("open") }
+        transport.onText = { events.append($0) }
+        transport.onAlive = { events.append("ping \($0)") }
+        transport.connect(to: try #require(URL(string: "wss://example.invalid/room")))
+        transport.send("keep 0123456789abcdefmore")
+        transport.ping(4)
+        transport.close(after: nil)
+        transport.send("ignored")
+        #expect(events == ["open", "relay 2", "got 0123456789abcdef", "ping 4"])
+    }
+#endif
+
+    /// An invitation must not be visible in the app switcher's inactive scene.
+    @Test func anInactiveInvitationDoesNotRevealItsCode() {
+        #expect(InviteCode.revealsCode(in: .active))
+        #expect(!InviteCode.revealsCode(in: .inactive))
+        #expect(!InviteCode.revealsCode(in: .background))
+    }
 
     @Test func friendsAppearOnEachOthersMapsWithHeadingAndDistance() throws {
         try joinBoth()
@@ -78,6 +110,104 @@ struct GroupRideFlowTests {
         wait(2)
         #expect(me.spy.markers.first?.coordinate == north(-300))
         #expect(me.groupTransport.sent.allSatisfy { !$0.contains("Asha") })
+    }
+
+    /// A clock tick alone does not change what is drawn on the map.
+    @Test func unchangedGroupTicksDoNotRefreshTheMap() {
+        var changes = 0
+        me.model.group.onMapChange = { changes += 1 }
+        me.model.startGroup()
+        wait(6)
+        #expect(changes == 0)
+        me.model.group.meet(at: start)
+        #expect(changes == 1)
+        wait(4)
+        #expect(changes == 1, "the meeting point was already shown")
+        me.model.group.meet(at: nil)
+        #expect(changes == 2)
+    }
+
+    /// A friend's marker still changes when their last position becomes stale.
+    @Test func aStaleGroupMarkerStillRefreshesTheMap() throws {
+        try joinBoth()
+        var changes = 0
+        me.model.group.onMapChange = { changes += 1 }
+        friend.groupTransport.drop()
+        wait(30)
+        #expect(me.model.group.markers.first?.stale == true && changes > 0)
+    }
+
+    /// Map annotations should reuse views without carrying the previous rider's state.
+    @Test func groupAnnotationViewsAreReusedAndReconfigured() throws {
+        let map = ReusableAnnotationMap(), layer = GroupMapLayer(map: map)
+        let first = FriendAnnotation(GroupMarker(id: UUID(), name: "Asha", detail: "Seen 1 min ago", slot: 0,
+                                                 coordinate: start, course: nil, stale: true))
+        let friendView = layer.view(for: first)
+        let friendID = try #require(friendView.reuseIdentifier)
+        map.reusable[friendID] = friendView
+        let next = FriendAnnotation(GroupMarker(id: UUID(), name: "Ravi", detail: "500 m ahead", slot: 1,
+                                                coordinate: north(500), course: 90, stale: false))
+        let reusedFriend = layer.view(for: next)
+        #expect(reusedFriend === friendView && (reusedFriend.annotation as AnyObject?) === next)
+        #expect(reusedFriend.alpha == 1 && reusedFriend.accessibilityLabel == "Ravi, 500 m ahead")
+
+        let meeting = MeetingPointAnnotation(start), meetingView = layer.view(for: meeting)
+        let meetingID = try #require(meetingView.reuseIdentifier)
+        #expect(meetingID != friendID)
+        map.reusable[meetingID] = meetingView
+        let nextMeeting = MeetingPointAnnotation(north(100)), reusedMeeting = layer.view(for: nextMeeting)
+        #expect(reusedMeeting === meetingView && (reusedMeeting.annotation as AnyObject?) === nextMeeting)
+    }
+
+    /// Hazard markers appear, reuse their view and disappear when the pin expires.
+    @Test func hazardAnnotationsAreShownRemovedAndReused() throws {
+        var roster = GroupRoster()
+        let first = GroupMessage.Hazard(kind: .pothole, at: start, age: 0)
+        roster.addHazard(first, by: "Ravi", rider: UUID(), heldFor: .zero, now: me.clock.now)
+        let pin = try #require(roster.hazards.first)
+        let map = ReusableAnnotationMap(), layer = GroupMapLayer(map: map)
+        layer.showHazards([pin])
+        let annotation = try #require(map.annotations.compactMap { $0 as? HazardAnnotation }.first)
+        let view = layer.view(for: annotation)
+        let identifier = try #require(view.reuseIdentifier)
+        #expect(view.image != nil && view.canShowCallout)
+        map.reusable[identifier] = view
+        let reused = layer.view(for: HazardAnnotation(pin))
+        #expect(reused === view)
+        for kind in GroupMessage.HazardKind.allCases {
+            var each = GroupRoster()
+            each.addHazard(.init(kind: kind, at: start, age: 0), by: "Ravi", rider: UUID(), heldFor: .zero, now: me.clock.now)
+            let candidate = HazardAnnotation(try #require(each.hazards.first))
+            let marker = layer.view(for: candidate)
+            #expect((marker.annotation as AnyObject?) === candidate && candidate.title != nil)
+            #expect(marker.image != nil)
+            #expect(marker.canShowCallout)
+        }
+        layer.showHazards([])
+        #expect(map.annotations.compactMap { $0 as? HazardAnnotation }.isEmpty)
+    }
+
+    /// The app forwards its own pins to the provider and clears them on leaving.
+    @Test func hazardPinsReachTheMapProvider() {
+        me.model.startGroup()
+        move(me, to: start)
+        #expect(me.model.group.mark(.water))
+        #expect(me.spy.hazards.count == 1 && me.spy.hazards.first?.kind == .water)
+        me.model.group.leave()
+        #expect(me.spy.hazards.isEmpty)
+    }
+
+    /// A recycled view must not expose the old rider before it is configured again.
+    @Test func aFriendAnnotationClearsItsTransientStateForReuse() throws {
+        let marker = GroupMarker(id: UUID(), name: "Asha", detail: "Seen 1 min ago", slot: 0,
+                                 coordinate: start, course: 90, stale: true)
+        let view = FriendAnnotationView(annotation: FriendAnnotation(marker))
+        view.show(marker, mapHeading: 0)
+        view.prepareForReuse()
+        let disc = try #require(view.subviews.compactMap { $0 as? UIImageView }.first)
+        let label = try #require(view.subviews.compactMap { $0 as? UILabel }.first)
+        #expect(view.alpha == 1 && view.accessibilityLabel == nil && !view.isAccessibilityElement)
+        #expect(disc.image == nil && disc.backgroundColor == nil && disc.transform == .identity && label.text == nil)
     }
 
     @Test func openingALinkSharesNothingUntilJoining() throws {
@@ -164,6 +294,300 @@ struct GroupRideFlowTests {
         #expect(me.model.group.banner?.urgent == true, "a call for help stays")
     }
 
+    /// Essential still speaks a friend's call for help but not ordinary group news.
+    @Test func essentialStyleKeepsGroupHelpAndSilencesRoutineNotes() throws {
+        try joinBoth()
+        me.model.voiceStyle = .essential
+        friend.model.group.say(.fuel)
+        #expect(me.model.group.banner?.text == "Ravi: stopping for fuel" && me.speech.texts.isEmpty)
+        friend.model.group.say(.help)
+        #expect(me.speech.texts == ["Ravi: needs help"])
+    }
+
+    /// The group voice switch also silences calls for help, as its footer says.
+    @Test func turningOffGroupNewsAlsoSilencesHelp() throws {
+        try joinBoth()
+        me.model.speaksGroupNews = false
+        friend.model.group.say(.help)
+        #expect(me.model.group.banner?.urgent == true && me.speech.texts.isEmpty)
+    }
+
+    /// Arrivals are opt-in, spoken once, and use the chosen voice language.
+    @Test(arguments: [SpeechLanguage.english, .spanish]) func arrivalsAreOptInAndSpokenInTheVoiceLanguage(_ language: SpeechLanguage) throws {
+        try joinBoth()
+        me.speech.language = language
+        #expect(!me.model.group.announcesArrivals)
+        me.model.group.meet(at: north(-500))
+        move(friend, to: north(-500), speed: 0)
+        wait(12)
+        #expect(me.speech.texts.isEmpty)
+        me.model.group.announcesArrivals = true
+        wait(2)
+        #expect(me.speech.texts == [language == .spanish ? "Ravi llegó al punto de encuentro" : "Ravi reached the meeting point"])
+        me.speech.finish()
+        wait(12)
+        #expect(me.speech.texts.count == 1)
+    }
+
+    /// A rider's own remaining stop can trigger the same arrival callout.
+    @Test func aFriendAtTheRidersStopIsAnnounced() throws {
+        me.startRide(stop: me.fuel)
+        try joinBoth()
+        me.model.group.announcesArrivals = true
+        move(friend, to: me.fuel.coordinate, speed: 0)
+        wait(12)
+        #expect(me.speech.texts == ["Ravi reached Fuel"])
+    }
+
+    /// Offered and received group plans both supply places for arrivals.
+    @Test(arguments: [true, false]) func aGroupPlanSuppliesArrivalPlaces(_ offeredHere: Bool) throws {
+        try joinBoth()
+        me.model.group.announcesArrivals = true
+        let places = [GroupMessage.Plan.Place(at: north(-500), label: "Fuel")]
+        if offeredHere { me.model.group.offer(places) } else { friend.model.group.offer(places); me.speech.finish() }
+        move(friend, to: north(-500), speed: 0)
+        wait(12)
+        #expect(me.speech.texts.last == "Ravi reached Fuel")
+    }
+
+    /// The opt-in survives reopening the app and is off for a fresh installation.
+    @Test func theArrivalSettingIsKept() {
+        #expect(!me.model.group.announcesArrivals)
+        me.model.group.announcesArrivals = true
+        #expect(RideHarness(defaults: me.defaults).model.group.announcesArrivals)
+    }
+
+    /// A mark needs a position, and a second glove tap within three seconds is ignored.
+    @Test func hazardMarksNeedAPositionAndIgnoreDoubleTaps() throws {
+        me.model.startGroup()
+        #expect(!me.model.group.mark(.pothole))
+        move(me, to: start)
+        #expect(me.model.group.mark(.pothole))
+        #expect(!me.model.group.mark(.water))
+        wait(3)
+        #expect(me.model.group.mark(.water))
+        let invite = try #require(me.model.group.link.flatMap { GroupInvite(message: $0.absoluteString) })
+        let frame = try #require(me.groupTransport.sent.last)
+        let message = try #require(GroupMessage.open(frame: "0 " + frame.replacingOccurrences(of: "keep ", with: ""),
+                                                     invite: invite, now: me.clock.wallNow)).message
+        #expect(message.hazards?.map(\.kind) == ["water", "pothole"])
+    }
+
+    /// Without GPS the last place may be a kilometre back.
+    @Test func anOldPositionCannotBeMarked() {
+        me.model.startGroup()
+        move(me, to: start)
+        wait(6)
+        #expect(!me.model.group.mark(.pothole) && me.model.group.roster.hazards.isEmpty)
+        #expect(me.model.group.banner?.text == "No current position. Nothing was marked.")
+        move(me, to: start, speed: 0)
+        wait(20)
+        #expect(me.model.group.mark(.pothole), "standing still, new positions may not come")
+        move(me, to: start, speed: 0)
+        wait(31)
+        #expect(!me.model.group.mark(.gravel))
+    }
+
+    @Test func aCallForHelpTakenBackWhileWaitingIsNotSpoken() throws {
+        try joinBoth()
+        me.model.group.speak = { [voice = me.model.voice] line, importance, relevant in
+            voice.announce(line, importance: importance, whileRelevant: relevant)
+        }
+        me.model.voice.announce(SpokenLine("Something long.", ""))
+        #expect(friend.model.group.say(.help))
+        wait(3)
+        #expect(me.model.group.someoneNeedsHelp)
+        #expect(friend.model.group.say(.allGood))
+        wait(3)
+        #expect(!me.model.group.someoneNeedsHelp)
+        me.speech.finish()
+        #expect(!me.speech.texts.contains { $0.contains("needs help") } && me.speech.texts.last == "Ravi: all good")
+    }
+
+    @Test func aHazardPassedWhileWaitingIsNotSpoken() throws {
+        try joinBoth()
+        move(me, to: start)
+        me.model.group.speak = { [voice = me.model.voice] line, importance, relevant in
+            voice.announce(line, importance: importance, whileRelevant: relevant)
+        }
+        me.model.voice.announce(SpokenLine("Something long.", ""))
+        move(friend, to: north(100), speed: 0)
+        #expect(friend.model.group.mark(.gravel))
+        move(me, to: north(150))
+        me.speech.finish()
+        #expect(me.speech.texts == ["Something long."])
+    }
+
+    /// A full shared plan and four pins still send within the relay's message limit.
+    @Test func fourHazardsAndTheLongestPlanFallBackToAFittingMessage() throws {
+        me.model.group.name = String(repeating: "👨‍👩‍👧‍👦", count: 24)
+        me.model.startGroup()
+        move(me, to: start)
+        me.model.group.meet(at: start)
+        me.model.group.say(.fuel)
+        me.model.group.role = .sweep
+        for kind in [GroupMessage.HazardKind.pothole, .gravel, .water, .roadblock] {
+            move(me, to: start)
+            #expect(me.model.group.mark(kind))
+            wait(3)
+        }
+        let invite = try #require(me.model.group.link.flatMap { GroupInvite(message: $0.absoluteString) })
+        let before = try #require(me.groupTransport.sent.last)
+        let previous = try #require(GroupMessage.open(frame: "0 " + before.replacingOccurrences(of: "keep ", with: ""),
+                                                      invite: invite, now: me.clock.wallNow)).message
+        let hazards = try #require(previous.hazards)
+        #expect(hazards.count == 4)
+        let labels = (0...Itinerary.maxStops).map { _ in GroupMessage.Plan.Place(at: start, label: String(repeating: "\"", count: 60)) }
+        me.model.group.offer(labels)
+        let frame = try #require(me.groupTransport.sent.last)
+        let payload = frame.hasPrefix("keep ") ? String(frame.dropFirst(5)) : frame
+        let sent = try #require(GroupMessage.open(frame: "0 " + payload, invite: invite, now: me.clock.wallNow)).message
+        var full = sent
+        full.plan = me.model.group.offeredPlan
+        full.hazards = hazards
+        #expect(try full.sealed(for: invite).count > GroupMessage.maxSealedLength)
+        var newest = full
+        newest.hazards = Array(hazards.prefix(1))
+        let newestFits = try newest.sealed(for: invite).count <= GroupMessage.maxSealedLength
+        #expect(payload.count <= GroupMessage.maxSealedLength && sent.plan != nil)
+        #expect(sent.hazards?.count ?? 0 == (newestFits ? 1 : 0))
+    }
+
+    /// The plan is sent again and again until the relay has it, and there is no room for the pins beside it.
+    @Test func pinsAndALongPlanTakeTurns() throws {
+        me.model.group.name = String(repeating: "👨‍👩‍👧‍👦", count: 24)
+        me.model.startGroup()
+        move(me, to: start, speed: 0)
+        let invite = try #require(me.model.group.link.flatMap { GroupInvite(message: $0.absoluteString) })
+        me.model.group.offer((0...Itinerary.maxStops).map { _ in .init(at: start, label: String(repeating: "\"", count: 60)) })
+        for kind in [GroupMessage.HazardKind.pothole, .gravel, .water, .roadblock] {
+            move(me, to: start, speed: 0)
+            #expect(me.model.group.mark(kind))
+            wait(3)
+        }
+        let before = me.groupTransport.sent.count
+        wait(12)
+        let sent = me.groupTransport.sent.dropFirst(before).compactMap { frame in
+            GroupMessage.open(frame: "0 " + frame.replacingOccurrences(of: "keep ", with: ""), invite: invite, now: me.clock.wallNow)?.message
+        }
+        #expect(sent.contains { $0.hazards?.count == 4 } && sent.contains { $0.plan != nil }, "\(sent.map { ($0.plan != nil, $0.hazards?.count ?? 0) })")
+    }
+
+    /// Marks made offline say they will be sent after the connection returns.
+    @Test func anOfflineHazardExplainsWhenItWillBeSent() {
+        me.model.startGroup()
+        move(me, to: start)
+        me.groupTransport.drop()
+        me.groupTransport.onClose?(nil)
+        #expect(me.model.group.mark(.gravel))
+        #expect(me.model.group.banner?.text.contains("when you're back online") == true)
+    }
+
+    /// Pins carry their elapsed age and stop being sent after thirty minutes.
+    @Test func markedHazardsAgeAndExpire() throws {
+        me.model.startGroup()
+        move(me, to: start)
+        #expect(me.model.group.mark(.pothole))
+        let invite = try #require(me.model.group.link.flatMap { GroupInvite(message: $0.absoluteString) })
+        func latest() throws -> GroupMessage {
+            let frame = try #require(me.groupTransport.sent.last)
+            return try #require(GroupMessage.open(frame: "0 " + frame.replacingOccurrences(of: "keep ", with: ""),
+                                                 invite: invite, now: me.clock.wallNow)).message
+        }
+        me.clock.advance(by: .seconds(10))
+        me.model.group.say(.fuel)
+        #expect(try latest().hazards?.first?.age == 10)
+        me.clock.advance(by: .seconds(1_790))
+        me.model.group.say(.wait)
+        #expect(try latest().hazards == nil)
+    }
+
+    /// A friend's pin is shown on both phones and announced once when approached.
+    @Test func aFriendsHazardIsAnnouncedOnApproachOnce() throws {
+        try joinBoth()
+        move(friend, to: north(100), speed: 0)
+        #expect(friend.model.group.mark(.pothole))
+        #expect(me.model.group.roster.hazards.count == 1 && friend.model.group.roster.hazards.count == 1)
+        #expect(me.speech.texts == ["Ravi marked a pothole ahead"])
+        me.speech.finish()
+        move(me, to: start)
+        #expect(me.speech.texts.last == "Pothole in 100 metres, marked by Ravi.")
+        me.speech.finish()
+        move(me, to: north(10))
+        #expect(me.speech.texts.count == 2)
+    }
+
+    /// A newly received pin behind the rider is shown but not spoken as ahead.
+    @Test func aHazardBehindIsNotSpokenOnFirstSight() throws {
+        try joinBoth()
+        move(friend, to: north(-100), speed: 0)
+        #expect(friend.model.group.mark(.roadblock))
+        #expect(me.model.group.banner?.text == "Ravi marked a roadblock" && me.speech.texts.isEmpty)
+    }
+
+    /// The glove picker closes after six seconds or as soon as a mark is made.
+    @Test func hazardPickerUsesVirtualTimeAndClosesAfterMarking() throws {
+        try joinBoth()
+        me.model.openHazardPicker()
+        #expect(me.model.showingHazardPicker)
+        wait(5)
+        #expect(me.model.showingHazardPicker)
+        wait(1)
+        #expect(!me.model.showingHazardPicker)
+        me.model.openHazardPicker()
+        move(me, to: start)
+        #expect(me.model.markHazard(.water) && !me.model.showingHazardPicker)
+        #expect(friend.model.group.roster.hazards.contains { $0.kind == .water })
+    }
+
+    /// Reopening restarts the deadline, and leaving the group closes the picker.
+    @Test func hazardPickerRestartsItsDeadlineAndClosesOnLeaving() throws {
+        me.model.openHazardPicker()
+        #expect(!me.model.showingHazardPicker)
+        try joinBoth()
+        me.model.openHazardPicker()
+        wait(3)
+        me.model.openHazardPicker()
+        wait(3)
+        #expect(me.model.showingHazardPicker)
+        me.model.group.leave()
+        #expect(!me.model.showingHazardPicker)
+    }
+
+    /// Every voice hazard maps to the same kind as the glove tiles.
+    @Test func spokenHazardsMapToTheirGroupKinds() {
+        #expect(SpokenHazard.pothole.kind == .pothole && SpokenHazard.gravel.kind == .gravel)
+        #expect(SpokenHazard.water.kind == .water && SpokenHazard.police.kind == .police && SpokenHazard.roadblock.kind == .roadblock)
+    }
+
+    @Test func anUrgentCallUpdatesTheCompanionWithoutAnotherPosition() throws {
+        me.startRide()
+        me.emit()
+        try joinBoth()
+        wait(3)
+        #expect(me.model.companion.state.navigation == nil, "the last position has expired")
+        var events: [CompanionFeed.Event] = []
+        me.model.companion.onEvents = { events += $0 }
+        friend.model.group.say(.help)
+        let call = try #require(me.model.companion.state.calls.first)
+        #expect(call.text == "Ravi: needs help" && events.contains(.groupSOS(call)))
+        let count = events.count
+        wait(2)
+        #expect(events.count == count)
+        friend.model.group.say(.allGood)
+        #expect(me.model.companion.state.calls.isEmpty)
+    }
+
+    @Test func leavingTheGroupClearsTheCompanionCall() throws {
+        me.startRide()
+        me.emit()
+        try joinBoth()
+        friend.model.group.say(.help)
+        #expect(!me.model.companion.state.calls.isEmpty)
+        me.model.group.leave()
+        #expect(me.model.group.companionCalls.isEmpty && me.model.companion.state.calls.isEmpty)
+    }
+
     @Test func directionsCutGroupNewsAndNewsWaitsForDirections() {
         let speech = FakeSpeech()
         let voice = VoiceGuide(speech: speech, audio: FakeAudio())
@@ -189,7 +613,7 @@ struct GroupRideFlowTests {
         #expect(me.speech.texts.isEmpty, "a red light is not falling behind")
         ride(2_650)
         ride(2_700)
-        #expect(me.speech.texts == ["Ravi is 3 kilometres behind"])
+        #expect(me.speech.texts == ["Ravi is 2.7 kilometres behind"])
         me.speech.finish()
         ride(400)
         ride(2_600)
@@ -205,7 +629,7 @@ struct GroupRideFlowTests {
         for _ in 0..<4 { move(friend, to: north(2_600)); wait(10) }
         #expect(me.speech.texts.isEmpty, "this rider may be right behind them")
         for _ in 0..<3 { move(me, to: start); move(friend, to: north(2_600)); wait(10) }
-        #expect(me.speech.texts == ["You are 3 kilometres behind Ravi, the lead"])
+        #expect(me.speech.texts == ["You are 2.6 kilometres behind Ravi, the lead"])
     }
 
     @Test func aCallForHelpReachesAFriendWhoHadNoSignal() throws {
@@ -404,7 +828,7 @@ struct GroupRideFlowTests {
             move(friend, to: north(-2_600))
             wait(4)
         }
-        #expect(me.speech.texts == ["Ravi is 3 kilometres behind"])
+        #expect(me.speech.texts == ["Ravi is 2.6 kilometres behind"])
         me.speech.finish()
         me.model.group.warnMetres = 5_000
         me.model.group.warnMetres = 1_000

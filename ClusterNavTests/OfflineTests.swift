@@ -664,6 +664,28 @@ struct OfflineProviderTests {
         #expect(abs((last?.remainingMetres ?? 0) - 5_400) < 10)
     }
 
+    /// A stop before the line should not send the rider back to its beginning.
+    @Test func aSavedRouteNotYetReachedIsTakenUpNearTheStop() throws {
+        var result: Result<PreparedRoute, RouteRequestFailure>?
+        location.deliver(at(500, 1_000), clock: timers.clock)
+        provider.prepareRoute(try halfWay(.initial)) { result = $0 }
+        directions.answer(.success([FakeDirections.route(from: at(500, 1_000))]))
+        #expect(provider.commitPreparedRoute(try #require(result).get().handle, option: 0))
+        result = nil
+        provider.prepareRoute(request(.replacement)) { result = $0 }
+        directions.answer(.success([FakeDirections.route(from: at(500, 1_000))]))
+        #expect(provider.commitPreparedRoute(try #require(result).get().handle, option: 0))
+        provider.stop()
+        timers.advance(by: .seconds(60))
+        location.deliver(at(500, 1_000), clock: timers.clock)
+        provider.prepareRoute(try halfWay(.nextLeg)) { _ in }
+        if !directions.isWaiting {
+            timers.advance(by: .seconds(1))
+            location.deliver(at(500, 1_000), clock: timers.clock)
+        }
+        #expect((directions.queries.last?.destination.distance(to: at(1_000, 1_150)) ?? .infinity) < 5)
+    }
+
     @Test func aSavedRouteRiddenBeforeIsTakenUpAnewAfterAStop() throws {
         var result: Result<PreparedRoute, RouteRequestFailure>?
         location.deliver(at(1_000, 5_000), clock: timers.clock)

@@ -19,6 +19,7 @@ struct SavedRoute: Codable, Identifiable, Equatable, Sendable {
     var waypoints: [RouteWaypoint]?
     /// Something is left to share without its ends; nil in older records.
     var hasMiddle: Bool?
+    var generated: Bool? = nil
 
     var canShareWithoutEnds: Bool { hasMiddle ?? (distanceMetres >= 2_500) }
 }
@@ -75,9 +76,28 @@ final class RouteLibrary {
 
     /// Nil on success, otherwise why not.
     func add(_ file: GPXFile, fallbackName: String, now: Date) -> String? {
-        if isBlocked { return problem ?? "Couldn't save the route on this phone." }
-        guard routes.count < Self.maxRoutes else {
-            return "You already have \(Self.maxRoutes) saved routes. Remove one first."
+        store(file, fallbackName: fallbackName, now: now, generated: nil, replacingGenerated: false).problem
+    }
+
+    func addGenerated(_ file: GPXFile, keep: Bool, now: Date) -> (id: UUID?, problem: String?) {
+        store(file, fallbackName: "Round trip", now: now, generated: keep ? nil : true, replacingGenerated: true)
+    }
+
+    @discardableResult
+    func keepGenerated(_ id: UUID) -> Bool {
+        guard let i = routes.firstIndex(where: { $0.id == id && $0.generated == true }) else { return false }
+        var changed = routes
+        changed[i].generated = nil
+        return replace(with: changed)
+    }
+
+    private func store(_ file: GPXFile, fallbackName: String, now: Date, generated: Bool?,
+                       replacingGenerated: Bool) -> (id: UUID?, problem: String?) {
+        if isBlocked { return (nil, problem ?? "Couldn't save the route on this phone.") }
+        let replaced = replacingGenerated ? routes.filter { $0.generated == true } : []
+        let retained = routes.filter { route in !replaced.contains { $0.id == route.id } }
+        guard retained.count < Self.maxRoutes else {
+            return (nil, "You already have \(Self.maxRoutes) saved routes. Remove one first.")
         }
         let fallback = fallbackName.isEmpty ? "GPX route" : String(fallbackName.prefix(FavouritesList.maxLabelLength))
         let id = UUID()
@@ -86,17 +106,22 @@ final class RouteLibrary {
                                gaps: file.gaps, elevation: file.elevation,
                                ends: [file.points[0], file.points[file.points.count - 1]],
                                waypoints: file.waypoints.isEmpty ? nil : file.waypoints,
-                               hasMiddle: GPXExport.withoutEnds(file.points, gaps: file.gaps, waypoints: [], of: id) != nil)
+                               hasMiddle: GPXExport.withoutEnds(file.points, gaps: file.gaps, waypoints: [], of: id) != nil,
+                               generated: generated)
         let line = lineFile(route.id)
         do {
             try line.save(file.points.flatMap { [$0.latitude, $0.longitude] })
-            try index.save([route] + routes)
+            try index.save([route] + retained)
         } catch {
             try? line.delete()
-            return "Couldn't save the route on this phone."
+            return (nil, "Couldn't save the route on this phone.")
         }
-        routes.insert(route, at: 0)
-        return nil
+        routes = [route] + retained
+        for old in replaced {
+            if cached?.id == old.id { cached = nil }
+            try? lineFile(old.id).delete()
+        }
+        return (id, nil)
     }
 
     func rename(_ id: UUID, to name: String) {

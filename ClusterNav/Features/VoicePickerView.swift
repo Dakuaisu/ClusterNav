@@ -28,6 +28,9 @@ struct VoicePickerView: View {
                         : " For a more natural one, download an Enhanced or Premium voice in the iPhone's Settings, under Accessibility > Spoken Content > Voices."
                     Text("Directions are spoken in the voice's own language, English or Spanish." + better)
                 }
+                Section("Helmet headsets") {
+                    Text("Keep your headset firmware current. Check Audio Multitasking in the Sena app or Parallel Audio Streaming in the Cardo app. Cardo says Parallel Audio Streaming may not work properly with some iOS devices.")
+                }
                 ForEach(SpokenVoice.Quality.allCases.reversed(), id: \.self) { quality in
                     let found = voices.filter { $0.quality == quality }.sorted { ($0.language, $0.name) < ($1.language, $1.name) }
                     if !found.isEmpty {

@@ -26,7 +26,7 @@ For the secret `000102…0f` (`AAECAwQFBgcICQoLDA0ODw`), the room is `df27bf2661
 
 The app connects again after every other close, waiting 1, 2, 4, 8, 16 and then 30 s, and from the beginning once the relay has been heard.
 
-**Message.** JSON. Each one is the rider's complete state, so a lost message needs no recovery.
+**Message.** JSON. Each one carries the rider's current state. A plan or some hazard pins may be left out to fit the size limit; when a plan leaves out pins, the next message carries them instead.
 
 | Field | Meaning |
 | --- | --- |
@@ -39,11 +39,12 @@ The app connects again after every other close, waiting 1, 2, 4, 8, 16 and then 
 | `meet` | Optional: `at`, or absent when called off, `by`, `set` in ms. The highest `set` wins, and of two equal ones the first; everyone repeats it. Leave out one with a `set` not above 0 or more than 24 hours ahead of your clock. Give a new one the larger of your clock and the current `set` plus 1 |
 | `role` | Optional: `lead` or `sweep`; ignore others. It is in every message; one without it ends the role |
 | `plan` | Optional: a route to follow. `places` is the stops in order, then the destination (at most 9), each `a` latitude, `o` longitude, rounded to 5 decimals, and `l` label (up to 24 bytes); `by`; `set` in ms, highest wins. An empty list, more than 9 places or a `set` too far ahead leave out the plan only; a place out of range makes the whole message unreadable. Sent only by the rider offering it, every 10 s and after connecting, until a newer plan arrives. It can't be withdrawn. See **Kept messages** |
+| `hazards` | Optional array, newest first, at most four: `id` (UUID), `kind` (`pothole`, `gravel`, `water`, `police` or `roadblock`), `at` {`latitude`, `longitude`} rounded to five decimals, and `age` in seconds when sent. Ignore unknown kinds and malformed items without discarding the rider. |
 | `leaving` | `true` in the last message, which has no position. Nothing else in it is read. Remember it, to refuse older messages that arrive late |
 
-**Size.** The relay disconnects anyone sending more than 2,048 base64 characters. A sender checks the length and sends without the plan when it doesn't fit: nine labels made of characters that JSON escapes, with long names, don't.
+**Size.** The relay disconnects anyone sending more than 2,048 base64 characters. When a plan is due, try the plan with all pins, the plan with the newest pin, then the plan alone. If none fits, try all pins without the plan, the newest pin without it, then neither.
 
-**Age.** Work out how old a position is from the relay's hold time plus `position.age`, not from `sent`: phone clocks differ. The app stops showing a rider as live after 25 s.
+**Age.** Work out how old a position or hazard is from the relay's hold time plus its `age`, not from `sent`: phone clocks differ. The app stops showing a rider as live after 25 s. Pins are repeated for up to 30 minutes while among the newest four. A client keeps at most 64, adds them by `id`, keeps the first copy, and never removes one merely because a later message omits it. Pins expire after 30 minutes and remain after their rider leaves; unknown kinds are ignored.
 
 **Rate.** Every 2 s while moving, or 6 s to save energy, and every 10 s otherwise. Moving is a speed above 1 m/s, or an unknown one. Every 2 s also while something in it still has to be confirmed, and at once after connecting, with a new note or a new meeting point. The relay drops more than 5 messages in one second of its clock from one rider.
 
