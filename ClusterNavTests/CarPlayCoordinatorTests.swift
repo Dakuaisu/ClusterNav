@@ -112,6 +112,14 @@ struct CarPlayCoordinatorTests {
         coordinator.disconnect()
     }
 
+    @Test func anExpiredCrashAlertAsksToCheckOnlyWhenSafe() async throws {
+        let (h, surface, coordinator, _) = try activeCrash()
+        h.timers.advance(by: .seconds(30))
+        await settle()
+        #expect(surface.crash?.text == "Possible crash. Check the phone when safe for emergency options.")
+        coordinator.disconnect()
+    }
+
     @Test func staleCrashAlertCannotAcknowledgeANewerIncident() throws {
         let (h, surface, coordinator, first) = try activeCrash()
         let stale = CarPlayTemplateSurface.makeNavigationAlert(text: first.text, crashID: first.id, delegate: surface.delegate) { _ in }
