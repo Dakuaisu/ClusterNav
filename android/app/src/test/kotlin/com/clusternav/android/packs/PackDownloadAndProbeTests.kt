@@ -313,11 +313,13 @@ class PackDownloadAndProbeTests {
             override var onProgress: ((String, Long, Long) -> Unit)? = null
             override var onFinished: ((String, File) -> Unit)? = null
             override var onFailed: ((String, PackTransferFailure) -> Unit)? = null
+            override var onReattached: ((String) -> Unit)? = null
             override fun start(file: String, url: String, expectedBytes: Long, mobileData: Boolean, folder: PackFolder) {}
             override fun stop(file: String, folder: PackFolder, onStopped: (Long) -> Unit) = onStopped(0L)
             override fun running(): List<String> = emptyList()
             override fun reattach(pending: List<PackManifest.Pending>, folder: PackFolder) {
                 reattached.addAll(pending.map { it.file })
+                pending.forEach { onReattached?.invoke(it.file) }
             }
         }
         val store = OfflinePackStore(dir, catalogueAddress = null, transfers = fakeTransfers, scope = scope)
@@ -327,7 +329,110 @@ class PackDownloadAndProbeTests {
             scope.testScheduler.runCurrent()
             Thread.sleep(15)
         }
+        scope.testScheduler.runCurrent()
         assertEquals(listOf("in-ncr.pmtiles"), reattached)
+        assertTrue("Reattached download must show Downloading before progress arrives, got ${store.statusOf("in-ncr")}", store.statusOf("in-ncr") is PackStatus.Downloading)
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun secondRegionOnSameBuildProbesEveryInstalledRegionAndFailsIfSecondIsBroken() {
+        val dir = Files.createTempDirectory("pack-multi-probe-").toFile()
+        val scope = TestScope(StandardTestDispatcher())
+        val folder = PackFolder(dir)
+        val buildId = "b-2026-2"
+        folder.tiles(buildId).mkdirs()
+        val r1 = PackManifest.Region(
+            id = "in-ncr",
+            name = "Delhi NCR",
+            group = "India",
+            cells = com.clusternav.core.packs.PackCells(listOf(listOf(474, 1028, 1029))),
+            routing = PackManifest.RoutingInfo(
+                bytes = 10L, tiles = 1, largestTile = 10L,
+                probe = com.clusternav.core.packs.RoutingPart.Probe(
+                    from = com.clusternav.core.packs.RoutingPart.Place(28.60, 77.20),
+                    to = com.clusternav.core.packs.RoutingPart.Place(28.62, 77.22)
+                )
+            )
+        )
+        val r2 = PackManifest.Region(
+            id = "in-uk",
+            name = "Uttarakhand",
+            group = "India",
+            cells = com.clusternav.core.packs.PackCells(listOf(listOf(475, 1030, 1031))),
+            routing = PackManifest.RoutingInfo(
+                bytes = 10L, tiles = 1, largestTile = 10L,
+                probe = com.clusternav.core.packs.RoutingPart.Probe(
+                    from = com.clusternav.core.packs.RoutingPart.Place(30.31, 78.03),
+                    to = com.clusternav.core.packs.RoutingPart.Place(30.35, 78.06)
+                )
+            )
+        )
+        val routingBuild = com.clusternav.core.packs.RoutingBuild(buildId, "3.9", "2026-12")
+        val manifestFile = File(folder.root, "manifest.json")
+        folder.make(folder.root)
+        val json = kotlinx.serialization.json.Json { encodeDefaults = true }
+        manifestFile.writeText(
+            json.encodeToString(PackManifest.serializer(), PackManifest(regions = listOf(r1), routing = routingBuild))
+        )
+
+        val probedRequests = mutableListOf<String>()
+        var failUttarakhand = false
+        val engine = object : RawRouteEngine {
+            override fun open(tileDirectory: File, cacheBytes: Long) {}
+            override fun close() {}
+            override fun route(requestJson: String): String {
+                probedRequests.add(requestJson)
+                if (failUttarakhand && requestJson.contains("30.31")) {
+                    throw OnDeviceEngineFailure.Engine(171, "uk broken")
+                }
+                return com.clusternav.android.navigation.FakeRawRouteEngine().route(requestJson)
+            }
+        }
+        val store = OfflinePackStore(dir, catalogueAddress = null, scope = scope)
+        val router = OnDeviceRouter(store, engine, scope)
+        assertEquals(1, store.routingTiles!!.probes.size)
+        router.warmUp()
+        val d1 = System.currentTimeMillis() + 3_000L
+        while (router.state.value != RouterState.Ready && System.currentTimeMillis() < d1) {
+            Thread.sleep(15)
+        }
+        assertEquals(RouterState.Ready, router.state.value)
+
+        // Now install second region on same build where second region probe fails
+        failUttarakhand = true
+        probedRequests.clear()
+        val pending2 = PackManifest.Pending(
+            source = com.clusternav.core.packs.PackRegion(
+                id = r2.id, name = r2.name, group = r2.group, cells = r2.cells,
+                routing = com.clusternav.core.packs.RoutingPart(
+                    file = "in-uk-routing.tar", bytes = 10L, sha256 = "abc", tiles = 1, probe = r2.routing!!.probe
+                )
+            ),
+            part = PackManifest.Part.ROUTING,
+            routing = routingBuild,
+            address = "https://example.invalid/in-uk-routing.tar",
+            mobileData = false,
+            isVerified = true
+        )
+        File(folder.tiles(buildId), "1.gph").writeBytes(byteArrayOf(1, 2, 3))
+        folder.list("in-uk", buildId).apply { parentFile?.mkdirs(); writeText("1.gph\t3\n") }
+        manifestFile.writeText(
+            json.encodeToString(PackManifest.serializer(), PackManifest(regions = listOf(r1), pending = listOf(pending2), routing = routingBuild))
+        )
+        val store2 = OfflinePackStore(dir, catalogueAddress = null, scope = scope)
+        val router2 = OnDeviceRouter(store2, engine, scope)
+        store2.changeRoutingTiles = { change, done -> router2.changeRoutingTiles(change, done) }
+        store2.onRoutingInstalled = { router2.warmUp() }
+        store2.start()
+        val d2 = System.currentTimeMillis() + 5_000L
+        while (router2.state.value !is RouterState.Broken && System.currentTimeMillis() < d2) {
+            scope.testScheduler.runCurrent()
+            Thread.sleep(15)
+        }
+        assertEquals(2, store2.routingTiles!!.probes.size)
+        assertTrue("Second region probe failure must mark router Broken, got ${router2.state.value}", router2.state.value is RouterState.Broken)
+        assertTrue("Both regions must have been probed", probedRequests.any { it.contains("28.6") } && probedRequests.any { it.contains("30.31") })
         dir.deleteRecursively()
     }
 

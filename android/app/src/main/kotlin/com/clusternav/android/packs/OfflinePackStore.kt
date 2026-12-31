@@ -47,9 +47,18 @@ data class InstalledMap(
 data class RoutingTiles(
     val directory: File,
     val buildId: String,
-    val probe: RouteProbe,
+    val probes: List<RouteProbe>,
     val largestTileBytes: Long
-)
+) {
+    constructor(
+        directory: File,
+        buildId: String,
+        probe: RouteProbe,
+        largestTileBytes: Long
+    ) : this(directory, buildId, listOf(probe), largestTileBytes)
+
+    val probe: RouteProbe get() = probes.first()
+}
 
 enum class PackNetwork { OFFLINE, ONLINE, EXPENSIVE, CONSTRAINED }
 
@@ -179,6 +188,9 @@ class OfflinePackStore(
         transfers.onFailed = { file, failure ->
             scope.launch { onTransferFailed(file, failure) }
         }
+        transfers.onReattached = { file ->
+            scope.launch { onTransferReattached(file) }
+        }
     }
 
     fun start() {
@@ -211,12 +223,18 @@ class OfflinePackStore(
     override val routingTiles: RoutingTiles?
         get() {
             val build = routable.routing?.build ?: return null
-            val routingRegions = routable.regions.filter { it.routing != null }
-            val first = routingRegions.firstOrNull()?.routing ?: return null
-            val from = first.probe.from.coordinate ?: return null
-            val to = first.probe.to.coordinate ?: return null
+            val routingRegions = routable.regions
+                .filter { it.routing != null }
+                .sortedBy { it.id }
+            val probes = routingRegions.mapNotNull { region ->
+                val p = region.routing?.probe ?: return@mapNotNull null
+                val from = p.from.coordinate ?: return@mapNotNull null
+                val to = p.to.coordinate ?: return@mapNotNull null
+                RouteProbe(from, to)
+            }
+            if (probes.isEmpty()) return null
             val largest = routingRegions.mapNotNull { it.routing?.largestTile }.maxOrNull() ?: 0L
-            return RoutingTiles(folder.tiles(build), build, RouteProbe(from, to), largest)
+            return RoutingTiles(folder.tiles(build), build, probes, largest)
         }
 
     override fun routingCovers(place: Coordinate): Boolean =
@@ -527,8 +545,17 @@ class OfflinePackStore(
         }
     }
 
+    private fun onTransferReattached(file: String) {
+        val part = findPending(file) ?: return
+        underWay.add(file)
+        stopped.remove(part.region)
+        bump()
+    }
+
     private fun onTransferProgress(file: String, received: Long) {
-        if (findPending(file) == null) return
+        val part = findPending(file) ?: return
+        underWay.add(file)
+        stopped.remove(part.region)
         progress[file] = received
         bump()
     }

@@ -52,6 +52,7 @@ interface PackTransfers {
     var onProgress: ((file: String, received: Long, expected: Long) -> Unit)?
     var onFinished: ((file: String, location: File) -> Unit)?
     var onFailed: ((file: String, failure: PackTransferFailure) -> Unit)?
+    var onReattached: ((file: String) -> Unit)?
 
     fun start(file: String, url: String, expectedBytes: Long, mobileData: Boolean, folder: PackFolder)
     fun stop(file: String, folder: PackFolder, onStopped: (received: Long) -> Unit)
@@ -63,6 +64,7 @@ class NoPackTransfers : PackTransfers {
     override var onProgress: ((String, Long, Long) -> Unit)? = null
     override var onFinished: ((String, File) -> Unit)? = null
     override var onFailed: ((String, PackTransferFailure) -> Unit)? = null
+    override var onReattached: ((String) -> Unit)? = null
 
     override fun start(file: String, url: String, expectedBytes: Long, mobileData: Boolean, folder: PackFolder) = Unit
     override fun stop(file: String, folder: PackFolder, onStopped: (Long) -> Unit) = onStopped(0L)
@@ -79,6 +81,7 @@ class OkHttpPackDownloader(
     override var onProgress: ((String, Long, Long) -> Unit)? = null
     override var onFinished: ((String, File) -> Unit)? = null
     override var onFailed: ((String, PackTransferFailure) -> Unit)? = null
+    override var onReattached: ((String) -> Unit)? = null
 
     private val jobs = ConcurrentHashMap<String, Job>()
     private val observers = ConcurrentHashMap<String, Job>()
@@ -149,6 +152,7 @@ class OkHttpPackDownloader(
                     WorkInfo.State.RUNNING,
                     WorkInfo.State.BLOCKED -> {
                         observeWorker(ctx, item.file, item.bytes, folder)
+                        onReattached?.invoke(item.file)
                     }
                     WorkInfo.State.SUCCEEDED -> {
                         val loc = info.outputData.getString(PackDownloadWorker.KEY_LOCATION)

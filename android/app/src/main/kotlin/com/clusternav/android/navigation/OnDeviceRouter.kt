@@ -32,8 +32,7 @@ class OnDeviceRouter(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 ) {
     private val executor = Executors.newSingleThreadExecutor()
-    private var openBuildId: String? = null
-    private var openDirectoryPath: String? = null
+    private var openTiles: RoutingTiles? = null
 
     private val _state = MutableStateFlow<RouterState>(
         if (packs.routingTiles == null) RouterState.Empty else RouterState.Idle
@@ -113,18 +112,20 @@ class OnDeviceRouter(
     }
 
     private fun ensureOpenLocked(tiles: RoutingTiles) {
-        if (openBuildId == tiles.buildId && openDirectoryPath == tiles.directory.absolutePath) return
+        if (openTiles == tiles) return
         closeLocked()
         val cacheBytes = (4L * tiles.largestTileBytes).coerceIn(MIN_CACHE_BYTES, MAX_CACHE_BYTES)
-        val probeJson = OnDeviceRouteRequest.json(
-            DirectionsQuery(origin = tiles.probe.from, destination = tiles.probe.to)
-        )
         try {
             engine.open(tiles.directory, cacheBytes)
-            val probeRaw = engine.route(probeJson)
-            val probeResult = OnDeviceRouteMapper.result(Result.success(probeRaw))
-            if (probeResult is RouteResult.Failure) {
-                throw OnDeviceEngineFailure.Engine(-1, probeResult.error.userMessage)
+            for (probe in tiles.probes) {
+                val probeJson = OnDeviceRouteRequest.json(
+                    DirectionsQuery(origin = probe.from, destination = probe.to)
+                )
+                val probeRaw = engine.route(probeJson)
+                val probeResult = OnDeviceRouteMapper.result(Result.success(probeRaw))
+                if (probeResult is RouteResult.Failure) {
+                    throw OnDeviceEngineFailure.Engine(-1, probeResult.error.userMessage)
+                }
             }
         } catch (err: Throwable) {
             closeLocked()
@@ -133,15 +134,13 @@ class OnDeviceRouter(
             _state.value = RouterState.Broken(code, detail)
             throw if (err is OnDeviceEngineFailure) err else OnDeviceEngineFailure.Engine(code, detail)
         }
-        openBuildId = tiles.buildId
-        openDirectoryPath = tiles.directory.absolutePath
+        openTiles = tiles
         _state.value = RouterState.Ready
     }
 
     private fun closeLocked() {
         engine.close()
-        openBuildId = null
-        openDirectoryPath = null
+        openTiles = null
     }
 
     companion object {
