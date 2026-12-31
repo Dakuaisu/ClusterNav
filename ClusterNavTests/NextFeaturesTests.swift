@@ -321,6 +321,7 @@ struct NextFeaturesTests {
         #expect((385...410).contains(climbed))
         #expect(whole.shape.flatMap { $0 }.allSatisfy { (0...1).contains($0.x) && (0...1).contains($0.y) })
         #expect(hidden.shape[0].count < whole.shape[0].count && RideCard(track(800), hidingEnds: true).shape.isEmpty)
+        #expect(whole.canShare && hidden.canShare && !RideCard(track(800), hidingEnds: true).canShare)
         let data = await RideRecapCardView.picture(hidden)
         let picture = try #require(data.flatMap { UIImage(data: $0) })
         #expect(picture.size.width * picture.scale == 1_080 && picture.size.height * picture.scale == 1_350)
