@@ -298,6 +298,22 @@ struct StorageTests {
         #expect(reader.active(to: office, ride: ride) != nil, "the file is read only once")
     }
 
+    /// Apple's routes may be kept for a day at most, however often they are written.
+    @Test func savingARouteAgainDoesNotMakeItNewer() {
+        let clock = ManualClock(), ride = RideID(), route = FakeDirections.route(from: office)
+        let held = HeldRoutes(directory: storage, clock: clock)
+        held.setActive(route, to: office, ride: ride)
+        held.save()
+        clock.advance(by: .seconds(23 * 3_600))
+        held.setActive(route, to: office, ride: ride)
+        held.save()
+        held.settle()
+        #expect(held.active(to: office, ride: ride) != nil)
+        clock.advance(by: .seconds(2 * 3_600))
+        #expect(held.active(to: office, ride: ride) == nil)
+        #expect(HeldRoutes(directory: storage, clock: clock).active(to: office, ride: ride) == nil)
+    }
+
     /// A skipped stop cannot be part of a later offline leg.
     @Test func skippingAStopRemovesItsHeldLeg() throws {
         let h = harness()

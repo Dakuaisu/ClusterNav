@@ -21,6 +21,8 @@ final class HeldRoutes {
         var savedAt: Date
         var target: Coordinate?
         var active: PlannedCandidate?
+        /// Saving again doesn't make a route any newer. Nil in files from older versions.
+        var activeMadeAt: Date?
         var legs: [Leg] = []
         var blocked: [BlockedRoad]?
     }
@@ -49,7 +51,11 @@ final class HeldRoutes {
         record = (try? file.load()) ?? nil
         guard !file.isUnavailable else { return }
         if record == nil { try? file.delete() }
-        if record.map({ !isCurrent($0.savedAt) }) ?? true { clear() }
+        if record.map({ !isCurrent($0.savedAt) }) ?? true { return clear() }
+        if let savedAt = record?.savedAt {
+            if record?.activeMadeAt == nil { record?.activeMadeAt = savedAt }
+            for index in record?.legs.indices ?? 0..<0 where record?.legs[index].madeAt == nil { record?.legs[index].madeAt = savedAt }
+        }
     }
 
     /// The clock may have been set back a little since.
@@ -62,6 +68,10 @@ final class HeldRoutes {
 
     func setActive(_ route: PlannedCandidate?, to target: Coordinate, ride: RideID) {
         open(ride)
+        if record?.active?.line != route?.line || record?.activeMadeAt == nil {
+            let leg = record?.legs.first { $0.route.line == route?.line }
+            record?.activeMadeAt = leg?.madeAt ?? clock.wallNow
+        }
         record?.active = route
         record?.target = target
     }
@@ -93,7 +103,7 @@ final class HeldRoutes {
 
     func active(to target: Coordinate, ride: RideID) -> PlannedCandidate? {
         readIfNeeded()
-        return record.flatMap { $0.ride == ride && $0.target == target && isCurrent($0.savedAt) ? $0.active : nil }
+        return record.flatMap { $0.ride == ride && $0.target == target && isCurrent($0.activeMadeAt ?? $0.savedAt) ? $0.active : nil }
     }
 
     func leg(from: Coordinate, to: Coordinate, preferences: RoutePreferences, ride: RideID) -> PlannedCandidate? {
