@@ -9,6 +9,8 @@ import android.media.AudioManager
 import android.media.AudioTrack
 import android.media.AudioFormat
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -130,6 +132,7 @@ class AndroidVoiceGuide internal constructor(
     ) : this(context, clock, speechSink, stopSink, null)
     var previewVoiceSink: ((voiceName: String?, languageCode: String, text: String) -> Unit)? = null
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val chimeExecutor = Executors.newSingleThreadExecutor()
     private var planner = VoicePromptPlanner()
     private var tts: TextToSpeech? = null
@@ -137,10 +140,12 @@ class AndroidVoiceGuide internal constructor(
     private var ttsInitStatus: Int? = null
     private val focusLock = Any()
     private var focusRequest: AudioFocusRequest? = null
+    private var hasAudioFocus = false
     private var lastSpokeAt: com.clusternav.core.domain.MonotonicInstant? = null
     private var lastBendSpokeAt: com.clusternav.core.domain.MonotonicInstant? = null
     private var lastBendAlong: Double? = null
     private var pendingResumeSnapshot: NavigationSnapshot? = null
+    private var heldForCall = false
 
     private var enabled = true
     private var eligible = false
@@ -157,6 +162,7 @@ class AndroidVoiceGuide internal constructor(
     private val pendingChimeIds = HashSet<Long>()
     private var nextChimeId = 0L
     private val activeUtteranceIds = HashSet<String>()
+    private var pendingSpeakClaims = 0
     private var pendingOrSpeakingTurn = false
     private var activeTurnSequence: Int? = null
     private var heldByInterruption = false
@@ -270,6 +276,14 @@ class AndroidVoiceGuide internal constructor(
         override fun onStop(utteranceId: String?, interrupted: Boolean) = onUtteranceFinished(utteranceId)
     }
 
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
+    }
+
     private fun onUtteranceFinished(utteranceId: String?) {
         if (utteranceId != null && utteranceId == restoreVoiceAfterUtteranceId) {
             restoreVoiceAfterUtteranceId = null
@@ -279,12 +293,12 @@ class AndroidVoiceGuide internal constructor(
         val shouldAbandon: Boolean
         synchronized(stateLock) {
             if (utteranceId != null) {
-                activeUtteranceIds.remove(utteranceId)
+                if (!activeUtteranceIds.remove(utteranceId)) return
             } else {
                 activeUtteranceIds.clear()
             }
             lastSpokeAt = clock.now
-            val idle = activeUtteranceIds.isEmpty() && pendingChimeIds.isEmpty()
+            val idle = activeUtteranceIds.isEmpty() && pendingChimeIds.isEmpty() && pendingSpeakClaims == 0
             if (activeUtteranceIds.isEmpty()) {
                 pendingOrSpeakingTurn = false
                 activeTurnSequence = null
@@ -302,14 +316,16 @@ class AndroidVoiceGuide internal constructor(
                 shouldAbandon = false
             }
         }
-        // Evaluate whileRelevant outside stateLock so Main-thread coordinators cannot deadlock.
-        val nextToPlay = candidate?.takeIf { it.isValid(clock.now) }
-        if (nextToPlay != null) {
-            if (!playAnnouncementNow(nextToPlay)) {
-                abandonFocus()
+        runOnMain {
+            // Evaluate whileRelevant outside stateLock so Main-thread coordinators cannot deadlock.
+            val nextToPlay = candidate?.takeIf { it.isValid(clock.now) }
+            if (nextToPlay != null) {
+                if (!playAnnouncementNow(nextToPlay)) {
+                    abandonFocusIfIdle()
+                }
+            } else if (shouldAbandon || candidate != null) {
+                abandonFocusIfIdle()
             }
-        } else if (shouldAbandon || candidate != null) {
-            abandonFocus()
         }
     }
 
@@ -359,7 +375,10 @@ class AndroidVoiceGuide internal constructor(
         }
         if (ready) applyVoiceSelection()
         if (!enabled) {
-            synchronized(stateLock) { waitingAnnouncement = null }
+            synchronized(stateLock) {
+                waitingAnnouncement = null
+                heldForCall = false
+            }
             _heldReason.value = null
             stopSpeaking()
         }
@@ -403,6 +422,7 @@ class AndroidVoiceGuide internal constructor(
             eligible = on
             if (!on) {
                 pendingResumeSnapshot = null
+                heldForCall = false
                 shouldStop = pendingOrSpeakingTurn
                 droppedSeq = if (pendingOrSpeakingTurn) activeTurnSequence else null
             } else {
@@ -443,9 +463,11 @@ class AndroidVoiceGuide internal constructor(
             ?: (audioManager.mode == AudioManager.MODE_IN_CALL || audioManager.mode == AudioManager.MODE_RINGTONE)
         if (inCall) {
             pendingResumeSnapshot = snapshot
+            heldForCall = true
             _heldReason.value = "Voice paused during a call." to false
             return
         }
+        heldForCall = false
         pendingResumeSnapshot = null
         if (!speakPrompt(prompt) && _heldReason.value?.second == true) {
             pendingResumeSnapshot = snapshot
@@ -498,22 +520,25 @@ class AndroidVoiceGuide internal constructor(
         val now = clock.now
         if (!item.isValid(now)) return false
 
-        val playNow = synchronized(stateLock) {
-            val busy = pendingOrSpeakingTurn || isSpeakingAnnouncement || activeUtteranceIds.isNotEmpty() || pendingChimeIds.isNotEmpty()
-            if (busy) {
-                val existing = waitingAnnouncement
-                if (existing != null && existing.importance.level > item.importance.level && existing.isValid(now)) {
-                    false
-                } else {
-                    waitingAnnouncement = item
-                    false
-                }
-            } else {
-                true
-            }
+        val existingToCheck = synchronized(stateLock) {
+            val busy = pendingOrSpeakingTurn || isSpeakingAnnouncement ||
+                activeUtteranceIds.isNotEmpty() || pendingChimeIds.isNotEmpty() || pendingSpeakClaims > 0
+            if (!busy) return@synchronized null to true
+            waitingAnnouncement to false
         }
-        if (playNow) {
+        if (existingToCheck.second) {
             return playAnnouncementNow(item)
+        }
+        val existing = existingToCheck.first
+        val existingStillValid = existing?.isValid(now) == true
+        synchronized(stateLock) {
+            val current = waitingAnnouncement
+            if (current === existing && existingStillValid && current != null &&
+                current.importance.level > item.importance.level
+            ) {
+                return false
+            }
+            waitingAnnouncement = item
         }
         return false
     }
@@ -531,20 +556,19 @@ class AndroidVoiceGuide internal constructor(
         if (!wasHeld) return false
         val ok = backendOverride?.requestAudioFocus() ?: requestFocus()
         if (!ok) return false
-        synchronized(stateLock) { heldByInterruption = false }
-        val next = synchronized(stateLock) {
-            val queued = waitingAnnouncement
-            waitingAnnouncement = null
-            queued?.takeIf {
-                enabled &&
-                    (planner.style != VoiceStyle.ESSENTIAL || it.importance != VoiceImportance.ROUTINE) &&
-                    it.isValid(clock.now)
-            }
+        val queued = synchronized(stateLock) {
+            heldByInterruption = false
+            waitingAnnouncement.also { waitingAnnouncement = null }
+        }
+        val next = queued?.takeIf {
+            enabled &&
+                (planner.style != VoiceStyle.ESSENTIAL || it.importance != VoiceImportance.ROUTINE) &&
+                it.isValid(clock.now)
         }
         if (next != null) {
             playAnnouncementNow(next)
         } else {
-            abandonFocus()
+            abandonFocusIfIdle()
         }
         return true
     }
@@ -590,15 +614,23 @@ class AndroidVoiceGuide internal constructor(
         }
         val utteranceId = UUID.randomUUID().toString()
         restoreVoiceAfterUtteranceId = utteranceId
-        val started = try {
-            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId) == TextToSpeech.SUCCESS
-        } catch (_: Exception) {
-            false
+        val started = synchronized(stateLock) {
+            if (isShutDown) return@synchronized false
+            activeUtteranceIds.add(utteranceId)
+            val ok = try {
+                engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId) == TextToSpeech.SUCCESS
+            } catch (_: Exception) {
+                false
+            }
+            if (!ok) {
+                activeUtteranceIds.remove(utteranceId)
+            }
+            ok
         }
         if (!started) {
             restoreVoiceAfterUtteranceId = null
             applyVoiceSelection()
-            abandonFocus()
+            abandonFocusIfIdle()
         }
     }
 
@@ -608,6 +640,7 @@ class AndroidVoiceGuide internal constructor(
 
     fun allowSpeakerNow() {
         allowSpeakerFallback = true
+        heldForCall = false
         _heldReason.value = null
         if (!eligible) {
             pendingResumeSnapshot = null
@@ -622,10 +655,11 @@ class AndroidVoiceGuide internal constructor(
     }
 
     fun checkCallEnded(latestSnapshot: NavigationSnapshot?, eligible: Boolean = this.eligible) {
-        if (pendingResumeSnapshot == null) return
+        if (!heldForCall || pendingResumeSnapshot == null) return
         val inCall = backendOverride?.isInCallOrRingtone
             ?: (audioManager.mode == AudioManager.MODE_IN_CALL || audioManager.mode == AudioManager.MODE_RINGTONE)
         if (!inCall) {
+            heldForCall = false
             pendingResumeSnapshot = null
             _heldReason.value = null
             if (enabled && eligible && latestSnapshot != null) {
@@ -639,6 +673,7 @@ class AndroidVoiceGuide internal constructor(
     fun newRoute() {
         planner = VoicePromptPlanner(style = planner.style, language = planner.language)
         pendingResumeSnapshot = null
+        heldForCall = false
         lastBendAlong = null
         synchronized(stateLock) {
             if (waitingAnnouncement?.aboutRoute == true) {
@@ -769,18 +804,24 @@ class AndroidVoiceGuide internal constructor(
                 }
                 if (isAnnouncement) isSpeakingAnnouncement = true
             }
+            pendingSpeakClaims += 1
             gen = speechGeneration
             routeGen = routeGeneration
         }
         futureToCancel?.cancel(true)
         if (!(backendOverride?.requestAudioFocus() ?: requestFocus())) {
-            synchronized(stateLock) {
-                if (activeUtteranceIds.isEmpty() && pendingChimeIds.isEmpty()) {
+            val abandonNow = synchronized(stateLock) {
+                pendingSpeakClaims = (pendingSpeakClaims - 1).coerceAtLeast(0)
+                if (activeUtteranceIds.isEmpty() && pendingChimeIds.isEmpty() && pendingSpeakClaims == 0) {
                     pendingOrSpeakingTurn = false
                     activeTurnSequence = null
                     isSpeakingAnnouncement = false
+                    true
+                } else {
+                    false
                 }
             }
+            if (abandonNow) abandonFocusIfIdle()
             return false
         }
         val now = clock.now
@@ -800,6 +841,7 @@ class AndroidVoiceGuide internal constructor(
 
         if (effectiveWake != HeadsetWake.OFF) {
             val chimeId = synchronized(stateLock) {
+                pendingSpeakClaims = (pendingSpeakClaims - 1).coerceAtLeast(0)
                 (++nextChimeId).also { pendingChimeIds.add(it) }
             }
             val submitted = try {
@@ -840,17 +882,17 @@ class AndroidVoiceGuide internal constructor(
                                         activeTurnSequence = null
                                         isSpeakingAnnouncement = false
                                     }
-                                    activeUtteranceIds.isEmpty() && pendingChimeIds.isEmpty()
+                                    activeUtteranceIds.isEmpty() && pendingChimeIds.isEmpty() && pendingSpeakClaims == 0
                                 } else {
                                     notifyStarted = true
                                     false
                                 }
                             } else {
-                                activeUtteranceIds.isEmpty() && pendingChimeIds.isEmpty()
+                                activeUtteranceIds.isEmpty() && pendingChimeIds.isEmpty() && pendingSpeakClaims == 0
                             }
                         }
-                        if (notifyStarted) didStart?.invoke()
-                        if (shouldAbandon) abandonFocus()
+                        if (notifyStarted && didStart != null) runOnMain(didStart)
+                        if (shouldAbandon) abandonFocusIfIdle()
                     } finally {
                         synchronized(stateLock) {
                             if (pendingChimeFuture != null && speechGeneration == gen) {
@@ -862,9 +904,9 @@ class AndroidVoiceGuide internal constructor(
             } catch (_: Exception) {
                 val abandonNow = synchronized(stateLock) {
                     pendingChimeIds.remove(chimeId)
-                    activeUtteranceIds.isEmpty() && pendingChimeIds.isEmpty()
+                    activeUtteranceIds.isEmpty() && pendingChimeIds.isEmpty() && pendingSpeakClaims == 0
                 }
-                if (abandonNow) abandonFocus()
+                if (abandonNow) abandonFocusIfIdle()
                 null
             }
             if (submitted != null) {
@@ -876,12 +918,13 @@ class AndroidVoiceGuide internal constructor(
         } else {
             var started = false
             val abandonNow = synchronized(stateLock) {
+                pendingSpeakClaims = (pendingSpeakClaims - 1).coerceAtLeast(0)
                 val ok = !isShutDown &&
                     speechGeneration == gen &&
                     (isPreview || (enabled && routeGeneration == routeGen)) &&
                     (!isTurn || eligible)
                 if (!ok) {
-                    activeUtteranceIds.isEmpty() && pendingChimeIds.isEmpty()
+                    activeUtteranceIds.isEmpty() && pendingChimeIds.isEmpty() && pendingSpeakClaims == 0
                 } else {
                     activeUtteranceIds.add(utteranceId)
                     if (isTurn) {
@@ -905,15 +948,15 @@ class AndroidVoiceGuide internal constructor(
                             activeTurnSequence = null
                             isSpeakingAnnouncement = false
                         }
-                        activeUtteranceIds.isEmpty() && pendingChimeIds.isEmpty()
+                        activeUtteranceIds.isEmpty() && pendingChimeIds.isEmpty() && pendingSpeakClaims == 0
                     } else {
                         started = true
                         false
                     }
                 }
             }
-            if (started) didStart?.invoke()
-            if (abandonNow) abandonFocus()
+            if (started && didStart != null) runOnMain(didStart)
+            if (abandonNow) abandonFocusIfIdle()
             return started
         }
     }
@@ -974,38 +1017,49 @@ class AndroidVoiceGuide internal constructor(
             }
         }
         audioDeviceCallback = callback
-        audioManager.registerAudioDeviceCallback(callback, null)
+        audioManager.registerAudioDeviceCallback(callback, mainHandler)
     }
 
     private fun requestFocus(): Boolean = synchronized(focusLock) {
-        if (focusRequest != null) return true
+        if (focusRequest != null && hasAudioFocus) return true
         val attrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
-        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        val req = focusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             .setAudioAttributes(attrs)
-            .setOnAudioFocusChangeListener { change ->
+            .setOnAudioFocusChangeListener({ change ->
                 when (change) {
                     AudioManager.AUDIOFOCUS_LOSS -> {
+                        synchronized(focusLock) { hasAudioFocus = false }
                         synchronized(stateLock) { heldByInterruption = true }
                         stopSpeaking(abandonAudioFocus = true)
                     }
                     AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                        synchronized(focusLock) { hasAudioFocus = false }
                         synchronized(stateLock) { heldByInterruption = true }
                         stopSpeaking(abandonAudioFocus = false)
                     }
                     AudioManager.AUDIOFOCUS_GAIN -> {
+                        synchronized(focusLock) { hasAudioFocus = true }
                         retryIfAudible()
                     }
                 }
-            }
+            }, mainHandler)
             .build()
         val granted = audioManager.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         if (granted) {
             focusRequest = req
+            hasAudioFocus = true
         }
         granted
+    }
+
+    private fun abandonFocusIfIdle() {
+        val idle = synchronized(stateLock) {
+            activeUtteranceIds.isEmpty() && pendingChimeIds.isEmpty() && pendingSpeakClaims == 0
+        }
+        if (idle) abandonFocus()
     }
 
     private fun abandonFocus() {
@@ -1014,6 +1068,7 @@ class AndroidVoiceGuide internal constructor(
             return
         }
         val toAbandon = synchronized(focusLock) {
+            hasAudioFocus = false
             focusRequest.also { focusRequest = null }
         }
         toAbandon?.let { audioManager.abandonAudioFocusRequest(it) }

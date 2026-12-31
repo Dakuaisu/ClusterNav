@@ -93,7 +93,8 @@ class GroupRideController(
     transportOverride: GroupTransportPort? = null,
     private val storageDir: File = context.noBackupFilesDir,
     private val savesEnergy: () -> Boolean = { false },
-    httpClient: okhttp3.OkHttpClient? = null
+    httpClient: okhttp3.OkHttpClient? = null,
+    private val membershipKeyProvider: () -> javax.crypto.SecretKey? = ::getOrCreateMembershipKey
 ) {
     val isAvailable: Boolean get() = relayHost.isNotBlank()
     val currentRiderId: UUID? get() = if (_ui.value.active) riderId else null
@@ -148,6 +149,7 @@ class GroupRideController(
     private var joinedAtMs: Long = 0L
     private var joinedMonotonic: MonotonicInstant? = null
     private var sessionJoinedWallMs: Long = 0L
+    @Volatile
     private var currentFix: AdmittedFix? = null
     private var lastSentMs: Long = 0L
     private var lastSent: MonotonicInstant? = null
@@ -168,7 +170,7 @@ class GroupRideController(
     private var pinsAreWaiting = false
     private var hazardPlanner = RoadAlertPlanner<UUID>(leastLead = 250.0)
     private val unproven = mutableListOf<SentMessage>()
-    private var calls = mutableListOf<Pair<UUID, String>>()
+    private val calls = java.util.concurrent.CopyOnWriteArrayList<Pair<UUID, String>>()
     private var apartSince = mutableMapOf<UUID, MonotonicInstant>()
     private var warnedRiders = mutableSetOf<UUID>()
     private val arrivalWatch = GroupArrivalWatch()
@@ -751,10 +753,7 @@ class GroupRideController(
     private fun freshAdmittedSample(): LocationSample? {
         val joinedMono = joinedMonotonic ?: return null
         val fix = currentFix ?: return null
-        return if (fix.measuredAt >= joinedMono &&
-            fix.sample.timestampMs >= sessionJoinedWallMs &&
-            clock.now < fix.expiresAt
-        ) {
+        return if (fix.measuredAt >= joinedMono && clock.now < fix.expiresAt) {
             fix.sample
         } else {
             null
@@ -1068,20 +1067,20 @@ class GroupRideController(
         storageDir.mkdirs()
         runCatching {
             val plain = jsonCodec.encodeToString(GroupMembership.serializer(), membership)
-            val encoded = encryptMembership(plain) ?: plain
+            val encoded = encryptMembership(plain) ?: return@runCatching
             SafeFileIO.writeTextAtomic(membershipFile, encoded)
         }
     }
 
     private fun loadMembership(): GroupMembership? {
         val raw = SafeFileIO.readTextAtomic(membershipFile) ?: return null
-        val text = if (raw.startsWith(ENC_PREFIX)) {
-            decryptMembership(raw.removePrefix(ENC_PREFIX)) ?: run {
-                SafeFileIO.deleteAtomic(membershipFile)
-                return null
-            }
-        } else {
-            raw
+        if (!raw.startsWith(ENC_PREFIX)) {
+            SafeFileIO.deleteAtomic(membershipFile)
+            return null
+        }
+        val text = decryptMembership(raw.removePrefix(ENC_PREFIX)) ?: run {
+            SafeFileIO.deleteAtomic(membershipFile)
+            return null
         }
         val loaded = runCatching {
             jsonCodec.decodeFromString(GroupMembership.serializer(), text)
@@ -1094,30 +1093,8 @@ class GroupRideController(
         }
     }
 
-    private fun getOrCreateMembershipKey(): javax.crypto.SecretKey? = runCatching {
-        val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getKey(MEMBERSHIP_KEY_ALIAS, null) as? javax.crypto.SecretKey) ?: run {
-            val kg = javax.crypto.KeyGenerator.getInstance(
-                android.security.keystore.KeyProperties.KEY_ALGORITHM_AES,
-                "AndroidKeyStore"
-            )
-            kg.init(
-                android.security.keystore.KeyGenParameterSpec.Builder(
-                    MEMBERSHIP_KEY_ALIAS,
-                    android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or
-                        android.security.keystore.KeyProperties.PURPOSE_DECRYPT
-                )
-                    .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
-                    .setKeySize(256)
-                    .build()
-            )
-            kg.generateKey()
-        }
-    }.getOrNull()
-
     private fun encryptMembership(plain: String): String? = runCatching {
-        val key = getOrCreateMembershipKey() ?: return null
+        val key = membershipKeyProvider() ?: return null
         val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key)
         val iv = cipher.iv
@@ -1129,7 +1106,7 @@ class GroupRideController(
     }.getOrNull()
 
     private fun decryptMembership(encoded: String): String? = runCatching {
-        val key = getOrCreateMembershipKey() ?: return null
+        val key = membershipKeyProvider() ?: return null
         val raw = java.util.Base64.getUrlDecoder().decode(encoded)
         if (raw.size <= 12) return null
         val iv = raw.copyOfRange(0, 12)
@@ -1142,6 +1119,28 @@ class GroupRideController(
     companion object {
         private const val ENC_PREFIX = "enc1:"
         private const val MEMBERSHIP_KEY_ALIAS = "clusternav.group.membership.v1"
+
+        private fun getOrCreateMembershipKey(): javax.crypto.SecretKey? = runCatching {
+            val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            (ks.getKey(MEMBERSHIP_KEY_ALIAS, null) as? javax.crypto.SecretKey) ?: run {
+                val kg = javax.crypto.KeyGenerator.getInstance(
+                    android.security.keystore.KeyProperties.KEY_ALGORITHM_AES,
+                    "AndroidKeyStore"
+                )
+                kg.init(
+                    android.security.keystore.KeyGenParameterSpec.Builder(
+                        MEMBERSHIP_KEY_ALIAS,
+                        android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or
+                            android.security.keystore.KeyProperties.PURPOSE_DECRYPT
+                    )
+                        .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                        .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                        .setKeySize(256)
+                        .build()
+                )
+                kg.generateKey()
+            }
+        }.getOrNull()
         const val PREFS_NAME = "clusternav_group"
         const val GROUP_FULL_CODE = 4_001
         private const val MAX_UNPROVEN = 30

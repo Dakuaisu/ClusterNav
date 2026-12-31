@@ -2,16 +2,14 @@ package com.clusternav.android.ble
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.security.InvalidKeyException
 import java.security.KeyStore
-import java.security.KeyStoreException
-import java.security.UnrecoverableKeyException
 import java.util.Locale
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -19,11 +17,18 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 class HondaKeyStore(context: Context) {
+    private enum class PersistResult { SAVED, KEY_INVALIDATED, FAILED }
+
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val inMemoryFallback = HashMap<String, ByteArray>()
+    private val generations = HashMap<String, Long>()
 
     private val _problem = MutableStateFlow<String?>(null)
     val problem: StateFlow<String?> = _problem.asStateFlow()
+
+    @Synchronized
+    fun currentGeneration(deviceId: String): Long =
+        generations[keyName(deviceId)] ?: 0L
 
     @Synchronized
     fun load(deviceId: String): ByteArray? {
@@ -50,15 +55,22 @@ class HondaKeyStore(context: Context) {
     }
 
     @Synchronized
-    fun save(deviceId: String, key: ByteArray) {
+    fun save(deviceId: String, key: ByteArray, expectedGeneration: Long? = null) {
         val name = keyName(deviceId)
+        val gen = generations[name] ?: 0L
+        if (expectedGeneration != null && gen != expectedGeneration) return
         inMemoryFallback[name] = key.copyOf()
-        val ok = encryptAndPersist(name, key) || runCatching {
-            resetMasterKey()
-            encryptAndPersist(name, key)
-        }.getOrDefault(false)
+        val first = encryptAndPersist(name, key)
+        val ok = when (first) {
+            PersistResult.SAVED -> true
+            PersistResult.KEY_INVALIDATED -> runCatching {
+                resetMasterKey()
+                encryptAndPersist(name, key) == PersistResult.SAVED
+            }.getOrDefault(false)
+            PersistResult.FAILED -> false
+        }
         if (!ok) {
-            prefs.edit(commit = true) { remove(name) }
+            prefs.edit().remove(name).commit()
         }
         _problem.value = if (ok) {
             null
@@ -67,26 +79,23 @@ class HondaKeyStore(context: Context) {
         }
     }
 
-    private fun encryptAndPersist(name: String, key: ByteArray): Boolean = try {
+    private fun encryptAndPersist(name: String, key: ByteArray): PersistResult = try {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateMasterKey())
         val encrypted = cipher.doFinal(key)
         val combined = cipher.iv + encrypted
-        prefs.edit(commit = true) { putString(name, Base64.encodeToString(combined, Base64.NO_WRAP)) }
-        true
-    } catch (e: InvalidKeyException) {
-        false
-    } catch (e: UnrecoverableKeyException) {
-        false
-    } catch (e: KeyStoreException) {
-        false
+        val committed = prefs.edit().putString(name, Base64.encodeToString(combined, Base64.NO_WRAP)).commit()
+        if (committed) PersistResult.SAVED else PersistResult.FAILED
+    } catch (_: KeyPermanentlyInvalidatedException) {
+        PersistResult.KEY_INVALIDATED
     } catch (_: Exception) {
-        false
+        PersistResult.FAILED
     }
 
     @Synchronized
     fun delete(deviceId: String) {
         val name = keyName(deviceId)
+        generations[name] = (generations[name] ?: 0L) + 1L
         inMemoryFallback.remove(name)
         prefs.edit { remove(name) }
         _problem.value = null

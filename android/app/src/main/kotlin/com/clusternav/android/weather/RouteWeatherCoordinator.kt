@@ -235,7 +235,7 @@ class RouteWeatherCoordinator(
         val current = _state.value.forecasts
         if (!riding || announcementJob != null || current.isEmpty()) return
         val firstTemp = current.first().conditions.temperatureCelsius
-        val seen = spoken.toMutableSet()
+        val seen = synchronized(spoken) { spoken.toMutableSet() }
         val news = mutableListOf<Pair<WeatherHazard, Coordinate>>()
         for (fc in current) {
             for (hazard in WeatherHazard.at(fc.conditions, startTemperature = firstTemp)) {

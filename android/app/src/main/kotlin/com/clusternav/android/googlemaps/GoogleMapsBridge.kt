@@ -145,7 +145,6 @@ class GoogleMapsBridge(
     private var lastRawNotification: RawNavigationNotification? = null
     private var lastClearCause: GoogleMapsClearCause? = null
     private var listenerInterrupted = false
-    private val captureIoLock = Any()
 
     override fun start() {
         if (isOtherModeActive()) {
@@ -157,6 +156,7 @@ class GoogleMapsBridge(
             return
         }
         active = true
+        lastClearCause = null
         _isRunning.value = true
         coordinator.phoneStatus = coordinator.phoneStatus.copy(rawOverrides = emptyMap())
         val newSession = SessionId()
@@ -188,6 +188,7 @@ class GoogleMapsBridge(
         pollJob = null
         locationSource?.release(LocationOwner.GOOGLE_MAPS)
         lastRawNotification = null
+        lastClearCause = null
         val ownedSession = session
         session = null
         if (ownedSession != null && coordinator.session == ownedSession) {
@@ -434,51 +435,46 @@ class GoogleMapsBridge(
         }
     }
 
-    fun exportCaptureBundle(): File? {
-        val (jsonlText, labelsText, pngFiles) = synchronized(captureLock) {
-            val pendingFlushText = if (captureDirty || !captureFile.exists()) {
-                captureDirty = false
-                captureBuffer.exportJsonLines()
-            } else {
-                null
-            }
-            val labelsSnapshot = json.encodeToString(ListSerializer(TurnIconTemplate.serializer()), userTemplates.toList())
-            val iconFiles = captureIconsDir.listFiles { f -> f.isFile && f.extension == "png" }.orEmpty().toList()
-            Triple(pendingFlushText, labelsSnapshot, iconFiles)
+    fun exportCaptureBundle(): File? = synchronized(captureLock) {
+        val pendingFlushText = if (captureDirty || !captureFile.exists()) {
+            captureDirty = false
+            captureBuffer.exportJsonLines()
+        } else {
+            null
         }
-        return synchronized(captureIoLock) {
-            if (!jsonlText.isNullOrEmpty()) {
-                writeAtomicText(captureFile, jsonlText)
-            }
-            val jsonl = captureFile.takeIf { it.exists() && it.length() > 0L }
-            val hasLabels = labelsFile.exists() && labelsFile.length() > 0L
-            if (jsonl == null && !hasLabels && pngFiles.isEmpty()) return@synchronized null
+        if (!pendingFlushText.isNullOrEmpty()) {
+            writeAtomicText(captureFile, pendingFlushText)
+        }
+        val labelsSnapshot = json.encodeToString(ListSerializer(TurnIconTemplate.serializer()), userTemplates.toList())
+        val pngFiles = captureIconsDir.listFiles { f -> f.isFile && f.extension == "png" }.orEmpty().toList()
+        val jsonl = captureFile.takeIf { it.exists() && it.length() > 0L }
+        val hasLabels = labelsFile.exists() && labelsFile.length() > 0L
+        if (jsonl == null && !hasLabels && pngFiles.isEmpty()) return@synchronized null
 
-            captureShareDir.mkdirs()
-            ZipOutputStream(FileOutputStream(captureShareTmp)).use { zip ->
-                if (jsonl != null && jsonl.exists()) {
-                    zip.putNextEntry(ZipEntry("capture.jsonl"))
-                    jsonl.inputStream().use { it.copyTo(zip) }
-                    zip.closeEntry()
-                }
-                zip.putNextEntry(ZipEntry("icon-labels.json"))
-                val effectiveLabels = if (labelsFile.exists()) {
-                    labelsFile.readText()
-                } else {
-                    labelsText
-                }
-                zip.write(effectiveLabels.toByteArray(Charsets.UTF_8))
+        captureShareDir.mkdirs()
+        ZipOutputStream(FileOutputStream(captureShareTmp)).use { zip ->
+            if (jsonl != null && jsonl.exists()) {
+                zip.putNextEntry(ZipEntry("capture.jsonl"))
+                jsonl.inputStream().use { it.copyTo(zip) }
                 zip.closeEntry()
-                for (png in pngFiles) {
-                    if (!png.exists()) continue
-                    zip.putNextEntry(ZipEntry("icons/${png.name}"))
-                    png.inputStream().use { it.copyTo(zip) }
-                    zip.closeEntry()
-                }
             }
-            moveReplace(captureShareTmp, captureShareZip)
-            captureShareZip
+            zip.putNextEntry(ZipEntry("icon-labels.json"))
+            val effectiveLabels = if (labelsFile.exists()) {
+                labelsFile.readText()
+            } else {
+                labelsSnapshot
+            }
+            zip.write(effectiveLabels.toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+            for (png in pngFiles) {
+                if (!png.exists()) continue
+                zip.putNextEntry(ZipEntry("icons/${png.name}"))
+                png.inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
         }
+        moveReplace(captureShareTmp, captureShareZip)
+        captureShareZip
     }
 
     fun clearCapture() {

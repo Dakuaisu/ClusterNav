@@ -95,6 +95,7 @@ class AtomicStorageTests {
             try {
                 val hb = HandlebarCoordinator(app, ManualClock())
                 hb.setBinding(RiderAction.REPEAT_INSTRUCTION, HandlebarButton.key("n"), HandlebarPress.SHORT)
+                hb.awaitPendingWrites()
                 assertNotNull(hb.problem.value)
             } finally {
                 bindingsBlocker.deleteRecursively()

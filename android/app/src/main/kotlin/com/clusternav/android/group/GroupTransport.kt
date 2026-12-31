@@ -20,6 +20,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 enum class GroupConnectionState {
     OFFLINE,
@@ -133,6 +134,8 @@ class GroupTransport(
         val url = "$scheme://$relayHost/v1/room/$activeRoom"
         val req = Request.Builder().url(url).build()
         val created = client.newWebSocket(req, object : WebSocketListener() {
+            private val dropped = AtomicBoolean(false)
+
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 scope.launch {
                     if (webSocket !== socket) return@launch
@@ -158,12 +161,23 @@ class GroupTransport(
                 }
             }
 
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                runCatching { webSocket.close(code, reason) }
+                if (dropped.compareAndSet(false, true)) {
+                    handleDrop(webSocket, code)
+                }
+            }
+
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                handleDrop(webSocket, code)
+                if (dropped.compareAndSet(false, true)) {
+                    handleDrop(webSocket, code)
+                }
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                handleDrop(webSocket, response?.code)
+                if (dropped.compareAndSet(false, true)) {
+                    handleDrop(webSocket, response?.code)
+                }
             }
         })
         socket = created

@@ -105,7 +105,8 @@ class GroupRideCompletenessTests {
             scope = scope,
             relayHost = "relay.example.invalid",
             transportOverride = transport,
-            storageDir = storageDir ?: File(app.noBackupFilesDir, "group-test-${UUID.randomUUID()}")
+            storageDir = storageDir ?: File(app.noBackupFilesDir, "group-test-${UUID.randomUUID()}"),
+            membershipKeyProvider = { javax.crypto.spec.SecretKeySpec(ByteArray(32) { it.toByte() }, "AES") }
         )
         return Triple(controller, transport, clock to scope)
     }

@@ -185,4 +185,139 @@ class AndroidBleReconnectTests {
             link.close()
         }
     }
+
+    @Test
+    fun connectDuringDisconnectGraceWindowReachesReadyWithoutWedging() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+        val adapter = (app.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+        shadowOf(adapter).setEnabled(true)
+        val prefs = app.getSharedPreferences("ble-grace-window-test", Context.MODE_PRIVATE).apply { edit().clear().commit() }
+        val bikeA = "AA:00:00:00:00:01"
+        val bikeB = "AA:00:00:00:00:02"
+        val svc = android.bluetooth.BluetoothGattService(
+            java.util.UUID.fromString(com.clusternav.core.domain.ClusterGATT.SERVICE),
+            android.bluetooth.BluetoothGattService.SERVICE_TYPE_PRIMARY
+        ).apply {
+            addCharacteristic(
+                android.bluetooth.BluetoothGattCharacteristic(
+                    java.util.UUID.fromString(com.clusternav.core.domain.ClusterGATT.NAVIGATION),
+                    android.bluetooth.BluetoothGattCharacteristic.PROPERTY_WRITE,
+                    android.bluetooth.BluetoothGattCharacteristic.PERMISSION_WRITE
+                )
+            )
+        }
+        val clock = ManualClock()
+        val coordinator = SessionCoordinator(clock)
+        val scope = TestScope(StandardTestDispatcher())
+        val gatts = mutableListOf<BluetoothGatt>()
+        val callbacks = mutableListOf<BluetoothGattCallback>()
+        val link = AndroidBleLink(
+            context = app,
+            scope = scope,
+            clock = clock,
+            coordinator = coordinator,
+            prefs = prefs,
+            hondaKeyStore = HondaKeyStore(app),
+            gattConnector = { device, callback ->
+                callbacks.add(callback)
+                device.connectGatt(app, false, callback, BluetoothDevice.TRANSPORT_LE).also { gatts.add(it) }
+            },
+            characteristicWriter = { _, _, _, _ -> true },
+            servicesProvider = { listOf(svc) },
+            mtuRequester = { _, _ -> true },
+            serviceDiscoverer = { true }
+        )
+        try {
+            link.connect(bikeA)
+            callbacks.last().onConnectionStateChange(gatts.last(), BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+            scope.runCurrent()
+            callbacks.last().onMtuChanged(gatts.last(), 185, BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            callbacks.last().onServicesDiscovered(gatts.last(), BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            assertTrue("Expected Bike A Ready, got ${link.state.value}", link.state.value.isReady)
+
+            // Disconnect enters clearForLinkRelease grace window; immediately connect Bike B.
+            link.disconnect()
+            link.connect(bikeB)
+            assertEquals(BikeLinkState.Connecting, link.state.value)
+            callbacks.last().onConnectionStateChange(gatts.last(), BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+            scope.runCurrent()
+            callbacks.last().onMtuChanged(gatts.last(), 185, BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            callbacks.last().onServicesDiscovered(gatts.last(), BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            assertTrue("Expected Bike B Ready, got ${link.state.value}", link.state.value.isReady)
+            assertEquals(bikeB, link.connectedBike.value?.id)
+        } finally {
+            link.close()
+        }
+    }
+
+    @Test
+    fun tripperRequestPairingCodeAgainResetsValidationAndAllowsReenteringNeedsCode() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+        val adapter = (app.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+        shadowOf(adapter).setEnabled(true)
+        val mac = "44:55:66:77:88:AA"
+        shadowOf(adapter.getRemoteDevice(mac)).setName("RE_DISP")
+        val prefs = app.getSharedPreferences("ble-tripper-repair-test", Context.MODE_PRIVATE).apply {
+            edit().clear().putBoolean("tripper_paired_$mac", true).commit()
+        }
+        val svc = android.bluetooth.BluetoothGattService(
+            java.util.UUID.fromString(com.clusternav.core.drivers.ClusterProfile.tripper.service),
+            android.bluetooth.BluetoothGattService.SERVICE_TYPE_PRIMARY
+        ).apply {
+            addCharacteristic(
+                android.bluetooth.BluetoothGattCharacteristic(
+                    java.util.UUID.fromString(com.clusternav.core.drivers.ClusterProfile.tripper.write),
+                    android.bluetooth.BluetoothGattCharacteristic.PROPERTY_WRITE,
+                    android.bluetooth.BluetoothGattCharacteristic.PERMISSION_WRITE
+                )
+            )
+        }
+        val clock = ManualClock()
+        val coordinator = SessionCoordinator(clock)
+        val scope = TestScope(StandardTestDispatcher())
+        var gatt: BluetoothGatt? = null
+        var cb: BluetoothGattCallback? = null
+        val link = AndroidBleLink(
+            context = app,
+            scope = scope,
+            clock = clock,
+            coordinator = coordinator,
+            prefs = prefs,
+            hondaKeyStore = HondaKeyStore(app),
+            gattConnector = { device, callback ->
+                cb = callback
+                device.connectGatt(app, false, callback, BluetoothDevice.TRANSPORT_LE).also { gatt = it }
+            },
+            characteristicWriter = { _, _, _, _ -> true },
+            servicesProvider = { listOf(svc) },
+            mtuRequester = { _, _ -> true },
+            serviceDiscoverer = { true }
+        )
+        try {
+            link.connect(mac)
+            val activeGatt = gatt!!
+            val activeCb = cb!!
+            activeCb.onConnectionStateChange(activeGatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+            scope.runCurrent()
+            activeCb.onMtuChanged(activeGatt, 185, BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            activeCb.onServicesDiscovered(activeGatt, BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            assertTrue("Expected paired Tripper Ready, got ${link.state.value}", link.state.value.isReady)
+
+            link.requestPairingCodeAgain()
+            assertEquals(BikeLinkState.NeedsCode(wasWrong = false), link.state.value)
+            val lifecycleField = AndroidBleLink::class.java.getDeclaredField("lifecycle").apply { isAccessible = true }
+            val lifecycle = lifecycleField.get(link) as com.clusternav.core.link.BikeLinkLifecycle
+            assertEquals("resetValidation must clear validatedEpoch so re-pairing can mark Ready", null, lifecycle.validatedEpoch)
+        } finally {
+            link.close()
+        }
+    }
 }

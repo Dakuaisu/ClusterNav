@@ -20,12 +20,27 @@ class TripperGattServer(
     @Volatile
     private var server: BluetoothGattServer? = null
 
+    val isOpen: Boolean
+        get() = server != null
+
     @SuppressLint("MissingPermission")
-    fun open() {
-        if (server != null) return
-        val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager ?: return
+    fun open(): Boolean {
+        if (server != null) return true
+        val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager ?: return false
+        var createdRef: BluetoothGattServer? = null
         val gattServer = runCatching {
             manager.openGattServer(context, object : BluetoothGattServerCallback() {
+                override fun onServiceAdded(status: Int, service: BluetoothGattService?) {
+                    if (status != BluetoothGatt.GATT_SUCCESS) {
+                        val existing = createdRef ?: return
+                        if (server === existing) {
+                            server = null
+                        }
+                        runCatching { existing.clearServices() }
+                        runCatching { existing.close() }
+                    }
+                }
+
                 override fun onCharacteristicWriteRequest(
                     device: BluetoothDevice,
                     requestId: Int,
@@ -51,7 +66,8 @@ class TripperGattServer(
                     }
                 }
             })
-        }.getOrNull() ?: return
+        }.getOrNull() ?: return false
+        createdRef = gattServer
         val service = BluetoothGattService(UUID.fromString(SERVICE_UUID), BluetoothGattService.SERVICE_TYPE_PRIMARY)
         val characteristic = BluetoothGattCharacteristic(
             UUID.fromString(ANSWER_CHARACTERISTIC),
@@ -66,7 +82,9 @@ class TripperGattServer(
             server = null
             runCatching { gattServer.clearServices() }
             runCatching { gattServer.close() }
+            return false
         }
+        return true
     }
 
     @SuppressLint("MissingPermission")

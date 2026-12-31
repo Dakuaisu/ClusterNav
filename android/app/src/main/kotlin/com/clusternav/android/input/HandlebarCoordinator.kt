@@ -23,11 +23,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class HandlebarCoordinator(
     context: Context,
     private val clock: RideClock,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    private val ioExecutor: ExecutorService = Executors.newSingleThreadExecutor()
 ) {
     private val file = File(context.noBackupFilesDir, "handlebar-bindings.json")
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -85,6 +90,9 @@ class HandlebarCoordinator(
             return false
         }
         val button = buttonForKeyCode(event.keyCode) ?: return false
+        if (learningMode && isUiNavigationKey(event.keyCode)) {
+            return false
+        }
         if (!learningMode && HandlebarPress.entries.none { _bindings.value.action(button, it) != null }) {
             return false
         }
@@ -134,20 +142,31 @@ class HandlebarCoordinator(
     fun setBinding(action: RiderAction?, button: HandlebarButton, press: HandlebarPress) {
         val next = _bindings.value.setting(action, button, press)
         _bindings.value = next
-        try {
-            SafeFileIO.writeTextAtomic(file, json.encodeToString(HandlebarBindings.serializer(), next))
-            _problem.value = null
-        } catch (_: Exception) {
-            _problem.value = "Couldn't save handlebar button settings."
+        val encoded = json.encodeToString(HandlebarBindings.serializer(), next)
+        ioExecutor.execute {
+            try {
+                SafeFileIO.writeTextAtomic(file, encoded)
+                _problem.value = null
+            } catch (_: Exception) {
+                _problem.value = "Couldn't save handlebar button settings."
+            }
         }
     }
 
     fun resetBindings() {
         _bindings.value = HandlebarBindings()
         _problem.value = null
-        if (file.exists() && !file.delete()) {
-            _problem.value = "Couldn't remove handlebar button settings."
+        ioExecutor.execute {
+            if (SafeFileIO.existsAtomic(file) && !SafeFileIO.deleteAtomic(file)) {
+                _problem.value = "Couldn't remove handlebar button settings."
+            }
         }
+    }
+
+    internal fun awaitPendingWrites() {
+        val latch = CountDownLatch(1)
+        ioExecutor.execute { latch.countDown() }
+        latch.await(5, TimeUnit.SECONDS)
     }
 
     private fun processEvent(event: HandlebarEvent) {
@@ -194,6 +213,19 @@ class HandlebarCoordinator(
     companion object {
         const val PREFS_NAME = "clusternav_handlebar"
         const val KEY_USES_DASHBOARD = "usesDashboardButtons"
+
+        private fun isUiNavigationKey(keyCode: Int): Boolean = when (keyCode) {
+            KeyEvent.KEYCODE_ESCAPE,
+            KeyEvent.KEYCODE_BACK,
+            KeyEvent.KEYCODE_TAB,
+            KeyEvent.KEYCODE_DPAD_UP,
+            KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_NUMPAD_ENTER -> true
+            else -> false
+        }
 
         fun buttonForKeyCode(keyCode: Int): HandlebarButton? = when (keyCode) {
             in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z ->

@@ -117,7 +117,7 @@ class DashboardInspector(
             override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
                 scope.launch {
                     val active = this@DashboardInspector.gatt
-                    if (epoch != readEpoch || (active != null && g !== active)) {
+                    if (epoch != readEpoch || _step.value != Step.Reading || (active != null && g !== active)) {
                         runCatching { g.close() }
                         return@launch
                     }
@@ -143,7 +143,7 @@ class DashboardInspector(
             override fun onMtuChanged(g: BluetoothGatt, newMtu: Int, status: Int) {
                 scope.launch {
                     val active = this@DashboardInspector.gatt
-                    if (epoch != readEpoch || (active != null && g !== active)) {
+                    if (epoch != readEpoch || _step.value != Step.Reading || (active != null && g !== active)) {
                         runCatching { g.close() }
                         return@launch
                     }
@@ -160,7 +160,7 @@ class DashboardInspector(
             override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
                 scope.launch {
                     val active = this@DashboardInspector.gatt
-                    if (epoch != readEpoch || (active != null && g !== active)) {
+                    if (epoch != readEpoch || _step.value != Step.Reading || (active != null && g !== active)) {
                         runCatching { g.close() }
                         return@launch
                     }
