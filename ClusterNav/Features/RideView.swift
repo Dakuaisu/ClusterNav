@@ -348,6 +348,9 @@ private struct RouteChoice: View {
 
         if !model.weather.forecasts.isEmpty {
             Section("Weather along the route") {
+                Text(WeatherPresentation.disclaimer)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                 WeatherForecastChips(forecasts: model.weather.forecasts, identifier: "weatherPreview")
                 WeatherAttribution(identifier: "weatherPreviewAttribution")
             }
