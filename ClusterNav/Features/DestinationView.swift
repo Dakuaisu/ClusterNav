@@ -222,7 +222,7 @@ struct DestinationPicker: View {
                 } header: {
                     Text("Ride plans")
                 } footer: {
-                    Text("A plan keeps the destination, stops and route choices. The route itself is calculated fresh from where you are, and Avoid tolls and Avoid highways are set to the plan's choices. Sharing sends the places and their names; a friend opens the file in ClusterNav.")
+                    Text("A plan keeps the destination, stops and route choices. The route is calculated again from where you are. Sharing sends the places, their names and route preferences; a friend opens the file in ClusterNav.")
                 }
             }
 
