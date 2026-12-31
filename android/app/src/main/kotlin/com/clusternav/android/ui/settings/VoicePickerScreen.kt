@@ -97,6 +97,21 @@ fun VoicePickerScreen(
                     )
                 }
             }
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text("Helmet headsets", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Keep your headset firmware up to date. Look for Audio Multitasking on Sena or Parallel Audio Streaming on Cardo. Helmet wake settings have not been checked on a Cardo or Sena or tried on the road.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
             items(voices, key = { it.name }) { info ->
                 Card(
                     modifier = Modifier

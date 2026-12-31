@@ -884,6 +884,8 @@ private fun AppShell(
                         onRoutePreferencesChanged = { tolls, highways ->
                             container.ownNavigation.updateRoutePreferences(tolls, highways)
                         },
+                        onSetAnnouncesArrivals = { container.groupRide.setAnnouncesArrivals(it) },
+                        voiceOutputDescription = container.voiceGuide.outputDescription.collectAsState().value,
                         onBack = { sub = SubScreen.NONE }
                     )
                     SubScreen.VOICE_PICKER -> VoicePickerScreen(

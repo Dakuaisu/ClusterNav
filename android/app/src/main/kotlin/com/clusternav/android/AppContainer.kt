@@ -236,6 +236,17 @@ class AppContainer(
         groupRide.onDiagnosticsEvent = { event ->
             diagnosticsLog.record(event, clock.now)
         }
+        groupRide.ownStopsProvider = {
+            val state = ownNavigation.ui.value
+            val remaining = if (state.phase == OwnRidePhase.AT_STOP) state.stops.drop(1) else state.stops
+            remaining.map {
+                com.clusternav.core.group.GroupArrivalWatch.Place(
+                    it.coordinate,
+                    it.label.ifBlank { "a stop" }
+                )
+            }
+        }
+        groupRide.setAnnouncesArrivals(settingsStore.settings.value.groupAnnouncesArrivals)
         registerNetworkDiagnostics()
         locationSource.addSampleListener { sample -> parkedBikeCoordinator.moved(sample) }
         appScope.launch {

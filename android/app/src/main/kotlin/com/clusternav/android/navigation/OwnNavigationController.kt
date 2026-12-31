@@ -327,7 +327,9 @@ class OwnNavigationController(
             style = s.voiceStyle,
             voiceName = s.voiceName,
             languageCode = s.voiceLanguageCode,
-            allowSpeakerFallback = s.allowSpeakerFallback
+            allowSpeakerFallback = s.allowSpeakerFallback,
+            headsetWake = s.headsetWake,
+            headsetWakeLeadMs = s.headsetWakeLeadMs
         )
         _ui.value = _ui.value.copy(voiceEnabled = s.voiceEnabled)
         engine?.setDrivingSide(s.drivingSide.resolved())

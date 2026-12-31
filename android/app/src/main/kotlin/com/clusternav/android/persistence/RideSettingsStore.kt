@@ -3,6 +3,7 @@ package com.clusternav.android.persistence
 import android.content.Context
 import androidx.core.content.edit
 import com.clusternav.core.guidance.DrivingSidePreference
+import com.clusternav.core.guidance.HeadsetWake
 import com.clusternav.core.guidance.VoiceStyle
 import com.clusternav.core.navigation.NavigationMode
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,6 +14,9 @@ data class RideSettings(
     val navigationMode: NavigationMode = NavigationMode.OWN_NAVIGATION,
     val voiceEnabled: Boolean = true,
     val voiceStyle: VoiceStyle = VoiceStyle.DETAILED,
+    val headsetWake: HeadsetWake = HeadsetWake.CHIME,
+    val headsetWakeLeadMs: Int = HeadsetWake.DEFAULT_LEAD_MS,
+    val groupAnnouncesArrivals: Boolean = false,
     val voiceName: String? = null,
     val voiceLanguageCode: String? = null,
     val allowSpeakerFallback: Boolean = true,
@@ -54,6 +58,10 @@ class RideSettingsStore(context: Context) {
         voiceStyle = runCatching {
             VoiceStyle.valueOf(prefs.getString("voiceStyle", VoiceStyle.DETAILED.name)!!)
         }.getOrDefault(VoiceStyle.DETAILED),
+        headsetWake = readHeadsetWake(),
+        headsetWakeLeadMs = prefs.getInt("headsetWakeLeadMilliseconds", HeadsetWake.DEFAULT_LEAD_MS)
+            .takeIf { it in HeadsetWake.ALLOWED_LEAD_MS } ?: HeadsetWake.DEFAULT_LEAD_MS,
+        groupAnnouncesArrivals = prefs.getBoolean("groupAnnouncesArrivals", false),
         voiceName = prefs.getString("voiceName", null),
         voiceLanguageCode = prefs.getString("voiceLanguageCode", null),
         allowSpeakerFallback = prefs.getBoolean("allowSpeakerFallback", true),
@@ -83,6 +91,9 @@ class RideSettingsStore(context: Context) {
             putString("navigationMode", s.navigationMode.name)
             putBoolean("voiceEnabled", s.voiceEnabled)
             putString("voiceStyle", s.voiceStyle.name)
+            putString("headsetWake", s.headsetWake.name)
+            putInt("headsetWakeLeadMilliseconds", s.headsetWakeLeadMs)
+            putBoolean("groupAnnouncesArrivals", s.groupAnnouncesArrivals)
             putString("voiceName", s.voiceName)
             putString("voiceLanguageCode", s.voiceLanguageCode)
             putBoolean("allowSpeakerFallback", s.allowSpeakerFallback)
@@ -103,6 +114,18 @@ class RideSettingsStore(context: Context) {
             putBoolean("notificationCaptureEnabled", s.notificationCaptureEnabled)
             putBoolean("onboardingDone", s.onboardingDone)
             putBoolean("notificationConsentAccepted", s.notificationConsentAccepted)
+        }
+    }
+
+    private fun readHeadsetWake(): HeadsetWake {
+        val stored = prefs.getString("headsetWake", null)
+        if (stored != null) {
+            return runCatching { HeadsetWake.valueOf(stored) }.getOrDefault(HeadsetWake.CHIME)
+        }
+        return if (prefs.contains("chimesBeforeDirections")) {
+            if (prefs.getBoolean("chimesBeforeDirections", true)) HeadsetWake.CHIME else HeadsetWake.OFF
+        } else {
+            HeadsetWake.CHIME
         }
     }
 }

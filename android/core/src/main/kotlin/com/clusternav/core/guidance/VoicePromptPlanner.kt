@@ -19,7 +19,20 @@ import kotlin.time.Duration.Companion.seconds
 @Serializable
 enum class VoiceStyle {
     DETAILED,
-    CONCISE
+    CONCISE,
+    ESSENTIAL
+}
+
+@Serializable
+enum class HeadsetWake(val title: String) {
+    OFF("Off"),
+    SILENT("Silent"),
+    CHIME("Chime");
+
+    companion object {
+        val ALLOWED_LEAD_MS = listOf(200, 300, 600)
+        const val DEFAULT_LEAD_MS = 600
+    }
 }
 
 data class VoicePrompt(
@@ -64,6 +77,12 @@ class VoicePromptPlanner(
     private fun spoken(metres: Int): String = Companion.spoken(metres, language)
 
     fun prompt(snapshot: NavigationSnapshot): String? = next(snapshot)?.text
+
+    fun unheard(sequence: Int?) {
+        if (style == VoiceStyle.ESSENTIAL && sequence != null && step?.sequence == sequence) {
+            stage = Stage.NONE
+        }
+    }
 
     fun next(snapshot: NavigationSnapshot): VoicePrompt? {
         val status = snapshot.state != NavigationState.Active
@@ -165,9 +184,19 @@ class VoicePromptPlanner(
             val text = phrase(next)
 
             if (next.maneuver == Maneuver.STRAIGHT) {
+                if (style == VoiceStyle.ESSENTIAL) return null
                 if (stage != Stage.NONE || d < 1_000) return null
                 stage = Stage.NOW
                 return straight(d)
+            }
+            if (style == VoiceStyle.ESSENTIAL) {
+                if (d > ESSENTIAL_METRES || stage != Stage.NONE) return null
+                stage = Stage.NOW
+                return if (d <= NOW_METRES) {
+                    now(snapshot, next)
+                } else {
+                    ahead(d, text + chained(snapshot))
+                }
             }
             if (d <= NOW_METRES) {
                 if (stage >= Stage.NOW) return null
@@ -202,6 +231,7 @@ class VoicePromptPlanner(
         const val FAR_METRES = 1_200
         const val FAR_FLOOR_METRES = 700
         const val MID_METRES = 300
+        const val ESSENTIAL_METRES = 200
         const val NOW_METRES = 60
         private val FOUND_FOR: Duration = 15.seconds
 

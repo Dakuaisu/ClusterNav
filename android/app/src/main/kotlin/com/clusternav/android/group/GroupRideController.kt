@@ -7,10 +7,12 @@ import com.clusternav.android.location.AndroidLocationSource
 import com.clusternav.android.location.LocationOwner
 import com.clusternav.android.persistence.SafeFileIO
 import com.clusternav.android.voice.AndroidVoiceGuide
+import com.clusternav.android.voice.VoiceImportance
 import com.clusternav.core.destinations.Coordinate
 import com.clusternav.core.diagnostics.DiagnosticsLog
 import com.clusternav.core.domain.MonotonicInstant
 import com.clusternav.core.domain.RideClock
+import com.clusternav.core.group.GroupArrivalWatch
 import com.clusternav.core.group.GroupGap
 import com.clusternav.core.group.GroupInvite
 import com.clusternav.core.group.GroupLink
@@ -143,6 +145,8 @@ class GroupRideController(
     private var calls = mutableListOf<Pair<UUID, String>>()
     private var apartSince = mutableMapOf<UUID, MonotonicInstant>()
     private var warnedRiders = mutableSetOf<UUID>()
+    private val arrivalWatch = GroupArrivalWatch()
+    private var announcesArrivals: Boolean = prefs.getBoolean("groupAnnouncesArrivals", false)
     private var loopJob: Job? = null
 
     private val initialWarn = prefs.getFloat("warnMetres", 2_000f).toDouble()
@@ -160,6 +164,14 @@ class GroupRideController(
     var onHelpChanged: ((Boolean) -> Unit)? = null
     var onDiagnosticsEvent: ((DiagnosticsLog.Event) -> Unit)? = null
     var routeProgressProvider: () -> Pair<com.clusternav.core.routing.RouteLine, Double>? = { null }
+    var ownStopsProvider: () -> List<GroupArrivalWatch.Place> = { emptyList() }
+    var speaksGroupNews: () -> Boolean = { true }
+
+    fun setAnnouncesArrivals(enabled: Boolean) {
+        announcesArrivals = enabled
+        prefs.edit { putBoolean("groupAnnouncesArrivals", enabled) }
+        if (!enabled) arrivalWatch.reset()
+    }
 
     init {
         location.addAdmittedFixListener { fix ->
@@ -406,6 +418,7 @@ class GroupRideController(
         }
         transport.disconnect()
         location.release(LocationOwner.GROUP)
+        arrivalWatch.reset()
         loopJob?.cancel()
         loopJob = null
         endsAt = null
@@ -538,6 +551,7 @@ class GroupRideController(
                 }
                 roster.prune(clock.now)
                 forgetOldNote()
+                checkArrivals()
                 updateDerivedState()
                 sendIfDue()
                 delay(TICK_INTERVAL_MS)
@@ -688,8 +702,20 @@ class GroupRideController(
         val events = roster.receive(msg, heldFor, clock.now)
         for (ev in events) {
             when (ev) {
-                is GroupRoster.Event.Joined -> voice.speakLine("${ev.name} joined the group.", "${ev.name} se unió al grupo.")
-                is GroupRoster.Event.Left -> voice.speakLine("${ev.name} left the group.", "${ev.name} salió del grupo.")
+                is GroupRoster.Event.Joined -> if (speaksGroupNews()) {
+                    voice.announce(
+                        "${ev.name} joined the group.",
+                        "${ev.name} se unió al grupo.",
+                        importance = VoiceImportance.ROUTINE
+                    )
+                }
+                is GroupRoster.Event.Left -> if (speaksGroupNews()) {
+                    voice.announce(
+                        "${ev.name} left the group.",
+                        "${ev.name} salió del grupo.",
+                        importance = VoiceImportance.ROUTINE
+                    )
+                }
                 is GroupRoster.Event.Note -> {
                     val label = when (ev.kind) {
                         GroupQuickNote.FUEL -> "stopping for fuel"
@@ -716,7 +742,19 @@ class GroupRideController(
                     } else if (calls.isEmpty()) {
                         _ui.value = _ui.value.copy(latestAlert = text)
                     }
-                    voice.speakLine("${ev.name} says $label.", "${ev.name}: $label.", interrupt = ev.kind == GroupQuickNote.HELP)
+                    if (speaksGroupNews()) {
+                        val isHelp = ev.kind == GroupQuickNote.HELP
+                        voice.announce(
+                            "${ev.name} says $label.",
+                            "${ev.name}: $label.",
+                            importance = if (isHelp) VoiceImportance.URGENT else VoiceImportance.ROUTINE,
+                            whileRelevant = if (isHelp) {
+                                { calls.any { it.first == ev.riderId } }
+                            } else {
+                                null
+                            }
+                        )
+                    }
                 }
                 is GroupRoster.Event.Meet -> {
                     _ui.value = _ui.value.copy(meetIsWaiting = false)
@@ -733,7 +771,31 @@ class GroupRideController(
                 }
             }
         }
+        checkArrivals()
         updateDerivedState()
+    }
+
+    private fun checkArrivals() {
+        if (!announcesArrivals) return
+        val places = buildList {
+            addAll(ownStopsProvider())
+            roster.meet?.at?.let { add(GroupArrivalWatch.Place(it, "the meeting point")) }
+            roster.plan?.places?.forEach { p ->
+                add(GroupArrivalWatch.Place(p.at, p.label.ifBlank { "a stop" }))
+            }
+            offeredPlan?.places?.forEach { p ->
+                add(GroupArrivalWatch.Place(p.at, p.label.ifBlank { "a stop" }))
+            }
+        }.distinct()
+        if (places.isEmpty()) return
+        for (arrival in arrivalWatch.check(roster.riders, places, clock.now)) {
+            if (calls.isEmpty()) {
+                _ui.value = _ui.value.copy(latestAlert = arrival.english)
+            }
+            if (speaksGroupNews()) {
+                voice.announce(arrival.english, arrival.spanish, importance = VoiceImportance.ROUTINE)
+            }
+        }
     }
 
     private fun updateDerivedState() {

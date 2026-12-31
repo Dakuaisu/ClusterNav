@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import com.clusternav.android.persistence.RideSettingsStore
 import com.clusternav.core.diagnostics.DiagnosticsLog
 import com.clusternav.core.guidance.DrivingSidePreference
+import com.clusternav.core.guidance.HeadsetWake
 import com.clusternav.core.guidance.VoiceStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -59,6 +60,8 @@ fun RideSettingsScreen(
     onSetRecoveryEnabled: ((Boolean) -> Unit)? = null,
     onSetRememberDestinations: ((Boolean) -> Unit)? = null,
     onRoutePreferencesChanged: ((Boolean, Boolean) -> Unit)? = null,
+    onSetAnnouncesArrivals: ((Boolean) -> Unit)? = null,
+    voiceOutputDescription: String? = null,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -93,26 +96,71 @@ fun RideSettingsScreen(
                         onSettingsChanged()
                     }
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        SegmentedButton(
-                            selected = s.voiceStyle == VoiceStyle.DETAILED,
-                            onClick = {
-                                settingsStore.update { it.copy(voiceStyle = VoiceStyle.DETAILED) }
-                                onSettingsChanged()
-                            },
-                            shape = SegmentedButtonDefaults.itemShape(0, 2)
-                        ) { Text("Detailed") }
-                        SegmentedButton(
-                            selected = s.voiceStyle == VoiceStyle.CONCISE,
-                            onClick = {
-                                settingsStore.update { it.copy(voiceStyle = VoiceStyle.CONCISE) }
-                                onSettingsChanged()
-                            },
-                            shape = SegmentedButtonDefaults.itemShape(1, 2)
-                        ) { Text("Concise") }
+                        listOf(
+                            VoiceStyle.DETAILED to "Detailed",
+                            VoiceStyle.CONCISE to "Concise",
+                            VoiceStyle.ESSENTIAL to "Essential"
+                        ).forEachIndexed { idx, (style, label) ->
+                            SegmentedButton(
+                                selected = s.voiceStyle == style,
+                                enabled = s.voiceEnabled,
+                                onClick = {
+                                    settingsStore.update { it.copy(voiceStyle = style) }
+                                    onSettingsChanged()
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(idx, 3)
+                            ) { Text(label) }
+                        }
+                    }
+                    Text("Headset wake", style = MaterialTheme.typography.titleSmall)
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        HeadsetWake.entries.forEachIndexed { idx, wake ->
+                            SegmentedButton(
+                                selected = s.headsetWake == wake,
+                                enabled = s.voiceEnabled,
+                                onClick = {
+                                    settingsStore.update { it.copy(headsetWake = wake) }
+                                    onSettingsChanged()
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(idx, 3)
+                            ) { Text(wake.title) }
+                        }
+                    }
+                    Text("Lead time", style = MaterialTheme.typography.titleSmall)
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        HeadsetWake.ALLOWED_LEAD_MS.forEachIndexed { idx, ms ->
+                            SegmentedButton(
+                                selected = s.headsetWakeLeadMs == ms,
+                                enabled = s.voiceEnabled && s.headsetWake != HeadsetWake.OFF,
+                                onClick = {
+                                    settingsStore.update { it.copy(headsetWakeLeadMs = ms) }
+                                    onSettingsChanged()
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(idx, 3)
+                            ) { Text("${ms / 1000.0} s") }
+                        }
+                    }
+                    if (!voiceOutputDescription.isNullOrBlank()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Plays through", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                voiceOutputDescription,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                     ToggleRow("Allow speaker without headset", "Keep speaking if headphones disconnect.", s.allowSpeakerFallback) {
                         settingsStore.update { it.copy(allowSpeakerFallback = !it.allowSpeakerFallback) }
                         onSettingsChanged()
+                    }
+                    ToggleRow("Announce arrivals", "Speak when a friend reaches the meeting point or a stop. Skipped in Essential mode.", s.groupAnnouncesArrivals) {
+                        val next = !s.groupAnnouncesArrivals
+                        settingsStore.update { it.copy(groupAnnouncesArrivals = next) }
+                        onSetAnnouncesArrivals?.invoke(next)
                     }
                     LinkRow("Choose voice", friendlyVoiceLabel(s.voiceName, s.voiceLanguageCode), onOpenVoicePicker)
                 }
