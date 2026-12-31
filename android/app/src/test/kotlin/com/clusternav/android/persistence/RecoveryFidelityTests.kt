@@ -107,6 +107,35 @@ class RecoveryFidelityTests {
         assertNull(future.pendingOffer(nowMs))
         assertTrue(future.isBlocked)
         future.discard()
+
+        // Empty or malformed JSON objects must be treated as damaged, not empty legacy journals
+        for (bad in listOf("{}", """{"garbage":123}""", """{"schemaVersion":1}""")) {
+            journalFile.writeText(bad)
+            val badStore = RecoveryStore(dir, isEnabled = { true })
+            assertNull("Malformed payload $bad must not offer recovery", badStore.pendingOffer(nowMs))
+            assertTrue("Malformed payload $bad must set isBlocked", badStore.isBlocked)
+            assertEquals("Malformed payload $bad must not be overwritten", bad, journalFile.readText())
+            badStore.recordCommitted(ride1, nowMs, nowMs)
+            assertEquals("Malformed payload $bad must not be overwritten on write", bad, journalFile.readText())
+            badStore.discard()
+            assertFalse(badStore.isBlocked)
+        }
+
+        // Valid unwrapped legacy journal still loads cleanly
+        val legacyJournal = RecoveryJournal(
+            lastCommitted = com.clusternav.core.session.RideIntent(
+                context = ride1,
+                startedAtMs = nowMs - 60_000L,
+                checkpointAtMs = nowMs - 10_000L
+            )
+        )
+        val legacyJson = kotlinx.serialization.json.Json { encodeDefaults = true }
+            .encodeToString(RecoveryJournal.serializer(), legacyJournal)
+        journalFile.writeText(legacyJson)
+        val legacyStore = RecoveryStore(dir, isEnabled = { true })
+        assertFalse("Valid legacy journal should load", legacyStore.isBlocked)
+        assertNotNull("Valid legacy journal should offer recovery", legacyStore.pendingOffer(nowMs))
+        legacyStore.discard()
         assertEquals(RecoveryJournal.SCHEMA_VERSION, 1)
     }
 

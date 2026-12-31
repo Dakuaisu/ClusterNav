@@ -13,6 +13,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
 import java.io.File
 
 class RecoveryStore(
@@ -25,8 +29,8 @@ class RecoveryStore(
 
     @Serializable
     private data class WrappedJournal(
-        val schemaVersion: Int = RecoveryJournal.SCHEMA_VERSION,
-        val journal: RecoveryJournal = RecoveryJournal()
+        val schemaVersion: Int,
+        val journal: RecoveryJournal
     )
 
     @Serializable
@@ -76,35 +80,41 @@ class RecoveryStore(
             return RecoveryJournal()
         }
         return try {
-            val wrapped = json.decodeFromString(WrappedJournal.serializer(), text)
-            if (wrapped.schemaVersion != RecoveryJournal.SCHEMA_VERSION) {
-                _isBlocked = true
-                _problem.value = "A saved ride from a newer version can't be read. Discard it to continue."
-                RecoveryJournal()
-            } else {
+            val obj = json.parseToJsonElement(text) as? JsonObject ?: return markDamaged()
+            val hasSchema = obj.containsKey("schemaVersion")
+            if (hasSchema) {
+                val version = (obj["schemaVersion"] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull
+                    ?: return markDamaged()
+                if (version != RecoveryJournal.SCHEMA_VERSION) {
+                    _isBlocked = true
+                    _problem.value = "A saved ride from a newer version can't be read. Discard it to continue."
+                    return RecoveryJournal()
+                }
+                val journalObj = obj["journal"] as? JsonObject ?: return markDamaged()
+                val journal = json.decodeFromJsonElement(RecoveryJournal.serializer(), journalObj)
                 _isBlocked = false
                 _problem.value = null
-                wrapped.journal
+                journal
+            } else {
+                val hasLegacyCommitted = obj["lastCommitted"]?.let { it is JsonObject || it === JsonNull } == true
+                val hasLegacyPending = obj["pendingStart"]?.let { it is JsonObject || it === JsonNull } == true
+                if (!hasLegacyCommitted && !hasLegacyPending) {
+                    return markDamaged()
+                }
+                val legacy = json.decodeFromJsonElement(RecoveryJournal.serializer(), obj)
+                _isBlocked = false
+                _problem.value = null
+                legacy
             }
         } catch (_: Exception) {
-            // Fall back to unwrapped legacy journal ONLY if it decodes cleanly with at least one known field.
-            try {
-                if (text.contains("\"lastCommitted\"") || text.contains("\"pendingStart\"")) {
-                    val legacy = json.decodeFromString(RecoveryJournal.serializer(), text)
-                    _isBlocked = false
-                    _problem.value = null
-                    legacy
-                } else {
-                    _isBlocked = true
-                    _problem.value = "The saved ride was damaged. Discard it to continue."
-                    RecoveryJournal()
-                }
-            } catch (_: Exception) {
-                _isBlocked = true
-                _problem.value = "The saved ride was damaged. Discard it to continue."
-                RecoveryJournal()
-            }
+            markDamaged()
         }
+    }
+
+    private fun markDamaged(): RecoveryJournal {
+        _isBlocked = true
+        _problem.value = "The saved ride was damaged. Discard it to continue."
+        return RecoveryJournal()
     }
 
     fun pendingOffer(nowMs: Long): RecoveryOffer? {
@@ -208,7 +218,10 @@ class RecoveryStore(
         try {
             SafeFileIO.writeTextAtomic(
                 file,
-                json.encodeToString(WrappedJournal.serializer(), WrappedJournal(journal = journal))
+                json.encodeToString(
+                    WrappedJournal.serializer(),
+                    WrappedJournal(schemaVersion = RecoveryJournal.SCHEMA_VERSION, journal = journal)
+                )
             )
             _problem.value = null
         } catch (_: Exception) {
