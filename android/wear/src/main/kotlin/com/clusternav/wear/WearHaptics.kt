@@ -1,7 +1,9 @@
 package com.clusternav.wear
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.os.Build
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -31,8 +33,18 @@ class AndroidWearHapticPlayer(context: Context) : WearHapticPlayer {
                 VibrationEffect.createWaveform(longArrayOf(0, 350, 100, 350), -1)
             WatchHaptic.SUCCESS -> VibrationEffect.createWaveform(longArrayOf(0, 100, 50, 200), -1)
         }
+        val isAlarm = haptic == WatchHaptic.CRASH || haptic == WatchHaptic.FAILURE
         try {
-            vib.vibrate(effect)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val usage = if (isAlarm) VibrationAttributes.USAGE_ALARM else VibrationAttributes.USAGE_NOTIFICATION
+                val attrs = VibrationAttributes.Builder().setUsage(usage).build()
+                vib.vibrate(effect, attrs)
+            } else {
+                val usage = if (isAlarm) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_NOTIFICATION
+                val attrs = AudioAttributes.Builder().setUsage(usage).build()
+                @Suppress("DEPRECATION")
+                vib.vibrate(effect, attrs)
+            }
         } catch (_: Exception) {
         }
     }

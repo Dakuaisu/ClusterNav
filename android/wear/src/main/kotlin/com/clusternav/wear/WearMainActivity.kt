@@ -1,46 +1,51 @@
 package com.clusternav.wear
 
 import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.lifecycle.lifecycleScope
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import androidx.wear.ambient.AmbientLifecycleObserver
 
 class WearMainActivity : ComponentActivity() {
-    private var permissionCallback: ((Boolean) -> Unit)? = null
     private lateinit var model: WearCompanionModel
+    private var isAmbient by mutableStateOf(false)
 
-    private val permissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { result ->
-        val granted = result[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-            result[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        permissionCallback?.invoke(granted)
-        permissionCallback = null
-    }
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {}
+
+    private val ambientObserver = AmbientLifecycleObserver(
+        this,
+        object : AmbientLifecycleObserver.AmbientLifecycleCallback {
+            override fun onEnterAmbient(ambientDetails: AmbientLifecycleObserver.AmbientDetails) {
+                isAmbient = true
+            }
+
+            override fun onExitAmbient() {
+                isAmbient = false
+            }
+        }
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val nav = WearNavigationSession(
-            AndroidWearLocationPermission(this) { cb ->
-                permissionCallback = cb
-                permissionLauncher.launch(
-                    arrayOf(
-                        Manifest.permission.ACCESS_FINE_LOCATION,
-                        Manifest.permission.ACCESS_COARSE_LOCATION
-                    )
-                )
-            }
-        )
-        model = WearCompanionModel(
-            navigation = nav,
-            transport = PlayServicesWearTransport(this),
-            haptics = AndroidWearHapticPlayer(this),
-            scope = lifecycleScope
-        )
+        model = (application as WearApplication).container.model
+        lifecycle.addObserver(ambientObserver)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         setContent {
-            WearRideScreen(model)
+            WearRideScreen(model = model, isAmbient = isAmbient)
         }
     }
 
@@ -52,10 +57,5 @@ class WearMainActivity : ComponentActivity() {
     override fun onStop() {
         model.navigation.setForeground(false)
         super.onStop()
-    }
-
-    override fun onDestroy() {
-        model.stop()
-        super.onDestroy()
     }
 }

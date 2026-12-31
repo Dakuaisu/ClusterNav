@@ -91,7 +91,18 @@ data class WatchOkay(
     val incident: String,
     val sentAtMs: Long
 ) {
-    fun isFresh(nowMs: Long): Boolean = WatchTiming.isFresh(sentAtMs, nowMs)
+    fun isFresh(nowMs: Long): Boolean {
+        val ageMs = try {
+            Math.subtractExact(nowMs, sentAtMs)
+        } catch (_: ArithmeticException) {
+            return false
+        }
+        return ageMs in -MAX_OKAY_SKEW_MS..MAX_OKAY_SKEW_MS
+    }
+
+    companion object {
+        const val MAX_OKAY_SKEW_MS = 60_000L
+    }
 }
 
 @Serializable

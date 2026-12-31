@@ -27,11 +27,21 @@ class WatchCoordinator(
     private val stream = UUID.randomUUID().toString()
     private var revision: Long = 0L
     private var latest: WatchSnapshot? = null
+    private var lastSemanticKey: String? = null
+    private var lastPublishedAtMs: Long = Long.MIN_VALUE
+    private var lastCrashId: String? = null
+    private var lastSymbol: String? = null
+    private var lastArrived: Boolean = false
 
     init {
         companion.observeState { publish(it) }
         companion.observeEvents { send(it) }
         link.onOkay = { acknowledge(it) }
+        link.onReachabilityChanged = { reachable ->
+            if (reachable) {
+                latest?.let { link.update(it, urgent = it.crash != null) }
+            }
+        }
         publish(companion.state.value)
     }
 
@@ -74,6 +84,33 @@ class WatchCoordinator(
                 null
             }
         }
+        val semanticKey = listOf(
+            scope?.session.orEmpty(),
+            scope?.generation?.toString().orEmpty(),
+            symbol.orEmpty(),
+            distance.orEmpty(),
+            incident?.id.orEmpty(),
+            (incident?.deadlineMs != null).toString(),
+            arrived.toString()
+        ).joinToString("|")
+        val isSemanticChange = semanticKey != lastSemanticKey
+        val elapsedSinceLast = if (lastPublishedAtMs == Long.MIN_VALUE) {
+            Long.MAX_VALUE
+        } else {
+            wallMs - lastPublishedAtMs
+        }
+        if (!isSemanticChange && elapsedSinceLast in 0L until EXPIRY_REFRESH_MS) {
+            return
+        }
+        val urgent = incident?.id != lastCrashId ||
+            symbol != lastSymbol ||
+            arrived != lastArrived
+        lastSemanticKey = semanticKey
+        lastPublishedAtMs = wallMs
+        lastCrashId = incident?.id
+        lastSymbol = symbol
+        lastArrived = arrived
+
         revision += 1L
         val snapshot = WatchSnapshot(
             stream = stream,
@@ -87,7 +124,9 @@ class WatchCoordinator(
             confirmedArrival = if (arrived) true else null
         )
         latest = snapshot
-        link.update(snapshot)
+        if (link.isReachable) {
+            link.update(snapshot, urgent = urgent)
+        }
     }
 
     private fun send(events: List<CompanionFeed.Event>) {
@@ -118,6 +157,8 @@ class WatchCoordinator(
     }
 
     companion object {
+        const val EXPIRY_REFRESH_MS = 2_000L
+
         fun cueFor(event: CompanionFeed.Event): WatchCue? = when (event) {
             is CompanionFeed.Event.NewStep -> null
             is CompanionFeed.Event.Approach -> when (event.step.maneuver) {

@@ -127,7 +127,7 @@ class WatchCoordinatorTests {
         assertEquals(realId.toString(), link.updates.last().crash?.id)
 
         // Stale okay ignored.
-        link.onOkay?.invoke(WatchOkay(realId.toString(), clock.wallNowMs - 6_000L))
+        link.onOkay?.invoke(WatchOkay(realId.toString(), clock.wallNowMs - 61_000L))
         assertTrue(acked.isEmpty())
 
         // Rehearsal ignored.

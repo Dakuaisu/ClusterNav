@@ -6,15 +6,13 @@ import android.os.Looper
 import com.clusternav.core.watch.WatchCodec
 import com.clusternav.core.watch.WatchMessage
 import com.clusternav.core.watch.WatchOkay
-import com.google.android.gms.wearable.DataClient
+import com.google.android.gms.wearable.CapabilityClient
+import com.google.android.gms.wearable.CapabilityInfo
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
-import com.google.android.gms.wearable.DataMapItem
-import com.google.android.gms.wearable.MessageClient
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
-import java.util.concurrent.CopyOnWriteArraySet
 
 interface WearTransport {
     var onMessage: ((WatchMessage) -> Unit)?
@@ -25,39 +23,37 @@ interface WearTransport {
     fun sendOkay(okay: WatchOkay): Boolean
 }
 
-internal object WearMessageBus {
-    private val listeners = CopyOnWriteArraySet<(WatchMessage) -> Unit>()
-
-    fun register(listener: (WatchMessage) -> Unit) {
-        listeners.add(listener)
-    }
-
-    fun unregister(listener: (WatchMessage) -> Unit) {
-        listeners.remove(listener)
-    }
-
-    fun dispatch(message: WatchMessage) {
-        listeners.forEach { it(message) }
-    }
-}
-
 class WearDataListenerService : WearableListenerService() {
     override fun onDataChanged(dataEvents: DataEventBuffer) {
-        for (event in dataEvents) {
-            if (event.type == DataEvent.TYPE_CHANGED && event.dataItem.uri.path == PATH_SNAPSHOT) {
-                val data = event.dataItem.data ?: continue
-                WatchCodec.decode(data)?.let { WearMessageBus.dispatch(it) }
+        val app = application as? WearApplication
+        try {
+            if (app == null) return
+            for (event in dataEvents) {
+                if (event.type == DataEvent.TYPE_CHANGED && event.dataItem.uri.path == PATH_SNAPSHOT) {
+                    val data = event.dataItem.data ?: continue
+                    val nodeId = event.dataItem.uri.host?.takeIf { it.isNotBlank() }
+                    WatchCodec.decode(data)?.let { msg ->
+                        app.container.transport.deliverMessage(msg, nodeId)
+                    }
+                }
             }
+        } finally {
+            dataEvents.release()
         }
     }
 
     override fun onMessageReceived(messageEvent: MessageEvent) {
+        val app = application as? WearApplication ?: return
         if (messageEvent.path == PATH_SNAPSHOT || messageEvent.path == PATH_EVENT) {
-            WatchCodec.decode(messageEvent.data)?.let { WearMessageBus.dispatch(it) }
+            val sender = messageEvent.sourceNodeId.takeIf { it.isNotBlank() }
+            WatchCodec.decode(messageEvent.data)?.let { msg ->
+                app.container.transport.deliverMessage(msg, sender)
+            }
         }
     }
 
     companion object {
+        const val PHONE_CAPABILITY = "clusternav_phone"
         const val PATH_SNAPSHOT = "/clusternav/snapshot"
         const val PATH_EVENT = "/clusternav/event"
         const val PATH_OKAY = "/clusternav/okay"
@@ -66,60 +62,124 @@ class WearDataListenerService : WearableListenerService() {
 
 class PlayServicesWearTransport(context: Context) :
     WearTransport,
-    MessageClient.OnMessageReceivedListener,
-    DataClient.OnDataChangedListener {
+    CapabilityClient.OnCapabilityChangedListener {
 
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
     private val dataClient by lazy { Wearable.getDataClient(appContext) }
     private val messageClient by lazy { Wearable.getMessageClient(appContext) }
     private val nodeClient by lazy { Wearable.getNodeClient(appContext) }
+    private val capabilityClient by lazy { Wearable.getCapabilityClient(appContext) }
+
+    @Volatile
     private var reachableNodes: List<String> = emptyList()
-    private val busListener: (WatchMessage) -> Unit = { msg ->
-        mainHandler.post { onMessage?.invoke(msg) }
-    }
+    @Volatile
+    private var lastSenderNodeId: String? = null
+    @Volatile
+    private var started = false
 
     override var onMessage: ((WatchMessage) -> Unit)? = null
     override var onReachability: ((Boolean) -> Unit)? = null
     override var onFailure: ((String) -> Unit)? = null
 
+    fun deliverMessage(message: WatchMessage, sourceNodeId: String?) {
+        if (!sourceNodeId.isNullOrBlank()) {
+            val hadNodes = reachableNodes.isNotEmpty() || lastSenderNodeId != null
+            lastSenderNodeId = sourceNodeId
+            if (!hadNodes) {
+                mainHandler.post { onReachability?.invoke(true) }
+            }
+        }
+        mainHandler.post { onMessage?.invoke(message) }
+    }
+
     override fun start() {
-        WearMessageBus.register(busListener)
+        if (started) return
         try {
-            messageClient.addListener(this)
-            dataClient.addListener(this)
+            capabilityClient.addListener(this, WearDataListenerService.PHONE_CAPABILITY)
+            started = true
             refreshNodes()
+            hydrateLatestSnapshot()
         } catch (_: Exception) {
-            mainHandler.post { onReachability?.invoke(false) }
+            started = false
+            mainHandler.post { onReachability?.invoke(lastSenderNodeId != null) }
         }
     }
 
     override fun stop() {
-        WearMessageBus.unregister(busListener)
+        started = false
         try {
-            messageClient.removeListener(this)
-            dataClient.removeListener(this)
+            capabilityClient.removeListener(this)
         } catch (_: Exception) {
         }
+    }
+
+    override fun onCapabilityChanged(capabilityInfo: CapabilityInfo) {
+        updateNodes(capabilityInfo.nodes.map { it.id to it.isNearby })
     }
 
     private fun refreshNodes() {
         try {
-            nodeClient.connectedNodes.addOnSuccessListener { nodes ->
-                reachableNodes = nodes.filter { it.isNearby }.map { it.id }.ifEmpty { nodes.map { it.id } }
-                mainHandler.post { onReachability?.invoke(reachableNodes.isNotEmpty()) }
+            capabilityClient.getCapability(
+                WearDataListenerService.PHONE_CAPABILITY,
+                CapabilityClient.FILTER_REACHABLE
+            ).addOnSuccessListener { info ->
+                val nodes = info.nodes.map { it.id to it.isNearby }
+                if (nodes.isNotEmpty()) {
+                    updateNodes(nodes)
+                } else {
+                    queryConnectedNodesFallback()
+                }
             }.addOnFailureListener {
-                reachableNodes = emptyList()
-                mainHandler.post { onReachability?.invoke(false) }
+                queryConnectedNodesFallback()
             }
         } catch (_: Exception) {
-            reachableNodes = emptyList()
-            mainHandler.post { onReachability?.invoke(false) }
+            queryConnectedNodesFallback()
+        }
+    }
+
+    private fun queryConnectedNodesFallback() {
+        try {
+            nodeClient.connectedNodes.addOnSuccessListener { nodes ->
+                updateNodes(nodes.map { it.id to it.isNearby })
+            }.addOnFailureListener {
+                updateNodes(emptyList())
+            }
+        } catch (_: Exception) {
+            updateNodes(emptyList())
+        }
+    }
+
+    private fun updateNodes(nodes: List<Pair<String, Boolean>>) {
+        val next = nodes.filter { it.second }.map { it.first }.ifEmpty { nodes.map { it.first } }
+        reachableNodes = next
+        val reachable = next.isNotEmpty() || lastSenderNodeId != null
+        mainHandler.post { onReachability?.invoke(reachable) }
+    }
+
+    private fun hydrateLatestSnapshot() {
+        try {
+            dataClient.dataItems.addOnSuccessListener { buffer ->
+                try {
+                    for (item in buffer) {
+                        if (item.uri.path == WearDataListenerService.PATH_SNAPSHOT) {
+                            val bytes = item.data ?: continue
+                            val nodeId = item.uri.host?.takeIf { it.isNotBlank() }
+                            WatchCodec.decode(bytes)?.let { msg ->
+                                deliverMessage(msg, nodeId)
+                            }
+                        }
+                    }
+                } finally {
+                    buffer.release()
+                }
+            }
+        } catch (_: Exception) {
         }
     }
 
     override fun sendOkay(okay: WatchOkay): Boolean {
-        val node = reachableNodes.firstOrNull() ?: return false
+        val node = reachableNodes.firstOrNull() ?: lastSenderNodeId ?: return false
         val bytes = WatchCodec.encode(WatchMessage.Okay(okay))
         val incident = okay.incident
         return try {
@@ -130,29 +190,6 @@ class PlayServicesWearTransport(context: Context) :
             true
         } catch (_: Exception) {
             false
-        }
-    }
-
-    override fun onMessageReceived(event: MessageEvent) {
-        if (event.path == WearDataListenerService.PATH_SNAPSHOT ||
-            event.path == WearDataListenerService.PATH_EVENT
-        ) {
-            WatchCodec.decode(event.data)?.let { msg ->
-                mainHandler.post { onMessage?.invoke(msg) }
-            }
-        }
-    }
-
-    override fun onDataChanged(dataEvents: DataEventBuffer) {
-        for (event in dataEvents) {
-            if (event.type == DataEvent.TYPE_CHANGED &&
-                event.dataItem.uri.path == WearDataListenerService.PATH_SNAPSHOT
-            ) {
-                val bytes = event.dataItem.data ?: continue
-                WatchCodec.decode(bytes)?.let { msg ->
-                    mainHandler.post { onMessage?.invoke(msg) }
-                }
-            }
         }
     }
 }

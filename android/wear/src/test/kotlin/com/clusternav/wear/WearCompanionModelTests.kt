@@ -41,11 +41,6 @@ private class FakeWearHaptics : WearHapticPlayer {
     override fun play(haptic: WatchHaptic) { played.add(haptic) }
 }
 
-private class FakeWearPermission(var granted: Boolean = true) : WearLocationPermission {
-    override fun hasPermission(): Boolean = granted
-    override fun requestPermission(onResult: (Boolean) -> Unit) { onResult(granted) }
-}
-
 @OptIn(ExperimentalCoroutinesApi::class)
 class WearCompanionModelTests {
     @Test
@@ -53,14 +48,14 @@ class WearCompanionModelTests {
         var now = 10_000L
         val dispatcher = StandardTestDispatcher()
         val scope = TestScope(dispatcher)
-        val nav = WearNavigationSession(FakeWearPermission(true))
+        val nav = WearNavigationSession()
         nav.setForeground(true)
         nav.start()
         assertTrue(nav.isActive)
 
         val transport = FakeWearTransport()
         val haptics = FakeWearHaptics()
-        val model = WearCompanionModel(nav, transport, haptics, scope) { now }
+        val model = WearCompanionModel(nav, transport, haptics, scope, nowMs = { now })
 
         val snap = WatchSnapshot(
             stream = "s1",
@@ -102,17 +97,17 @@ class WearCompanionModelTests {
     }
 
     @Test
-    fun crashSecondPulseIsCancelledWhenRideStopsEarly() {
+    fun crashSecondPulseIsCancelledWhenWatchSessionStopsEarly() {
         var now = 20_000L
         val dispatcher = StandardTestDispatcher()
         val scope = TestScope(dispatcher)
-        val nav = WearNavigationSession(FakeWearPermission(true))
+        val nav = WearNavigationSession()
         nav.setForeground(true)
         nav.start()
 
         val transport = FakeWearTransport()
         val haptics = FakeWearHaptics()
-        WearCompanionModel(nav, transport, haptics, scope) { now }
+        WearCompanionModel(nav, transport, haptics, scope, nowMs = { now })
 
         val snap = WatchSnapshot(
             stream = "s1",
@@ -130,5 +125,42 @@ class WearCompanionModelTests {
         scope.advanceTimeBy(1_000L)
         scope.runCurrent()
         assertEquals(1, haptics.played.size)
+    }
+
+    @Test
+    fun crashAndGroupSosPlayHapticsEvenWithoutActiveWatchSession() {
+        var now = 30_000L
+        val dispatcher = StandardTestDispatcher()
+        val scope = TestScope(dispatcher)
+        val nav = WearNavigationSession()
+        assertFalse(nav.isActive)
+
+        val transport = FakeWearTransport()
+        val haptics = FakeWearHaptics()
+        val alerts = mutableListOf<WatchCue>()
+        WearCompanionModel(
+            navigation = nav,
+            transport = transport,
+            haptics = haptics,
+            scope = scope,
+            nowMs = { now },
+            onBackgroundAlert = { cue, _ -> alerts.add(cue) }
+        )
+
+        val snap = WatchSnapshot(
+            stream = "s1",
+            revision = 1,
+            capturedAtMs = now,
+            scope = WatchScope("ride-3", 1),
+            crash = WatchCrash("inc-3", deadlineMs = now + 30_000L)
+        )
+        transport.onMessage?.invoke(WatchMessage.Event(WatchEvent("e1", now, snap, WatchCue.CRASH)))
+        assertEquals(listOf(WatchHaptic.FAILURE), haptics.played)
+        assertEquals(listOf(WatchCue.CRASH), alerts)
+
+        now += 1_000L
+        scope.advanceTimeBy(1_000L)
+        scope.runCurrent()
+        assertEquals(listOf(WatchHaptic.FAILURE, WatchHaptic.FAILURE), haptics.played)
     }
 }

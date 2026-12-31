@@ -174,6 +174,9 @@ android {
     sourceSets {
         getByName("main") {
             kotlin.directories.add(if (watchCompanionEnabled) "src/watchCompanion/kotlin" else "src/noWatch/kotlin")
+            if (watchCompanionEnabled) {
+                res.directories.add("src/watchCompanion/res")
+            }
         }
     }
 }
@@ -182,6 +185,9 @@ androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(syncMapAssets, SyncAssetsDirTask::outputDir)
         variant.sources.assets?.addGeneratedSourceDirectory(syncNoticeAssets, SyncAssetsDirTask::outputDir)
+        if (watchCompanionEnabled) {
+            variant.sources.manifests.addStaticManifestFile("src/watchCompanion/AndroidManifest.xml")
+        }
     }
 }
 

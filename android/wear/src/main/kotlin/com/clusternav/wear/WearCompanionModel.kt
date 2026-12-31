@@ -21,7 +21,8 @@ class WearCompanionModel(
     private val transport: WearTransport,
     private val haptics: WearHapticPlayer,
     private val scope: CoroutineScope,
-    private val nowMs: () -> Long = { System.currentTimeMillis() }
+    private val nowMs: () -> Long = { System.currentTimeMillis() },
+    private val onBackgroundAlert: ((WatchCue, WatchSnapshot) -> Unit)? = null
 ) {
     private val _snapshot = MutableStateFlow<WatchSnapshot?>(null)
     val snapshot: StateFlow<WatchSnapshot?> = _snapshot.asStateFlow()
@@ -39,7 +40,7 @@ class WearCompanionModel(
         transport.onMessage = { receive(it) }
         transport.onReachability = { _reachable.value = it }
         transport.onFailure = { id ->
-            if (_snapshot.value?.currentCrash(nowMs())?.id == id) {
+            if (_snapshot.value?.displayCrash(nowMs())?.id == id) {
                 _actionMessage.value = "Could not reach the phone. Check the phone."
             }
         }
@@ -48,7 +49,7 @@ class WearCompanionModel(
 
     fun okay(id: String) {
         val now = nowMs()
-        if (_snapshot.value?.currentCrash(now)?.id != id) {
+        if (_snapshot.value?.displayCrash(now)?.id != id) {
             _actionMessage.value = "Phone status is out of date. Check the phone."
             return
         }
@@ -66,16 +67,20 @@ class WearCompanionModel(
     private fun receive(message: WatchMessage) {
         val previous = inbox.snapshot
         val cue = inbox.receive(message, nowMs())
-        _snapshot.value = inbox.snapshot
-        if (previous?.crash?.id != _snapshot.value?.crash?.id) {
+        val updated = inbox.snapshot
+        _snapshot.value = updated
+        if (previous?.crash?.id != updated?.crash?.id) {
             _actionMessage.value = null
         }
-        if (previous?.scope != null && _snapshot.value?.scope == null) {
+        if (previous?.scope != null && updated?.scope == null) {
             navigation.stop()
         }
         if (cue == null) return
         if (cue == WatchCue.STOPPED) {
             navigation.stop()
+        }
+        if ((cue == WatchCue.CRASH || cue == WatchCue.GROUP_SOS) && updated != null) {
+            onBackgroundAlert?.invoke(cue, updated)
         }
         val pattern = cue.haptic(navigationActive = navigation.isActive) ?: return
         play(pattern)
@@ -83,26 +88,31 @@ class WearCompanionModel(
 
     private fun play(pattern: WatchHaptic) {
         val now = nowMs()
-        val incident = if (pattern == WatchHaptic.CRASH) _snapshot.value?.currentCrash(now)?.id else null
+        val incident = if (pattern == WatchHaptic.CRASH) _snapshot.value?.displayCrash(now)?.id else null
         val session = if (pattern == WatchHaptic.CRASH) navigation.activeSessionId else null
         val ride = if (pattern == WatchHaptic.CRASH) _snapshot.value?.scope?.session else null
         if (pattern == WatchHaptic.CRASH) {
-            if (incident == null || session == null || !crashHaptics.begin(incident)) return
+            if (incident == null || !crashHaptics.begin(incident)) return
         }
         for (pulse in pattern.pulses) {
             if (pulse.delayMs == 0L) {
                 haptics.play(pulse.haptic)
-            } else if (incident != null && session != null) {
+            } else if (incident != null) {
                 scope.launch {
                     delay(pulse.delayMs)
-                    val stillCurrent = _snapshot.value?.crashHapticIsCurrent(
-                        incident = incident,
-                        navigationActive = navigation.isActive,
-                        expectedSession = session,
-                        currentSession = navigation.activeSessionId,
-                        expectedRide = ride,
-                        nowMs = nowMs()
-                    ) == true
+                    val snap = _snapshot.value ?: return@launch
+                    val stillCurrent = if (session != null) {
+                        snap.crashHapticIsCurrent(
+                            incident = incident,
+                            navigationActive = navigation.isActive,
+                            expectedSession = session,
+                            currentSession = navigation.activeSessionId,
+                            expectedRide = ride,
+                            nowMs = nowMs()
+                        )
+                    } else {
+                        snap.scope?.session == ride && snap.displayCrash(nowMs())?.id == incident
+                    }
                     if (stillCurrent) {
                         haptics.play(pulse.haptic)
                     }

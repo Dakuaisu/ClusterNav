@@ -968,7 +968,7 @@ The Android port (`android/`) uses the following additional libraries:
 - **OkHttp (`com.squareup.okhttp3:okhttp:5.5.1`)** — Apache License 2.0 (https://github.com/square/okhttp)
 - **ZXing Core (`com.google.zxing:core:3.6.0`)** — Apache License 2.0 (https://github.com/zxing/zxing)
 - **Kotlin standard library, kotlinx.coroutines, kotlinx.serialization** — Apache License 2.0 (https://github.com/JetBrains/kotlin)
-- **AndroidX (Core, Activity Compose, Lifecycle, Compose BOM / Material 3, WorkManager, Glance)** — Apache License 2.0 (https://developer.android.com/jetpack)
+- **AndroidX (Core, Activity Compose, Lifecycle, Compose BOM / Material 3, WorkManager, Glance, EXIFInterface, Wear, Wear Ongoing)** — Apache License 2.0 (https://developer.android.com/jetpack)
 - **JUnit 4/5, Robolectric, MockWebServer (test only)** — Eclipse Public License 1.0/2.0, MIT, Apache License 2.0
 
 Map and routing data remain © OpenStreetMap contributors under the Open Database Licence (ODbL) 1.0, as detailed in `OFFLINE_NOTICES.md`.

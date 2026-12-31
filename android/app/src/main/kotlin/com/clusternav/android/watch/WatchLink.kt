@@ -8,10 +8,17 @@ import com.clusternav.core.watch.WatchSnapshot
 interface WatchLink {
     val isReachable: Boolean
     var onOkay: ((WatchOkay) -> Unit)?
+    var onReachabilityChanged: ((Boolean) -> Unit)?
+        get() = null
+        set(_) {}
     fun start() {}
     fun update(snapshot: WatchSnapshot)
+    fun update(snapshot: WatchSnapshot, urgent: Boolean) = update(snapshot)
     fun sendSnapshot(snapshot: WatchSnapshot) {}
     fun send(event: WatchEvent)
+    fun deliverOkay(okay: WatchOkay) {
+        onOkay?.invoke(okay)
+    }
 }
 
 class NoOpWatchLink : WatchLink {
