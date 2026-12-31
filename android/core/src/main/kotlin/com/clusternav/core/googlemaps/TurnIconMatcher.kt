@@ -46,8 +46,20 @@ class TurnIconMatcher(
 ) {
     private val userByHash = userTemplates.associateBy { it.second.hash }
 
+    private sealed class ShapeOutcome {
+        data class Hit(val label: TurnIconLabel, val hash: String?, val score: Double) : ShapeOutcome()
+        data object Ambiguous : ShapeOutcome()
+        data object Miss : ShapeOutcome()
+    }
+
     fun match(glyph: TurnIconGlyph): IconMatchResult? {
-        userByHash[glyph.hash]?.let { (_, tmpl) ->
+        userByHash[glyph.hash]?.let { (tmplGlyph, tmpl) ->
+            if (opposite(tmpl.label) != null) {
+                val mirroredScore = glyph.mirroredHorizontally().iou(tmplGlyph, maxShift = 1)
+                if (1.0 - mirroredScore < OPPOSITE_SIDE_MARGIN) {
+                    return null
+                }
+            }
             return IconMatchResult(
                 label = tmpl.label,
                 score = 1.0,
@@ -57,44 +69,51 @@ class TurnIconMatcher(
         }
 
         if (userTemplates.isNotEmpty()) {
-            bestWithMargin(
-                candidates = userTemplates.map { it.first to (it.second.label to it.second.hash) },
-                glyph = glyph,
-                threshold = USER_SHAPE_THRESHOLD,
-                minMargin = USER_SHAPE_MARGIN
-            )?.let { (label, hash, score) ->
-                return IconMatchResult(
-                    label = label,
-                    score = score,
-                    source = IconMatchResult.Source.USER_SHAPE,
-                    matchedHash = hash
+            when (
+                val outcome = bestWithMargin(
+                    candidates = userTemplates.map { it.first to (it.second.label to it.second.hash) },
+                    glyph = glyph,
+                    threshold = USER_SHAPE_THRESHOLD,
+                    minMargin = USER_SHAPE_MARGIN,
+                    extraOppositeCandidates = builtInTemplates
                 )
+            ) {
+                is ShapeOutcome.Hit -> return IconMatchResult(
+                    label = outcome.label,
+                    score = outcome.score,
+                    source = IconMatchResult.Source.USER_SHAPE,
+                    matchedHash = outcome.hash
+                )
+                ShapeOutcome.Ambiguous -> return null
+                ShapeOutcome.Miss -> Unit
             }
         }
 
-        bestWithMargin(
-            candidates = builtInTemplates.map { it.first to (it.second to null) },
-            glyph = glyph,
-            threshold = BUILTIN_SHAPE_THRESHOLD,
-            minMargin = BUILTIN_SHAPE_MARGIN
-        )?.let { (label, _, score) ->
-            return IconMatchResult(
-                label = label,
-                score = score,
+        return when (
+            val outcome = bestWithMargin(
+                candidates = builtInTemplates.map { it.first to (it.second to null) },
+                glyph = glyph,
+                threshold = BUILTIN_SHAPE_THRESHOLD,
+                minMargin = BUILTIN_SHAPE_MARGIN
+            )
+        ) {
+            is ShapeOutcome.Hit -> IconMatchResult(
+                label = outcome.label,
+                score = outcome.score,
                 source = IconMatchResult.Source.BUILTIN_SHAPE,
                 matchedHash = null
             )
+            ShapeOutcome.Ambiguous, ShapeOutcome.Miss -> null
         }
-
-        return null
     }
 
     private fun bestWithMargin(
         candidates: List<Pair<TurnIconGlyph, Pair<TurnIconLabel, String?>>>,
         glyph: TurnIconGlyph,
         threshold: Double,
-        minMargin: Double
-    ): Triple<TurnIconLabel, String?, Double>? {
+        minMargin: Double,
+        extraOppositeCandidates: List<Pair<TurnIconGlyph, TurnIconLabel>> = emptyList()
+    ): ShapeOutcome {
         var bestScore = -1.0
         var bestLabel: TurnIconLabel? = null
         var bestHash: String? = null
@@ -113,23 +132,27 @@ class TurnIconMatcher(
                 bestTemplateGlyph = templateGlyph
             }
         }
-        val chosen = bestLabel ?: return null
-        if (bestScore < threshold) return null
+        val chosen = bestLabel ?: return ShapeOutcome.Miss
+        if (bestScore < threshold) return ShapeOutcome.Miss
         val second = bestByLabel.entries
             .filter { it.key != chosen }
             .maxOfOrNull { it.value } ?: 0.0
-        if (bestScore - second < minMargin) return null
+        if (bestScore - second < minMargin) return ShapeOutcome.Ambiguous
 
         val opp = opposite(chosen)
         if (opp != null) {
-            val oppScore = bestByLabel[opp] ?: 0.0
-            if (bestScore - oppScore < OPPOSITE_SIDE_MARGIN) return null
+            val oppUserScore = bestByLabel[opp] ?: 0.0
+            val oppExtraScore = extraOppositeCandidates
+                .filter { it.second == opp }
+                .maxOfOrNull { glyph.iou(it.first, maxShift = 1) } ?: 0.0
+            val oppScore = maxOf(oppUserScore, oppExtraScore)
+            if (bestScore - oppScore < OPPOSITE_SIDE_MARGIN) return ShapeOutcome.Ambiguous
             if (bestTemplateGlyph != null) {
                 val mirroredScore = glyph.mirroredHorizontally().iou(bestTemplateGlyph, maxShift = 1)
-                if (bestScore - mirroredScore < OPPOSITE_SIDE_MARGIN) return null
+                if (bestScore - mirroredScore < OPPOSITE_SIDE_MARGIN) return ShapeOutcome.Ambiguous
             }
         }
-        return Triple(chosen, bestHash, bestScore)
+        return ShapeOutcome.Hit(chosen, bestHash, bestScore)
     }
 
     companion object {

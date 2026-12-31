@@ -119,15 +119,25 @@ class TurnIconMatcherTests {
 
     @Test
     fun userTemplateOverridesBuiltInAndMatchesExactHashAndShiftedShape() {
-        val blob = TurnIconGlyph.fromArgb(64, 64, makeUnknownBlob(64))!!
+        val asymmetricUnknown = TurnIconGlyph.fromArgb(
+            64,
+            64,
+            renderBitmap(64, 64) { set ->
+                // Clearly asymmetric unknown glyph (not a symmetric square, not matching any built-in arrow)
+                drawLine(64, 64, 14.0, 52.0, 14.0, 14.0, 4.5, set)
+                drawLine(64, 64, 14.0, 14.0, 46.0, 24.0, 4.5, set)
+                drawLine(64, 64, 46.0, 24.0, 34.0, 50.0, 4.5, set)
+                drawLine(64, 64, 14.0, 46.0, 24.0, 52.0, 3.5, set)
+            }
+        )!!
         val template = TurnIconTemplate(
-            hash = blob.hash,
-            bitsHex = blob.toHexBits(),
+            hash = asymmetricUnknown.hash,
+            bitsHex = asymmetricUnknown.toHexBits(),
             label = TurnIconLabel(Maneuver.ROUNDABOUT_CLOCKWISE, roundaboutExit = 2),
             createdAtMs = 1000L
         )
         val matcher = TurnIconMatcher.withUserTemplates(listOf(template))
-        val exact = matcher.match(blob)
+        val exact = matcher.match(asymmetricUnknown)
         assertNotNull(exact)
         assertEquals(IconMatchResult.Source.USER_EXACT, exact!!.source)
         assertEquals(Maneuver.ROUNDABOUT_CLOCKWISE, exact.label.maneuver)
@@ -141,7 +151,7 @@ class TurnIconMatcherTests {
                 title = "100 m",
                 text = "High St towards Blah",
                 subText = "13 min · 4.6 km · 11:55 ETA",
-                iconGlyph = blob
+                iconGlyph = asymmetricUnknown
             ),
             drivingSide = DrivingSide.LEFT,
             iconMatcher = matcher
@@ -403,5 +413,93 @@ class TurnIconMatcherTests {
             }
         )!!
         assertNull(matcher.match(tJunction), "Ambiguous symmetric T-junction must return null")
+    }
+
+    @Test
+    fun userExactAndUserShapeEnforceLeftRightSymmetryAndOppositeBuiltInMargin() {
+        // 1. USER_EXACT rejects a symmetric shape labelled with a left/right-sided maneuver.
+        val tJunction = TurnIconGlyph.fromArgb(
+            64,
+            64,
+            renderBitmap(64, 64) { set ->
+                drawLine(64, 64, 32.0, 56.0, 32.0, 20.0, 4.5, set)
+                drawLine(64, 64, 12.0, 20.0, 52.0, 20.0, 4.5, set)
+                filledPolyTriangle(64, 64, 6.0, 20.0, 20.0, 10.0, 20.0, 30.0, set)
+                filledPolyTriangle(64, 64, 58.0, 20.0, 44.0, 10.0, 44.0, 30.0, set)
+            }
+        )!!
+        val badExact = TurnIconTemplate(
+            hash = tJunction.hash,
+            bitsHex = tJunction.toHexBits(),
+            label = TurnIconLabel(Maneuver.TURN_LEFT)
+        )
+        assertNull(
+            TurnIconMatcher.withUserTemplates(listOf(badExact)).match(tJunction),
+            "USER_EXACT must reject a symmetric shape labelled TURN_LEFT"
+        )
+
+        // 2. USER_SHAPE rejects a mislabelled rider template when an opposite-handed built-in is close.
+        val leftArrow = TurnIconGlyph.fromArgb(64, 64, makeLeftArrow(64))!!
+        val tweakedLeft = TurnIconGlyph.fromArgb(
+            64,
+            64,
+            renderBitmap(64, 64) { set ->
+                val s = 64.0
+                drawLine(64, 64, s * 0.62, s * 0.87, s * 0.62, s * 0.40, s * 0.08, set)
+                drawLine(64, 64, s * 0.62, s * 0.40, s * 0.24, s * 0.40, s * 0.08, set)
+                drawLine(64, 64, s * 0.20, s * 0.40, s * 0.36, s * 0.24, s * 0.075, set)
+                drawLine(64, 64, s * 0.20, s * 0.40, s * 0.36, s * 0.56, s * 0.075, set)
+            }
+        )!!
+        assertNotEquals(leftArrow.hash, tweakedLeft.hash)
+        val mislabelledUser = TurnIconTemplate(
+            hash = tweakedLeft.hash,
+            bitsHex = tweakedLeft.toHexBits(),
+            label = TurnIconLabel(Maneuver.TURN_RIGHT)
+        )
+        assertNull(
+            TurnIconMatcher.withUserTemplates(listOf(mislabelledUser)).match(leftArrow),
+            "USER_SHAPE must reject TURN_RIGHT when opposite-handed built-in TURN_LEFT is within OPPOSITE_SIDE_MARGIN"
+        )
+    }
+
+    @Test
+    fun distinctHandDrawnShapesNeverReturnWrongOrFlippedManeuvers() {
+        val matcher = TurnIconMatcher.default()
+        val cases = listOf(
+            // Sharp 90-degree corner turn left (no rounded elbow, thinner stem, offset right)
+            Maneuver.TURN_LEFT to renderBitmap(72, 72) { set ->
+                drawLine(72, 72, 48.0, 62.0, 48.0, 22.0, 4.0, set)
+                drawLine(72, 72, 48.0, 22.0, 18.0, 22.0, 4.0, set)
+                drawLine(72, 72, 16.0, 22.0, 28.0, 12.0, 3.8, set)
+                drawLine(72, 72, 16.0, 22.0, 28.0, 32.0, 3.8, set)
+            },
+            // Sharp 90-degree corner turn right
+            Maneuver.TURN_RIGHT to renderBitmap(72, 72) { set ->
+                drawLine(72, 72, 24.0, 62.0, 24.0, 22.0, 4.0, set)
+                drawLine(72, 72, 24.0, 22.0, 54.0, 22.0, 4.0, set)
+                drawLine(72, 72, 56.0, 22.0, 44.0, 12.0, 3.8, set)
+                drawLine(72, 72, 56.0, 22.0, 44.0, 32.0, 3.8, set)
+            },
+            // Narrow upward chevron straight
+            Maneuver.STRAIGHT to renderBitmap(72, 72) { set ->
+                drawLine(72, 72, 36.0, 64.0, 36.0, 14.0, 4.2, set)
+                drawLine(72, 72, 36.0, 12.0, 20.0, 30.0, 4.0, set)
+                drawLine(72, 72, 36.0, 12.0, 52.0, 30.0, 4.0, set)
+            }
+        )
+        var right = 0
+        var unknown = 0
+        for ((expected, pixels) in cases) {
+            val glyph = TurnIconGlyph.fromArgb(72, 72, pixels)!!
+            val res = matcher.match(glyph)
+            if (res == null) {
+                unknown++
+            } else {
+                assertEquals(expected, res.label.maneuver, "Wrong maneuver for independent shape $expected: got ${res.label.maneuver}")
+                right++
+            }
+        }
+        assertTrue(right + unknown == cases.size, "Expected right + unknown == cases.size")
     }
 }
