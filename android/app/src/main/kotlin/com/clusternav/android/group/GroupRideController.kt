@@ -19,6 +19,7 @@ import com.clusternav.core.group.GroupRider
 import com.clusternav.core.group.GroupRoster
 import com.clusternav.core.group.RelayFrame
 import com.clusternav.core.guidance.AdmittedFix
+import com.clusternav.core.guidance.LocationSample
 import com.clusternav.core.input.GroupQuickNote
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -69,7 +70,8 @@ data class GroupUiState(
     val planIsWaiting: Boolean = false,
     val rejoinable: GroupMembership? = null,
     val warnMetres: Double = 2_000.0,
-    val hasPinnedHelp: Boolean = false
+    val hasPinnedHelp: Boolean = false,
+    val canMeetHere: Boolean = false
 ) {
     val hasHelpAlert: Boolean get() = hasPinnedHelp || riders.any { it.needsHelp }
 }
@@ -163,6 +165,10 @@ class GroupRideController(
         location.addAdmittedFixListener { fix ->
             if (_ui.value.active) {
                 currentFix = fix
+                val canMeet = freshAdmittedSample() != null
+                if (_ui.value.canMeetHere != canMeet) {
+                    _ui.value = _ui.value.copy(canMeetHere = canMeet)
+                }
             }
         }
         transport.onConnecting = {
@@ -448,6 +454,16 @@ class GroupRideController(
         sendNow(keepOverride = true)
     }
 
+    fun setMeetingPointHere(): Boolean {
+        if (!_ui.value.active) return false
+        val sample = freshAdmittedSample() ?: run {
+            _ui.value = _ui.value.copy(canMeetHere = false)
+            return false
+        }
+        setMeetingPoint(sample.coordinate)
+        return true
+    }
+
     fun clearMeetingPoint() = setMeetingPoint(null)
 
     fun sharePlan(places: List<Pair<Coordinate, String>>) {
@@ -596,12 +612,10 @@ class GroupRideController(
         )
     }
 
-    private fun baseMessage(): GroupMessage {
-        val joinedMono = joinedMonotonic
-        val fix = currentFix
-        val sample = if (fix != null &&
-            joinedMono != null &&
-            fix.measuredAt >= joinedMono &&
+    private fun freshAdmittedSample(): LocationSample? {
+        val joinedMono = joinedMonotonic ?: return null
+        val fix = currentFix ?: return null
+        return if (fix.measuredAt >= joinedMono &&
             fix.sample.timestampMs >= sessionJoinedWallMs &&
             clock.now < fix.expiresAt
         ) {
@@ -609,6 +623,10 @@ class GroupRideController(
         } else {
             null
         }
+    }
+
+    private fun baseMessage(): GroupMessage {
+        val sample = freshAdmittedSample()
         val pos = sample?.let {
             val ageSec = ((clock.wallNowMs - it.timestampMs) / 1000.0).coerceIn(0.0, 86_400.0)
             GroupMessage.Position(
@@ -751,7 +769,8 @@ class GroupRideController(
             meet = roster.meet,
             sharedPlan = roster.plan,
             separationWarning = separation,
-            hasPinnedHelp = calls.isNotEmpty()
+            hasPinnedHelp = calls.isNotEmpty(),
+            canMeetHere = freshAdmittedSample() != null
         )
     }
 

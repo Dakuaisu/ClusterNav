@@ -64,7 +64,6 @@ fun GroupSheet(
     controller: GroupRideController,
     onDismiss: () -> Unit,
     onFollowSharedPlan: ((GroupMessage.Plan) -> Unit)? = null,
-    currentPosition: Coordinate? = null,
     currentDestination: Pair<Coordinate, String>? = null,
     currentRoutePlaces: List<Pair<Coordinate, String>> = emptyList(),
     onRideToMeet: ((Coordinate) -> Unit)? = null
@@ -274,9 +273,9 @@ fun GroupSheet(
                     }
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        if (currentPosition != null) {
+                        if (state.canMeetHere) {
                             OutlinedButton(
-                                onClick = { controller.setMeetingPoint(currentPosition) },
+                                onClick = { controller.setMeetingPointHere() },
                                 modifier = Modifier.weight(1f)
                             ) { Text("Meet where I am") }
                         }

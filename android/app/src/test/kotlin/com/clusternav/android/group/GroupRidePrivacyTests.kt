@@ -161,4 +161,60 @@ class GroupRidePrivacyTests {
         assertNull(group.ui.value.rejoinable)
         assertEquals(connectsBefore, transport.connectCalls.size)
     }
+
+    @Test
+    fun meetWhereIAmRequiresFreshPostJoinAdmittedFix() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        val lm = shadowOf(app.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
+        lm.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        val clock = ManualClock(initialWallMs = 1_767_000_000_000L)
+        val scope = TestScope(StandardTestDispatcher())
+        val location = AndroidLocationSource(app, clock)
+        val transport = FakeGroupTransport()
+        val voice = AndroidVoiceGuide(app, clock, speechSink = { _, _ -> }, stopSink = {})
+        val group = GroupRideController(
+            context = app,
+            clock = clock,
+            location = location,
+            voice = voice,
+            scope = scope,
+            relayHost = "relay.example",
+            transportOverride = transport,
+            storageDir = File(app.noBackupFilesDir, "grp-meet-${UUID.randomUUID()}")
+        )
+
+        val baseNanos = SystemClock.elapsedRealtimeNanos()
+        location.acquire(LocationOwner.RIDE_TAB)
+        lm.simulateLocation(makeGpsLocation(28.5000, 77.1000, clock.wallNowMs, accuracyM = 5f, elapsedNanos = baseNanos))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNotNull(location.latestSample.value)
+
+        clock.advance(2.seconds)
+        val invite = GroupInvite.generate()
+        group.startGroup(invite, name = "Asha")
+        val beforeSent = transport.sentFrames.size
+        assertFalse("Pre-join sample must not enable Meet where I am", group.ui.value.canMeetHere)
+        assertFalse("setMeetingPointHere must refuse pre-join sample", group.setMeetingPointHere())
+        assertEquals("Refused setMeetingPointHere must send nothing", beforeSent, transport.sentFrames.size)
+
+        // Fresh post-join admitted fix enables Meet where I am and sends it.
+        clock.advance(1.seconds)
+        lm.simulateLocation(makeGpsLocation(28.6000, 77.2000, clock.wallNowMs, accuracyM = 5f, elapsedNanos = baseNanos + 3_000_000_000L))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(group.ui.value.canMeetHere)
+        assertTrue(group.setMeetingPointHere())
+        val msg = GroupMessage.open("0 ${transport.sentFrames.last().first}", invite, clock.wallNowMs / 1000.0)!!.first
+        assertEquals(28.6000, msg.meet!!.at!!.latitude, 0.0001)
+
+        // After fix expires (> 5 s), Meet where I am refuses again.
+        clock.advance(6.seconds)
+        scope.advanceTimeBy(2_500L)
+        scope.runCurrent()
+        assertFalse(group.ui.value.canMeetHere)
+        val beforeExpired = transport.sentFrames.size
+        assertFalse(group.setMeetingPointHere())
+        assertEquals(beforeExpired, transport.sentFrames.size)
+        group.leaveGroup()
+    }
 }

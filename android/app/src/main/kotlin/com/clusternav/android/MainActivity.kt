@@ -901,7 +901,6 @@ private fun AppShell(
             } else {
                 null
             },
-            currentPosition = ownUi.riderSample?.coordinate,
             currentDestination = ownUi.destination?.let { it.coordinate to it.label },
             currentRoutePlaces = buildList {
                 ownUi.stops.forEach { add(it.coordinate to it.label) }
