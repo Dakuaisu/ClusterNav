@@ -110,7 +110,8 @@ data class FreeRideState(
     val distanceMetres: Double = 0.0,
     val speedMps: Double? = null,
     val altitudeMetres: Double? = null,
-    val recording: Boolean = false
+    val recording: Boolean = false,
+    val hasGpsFix: Boolean = false
 )
 
 data class PendingDestination(
@@ -397,7 +398,8 @@ class OwnNavigationController(
                     freeRide = fr.copy(
                         speedMps = sample.cleanSpeed,
                         altitudeMetres = sample.cleanAltitude ?: fr.altitudeMetres,
-                        elapsedSeconds = ((clock.wallNowMs - fr.startedAtMs) / 1000.0).coerceAtLeast(0.0)
+                        elapsedSeconds = ((clock.wallNowMs - fr.startedAtMs) / 1000.0).coerceAtLeast(0.0),
+                        hasGpsFix = true
                     ),
                     speedMps = sample.cleanSpeed
                 )
@@ -842,7 +844,8 @@ class OwnNavigationController(
                 distanceMetres = 0.0,
                 speedMps = null,
                 altitudeMetres = null,
-                recording = activeRecording
+                recording = activeRecording,
+                hasGpsFix = location.latestFix.value != null
             )
         )
         onFreeRideStarted?.invoke(rideId, nowMs, activeRecording)
@@ -1605,7 +1608,8 @@ class OwnNavigationController(
                     elapsedSeconds = ((clock.wallNowMs - fr.startedAtMs) / 1000.0).coerceAtLeast(0.0),
                     distanceMetres = acc.estimatedMetres,
                     speedMps = sample.cleanSpeed,
-                    altitudeMetres = sample.cleanAltitude ?: fr.altitudeMetres
+                    altitudeMetres = sample.cleanAltitude ?: fr.altitudeMetres,
+                    hasGpsFix = true
                 ),
                 speedMps = sample.cleanSpeed,
                 altitudeMetres = sample.cleanAltitude ?: _ui.value.altitudeMetres
@@ -2213,7 +2217,8 @@ class OwnNavigationController(
                         _ui.value = _ui.value.copy(
                             freeRide = fr.copy(
                                 elapsedSeconds = ((clock.wallNowMs - fr.startedAtMs) / 1000.0).coerceAtLeast(0.0),
-                                speedMps = if (stale) null else fr.speedMps
+                                speedMps = if (stale) null else fr.speedMps,
+                                hasGpsFix = !stale
                             )
                         )
                     }

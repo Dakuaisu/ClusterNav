@@ -667,10 +667,12 @@ private fun AppShell(
                 onAgreeAndOpenSettings = {
                     container.settingsStore.update { it.copy(notificationConsentAccepted = true) }
                     sub = SubScreen.NONE
-                    container.appContext.startActivity(
-                        Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    )
+                    runCatching {
+                        container.appContext.startActivity(
+                            Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
                 },
                 onDecline = { sub = SubScreen.NONE }
             )

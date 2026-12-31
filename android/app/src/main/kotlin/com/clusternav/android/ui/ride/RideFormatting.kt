@@ -25,7 +25,7 @@ import java.util.Locale
 fun formatDistance(metres: Int): String = when {
     metres < 1_000 -> "$metres m"
     metres < 10_000 -> String.format(Locale.ROOT, "%.1f km", metres / 1_000.0)
-    else -> "${metres / 1_000} km"
+    else -> "${(metres + 500) / 1_000} km"
 }
 
 fun formatDurationSeconds(seconds: Int): String {
@@ -34,6 +34,11 @@ fun formatDurationSeconds(seconds: Int): String {
     val hours = totalMinutes / 60
     val minutes = totalMinutes % 60
     return if (hours > 0) "${hours} h ${minutes} min" else "$minutes min"
+}
+
+fun formatElapsedSeconds(seconds: Int): String {
+    val safe = seconds.coerceAtLeast(0)
+    return if (safe < 60) "$safe s" else formatDurationSeconds(safe)
 }
 
 fun maneuverIcon(maneuver: Maneuver): ImageVector = when (maneuver) {

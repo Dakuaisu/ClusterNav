@@ -456,7 +456,7 @@ fun RideScreen(
                 ActiveRideOverlay(
                     state = ownState,
                     onRepeatVoice = { ownNav.repeatInstruction() },
-                    onZoomStep = { ownNav.nudgeZoom(if (settings.followZoomBias >= 2) -2 else 1) },
+                    onZoomStep = { ownNav.nudgeZoom(if (settings.followZoomBias <= -2) 2 else -1) },
                     onRecenter = { ownNav.recenter() },
                     onBlockRoad = { ownNav.blockRoadAhead(it) },
                     onReopenRoads = { ownNav.reopenBlockedRoads() },

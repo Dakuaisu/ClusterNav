@@ -84,7 +84,7 @@ fun FreeRideOverlay(
                     )
                 }
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (fr.speedMps == null) {
+                    if (!fr.hasGpsFix) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -128,7 +128,7 @@ fun FreeRideOverlay(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    FreeRideMetric("Time", formatDurationSeconds(fr.elapsedSeconds.roundToInt()))
+                    FreeRideMetric("Time", formatElapsedSeconds(fr.elapsedSeconds.roundToInt()))
                     FreeRideMetric("Distance", formatDistance(fr.distanceMetres.roundToInt()))
                     FreeRideMetric("Altitude", fr.altitudeMetres?.let { "${it.roundToInt()} m" } ?: "--")
                 }

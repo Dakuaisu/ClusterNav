@@ -44,7 +44,8 @@ data class SessionConfiguration(
     val statusInterval: Duration = 1.seconds,
     val statusProfile: GeneralStatusProfile? = null,
     val roundaboutCalibration: RoundaboutCalibration = RoundaboutCalibration.n250,
-    val timeZone: TimeZone = TimeZone.getDefault()
+    val timeZone: TimeZone? = null,
+    val timeZoneProvider: () -> TimeZone = { TimeZone.getDefault() }
 )
 
 sealed class ClearReason {
@@ -557,6 +558,8 @@ class SessionCoordinator(
     private val resendInterval: Duration
         get() = driver?.repeatInterval ?: configuration.navigationResendInterval
 
+    private fun activeTimeZone(): TimeZone = configuration.timeZone ?: configuration.timeZoneProvider()
+
     private fun displayIntent(
         phase: ClusterGuidance.Phase,
         maneuver: Maneuver,
@@ -568,7 +571,7 @@ class SessionCoordinator(
             return DashboardIntent.Clear(ClearReason.MissingProgress)
         }
         val dateMs = arrivalMs ?: clock.wallNowMs
-        val at = ClusterClock.fromEpochMs(dateMs, configuration.timeZone)
+        val at = ClusterClock.fromEpochMs(dateMs, activeTimeZone())
         val remainingMinutes = ceil(maxOf(dateMs - clock.wallNowMs, 0L) / 60_000.0).toInt()
         val guidance = ClusterGuidance(
             phase = phase,
@@ -628,7 +631,7 @@ class SessionCoordinator(
     private data class EtaClock(val hour: Int, val minute: Int, val isAM: Boolean)
 
     private fun etaClock(epochMs: Long): EtaClock {
-        val cal = Calendar.getInstance(configuration.timeZone)
+        val cal = Calendar.getInstance(activeTimeZone())
         cal.timeInMillis = epochMs
         val hour24 = cal.get(Calendar.HOUR_OF_DAY)
         val hour12 = if (hour24 % 12 == 0) 12 else hour24 % 12
@@ -669,7 +672,7 @@ class SessionCoordinator(
                     val lastNav = lastNavigationSentAt
                     val quiet = lastNav == null || (now - lastNav) >= currentDriver.keepaliveInterval
                     if (!currentDriver.keepaliveOnlyWhenQuiet || quiet) {
-                        val clk = ClusterClock.fromEpochMs(clock.wallNowMs, configuration.timeZone)
+                        val clk = ClusterClock.fromEpochMs(clock.wallNowMs, activeTimeZone())
                         currentPump.submitKeepalive(
                             currentDriver.keepalive(clk, phoneStatus.batteryBars, groupNeedsHelp)
                         )

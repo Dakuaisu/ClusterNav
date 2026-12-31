@@ -9,14 +9,21 @@ import okhttp3.Request
 import java.net.URI
 import java.util.concurrent.TimeUnit
 
-class ShortLinkExpander {
-    private val client = OkHttpClient.Builder()
+class ShortLinkExpander(
+    private val client: OkHttpClient = OkHttpClient.Builder()
         .followRedirects(false)
         .followSslRedirects(false)
         .cookieJar(CookieJar.NO_COOKIES)
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
-        .build()
+        .build(),
+    private val allowedHostOverride: ((String) -> Boolean)? = null
+) {
+    private fun isAllowedHost(host: String): Boolean =
+        allowedHostOverride?.invoke(host)
+            ?: (MapLinkParser.isShortLinkHost(host) ||
+                MapLinkParser.isGoogleHost(host) ||
+                MapLinkParser.isAppleMapsHost(host))
 
     suspend fun expand(url: String, maxHops: Int = 5): String? = withContext(Dispatchers.IO) {
         var current = url
@@ -27,21 +34,20 @@ class ShortLinkExpander {
                 return@withContext null
             }
             val host = uri.host ?: return@withContext null
-            val allowed = MapLinkParser.isShortLinkHost(host) ||
-                MapLinkParser.isGoogleHost(host) ||
-                MapLinkParser.isAppleMapsHost(host)
-            if (!allowed || uri.scheme?.lowercase() != "https") return@withContext null
+            if (!isAllowedHost(host) || uri.scheme?.lowercase() != "https") return@withContext null
             try {
                 val req = Request.Builder().url(current).get().build()
                 client.newCall(req).execute().use { resp ->
                     val location = resp.header("Location")
                     if (resp.code in 300..399 && !location.isNullOrBlank()) {
-                        val resolved = uri.resolve(location).toString()
-                        val resolvedHost = URI(resolved).host ?: return@withContext null
-                        if (MapLinkParser.isGoogleHost(resolvedHost) || MapLinkParser.isAppleMapsHost(resolvedHost)) {
+                        val resolvedUri = uri.resolve(location)
+                        if (resolvedUri.scheme?.lowercase() != "https") return@withContext null
+                        val resolvedHost = resolvedUri.host ?: return@withContext null
+                        if (!isAllowedHost(resolvedHost)) return@withContext null
+                        val resolved = resolvedUri.toString()
+                        if (MapLinkParser.parse(resolved) is com.clusternav.core.destinations.MapLinkResult.Place) {
                             return@withContext resolved
                         }
-                        if (!MapLinkParser.isShortLinkHost(resolvedHost)) return@withContext null
                         current = resolved
                     } else {
                         return@withContext current
