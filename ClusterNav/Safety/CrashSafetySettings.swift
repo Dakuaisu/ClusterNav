@@ -15,14 +15,6 @@ struct CrashSafetySettings: View {
                     if on { showDisclosure = true } else { model.crashWatch.setEnabled(false) }
                 }))
                 .accessibilityIdentifier("crashDetectionToggle")
-                if model.crashWatch.enabled {
-                    Text(motionStatus).font(.footnote).foregroundStyle(.secondary)
-                        .accessibilityIdentifier("crashMotionStatus")
-                    if model.crashWatch.notificationsAllowed == false {
-                        Text("Notifications are unavailable. A locked-screen alert may not appear.")
-                            .font(.footnote).foregroundStyle(.orange)
-                    }
-                }
                 Button("Rehearse the alert") { _ = model.crashWatch.rehearse() }
                     .disabled(!model.crashWatch.canRehearse || model.isRiding || model.freeRide != nil)
                     .accessibilityIdentifier("crashRehearsalButton")
@@ -30,6 +22,18 @@ struct CrashSafetySettings: View {
                 Text("Crash detection")
             } footer: {
                 Text("Never tried on a ride. Thresholds are estimates. It can miss a crash or raise a false alarm. It sounds an alarm and offers ways to get help; it sends nothing by itself. Focus can silence notifications; motion may stop while the phone is locked. Rehearse while not riding.")
+            }
+
+            if model.crashWatch.enabled {
+                Section("Permissions and monitoring") {
+                    Text(motionStatus).font(.footnote).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("crashMotionStatus")
+                    if model.crashWatch.notificationsAllowed == false {
+                        Text("Notifications are unavailable. A locked-screen alert may not appear. Check notification settings on this phone.")
+                            .font(.footnote).foregroundStyle(.orange)
+                            .accessibilityIdentifier("crashNotificationsUnavailable")
+                    }
+                }
             }
 
             Section {
@@ -64,6 +68,9 @@ struct CrashSafetySettings: View {
                 }
                 .disabled(!model.crashWatch.trace.hasTrace)
                 .accessibilityIdentifier("crashTraceShare")
+                if !model.crashWatch.trace.hasTrace {
+                    Text("No trace available.").font(.footnote).foregroundStyle(.secondary)
+                }
             } header: {
                 Text("Motion diagnostics")
             } footer: {

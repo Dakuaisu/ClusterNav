@@ -57,6 +57,22 @@ struct CrashWatchTests {
         #expect(h.watch.incident == nil && h.helps == 0 && h.allGoods == 0)
     }
 
+    @Test func countdownSpokenWarningsUseSparseMilestones() {
+        let h = CrashWatchHarness()
+        #expect(h.watch.rehearse())
+        #expect(h.alarm.spoken.count == 1)
+        h.timers.advance(by: .seconds(9))
+        #expect(h.alarm.spoken.count == 1)
+        h.timers.advance(by: .seconds(1))
+        #expect(h.alarm.spoken.count == 2)
+        h.timers.advance(by: .seconds(10))
+        #expect(h.alarm.spoken.count == 3)
+        h.timers.advance(by: .seconds(5))
+        #expect(h.alarm.spoken.count == 4)
+        h.timers.advance(by: .seconds(5))
+        #expect(h.alarm.spoken.count == 4 && h.helps == 0)
+    }
+
     @Test func rehearsalCannotSuppressDetectionOnAnActiveRide() {
         let h = CrashWatchHarness()
         h.watch.setEnabled(true)

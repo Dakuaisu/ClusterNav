@@ -224,7 +224,7 @@ final class CrashWatch {
             current.remainingSeconds = remaining
             incident = current
             alarm.pulse()
-            if remaining.isMultiple(of: 5) { announce(rehearsal: current.rehearsal) }
+            if [20, 10, 5].contains(remaining) { announce(rehearsal: current.rehearsal) }
             onChange?()
         }
         schedule(id)
