@@ -13,6 +13,11 @@ private final class LicenceLoadThread: @unchecked Sendable {
 
 @MainActor
 struct AppReviewTests {
+    @Test func motionUsageDescriptionExplainsOptionalCrashDetection() throws {
+        let text = try #require(Bundle.main.infoDictionary?["NSMotionUsageDescription"] as? String)
+        #expect(text.localizedCaseInsensitiveContains("crash") && text.localizedCaseInsensitiveContains("turn"))
+    }
+
     /// Apple refuses an upload that uses one of these APIs without its reason. scripts/privacy-check.sh finds the uses.
     @Test func thePrivacyManifestIsInTheAppAndNamesWhatItUses() throws {
         let url = try #require(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"))
@@ -125,7 +130,7 @@ struct AppReviewTests {
         #expect(own.contains { $0.text.hasPrefix("Required Notice: Copyright 2026 Dakuaisu") })
         #expect(own.contains { $0.isHeading && $0.text == "Noncommercial Purposes" })
         #expect(own.contains { $0.text == "Any noncommercial purpose is a permitted purpose." })
-        for name in ["Mano K", "th4rv4", "Sumedh Sankhe", "davi <davi@agst.dev>", "Google LLC", "END OF TERMS AND CONDITIONS"] {
+        for name in ["Mano K", "th4rv4", "Sumedh Sankhe", "davi <davi@agst.dev>", "Google LLC", "Open-Meteo.com", "END OF TERMS AND CONDITIONS"] {
             #expect(others.contains { $0.text.contains(name) }, "\(name)")
         }
         let offline = LicenceView.paragraphs(of: .offline)

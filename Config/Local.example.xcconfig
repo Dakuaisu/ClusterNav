@@ -4,11 +4,19 @@
 // The extensions become <bundle id>.widgets and <bundle id>.share, and the App Group group.<bundle id>.
 // For the App Store use a bundle ID that no free Personal Team has registered (docs/release.md).
 
+// Only after Apple grants the CarPlay navigation entitlement and a matching profile:
+// N250_CODE_SIGN_STYLE = Manual
+// N250_APP_PROFILE = Your CarPlay provisioning profile
+// N250_APP_ENTITLEMENTS = Config/Entitlements/ClusterNav-CarPlay.entitlements
+
 // Your own group ride relay instead of the project's: the host printed by `npm run deploy` in relay/, without https://.
 // N250_GROUP_RELAY_HOST = clusternav-relay.yourname.workers.dev
 
 // A server with offline maps (scripts/packs/README.md). Without one the app offers none.
 // N250_PACK_HOST = packs.example.org   (or name.github.io/folder)
+
+// Empty disables the optional route-weather service in this build.
+// N250_WEATHER_HOST =
 
 // Only after GATE-1/GATE-2 pass and the owner authorises activation (task 10).
 // The key must be restricted to this bundle ID and the Navigation SDK.

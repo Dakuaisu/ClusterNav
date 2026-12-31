@@ -25,6 +25,8 @@ struct DirectionsQuery: Sendable, Equatable {
     var heading: Double? = nil
     /// The newest last.
     var avoiding: [BlockedRoad] = []
+    var curviness: RouteCurviness = .fast
+    var prefersPaved = false
 }
 
 /// A route candidate as plain values, whichever engine found it: MapKit objects never leave their client.

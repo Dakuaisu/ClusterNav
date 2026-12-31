@@ -75,6 +75,48 @@ struct PlanningTests {
         #expect(h.model.twistySearch == .nothing)
     }
 
+    @Test func flowingSelectsTheTwistiestAlternativeWithinTheTimeLimit() {
+        h.model.routePreferences.curviness = .flowing
+        preview([option(0, 1_000, 20), option(1, 1_500, 80), option(2, 1_700, 400)])
+        #expect(h.model.selectedRouteID == 1 && h.spy.selected == [1])
+        #expect(h.spy.twistySearches.isEmpty)
+    }
+
+    @Test func pavedPreferenceIsOfferedOnlyForACapableProvider() {
+        #expect(!h.model.canPreferPaved)
+        h.spy.capabilities = NavigationCapabilities(prefersPaved: true)
+        #expect(h.model.canPreferPaved)
+    }
+
+    @Test func twistySearchesAutomaticallyAndKeepsAnExplicitRiderChoice() {
+        h.model.routePreferences.curviness = .twisty
+        preview([option(0, 1_000, 20), option(1, 1_100, 300)])
+        #expect(h.model.selectedRouteID == 1 && h.spy.twistySearches.count == 1 && h.model.twistySearch == .searching)
+        h.model.selectRoute(0)
+        h.spy.twistySearches[0](option(2, 1_400, 500))
+        #expect(h.model.routeOptions.count == 3 && h.model.selectedRouteID == 0 && h.model.twistySearch == .idle)
+    }
+
+    @Test func anAutomaticSearchTimesOutAndIgnoresItsLateAnswer() {
+        h.model.routePreferences.curviness = .twisty
+        preview([option(0, 1_000, 20)])
+        let late = h.spy.twistySearches[0]
+        h.timers.advance(by: RouteStyleCoordinator.searchTimeout)
+        #expect(h.model.twistySearch == .nothing && h.spy.cancelledTwistySearches == 1)
+        late(option(1, 1_200, 300))
+        #expect(h.model.routeOptions.count == 1 && h.model.selectedRouteID == 0)
+    }
+
+    @Test func changingPreferencesCancelsTheOldAutomaticSearch() {
+        h.model.routePreferences.curviness = .twisty
+        preview([option(0, 1_000, 20)])
+        let late = h.spy.twistySearches[0]
+        h.model.routePreferences.curviness = .fast
+        #expect(h.model.twistySearch == .idle && h.spy.cancelledTwistySearches == 1)
+        late(option(1, 1_200, 300))
+        #expect(h.model.routeOptions.count == 1 && h.model.selectedRouteID == 0)
+    }
+
     /// Someone who chose the slow road on purpose isn't sent back to the main road.
     @Test(arguments: [(500.0, false), (700, true)]) func aSlowerRouteChosenOnPurposeIsKept(_ saves: Double, _ offered: Bool) {
         preview([option(0, 1_000, 20), option(1, 1_500, 300)])
@@ -112,9 +154,10 @@ struct PlanningTests {
         location.deliver(h.office, clock: timers.clock)
         var handle: PreparedRouteHandle?
         provider.prepareRoute(NavigationRouteRequest(operationID: UUID(), session: SessionID(), generation: RouteGeneration(0), target: at(-400, 500),
-                                                     title: "", preferences: RoutePreferences(), reason: .initial, alternatives: true, fix: .initial)) {
+                                                     title: "", preferences: RoutePreferences(curviness: .twisty, prefersPaved: true), reason: .initial, alternatives: true, fix: .initial)) {
             handle = try? $0.get().handle
         }
+        #expect(directions.queries.last?.curviness == .twisty && directions.queries.last?.prefersPaved == true)
         func route(_ twistiness: Double, _ seconds: Double) -> PlannedCandidate {
             var route = FakeDirections.route(from: h.office)
             route.option = option(0, seconds, twistiness)
@@ -124,6 +167,7 @@ struct PlanningTests {
         var added: RouteOption?
         provider.findTwistierRoute(try #require(handle)) { added = $0 }
         #expect(more.queries.last?.avoidHighways == true)
+        #expect(more.queries.last?.curviness == .twisty && more.queries.last?.prefersPaved == true)
         more.answer(.success([route(25, 110), route(250, 140)]))
         #expect(added?.id == 1 && added?.twistiness == 250)
         #expect(provider.commitPreparedRoute(try #require(handle), option: 1))

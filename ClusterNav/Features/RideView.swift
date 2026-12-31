@@ -330,6 +330,18 @@ private struct RouteChoice: View {
             } else if let label = model.selectedRouteLabel { Text(label) }
         }
 
+        if !model.weather.forecasts.isEmpty {
+            Section("Weather along the route") {
+                WeatherForecastChips(forecasts: model.weather.forecasts, identifier: "weatherPreview")
+                WeatherAttribution(identifier: "weatherPreviewAttribution")
+            }
+        } else if model.weather.isLoading {
+            Section { ProgressView("Checking weather…").accessibilityIdentifier("weatherPreviewLoading") }
+        } else if model.weather.isUnavailable {
+            Section { Label("Weather is unavailable right now.", systemImage: "cloud.slash")
+                .accessibilityIdentifier("weatherPreviewUnavailable") }
+        }
+
         if pending.savedRoute != nil, let skips = model.nearestSkips {
             Section {
                 Toggle("Join at the nearest point", isOn: Binding(get: { model.joinsNearest }, set: { model.joinRoute(atNearest: $0) }))

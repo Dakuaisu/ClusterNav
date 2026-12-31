@@ -101,7 +101,58 @@ final class ManualChecklist {
     // MARK: Catalogue
 
     static func sections(statusProfile: GeneralStatusProfile) -> [Section] {
-        [releaseGate(), navigation(), rerouting(), calls(statusProfile), phoneStatus(statusProfile), alerts(), arrows()]
+        [releaseGate(), carPlaySafety(), crashSafety(), watchSafety(), navigation(), rerouting(), calls(statusProfile), phoneStatus(statusProfile), alerts(), arrows()]
+    }
+
+    private static func carPlaySafety() -> Section {
+        Section(title: "CarPlay (not verified)",
+                footer: "Never run on a CarPlay screen. Future owner-authorised checks require Apple's entitlement and a real screen.",
+                checks: [
+                    Check(id: "carplay.lockedFollow", title: "Map following with phone screen off",
+                          expected: "Record whether the CarPlay map keeps following with the phone screen off; this is unverified.",
+                          howTo: "In a later owner-authorised, controlled vehicle test, have a passenger observe; do not interact while moving."),
+                    Check(id: "carplay.lockedLaunch", title: "CarPlay launch with phone locked",
+                          expected: "Record whether CarPlay can start the app and show guidance while the phone is locked.",
+                          howTo: "In a future authorised parked test, unlock the phone once after restart, lock it, then launch from CarPlay."),
+                    Check(id: "carplay.parkingExplanation", title: "Locked parked-bike lookup",
+                          expected: "Record whether a failed lookup explains the location permission; the explanation may be missing while CarPlay is active.",
+                          howTo: "In a future authorised parked test, lock the phone before switching the ignition off and observe the automatic parked-bike result.")
+                ])
+    }
+
+    private static func crashSafety() -> Section {
+        Section(title: "Crash safety (not road-validated)",
+                footer: "Never tried on a ride. Thresholds are estimates. Do not stage a crash; these checks do not validate detection.",
+                checks: [
+                    Check(id: "crash.rehearsal", title: "Rehearsal while parked",
+                          expected: "A local countdown, warning and I'm OK action; no group message, call or text.",
+                          howTo: "While parked, use Rehearse the alert in Ride settings and cancel it with I'm OK."),
+                    Check(id: "crash.lockedMotion", title: "Motion while the phone is locked",
+                          expected: "Record whether motion samples continue and whether the trace reports a gap; this is not yet known.",
+                          howTo: "With owner approval, leave any group and enable detection and tracing while parked before an ordinary ride. Lock the phone before moving; inspect after stopping. Do not provoke impacts."),
+                    Check(id: "crash.thresholds", title: "Crash thresholds",
+                          expected: "Thresholds remain estimates and have not been validated on a ride.",
+                          howTo: "Do not stage a crash or deliberately test thresholds. Leave Not tried until independent validation is available.")
+                ])
+    }
+
+    private static func watchSafety() -> Section {
+        Section(title: "Apple Watch (not verified)",
+                footer: "Never run on a watch. Do not stage a crash; these checks do not establish road safety.",
+                checks: [
+                    Check(id: "watch.install", title: "Watch installation",
+                          expected: "Record whether free signing or a sideloading tool installs the companion; a fourth App ID may be needed.",
+                          howTo: "Only in a later owner-authorised device test, record the signing or sideloading method and whether the companion installs."),
+                    Check(id: "watch.session", title: "Watch location session",
+                          expected: "Record permission, background location and whether Stop ends the session.",
+                          howTo: "In a later authorised test while parked, start and stop the watch session and inspect its location status."),
+                    Check(id: "watch.haptics", title: "Turn and alert taps",
+                          expected: "Record which directional and alert taps are felt with an active watch session and the wrist up or down.",
+                          howTo: "In a future developer-controlled, parked test, use synthetic cues during an active watch session and note wrist position; real-ride reliability remains unverified."),
+                    Check(id: "watch.crashOkay", title: "Incident-specific I'm OK",
+                          expected: "An old action must not dismiss a different incident or send a real group message.",
+                          howTo: "Use isolated injected incidents and a fake transport with no real group or contacts; do not stage a crash.")
+                ])
     }
 
     /// How many release-gate checks were observed as expected, of how many.

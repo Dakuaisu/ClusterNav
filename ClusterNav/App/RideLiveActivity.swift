@@ -85,6 +85,7 @@ final class RideLiveActivity {
     private var lastTextChange = Date.distantPast
     private var pendingText: State?
     private var latestStaleDate: Date?
+    private var medicalLine: String?
     private var flush: TimerToken?
     private var chain: Task<Void, Never>?
     private let enabled: Bool
@@ -108,6 +109,7 @@ final class RideLiveActivity {
         guard enabled else { return }
         var initial = State(symbol: "location.north.line", headline: "Starting…", detail: destination, arrival: nil,
                             remaining: "", warning: false)
+        initial.medicalLine = medicalLine
         flush?.cancel()
         flush = nil
         pendingText = nil
@@ -136,7 +138,8 @@ final class RideLiveActivity {
     func startFree(since: Date, recording: Bool) {
         end()
         guard enabled else { return }
-        let state = Self.freeState(since: since, metres: 0, recording: recording)
+        var state = Self.freeState(since: since, metres: 0, recording: recording)
+        state.medicalLine = medicalLine
         lastSubmit = now()
         latestStaleDate = lastSubmit.addingTimeInterval(Self.freeLifetime)
         activityID = sink.start(destination: "Just ride", state: state, staleDate: latestStaleDate)
@@ -147,7 +150,8 @@ final class RideLiveActivity {
     func updateFree(metres: Double, recording: Bool) {
         guard activityID != nil, let shown = shownState, let since = shown.since else { return }
         let time = now()
-        let state = Self.freeState(since: since, metres: metres, recording: recording)
+        var state = Self.freeState(since: since, metres: metres, recording: recording)
+        state.medicalLine = medicalLine
         let waited = abs(time.timeIntervalSince(lastSubmit))
         let interval = minimumInterval > 2 ? 3 * Self.freeInterval : Self.freeInterval
         guard state.detail != shown.detail || waited >= (state == shown ? Self.freeRenewal : interval) else { return }
@@ -166,6 +170,7 @@ final class RideLiveActivity {
         guard activityID != nil, let shown = shownState else { return }
         let time = now()
         var state = Self.state(for: snapshot, health: health, approach: approach, now: time)
+        state.medicalLine = medicalLine
         state.actions = actions
         state.destination = changedDestination
         state.bikeConnected = linkReady
@@ -201,6 +206,15 @@ final class RideLiveActivity {
         shownStaleDate = nil
         latestStaleDate = nil
         enqueue { [sink] in await sink.end(id) }
+    }
+
+    func setMedicalLine(_ line: String?) {
+        guard medicalLine != line else { return }
+        medicalLine = line
+        guard var state = shownState else { return }
+        state.medicalLine = line
+        if var pending = pendingText { pending.medicalLine = line; pendingText = pending }
+        submit(state, at: now())
     }
 
     /// At launch: an activity left by a stopped app shows nothing current.

@@ -28,6 +28,7 @@ All of these are normal:
 
 A REAL ROUTE
 With Simulation mode off: allow location, search for a place, tap Get routes, accept the notice about Apple's routes, tap Start. It needs a GPS position, so try it near a window or outdoors.
+Opt-in: weather, crash alerts.
 
 BACKGROUND MODES
 A made-up ride is paused in the background, so these show only on a real ride, as in the video.

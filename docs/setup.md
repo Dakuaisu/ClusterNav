@@ -24,6 +24,11 @@ billing; the Google packages are commented out in `project.yml` (see section 4).
 switch under Ride settings > Advanced that replays a synthetic route without any route request. Result bundles go to
 `.omo/evidence/n250-ios-navigation/`.
 
+The optional route-weather service defaults to `N250_WEATHER_HOST = api.open-meteo.com` in `Config/App.xcconfig`.
+Override it with a host name in `Config/Local.xcconfig`, or set it empty to disable weather in that build; regenerate
+with `xcodegen generate`. The app makes no weather request until the rider enables it in Ride settings. Before release,
+ask Open-Meteo in writing whether a free app without ads is non-commercial under its terms.
+
 Individually:
 ```sh
 scripts/test.sh core                                  # RideCore
@@ -59,6 +64,16 @@ dependencies of the app that name them. The app then has no routes of its own wi
 
 It also downloads MapLibre Native, 166.5 MB, because the package carries its debug symbols. To build without it, comment out
 the `MapLibre` package and dependency in `project.yml`; the offline map is then left out.
+
+### Optional CarPlay signing
+
+**Never run on a CarPlay screen.** The ordinary build uses `ClusterNav/ClusterNav.entitlements` and does not include the CarPlay navigation entitlement. After Apple grants that entitlement, create a matching provisioning profile and set `N250_CODE_SIGN_STYLE = Manual`, `N250_APP_PROFILE` to the profile name, and `N250_APP_ENTITLEMENTS = Config/Entitlements/ClusterNav-CarPlay.entitlements` in `Config/Local.xcconfig`. Regenerate with `xcodegen generate`. The entitlement override applies to the iPhone device build, not the simulator; extensions keep their existing signing settings. An entitlement grant, profile, installation and vehicle connection have not been verified here.
+
+### Optional Apple Watch build
+
+**Never run on a watch.** The ordinary `project.yml` and sideload build do not include the companion. To generate the separate watch-enabled project, use `xcodegen generate --spec project-watch.yml`; build the `ClusterNav` scheme for a generic iOS destination without forcing `-sdk iphonesimulator`. The watch target requires watchOS 10 or later and derives its bundle ID as `$(N250_BUNDLE_ID).watchkitapp`. Regenerate with `xcodegen generate --spec project.yml` to return to the ordinary project; `scripts/test.sh app` also generates that default spec.
+
+An unsigned product has been inspected for its watch plist and `Watch/` embedding, but installation, signing and pairing have not been tried. A watch app may require a fourth App ID, and sideloading tools may omit it.
 
 ## 4. Optional: Google navigation (only after GATE-1 and GATE-2 pass)
 Re-enable the commented Google packages and dependencies in `project.yml`, set `N250_NAV_PROVIDER = google`,

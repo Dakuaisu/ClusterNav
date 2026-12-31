@@ -241,7 +241,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                                         avoidTolls: request.preferences.avoidTolls,
                                         avoidHighways: request.preferences.avoidHighways,
                                         alternatives: request.alternatives && request.follow == nil || course != nil || !request.avoiding.isEmpty,
-                                        heading: course, avoiding: request.avoiding)
+                                        heading: course, avoiding: request.avoiding,
+                                        curviness: request.preferences.curviness, prefersPaved: request.preferences.prefersPaved)
             let offline = self.offlineAnswer(request, from: sample.coordinate, followTarget: target, joinAlong: joinAlong)
             let canWait = offline == nil && !request.reason.keepsSession
             let answer: @MainActor (Result<[PlannedCandidate], RouteRequestFailure>) -> Void = { [weak self] result in
@@ -419,17 +420,22 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     func calculateLeg(from: Coordinate, to: Coordinate, preferences: RoutePreferences,
                       completion: @escaping @MainActor (PlannedCandidate?) -> Void) {
         legDirections.calculate(DirectionsQuery(origin: from, destination: to, avoidTolls: preferences.avoidTolls,
-                                                avoidHighways: preferences.avoidHighways, alternatives: false)) { result in
+                                                avoidHighways: preferences.avoidHighways, alternatives: false,
+                                                curviness: preferences.curviness, prefersPaved: preferences.prefersPaved)) { result in
             completion((try? result.get())?.first)
         }
     }
+
+    func cancelLegCalculation() { legDirections.cancel() }
 
     func findTwistierRoute(_ handle: PreparedRouteHandle, completion: @escaping @MainActor (RouteOption?) -> Void) {
         guard !guiding, let known = prepared[handle] else { return completion(nil) }
         // Main roads are the straight ones.
         checkDirections.calculate(DirectionsQuery(origin: known.origin, destination: known.request.target,
                                                   avoidTolls: known.request.preferences.avoidTolls, avoidHighways: true,
-                                                  alternatives: true, avoiding: known.request.avoiding)) { [weak self] result in
+                                                  alternatives: true, avoiding: known.request.avoiding,
+                                                  curviness: known.request.preferences.curviness,
+                                                  prefersPaved: known.request.preferences.prefersPaved)) { [weak self] result in
             guard let self, let known = prepared[handle], let found = try? result.get(),
                   let best = Twistiness.better(found.map { ($0.option.twistiness ?? 0, $0.option.expectedSeconds) },
                                                than: known.candidates.map { ($0.option.twistiness ?? 0, $0.option.expectedSeconds) }),
@@ -447,12 +453,15 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         }
     }
 
+    func cancelTwistierSearch() { checkDirections.cancel() }
+
     func checkRoute(_ request: NavigationRouteRequest, secondsLeft: Double,
                     completion: @escaping @MainActor (RouteCheck) -> Void) {
         guard let (line, along) = riddenLine, let sample = lastFix?.sample else { return completion(RouteCheck()) }
         let query = DirectionsQuery(origin: sample.coordinate, destination: request.target,
                                     avoidTolls: request.preferences.avoidTolls,
-                                    avoidHighways: request.preferences.avoidHighways, alternatives: true, avoiding: request.avoiding)
+                                    avoidHighways: request.preferences.avoidHighways, alternatives: true, avoiding: request.avoiding,
+                                    curviness: request.preferences.curviness, prefersPaved: request.preferences.prefersPaved)
         let speed = sample.speed ?? 0
         checkDirections.calculate(query) { [weak self] result in
             guard let candidates = (try? result.get()).map({ Self.clear($0, of: request.avoiding) }) else { return completion(RouteCheck()) }

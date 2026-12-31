@@ -544,6 +544,34 @@ struct GroupRideFlowTests {
         #expect(SpokenHazard.water.kind == .water && SpokenHazard.police.kind == .police && SpokenHazard.roadblock.kind == .roadblock)
     }
 
+    @Test func anUrgentCallUpdatesTheCompanionWithoutAnotherPosition() throws {
+        me.startRide()
+        me.emit()
+        try joinBoth()
+        wait(3)
+        #expect(me.model.companion.state.navigation == nil, "the last position has expired")
+        var events: [CompanionFeed.Event] = []
+        me.model.companion.onEvents = { events += $0 }
+        friend.model.group.say(.help)
+        let call = try #require(me.model.companion.state.calls.first)
+        #expect(call.text == "Ravi: needs help" && events.contains(.groupSOS(call)))
+        let count = events.count
+        wait(2)
+        #expect(events.count == count)
+        friend.model.group.say(.allGood)
+        #expect(me.model.companion.state.calls.isEmpty)
+    }
+
+    @Test func leavingTheGroupClearsTheCompanionCall() throws {
+        me.startRide()
+        me.emit()
+        try joinBoth()
+        friend.model.group.say(.help)
+        #expect(!me.model.companion.state.calls.isEmpty)
+        me.model.group.leave()
+        #expect(me.model.group.companionCalls.isEmpty && me.model.companion.state.calls.isEmpty)
+    }
+
     @Test func directionsCutGroupNewsAndNewsWaitsForDirections() {
         let speech = FakeSpeech()
         let voice = VoiceGuide(speech: speech, audio: FakeAudio())

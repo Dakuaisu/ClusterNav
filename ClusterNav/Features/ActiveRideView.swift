@@ -83,6 +83,7 @@ struct ActiveRideView: View {
             RoadAlertBanner()
             fasterRouteCard
             trafficCard
+            weatherCard
             metrics(font: .title2)
             statusRow
         }
@@ -150,6 +151,7 @@ struct ActiveRideView: View {
                     RoadAlertBanner()
                     fasterRouteCard
                     trafficCard
+                    weatherCard
                     GroupStrip()
                     LinkNotice()
                     metrics(font: .title2)
@@ -217,6 +219,22 @@ struct ActiveRideView: View {
                 }
                 .accessibilityLabel("Dismiss")
             }
+        }
+    }
+
+    @ViewBuilder private var weatherCard: some View {
+        if !model.weather.forecasts.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("Weather along the route", systemImage: "cloud.sun.fill").font(.headline)
+                WeatherForecastChips(forecasts: model.weather.forecasts, identifier: "weatherRide")
+                WeatherAttribution(identifier: "weatherRideAttribution")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("weatherRideCard")
+        } else if model.weather.isUnavailable {
+            Label("Weather is unavailable right now.", systemImage: "cloud.slash")
+                .font(.subheadline)
+                .accessibilityIdentifier("weatherRideUnavailable")
         }
     }
 

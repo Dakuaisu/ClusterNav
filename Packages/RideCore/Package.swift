@@ -13,7 +13,7 @@ let package = Package(
             name: "RideCoreTests",
             dependencies: ["RideCore"],
             resources: [.copy("Resources/golden-vectors.json"), .copy("Resources/group-vectors.json"), .copy("Resources/olc"),
-                        .copy("Resources/open-hud"), .copy("Resources/packs")]
+                        .copy("Resources/open-hud"), .copy("Resources/packs"), .copy("Resources/weather-forecast.json")]
         ),
     ]
 )

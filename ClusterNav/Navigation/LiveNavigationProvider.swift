@@ -122,6 +122,11 @@ enum StartCheck: Equatable, Sendable {
     static let maxDisplacementMetres = 100.0
 }
 
+struct NavigationCapabilities: Sendable, Equatable {
+    var prefersPaved = false
+    static let none = NavigationCapabilities()
+}
+
 /// A live guidance source chosen at build time (Apple MapKit now, Google later).
 /// Providers dispatch only requests the app has already authorised through
 /// `RouteRequestGate`, and never retry on their own.
@@ -159,6 +164,7 @@ protocol LiveNavigationProvider: AnyObject {
     /// False when preparing a route would disturb the active one (then the owner
     /// refuses replacements while guiding).
     var supportsTransactionalReplacement: Bool { get }
+    var capabilities: NavigationCapabilities { get }
     /// The newest accepted position, for ride health.
     var lastFix: AdmittedFix? { get }
 
@@ -222,8 +228,10 @@ protocol LiveNavigationProvider: AnyObject {
     /// Calculates a later leg while there is a connection. Leaves everything else alone.
     func calculateLeg(from: Coordinate, to: Coordinate, preferences: RoutePreferences,
                       completion: @escaping @MainActor (PlannedCandidate?) -> Void)
+    func cancelLegCalculation()
     /// Looks once more for a clearly twistier way than those of a prepared route, and adds it to them.
     func findTwistierRoute(_ handle: PreparedRouteHandle, completion: @escaping @MainActor (RouteOption?) -> Void)
+    func cancelTwistierSearch()
     /// Asks how the road being ridden is doing, and corrects its arrival time. It stays the active route.
     func checkRoute(_ request: NavigationRouteRequest, secondsLeft: Double,
                     completion: @escaping @MainActor (RouteCheck) -> Void)
@@ -245,6 +253,7 @@ struct ProviderMapHost: UIViewRepresentable {
 }
 
 extension LiveNavigationProvider {
+    var capabilities: NavigationCapabilities { .none }
     func setMapInsets(_ insets: UIEdgeInsets) {
         mapHostView.insetsLayoutMarginsFromSafeArea = false
         mapHostView.layoutMargins = insets
@@ -273,7 +282,9 @@ extension LiveNavigationProvider {
     func estimate(at instant: MonotonicInstant) -> GuidanceEstimate? { nil }
     func calculateLeg(from: Coordinate, to: Coordinate, preferences: RoutePreferences,
                       completion: @escaping @MainActor (PlannedCandidate?) -> Void) {}
+    func cancelLegCalculation() {}
     func findTwistierRoute(_ handle: PreparedRouteHandle, completion: @escaping @MainActor (RouteOption?) -> Void) { completion(nil) }
+    func cancelTwistierSearch() {}
     func checkRoute(_ request: NavigationRouteRequest, secondsLeft: Double,
                     completion: @escaping @MainActor (RouteCheck) -> Void) {}
     func commitFasterRoute(_ offer: FasterRouteOffer) -> Bool { false }

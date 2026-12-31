@@ -1,6 +1,6 @@
 # Third-party notices
 
-ClusterNav contains code that follows the projects below. Those parts keep the licences given here; everything else is under [ClusterNav's own licence](LICENSE.md).
+ClusterNav contains code that follows the projects below and uses the service noted here. The code keeps the licences given here; everything else is under [ClusterNav's own licence](LICENSE.md).
 
 ## Ride Relay (protocol encoders)
 
@@ -732,6 +732,11 @@ The app's tests hold a small routing region, Gozo in Malta, and answers worked o
 
 Contains information from OpenStreetMap, © OpenStreetMap contributors, made available under the Open Database License 1.0
 (https://opendatacommons.org/licenses/odbl/1-0/). Extract by Geofabrik GmbH.
+
+## Open-Meteo (weather forecasts)
+
+The optional route forecast uses weather data by Open-Meteo.com (https://open-meteo.com/).
+The service's own terms apply; no Open-Meteo software is included in the app.
 
 ## Apache License, Version 2.0
 

@@ -70,4 +70,12 @@ struct AppConfigurationTests {
         #expect(loaded.navigationProvider == .apple)
         #expect(loaded.googleAPIKey == nil)
     }
+
+    @Test func weatherHostAcceptsOnlyAHostNameAndMayBeEmpty() {
+        #expect(AppConfiguration.load(info: ["N250WeatherHost": " api.open-meteo.com\n"]).weatherHost == "api.open-meteo.com")
+        for host in ["", " ", "$(N250_WEATHER_HOST)", "https://api.open-meteo.com", "api.open-meteo.com/v1", "weather..com"] {
+            #expect(AppConfiguration.load(info: ["N250WeatherHost": host]).weatherHost == nil, "\(host)")
+        }
+        #expect(AppConfiguration.load(info: [:]).weatherHost == nil)
+    }
 }

@@ -100,6 +100,7 @@ final class AppModel {
     private(set) var simulationMode: Bool
     private(set) var stage: RideStage = .choosing {
         didSet {
+            if stage != .choosing { loop.cancel() }
             switch stage {
             case .navigating, .freeRide: break
             default: roadAlerts.stop()
@@ -110,6 +111,7 @@ final class AppModel {
             }
             if Self.showsDestinations(oldValue), !showsDestinations, linkMessage != nil { linkMessage = nil }
             if case .preview = stage { return }
+            routeStyle.cancel()
             // Its question was about a route that is no longer open.
             heldPlace = nil
             if droppedPin != nil { droppedPin = nil }
@@ -172,7 +174,7 @@ final class AppModel {
     private(set) var joinsNearest = false
     /// Metres left out that way; nil when it makes no difference.
     private(set) var nearestSkips: Double?
-    private(set) var twistySearch: TwistySearch = .idle
+    var twistySearch: TwistySearch { routeStyle.state }
     @ObservationIgnored let stopSearcher = StopSearchCoordinator()
     var linkMessage: String? {
         get { links.message }
@@ -220,6 +222,7 @@ final class AppModel {
         didSet {
             defaults.store(routePreferences, forKey: Self.routePreferencesKey)
             guard routePreferences != oldValue else { return }
+            routeStyle.cancel()
             // A faster route on offer, and later legs already calculated, were for the old choices.
             monitor.dropCheck()
             monitor.withdrawOffer()
@@ -238,7 +241,7 @@ final class AppModel {
     var warnsOfBends: Bool {
         didSet {
             defaults.set(warnsOfBends, forKey: Self.bendsKey)
-            if !warnsOfBends { monitor.hideBend() }
+            if !warnsOfBends { monitor.hideBend(); updateCompanion() }
         }
     }
     /// Says when the way ahead has become slower, whether or not there is a way around it.
@@ -247,6 +250,12 @@ final class AppModel {
             defaults.set(warnsOfTraffic, forKey: Self.trafficKey)
             if !warnsOfTraffic { dismissTrafficDelay() }
             scheduleRouteCheck()
+        }
+    }
+    var weatherAlongRoute: Bool {
+        didSet {
+            defaults.set(weatherAlongRoute, forKey: Self.weatherKey)
+            refreshWeather()
         }
     }
     /// An offer that isn't answered is taken. Off, it goes away instead.
@@ -325,6 +334,8 @@ final class AppModel {
     let group: GroupRide
     let hazardPacks: HazardPackStore
     let roadAlerts: RoadAlerts
+    let crashWatch: CrashWatch
+    let crashEmergency: CrashEmergencyStore
     @ObservationIgnored private let connectivity: Connectivity
     @ObservationIgnored private let networkBars: @MainActor () -> Int
     @ObservationIgnored private var heatChanged: NotificationToken?
@@ -347,6 +358,11 @@ final class AppModel {
     var fasterRoute: FasterRouteOffer? { monitor.fasterRoute }
     var bend: SharpBend? { monitor.bend }
     var trafficDelay: Int? { monitor.trafficDelay }
+    let weather: RouteWeather
+    let loop: LoopCoordinator
+    let routeStyle: RouteStyleCoordinator
+    let companion: CompanionCoordinator
+    @ObservationIgnored private let watchCoordinator: WatchCoordinator
     @ObservationIgnored private let monitor: RouteMonitor
     /// Buttons on the handlebar: a remote's, or a dashboard's that passes them on.
     let handlebar: HandlebarCoordinator
@@ -460,6 +476,13 @@ final class AppModel {
 
     @ObservationIgnored private var operation: Operation?
     @ObservationIgnored private var proposal: Proposal?
+    var routingIsOnline: Bool { connectivity.isOnline }
+    var weatherHasArrived: Bool { arrivalFinalized }
+    var companionScope: (session: SessionID?, generation: RouteGeneration) { (coordinator.session, coordinator.generation) }
+    var carPlayTimers: RideTimers { timers }
+    var preparedPreview: (handle: PreparedRouteHandle, context: RideContext)? {
+        proposal.map { ($0.handle, $0.context) }
+    }
 
     /// Counted for the energy measurements in Diagnostics.
     private(set) var counters = EnergyCounters()
@@ -515,6 +538,7 @@ final class AppModel {
     private static let fasterKey = "looksForFasterRoutes"
     private static let bendsKey = "warnsOfBends"
     private static let trafficKey = "warnsOfTraffic"
+    private static let weatherKey = "weatherAlongRoute"
     private static let fasterSwitchKey = "switchesToFasterRoutes"
     private static let diagnosticsTabKey = "diagnosticsTabEnabled"
 
@@ -524,6 +548,8 @@ final class AppModel {
         let clock = deps.clock
         let coordinator = SessionCoordinator(clock: clock)
         self.clock = clock
+        let companion = CompanionCoordinator()
+        self.companion = companion
         timers = deps.timers
         self.coordinator = coordinator
         self.defaults = defaults
@@ -561,8 +587,19 @@ final class AppModel {
         networkBars = deps.networkBars
         publishWidgets = deps.publishWidgets
         heldRoutes = HeldRoutes(directory: deps.storage, clock: clock)
-        group = GroupRide(relayHost: configuration.groupRelayHost, transport: deps.groupTransport(), clock: clock,
-                          timers: deps.timers, storage: deps.storage, defaults: defaults)
+        let rideGroup = GroupRide(relayHost: configuration.groupRelayHost, transport: deps.groupTransport(), clock: clock,
+                                  timers: deps.timers, storage: deps.storage, defaults: defaults)
+        group = rideGroup
+        let crash = CrashWatch(clock: clock, timers: deps.timers, motion: deps.crashMotion ?? NoCrashMotion(),
+                               notifications: deps.crashNotifications ?? NoCrashNotifications(), alarm: deps.crashAlarm ?? NoCrashAlarm(),
+                               defaults: defaults, sendHelp: { [weak rideGroup] in
+                                   guard let rideGroup, let rider = rideGroup.membership?.rider else { return nil }
+                                   return rideGroup.say(.help, for: rider) ? rider : nil
+                               }, sendAllGood: { [weak rideGroup] rider in _ = rideGroup?.say(.allGood, for: rider) })
+        crashWatch = crash
+        watchCoordinator = WatchCoordinator(companion: companion, clock: clock, crash: crash,
+                                            link: deps.watchLink ?? NoWatchLink())
+        crashEmergency = CrashEmergencyStore(directory: deps.storage)
         let info = Bundle.main.infoDictionary ?? [:]
         setup = BikeSetupModel(directory: deps.storage,
                                appVersion: "\(info["CFBundleShortVersionString"] as? String ?? "?") (\(info["CFBundleVersion"] as? String ?? "?"))")
@@ -583,6 +620,10 @@ final class AppModel {
                                 voice: voice, now: { .now }, query: deps.roadAlertQuery)
         monitor = RouteMonitor(clock: clock, timers: deps.timers, voice: voice)
         handlebar = HandlebarCoordinator(clock: clock, timers: deps.timers, defaults: defaults)
+        loop = LoopCoordinator(timers: deps.timers)
+        routeStyle = RouteStyleCoordinator(timers: deps.timers)
+        weather = RouteWeather(host: configuration.weatherHost, client: deps.weatherClient, clock: clock,
+                               timers: deps.timers, voice: voice)
         let chosenVoice = defaults.string(forKey: Self.voiceIdentifierKey)
         voiceIdentifier = chosenVoice
         voice.voiceIdentifier = chosenVoice
@@ -603,6 +644,7 @@ final class AppModel {
         looksForFasterRoutes = defaults.object(forKey: Self.fasterKey) as? Bool ?? true
         warnsOfBends = defaults.object(forKey: Self.bendsKey) as? Bool ?? true
         warnsOfTraffic = defaults.object(forKey: Self.trafficKey) as? Bool ?? true
+        weatherAlongRoute = defaults.bool(forKey: Self.weatherKey)
         switchesToFasterRoutes = defaults.object(forKey: Self.fasterSwitchKey) as? Bool ?? true
         diagnosticsTabEnabled = defaults.bool(forKey: Self.diagnosticsTabKey)
         UIDevice.current.isBatteryMonitoringEnabled = true
@@ -635,6 +677,7 @@ final class AppModel {
         provider?.onRerouteNeeded = { [weak self] in self?.requestReroute(.offRoute) }
         provider?.onFix = { [weak self] fix in
             guard let self else { return }
+            crashWatch.receive(fix)
             pendingTrackFix = nil
             noteGap(before: fix)
             lastFixTime = fix.sample.timestamp
@@ -659,6 +702,7 @@ final class AppModel {
                                                   session: session, generation: coordinator.generation)
             }
             updateHealth()
+            updateCompanion()
             scheduleWake()
         }
         // After the directions, which would cut a warning that has just begun.
@@ -683,6 +727,8 @@ final class AppModel {
             provider?.showHazards(group.roster.hazards)
         }
         group.progressOnRoute = { [weak self] in self?.progressOnRoute }
+        group.onUrgentCallsChanged = { [weak self] in self?.updateCompanion() }
+        crashWatch.onChange = { [weak self] in self?.updateCrashPresentation() }
         group.routeProgress = { [weak self] in self?.provider?.riddenLine }
         group.savesEnergy = { [weak self] in self.map { $0.energySaving || $0.isHot } ?? false }
         group.arrivalPlaces = { [weak self] in
@@ -746,6 +792,9 @@ final class AppModel {
         monitor.onCheckDue = { [weak self] in self?.checkRoute() }
         monitor.onOfferUnanswered = { [weak self] in self?.fasterOfferUnanswered() }
         monitor.onDiscard = { [weak self] in self?.provider?.discardPrepared($0) }
+        weather.onRefresh = { [weak self] in self?.refreshWeather() }
+        weather.onForecastsChanged = { [weak self] in self?.updateCompanion() }
+        weather.namePlace = { [weak self] place in await self?.namePlace(place) }
         links.staysOnScreen = { [weak self] in self?.showsDestinations ?? true }
         links.canOpen = { [weak self] in self.map { $0.stage == .choosing || $0.isFailed } ?? false }
         links.isRiding = { [weak self] in self?.isRiding ?? false }
@@ -806,6 +855,7 @@ final class AppModel {
         guard stage == .choosing, provider != nil || on, !group.isActive else { return }
         simulationMode = on
         defaults.set(on, forKey: Self.simulationKey)
+        if on { weather.pause() }
     }
 
     /// Why test frames and the console are refused right now, in the rider's words.
@@ -1537,36 +1587,32 @@ final class AppModel {
 
     private func showOptions(_ options: [RouteOption], for pending: PendingDestination) {
         cancelStopSearch()
-        twistySearch = .idle
+        routeStyle.cancel()
         routeOptions = options
         selectedRouteID = options.first?.id
         stage = .preview(pending)
         selectedTab = .ride
+        let style = proposal?.context.preferences.curviness ?? .fast
+        if mode == .live, style != .fast, proposal?.context.savedRoute == nil,
+           let index = Twistiness.flowing(options.map { ($0.twistiness ?? 0, $0.expectedSeconds) }),
+           options[index].id != selectedRouteID {
+            selectRoute(options[index].id)
+        } else {
+            refreshWeather()
+        }
+        if mode == .live, style == .twisty { searchTwistierRoute(automatically: true) }
         if startsWhenReady {
             startsWhenReady = false
             startNavigation()
         }
     }
 
-    var twistiestRouteID: RouteOption.ID? {
-        Twistiness.standout(routeOptions.map { $0.twistiness ?? 0 }).map { routeOptions[$0].id }
-    }
-
-    var canLookForTwistierRoute: Bool {
-        guard canEditStops, !previewExpired, startStatus != .checking, case .unmetered = routeGate.policy else { return false }
-        return twistySearch != .searching && twistiestRouteID == nil && proposal?.context.preferences.avoidHighways == false
-    }
-
-    func lookForTwistierRoute() {
-        guard canLookForTwistierRoute, let proposal else { return }
-        twistySearch = .searching
-        provider?.findTwistierRoute(proposal.handle) { [weak self] option in
-            guard let self, self.proposal?.handle == proposal.handle, case .preview = stage else { return }
-            twistySearch = option == nil ? .nothing : .idle
-            guard let option else { return }
-            routeOptions.append(option)
-            selectRoute(option.id)
-        }
+    func acceptTwistierRoute(_ option: RouteOption, handle: PreparedRouteHandle, selected: RouteOption.ID?) {
+        guard let proposal, proposal.handle == handle, case .preview = stage, !previewExpired,
+              recalculation == nil, routePreferences == proposal.context.preferences,
+              !routeOptions.contains(where: { $0.id == option.id }) else { return }
+        routeOptions.append(option)
+        if selectedRouteID == selected { selectRoute(option.id) }
     }
 
     /// Chooses between the candidates of the one request already made. No request.
@@ -1577,6 +1623,7 @@ final class AppModel {
             guard let proposal, provider?.previewPrepared(proposal.handle, option: id) == true else { return }
         }
         selectedRouteID = id
+        refreshWeather()
     }
 
     static let onDeviceRouteLabel = "Found on this phone for a motorcycle, from OpenStreetMap data. No live traffic, so the time is a rough guide."
@@ -1670,6 +1717,7 @@ final class AppModel {
             coordinator.beginReroute(id: id, session: session)
         }
         if opensPreview {
+            weather.pause()
             stage = .requesting(pending)
         } else {
             routeOperation = .preparing(reason)
@@ -1743,6 +1791,7 @@ final class AppModel {
         roadAlerts.stop()
         scheduleRouteCheck()
         followStopSearch()
+        if provider?.riddenLine != nil { refreshWeather() }
     }
 
     // MARK: A blocked road
@@ -1857,6 +1906,7 @@ final class AppModel {
         guidance = nil
         updateNavigationState()
         updateHealth()
+        updateCompanion()
         provider?.guideFromLastFix()
     }
 
@@ -1925,6 +1975,8 @@ final class AppModel {
         group.networkChanged(online: online)
         packs.network = packNetwork
         offlineMap.connectivityChanged()
+        if !online { loop.connectionLost() }
+        refreshWeather()
         guard online else { return replanOnDeviceIfNeeded() }
         fetchNextLeg()
         // Off the route, or on the way to one: don't wait for the next try to come round.
@@ -2153,6 +2205,7 @@ final class AppModel {
             liveActivity.start(destination: RideView.title(leg))
             if let item = pending.inboxItem { inbox.consume(item) }
             fixture?.start()
+            updateCompanion()
             scheduleWake()
             return
         }
@@ -2228,7 +2281,10 @@ final class AppModel {
         onDeviceRouter?.warmUp()
         bike.resumeIfGivenUp()
         lastRideFix = nil
+        crashWatch.setRideActive(true)
         provider?.startGuidance()
+        refreshWeather()
+        updateCompanion()
         updateHealth()
         scheduleWake()
     }
@@ -2278,6 +2334,7 @@ final class AppModel {
     /// Cancel on the preview: back to where the rider came from, nothing requested.
     func cancelPreview() {
         guard case .preview(let pending) = stage else { return }
+        weather.pause()
         if mode == .simulation { return stopNavigation() }
         guard let old = proposal else { return stopNavigation() }
         provider?.discardPrepared(old.handle)
@@ -2373,8 +2430,10 @@ final class AppModel {
         bike.resumeIfGivenUp()
         liveActivity.startFree(since: now, recording: isRecording)
         lastRideFix = nil
+        crashWatch.setRideActive(true)
         provider.startRoaming()
         updateHealth()
+        updateCompanion()
     }
 
     private var freeRideBlocker: String? {
@@ -2443,8 +2502,10 @@ final class AppModel {
     }
 
     func stopNavigation(keepingGroup: Bool = false) {
-        if freeRide != nil { return endFreeRide() }
+        crashWatch.setRideActive(false)
+        if freeRide != nil { companion.end(); return endFreeRide() }
         roadAlerts.stop()
+        weather.end()
         monitor.end()
         cancelStopSearch()
         signalRetry?.cancel()
@@ -2491,6 +2552,7 @@ final class AppModel {
         startStatus = .idle
         previewExpired = false
         updateHealth()
+        companion.end()
         scheduleWake()
     }
 
@@ -2580,10 +2642,12 @@ final class AppModel {
 
     private func handleArrival() {
         guard !arrivalFinalized, let ride else { return }
+        weather.pause()
         monitor.end()
         cancelStopSearch()
         switch ItineraryPolicy.arrival(ride) {
         case .reachedStop(let next):
+            crashWatch.setRideActive(false)
             // End leg one completely: no calculation, no session, cleared dashboard,
             // nothing spoken for it. A reroute still running for leg one is retired
             // here so its gate ticket can't hold up Continue.
@@ -2611,6 +2675,7 @@ final class AppModel {
             guidance = nil
         case .completed:
             roadAlerts.stop()
+            crashWatch.setRideActive(false)
             arrivalFinalized = true
             // Arrived: any recalculation still running is obsolete and must not commit afterwards.
             retireOperation()
@@ -2735,7 +2800,11 @@ final class AppModel {
                 pendingTrackFix = nil
                 tracks.attachNavigation(navigation, timestamp: pending.timestamp)
             }
-            if snapshot.state == .arrived, isRiding { handleArrival() }
+            if snapshot.state == .arrived, isRiding {
+                updateHealth()
+                updateCompanion()
+                handleArrival()
+            }
             updateHealth()
             if isRiding {
                 if let routeApproach {
@@ -2747,6 +2816,7 @@ final class AppModel {
             }
             // After the directions, which would cut it.
             updateBend(snapshot)
+            updateCompanion()
             // This may be the last position for a while, and something has to notice when it is too old.
             scheduleWake()
         }
@@ -2916,6 +2986,7 @@ final class AppModel {
         updateNavigationState()
         updateHealth()
         if isRiding, let guidance { updateLiveActivity(guidance) }
+        updateCompanion()
         scheduleWake()
     }
 
@@ -2931,6 +3002,8 @@ final class AppModel {
     }
 
     func foregroundSafetyCheck() {
+        crashWatch.catchUp()
+        crashWatch.refreshMotionStatus()
         catchUp()
         storageBecameAvailable()
         offlineMap.evaluate()
@@ -2996,6 +3069,7 @@ final class AppModel {
         setup.linkSpoke()
         updateHealth()
         if isRiding, let guidance { updateLiveActivity(guidance) }
+        updateCompanion()
         scheduleWake()
     }
 

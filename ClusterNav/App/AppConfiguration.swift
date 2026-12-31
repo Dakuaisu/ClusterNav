@@ -20,6 +20,7 @@ struct AppConfiguration {
     var groupRelayHost: String?
     /// Server with the list of offline maps, with a folder if it is in one. Without one the app offers none.
     var packHost: String?
+    var weatherHost: String?
 
     var liveRoutePolicy: RouteRequestPolicy {
         switch navigationProvider {
@@ -35,7 +36,10 @@ struct AppConfiguration {
     }
 
     static func load(bundle: Bundle = .main) -> AppConfiguration {
-        let info = bundle.infoDictionary ?? [:]
+        load(info: bundle.infoDictionary ?? [:])
+    }
+
+    static func load(info: [String: Any]) -> AppConfiguration {
         let key = (info["N250GoogleAPIKey"] as? String) ?? ""
         return AppConfiguration(
             navigationProvider: (info["N250NavigationProvider"] as? String).flatMap(NavigationProviderKind.init) ?? .apple,
@@ -43,7 +47,8 @@ struct AppConfiguration {
             liveNavigationAuthorized: (info["N250LiveNavigationAuthorized"] as? String) == "YES",
             provenStatusProfile: (info["N250StatusProfile"] as? String).flatMap(GeneralStatusProfile.init(rawValue:)),
             groupRelayHost: (info["N250GroupRelayHost"] as? String).flatMap(relayHost),
-            packHost: (info["N250PackHost"] as? String).flatMap(packHost)
+            packHost: (info["N250PackHost"] as? String).flatMap(packHost),
+            weatherHost: (info["N250WeatherHost"] as? String).flatMap(relayHost)
         )
     }
 

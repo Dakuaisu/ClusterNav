@@ -31,4 +31,11 @@ struct TwistinessTests {
         #expect(Twistiness.better([(score: 200, seconds: 1_500), (score: 400, seconds: 2_000), (score: 110, seconds: 1_100)], than: known) == 0)
         #expect(Twistiness.better([(score: 110, seconds: 1_100)], than: known) == nil)
     }
+
+    @Test func flowingChoosesTheTwistiestWithinTheExistingTimeLimit() {
+        #expect(Twistiness.flowing([(20, 1_000), (80, 1_500), (300, 1_601)]) == 1)
+        #expect(Twistiness.flowing([(20, 1_000), (80, 1_600), (80, 1_200)]) == 2)
+        #expect(Twistiness.flowing([(20, 1_000), (30, 1_100)]) == 1, "a clear standout is not required")
+        #expect(Twistiness.flowing([(Double.nan, 1_000), (10, .infinity)]) == nil)
+    }
 }

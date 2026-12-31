@@ -14,7 +14,7 @@ struct ManualChecklistView: View {
         List {
             Group {
                 Section {
-                    Label("Parked bike only. Ignition on, engine off.", systemImage: "exclamationmark.triangle.fill")
+                    Label("Dashboard checks: parked bike, ignition on, engine off.", systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                     LinkStatusRow(state: model.bike.state)
                     LockBanner()
@@ -25,7 +25,7 @@ struct ManualChecklistView: View {
                             .accessibilityIdentifier("checklistLast")
                     }
                 } footer: {
-                    Text("\(model.checklist.tested(in: sections)) of \(sections.flatMap(\.checks).count) tried. Tap a button to send it, watch the dashboard, then mark what you saw.")
+                    Text("\(model.checklist.tested(in: sections)) of \(sections.flatMap(\.checks).count) tried. For packet checks, use the send buttons and watch the dashboard; otherwise follow each check's instructions.")
                 }
 
                 ForEach(sections) { section in
@@ -46,6 +46,7 @@ struct ManualChecklistView: View {
                     }
                     .accessibilityIdentifier("checklistShare")
                     Button("Reset all results", role: .destructive) { confirmingReset = true }
+                        .accessibilityIdentifier("checklistReset")
                 }
             }
             .listRowBackground(RideTheme.card)
@@ -57,7 +58,9 @@ struct ManualChecklistView: View {
         .onDisappear { model.console.stop() }
         .alert("Clear every result?", isPresented: $confirmingReset) {
             Button("Reset", role: .destructive) { model.checklist.reset() }
+                .accessibilityIdentifier("checklistConfirmReset")
             Button("Cancel", role: .cancel) {}
+                .accessibilityIdentifier("checklistCancelReset")
         }
     }
 
@@ -82,7 +85,7 @@ private struct CheckRow: View {
                 Label(howTo, systemImage: "hand.point.right").font(.subheadline)
             }
             if !check.steps.isEmpty {
-                FlowButtons(steps: check.steps) { model.console.run($0) }
+                FlowButtons(checkID: check.id, steps: check.steps) { model.console.run($0) }
             }
             Picker("Result", selection: Binding(get: { result.outcome },
                                                 set: { model.checklist.set(check.id, outcome: $0) })) {
@@ -90,8 +93,8 @@ private struct CheckRow: View {
             }
             .pickerStyle(.segmented)
             .accessibilityIdentifier("outcome.\(check.id)")
-            TextField("What did the dashboard show?", text: Binding(get: { result.note },
-                                                                    set: { model.checklist.set(check.id, note: $0) }),
+            TextField(check.steps.isEmpty ? "What did you observe?" : "What did the dashboard show?",
+                      text: Binding(get: { result.note }, set: { model.checklist.set(check.id, note: $0) }),
                       axis: .vertical)
                 .font(.subheadline)
                 .accessibilityIdentifier("note.\(check.id)")
@@ -101,6 +104,7 @@ private struct CheckRow: View {
 }
 
 private struct FlowButtons: View {
+    let checkID: String
     let steps: [BluetoothConsole.Preset]
     let action: (BluetoothConsole.Preset) -> Void
 
@@ -110,6 +114,7 @@ private struct FlowButtons: View {
                 Button(step.name) { action(step) }
                     .buttonStyle(.bordered)
                     .font(.subheadline)
+                    .accessibilityIdentifier("checklistSend.\(checkID).\(step.id)")
             }
         }
     }

@@ -57,7 +57,12 @@ ClusterNav is not affiliated with or endorsed by Bajaj Auto, Suzuki, TVS, Royal 
 | **Voice** | Detailed, Concise or Essential directions in English or Spanish, with adjustable headset wake. |
 | **Group alerts** | Mark hazards for friends in the app and opt into spoken arrivals. |
 | **Road alerts** | Import local hazard data for mapped speed breakers. Camera warnings are off by default. |
-| **Routes** | Up to three alternatives, a **Twistiest** tag, and options to avoid tolls and highways. On the ride it looks for faster routes, warns about traffic and finds a way round a blocked road. |
+| **Routes** | Up to three alternatives, Fast/Flowing/Twisty route styles, and options to avoid tolls and highways. On the ride it looks for faster routes, warns about traffic and finds a way round a blocked road. |
+| **Round trips** | Find a route back to the start by distance and direction; optionally keep it as a GPX route. Not yet tried on the road. |
+| **Weather** | Optional forecasts along the route, off until enabled. Not yet tried on the road. |
+| **CarPlay** | Optional interface requiring Apple's navigation entitlement and a matching profile. **Never run on a CarPlay screen.** |
+| **Crash detection** | Optional experimental aid and local rehearsal; group help is not emergency dispatch. **Never tried on a ride. Thresholds are estimates.** |
+| **Apple Watch** | Optional companion build for turn cues and a crash-alert action. **Never run on a watch.** |
 | **Stops** | Up to eight in a trip, with fuel, food and rest places ranked by the minutes they add. Save a trip as a plan and share it with a friend. |
 | **No signal** | The routes of the current ride stay on the phone. In a short GPS gap the phone shows an estimate, marked as one. Where an offline map is installed, the phone also finds new routes by itself and draws its own map. |
 | **Handlebar buttons** | A Bluetooth keyboard-style remote repeats a direction, skips a stop, reports a blocked road, or re-centres and zooms the map, with the app open. |

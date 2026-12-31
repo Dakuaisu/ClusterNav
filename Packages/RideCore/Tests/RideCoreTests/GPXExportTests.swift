@@ -74,6 +74,19 @@ struct GPXExportTests {
         #expect(zip(back.stops + [back.destination], plan.stops + [plan.destination]).allSatisfy { $0.coordinate.distance(to: $1.coordinate) < 0.1 })
     }
 
+    @Test func oldAndNewPlanAttributesKeepTheirRouteChoices() throws {
+        let legacy = #"<?xml version="1.0"?><gpx><rte><name>Old</name><rtept lat="1" lon="2"><name>End</name></rtept></rte><extensions><plan avoidTolls="true" avoidHighways="false"/></extensions></gpx>"#
+        let old = try #require(GPXExport.readPlan(Data(legacy.utf8)))
+        #expect(old.preferences == RoutePreferences(avoidTolls: true))
+        for style in RouteCurviness.allCases {
+            let preferences = RoutePreferences(avoidHighways: true, curviness: style, prefersPaved: true)
+            let plan = RidePlan(name: "New", destination: Favourite(label: "End", coordinate: at(1_000)), preferences: preferences)
+            let exported = GPXExport.plan(plan)
+            #expect(exported.contains("curviness=\"\(style.rawValue)\"") && exported.contains("prefersPaved=\"true\""))
+            #expect(GPXExport.readPlan(Data(exported.utf8))?.preferences == preferences)
+        }
+    }
+
     @Test func namesSurviveAnotherAppSavingTheFile() throws {
         let plan = RidePlan(name: "Sunday", destination: Favourite(label: "Beach", coordinate: at(90_000)))
         let text = GPXExport.plan(plan).replacingOccurrences(of: "<name>Sunday</name>", with: "<name><![CDATA[Sunday]]></name>")

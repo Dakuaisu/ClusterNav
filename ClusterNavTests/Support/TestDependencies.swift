@@ -149,13 +149,14 @@ extension AppDependencies {
                           makeMapSurface: OfflineMapController.MakeSurface? = nil,
                           reminderScheduler: FakeReminderScheduler = FakeReminderScheduler(),
                           vaultKeys: any VaultKeyStore = FakeVaultKeyStore(),
-                          roadAlertQuery: RoadAlerts.Query? = nil) -> AppDependencies {
+                          roadAlertQuery: RoadAlerts.Query? = nil,
+                        weatherClient: (any WeatherClient)? = nil) -> AppDependencies {
         AppDependencies(clock: timers.clock, timers: timers, storage: storage, calls: calls, speech: speech, audio: audio,
                          liveActivities: activities != nil, activitySink: activities ?? FakeActivitySink(),
                          startBluetooth: radio != nil, radio: radio, parking: parking, connectivity: connectivity,
                          networkBars: { networkBars }, publishWidgets: publishWidgets, groupTransport: { groupTransport },
                          onDeviceRouter: onDeviceRouter, packs: packs, mapPacks: mapPacks, makeMapSurface: makeMapSurface,
-                         reminderScheduler: reminderScheduler, vaultKeys: vaultKeys, roadAlertQuery: roadAlertQuery)
+                         reminderScheduler: reminderScheduler, vaultKeys: vaultKeys, roadAlertQuery: roadAlertQuery, weatherClient: weatherClient)
     }
 }
 
