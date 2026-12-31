@@ -125,4 +125,64 @@ class AndroidBleReconnectTests {
             link.close()
         }
     }
+
+    @Test
+    fun disconnectClearsTargetSoStopScanReturnsToIdleAndBondBroadcastIsIgnored() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(
+            Manifest.permission.BLUETOOTH_CONNECT,
+            Manifest.permission.BLUETOOTH_SCAN
+        )
+        val adapter = (app.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+        shadowOf(adapter).setEnabled(true)
+        val prefs = app.getSharedPreferences("ble-disconnect-target-test", Context.MODE_PRIVATE).apply { edit().clear().commit() }
+        val bikeMac = "DE:AD:BE:EF:00:01"
+        val clock = ManualClock()
+        val coordinator = SessionCoordinator(clock)
+        val scope = TestScope(StandardTestDispatcher())
+        var discoverCalls = 0
+        val link = AndroidBleLink(
+            context = app,
+            scope = scope,
+            clock = clock,
+            coordinator = coordinator,
+            prefs = prefs,
+            hondaKeyStore = HondaKeyStore(app),
+            gattConnector = { device, callback ->
+                device.connectGatt(app, false, callback, BluetoothDevice.TRANSPORT_LE)
+            },
+            serviceDiscoverer = {
+                discoverCalls += 1
+                true
+            }
+        )
+        try {
+            link.connect(bikeMac)
+            assertEquals(BikeLinkState.Connecting, link.state.value)
+            link.disconnect()
+            assertEquals(BikeLinkState.Idle, link.state.value)
+
+            // Scan then stopScan must return to Idle (NOT Connecting!) so subsequent scans work.
+            link.startScan()
+            assertEquals(BikeLinkState.Scanning, link.state.value)
+            link.stopScan()
+            assertEquals("stopScan after disconnect must return to Idle, not Connecting", BikeLinkState.Idle, link.state.value)
+            link.startScan()
+            assertEquals("Must be able to scan again after stopScan", BikeLinkState.Scanning, link.state.value)
+            link.stopScan()
+            assertEquals(BikeLinkState.Idle, link.state.value)
+
+            // Late bond-state broadcast for disconnected bike must be ignored.
+            app.sendBroadcast(
+                Intent(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+                    .putExtra(BluetoothDevice.EXTRA_DEVICE, adapter.getRemoteDevice(bikeMac))
+                    .putExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_BONDED)
+            )
+            shadowOf(Looper.getMainLooper()).idle()
+            scope.runCurrent()
+            assertEquals(0, discoverCalls)
+        } finally {
+            link.close()
+        }
+    }
 }

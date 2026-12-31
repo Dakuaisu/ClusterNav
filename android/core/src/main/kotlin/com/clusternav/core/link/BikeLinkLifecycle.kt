@@ -26,6 +26,7 @@ class BikeLinkLifecycle {
     var validatedEpoch: Int? = null
         private set
     private var active = false
+    val isActive: Boolean get() = active
 
     fun begin(deviceId: String): BeginResult {
         if (isCurrent(deviceId)) return BeginResult(epoch, null)

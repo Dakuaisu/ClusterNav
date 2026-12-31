@@ -235,7 +235,7 @@ class AndroidBleLink(
                 intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
             } ?: return
             val bondState = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)
-            if (device.address == lifecycle.target && bondState == BluetoothDevice.BOND_BONDED) {
+            if (lifecycle.isCurrent(device.address) && bondState == BluetoothDevice.BOND_BONDED) {
                 scope.launch { discoverServicesIfCurrent(device.address, lifecycle.epoch) }
             }
         }
@@ -338,6 +338,9 @@ class AndroidBleLink(
         else -> false
     }
 
+    private fun hasActiveConnectionAttempt(): Boolean =
+        !disconnectRequestedByUser && ((gatt != null && lifecycle.isActive) || reconnectJob?.isActive == true)
+
     private fun connectionAttemptState(): BikeLinkState = when {
         discoveryTimeoutJob?.isActive == true || sessionTimeoutJob?.isActive == true -> BikeLinkState.Discovering
         lifecycle.retryAttempt > 0 -> BikeLinkState.Reconnecting(lifecycle.retryAttempt)
@@ -385,7 +388,7 @@ class AndroidBleLink(
         }
         scanning = false
         if (_state.value == BikeLinkState.Scanning) {
-            _state.value = if (gatt != null || lifecycle.target != null) {
+            _state.value = if (hasActiveConnectionAttempt()) {
                 connectionAttemptState()
             } else {
                 BikeLinkState.Idle
@@ -400,7 +403,7 @@ class AndroidBleLink(
                 scanJob = null
                 scanning = false
                 if (_state.value == BikeLinkState.Scanning) {
-                    _state.value = if (gatt != null || lifecycle.target != null) {
+                    _state.value = if (hasActiveConnectionAttempt()) {
                         connectionAttemptState()
                     } else {
                         BikeLinkState.Idle
@@ -513,7 +516,7 @@ class AndroidBleLink(
         connectTimeoutJob?.cancel()
         coordinator.clearForLinkRelease {
             teardownLink()
-            lifecycle.retire()
+            lifecycle.forget()
             _state.value = BikeLinkState.Idle
         }
     }

@@ -1350,13 +1350,20 @@ class OwnNavigationController(
             }
             heldRoutes?.holdActive(ctx.id, guidedPoints, blockedRoads.toList(), clock.wallNowMs)
         }
-        val clearedHealth = evaluateHealth(snapshot = null, estimating = false, phaseOverride = OwnRidePhase.NAVIGATING)
+        val clearedHealth = evaluateHealth(
+            snapshot = null,
+            estimating = false,
+            phaseOverride = OwnRidePhase.NAVIGATING,
+            routeErrorOverride = null,
+            isCalculatingOverride = false
+        )
         _ui.value = _ui.value.copy(
             phase = OwnRidePhase.NAVIGATING,
             activeContext = ctx,
             destination = ctx.itinerary.final,
             stops = ctx.itinerary.stops,
             candidates = emptyList(),
+            isCalculating = false,
             activeRouteLine = guidedPoints,
             snapshot = null,
             estimate = null,
@@ -2334,7 +2341,9 @@ class OwnNavigationController(
     private fun evaluateHealth(
         snapshot: NavigationSnapshot?,
         estimating: Boolean,
-        phaseOverride: OwnRidePhase = _ui.value.phase
+        phaseOverride: OwnRidePhase = _ui.value.phase,
+        routeErrorOverride: String? = _ui.value.routeError,
+        isCalculatingOverride: Boolean = _ui.value.isCalculating
     ): RideHealth {
         val fix = lastAdmittedFix ?: location.latestFix.value
         val position = when {
@@ -2368,14 +2377,14 @@ class OwnNavigationController(
         }
         val phase = when (phaseOverride) {
             OwnRidePhase.IDLE, OwnRidePhase.CONFIRMING -> RideHealthInput.Phase.IDLE
-            OwnRidePhase.PREVIEW -> if (_ui.value.isCalculating) RideHealthInput.Phase.PREPARING else RideHealthInput.Phase.PREVIEW
+            OwnRidePhase.PREVIEW -> if (isCalculatingOverride) RideHealthInput.Phase.PREPARING else RideHealthInput.Phase.PREVIEW
             OwnRidePhase.NAVIGATING -> RideHealthInput.Phase.NAVIGATING
             OwnRidePhase.AT_STOP -> RideHealthInput.Phase.AT_STOP
             OwnRidePhase.ARRIVED, OwnRidePhase.FREE_RIDE -> RideHealthInput.Phase.NAVIGATING
         }
         val routeStatus = when {
-            _ui.value.isCalculating -> RideHealthInput.RouteStatus.Calculating
-            _ui.value.routeError != null -> RideHealthInput.RouteStatus.Failed(_ui.value.routeError!!)
+            isCalculatingOverride -> RideHealthInput.RouteStatus.Calculating
+            routeErrorOverride != null -> RideHealthInput.RouteStatus.Failed(routeErrorOverride)
             else -> RideHealthInput.RouteStatus.Ok
         }
         return RideHealthEvaluator.evaluate(

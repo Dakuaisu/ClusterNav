@@ -391,4 +391,73 @@ class StopChangeAtomicityTests {
         controller.endRide()
         controller.shutdown()
     }
+
+    @Test
+    fun replacementClearsStaleRouteErrorBeforeEvaluatingHealth() {
+        val ctx = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(ctx).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        val clock = ManualClock()
+        val coordinator = SessionCoordinator(clock)
+        val bike = ScriptedBikeTransport(clock, coordinator)
+        bike.startScan()
+        bike.connect(bike.discovered.value.first().id)
+        val voice = AndroidVoiceGuide(ctx, clock, speechSink = { _, _ -> }, stopSink = {})
+        val scope = TestScope(StandardTestDispatcher())
+        val location = AndroidLocationSource(ctx, clock)
+        val packsDir = File(ctx.noBackupFilesDir, "test-health-err-${System.nanoTime()}").apply { mkdirs() }
+        val packStore = OfflinePackStore(storageDir = packsDir, catalogueAddress = null, scope = scope)
+        var failNext = false
+        val engine = FakeRawRouteEngine {
+            if (failNext) throw OnDeviceEngineFailure.Engine(442, "no path")
+            FakeRawRouteEngine.valhallaRouteJson(
+                points = listOf(28.6000 to 77.2000, 28.6030 to 77.2000, 28.6060 to 77.2000, 28.6100 to 77.2000)
+            )
+        }
+        val router = OnDeviceRouter(FakeRoutingPackSource(FakeRawRouteEngine.sampleTiles(File(packsDir, "tiles"))), engine, scope)
+        val settings = RideSettingsStore(ctx).apply { update { it.copy(simulationMode = false) } }
+        val recovery = RecoveryStore(File(packsDir, "rec"), isEnabled = { false })
+        val controller = OwnNavigationController(ctx, clock, location, router, packStore, coordinator, bike, settings, recovery, voice, scope)
+        val lm = shadowOf(ctx.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
+        fun sendFix(lat: Double, lon: Double) {
+            val elapsedNanos = 10_000_000_000L + clock.now.offset.inWholeNanoseconds
+            lm.simulateLocation(makeGpsLocation(lat, lon, clock.wallNowMs, accuracyM = 8f, speedMps = 0f, elapsedNanos = elapsedNanos))
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            scope.runCurrent()
+        }
+        try {
+            sendFix(28.6000, 77.2000)
+            controller.start()
+            controller.planTo(
+                RideDestination(coordinate = Coordinate.of(28.6100, 77.2000)!!, label = "Final", provenance = DestinationProvenance.MANUAL),
+                stops = listOf(RideDestination(coordinate = Coordinate.of(28.6050, 77.2000)!!, label = "Stop 1", provenance = DestinationProvenance.MANUAL))
+            )
+            val d1 = System.currentTimeMillis() + 3_000L
+            while (controller.ui.value.candidates.isEmpty() && System.currentTimeMillis() < d1) { scope.runCurrent(); Thread.sleep(15) }
+            controller.startSelectedRoute()
+            sendFix(28.6001, 77.2000)
+
+            // Trigger a failed reroute so routeError is non-null.
+            failNext = true
+            clock.advanceSeconds(3)
+            controller.skipStop()
+            val d2 = System.currentTimeMillis() + 3_000L
+            while (controller.ui.value.routeError == null && System.currentTimeMillis() < d2) { scope.runCurrent(); Thread.sleep(15) }
+            assertNotNull(controller.ui.value.routeError)
+
+            // Now replacement succeeds: health immediately after beginNavigationWithRoute must NOT carry the old routeError!
+            failNext = false
+            clock.advanceSeconds(3)
+            controller.skipStop()
+            val d3 = System.currentTimeMillis() + 3_000L
+            while (controller.ui.value.routeError != null && System.currentTimeMillis() < d3) { scope.runCurrent(); Thread.sleep(15) }
+            assertNull(controller.ui.value.routeError)
+            assertTrue(
+                "Health after successful replacement must NOT carry stale routeError, got items=${controller.ui.value.health?.items}",
+                controller.ui.value.health?.items?.none { it.kind == com.clusternav.core.session.RideHealth.Kind.ROUTE } == true
+            )
+        } finally {
+            controller.endRide()
+            controller.shutdown()
+        }
+    }
 }
