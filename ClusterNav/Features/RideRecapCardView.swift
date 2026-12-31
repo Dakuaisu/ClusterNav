@@ -193,7 +193,7 @@ struct RideRecapCardSheet: View {
             }
             .navigationTitle("Share as a picture")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
         .tint(RideTheme.cobalt)
     }
