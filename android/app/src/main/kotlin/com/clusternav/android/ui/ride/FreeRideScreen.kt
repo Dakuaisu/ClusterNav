@@ -47,10 +47,12 @@ fun FreeRideOverlay(
     onOpenGroup: () -> Unit,
     onOpenSettings: () -> Unit,
     onEndRide: () -> Unit,
-    onRecenter: () -> Unit = {}
+    onRecenter: () -> Unit = {},
+    onMarkHazard: ((com.clusternav.core.group.GroupMessage.HazardKind) -> Unit)? = null
 ) {
     val fr = state.freeRide ?: return
     var confirmingEnd by remember { mutableStateOf(false) }
+    var showHazardPicker by remember { mutableStateOf(false) }
     val speedKmh = fr.speedMps?.let { (it * 3.6).roundToInt() }
 
     RideTheme(darkTheme = true) {
@@ -136,6 +138,12 @@ fun FreeRideOverlay(
                     FreeRideMetric("Distance", formatDistance(fr.distanceMetres.roundToInt()))
                     FreeRideMetric("Altitude", fr.altitudeMetres?.let { "${it.roundToInt()} m" } ?: "--")
                 }
+                if (showHazardPicker && onMarkHazard != null) {
+                    HazardPickerStrip(
+                        onSelect = onMarkHazard,
+                        onDismiss = { showHazardPicker = false }
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -144,6 +152,11 @@ fun FreeRideOverlay(
                         Icon(Icons.Rounded.MyLocation, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                         androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
                         Text("Re-centre", color = Color.White, maxLines = 1)
+                    }
+                    if (showGroupButton && onMarkHazard != null) {
+                        OutlinedButton(onClick = { showHazardPicker = !showHazardPicker }, modifier = Modifier.weight(1f)) {
+                            Text("Hazard", color = Color(0xFFFF9500), maxLines = 1)
+                        }
                     }
                     if (showGroupButton) {
                         OutlinedButton(onClick = onOpenGroup, modifier = Modifier.weight(1f)) {

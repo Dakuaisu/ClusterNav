@@ -19,9 +19,13 @@ import com.clusternav.core.group.GroupLink
 import com.clusternav.core.group.GroupMessage
 import com.clusternav.core.group.GroupRider
 import com.clusternav.core.group.GroupRoster
+import com.clusternav.core.group.HazardPin
 import com.clusternav.core.group.RelayFrame
+import com.clusternav.core.group.bearingTo
 import com.clusternav.core.guidance.AdmittedFix
 import com.clusternav.core.guidance.LocationSample
+import com.clusternav.core.guidance.VoicePromptPlanner
+import com.clusternav.core.hazards.RoadAlertPlanner
 import com.clusternav.core.input.GroupQuickNote
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -62,6 +66,7 @@ data class GroupUiState(
     val role: GroupMessage.Role? = null,
     val connection: GroupConnectionState = GroupConnectionState.OFFLINE,
     val riders: List<GroupRider> = emptyList(),
+    val hazards: List<HazardPin> = emptyList(),
     val riderDistances: Map<UUID, String> = emptyMap(),
     val meet: GroupMessage.Meet? = null,
     val sharedPlan: GroupMessage.Plan? = null,
@@ -137,10 +142,19 @@ class GroupRideController(
     private var lastHeard: MonotonicInstant = clock.now
     private var admitted = false
     private var returning = false
+    private data class MarkedHazard(
+        val hazard: GroupMessage.Hazard,
+        val markedAt: MonotonicInstant
+    )
+
     private var outgoingNote: OutgoingNote? = null
     private var interruptedNote: OutgoingNote? = null
     private var offeredPlan: GroupMessage.Plan? = null
     private var planIsKept = false
+    private val markedHazards = mutableListOf<MarkedHazard>()
+    private var lastHazardMark: MonotonicInstant? = null
+    private var pinsAreWaiting = false
+    private var hazardPlanner = RoadAlertPlanner<UUID>(leastLead = 250.0)
     private val unproven = mutableListOf<SentMessage>()
     private var calls = mutableListOf<Pair<UUID, String>>()
     private var apartSince = mutableMapOf<UUID, MonotonicInstant>()
@@ -177,6 +191,7 @@ class GroupRideController(
         location.addAdmittedFixListener { fix ->
             if (_ui.value.active) {
                 currentFix = fix
+                alertForHazards(fix.sample)
                 val canMeet = freshAdmittedSample() != null
                 if (_ui.value.canMeetHere != canMeet) {
                     _ui.value = _ui.value.copy(canMeetHere = canMeet)
@@ -319,6 +334,10 @@ class GroupRideController(
         interruptedNote = null
         offeredPlan = null
         planIsKept = false
+        markedHazards.clear()
+        lastHazardMark = null
+        pinsAreWaiting = false
+        hazardPlanner = RoadAlertPlanner(leastLead = 250.0)
         synchronized(unproven) { unproven.clear() }
         calls.clear()
         apartSince.clear()
@@ -431,6 +450,10 @@ class GroupRideController(
         interruptedNote = null
         offeredPlan = null
         planIsKept = false
+        markedHazards.clear()
+        lastHazardMark = null
+        pinsAreWaiting = false
+        hazardPlanner = RoadAlertPlanner(leastLead = 250.0)
         synchronized(unproven) { unproven.clear() }
         calls.clear()
         apartSince.clear()
@@ -458,8 +481,50 @@ class GroupRideController(
         sendNow(keepOverride = false)
     }
 
-    fun sendQuickNote(note: GroupQuickNote): Boolean {
+    fun markHazard(kind: GroupMessage.HazardKind): Boolean {
         if (!_ui.value.active || expireIfEnded()) return false
+        val prevMark = lastHazardMark
+        if (prevMark != null && (clock.now - prevMark) < 3.seconds) return false
+        val fix = currentFix ?: run {
+            if (calls.isEmpty()) _ui.value = _ui.value.copy(latestAlert = "No current position. Nothing was marked.")
+            return false
+        }
+        val sample = fix.sample
+        val stands = (sample.cleanSpeed ?: Double.POSITIVE_INFINITY) < 1.0
+        val maxAgeMs = if (stands) 30_000L else 5_000L
+        val ageMs = clock.wallNowMs - sample.timestampMs
+        if (!sample.horizontalAccuracy.isFinite() || sample.horizontalAccuracy < 0.0 ||
+            sample.horizontalAccuracy > 50.0 || ageMs < 0L || ageMs > maxAgeMs
+        ) {
+            if (calls.isEmpty()) _ui.value = _ui.value.copy(latestAlert = "No current position. Nothing was marked.")
+            return false
+        }
+        val pin = GroupMessage.Hazard.create(kind = kind, at = sample.coordinate, age = 0.0)
+        markedHazards.add(0, MarkedHazard(hazard = pin, markedAt = clock.now))
+        while (markedHazards.size > GroupMessage.MAX_HAZARDS) {
+            markedHazards.removeAt(markedHazards.lastIndex)
+        }
+        lastHazardMark = clock.now
+        roster.addHazard(pin, by = GroupMessage.cleaned(_ui.value.displayName), rider = riderId, heldFor = Duration.ZERO, now = clock.now)
+        val label = kind.wireValue
+        val statusText = if (_ui.value.connection == GroupConnectionState.ONLINE) {
+            "Marked $label"
+        } else {
+            "Marked $label - sends when you're back online"
+        }
+        _ui.value = _ui.value.copy(
+            hazards = roster.hazards,
+            latestAlert = if (calls.isEmpty()) statusText else _ui.value.latestAlert
+        )
+        sendNow(keepOverride = null)
+        return true
+    }
+
+    fun sendQuickNote(note: GroupQuickNote): Boolean = say(note, forRider = null)
+
+    fun say(note: GroupQuickNote, forRider: UUID? = null): Boolean {
+        if (!_ui.value.active || expireIfEnded()) return false
+        if (forRider != null && riderId != forRider) return false
         if (_ui.value.noteIsWaiting && outgoingNote?.kind == GroupQuickNote.HELP && note != GroupQuickNote.HELP && note != GroupQuickNote.ALL_GOOD) {
             return false
         }
@@ -581,7 +646,7 @@ class GroupRideController(
     private fun sendIfDue() {
         val moving = (currentFix?.sample?.cleanSpeed ?: 2.0) > 1.0
         val interval = when {
-            isWaiting() -> kotlin.time.Duration.parse("2s")
+            isWaiting() || pinsAreWaiting -> kotlin.time.Duration.parse("2s")
             moving -> if (savesEnergy()) kotlin.time.Duration.parse("6s") else kotlin.time.Duration.parse("2s")
             else -> kotlin.time.Duration.parse("10s")
         }
@@ -597,12 +662,32 @@ class GroupRideController(
         if (transport.state.value != GroupConnectionState.ONLINE) return
         forgetOldNote()
         val base = baseMessage()
-        val withPlan = offeredPlan?.takeIf { _ui.value.planIsWaiting || planIsKept }?.let { plan ->
-            runCatching { base.copy(plan = plan).sealed(invite) }.getOrNull()
-                ?.takeIf { it.length <= GroupMessage.MAX_SEALED_LENGTH }
+        val planToSend = offeredPlan?.takeIf { _ui.value.planIsWaiting || planIsKept }
+        val pinChoices: List<List<GroupMessage.Hazard>?> = base.hazards?.let { listOf(it, it.take(1), null) } ?: listOf(null)
+        val choices: List<Pair<GroupMessage.Plan?, List<List<GroupMessage.Hazard>?>>> = when {
+            planToSend != null && pinsAreWaiting -> listOf(planToSend to listOf(pinChoices[0]), null to pinChoices)
+            planToSend != null -> listOf(planToSend to pinChoices, null to pinChoices)
+            else -> listOf(null to pinChoices)
         }
-        val sealed = withPlan ?: runCatching { base.sealed(invite) }.getOrNull()
-            ?.takeIf { it.length <= GroupMessage.MAX_SEALED_LENGTH } ?: return
+        var selectedSealed: String? = null
+        var selectedPlan: GroupMessage.Plan? = null
+        var selectedPinsCount = 0
+        choose@ for ((candidatePlan, candidatePinSets) in choices) {
+            for (candidatePins in candidatePinSets) {
+                val sealedAttempt = runCatching {
+                    base.copy(plan = candidatePlan, hazards = candidatePins).sealed(invite)
+                }.getOrNull()?.takeIf { it.length <= GroupMessage.MAX_SEALED_LENGTH }
+                if (sealedAttempt != null) {
+                    selectedSealed = sealedAttempt
+                    selectedPlan = candidatePlan
+                    selectedPinsCount = candidatePins?.size ?: 0
+                    break@choose
+                }
+            }
+        }
+        val sealed = selectedSealed ?: return
+        pinsAreWaiting = selectedPlan != null && selectedPinsCount < (base.hazards?.size ?: 0)
+        val withPlan = selectedPlan
 
         val waiting = isWaiting()
         val clearsKept = keepsOldPlan()
@@ -680,6 +765,10 @@ class GroupRideController(
                 age = ageSec
             )
         }
+        markedHazards.removeAll { (clock.now - it.markedAt) >= GroupRoster.HAZARD_LIFETIME }
+        val activeHazards = markedHazards.map { marked ->
+            marked.hazard.copy(age = maxOf((clock.now - marked.markedAt).inWholeMilliseconds / 1_000.0, 0.0))
+        }
         return GroupMessage(
             rider = riderId,
             sent = nextSentMs(),
@@ -687,7 +776,8 @@ class GroupRideController(
             position = pos,
             note = outgoingNote?.sent,
             meet = roster.meet,
-            role = _ui.value.role?.wireValue
+            role = _ui.value.role?.wireValue,
+            hazards = activeHazards.ifEmpty { null }
         )
     }
 
@@ -769,10 +859,70 @@ class GroupRideController(
                     _ui.value = _ui.value.copy(planIsWaiting = false)
                     if (calls.isEmpty()) _ui.value = _ui.value.copy(latestAlert = "${ev.by} shared a route.")
                 }
+                is GroupRoster.Event.Hazard -> {
+                    val words = hazardWords(ev.kind)
+                    val article = if (ev.kind == GroupMessage.HazardKind.POTHOLE || ev.kind == GroupMessage.HazardKind.ROADBLOCK) "a " else ""
+                    val text = "${ev.by} marked $article${words.first}"
+                    if (calls.isEmpty()) _ui.value = _ui.value.copy(latestAlert = text)
+                    val pin = roster.hazards.firstOrNull { it.id == ev.id }
+                    if (pin != null && isAhead(pin) && speaksGroupNews()) {
+                        voice.announce(
+                            "$text ahead",
+                            "${ev.by} marcó ${words.second} adelante",
+                            importance = VoiceImportance.ESSENTIAL,
+                            whileRelevant = { isAhead(pin) }
+                        )
+                    }
+                }
             }
         }
         checkArrivals()
         updateDerivedState()
+    }
+
+    private fun hazardWords(kind: GroupMessage.HazardKind): Pair<String, String> = when (kind) {
+        GroupMessage.HazardKind.POTHOLE -> "pothole" to "un bache"
+        GroupMessage.HazardKind.GRAVEL -> "gravel" to "gravilla"
+        GroupMessage.HazardKind.WATER -> "water" to "agua"
+        GroupMessage.HazardKind.POLICE -> "police" to "policía"
+        GroupMessage.HazardKind.ROADBLOCK -> "roadblock" to "una vía cortada"
+    }
+
+    private fun isAhead(pin: HazardPin): Boolean {
+        val sample = currentFix?.sample ?: return false
+        val ageMs = clock.wallNowMs - sample.timestampMs
+        if (ageMs < 0L || ageMs >= GroupRoster.STALE_AFTER.inWholeMilliseconds) return false
+        val route = routeProgressProvider()
+        if (route != null) {
+            val along = route.first.along(pin.at, near = route.second, within = 40.0)
+            if (along != null) return along > route.second
+        }
+        val course = sample.cleanCourse ?: return false
+        if (sample.coordinate.distanceTo(pin.at) > 5_000.0) return false
+        val bearing = sample.coordinate.bearingTo(pin.at)
+        val diff = ((bearing - course + 540.0) % 360.0 + 360.0) % 360.0 - 180.0
+        return kotlin.math.abs(diff) <= 60.0
+    }
+
+    private fun alertForHazards(sample: LocationSample) {
+        val others = roster.hazards.filter { it.rider != riderId }
+        if (others.isEmpty()) return
+        val candidates = others.map { RoadAlertPlanner.Candidate(id = it.id, at = it.at) }
+        for (alert in hazardPlanner.check(candidates, sample, routeProgressProvider())) {
+            val pin = others.firstOrNull { it.id == alert.id } ?: continue
+            val words = hazardWords(pin.kind)
+            val en = "${words.first.replaceFirstChar { it.uppercase(Locale.ROOT) }} in ${VoicePromptPlanner.spoken(alert.metres)}, marked by ${pin.by}."
+            val es = "${words.second.replaceFirstChar { it.uppercase(Locale.ROOT) }} en ${VoicePromptPlanner.spoken(alert.metres, com.clusternav.core.guidance.SpeechLanguage.SPANISH)}, marcado por ${pin.by}."
+            if (calls.isEmpty()) _ui.value = _ui.value.copy(latestAlert = en)
+            if (speaksGroupNews()) {
+                voice.announce(
+                    en,
+                    es,
+                    importance = VoiceImportance.ESSENTIAL,
+                    whileRelevant = { isAhead(pin) }
+                )
+            }
+        }
     }
 
     private fun checkArrivals() {
@@ -857,6 +1007,7 @@ class GroupRideController(
         }
         _ui.value = _ui.value.copy(
             riders = riders,
+            hazards = roster.hazards,
             riderDistances = distances,
             meet = roster.meet,
             sharedPlan = roster.plan,

@@ -126,7 +126,9 @@ fun RideScreen(
     routeLibrary: RouteLibrary? = null,
     ridePlanStore: RidePlanStore? = null,
     groupFriendMarkers: List<MapPin> = emptyList(),
+    groupHazardMarkers: List<MapPin> = emptyList(),
     showGroupButton: Boolean = false,
+    onMarkHazard: ((com.clusternav.core.group.GroupMessage.HazardKind) -> Unit)? = null,
     relayHost: String? = com.clusternav.android.BuildConfig.RELAY_HOST.takeIf { it.isNotBlank() },
     onOpenGroupInvite: ((com.clusternav.core.group.GroupLink) -> Unit)? = null,
     isVisible: Boolean = true
@@ -203,7 +205,8 @@ fun RideScreen(
             onExit = { ownNav.setCockpitMode(false) },
             onEndRide = { ownNav.endRide() },
             showGroupButton = showGroupButton && onOpenGroupSheet != null,
-            onOpenGroup = { onOpenGroupSheet?.invoke() }
+            onOpenGroup = { onOpenGroupSheet?.invoke() },
+            onMarkHazard = onMarkHazard
         )
         return
     }
@@ -430,7 +433,8 @@ fun RideScreen(
                     insets = mapInsets,
                     animates = !settings.energySaving && !ownState.isPhoneHot,
                     dark = if (ownState.phase == OwnRidePhase.NAVIGATING || ownState.phase == OwnRidePhase.FREE_RIDE) true else isDark,
-                    friendMarkers = groupFriendMarkers
+                    friendMarkers = groupFriendMarkers,
+                    hazardMarkers = groupHazardMarkers
                 )
                 OfflineMapView(
                     packFile = activePackFile,
@@ -524,7 +528,8 @@ fun RideScreen(
                     onOpenGroup = { onOpenGroupSheet?.invoke() },
                     onOpenSettings = onOpenSettings,
                     onEndRide = { ownNav.endFreeRide() },
-                    onRecenter = { ownNav.recenter() }
+                    onRecenter = { ownNav.recenter() },
+                    onMarkHazard = onMarkHazard
                 )
             } else if (ownState.phase == OwnRidePhase.NAVIGATING ||
                 ownState.phase == OwnRidePhase.AT_STOP ||
@@ -567,7 +572,8 @@ fun RideScreen(
                     onDiscardWaiting = { item -> incomingInbox?.remove(item.id) },
                     onRideBack = { ownNav.rideBack() },
                     showGroupButton = showGroupButton && onOpenGroupSheet != null,
-                    onOpenGroup = { onOpenGroupSheet?.invoke() }
+                    onOpenGroup = { onOpenGroupSheet?.invoke() },
+                    onMarkHazard = onMarkHazard
                 )
             } else {
                 val panelModifier = if (isWidePanel) {

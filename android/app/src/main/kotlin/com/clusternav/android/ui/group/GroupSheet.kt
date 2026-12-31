@@ -295,6 +295,33 @@ fun GroupSheet(
                     ) { Text("Share current route") }
                 }
 
+                Text("Mark a hazard", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Use these only while stopped, or ask a pillion to.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    com.clusternav.core.group.GroupMessage.HazardKind.entries.take(3).forEach { kind ->
+                        OutlinedButton(
+                            onClick = { controller.markHazard(kind) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(kind.wireValue.replaceFirstChar { it.uppercase() }, maxLines = 1)
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    com.clusternav.core.group.GroupMessage.HazardKind.entries.drop(3).forEach { kind ->
+                        OutlinedButton(
+                            onClick = { controller.markHazard(kind) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(kind.wireValue.replaceFirstChar { it.uppercase() }, maxLines = 1)
+                        }
+                    }
+                }
+
                 Text("Quick messages", style = MaterialTheme.typography.titleSmall)
                 if (state.noteIsWaiting) {
                     Text("Waiting for relay confirmation…", style = MaterialTheme.typography.bodySmall, color = RidePalette.Warning)

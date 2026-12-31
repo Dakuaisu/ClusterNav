@@ -39,8 +39,52 @@ data class GroupMessage(
     val meet: Meet? = null,
     val leaving: Boolean? = null,
     val plan: Plan? = null,
-    val role: String? = null
+    val role: String? = null,
+    val hazards: List<Hazard>? = null
 ) {
+    enum class HazardKind(val wireValue: String) {
+        POTHOLE("pothole"),
+        GRAVEL("gravel"),
+        WATER("water"),
+        POLICE("police"),
+        ROADBLOCK("roadblock");
+
+        companion object {
+            fun fromWire(value: String?): HazardKind? = entries.firstOrNull { it.wireValue == value }
+        }
+    }
+
+    data class Hazard(
+        val id: UUID,
+        val kind: String,
+        val at: Coordinate,
+        val age: Double
+    ) {
+        companion object {
+            fun create(
+                id: UUID = UUID.randomUUID(),
+                kind: HazardKind,
+                at: Coordinate,
+                age: Double
+            ): Hazard = createRaw(id = id, rawKind = kind.wireValue, at = at, age = age)
+
+            internal fun createRaw(
+                id: UUID,
+                rawKind: String,
+                at: Coordinate,
+                age: Double
+            ): Hazard {
+                val roundedLat = (at.latitude * 100_000.0).roundHalfAwayFromZero() / 100_000.0
+                val roundedLon = (at.longitude * 100_000.0).roundHalfAwayFromZero() / 100_000.0
+                return Hazard(
+                    id = id,
+                    kind = rawKind,
+                    at = Coordinate.of(roundedLat, roundedLon) ?: at,
+                    age = age
+                )
+            }
+        }
+    }
     data class Position(
         val at: Coordinate,
         val accuracy: Double,
@@ -93,6 +137,23 @@ data class GroupMessage(
 
     fun toJsonString(): String {
         val obj = buildJsonObject {
+            if (!hazards.isNullOrEmpty()) {
+                put(
+                    "hazards",
+                    buildJsonArray {
+                        hazards.forEach { h ->
+                            add(
+                                buildJsonObject {
+                                    put("age", h.age)
+                                    put("at", buildJsonObject { put("latitude", h.at.latitude); put("longitude", h.at.longitude) })
+                                    put("id", h.id.toString().uppercase(Locale.ROOT))
+                                    put("kind", h.kind)
+                                }
+                            )
+                        }
+                    }
+                )
+            }
             meet?.let { m ->
                 put(
                     "meet",
@@ -173,6 +234,7 @@ data class GroupMessage(
         const val MAX_SEALED_LENGTH = 2_048
         const val MAX_NAME_LENGTH = 24
         const val MAX_NAME_BYTES = 96
+        const val MAX_HAZARDS = 4
         const val FURTHEST_AHEAD_SEC = 86_400.0
 
         private val jsonCodec = Json { ignoreUnknownKeys = true }
@@ -238,7 +300,10 @@ data class GroupMessage(
                 return null
             }
             val msg = decodePlaintext(String(plaintext, StandardCharsets.UTF_8), nowEpochSec) ?: return null
-            return msg to heldMs.milliseconds
+            val filtered = msg.hazards
+                ?.filter { it.age.isFinite() && it.age in 0.0..1_800.0 && HazardKind.fromWire(it.kind) != null }
+                ?.take(MAX_HAZARDS)
+            return msg.copy(hazards = filtered) to heldMs.milliseconds
         }
 
         fun decodePlaintext(text: String, nowEpochSec: Double): GroupMessage? {
@@ -330,6 +395,21 @@ data class GroupMessage(
                 else -> return null
             }
 
+            val hazardsEl = root["hazards"]
+            val hazards = when (hazardsEl) {
+                null, JsonNull -> null
+                is JsonArray -> hazardsEl.mapNotNull { elem ->
+                    val o = elem as? JsonObject ?: return@mapNotNull null
+                    val id = strictUuid(o["id"]) ?: return@mapNotNull null
+                    val kind = strictString(o["kind"]) ?: return@mapNotNull null
+                    val atObj = o["at"] as? JsonObject ?: return@mapNotNull null
+                    val at = decodeCoord(atObj) ?: return@mapNotNull null
+                    val age = strictDouble(o["age"]) ?: return@mapNotNull null
+                    Hazard.createRaw(id = id, rawKind = kind, at = at, age = age)
+                }
+                else -> emptyList()
+            }
+
             return GroupMessage(
                 v = VERSION,
                 rider = rider,
@@ -340,7 +420,8 @@ data class GroupMessage(
                 meet = meet,
                 leaving = leaving,
                 plan = plan,
-                role = role
+                role = role,
+                hazards = hazards
             )
         }
 

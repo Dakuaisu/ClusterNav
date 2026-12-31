@@ -636,6 +636,17 @@ private fun AppShell(
         }
     }
 
+    val hazardMarkers = remember(groupState.hazards) {
+        groupState.hazards.map { pin ->
+            com.clusternav.android.map.MapPin(
+                id = "hazard-${pin.id}",
+                coordinate = pin.at,
+                title = pin.kind.wireValue.replaceFirstChar { it.uppercase() },
+                symbol = "hazard"
+            )
+        }
+    }
+
     val inCockpit = settings.navigationMode == com.clusternav.core.navigation.NavigationMode.OWN_NAVIGATION &&
         ownUi.cockpitMode &&
         ownUi.phase == com.clusternav.android.navigation.OwnRidePhase.NAVIGATING
@@ -768,7 +779,9 @@ private fun AppShell(
                     routeLibrary = container.routeLibrary,
                     ridePlanStore = container.ridePlanStore,
                     groupFriendMarkers = friendMarkers,
+                    groupHazardMarkers = hazardMarkers,
                     showGroupButton = container.groupRide.isAvailable,
+                    onMarkHazard = if (groupState.active) { kind -> container.groupRide.markHazard(kind) } else null,
                     relayHost = container.groupRide.relayHost.takeIf { it.isNotBlank() },
                     onOpenGroupInvite = { link ->
                         container.groupRide.openInvite(link)

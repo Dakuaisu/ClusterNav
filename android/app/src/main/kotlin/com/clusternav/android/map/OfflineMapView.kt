@@ -158,6 +158,7 @@ private const val SRC_ROUTE = "ride-route"
 private const val SRC_PINS = "ride-pins"
 private const val SRC_RIDER = "ride-rider"
 private const val SRC_FRIENDS = "ride-friends"
+private const val SRC_HAZARDS = "ride-hazards"
 private const val LYR_ALT_CASING = "ride-alt-casing"
 private const val LYR_ALT_LINE = "ride-alt-line"
 private const val LYR_CASING = "ride-route-casing"
@@ -165,6 +166,7 @@ private const val LYR_LINE = "ride-route-line"
 private const val LYR_PINS = "ride-pins"
 private const val LYR_RIDER = "ride-rider"
 private const val LYR_FRIENDS = "ride-friends"
+private const val LYR_HAZARDS = "ride-hazards"
 
 internal object OffscreenEdgeIndicator {
     data class Placement(val xPx: Float, val yPx: Float, val arrowDegrees: Float)
@@ -279,11 +281,13 @@ private class OfflineMapHolder(
         val pinsSrc = GeoJsonSource(SRC_PINS)
         val riderSrc = GeoJsonSource(SRC_RIDER)
         val friendsSrc = GeoJsonSource(SRC_FRIENDS)
+        val hazardsSrc = GeoJsonSource(SRC_HAZARDS)
         style.addSource(altSrc)
         style.addSource(routeSrc)
         style.addSource(pinsSrc)
         style.addSource(riderSrc)
         style.addSource(friendsSrc)
+        style.addSource(hazardsSrc)
 
         val firstSymbolId = style.layers.firstOrNull { it is SymbolLayer }?.id
         val altCasing = LineLayer(LYR_ALT_CASING, SRC_ALT_ROUTES).withProperties(
@@ -332,6 +336,7 @@ private class OfflineMapHolder(
         style.addImage("pin-stop", MapIcons.pin(AndroidColor.rgb(255, 159, 10)))
         style.addImage("pin-friend", MapIcons.pin(AndroidColor.rgb(48, 209, 88)))
         style.addImage("pin-meet", MapIcons.pin(AndroidColor.rgb(255, 214, 10)))
+        style.addImage("pin-hazard", MapIcons.pin(AndroidColor.rgb(255, 149, 0)))
 
         style.addLayer(
             SymbolLayer(LYR_PINS, SRC_PINS).withProperties(
@@ -361,6 +366,22 @@ private class OfflineMapHolder(
                 PropertyFactory.textHaloWidth(1.5f),
                 PropertyFactory.textAnchor(Property.TEXT_ANCHOR_BOTTOM),
                 PropertyFactory.textOffset(arrayOf(0f, -1.2f)),
+                PropertyFactory.textOptional(true)
+            )
+        )
+
+        style.addLayer(
+            SymbolLayer(LYR_HAZARDS, SRC_HAZARDS).withProperties(
+                PropertyFactory.iconImage("pin-hazard"),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.textField(Expression.get("title")),
+                PropertyFactory.textFont(arrayOf("Noto Sans Medium")),
+                PropertyFactory.textSize(11f),
+                PropertyFactory.textColor("#FF9500"),
+                PropertyFactory.textHaloColor("#000000"),
+                PropertyFactory.textHaloWidth(1.5f),
+                PropertyFactory.textAnchor(Property.TEXT_ANCHOR_TOP),
+                PropertyFactory.textOffset(arrayOf(0f, 1.1f)),
                 PropertyFactory.textOptional(true)
             )
         )
@@ -420,6 +441,14 @@ private class OfflineMapHolder(
                 }
             }
             style.getSourceAs<GeoJsonSource>(SRC_FRIENDS)?.setGeoJson(FeatureCollection.fromFeatures(features))
+        }
+        if (forceCamera || scene.hazardMarkers != old.hazardMarkers) {
+            val features = scene.hazardMarkers.map { pin ->
+                Feature.fromGeometry(Point.fromLngLat(pin.coordinate.longitude, pin.coordinate.latitude)).apply {
+                    addStringProperty("title", pin.title)
+                }
+            }
+            style.getSourceAs<GeoJsonSource>(SRC_HAZARDS)?.setGeoJson(FeatureCollection.fromFeatures(features))
         }
         if (forceCamera || scene.rider != old.rider) {
             val rider = scene.rider

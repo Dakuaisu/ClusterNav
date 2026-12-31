@@ -47,7 +47,8 @@ data class OfflineMapScene(
     val insets: MapInsets = MapInsets(),
     val animates: Boolean = true,
     val dark: Boolean = true,
-    val friendMarkers: List<MapPin> = emptyList()
+    val friendMarkers: List<MapPin> = emptyList(),
+    val hazardMarkers: List<MapPin> = emptyList()
 )
 
 object OfflineMapSwitch {

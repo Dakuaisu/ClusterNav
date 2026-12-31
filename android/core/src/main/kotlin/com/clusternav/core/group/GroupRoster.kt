@@ -13,7 +13,17 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+
+data class HazardPin(
+    val id: UUID,
+    val rider: UUID,
+    val by: String,
+    val kind: GroupMessage.HazardKind,
+    val at: Coordinate,
+    val markedAt: MonotonicInstant
+)
 
 data class GroupRider(
     val id: UUID,
@@ -43,10 +53,14 @@ class GroupRoster {
         data class Meet(val by: String) : Event()
         data class MeetCleared(val by: String) : Event()
         data class Plan(val by: String) : Event()
+        data class Hazard(val id: UUID, val by: String, val kind: GroupMessage.HazardKind) : Event()
     }
 
     private val _riders = mutableListOf<GroupRider>()
     val riders: List<GroupRider> get() = _riders.toList()
+
+    private val _hazards = mutableListOf<HazardPin>()
+    val hazards: List<HazardPin> get() = _hazards.toList()
 
     var meet: GroupMessage.Meet? = null
         private set
@@ -136,7 +150,44 @@ class GroupRoster {
                 else if (hadMeet) events.add(Event.MeetCleared(newMeet.by))
             }
         }
+        val heldSeconds = heldFor.inWholeMilliseconds / 1_000.0
+        for (hazard in message.hazards.orEmpty()) {
+            if (addHazard(hazard, by = message.name, rider = message.rider, heldFor = heldFor, now = now) &&
+                hazard.age + heldSeconds <= HAZARD_EVENT_MAX_AGE_SECONDS
+            ) {
+                val kind = GroupMessage.HazardKind.fromWire(hazard.kind) ?: continue
+                events.add(Event.Hazard(id = hazard.id, by = message.name, kind = kind))
+            }
+        }
         return events
+    }
+
+    fun addHazard(
+        hazard: GroupMessage.Hazard,
+        by: String,
+        rider: UUID,
+        heldFor: Duration,
+        now: MonotonicInstant
+    ): Boolean {
+        val ageSeconds = hazard.age + heldFor.inWholeMilliseconds / 1_000.0
+        if (!ageSeconds.isFinite() || ageSeconds < 0.0 || ageSeconds >= HAZARD_LIFETIME_SECONDS) return false
+        val kind = GroupMessage.HazardKind.fromWire(hazard.kind) ?: return false
+        if (_hazards.any { it.id == hazard.id }) return false
+        if (_hazards.size >= MAX_HAZARDS) {
+            _hazards.minByOrNull { it.markedAt }?.let { _hazards.remove(it) }
+        }
+        val markedAt = MonotonicInstant(now.offset - (ageSeconds * 1_000.0).toLong().milliseconds)
+        _hazards.add(
+            HazardPin(
+                id = hazard.id,
+                rider = rider,
+                by = by,
+                kind = kind,
+                at = hazard.at,
+                markedAt = markedAt
+            )
+        )
+        return true
     }
 
     fun setMeet(newMeet: GroupMessage.Meet) {
@@ -152,6 +203,7 @@ class GroupRoster {
 
     fun prune(now: MonotonicInstant) {
         _riders.removeAll { (now - it.heardAt) >= FORGET_AFTER }
+        _hazards.removeAll { (now - it.markedAt) >= HAZARD_LIFETIME }
     }
 
     companion object {
@@ -160,8 +212,12 @@ class GroupRoster {
         val FORGET_AFTER: Duration = 3_600.seconds
         val NOTE_LIFETIME: Duration = 60.seconds
         val HELP_LIFETIME: Duration = 600.seconds
+        const val HAZARD_LIFETIME_SECONDS = 1_800.0
+        const val HAZARD_EVENT_MAX_AGE_SECONDS = 600.0
+        val HAZARD_LIFETIME: Duration = 1_800.seconds
         const val MAX_RIDERS = 32
         const val MAX_NOTES = 10
+        const val MAX_HAZARDS = 64
         const val MOVED_METRES = 30.0
     }
 }

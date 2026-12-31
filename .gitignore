@@ -45,6 +45,7 @@ scripts/map-style/node_modules/
 
 # Android build and local configuration.
 android/.gradle/
+android/.kotlin/
 android/build/
 android/*/build/
 android/local.properties

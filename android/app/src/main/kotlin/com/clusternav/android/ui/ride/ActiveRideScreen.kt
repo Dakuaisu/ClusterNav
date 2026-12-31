@@ -84,12 +84,14 @@ fun ActiveRideOverlay(
     onDiscardWaiting: (IncomingItem) -> Unit = {},
     onRideBack: () -> Unit = {},
     showGroupButton: Boolean = false,
-    onOpenGroup: () -> Unit = {}
+    onOpenGroup: () -> Unit = {},
+    onMarkHazard: ((com.clusternav.core.group.GroupMessage.HazardKind) -> Unit)? = null
 ) {
     var showBlockedSheet by remember { mutableStateOf(false) }
     var showDetailsSheet by remember { mutableStateOf(false) }
     var showHealthSheet by remember { mutableStateOf(false) }
     var showQueuedSheet by remember { mutableStateOf(false) }
+    var showHazardPicker by remember { mutableStateOf(false) }
 
     if (showQueuedSheet) {
         BackHandler { showQueuedSheet = false }
@@ -415,6 +417,13 @@ fun ActiveRideOverlay(
                     }
                 }
 
+                if (showHazardPicker && onMarkHazard != null) {
+                    HazardPickerStrip(
+                        onSelect = onMarkHazard,
+                        onDismiss = { showHazardPicker = false }
+                    )
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -428,6 +437,9 @@ fun ActiveRideOverlay(
                         onClick = onRecenter
                     )
                     GloveButton(Icons.Rounded.Block, "Blocked", Modifier.weight(1f)) { showBlockedSheet = true }
+                    if (showGroupButton && onMarkHazard != null) {
+                        GloveButton(Icons.Rounded.Warning, "Hazard", Modifier.weight(1f)) { showHazardPicker = !showHazardPicker }
+                    }
                     if (showGroupButton) {
                         GloveButton(Icons.Rounded.Group, "Group", Modifier.weight(1f), onClick = onOpenGroup)
                     }
