@@ -60,6 +60,12 @@ struct StopSuggestionTests {
         finder.seconds = ["\(near.latitude),\(near.longitude)": 900, "\(far.latitude),\(far.longitude)": 250]
     }
 
+    @Test func shortDetoursAreDescribedAsEstimates() {
+        #expect(StopSuggestionsView.added(0) == "Adds less than 1 min, estimated")
+        #expect(StopSuggestionsView.added(59) == "Adds less than 1 min, estimated")
+        #expect(StopSuggestionsView.added(60) == "Adds 1 min, estimated")
+    }
+
     /// Cancellation can arrive before the continuation is installed.
     @Test func aCancelledLegAnswersOnceEvenBeforeTheWaitIsInstalled() {
         let reply = LegTravelReply(), answers = LegTravelAnswers()

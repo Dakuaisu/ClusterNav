@@ -94,6 +94,6 @@ struct StopSuggestionsView: View {
     }
 
     static func added(_ seconds: Double) -> String {
-        seconds < 30 ? "No extra time" : "Adds \(Format.duration(seconds))"
+        seconds < 60 ? "Adds less than 1 min, estimated" : "Adds \(Format.duration(seconds)), estimated"
     }
 }
