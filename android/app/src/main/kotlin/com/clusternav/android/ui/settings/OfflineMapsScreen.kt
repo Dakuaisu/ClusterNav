@@ -59,6 +59,7 @@ fun OfflineMapsScreen(
     val routerStateFlow = remember(router) { router?.state ?: MutableStateFlow<RouterState?>(null) }
     val routerState by routerStateFlow.collectAsStateWithLifecycle()
     val revision by store.revision.collectAsStateWithLifecycle()
+    val catalogue by store.catalogue.collectAsStateWithLifecycle()
     val isFetching by store.isFetchingList.collectAsStateWithLifecycle()
     val listProblem by store.listProblem.collectAsStateWithLifecycle()
     val storeProblem by store.problem.collectAsStateWithLifecycle()
@@ -74,7 +75,7 @@ fun OfflineMapsScreen(
     // Read revision so state updates recompose this screen whenever transfer/install progress ticks.
     val installed = remember(revision) { store.installed }
     val offered = remember(revision) { store.offered }
-    val offeredById = remember(offered) { offered.flatMap { it.second }.associateBy { it.id } }
+    val catalogueById = remember(catalogue) { catalogue?.regions.orEmpty().associateBy { it.id } }
     val updates = remember(revision) { store.updates }
     val installedBytes = remember(revision) { store.installedBytes }
     val freeBytes by produceState<Long?>(initialValue = null, installed.size, offered.size) {
@@ -207,7 +208,7 @@ fun OfflineMapsScreen(
                         },
                         status = store.statusOf(region.id),
                         heldBack = store.heldBackReason(region.id),
-                        canDownload = offeredById[region.id]?.needsNewerApp != true,
+                        canDownload = catalogueById[region.id]?.needsNewerApp != true,
                         onDownload = { message = store.download(region.id) },
                         onStop = { store.stop(region.id) },
                         onRemove = { confirmRemoveRegion = region.id to region.name }

@@ -209,7 +209,12 @@ fun RideScreen(
             OwnRidePhase.AT_STOP,
             OwnRidePhase.ARRIVED
         )
-        if (settings.navigationMode != NavigationMode.OWN_NAVIGATION || activeRide) {
+        if (settings.navigationMode != NavigationMode.OWN_NAVIGATION || activeRide || ownState.phase == OwnRidePhase.CONFIRMING) {
+            if (showRoundTripSheet) {
+                ownNav.loopCoordinator.clear()
+            } else if (activeRide) {
+                ownNav.loopCoordinator.cancel()
+            }
             showRoundTripSheet = false
             editingPreviewStops = false
             shortcutSetup = null
@@ -292,14 +297,19 @@ fun RideScreen(
     }
 
     val riderCoord = ownState.riderSample?.coordinate
-    val otherPackFiles: List<File> = remember(packRevision) {
+    val installedRegionMaps = remember(packRevision) {
         packStore.installed.mapNotNull { region ->
-            region.map?.let { packStore.folder.map(it.file) }?.takeIf { it.exists() }
+            region.map?.let { region to packStore.folder.map(it.file) }?.takeIf { (_, file) -> file.exists() }
         }
     }
-    val primaryPackFile: File? = remember(riderCoord, ownState.destination, packRevision) {
+    val otherPackFiles: List<File> = remember(installedRegionMaps) {
+        installedRegionMaps.map { it.second }
+    }
+    val primaryPackFile: File? = remember(riderCoord, ownState.destination, installedRegionMaps) {
         val lookupCoord = riderCoord ?: ownState.destination?.coordinate ?: Coordinate.of(28.6139, 77.2090)
-        lookupCoord?.let { packStore.installedMap(it)?.file }
+        lookupCoord?.let { coord ->
+            installedRegionMaps.firstOrNull { (region, _) -> region.cells.contains(coord) }?.second
+        }
     }
     val installedPackFiles: List<File> = remember(primaryPackFile, otherPackFiles) {
         (listOfNotNull(primaryPackFile) + otherPackFiles).distinctBy { it.absolutePath }
@@ -452,12 +462,14 @@ fun RideScreen(
                             Modifier
                                 .align(Alignment.TopStart)
                                 .padding(12.dp)
+                                .imePadding()
                                 .width(panelWidthDp)
                                 .fillMaxHeight()
                         } else {
                             Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
+                                .imePadding()
                                 .height(sheetHeightDp)
                         }
                         RidePlanningSheet(
@@ -482,6 +494,8 @@ fun RideScreen(
                             voiceHeld = voiceHeld?.first,
                             searchText = searchText,
                             onSearchTextChange = {
+                                searchJob?.cancel()
+                                searchJob = null
                                 searchText = it
                                 searchResults = emptyList()
                                 searchMessage = null
@@ -605,7 +619,10 @@ fun RideScreen(
             placeLookup = placeLookup,
             showConfirmSheet = showConfirmSheet,
             showRoundTripSheet = showRoundTripSheet,
-            onDismissRoundTrip = { showRoundTripSheet = false },
+            onDismissRoundTrip = {
+                ownNav.loopCoordinator.clear()
+                showRoundTripSheet = false
+            },
             showStopsSheet = showStopsSheet,
             onDismissStops = { editingPreviewStops = false },
             shortcutSetup = shortcutSetup,
@@ -884,7 +901,7 @@ private fun RidePlanningSheet(
         tonalElevation = 4.dp,
         modifier = modifier
     ) {
-        Column(modifier = Modifier.fillMaxSize().imePadding()) {
+        Column(modifier = Modifier.fillMaxSize()) {
             if (!isWidePanel) {
                 Box(
                     modifier = Modifier

@@ -23,6 +23,13 @@ import com.clusternav.core.destinations.MapLinkParser
 import com.clusternav.core.destinations.MapLinkResult
 import com.clusternav.core.session.DestinationProvenance
 import com.clusternav.core.session.RideDestination
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import java.net.URLDecoder
 import kotlin.math.cos
 
 class ClusterNavCarSession : Session(), SurfaceCallback {
@@ -31,6 +38,9 @@ class ClusterNavCarSession : Session(), SurfaceCallback {
     private var height: Int = 0
     private var visibleArea: Rect? = null
     private var lastContent: CarMapContent = CarMapContent()
+    private var pendingInitialIntent: Intent? = null
+    private val sessionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var navigateLookupJob: Job? = null
 
     private lateinit var hostSurface: CarTemplateSurface
     private lateinit var coordinator: CarNavigationCoordinator
@@ -70,14 +80,21 @@ class ClusterNavCarSession : Session(), SurfaceCallback {
             })
         }
 
+        pendingInitialIntent = intent
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 coordinator.connect()
-                handleNavigateIntent(intent)
+                pendingInitialIntent?.let { initial ->
+                    pendingInitialIntent = null
+                    handleNavigateIntent(initial)
+                }
             }
 
             override fun onDestroy(owner: LifecycleOwner) {
                 // Disconnect cleans up Car templates/observers only; never ends the phone ride.
+                navigateLookupJob?.cancel()
+                navigateLookupJob = null
+                sessionScope.cancel()
                 coordinator.disconnect()
                 runCatching { navigationManagerRef?.clearNavigationManagerCallback() }
                 runCatching { appManagerRef?.setSurfaceCallback(null) }
@@ -91,21 +108,51 @@ class ClusterNavCarSession : Session(), SurfaceCallback {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        pendingInitialIntent = null
         handleNavigateIntent(intent)
     }
 
     private fun handleNavigateIntent(intent: Intent?) {
         if (intent?.action != CarContext.ACTION_NAVIGATE) return
         val raw = intent.dataString ?: return
-        val parsed = MapLinkParser.parse(raw) as? MapLinkResult.Place ?: return
+        navigateLookupJob?.cancel()
+        navigateLookupJob = null
         val app = carContext.applicationContext as ClusterNavApplication
-        app.container.ownNavigation.planTo(
-            RideDestination(
-                coordinate = parsed.coordinate,
-                label = parsed.name?.trim()?.ifEmpty { null } ?: "Destination",
-                provenance = DestinationProvenance.SHARED
+        val parsed = MapLinkParser.parse(raw) as? MapLinkResult.Place
+        if (parsed != null) {
+            app.container.ownNavigation.planTo(
+                RideDestination(
+                    coordinate = parsed.coordinate,
+                    label = parsed.name?.trim()?.ifEmpty { null } ?: "Destination",
+                    provenance = DestinationProvenance.SHARED
+                )
             )
-        )
+            return
+        }
+        val query = extractGeoQuery(raw) ?: return
+        navigateLookupJob = sessionScope.launch {
+            val match = app.container.placeLookup.search(query).getOrNull()?.firstOrNull() ?: return@launch
+            app.container.ownNavigation.planTo(
+                RideDestination(
+                    coordinate = match.coordinate,
+                    label = match.title.trim().ifEmpty { query },
+                    provenance = DestinationProvenance.SHARED
+                )
+            )
+        }
+    }
+
+    private fun extractGeoQuery(raw: String): String? {
+        if (!raw.startsWith("geo:", ignoreCase = true)) return null
+        val queryPart = raw.substringAfter('?', missingDelimiterValue = "").takeIf { it.isNotEmpty() } ?: return null
+        val param = queryPart.split('&')
+            .firstOrNull { it.startsWith("q=", ignoreCase = true) }
+            ?.substring(2)
+            ?.takeIf { it.isNotBlank() }
+            ?: return null
+        return runCatching {
+            URLDecoder.decode(param, Charsets.UTF_8.name()).trim().takeIf { it.isNotEmpty() }
+        }.getOrNull()
     }
 
     override fun onSurfaceAvailable(surfaceContainer: SurfaceContainer) {

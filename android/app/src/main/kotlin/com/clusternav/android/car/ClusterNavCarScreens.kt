@@ -76,6 +76,7 @@ class CarTemplateSurface(
     private var showingCrashId: java.util.UUID? = null
     private var showingCrashText: String? = null
     private var hiddenCrashId: java.util.UUID? = null
+    private var lastLegacyCrashToastKey: Pair<java.util.UUID, Boolean>? = null
     private var nextAlertId = 100
 
     fun attachRoot(screen: CarNavigationScreen) {
@@ -170,7 +171,7 @@ class CarTemplateSurface(
         activeTrip = null
         guidanceSnapshot = null
         arrivedNotice = arrived
-        alertQueue.endGuidance()
+        alertQueue.endGuidance(keepActiveGroupSOS = showingCrashId == null && showingAlertIsGroupSos)
         try {
             navigationManager.navigationEnded()
         } catch (_: Exception) {
@@ -226,6 +227,7 @@ class CarTemplateSurface(
         if (alert == null) {
             hiddenCrashId = null
             activeCrashNotice = null
+            lastLegacyCrashToastKey = null
             if (showingCrashId != null) {
                 showingCrashId = null
                 showingCrashText = null
@@ -244,13 +246,13 @@ class CarTemplateSurface(
             return
         }
         if (showingCrashId == alert.id && showingCrashText == alert.text) return
-        val alertId = if (showingCrashId == alert.id && showingAlertId != null) {
-            showingAlertId!!
+        if (showingCrashId == alert.id && showingAlertId != null) {
+            dismissCurrentAlert()
         } else {
             alertQueue.interruptCurrent()
             dismissCurrentAlert()
-            nextAlertId++
         }
+        val alertId = nextAlertId++
         showingCrashId = alert.id
         showingCrashText = alert.text
         showingAlertId = alertId
@@ -260,7 +262,12 @@ class CarTemplateSurface(
         rootScreen?.invalidate()
 
         if (carContext.carAppApiLevel < 5) {
-            runCatching { CarToast.makeText(carContext, "Possible crash: ${alert.text}", CarToast.LENGTH_LONG).show() }
+            val hasCountdown = LEGACY_COUNTDOWN_REGEX.containsMatchIn(alert.text)
+            val toastKey = alert.id to !hasCountdown
+            if (toastKey != lastLegacyCrashToastKey) {
+                lastLegacyCrashToastKey = toastKey
+                runCatching { CarToast.makeText(carContext, "Possible crash: ${alert.text}", CarToast.LENGTH_LONG).show() }
+            }
             return
         }
         val incidentId = alert.id
@@ -436,7 +443,11 @@ class CarNavigationScreen(
 
         val snapshot = surface.guidanceSnapshot
         val trip = surface.activeTrip
-        if (trip != null && snapshot != null && snapshot.state == NavigationState.Active && snapshot.step != null) {
+        if (surface.activeCrashNotice != null && carContext.carAppApiLevel < 5) {
+            builder.setNavigationInfo(
+                MessageInfo.Builder("Possible crash: ${surface.activeCrashNotice}").build()
+            )
+        } else if (trip != null && snapshot != null && snapshot.state == NavigationState.Active && snapshot.step != null) {
             val step = snapshot.step!!
             val cue = buildString {
                 append(maneuverLabel(step.maneuver, step.roundaboutExit))
@@ -456,10 +467,6 @@ class CarNavigationScreen(
             if (remaining != null) {
                 builder.setDestinationTravelEstimate(travelEstimate(remaining, snapshot.remainingSeconds))
             }
-        } else if (surface.activeCrashNotice != null && carContext.carAppApiLevel < 5) {
-            builder.setNavigationInfo(
-                MessageInfo.Builder("Possible crash: ${surface.activeCrashNotice}").build()
-            )
         } else if (surface.arrivedNotice) {
             builder.setNavigationInfo(
                 MessageInfo.Builder("Arrived at destination").build()
@@ -668,3 +675,5 @@ private fun carManeuver(maneuver: Maneuver, exit: Int?): CarManeuver {
     }
     return builder.build()
 }
+
+private val LEGACY_COUNTDOWN_REGEX = Regex("""\b\d+\s*(s|sec|second)""", RegexOption.IGNORE_CASE)

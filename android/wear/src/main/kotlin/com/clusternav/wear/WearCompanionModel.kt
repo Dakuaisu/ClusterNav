@@ -22,7 +22,8 @@ class WearCompanionModel(
     private val haptics: WearHapticPlayer,
     private val scope: CoroutineScope,
     private val nowMs: () -> Long = { System.currentTimeMillis() },
-    private val onBackgroundAlert: ((WatchCue, WatchSnapshot) -> Unit)? = null
+    private val onBackgroundAlert: ((WatchCue, WatchSnapshot) -> Unit)? = null,
+    private val onClearBackgroundAlert: (() -> Unit)? = null
 ) {
     private val _snapshot = MutableStateFlow<WatchSnapshot?>(null)
     val snapshot: StateFlow<WatchSnapshot?> = _snapshot.asStateFlow()
@@ -66,16 +67,32 @@ class WearCompanionModel(
 
     private fun receive(message: WatchMessage) {
         val previous = inbox.snapshot
-        val cue = inbox.receive(message, nowMs())
+        val now = nowMs()
+        val cue = inbox.receive(message, now)
         val updated = inbox.snapshot
         _snapshot.value = updated
         if (previous?.crash?.id != updated?.crash?.id) {
             _actionMessage.value = null
         }
+        if (previous?.crash != null && updated?.crash == null) {
+            onClearBackgroundAlert?.invoke()
+        }
         if (previous?.scope != null && updated?.scope == null) {
             navigation.stop()
         }
-        if (cue == null) return
+        if (cue == null) {
+            // Keep WatchInbox.receive(Snapshot) returning null while still alerting on new Snapshot-delivered crashes.
+            if (message is WatchMessage.Snapshot &&
+                updated != null &&
+                updated.crash != null &&
+                updated.crash?.id != previous?.crash?.id &&
+                updated.displayCrash(now) != null
+            ) {
+                onBackgroundAlert?.invoke(WatchCue.CRASH, updated)
+                play(WatchHaptic.CRASH)
+            }
+            return
+        }
         if (cue == WatchCue.STOPPED) {
             navigation.stop()
         }

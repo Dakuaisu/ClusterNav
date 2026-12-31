@@ -79,6 +79,7 @@ fun ParkedBikeSection(
     val finePermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
+        locationSource.refreshPermission()
         if (locationSource.hasFinePermission()) {
             bgPermissionLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
         }

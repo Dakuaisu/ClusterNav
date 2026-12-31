@@ -42,11 +42,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clusternav.android.navigation.LoopCoordinator
+import com.clusternav.android.ui.vault.findActivity
 import com.clusternav.core.routing.LoopDirection
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -62,11 +64,15 @@ fun RoundTripScreen(
     var direction by rememberSaveable { mutableStateOf(LoopDirection.NORTH) }
     var keep by rememberSaveable { mutableStateOf(false) }
 
+    val view = LocalView.current
     BackHandler(onBack = onDismiss)
 
-    DisposableEffect(Unit) {
-        loop.clear()
-        onDispose { loop.cancel() }
+    DisposableEffect(view) {
+        onDispose {
+            if (view.context.findActivity()?.isChangingConfigurations != true) {
+                loop.cancel()
+            }
+        }
     }
 
     Scaffold(

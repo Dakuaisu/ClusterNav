@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
@@ -16,6 +17,8 @@ import androidx.wear.ambient.AmbientLifecycleObserver
 class WearMainActivity : ComponentActivity() {
     private lateinit var model: WearCompanionModel
     private var isAmbient by mutableStateOf(false)
+    private var burnInProtection by mutableStateOf(false)
+    private var ambientTick by mutableIntStateOf(0)
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -26,10 +29,16 @@ class WearMainActivity : ComponentActivity() {
         object : AmbientLifecycleObserver.AmbientLifecycleCallback {
             override fun onEnterAmbient(ambientDetails: AmbientLifecycleObserver.AmbientDetails) {
                 isAmbient = true
+                burnInProtection = ambientDetails.burnInProtectionRequired
+            }
+
+            override fun onUpdateAmbient() {
+                ambientTick += 1
             }
 
             override fun onExitAmbient() {
                 isAmbient = false
+                burnInProtection = false
             }
         }
     )
@@ -45,7 +54,12 @@ class WearMainActivity : ComponentActivity() {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         setContent {
-            WearRideScreen(model = model, isAmbient = isAmbient)
+            WearRideScreen(
+                model = model,
+                isAmbient = isAmbient,
+                burnInProtection = burnInProtection,
+                ambientTick = ambientTick
+            )
         }
     }
 

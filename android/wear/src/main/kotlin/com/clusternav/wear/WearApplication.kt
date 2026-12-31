@@ -25,6 +25,9 @@ class WearAppContainer(app: Application) {
         scope = scope,
         onBackgroundAlert = { cue, snapshot ->
             WearNavigationService.postBackgroundAlert(app, cue, snapshot)
+        },
+        onClearBackgroundAlert = {
+            WearNavigationService.cancelAlert(app)
         }
     )
 }

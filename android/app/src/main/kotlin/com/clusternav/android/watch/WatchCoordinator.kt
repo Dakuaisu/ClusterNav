@@ -94,15 +94,17 @@ class WatchCoordinator(
             arrived.toString()
         ).joinToString("|")
         val isSemanticChange = semanticKey != lastSemanticKey
+        val needsExpiryRefresh = expiryMs != null && !arrived
         val elapsedSinceLast = if (lastPublishedAtMs == Long.MIN_VALUE) {
             Long.MAX_VALUE
         } else {
             wallMs - lastPublishedAtMs
         }
-        if (!isSemanticChange && elapsedSinceLast in 0L until EXPIRY_REFRESH_MS) {
+        if (!isSemanticChange && (!needsExpiryRefresh || elapsedSinceLast in 0L until EXPIRY_REFRESH_MS)) {
             return
         }
-        val urgent = incident?.id != lastCrashId ||
+        val crashChanged = incident?.id != lastCrashId
+        val urgent = crashChanged ||
             symbol != lastSymbol ||
             arrived != lastArrived
         lastSemanticKey = semanticKey
@@ -124,15 +126,18 @@ class WatchCoordinator(
             confirmedArrival = if (arrived) true else null
         )
         latest = snapshot
-        if (link.isReachable) {
+        if (link.isReachable || incident != null || crashChanged) {
             link.update(snapshot, urgent = urgent)
         }
     }
 
     private fun send(events: List<CompanionFeed.Event>) {
-        if (!link.isReachable) return
         val current = latest ?: return
         for (event in events) {
+            val isSafetyEvent = event is CompanionFeed.Event.Crash ||
+                event is CompanionFeed.Event.GroupSOS ||
+                event is CompanionFeed.Event.Stopped
+            if (!link.isReachable && !isSafetyEvent) continue
             if (event is CompanionFeed.Event.NewStep) {
                 link.sendSnapshot(current)
             } else {

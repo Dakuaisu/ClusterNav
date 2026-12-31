@@ -153,7 +153,10 @@ class PlayServicesWearTransport(context: Context) :
     private fun updateNodes(nodes: List<Pair<String, Boolean>>) {
         val next = nodes.filter { it.second }.map { it.first }.ifEmpty { nodes.map { it.first } }
         reachableNodes = next
-        val reachable = next.isNotEmpty() || lastSenderNodeId != null
+        if (next.isEmpty()) {
+            lastSenderNodeId = null
+        }
+        val reachable = next.isNotEmpty()
         mainHandler.post { onReachability?.invoke(reachable) }
     }
 
@@ -164,9 +167,9 @@ class PlayServicesWearTransport(context: Context) :
                     for (item in buffer) {
                         if (item.uri.path == WearDataListenerService.PATH_SNAPSHOT) {
                             val bytes = item.data ?: continue
-                            val nodeId = item.uri.host?.takeIf { it.isNotBlank() }
                             WatchCodec.decode(bytes)?.let { msg ->
-                                deliverMessage(msg, nodeId)
+                                // Cached offline DataItems must never latch reachability to true.
+                                deliverMessage(msg, sourceNodeId = null)
                             }
                         }
                     }
@@ -185,10 +188,14 @@ class PlayServicesWearTransport(context: Context) :
         return try {
             messageClient.sendMessage(node, WearDataListenerService.PATH_OKAY, bytes)
                 .addOnFailureListener {
+                    if (lastSenderNodeId == node) lastSenderNodeId = null
+                    refreshNodes()
                     mainHandler.post { onFailure?.invoke(incident) }
                 }
             true
         } catch (_: Exception) {
+            if (lastSenderNodeId == node) lastSenderNodeId = null
+            refreshNodes()
             false
         }
     }

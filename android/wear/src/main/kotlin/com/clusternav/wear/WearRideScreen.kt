@@ -2,11 +2,13 @@ package com.clusternav.wear
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -19,7 +21,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -35,6 +40,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
+import androidx.wear.compose.foundation.rotary.rotaryScrollable
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.MaterialTheme
@@ -47,7 +54,9 @@ import kotlin.math.ceil
 @Composable
 fun WearRideScreen(
     model: WearCompanionModel,
-    isAmbient: Boolean = false
+    isAmbient: Boolean = false,
+    burnInProtection: Boolean = false,
+    ambientTick: Int = 0
 ) {
     val snapshot by model.snapshot.collectAsStateWithLifecycle()
     val reachable by model.reachable.collectAsStateWithLifecycle()
@@ -56,6 +65,9 @@ fun WearRideScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(ambientTick) {
+        nowMs = System.currentTimeMillis()
+    }
     val hasActiveTickContent = snapshot?.crash != null || snapshot?.guidanceExpiresAtMs != null
     LaunchedEffect(lifecycleOwner, isAmbient, hasActiveTickContent) {
         if (isAmbient || !hasActiveTickContent) return@LaunchedEffect
@@ -69,6 +81,8 @@ fun WearRideScreen(
 
     MaterialTheme {
         if (isAmbient) {
+            val shiftX = if (burnInProtection) ((ambientTick % 5) - 2) * 2 else 0
+            val shiftY = if (burnInProtection) (((ambientTick / 5) % 5) - 2) * 2 else 0
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -77,6 +91,7 @@ fun WearRideScreen(
             ) {
                 val crash = snapshot?.displayCrash(nowMs)
                 Column(
+                    modifier = Modifier.offset(x = shiftX.dp, y = shiftY.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -104,11 +119,21 @@ fun WearRideScreen(
         }
 
         val scrollState = rememberScrollState()
+        val rotaryFocus = remember { FocusRequester() }
+        LaunchedEffect(isAmbient) {
+            if (!isAmbient) runCatching { rotaryFocus.requestFocus() }
+        }
         AppScaffold(timeText = { TimeText() }) {
             ScreenScaffold(scrollState = scrollState) { contentPadding ->
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .rotaryScrollable(
+                            behavior = RotaryScrollableDefaults.behavior(scrollState),
+                            focusRequester = rotaryFocus
+                        )
+                        .focusRequester(rotaryFocus)
+                        .focusable()
                         .verticalScroll(scrollState)
                         .padding(contentPadding)
                         .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -269,6 +294,51 @@ private fun ManeuverGlyph(
                 drawPath(path, tint, style = stroke)
                 drawLine(tint, Offset(xEnd - w * 0.12f, h * 0.58f), Offset(xEnd, h * 0.72f), strokeWidth = stroke.width, cap = StrokeCap.Round)
                 drawLine(tint, Offset(xEnd + w * 0.12f, h * 0.58f), Offset(xEnd, h * 0.72f), strokeWidth = stroke.width, cap = StrokeCap.Round)
+            }
+            "arrow.triangle.turn.up.right.circle" -> {
+                drawCircle(
+                    color = tint,
+                    radius = w * 0.22f,
+                    center = Offset(w * 0.5f, h * 0.52f),
+                    style = stroke
+                )
+                drawLine(tint, Offset(w * 0.5f, h * 0.88f), Offset(w * 0.5f, h * 0.74f), strokeWidth = stroke.width, cap = StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.66f, h * 0.36f), Offset(w * 0.84f, h * 0.18f), strokeWidth = stroke.width, cap = StrokeCap.Round)
+                val head = Path().apply {
+                    moveTo(w * 0.66f, h * 0.18f)
+                    lineTo(w * 0.84f, h * 0.18f)
+                    lineTo(w * 0.84f, h * 0.36f)
+                }
+                drawPath(head, tint, style = stroke)
+            }
+            "arrow.triangle.merge" -> {
+                drawLine(tint, Offset(w * 0.5f, h * 0.85f), Offset(w * 0.5f, h * 0.20f), strokeWidth = stroke.width, cap = StrokeCap.Round)
+                path.moveTo(w * 0.22f, h * 0.82f)
+                path.quadraticTo(w * 0.25f, h * 0.50f, w * 0.5f, h * 0.38f)
+                drawPath(path, tint, style = stroke)
+                val head = Path().apply {
+                    moveTo(w * 0.34f, h * 0.34f)
+                    lineTo(w * 0.5f, h * 0.18f)
+                    lineTo(w * 0.66f, h * 0.34f)
+                }
+                drawPath(head, tint, style = stroke)
+            }
+            "ferry" -> {
+                val hull = Path().apply {
+                    moveTo(w * 0.14f, h * 0.58f)
+                    lineTo(w * 0.86f, h * 0.58f)
+                    lineTo(w * 0.74f, h * 0.76f)
+                    lineTo(w * 0.26f, h * 0.76f)
+                    close()
+                }
+                drawPath(hull, tint)
+                drawRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.30f, h * 0.34f),
+                    size = Size(w * 0.40f, h * 0.20f),
+                    style = stroke
+                )
+                drawLine(tint, Offset(w * 0.16f, h * 0.86f), Offset(w * 0.84f, h * 0.86f), strokeWidth = stroke.width * 0.7f, cap = StrokeCap.Round)
             }
             "flag.checkered" -> {
                 drawLine(tint, Offset(w * 0.30f, h * 0.85f), Offset(w * 0.30f, h * 0.18f), strokeWidth = stroke.width, cap = StrokeCap.Round)

@@ -86,13 +86,30 @@ internal fun gpxDisplayName(contentResolver: ContentResolver, uri: Uri, fallback
 }
 
 fun shareGpxContent(context: Context, name: String, gpxXml: String): Boolean = try {
+    val file = writeGpxShareFile(context, name, gpxXml)
+    launchGpxShareIntent(context, file, name)
+} catch (_: Exception) {
+    false
+}
+
+private suspend fun shareGpxContentAsync(context: Context, name: String, gpxXml: String): Boolean {
+    val file = withContext(Dispatchers.IO) {
+        runCatching { writeGpxShareFile(context, name, gpxXml) }.getOrNull()
+    } ?: return false
+    return launchGpxShareIntent(context, file, name)
+}
+
+private fun writeGpxShareFile(context: Context, name: String, gpxXml: String): File {
     val shares = File(context.cacheDir, "shares").apply { mkdirs() }
     val safe = name.replace(Regex("[/\\\\:?%*|\"<>\\p{Cntrl}\\r\\n]+"), " ")
         .trim()
         .trim('.')
         .ifEmpty { "Route" }
-    val file = File(shares, "$safe.gpx")
-    file.writeText(gpxXml)
+    return File(shares, "$safe.gpx").apply { writeText(gpxXml) }
+}
+
+private fun launchGpxShareIntent(context: Context, file: File, name: String): Boolean = try {
+    val safe = file.nameWithoutExtension.ifEmpty { name.ifEmpty { "Route" } }
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "application/gpx+xml"
@@ -132,6 +149,7 @@ fun RidePlansSection(
     val planList by planStore.plans.collectAsStateWithLifecycle()
     if (planList.items.isEmpty()) return
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var confirmingDelete by remember { mutableStateOf<RidePlan?>(null) }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -155,7 +173,12 @@ fun RidePlansSection(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    IconButton(onClick = { shareGpxContent(context, plan.name, GPXExport.plan(plan)) }) {
+                    IconButton(onClick = {
+                        scope.launch {
+                            val xml = withContext(Dispatchers.IO) { GPXExport.plan(plan) }
+                            shareGpxContentAsync(context, plan.name, xml)
+                        }
+                    }) {
                         Icon(Icons.Rounded.Share, contentDescription = "Share ${plan.name}")
                     }
                     IconButton(onClick = { confirmingDelete = plan }) {
@@ -207,22 +230,28 @@ fun SavedRoutesSection(
     var expandedId by remember { mutableStateOf<String?>(null) }
     var renamingId by remember { mutableStateOf<String?>(null) }
     var renameText by remember { mutableStateOf("") }
+    var confirmingDeleteRoute by remember { mutableStateOf<SavedRoute?>(null) }
     var confirmingDiscard by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                com.clusternav.android.persistence.GpxUriReader.readBounded(context.contentResolver, uri)
+            val loaded = withContext(Dispatchers.IO) {
+                val res = com.clusternav.android.persistence.GpxUriReader.readBounded(context.contentResolver, uri)
+                val name = if (res is com.clusternav.android.persistence.GpxReadResult.Ok) {
+                    gpxDisplayName(context.contentResolver, uri, fallback = "GPX route")
+                } else {
+                    "GPX route"
+                }
+                res to name
             }
-            when (result) {
+            when (val result = loaded.first) {
                 is com.clusternav.android.persistence.GpxReadResult.TooLarge ->
                     onImportError(RouteLibrary.problemMessage(com.clusternav.core.routing.GPXFile.Problem.TooLarge()))
                 is com.clusternav.android.persistence.GpxReadResult.Unreadable ->
                     onImportError("That file couldn't be opened.")
                 is com.clusternav.android.persistence.GpxReadResult.Ok -> {
-                    val displayName = gpxDisplayName(context.contentResolver, uri, fallback = "GPX route")
-                    onImportBytes(result.bytes, displayName)
+                    onImportBytes(result.bytes, loaded.second)
                 }
             }
         }
@@ -252,8 +281,9 @@ fun SavedRoutesSection(
                             )
                         }
                         IconButton(onClick = {
-                            routeLibrary.gpx(route.id, withoutEnds = false)?.let {
-                                shareGpxContent(context, route.name, it)
+                            scope.launch {
+                                val xml = withContext(Dispatchers.IO) { routeLibrary.gpx(route.id, withoutEnds = false) }
+                                if (xml != null) shareGpxContentAsync(context, route.name, xml)
                             }
                         }) {
                             Icon(Icons.Rounded.Share, contentDescription = "Share ${route.name}")
@@ -307,11 +337,15 @@ fun SavedRoutesSection(
                                 if (route.canShareWithoutEnds) {
                                     OutlinedButton(
                                         onClick = {
-                                            val trimmed = routeLibrary.gpx(route.id, withoutEnds = true)
-                                            if (trimmed != null) {
-                                                shareGpxContent(context, "Route", trimmed)
-                                            } else {
-                                                onImportError("Too little is left of this route without its ends.")
+                                            scope.launch {
+                                                val trimmed = withContext(Dispatchers.IO) {
+                                                    routeLibrary.gpx(route.id, withoutEnds = true)
+                                                }
+                                                if (trimmed != null) {
+                                                    shareGpxContentAsync(context, "Route", trimmed)
+                                                } else {
+                                                    onImportError("Too little is left of this route without its ends.")
+                                                }
                                             }
                                         },
                                         modifier = Modifier.fillMaxWidth()
@@ -323,9 +357,7 @@ fun SavedRoutesSection(
                                         renamingId = route.id
                                     }) { Text("Rename") }
                                     TextButton(onClick = {
-                                        expandedId = null
-                                        routeLibrary.delete(route.id)
-                                        onClearMessage()
+                                        confirmingDeleteRoute = route
                                     }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
                                 }
                             }
@@ -375,6 +407,28 @@ fun SavedRoutesSection(
             "Follows the line in the file. Turns are worked out from its shape, so there are no road names. Sharing sends the whole line, which may begin at your home; options can leave out both ends.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+
+    confirmingDeleteRoute?.let { route ->
+        AlertDialog(
+            onDismissRequest = { confirmingDeleteRoute = null },
+            title = { Text("Remove GPX route?") },
+            text = { Text("Remove \"${route.name}\" from your saved routes?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmingDeleteRoute = null
+                        expandedId = null
+                        routeLibrary.delete(route.id)
+                        onClearMessage()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = RidePalette.Danger, contentColor = Color.White)
+                ) { Text("Remove") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingDeleteRoute = null }) { Text("Cancel") }
+            }
         )
     }
 }

@@ -25,6 +25,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -631,13 +632,15 @@ private fun AppShell(
     }
 
     if (!settings.onboardingDone) {
-        var finishOnboarding by remember { mutableStateOf<(() -> Unit)?>(null) }
+        var pendingOnboardingFinish by rememberSaveable { mutableStateOf(false) }
         val onboardingLocationLauncher = rememberLauncherForActivityResult(
             ActivityResultContracts.RequestMultiplePermissions()
         ) {
             container.ownNavigation.onLocationPermissionChanged()
-            finishOnboarding?.invoke()
-            finishOnboarding = null
+            if (pendingOnboardingFinish) {
+                pendingOnboardingFinish = false
+                container.settingsStore.update { it.copy(onboardingDone = true) }
+            }
         }
         OnboardingScreen(
             onFinished = { container.settingsStore.update { it.copy(onboardingDone = true) } },
@@ -645,7 +648,7 @@ private fun AppShell(
                 if (container.locationSource.hasFinePermission()) {
                     done()
                 } else {
-                    finishOnboarding = done
+                    pendingOnboardingFinish = true
                     onboardingLocationLauncher.launch(
                         arrayOf(
                             Manifest.permission.ACCESS_FINE_LOCATION,
@@ -704,20 +707,14 @@ private fun AppShell(
             com.clusternav.android.navigation.OwnRidePhase.ARRIVED,
             com.clusternav.android.navigation.OwnRidePhase.FREE_RIDE
         )
+    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val effectiveDarkBars = isDarkActiveChrome || inCockpit || systemDark
     val hostView = androidx.compose.ui.platform.LocalView.current
-    androidx.compose.runtime.DisposableEffect(activityWindow, hostView, isDarkActiveChrome) {
-        if (isDarkActiveChrome && activityWindow != null) {
-            val controller = androidx.core.view.WindowCompat.getInsetsController(activityWindow, hostView)
-            val prevStatus = controller.isAppearanceLightStatusBars
-            val prevNav = controller.isAppearanceLightNavigationBars
-            controller.isAppearanceLightStatusBars = false
-            controller.isAppearanceLightNavigationBars = false
-            onDispose {
-                controller.isAppearanceLightStatusBars = prevStatus
-                controller.isAppearanceLightNavigationBars = prevNav
-            }
-        } else {
-            onDispose {}
+    androidx.compose.runtime.SideEffect {
+        activityWindow?.let { win ->
+            val controller = androidx.core.view.WindowCompat.getInsetsController(win, hostView)
+            controller.isAppearanceLightStatusBars = !effectiveDarkBars
+            controller.isAppearanceLightNavigationBars = !effectiveDarkBars
         }
     }
     val containerWidthDp = with(androidx.compose.ui.platform.LocalDensity.current) {
@@ -777,7 +774,7 @@ private fun AppShell(
                         }
                     }
                 ) { padding ->
-                    Row(modifier = Modifier.fillMaxSize().padding(padding)) {
+                    Row(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
                         if (useRail) {
                             NavigationRail {
                                 NavigationRailItem(
@@ -1068,7 +1065,8 @@ private fun AppShell(
     }
 
     if (showGroupSheet && container.groupRide.isAvailable) {
-        val allowGroupNavigation = ownUi.phase !in setOf(
+        val googleRunning by container.googleMapsBridge.isRunning.collectAsStateWithLifecycle()
+        val allowGroupNavigation = !googleRunning && ownUi.phase !in setOf(
             com.clusternav.android.navigation.OwnRidePhase.NAVIGATING,
             com.clusternav.android.navigation.OwnRidePhase.FREE_RIDE,
             com.clusternav.android.navigation.OwnRidePhase.AT_STOP,
@@ -1083,6 +1081,9 @@ private fun AppShell(
                     val dest = plan.places.lastOrNull() ?: return@GroupSheet
                     val stops = plan.places.dropLast(1).map {
                         RideDestination(coordinate = it.at, label = it.label, provenance = DestinationProvenance.SHARED)
+                    }
+                    if (settings.navigationMode == com.clusternav.core.navigation.NavigationMode.GOOGLE_MAPS) {
+                        container.setNavigationMode(com.clusternav.core.navigation.NavigationMode.OWN_NAVIGATION)
                     }
                     container.ownNavigation.planTo(
                         destination = RideDestination(coordinate = dest.at, label = dest.label, provenance = DestinationProvenance.SHARED),
@@ -1100,6 +1101,9 @@ private fun AppShell(
             },
             onRideToMeet = if (allowGroupNavigation) {
                 { coord ->
+                    if (settings.navigationMode == com.clusternav.core.navigation.NavigationMode.GOOGLE_MAPS) {
+                        container.setNavigationMode(com.clusternav.core.navigation.NavigationMode.OWN_NAVIGATION)
+                    }
                     container.ownNavigation.propose(coord, "Meeting point", DestinationProvenance.SHARED)
                     tab = MainTab.RIDE
                 }

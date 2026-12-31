@@ -200,4 +200,73 @@ class RideModeSwitchUiTests {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun collapsedRidePlanningSheetKeepsPositiveHeightWithImeInsets() {
+        val dir = Files.createTempDirectory("mode-switch-ime-").toFile()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val clock = ManualClock()
+        val scope = TestScope(StandardTestDispatcher())
+        val settings = RideSettingsStore(app).apply {
+            update { it.copy(navigationMode = NavigationMode.OWN_NAVIGATION) }
+        }
+        val packs = OfflinePackStore(File(dir, "packs"), catalogueAddress = null, scope = scope)
+        val router = OnDeviceRouter(FakeRoutingPackSource(FakeRawRouteEngine.sampleTiles(File(dir, "tiles"))), FakeRawRouteEngine(), scope)
+        val location = AndroidLocationSource(app, clock).apply { setForeground(true) }
+        val coord = SessionCoordinator(clock)
+        val bike = ScriptedBikeTransport(clock, coord)
+        val recovery = RecoveryStore(File(dir, "rec")) { false }
+        val voice = AndroidVoiceGuide(app, clock, speechSink = { _, _ -> }, stopSink = {})
+        val nav = OwnNavigationController(app, clock, location, router, packs, coord, bike, settings, recovery, voice, scope)
+        val gm = GoogleMapsBridge(
+            app,
+            clock,
+            coord,
+            drivingSideProvider = { DrivingSide.LEFT },
+            scope = scope,
+            accessCheckProvider = { true },
+            activeNotificationsProvider = { emptyList() }
+        )
+        var hostView: android.view.View? = null
+        try {
+            composeRule.setContent {
+                hostView = androidx.compose.ui.platform.LocalView.current
+                RideScreen(
+                    settingsStore = settings,
+                    ownNav = nav,
+                    googleMapsBridge = gm,
+                    packStore = packs,
+                    placeLookup = AndroidPlaceLookup(app),
+                    bikeLink = bike,
+                    onOpenOfflineMaps = {},
+                    onOpenSettings = {},
+                    onOpenRehearsal = {},
+                    onOpenCredits = {},
+                    onOpenBikeTab = {}
+                )
+            }
+            composeRule.waitForIdle()
+            val view = checkNotNull(hostView)
+            val imeInsets = androidx.core.view.WindowInsetsCompat.Builder()
+                .setInsets(
+                    androidx.core.view.WindowInsetsCompat.Type.ime(),
+                    androidx.core.graphics.Insets.of(0, 0, 0, 900)
+                )
+                .build()
+                .toWindowInsets()!!
+            composeRule.runOnUiThread {
+                view.rootView.dispatchApplyWindowInsets(imeInsets)
+            }
+            composeRule.waitForIdle()
+            val fieldNode = composeRule.onNode(androidx.compose.ui.test.hasSetTextAction()).fetchSemanticsNode()
+            assertTrue(
+                "Collapsed planning sheet search field must remain laid out with positive height under 900px IME inset, got ${fieldNode.boundsInRoot}",
+                fieldNode.boundsInRoot.height > 20f
+            )
+        } finally {
+            gm.stop()
+            nav.shutdown()
+            dir.deleteRecursively()
+        }
+    }
 }

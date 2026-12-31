@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
@@ -15,6 +17,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
@@ -26,7 +30,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,16 +37,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.view.WindowCompat
 import com.clusternav.android.navigation.OwnRideUiState
 import com.clusternav.android.ui.theme.RidePalette
 import com.clusternav.android.ui.theme.RideTheme
-import com.clusternav.android.ui.vault.findActivity
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CockpitView(
     state: OwnRideUiState,
@@ -57,19 +58,6 @@ fun CockpitView(
     var showHazardPicker by remember { mutableStateOf(false) }
     var confirmingEnd by remember { mutableStateOf(false) }
     BackHandler(onBack = onExit)
-    val view = LocalView.current
-    DisposableEffect(view) {
-        val window = view.context.findActivity()?.window
-        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        val prevLightStatus = controller?.isAppearanceLightStatusBars
-        val prevLightNav = controller?.isAppearanceLightNavigationBars
-        controller?.isAppearanceLightStatusBars = false
-        controller?.isAppearanceLightNavigationBars = false
-        onDispose {
-            if (prevLightStatus != null) controller.isAppearanceLightStatusBars = prevLightStatus
-            if (prevLightNav != null) controller.isAppearanceLightNavigationBars = prevLightNav
-        }
-    }
     val eligible = state.directionEligible
     val eligibleSnapshot = state.eligibleSnapshot
     val currentStep = state.eligibleStep
@@ -85,9 +73,10 @@ fun CockpitView(
                 .background(RidePalette.CockpitBg)
                 .systemBarsPadding()
                 .displayCutoutPadding()
-                .padding(24.dp)
+                .padding(horizontal = 24.dp, vertical = 16.dp)
         ) {
             val isLandscapeTwoCol = maxWidth >= 600.dp && maxWidth > maxHeight
+            val isShortLandscape = isLandscapeTwoCol && maxHeight < 480.dp
             val headerRow: @Composable () -> Unit = {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -113,9 +102,9 @@ fun CockpitView(
                             imageVector = maneuverIcon(shownStep.maneuver),
                             contentDescription = maneuverLabel(shownStep.maneuver, shownStep.roundaboutExit),
                             tint = if (isEstimate) RidePalette.Warning else RidePalette.CyanTurn,
-                            modifier = Modifier.size(if (isLandscapeTwoCol) 136.dp else 160.dp)
+                            modifier = Modifier.size(if (isShortLandscape) 96.dp else if (isLandscapeTwoCol) 136.dp else 160.dp)
                         )
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(if (isShortLandscape) 6.dp else 12.dp))
                         Text(
                             text = if (isEstimate && estimate.isNear) {
                                 "Coming up"
@@ -125,13 +114,13 @@ fun CockpitView(
                                 formatDistance(shownStep.distanceMetres)
                             },
                             color = Color.White,
-                            fontSize = if (isLandscapeTwoCol) 56.sp else 68.sp,
+                            fontSize = if (isShortLandscape) 44.sp else if (isLandscapeTwoCol) 56.sp else 68.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = shownStep.roadText?.takeIf { it.isNotBlank() } ?: maneuverLabel(shownStep.maneuver, shownStep.roundaboutExit),
                             color = Color.White.copy(alpha = 0.85f),
-                            fontSize = 24.sp
+                            fontSize = if (isShortLandscape) 18.sp else 24.sp
                         )
                     } else {
                         Text(
@@ -150,10 +139,15 @@ fun CockpitView(
                     verticalAlignment = Alignment.Bottom
                 ) {
                     Column {
-                        Text(kmh?.toString() ?: "—", color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            kmh?.toString() ?: "—",
+                            color = Color.White,
+                            fontSize = if (isShortLandscape) 34.sp else 44.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                         Text("km/h", color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp)
                     }
-                    Column(horizontalAlignment = Alignment.End) {
+                    Column(modifier = Modifier.weight(1f).padding(start = 12.dp), horizontalAlignment = Alignment.End) {
                         eligibleSnapshot?.remainingMetres?.let {
                             Text(formatDistance(it), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                         }
@@ -161,7 +155,10 @@ fun CockpitView(
                             Text(formatDurationSeconds(it), color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp)
                         }
                         Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             if (showGroupButton && onMarkHazard != null) {
                                 FilledTonalButton(onClick = { showHazardPicker = !showHazardPicker }) { Text("Hazard") }
                             }
@@ -186,7 +183,7 @@ fun CockpitView(
                         )
                     }
                     Row(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(24.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -196,7 +193,10 @@ fun CockpitView(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) { turnBlock() }
                         Column(
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.Bottom,
                             horizontalAlignment = Alignment.End
                         ) {

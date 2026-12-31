@@ -112,9 +112,9 @@ fun HistoryScreen(
     val archived by historyStore.archived.collectAsStateWithLifecycle()
     val archiveTotals by historyStore.archiveTotals.collectAsStateWithLifecycle()
     val trackMetas by trackStore.tracks.collectAsStateWithLifecycle()
-    var rangeTab by remember { mutableIntStateOf(0) }
-    var search by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf(RideHistoryEntry.Filter.ALL) }
+    var rangeTab by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
+    var search by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var filter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(RideHistoryEntry.Filter.ALL) }
     var selectedIdRaw by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val selectedId: RideId? = selectedIdRaw?.let(::RideId)
     fun setSelectedId(id: RideId?) {
@@ -331,6 +331,7 @@ private fun HistorySettingsScreen(
 ) {
     val settings by settingsStore.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
     var confirmDeleteSummaries by remember { mutableStateOf(false) }
     var confirmDeleteTracks by remember { mutableStateOf(false) }
@@ -419,9 +420,21 @@ private fun HistorySettingsScreen(
             HorizontalDivider()
             OutlinedButton(
                 onClick = {
-                    val file = File(File(context.cacheDir, "shares").apply { mkdirs() }, "ClusterNav-history.json")
-                    SafeFileIO.writeWithTempReplace(file) { it.writeText(historyStore.exportJson()) }
-                    shareFile(context, file, "application/json", "Export ride history")
+                    scope.launch {
+                        val file = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val target = File(File(context.cacheDir, "shares").apply { mkdirs() }, "ClusterNav-history.json")
+                                val json = historyStore.exportJson()
+                                SafeFileIO.writeWithTempReplace(target) { it.writeText(json) }
+                                target
+                            }.getOrNull()
+                        }
+                        if (file != null) {
+                            shareFile(context, file, "application/json", "Export ride history")
+                        } else {
+                            status = "Couldn't export ride history."
+                        }
+                    }
                 },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Export history JSON") }
@@ -908,6 +921,7 @@ private fun ScrubChart(
     onScrub: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val scrubberColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
     Canvas(
         modifier = modifier.pointerInput(values) {
             detectHorizontalDragGestures(
@@ -933,7 +947,7 @@ private fun ScrubChart(
         drawPath(path, color = colour, style = Stroke(width = 4f))
         if (scrubbedIdx in values.indices) {
             val sx = size.width * scrubbedIdx.toFloat() / (values.size - 1).toFloat()
-            drawLine(Color.White.copy(alpha = 0.7f), Offset(sx, 0f), Offset(sx, size.height), strokeWidth = 2f)
+            drawLine(scrubberColor, Offset(sx, 0f), Offset(sx, size.height), strokeWidth = 2f)
         }
     }
 }
