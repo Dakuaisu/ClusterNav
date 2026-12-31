@@ -103,6 +103,7 @@ class GoogleMapsBridge(
     private val _problem = MutableStateFlow<String?>(null)
     val problem: StateFlow<String?> = _problem.asStateFlow()
 
+    var isOtherModeActive: () -> Boolean = { false }
     var onDiagnosticsEvent: ((DiagnosticsLog.Event) -> Unit)? = null
 
     private val captureLock = Any()
@@ -144,6 +145,14 @@ class GoogleMapsBridge(
     private var listenerInterrupted = false
 
     override fun start() {
+        if (isOtherModeActive()) {
+            _state.value = NavigationSourceState(
+                mode = NavigationMode.GOOGLE_MAPS,
+                state = NavigationState.Stopped,
+                statusDetail = "End the active ClusterNav ride first"
+            )
+            return
+        }
         active = true
         _isRunning.value = true
         val newSession = SessionId()

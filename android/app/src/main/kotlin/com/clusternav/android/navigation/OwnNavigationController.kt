@@ -282,6 +282,7 @@ class OwnNavigationController(
 
     fun hasNotificationPermission(): Boolean = location.hasNotificationPermission()
 
+    var isOtherModeActive: () -> Boolean = { false }
     var onDiagnosticsEvent: ((DiagnosticsLog.Event) -> Unit)? = null
     var onRideCompleted: ((RideContext, Long, Double) -> Unit)? = null
     var onRideLocationSample: ((LocationSample) -> Unit)? = null
@@ -451,7 +452,7 @@ class OwnNavigationController(
         stops: List<RideDestination> = emptyList(),
         inboxItemId: String? = null
     ) {
-        if (isRidePhaseActive()) {
+        if (isRidePhaseActive() || isOtherModeActive()) {
             inboxItemId?.let { incomingInbox?.setStatus(it, IncomingStatus.PENDING) }
             return
         }
@@ -595,7 +596,7 @@ class OwnNavigationController(
         overrideContext: RideContext? = null,
         preserveBlockedRoads: Boolean = false
     ) {
-        if (isRidePhaseActive()) return
+        if (isRidePhaseActive() || isOtherModeActive()) return
         val s = settingsStore.settings.value
         if (s.simulationMode) {
             _ui.value = _ui.value.copy(routeMessage = "Turn off Simulation mode to ride a saved route.")
@@ -869,6 +870,7 @@ class OwnNavigationController(
         routeLibrary?.leading(coordinate).orEmpty()
 
     fun freeRideBlocker(): String? {
+        if (isOtherModeActive()) return "Stop Google Maps mode first."
         if (settingsStore.settings.value.simulationMode) return "Turn off Simulation mode first."
         if (_ui.value.recoveryOffer != null) return "Resume or discard your unfinished ride first."
         if (!location.hasFinePermission()) return "Location access is off. Allow location access, then try again."
@@ -978,7 +980,7 @@ class OwnNavigationController(
         overrideContext: RideContext? = null,
         preserveBlockedRoads: Boolean = false
     ) {
-        if (isRidePhaseActive()) return
+        if (isRidePhaseActive() || isOtherModeActive()) return
         val s = settingsStore.settings.value
         val ctx = overrideContext ?: RideContext.of(
             id = RideId(),
@@ -1200,6 +1202,7 @@ class OwnNavigationController(
     }
 
     fun startSelectedRoute() {
+        if (isOtherModeActive()) return
         val current = _ui.value
         val ctx = current.activeContext ?: return
         if (current.isSimulating) {
@@ -1214,6 +1217,7 @@ class OwnNavigationController(
     }
 
     fun startSimulationRide() {
+        if (isOtherModeActive()) return
         if (_ui.value.phase != OwnRidePhase.IDLE) {
             endRide(userEnded = false)
         }
@@ -1544,6 +1548,7 @@ class OwnNavigationController(
     }
 
     fun continueFromStop() {
+        if (isOtherModeActive()) return
         val ctx = _ui.value.activeContext ?: return
         val outcome = ItineraryPolicy.continueJourney(ctx)
         if (outcome is ItineraryPolicy.Outcome.Success) {
@@ -1594,6 +1599,7 @@ class OwnNavigationController(
     }
 
     fun resumeRecoveryOffer() {
+        if (isOtherModeActive()) return
         val offer = _ui.value.recoveryOffer ?: return
         if (settingsStore.settings.value.simulationMode) return
         val ctx = when (offer) {

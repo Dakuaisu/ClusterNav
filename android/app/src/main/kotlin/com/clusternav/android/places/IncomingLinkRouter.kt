@@ -22,7 +22,8 @@ class IncomingLinkRouter(
     private val ownNav: OwnNavigationController,
     private val expander: ShortLinkExpander,
     private val clock: RideClock,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val isOtherModeActive: () -> Boolean = { false }
 ) {
     private val _linkMessage = MutableStateFlow<String?>(null)
     val linkMessage: StateFlow<String?> = _linkMessage.asStateFlow()
@@ -105,7 +106,7 @@ class IncomingLinkRouter(
 
     private fun openIfIdleOrQueue(item: IncomingItem) {
         val ui = ownNav.ui.value
-        val canOpen = ui.phase == OwnRidePhase.IDLE && ui.recoveryOffer == null
+        val canOpen = ui.phase == OwnRidePhase.IDLE && ui.recoveryOffer == null && !isOtherModeActive()
         if (canOpen) {
             openItem(item)
         } else {

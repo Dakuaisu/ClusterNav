@@ -186,7 +186,8 @@ class AppContainer(
         ownNav = ownNavigation,
         expander = shortLinkExpander,
         clock = clock,
-        scope = appScope
+        scope = appScope,
+        isOtherModeActive = { googleMapsBridge.isRunning.value }
     )
 
     private var activeRideId: RideId? = null
@@ -194,6 +195,15 @@ class AppContainer(
     private var activeRideStartedAtMs = 0L
 
     init {
+        ownNavigation.isOtherModeActive = { googleMapsBridge.isRunning.value }
+        googleMapsBridge.isOtherModeActive = {
+            ownNavigation.ui.value.phase in setOf(
+                OwnRidePhase.NAVIGATING,
+                OwnRidePhase.FREE_RIDE,
+                OwnRidePhase.AT_STOP,
+                OwnRidePhase.ARRIVED
+            )
+        }
         locationSource.parkedBackgroundAllowed = { settingsStore.settings.value.parkedBackgroundSave }
         trackStore.closeAbandonedDrafts()
         packStore.changeRoutingTiles = { change, done ->

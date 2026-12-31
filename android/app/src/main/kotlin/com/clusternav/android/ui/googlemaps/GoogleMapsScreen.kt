@@ -62,11 +62,13 @@ fun GoogleMapsScreen(
 
     fun beginGoogleMapsMode() {
         bridge.start()
-        RideForegroundService.start(
-            context,
-            "Google Maps mode active",
-            "Waiting for Google Maps navigation"
-        )
+        if (bridge.isRunning.value) {
+            RideForegroundService.start(
+                context,
+                "Google Maps mode active",
+                "Waiting for Google Maps navigation"
+            )
+        }
     }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(

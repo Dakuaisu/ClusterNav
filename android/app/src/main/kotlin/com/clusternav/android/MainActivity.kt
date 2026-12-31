@@ -346,11 +346,15 @@ class MainActivity : ComponentActivity() {
         }
         if (container.incomingLinkRouter.handleSharedText(bounded)) {
             val phase = container.ownNavigation.ui.value.phase
-            if (phase != com.clusternav.android.navigation.OwnRidePhase.NAVIGATING &&
+            val isIdleOwn = !container.googleMapsBridge.isRunning.value &&
+                phase != com.clusternav.android.navigation.OwnRidePhase.NAVIGATING &&
                 phase != com.clusternav.android.navigation.OwnRidePhase.FREE_RIDE &&
                 phase != com.clusternav.android.navigation.OwnRidePhase.AT_STOP &&
                 phase != com.clusternav.android.navigation.OwnRidePhase.ARRIVED
-            ) {
+            if (isIdleOwn) {
+                if (container.settingsStore.settings.value.navigationMode == com.clusternav.core.navigation.NavigationMode.GOOGLE_MAPS) {
+                    container.setNavigationMode(com.clusternav.core.navigation.NavigationMode.OWN_NAVIGATION)
+                }
                 requestedSub.value = SubScreen.NONE
                 requestedGroupSheet.value = false
                 requestedTab.value = MainTab.RIDE
@@ -374,15 +378,22 @@ class MainActivity : ComponentActivity() {
             }
             val host = uri.host?.lowercase(java.util.Locale.ROOT).orEmpty()
             val phase = container.ownNavigation.ui.value.phase
-            val isBusy = phase == com.clusternav.android.navigation.OwnRidePhase.NAVIGATING ||
+            val isBusy = container.googleMapsBridge.isRunning.value ||
+                phase == com.clusternav.android.navigation.OwnRidePhase.NAVIGATING ||
                 phase == com.clusternav.android.navigation.OwnRidePhase.FREE_RIDE ||
                 phase == com.clusternav.android.navigation.OwnRidePhase.AT_STOP ||
                 phase == com.clusternav.android.navigation.OwnRidePhase.ARRIVED
+            fun switchToOwnIfIdle() {
+                if (!isBusy && container.settingsStore.settings.value.navigationMode == com.clusternav.core.navigation.NavigationMode.GOOGLE_MAPS) {
+                    container.setNavigationMode(com.clusternav.core.navigation.NavigationMode.OWN_NAVIGATION)
+                }
+            }
             when (host) {
                 "home" -> {
                     target.onCloseOverlay()
                     target.onTab(MainTab.RIDE)
                     if (!isBusy) {
+                        switchToOwnIfIdle()
                         container.savedPlacesStore.places.value.home?.let { home ->
                             container.ownNavigation.planTo(
                                 RideDestination(coordinate = home.coordinate, label = home.label, provenance = DestinationProvenance.SAVED)
@@ -394,6 +405,7 @@ class MainActivity : ComponentActivity() {
                     target.onCloseOverlay()
                     target.onTab(MainTab.RIDE)
                     if (!isBusy) {
+                        switchToOwnIfIdle()
                         container.savedPlacesStore.places.value.work?.let { work ->
                             container.ownNavigation.planTo(
                                 RideDestination(coordinate = work.coordinate, label = work.label, provenance = DestinationProvenance.SAVED)
@@ -413,6 +425,7 @@ class MainActivity : ComponentActivity() {
                     target.onCloseOverlay()
                     target.onTab(MainTab.RIDE)
                     if (!isBusy) {
+                        switchToOwnIfIdle()
                         val records = container.settingsStore.settings.value.recordRideHistory ||
                             container.settingsStore.settings.value.recordGpsTracks
                         if (records) container.ownNavigation.startFreeRide() else container.ownNavigation.askAboutFreeRide()
@@ -454,6 +467,7 @@ class MainActivity : ComponentActivity() {
                                         nowMs = container.clock.wallNowMs
                                     )
                                 } else {
+                                    switchToOwnIfIdle()
                                     target.onCloseOverlay()
                                     container.ownNavigation.propose(
                                         coordinate = parsed.coordinate,
@@ -467,6 +481,7 @@ class MainActivity : ComponentActivity() {
                         !link.isNullOrBlank() -> {
                             container.incomingLinkRouter.handleSharedText(link)
                             if (!isBusy) {
+                                switchToOwnIfIdle()
                                 target.onCloseOverlay()
                                 target.onTab(MainTab.RIDE)
                             }
