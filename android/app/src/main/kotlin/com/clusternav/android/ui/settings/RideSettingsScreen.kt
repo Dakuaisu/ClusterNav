@@ -204,7 +204,7 @@ fun RideSettingsScreen(
                         TextButton(onClick = {
                             val text = diagnosticsLog.export(
                                 appVersion = com.clusternav.android.BuildConfig.VERSION_NAME,
-                                sdkVersion = "Valhalla 3.9.2 / MapLibre",
+                                sdkVersion = "${com.clusternav.android.BuildConfig.VALHALLA_VERSION} / MapLibre",
                                 osVersion = "Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})"
                             )
                             val send = Intent(Intent.ACTION_SEND).apply {

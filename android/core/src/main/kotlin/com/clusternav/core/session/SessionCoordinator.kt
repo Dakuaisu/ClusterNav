@@ -27,6 +27,9 @@ import com.clusternav.core.protocol.RoundaboutCalibration
 import com.clusternav.core.protocol.TbtEncodingError
 import com.clusternav.core.protocol.TbtFields
 import com.clusternav.core.protocol.TbtFrame
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.util.Calendar
 import java.util.TimeZone
 import java.util.UUID
@@ -119,22 +122,33 @@ class SessionCoordinator(
             }
         }
 
+    private val _statusProfileFlow = MutableStateFlow(configuration.statusProfile)
+    val statusProfileFlow: StateFlow<GeneralStatusProfile?> = _statusProfileFlow.asStateFlow()
+
     var statusProfile: GeneralStatusProfile? = configuration.statusProfile
         set(value) {
             field = value
+            _statusProfileFlow.value = value
             lastStatusSentAt = null
             if (value == null) pump?.discardPendingStatus()
             sync()
         }
 
-    var statusPaused: Boolean = false
-        set(value) {
-            if (field == value) return
-            field = value
-            lastStatusSentAt = null
-            if (value) pump?.discardPendingStatus()
-            sync()
-        }
+    private val statusPauseReasons = LinkedHashSet<String>()
+
+    var statusPaused: Boolean
+        get() = statusPauseReasons.isNotEmpty()
+        set(value) = setStatusPaused(REASON_LEGACY, value)
+
+    fun setStatusPaused(reason: String, paused: Boolean) {
+        val wasPaused = statusPauseReasons.isNotEmpty()
+        if (paused) statusPauseReasons.add(reason) else statusPauseReasons.remove(reason)
+        val isPaused = statusPauseReasons.isNotEmpty()
+        if (wasPaused == isPaused) return
+        lastStatusSentAt = null
+        if (isPaused) pump?.discardPendingStatus()
+        sync()
+    }
 
     var blinksCloseTurns: Boolean = true
 
@@ -686,6 +700,10 @@ class SessionCoordinator(
         } finally {
             onActivity?.invoke()
         }
+    }
+
+    companion object {
+        private const val REASON_LEGACY = "legacy"
     }
 
     private fun sendIntent(pump: ClusterWritePump, now: MonotonicInstant) {

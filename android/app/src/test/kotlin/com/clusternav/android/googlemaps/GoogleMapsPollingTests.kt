@@ -166,10 +166,12 @@ class GoogleMapsPollingTests {
 
         // Removing the unrelated download notification MUST NOT clear the dashboard.
         bridge.onNotificationRemoved(GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE, "download-key")
+        scope.runCurrent()
         assertTrue(coordinator.intent is DashboardIntent.Guidance)
 
         // Removing the tracked navigation notification MUST clear the dashboard.
         bridge.onNotificationRemoved(GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE, "real-nav-key")
+        scope.runCurrent()
         assertTrue(coordinator.intent is DashboardIntent.Clear)
         bridge.stop()
     }
@@ -226,6 +228,7 @@ class GoogleMapsPollingTests {
         // Genuine removal while stopped clears guard so re-posting the same turn works on restart.
         bridge.stop()
         bridge.onNotificationRemoved(GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE, "nav-key")
+        scope.runCurrent()
         activeList = listOf(navNotification("200 m", "Turn left onto High St", clock.wallNowMs, subText = "7 min · 2.2 km · 14:30"))
         bridge.start()
         assertTrue("Re-posting after genuine removal must show guidance", coordinator.intent is DashboardIntent.Guidance)

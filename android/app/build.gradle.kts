@@ -103,6 +103,7 @@ android {
 
         buildConfigField("String", "RELAY_HOST", "\"${relayHost.replace("\"", "\\\"")}\"")
         buildConfigField("String", "PACK_CATALOGUE_URL", "\"${packCatalogueUrl.replace("\"", "\\\"")}\"")
+        buildConfigField("String", "VALHALLA_VERSION", "\"valhalla-3.9.2\"")
         manifestPlaceholders["relayHost"] = relayHost.ifEmpty { "relay.disabled.invalid" }
     }
 

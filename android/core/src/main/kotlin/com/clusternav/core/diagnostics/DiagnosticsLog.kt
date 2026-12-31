@@ -8,6 +8,9 @@ import com.clusternav.core.domain.NavigationState
 import com.clusternav.core.link.ClusterWriteEvent
 import com.clusternav.core.session.ClearReason
 import com.clusternav.core.session.DashboardIntent
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.time.Instant
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -161,35 +164,50 @@ class DiagnosticsLog(val capacity: Int = 500) {
 
     data class Entry(val offset: Duration, val event: Event)
 
+    private val lock = Any()
     private val list = ArrayList<Entry>()
     private var writeCount = 0
     private var writeTotalMs = 0L
     private var writeSlowestMs = 0
+    private val _revision = MutableStateFlow(0L)
+    val revision: StateFlow<Long> = _revision.asStateFlow()
 
     val entries: List<Entry>
-        get() = list.toList()
+        get() = synchronized(lock) { list.toList() }
 
     fun recordWrite(milliseconds: Int, at: MonotonicInstant) {
-        writeCount += 1
-        writeTotalMs += milliseconds
-        if (milliseconds > writeSlowestMs) writeSlowestMs = milliseconds
-        if (milliseconds >= SLOW_WRITE_MS) record(Event.SlowWrite(milliseconds), at)
+        val slow = synchronized(lock) {
+            writeCount += 1
+            writeTotalMs += milliseconds
+            if (milliseconds > writeSlowestMs) writeSlowestMs = milliseconds
+            milliseconds >= SLOW_WRITE_MS
+        }
+        if (slow) record(Event.SlowWrite(milliseconds), at)
     }
 
     fun record(event: Event, at: MonotonicInstant) {
         if (capacity <= 0) return
-        if (list.lastOrNull()?.event == event) return
-        list.add(Entry(at.offset, event))
-        if (list.size > capacity) {
-            list.subList(0, list.size - capacity).clear()
+        val appended = synchronized(lock) {
+            if (list.lastOrNull()?.event == event) return@synchronized false
+            list.add(Entry(at.offset, event))
+            if (list.size > capacity) {
+                list.subList(0, list.size - capacity).clear()
+            }
+            true
+        }
+        if (appended) {
+            synchronized(lock) { _revision.value += 1L }
         }
     }
 
     fun removeAll() {
-        list.clear()
-        writeCount = 0
-        writeTotalMs = 0L
-        writeSlowestMs = 0
+        synchronized(lock) {
+            list.clear()
+            writeCount = 0
+            writeTotalMs = 0L
+            writeSlowestMs = 0
+            _revision.value += 1L
+        }
     }
 
     fun export(
@@ -198,27 +216,37 @@ class DiagnosticsLog(val capacity: Int = 500) {
         osVersion: String,
         openedAtEpochMs: Long? = null
     ): String {
+        val snapshot: List<Entry>
+        val count: Int
+        val totalMs: Long
+        val slowestMs: Int
+        synchronized(lock) {
+            snapshot = list.toList()
+            count = writeCount
+            totalMs = writeTotalMs
+            slowestMs = writeSlowestMs
+        }
         val lines = ArrayList<String>()
         lines.add("ClusterNav diagnostics")
         lines.add("app $appVersion")
         lines.add("os $osVersion")
         lines.add("navigation sdk ${sdkVersion ?: "not initialised"}")
-        lines.add("events ${list.size} (capacity $capacity)")
+        lines.add("events ${snapshot.size} (capacity $capacity)")
         if (openedAtEpochMs != null) {
             lines.add("+0ms is ${Instant.ofEpochMilli(openedAtEpochMs)}")
         }
-        if (writeCount > 0) {
-            lines.add("bike answers $writeCount, average ${writeTotalMs / writeCount} ms, slowest $writeSlowestMs ms")
+        if (count > 0) {
+            lines.add("bike answers $count, average ${totalMs / count} ms, slowest $slowestMs ms")
         }
         lines.add("")
         val counts = sortedMapOf<String, Int>()
-        for (entry in list) {
+        for (entry in snapshot) {
             val cat = category(entry.event)
             counts[cat] = (counts[cat] ?: 0) + 1
         }
-        for ((cat, count) in counts) lines.add("count $cat $count")
+        for ((cat, catCount) in counts) lines.add("count $cat $catCount")
         lines.add("")
-        for (entry in list) {
+        for (entry in snapshot) {
             val ms = entry.offset.inWholeMilliseconds
             lines.add("+${ms}ms ${describe(entry.event)}")
         }

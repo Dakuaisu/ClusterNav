@@ -114,7 +114,7 @@ fun BluetoothConsoleScreen(
         }
         onDispose {
             pollingJob?.cancel()
-            coordinator.statusPaused = false
+            coordinator.setStatusPaused("bt_console", false)
             coordinator.stopDiagnosticFrame()
             bikeLink.onConsoleEvent = null
         }
@@ -145,14 +145,14 @@ fun BluetoothConsoleScreen(
             return
         }
         val isStatus = target == ClusterGATT.GENERAL_STATUS
-        if (isStatus && !endsStatusTest) coordinator.statusPaused = true
+        if (isStatus && !endsStatusTest) coordinator.setStatusPaused("bt_console", true)
         val err = bikeLink.rawWrite(parsed, target, withResponse)
         if (err != null) {
             appendLog("ERROR: $err")
-            if (isStatus) coordinator.statusPaused = false
+            if (isStatus) coordinator.setStatusPaused("bt_console", false)
         } else {
             appendLog("TX ${target.take(4)}: ${HexBytes.format(parsed)}")
-            if (isStatus && endsStatusTest) coordinator.statusPaused = false
+            if (isStatus && endsStatusTest) coordinator.setStatusPaused("bt_console", false)
         }
     }
 

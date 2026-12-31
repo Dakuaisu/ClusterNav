@@ -89,7 +89,8 @@ fun BikeScreen(
     }
     var showForgetDialog by remember { mutableStateOf(false) }
     var pinInput by remember { mutableStateOf("") }
-    var statusEnabled by remember { mutableStateOf(coordinator.statusProfile != null) }
+    val activeStatusProfile by coordinator.statusProfileFlow.collectAsState()
+    val statusEnabled = activeStatusProfile != null
 
     val requiredPermissions = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -275,7 +276,6 @@ fun BikeScreen(
                         Switch(
                             checked = statusEnabled,
                             onCheckedChange = { enabled ->
-                                statusEnabled = enabled
                                 prefs.edit().putBoolean(AndroidBleLink.KEY_STATUS_DISABLED_BY_USER, !enabled).apply()
                                 coordinator.statusProfile = if (enabled) GeneralStatusProfile.LEGACY_55 else null
                             }

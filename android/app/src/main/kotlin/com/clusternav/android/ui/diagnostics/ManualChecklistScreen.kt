@@ -27,6 +27,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,6 +78,13 @@ fun ManualChecklistScreen(
     }
 
     val (gatePassed, gateTotal) = ManualChecklistCatalog.releaseGateSummary(sections, results)
+
+    DisposableEffect(coordinator) {
+        onDispose {
+            coordinator.setStatusPaused("manual_checklist", false)
+            coordinator.stopDiagnosticFrame()
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -152,6 +160,9 @@ fun ManualChecklistScreen(
                                                 if (preset.target == ClusterGATT.NAVIGATION) {
                                                     coordinator.showDiagnosticFrame(preset.bytes, 5.seconds)
                                                 } else {
+                                                    if (preset.target == ClusterGATT.GENERAL_STATUS) {
+                                                        coordinator.setStatusPaused("manual_checklist", true)
+                                                    }
                                                     bikeLink.rawWrite(preset.bytes, preset.target, true)
                                                 }
                                             }

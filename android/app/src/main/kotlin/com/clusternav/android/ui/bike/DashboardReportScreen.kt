@@ -1,6 +1,11 @@
 package com.clusternav.android.ui.bike
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,13 +30,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.clusternav.android.ble.DashboardInspector
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -42,6 +50,27 @@ fun DashboardReportScreen(onBack: () -> Unit) {
     val inspector = remember { DashboardInspector(context.applicationContext, scope) }
     val step by inspector.step.collectAsState()
     val devices by inspector.devices.collectAsState()
+    var pendingDevice by remember { mutableStateOf<DashboardInspector.Device?>(null) }
+
+    val btPermissions = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+        } else {
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val device = pendingDevice
+        pendingDevice = null
+        if (grants.values.all { it }) {
+            if (device != null) inspector.read(device) else inspector.scan()
+        }
+    }
+    fun hasBtPermissions(): Boolean = btPermissions.all {
+        ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+    }
 
     DisposableEffect(Unit) {
         onDispose { inspector.stop() }
@@ -75,7 +104,14 @@ fun DashboardReportScreen(onBack: () -> Unit) {
             }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { inspector.scan() }) {
+                    Button(onClick = {
+                        if (hasBtPermissions()) {
+                            inspector.scan()
+                        } else {
+                            pendingDevice = null
+                            permissionLauncher.launch(btPermissions)
+                        }
+                    }) {
                         Text("Look for dashboards")
                     }
                     if (step == DashboardInspector.Step.Scanning || step == DashboardInspector.Step.Reading) {
@@ -115,7 +151,17 @@ fun DashboardReportScreen(onBack: () -> Unit) {
             }
             if (devices.isNotEmpty() && step !is DashboardInspector.Step.Done) {
                 items(devices, key = { it.id }) { dev ->
-                    Card(onClick = { inspector.read(dev) }, modifier = Modifier.fillMaxWidth()) {
+                    Card(
+                        onClick = {
+                            if (hasBtPermissions()) {
+                                inspector.read(dev)
+                            } else {
+                                pendingDevice = dev
+                                permissionLauncher.launch(btPermissions)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text(dev.name, fontWeight = FontWeight.Medium)
                             Text("${dev.rssi} dBm · ${dev.services.size} advertised service(s)", style = MaterialTheme.typography.bodySmall)

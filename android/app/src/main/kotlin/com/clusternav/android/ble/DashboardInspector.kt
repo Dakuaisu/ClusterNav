@@ -106,7 +106,8 @@ class DashboardInspector(
                 _step.value = Step.Failed("It didn't answer. Keep the ignition on and close the bike maker's app, then try again.")
             }
         }
-        gatt = btDevice.connectGatt(context, false, object : BluetoothGattCallback() {
+        val connected = runCatching {
+            btDevice.connectGatt(context, false, object : BluetoothGattCallback() {
             override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
                 scope.launch {
                     if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
@@ -159,6 +160,14 @@ class DashboardInspector(
                 }
             }
         }, BluetoothDevice.TRANSPORT_LE)
+        }.getOrElse {
+            timeoutJob?.cancel()
+            timeoutJob = null
+            closeGatt()
+            _step.value = Step.Failed("Bluetooth permission is needed to read this dashboard.")
+            return
+        }
+        gatt = connected
     }
 
     fun stop() {

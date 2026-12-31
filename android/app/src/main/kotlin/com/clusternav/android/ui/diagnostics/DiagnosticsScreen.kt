@@ -81,10 +81,12 @@ fun DiagnosticsScreen(
     val context = LocalContext.current
     val state by bikeLink.state.collectAsState()
     val frames by bikeLink.recentFrames.collectAsState()
+    val logRevision by diagnosticsLog.revision.collectAsState()
+    val logCount = remember(logRevision) { diagnosticsLog.entries.size }
+    val selectedStatus by coordinator.statusProfileFlow.collectAsState()
 
     var roundaboutClockwise by remember { mutableStateOf(true) }
     var exitNibble by remember { mutableIntStateOf(4) }
-    var selectedStatus by remember { mutableStateOf(coordinator.statusProfile) }
     var overrideText by remember { mutableStateOf("") }
     var lastActionMessage by remember { mutableStateOf("Use these controls only while parked.") }
     val effectiveLock = lockReason ?: if (coordinator.session != null) "Locked while a ride is active. End the ride to send bench commands." else null
@@ -192,9 +194,9 @@ fun DiagnosticsScreen(
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Phone status packet & byte overrides", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = selectedStatus == null, onClick = { selectedStatus = null; coordinator.statusProfile = null }, label = { Text("Off") })
-                            FilterChip(selected = selectedStatus == GeneralStatusProfile.LEGACY_55, onClick = { selectedStatus = GeneralStatusProfile.LEGACY_55; coordinator.statusProfile = GeneralStatusProfile.LEGACY_55 }, label = { Text("Legacy 55 B") })
-                            FilterChip(selected = selectedStatus == GeneralStatusProfile.V2_89, onClick = { selectedStatus = GeneralStatusProfile.V2_89; coordinator.statusProfile = GeneralStatusProfile.V2_89 }, label = { Text("V2 89 B") })
+                            FilterChip(enabled = !locked, selected = selectedStatus == null, onClick = { coordinator.statusProfile = null }, label = { Text("Off") })
+                            FilterChip(enabled = !locked, selected = selectedStatus == GeneralStatusProfile.LEGACY_55, onClick = { coordinator.statusProfile = GeneralStatusProfile.LEGACY_55 }, label = { Text("Legacy 55 B") })
+                            FilterChip(enabled = !locked, selected = selectedStatus == GeneralStatusProfile.V2_89, onClick = { coordinator.statusProfile = GeneralStatusProfile.V2_89 }, label = { Text("V2 89 B") })
                         }
                         OutlinedTextField(
                             value = overrideText,
@@ -228,11 +230,11 @@ fun DiagnosticsScreen(
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Diagnostic log (${diagnosticsLog.entries.size} events)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text("Diagnostic log ($logCount events)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text("No locations, road names, keys or personal data.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = {
-                            val text = diagnosticsLog.export(BuildConfig.VERSION_NAME, "valhalla-3.9.2", "Android ${Build.VERSION.RELEASE}")
+                            val text = diagnosticsLog.export(BuildConfig.VERSION_NAME, BuildConfig.VALHALLA_VERSION, "Android ${Build.VERSION.RELEASE}")
                             val send = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_SUBJECT, "ClusterNav diagnostic log")

@@ -41,14 +41,14 @@ class PhoneStatusProvider(
         val inCallOrRing = mode == AudioManager.MODE_RINGTONE || mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION
         if (inCallOrRing) {
             if (firstRingAt == null) firstRingAt = clock.now
-            coordinator.statusPaused = true
+            coordinator.setStatusPaused("call", true)
         } else {
             val ringStart = firstRingAt
             if (ringStart != null && (clock.now - ringStart) < 15.seconds) {
-                coordinator.statusPaused = true
+                coordinator.setStatusPaused("call", true)
             } else {
                 firstRingAt = null
-                coordinator.statusPaused = false
+                coordinator.setStatusPaused("call", false)
             }
         }
     }
