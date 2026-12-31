@@ -1,6 +1,6 @@
 # Android owner testing checklist
 
-Everything in this Android port was built and unit-tested on a computer without a real Android phone or motorcycle attached. Work through these three phases in order, starting indoors.
+The Android port was unit-tested on a computer and smoke-checked on a **Samsung Galaxy Tab A9 (`SM-X115`, Android 16 / API 36, `arm64-v8a`)** with the `in-ncr` and `in-uk` offline packs installed (UI flows, ClusterNav and Google Maps screens, rotation, Bluetooth and GPS toggles, force-stop recovery, licences and diagnostics). **Neither an Android phone nor a motorcycle** (no real dashboard, no handlebar remote, and no road ride) has been tried yet. Work through these three phases in order, starting indoors.
 
 ## Phase 1: At home (no motorcycle needed)
 

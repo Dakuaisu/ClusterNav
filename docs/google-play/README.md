@@ -1,6 +1,6 @@
 # Google Play preparation notes
 
-Draft submission notes for the Android build of ClusterNav (`com.clusternav.android`). This build is **not yet signed, published, or tested on physical Android phones or motorcycles**.
+Draft submission notes for the Android build of ClusterNav (`com.clusternav.android`). This build is **not yet signed or published**. Smoke checks have been run on a **Samsung Galaxy Tab A9 (`SM-X115`, Android 16 / API 36, `arm64-v8a`)** with the `in-ncr` and `in-uk` offline packs, but **neither an Android phone nor a motorcycle** (no real dashboard, handlebar remote, or road ride) has been tried.
 
 ## Store listing (British English)
 
@@ -9,7 +9,7 @@ Draft submission notes for the Android build of ClusterNav (`com.clusternav.andr
 - **Full description:**
   ClusterNav sends clean turn-by-turn directions from your Android phone to a compatible motorcycle dashboard over Bluetooth LE.
 
-  Designed first for the Bajaj Pulsar N250 monochrome LCD cluster (the protocol was verified on iPhone; this Android build has not yet been tested on real Android phones or motorcycles). Experimental profiles are also included for Suzuki Ride Connect, TVS Ntorq/Jupiter/Raider, TVS Apache RTR 160 2V (2025), Royal Enfield Tripper Pod, Kawasaki Rideology BLE5, Hero Xpulse 210, Honda RoadSync, MV Agusta, and the project's Open HUD display. Experimental profiles are clearly labelled and have not all been tried on real motorcycles.
+  Designed first for the Bajaj Pulsar N250 monochrome LCD cluster (the protocol was verified on iPhone; this Android build has been smoke-checked on a Samsung Galaxy Tab A9 tablet, and has not yet been tested on an Android phone or a real motorcycle). Experimental profiles are also included for Suzuki Ride Connect, TVS Ntorq/Jupiter/Raider, TVS Apache RTR 160 2V (2025), Royal Enfield Tripper Pod, Kawasaki Rideology BLE5, Hero Xpulse 210, Honda RoadSync, MV Agusta, and the project's Open HUD display. Experimental profiles are clearly labelled and have not all been tried on real motorcycles.
 
   Two ways to navigate:
   - **ClusterNav navigation:** Downloadable offline vector maps (Protomaps / OpenStreetMap) and on-device motorcycle routing (Valhalla). No paid map keys, no tracking, no accounts.

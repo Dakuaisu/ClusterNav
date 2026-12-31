@@ -2,6 +2,8 @@
 
 Every feature of the iPhone app (`ClusterNav`, `RideCore`, `ClusterNavShare`, `ClusterNavWidgets` and `Shared`) mapped to its Android equivalent. This table defines what "the whole app" means for the Android port. Items that depend on Apple Maps and cannot match on Android are listed in the final section.
 
+Hardware note: Android UI flows and core checks have been smoke-checked on a **Samsung Galaxy Tab A9 (`SM-X115`, Android 16 / API 36, `arm64-v8a`)** with the `in-ncr` and `in-uk` offline packs installed. **Neither an Android phone nor a motorcycle** (no real dashboard, handlebar remote, or road ride) has been tried.
+
 Status values: `Pending`, `In progress`, `Done (unit tested)`, `Done (build checked)`, `Not yet tried on phone`, `Not yet tried on bike`, `Differs (see notes)`. `"Not yet tried on phone"` / `"Not yet tried on bike"` is used strictly for features that are built, wired end-to-end, and covered by tests.
 
 ## Protocol, link and dashboards
