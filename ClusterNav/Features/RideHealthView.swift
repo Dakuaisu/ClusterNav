@@ -92,9 +92,9 @@ struct RouteOperationRow: View {
             .controlSize(.large)
         case .failed(let reason, let message):
             VStack(alignment: .leading, spacing: 8) {
-                Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                Label("Couldn't find a new route. Current route kept.", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                     .accessibilityIdentifier("rerouteError")
-                Text("The current route is kept.").font(.footnote).foregroundStyle(.secondary)
+                Text(message).font(.footnote).foregroundStyle(.secondary)
                 HStack {
                     if reason != .replacement {
                         Button("Retry") { model.requestReroute(.manual) }.buttonStyle(.bordered)
@@ -151,7 +151,11 @@ struct EndRideQuestion: ViewModifier {
             Button("End ride", role: .destructive) { model.stopNavigation() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            if model.group.isActive { Text("You also leave the group.") }
+            if model.group.isActive {
+                Text("You also leave your group ride and stop sharing your position.")
+            } else if model.freeRide != nil {
+                Text("Rides under a minute are not kept.")
+            }
         }
     }
 }

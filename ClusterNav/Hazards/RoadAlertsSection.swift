@@ -41,10 +41,12 @@ struct RoadAlertBanner: View {
         if let warning = model.roadAlerts.current {
             Label(warning.text, systemImage: warning.kind == .speedCamera ? "camera.fill" : "exclamationmark.triangle.fill")
                 .font(.subheadline.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(.black)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .background(.yellow, in: Capsule())
+                .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("roadAlertBanner")
         }
     }

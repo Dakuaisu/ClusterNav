@@ -51,22 +51,27 @@ struct ActiveRideView: View {
     // MARK: Over the map
 
     private var overMap: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: dynamicTypeSize >= .accessibility1 ? 4 : 10) {
             turnBanner
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { coveredTop = $0 }
                 .offset(y: arrived || reduceMotion ? 0 : -(coveredTop + 90))
                 .layoutPriority(1)
+            priorityWarning
             Spacer(minLength: 0)
             MapControls(steadyHeight: $steadyControls)
             VStack(spacing: 12) {
-                ScrollView {
-                    hud
+                if dynamicTypeSize < .accessibility1 {
+                    ScrollView {
+                        hud
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(maxHeight: 160)
                 }
-                .scrollBounceBehavior(.basedOnSize)
-                .fixedSize(horizontal: false, vertical: dynamicTypeSize < .accessibility1)
                 actions
+                    .layoutPriority(2)
             }
-            .padding(14)
+            .padding(.horizontal, 14)
+            .padding(.vertical, dynamicTypeSize >= .accessibility1 ? 8 : 14)
             .glassSurface(Self.cardShape, tint: RideTheme.overMap)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { hudHeight = $0 }
             .onChange(of: hudHeight + steadyControls + 10, initial: true) { _, covered in coveredBottom = covered }
@@ -80,37 +85,41 @@ struct ActiveRideView: View {
     private var hud: some View {
         VStack(spacing: 12) {
             rideBackButton
-            RoadAlertBanner()
-            fasterRouteCard
-            trafficCard
-            weatherCard
-            metrics(font: .title2)
+            if priority.routine {
+                fasterRouteCard
+                trafficCard
+                weatherCard
+            }
+            metrics(font: .title3)
             statusRow
         }
     }
 
     private var turnBanner: some View {
-        HStack(alignment: .center, spacing: 16) {
-            Image(systemName: turnSymbol ?? "exclamationmark.triangle.fill")
-                .font(.system(size: 46, weight: .bold))
-                .foregroundStyle(turnSymbol == nil ? Color.orange : Color.cyan)
-                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
-                .frame(width: 60, height: 60)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                turnHeading
-                    .font(.system(.largeTitle, design: .rounded).weight(.bold))
-                    .minimumScaleFactor(0.6)
-                    .lineLimit(1)
-                turnText(primary: .headline, secondary: .subheadline)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .center, spacing: 16) {
+                Image(systemName: turnSymbol ?? "exclamationmark.triangle.fill")
+                    .font(.system(size: 46, weight: .bold))
+                    .foregroundStyle(turnSymbol == nil ? Color.orange : Color.cyan)
+                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                    .frame(width: 60, height: 60)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    turnHeading
+                        .font(.system(dynamicTypeSize >= .accessibility1 ? .title2 : .largeTitle, design: .rounded).weight(.bold))
+                        .fixedSize(horizontal: false, vertical: true)
+                    turnText(primary: .headline, secondary: .subheadline)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            followingTurn
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(cueDescription)
         .accessibilityIdentifier("currentTurn")
         .overlay(alignment: .topTrailing) { simulationLabel }
         .padding(.horizontal, 16)
-        .padding(.vertical, 14)
+        .padding(.vertical, dynamicTypeSize >= .accessibility1 ? 8 : 14)
         .glassSurface(Self.cardShape, tint: RideTheme.overMap)
     }
 
@@ -118,59 +127,100 @@ struct ActiveRideView: View {
 
     private var cockpit: some View {
         GeometryReader { geometry in
-            let arrow = min(max(min(geometry.size.width * 0.5, geometry.size.height * 0.27), 88), 220)
-            ScrollView {
-                VStack(spacing: 20) {
-                    simulationLabel.frame(maxWidth: .infinity, alignment: .trailing)
-                    Spacer(minLength: 0)
-                    VStack(spacing: 6) {
-                        Image(systemName: turnSymbol ?? "exclamationmark.triangle.fill")
-                            .font(.system(size: arrow * 0.86, weight: .heavy))
-                            .foregroundStyle(turnSymbol == nil ? Color.orange : Color.cyan)
-                            .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
-                            .frame(height: arrow)
-                            .accessibilityHidden(true)
-                        turnHeading
-                            .font(.system(size: 88, weight: .bold, design: .rounded))
-                            .minimumScaleFactor(0.35)
-                            .lineLimit(1)
-                        turnText(primary: .title.weight(.semibold), secondary: .title3)
-                            .multilineTextAlignment(.center)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("currentTurn")
-                    Spacer(minLength: 0)
-                    if let gpsSpeed {
-                        Text(gpsSpeed)
-                            .font(.system(.title, design: .rounded).weight(.semibold))
-                            .monospacedDigit()
-                            .accessibilityLabel("GPS speed \(gpsSpeed)")
-                    }
-                    rideBackButton
-                    RoadAlertBanner()
-                    fasterRouteCard
-                    trafficCard
-                    weatherCard
-                    GroupStrip()
-                    LinkNotice()
-                    metrics(font: .title2)
-                    statusRow
+            let arrow = dynamicTypeSize >= .accessibility1 ? 54 : min(max(geometry.size.height * 0.18, 70), 150)
+            VStack(spacing: 8) {
+                simulationLabel.frame(maxWidth: .infinity, alignment: .trailing)
+                VStack(spacing: 4) {
+                    Image(systemName: turnSymbol ?? "exclamationmark.triangle.fill")
+                        .font(.system(size: arrow * 0.86, weight: .heavy))
+                        .foregroundStyle(turnSymbol == nil ? Color.orange : Color.cyan)
+                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                        .frame(height: arrow)
+                        .accessibilityHidden(true)
+                    turnHeading
+                        .font(dynamicTypeSize >= .accessibility1
+                              ? .system(.title2, design: .rounded).weight(.bold)
+                              : .system(size: 64, weight: .bold, design: .rounded))
+                        .fixedSize(horizontal: false, vertical: true)
+                    turnText(primary: .headline, secondary: .subheadline)
+                        .multilineTextAlignment(.center)
+                    followingTurn
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
-                .frame(minHeight: geometry.size.height)
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(cueDescription)
+                .accessibilityIdentifier("currentTurn")
+                priorityWarning
+                if dynamicTypeSize >= .accessibility1 {
+                    if priority.groupHelp { GroupNews() }
+                    Spacer(minLength: 0)
+                } else {
+                    ScrollView {
+                        VStack(spacing: 12) {
+                            if let gpsSpeed {
+                                Text(gpsSpeed)
+                                    .font(.system(.title, design: .rounded).weight(.semibold))
+                                    .monospacedDigit()
+                                    .accessibilityLabel("GPS speed \(gpsSpeed)")
+                            }
+                            rideBackButton
+                            if priority.routine {
+                                fasterRouteCard
+                                trafficCard
+                                weatherCard
+                            }
+                            if priority.groupHelp || priority.routine { GroupNews() }
+                            GroupFriends()
+                            LinkNotice()
+                            metrics(font: .title3)
+                            statusRow
+                        }
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                }
             }
-            .scrollBounceBehavior(.basedOnSize)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
         }
         .foregroundStyle(.white)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            actions.padding(.horizontal, 14).padding(.vertical, 10).background(.black)
+            actions.padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 18).background(.black)
         }
         .background(Color.black.ignoresSafeArea())
     }
 
     // MARK: Shared pieces
+
+    private var priority: RideAlertPriority.Selection { RideAlertPriority.forRide(model) }
+
+    @ViewBuilder private var priorityWarning: some View {
+        if priority.warning {
+            if let bend = model.bend, currentStep != nil {
+                let kind = bend.isHairpin ? "Hairpin" : "Sharp bend"
+                let direction = bend.isLeft ? "left" : "right"
+                let distance = max(10, bend.distanceMetres / 10 * 10)
+                Label {
+                    Text(dynamicTypeSize >= .accessibility1 ? "\(kind) \(distance) m" : "\(kind) \(direction), \(distance) m")
+                } icon: {
+                    Image(systemName: bend.isLeft ? "arrow.turn.up.left" : "arrow.turn.up.right")
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.black)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(8)
+                    .background(.yellow, in: RoundedRectangle(cornerRadius: 16))
+                    .accessibilityLabel("\(kind) \(direction), \(distance) metres")
+                    .accessibilityIdentifier("sharpBend")
+            }
+            RoadAlertBanner()
+        } else if priority.routeFailure {
+            Label("Couldn't find a new route. Current route kept.", systemImage: "exclamationmark.triangle.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
 
     @ViewBuilder private var rideBackButton: some View {
         if model.routeBack != nil {
@@ -184,7 +234,7 @@ struct ActiveRideView: View {
         if let offer = model.fasterRoute {
             VStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Label("Faster route, saves \(offer.minutes) min", systemImage: "arrow.triangle.branch")
+                    Label("Faster route, saves ~\(offer.minutes) min", systemImage: "arrow.triangle.branch")
                         .font(.headline)
                     if let detail = Self.detail(offer.option) {
                         Text(detail).font(.subheadline).foregroundStyle(.white.opacity(0.75)).lineLimit(2)
@@ -215,7 +265,7 @@ struct ActiveRideView: View {
                     .accessibilityIdentifier("trafficDelay")
                 Spacer(minLength: 0)
                 Button { model.dismissTrafficDelay() } label: {
-                    Image(systemName: "xmark").frame(width: 56, height: 48).contentShape(Rectangle())
+                    Image(systemName: "xmark").frame(width: 60, height: 60).contentShape(Rectangle())
                 }
                 .accessibilityLabel("Dismiss")
             }
@@ -248,7 +298,7 @@ struct ActiveRideView: View {
             Text(title)
                 .font(.headline)
                 .foregroundStyle(text)
-                .frame(maxWidth: .infinity, minHeight: 60)
+                .frame(minWidth: 60, maxWidth: .infinity, minHeight: 60)
                 .background(fill, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
@@ -256,33 +306,36 @@ struct ActiveRideView: View {
 
     @ViewBuilder
     private func turnText(primary: Font, secondary: Font) -> some View {
-        if let instruction = turnInstruction {
-            Text(instruction).font(primary)
+        if !model.health.directionEligible {
+            Text(pausedReason).font(secondary).fixedSize(horizontal: false, vertical: true)
+        } else if let instruction = turnInstruction {
+            Text(instruction).font(primary).fixedSize(horizontal: false, vertical: true)
         }
-        if let road = currentStep?.roadText, !road.isEmpty {
+        if dynamicTypeSize < .accessibility1, let road = currentStep?.roadText, !road.isEmpty {
             Text(road).font(secondary).foregroundStyle(.white.opacity(0.75))
+                .fixedSize(horizontal: false, vertical: true)
         }
-        if let bend = model.bend, currentStep != nil {
-            Label("\(bend.isHairpin ? "Hairpin" : "Sharp bend") \(bend.isLeft ? "left" : "right"), \(max(10, bend.distanceMetres / 10 * 10)) m",
-                  systemImage: bend.isLeft ? "arrow.turn.up.left" : "arrow.turn.up.right")
-                .font(secondary.weight(.semibold))
-                .foregroundStyle(.black)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 5)
-                .background(.yellow, in: Capsule())
-                .padding(.top, 4)
-                .accessibilityIdentifier("sharpBend")
-        }
+    }
+
+    @ViewBuilder private var followingTurn: some View {
         if let following = currentStep == nil ? nil : currentSnapshot?.followingStep {
-            HStack(spacing: 8) {
-                Text("Then")
-                Image(systemName: TurnCard.symbol(for: following.maneuver)).foregroundStyle(.cyan)
-                if following.distanceMetres >= 20 { Text("in \(Format.distance(Double(following.distanceMetres)))") }
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: TurnCard.symbol(for: following.maneuver))
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .foregroundStyle(.cyan)
+                if following.distanceMetres >= 20 {
+                    Text("Then \(Format.distance(Double(following.distanceMetres)))\(dynamicTypeSize >= .accessibility1 ? "" : " after this turn")")
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("Then after this turn")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .font(secondary.weight(.semibold))
+            .font(.subheadline.weight(.semibold))
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
-            .background(.white.opacity(0.14), in: Capsule())
+            .background(.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 16))
             .padding(.top, 4)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Then \(VoicePromptPlanner.phrase(following, roads: false))")
@@ -320,8 +373,7 @@ struct ActiveRideView: View {
                           : RideHealthView.symbol(model.health.primary))
                         .foregroundStyle(RideHealthView.tint(model.health.primary.severity))
                     Text(model.health.primary.message)
-                        .lineLimit(dynamicTypeSize < .xxxLarge ? 2 : 5)
-                        .minimumScaleFactor(0.85)
+                        .fixedSize(horizontal: false, vertical: true)
                         .multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
                     if model.health.items.count > 1 {
@@ -331,7 +383,7 @@ struct ActiveRideView: View {
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 14)
                 .padding(.vertical, 4)
-                .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
                 .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
             }
@@ -361,7 +413,7 @@ struct ActiveRideView: View {
             .font(.headline)
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .foregroundStyle(tint)
-            .frame(width: 56, height: 56)
+            .frame(width: 60, height: 60)
             .background(tint.opacity(0.16), in: Circle())
             .contentShape(Circle())
     }
@@ -378,22 +430,24 @@ struct ActiveRideView: View {
         VStack(spacing: 10) {
             HazardButton()
             HStack(spacing: 10) {
-                action("ellipsis", label: "Ride details and controls") { showingDetails = true }
+                action("ellipsis", label: "Ride details and controls", short: "Details") { showingDetails = true }
                 action(showingCockpit ? "map.fill" : "gauge.with.dots.needle.67percent",
-                       label: showingCockpit ? "Show map" : "Show cockpit") { showingCockpit.toggle() }
+                       label: showingCockpit ? "Show map" : "Show cockpit", short: showingCockpit ? "Map" : "Cockpit") { showingCockpit.toggle() }
                     .accessibilityIdentifier("cockpitToggle")
-                action(canRepeat ? "speaker.wave.2.fill" : "speaker.slash.fill", label: "Repeat instruction") {
+                action(canRepeat ? "speaker.wave.2.fill" : "speaker.slash.fill", label: "Repeat instruction", short: "Repeat") {
                     model.repeatInstruction()
                 }
                 .disabled(!canRepeat)
                 .accessibilityHint(repeatHint)
                 .accessibilityIdentifier("repeatInstructionButton")
-                action("nosign", label: "Road blocked ahead", fill: model.blocked.isEmpty ? .white.opacity(0.16) : .orange.opacity(0.5)) {
+            }
+            HStack(spacing: 10) {
+                action("nosign", label: "Road blocked ahead", short: "Blocked", fill: model.blocked.isEmpty ? .white.opacity(0.16) : .orange.opacity(0.5)) {
                     reportingBlock = true
                 }
                 .disabled(!model.canReportBlockedRoad)
                 .accessibilityIdentifier("roadBlockedButton")
-                action("stop.fill", label: "End ride", fill: RideTheme.red) { confirmingEnd = true }
+                action("stop.fill", label: "End ride", short: "End ride", fill: RideTheme.red) { confirmingEnd = true }
                     .accessibilityIdentifier("stopButton")
             }
         }
@@ -401,14 +455,17 @@ struct ActiveRideView: View {
         .buttonStyle(PressStyle())
     }
 
-    private func action(_ symbol: String, label: String, fill: Color = .white.opacity(0.16),
-                        perform: @escaping () -> Void) -> some View {
+    private func action(_ symbol: String, label: String, short: String, fill: Color = .white.opacity(0.16),
+                         perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
-            Image(systemName: symbol)
-                .font(.title2.weight(.semibold))
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
-                .frame(maxWidth: .infinity, minHeight: 60)
+            VStack(spacing: 2) {
+                Image(systemName: symbol)
+                    .font(.title2.weight(.semibold))
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                if dynamicTypeSize < .accessibility1 { Text(short).font(.caption2.weight(.semibold)) }
+            }
+                .frame(minWidth: 60, maxWidth: .infinity, minHeight: 60)
                 .background(fill, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
@@ -428,6 +485,26 @@ struct ActiveRideView: View {
                         }
                     }
 
+                    if dynamicTypeSize >= .accessibility1 {
+                        if let road = currentStep?.roadText, !road.isEmpty {
+                            Section("Current road") { Text(road) }
+                        }
+                        Section("Trip estimates") { metrics(font: .title3) }
+                        if model.group.isActive {
+                            Section("Group ride") {
+                                GroupFriends()
+                                Button("Open group ride", systemImage: "person.2") { model.showingGroup = true }
+                            }
+                        }
+                        if priority.routine {
+                            Section("Road ahead") {
+                                fasterRouteCard
+                                trafficCard
+                                weatherCard
+                            }
+                        }
+                    }
+
                     if !model.inbox.waiting.isEmpty {
                         Section {
                             NavigationLink {
@@ -435,7 +512,7 @@ struct ActiveRideView: View {
                             } label: {
                                 Label("\(model.inbox.waiting.count) destination\(model.inbox.waiting.count == 1 ? "" : "s") waiting",
                                       systemImage: "tray.full")
-                                    .frame(minHeight: 56)
+                                    .frame(minHeight: 60)
                             }
                             .accessibilityIdentifier("queuedDestinations")
                         }
@@ -447,7 +524,7 @@ struct ActiveRideView: View {
                                 StopSuggestionsView()
                             } label: {
                                 Label("Fuel, food or rest ahead", systemImage: "fuelpump.fill")
-                                    .frame(minHeight: 56)
+                                    .frame(minHeight: 60)
                             }
                             .accessibilityIdentifier("findStopsAheadLink")
                         }
@@ -456,11 +533,11 @@ struct ActiveRideView: View {
                     if model.mode == .live || model.ride?.phase == .toStop {
                         Section {
                             RouteOperationRow()
-                                .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                                .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
                             if model.ride?.phase == .toStop {
                                 Button { model.skipStop() } label: {
                                     Label("Skip the next stop", systemImage: "forward.end")
-                                        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                                        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
                                         .contentShape(Rectangle())
                                 }
                                 .accessibilityIdentifier("skipStopButton")
@@ -479,7 +556,7 @@ struct ActiveRideView: View {
                 .listRowBackground(RideTheme.card)
             }
             .rideListStyle()
-            .environment(\.defaultMinListRowHeight, 56)
+            .environment(\.defaultMinListRowHeight, 60)
             .navigationTitle("Ride details")
             .sheet(isPresented: $showingSettings) { RideSettingsView() }
             #if os(iOS)
@@ -488,7 +565,7 @@ struct ActiveRideView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { showingDetails = false }
-                        .frame(minWidth: 56, minHeight: 56)
+                        .frame(minWidth: 60, minHeight: 60)
                 }
             }
         }
@@ -534,7 +611,36 @@ struct ActiveRideView: View {
         return step
     }
 
-    private var approach: RouteApproach? { model.currentApproach }
+    private var approach: RouteApproach? { model.health.directionEligible ? model.currentApproach : nil }
+
+    private var pausedReason: String {
+        let reason = model.health.items.first(where: { $0.kind == .position })?.message ?? model.health.primary.message
+        return "\(reason) Wait for guidance to become current."
+    }
+
+    private var cueDescription: String {
+        guard model.health.directionEligible else { return "Guidance paused. \(pausedReason)" }
+        if let approach { return "\(Format.distance(approach.metres)) \(approach.compass) to your route." }
+        guard let step = currentStep else { return turnTitle }
+        return Self.spokenCue(step, following: currentSnapshot?.followingStep)
+    }
+
+    static func spokenCue(_ step: GuidanceStep, following: GuidanceStep?) -> String {
+        let phrase = VoicePromptPlanner.phrase(step, roads: false)
+        var cue = "\(phrase.prefix(1).uppercased() + phrase.dropFirst()) in \(spokenDistance(step.distanceMetres))."
+        if let road = step.roadText, !road.isEmpty { cue += " \(road)." }
+        if let following {
+            let distance = following.distanceMetres >= 20 ? " \(spokenDistance(following.distanceMetres))" : ""
+            cue += " Then \(VoicePromptPlanner.phrase(following, roads: false))\(distance) after this turn."
+        }
+        return cue
+    }
+
+    private static func spokenDistance(_ metres: Int) -> String {
+        Format.distance(Double(metres))
+            .replacingOccurrences(of: " km", with: " kilometres")
+            .replacingOccurrences(of: " m", with: " metres")
+    }
 
     private var turnSymbol: String? {
         if approach != nil { return "point.bottomleft.forward.to.point.topright.scurvepath.fill" }
@@ -548,8 +654,6 @@ struct ActiveRideView: View {
             if let step = currentStep {
                 Text(Format.distance(Double(step.distanceMetres)))
                     .monospacedDigit()
-                    .contentTransition(.numericText(value: Double(step.distanceMetres)))
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: step.distanceMetres)
             } else {
                 Text(turnTitle)
             }
@@ -586,17 +690,17 @@ struct ActiveRideView: View {
         }
         guard let eta = snapshot.destinationETA ?? fallback,
               eta.timeIntervalSinceReferenceDate.isFinite else { return "--" }
-        return eta.formatted(date: .omitted, time: .shortened)
+        return "~" + eta.formatted(date: .omitted, time: .shortened)
     }
 
     private var remainingTime: String {
         guard let seconds = currentSnapshot?.remainingSeconds, seconds >= 0 else { return "--" }
-        return Format.duration(Double(seconds))
+        return "~" + Format.duration(Double(seconds))
     }
 
     private var remainingDistance: String {
         guard let metres = remainingMetres else { return "--" }
-        return Format.distance(Double(metres))
+        return "~" + Format.distance(Double(metres))
     }
 
     private var remainingMetres: Int? {
@@ -638,7 +742,7 @@ private struct RideHUDMetric: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityValue(value == "--" ? "Unavailable" : value)
+        .accessibilityValue(value == "--" ? "Unavailable" : "Estimated \(value.replacingOccurrences(of: "~", with: ""))")
         .transaction { transaction in
             if reduceMotion || numericValue == nil {
                 transaction.animation = nil
@@ -652,7 +756,6 @@ private struct RideHUDMetric: View {
             .font(font.weight(.bold))
             .fontDesign(.rounded)
             .monospacedDigit()
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
