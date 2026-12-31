@@ -415,11 +415,18 @@ class GoogleMapsNotificationParserTests {
         }
         val headStraight = GoogleMapsNotificationParser.parse(maps(title = "200 m", text = "Head straight"), DrivingSide.LEFT, ist) as GoogleMapsParseResult.Turn
         assertEquals(Maneuver.STRAIGHT, headStraight.parsed.step?.maneuver)
+        val leftArrowBits = ByteArray(TurnIconGlyph.BYTE_COUNT) { 0x00 }.also {
+            for (y in 9..19) it[y * 3 + 2] = 0x38.toByte()
+            it[9 * 3] = 0x3F.toByte(); it[9 * 3 + 1] = 0xFF.toByte()
+            it[10 * 3] = 0x7F.toByte(); it[10 * 3 + 1] = 0xFF.toByte()
+            it[8 * 3] = 0x1C.toByte(); it[11 * 3] = 0x1C.toByte()
+        }
+        val leftGlyph = TurnIconGlyph.fromBits(leftArrowBits)!!
         val leftMatcher = TurnIconMatcher.withUserTemplates(
-            listOf(TurnIconTemplate(dashedGlyph.hash, dashedHex, TurnIconLabel(Maneuver.TURN_LEFT), createdAtMs = 1L))
+            listOf(TurnIconTemplate(leftGlyph.hash, leftGlyph.toHexBits(), TurnIconLabel(Maneuver.TURN_LEFT), createdAtMs = 1L))
         )
         val headRd = GoogleMapsNotificationParser.parse(
-            maps(title = "200 m", text = "Head Rd").copy(iconGlyph = dashedGlyph),
+            maps(title = "200 m", text = "Head Rd").copy(iconGlyph = leftGlyph),
             DrivingSide.LEFT,
             ist,
             iconMatcher = leftMatcher

@@ -139,7 +139,7 @@ class GroupRideController(
     private var interruptedNote: OutgoingNote? = null
     private var offeredPlan: GroupMessage.Plan? = null
     private var planIsKept = false
-    private var unproven = mutableListOf<SentMessage>()
+    private val unproven = mutableListOf<SentMessage>()
     private var calls = mutableListOf<Pair<UUID, String>>()
     private var apartSince = mutableMapOf<UUID, MonotonicInstant>()
     private var warnedRiders = mutableSetOf<UUID>()
@@ -199,7 +199,7 @@ class GroupRideController(
         transport.onConnected = {
             if (!expireIfEnded()) {
                 lastHeard = clock.now
-                unproven.clear()
+                synchronized(unproven) { unproven.clear() }
                 planIsKept = false
                 _ui.value = _ui.value.copy(connection = GroupConnectionState.ONLINE)
                 onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.Group(DiagnosticsLog.GroupLinkSummary.Online))
@@ -307,7 +307,7 @@ class GroupRideController(
         interruptedNote = null
         offeredPlan = null
         planIsKept = false
-        unproven.clear()
+        synchronized(unproven) { unproven.clear() }
         calls.clear()
         apartSince.clear()
         warnedRiders.clear()
@@ -418,7 +418,7 @@ class GroupRideController(
         interruptedNote = null
         offeredPlan = null
         planIsKept = false
-        unproven.clear()
+        synchronized(unproven) { unproven.clear() }
         calls.clear()
         apartSince.clear()
         warnedRiders.clear()
@@ -517,7 +517,7 @@ class GroupRideController(
             _ui.value = _ui.value.copy(inviteProblem = "That group already has 16 riders.")
             return
         }
-        unproven.clear()
+        synchronized(unproven) { unproven.clear() }
         _ui.value = _ui.value.copy(connection = GroupConnectionState.OFFLINE)
         onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.Group(DiagnosticsLog.GroupLinkSummary.Closed(code)))
     }
@@ -593,16 +593,18 @@ class GroupRideController(
         val waiting = isWaiting()
         val clearsKept = keepsOldPlan()
         if (waiting) {
-            unproven.add(
-                SentMessage(
-                    id = RelayFrame.idOf(sealed),
-                    noteId = base.note?.id,
-                    meetSet = base.meet?.set,
-                    planSet = if (withPlan != null) offeredPlan?.set else null,
-                    clearsKept = clearsKept
+            synchronized(unproven) {
+                unproven.add(
+                    SentMessage(
+                        id = RelayFrame.idOf(sealed),
+                        noteId = base.note?.id,
+                        meetSet = base.meet?.set,
+                        planSet = if (withPlan != null) offeredPlan?.set else null,
+                        clearsKept = clearsKept
+                    )
                 )
-            )
-            if (unproven.size > MAX_UNPROVEN) unproven.removeAt(0)
+                if (unproven.size > MAX_UNPROVEN) unproven.removeAt(0)
+            }
         }
         val keeps = keepOverride ?: (confirms() && (withPlan != null || clearsKept))
         if (confirms() && withPlan != null) planIsKept = true
@@ -611,10 +613,13 @@ class GroupRideController(
     }
 
     private fun prove(predicate: (SentMessage) -> Boolean) {
-        val lastIdx = unproven.indexOfLast(predicate)
-        if (lastIdx < 0) return
-        val proven = unproven.subList(0, lastIdx + 1).filter(predicate)
-        unproven.subList(0, lastIdx + 1).clear()
+        val proven = synchronized(unproven) {
+            val lastIdx = unproven.indexOfLast(predicate)
+            if (lastIdx < 0) return
+            val matched = unproven.subList(0, lastIdx + 1).filter(predicate)
+            unproven.subList(0, lastIdx + 1).clear()
+            matched
+        }
 
         var noteWaiting = _ui.value.noteIsWaiting
         var meetWaiting = _ui.value.meetIsWaiting
