@@ -382,7 +382,7 @@ final class SimulationUITests: XCTestCase {
         bikeScreenshot.lifetime = .keepAlways
         add(bikeScreenshot)
         let link = app.buttons["bikeSetupLink"]
-        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        XCTAssertTrue(reveal(link, attempts: 15))
         link.tap()
         XCTAssertTrue(app.staticTexts["Step 1 of 9: Park safely"].waitForExistence(timeout: 5))
         app.buttons["setupNext"].tap()
