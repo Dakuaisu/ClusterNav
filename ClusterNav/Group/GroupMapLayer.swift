@@ -85,20 +85,24 @@ final class FriendAnnotationView: MKAnnotationView {
         label.bounds = .zero
         label.center = .zero
         alpha = 1
+        isHidden = false
         isAccessibilityElement = false
         accessibilityLabel = nil
     }
 
-    func show(_ marker: GroupMarker, mapHeading: Double) {
+    func show(_ marker: GroupMarker, mapHeading: Double, grouped: [GroupMarker] = []) {
         disc.backgroundColor = marker.stale ? .systemGray : GroupPalette.uiColor(marker.slot)
         alpha = marker.stale ? 0.75 : 1
         let symbol = marker.course != nil ? "location.north.fill" : marker.stale ? "clock.fill" : "pause.fill"
         disc.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .bold))
-        label.text = marker.stale ? "\(marker.name) · \(marker.detail.lowercased())" : marker.name
+        label.text = grouped.count > 1 ? "\(grouped.count) riders"
+            : marker.stale ? "\(marker.name) · \(marker.detail.lowercased())" : marker.name
         label.sizeToFit()
         label.center = CGPoint(x: bounds.midX, y: bounds.maxY + 4 + label.bounds.height / 2)
         isAccessibilityElement = true
-        accessibilityLabel = "\(marker.name), \(marker.detail)"
+        accessibilityLabel = grouped.count > 1
+            ? "\(grouped.count) riders: " + grouped.map { "\($0.name), \($0.detail)" }.joined(separator: "; ")
+            : "\(marker.name), \(marker.detail)"
         turn(marker, mapHeading: mapHeading)
     }
 
@@ -168,7 +172,6 @@ final class GroupMapLayer: UIView {
             let before = friend.marker
             guard before != marker else { continue }
             friend.marker = marker
-            (map.view(for: friend) as? FriendAnnotationView)?.show(marker, mapHeading: map.camera.heading)
             guard before.coordinate != marker.coordinate else { continue }
             let target = CLLocationCoordinate2D(latitude: marker.coordinate.latitude, longitude: marker.coordinate.longitude)
             if animated, before.coordinate.distance(to: marker.coordinate) < Self.jumpMetres {
@@ -179,6 +182,9 @@ final class GroupMapLayer: UIView {
             } else {
                 friend.coordinate = target
             }
+        }
+        for friend in friends.values {
+            if let view = map.view(for: friend) as? FriendAnnotationView { configure(view, for: friend) }
         }
         let current = meeting.map { [$0.coordinate.latitude, $0.coordinate.longitude] }
         if current != place.map({ [$0.latitude, $0.longitude] }) {
@@ -193,8 +199,15 @@ final class GroupMapLayer: UIView {
         let view = (map?.dequeueReusableAnnotationView(withIdentifier: FriendAnnotationView.reuseID) as? FriendAnnotationView)
             ?? FriendAnnotationView(annotation: friend)
         view.annotation = friend
-        view.show(friend.marker, mapHeading: map?.camera.heading ?? 0)
+        configure(view, for: friend)
         return view
+    }
+
+    private func configure(_ view: FriendAnnotationView, for friend: FriendAnnotation) {
+        let grouped = friends.values.map(\.marker).filter { $0.coordinate == friend.marker.coordinate }
+            .sorted { ($0.slot, $0.id.uuidString) < ($1.slot, $1.id.uuidString) }
+        view.isHidden = !grouped.isEmpty && grouped.first?.id != friend.marker.id
+        view.show(friend.marker, mapHeading: map?.camera.heading ?? 0, grouped: grouped)
     }
 
     func view(for meeting: MeetingPointAnnotation) -> MKAnnotationView {

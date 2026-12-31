@@ -916,6 +916,21 @@ struct GroupRideFlowTests {
         #expect(button.accessibilityLabel?.contains("Rider 5") == true)
     }
 
+    @Test func coincidentFriendsOnTheMapHaveOneLabelledMarker() throws {
+        let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 390, height: 700))
+        let layer = GroupMapLayer(map: map)
+        let markers = (0..<3).map { slot in
+            GroupMarker(id: UUID(), name: "Rider \(slot)", detail: "Nearby", slot: slot,
+                        coordinate: start, course: nil, stale: false)
+        }
+        layer.show(markers, meeting: nil, animated: false)
+        let annotations = map.annotations.compactMap { $0 as? FriendAnnotation }
+        let views = annotations.map { layer.view(for: $0) }.filter { !$0.isHidden }
+        #expect(views.count == 1)
+        #expect(views.first?.accessibilityLabel?.contains("3 riders") == true)
+        #expect(views.first?.accessibilityLabel?.contains("Rider 2") == true)
+    }
+
     @Test func aCallForHelpGetsThroughEvenWithAPlanTooBigToSend() throws {
         try joinBoth()
         let places = (0..<60).map { _ in GroupMessage.Plan.Place(at: start, label: "A place with a long name") }
