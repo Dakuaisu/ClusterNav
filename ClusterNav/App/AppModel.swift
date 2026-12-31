@@ -402,7 +402,9 @@ final class AppModel {
     @ObservationIgnored private let locationManager = CLLocationManager()
     /// Injectable for tests; reads the app's Core Location authorisation.
     @ObservationIgnored var locationAuthorization: () -> CLAuthorizationStatus = { CLLocationManager().authorizationStatus }
-    @ObservationIgnored var locationServicesAreEnabled: () -> Bool = { CLLocationManager.locationServicesEnabled() }
+    var locationServicesEnabled: Bool?
+    @ObservationIgnored var locationServicesRefreshID = UUID()
+    @ObservationIgnored var locationServicesAreEnabled: @Sendable () -> Bool = { CLLocationManager.locationServicesEnabled() }
     @ObservationIgnored lazy var locationAccuracyAuthorization: () -> CLAccuracyAuthorization = { [locationManager] in
         locationManager.accuracyAuthorization
     }
@@ -2436,6 +2438,15 @@ final class AppModel {
     func continueFreeRideLocationRequest() {
         asksForFreeRideLocation = false
         askForLocation()
+    }
+
+    func locationServicesRefreshed(previous: String?) {
+        let updated = locationAccessProblem() ?? "Location access changed. Try again."
+        func matches(_ message: String) -> Bool { message == previous || message == Self.checkingLocationServices }
+        if case .failed(let pending, let message) = stage, matches(message) { stage = .failed(pending, updated) }
+        if let message = freeRideMessage, matches(message) { freeRideMessage = updated }
+        if case .blocked(let message) = startStatus, matches(message) { startStatus = .blocked(updated) }
+        if let message = loop.message, matches(message) { loop.unavailable(updated) }
     }
 
     /// Out without a destination: recording, the map and the group, but no directions.

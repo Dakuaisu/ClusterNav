@@ -3,12 +3,28 @@ import Foundation
 import RideCore
 
 extension AppModel {
+    static let checkingLocationServices = "Location is unavailable. Checking Location Services; try again shortly."
+
+    func refreshLocationServices() async {
+        let previous = locationAccessProblem()
+        let id = UUID()
+        locationServicesRefreshID = id
+        locationServicesEnabled = nil
+        let check = locationServicesAreEnabled
+        let enabled = await Task.detached(priority: .utility) { check() }.value
+        guard !Task.isCancelled, locationServicesRefreshID == id else { return }
+        locationServicesEnabled = enabled
+        locationServicesRefreshed(previous: previous)
+    }
+
     func locationAccessProblem(requirePrecise: Bool = true) -> String? {
         switch locationAuthorization() {
         case .denied:
-            return locationServicesAreEnabled()
-                ? "Location access is off. Enable it in Settings > ClusterNav > Location."
-                : "Location Services are off for this iPhone. Turn them on in Settings > Privacy & Security > Location Services."
+            switch locationServicesEnabled {
+            case true: return "Location access is off. Enable it in Settings > ClusterNav > Location."
+            case false: return "Location Services are off for this iPhone. Turn them on in Settings > Privacy & Security > Location Services."
+            case nil: return Self.checkingLocationServices
+            }
         case .restricted:
             return "Location access is restricted on this iPhone. Live location features are unavailable."
         case .authorizedAlways, .authorizedWhenInUse:
@@ -25,7 +41,7 @@ extension AppModel {
 
     var locationSettingsUseful: Bool {
         switch locationAuthorization() {
-        case .denied: locationServicesAreEnabled()
+        case .denied: locationServicesEnabled == true
         case .authorizedAlways, .authorizedWhenInUse: locationAccuracyAuthorization() == .reducedAccuracy
         default: false
         }

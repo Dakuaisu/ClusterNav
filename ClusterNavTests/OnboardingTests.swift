@@ -25,10 +25,10 @@ struct OnboardingTests {
     @Test func locationFailuresDescribeTheActualRestriction() {
         let h = RideHarness()
         h.model.locationAuthorization = { .denied }
-        h.model.locationServicesAreEnabled = { true }
+        h.model.locationServicesEnabled = true
         #expect(h.model.locationAccessProblem()?.contains("Location access is off") == true)
         #expect(h.model.locationSettingsUseful)
-        h.model.locationServicesAreEnabled = { false }
+        h.model.locationServicesEnabled = false
         #expect(h.model.locationAccessProblem()?.contains("Location Services are off") == true)
         #expect(!h.model.locationSettingsUseful)
         h.model.locationAuthorization = { .restricted }
@@ -40,6 +40,38 @@ struct OnboardingTests {
         #expect(h.model.locationSettingsUseful)
         h.model.locationAccuracyAuthorization = { .fullAccuracy }
         #expect(h.model.locationAccessProblem() == nil && !h.model.locationSettingsUseful)
+    }
+
+    @Test func locationServicesAreCheckedAwayFromTheMainThread() async {
+        let h = RideHarness()
+        h.model.locationServicesAreEnabled = { !Thread.isMainThread }
+        await h.model.refreshLocationServices()
+        #expect(h.model.locationServicesEnabled == true)
+    }
+
+    @Test func aPendingLocationMessageUpdatesWhenTheDeviceSettingIsKnown() async {
+        let h = RideHarness()
+        h.model.locationAuthorization = { .denied }
+        h.model.locationServicesEnabled = nil
+        h.model.askAboutFreeRide()
+        #expect(h.model.freeRideMessage?.contains("Checking Location Services") == true)
+        h.model.locationServicesAreEnabled = { false }
+        await h.model.refreshLocationServices()
+        #expect(h.model.freeRideMessage?.contains("Location Services are off") == true)
+    }
+
+    @Test func aPendingRouteErrorUpdatesWhenTheDeviceSettingIsKnown() async {
+        let h = RideHarness()
+        h.model.locationAuthorization = { .denied }
+        h.model.locationServicesEnabled = nil
+        h.model.propose(h.office, label: "Office")
+        h.model.confirmDestination(label: "Office", saveAsFavourite: false)
+        guard case .failed(_, let checking) = h.model.stage else { Issue.record("expected a location error"); return }
+        #expect(checking.contains("Checking Location Services"))
+        h.model.locationServicesAreEnabled = { false }
+        await h.model.refreshLocationServices()
+        guard case .failed(_, let updated) = h.model.stage else { Issue.record("expected the route error to remain"); return }
+        #expect(updated.contains("Location Services are off") && h.spy.routeRequests == 0)
     }
 
     @Test func locationIsRequestedWhenARouteOrFreeRideIsFirstUsed() {
