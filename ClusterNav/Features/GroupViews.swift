@@ -105,8 +105,9 @@ struct GroupFriends: View {
                 Text(name).font(.subheadline.weight(.bold))
                 Text(detail).font(.caption.weight(.medium)).monospacedDigit().opacity(0.8)
             }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : 240, alignment: .leading)
         }
-        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
         .padding(.horizontal, 12)
         .frame(minWidth: RideTheme.ridingTarget, maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil,
                minHeight: RideTheme.ridingTarget, alignment: .leading)
@@ -302,14 +303,14 @@ struct GroupSheet: View {
         notices(group)
         if let offered = group.offered {
             Section {
+                Text("You can be in only one group. Everyone with the other link can see your name, position, speed, direction and shared messages. Anyone with the link can pass it on. Sharing stops when you leave, end your ride, or 12 hours pass.")
+                    .font(.footnote).foregroundStyle(.secondary)
                 Button("Leave this group and join the other", systemImage: "arrow.left.arrow.right") { model.joinGroup(offered) }
                     .disabled(model.groupBlocker != nil)
                     .accessibilityIdentifier("switchGroupButton")
                 Button("Stay in this one", role: .cancel) { group.dismissOffer() }.accessibilityIdentifier("declineGroupButton")
             } header: {
                 Text("Another invitation")
-            } footer: {
-                Text("You can be in only one group. Everyone with the other link can see your name, position, speed, direction and shared messages. Anyone with the link can pass it on. Sharing stops when you leave, end your ride, or 12 hours pass.")
             }
         }
         Section {
