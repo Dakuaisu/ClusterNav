@@ -40,6 +40,7 @@ final class RideHarness {
                                                 publishWidgets: { [widgets] in widgets.published.append($0) }, onDeviceRouter: onDeviceRouter, mapPacks: mapPacks,
                                                  makeMapSurface: makeMapSurface, roadAlertQuery: roadAlertQuery))
         model.locationAuthorization = { .authorizedWhenInUse }
+        model.locationServicesEnabled = true
     }
 
     var clock: ManualClock { timers.clock }
