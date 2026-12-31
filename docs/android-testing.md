@@ -32,7 +32,7 @@ Everything in this Android port was built and unit-tested on a computer without 
 6. **Offline maps download**
    - Open **Settings → Offline maps**, wait for the list (`in-ncr`, `in-uk`), and download a region on Wi-Fi.
    - Test **Stop** mid-download and **Resume** (checks Range resume and background `dataSync` foreground notification).
-   - *Should happen:* Download completes, verifies SHA-256 and PMTiles header, unpacks routing tiles, runs the routing self-check probe, and displays the map with the `Offline map · © OpenStreetMap` credit pill.
+   - *Should happen:* Download completes, verifies SHA-256 and PMTiles header, unpacks routing tiles, runs the automatic routing self-check probe on install, and displays the map with the `Offline map · © OpenStreetMap` credit pill. In Google Maps mode, Google Maps keeps its own turn notification while ClusterNav posts an ongoing status notification keeping the Bluetooth dashboard link open.
 
 ## Phase 2: Parked with your Bajaj Pulsar N250
 

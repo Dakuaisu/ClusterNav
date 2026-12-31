@@ -230,4 +230,89 @@ class GroupLifecycleTests {
             controller.leaveGroup()
         }
     }
+
+    @Test
+    fun sendIfDueFollowsTwoSixAndTenSecondCadenceAndSendsEveryTwoSecondsWhenWaiting() {
+        val ctx = ApplicationProvider.getApplicationContext<Application>()
+        org.robolectric.Shadows.shadowOf(ctx).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        val lm = org.robolectric.Shadows.shadowOf(ctx.getSystemService(android.content.Context.LOCATION_SERVICE) as android.location.LocationManager)
+        lm.setProviderEnabled(android.location.LocationManager.GPS_PROVIDER, true)
+        val clock = ManualClock()
+        val transport = FakeGroupTransport()
+        val scope = TestScope(StandardTestDispatcher())
+        val loc = AndroidLocationSource(ctx, clock)
+        var energySaving = false
+        val controller = GroupRideController(
+            context = ctx,
+            clock = clock,
+            location = loc,
+            voice = AndroidVoiceGuide(ctx, clock, speechSink = { _, _ -> }, stopSink = {}),
+            scope = scope,
+            relayHost = "relay.example",
+            transportOverride = transport,
+            savesEnergy = { energySaving }
+        )
+        try {
+            var elapsedNs = android.os.SystemClock.elapsedRealtimeNanos() + 2_000_000_000L
+            fun pushFix(speedMps: Float) {
+                lm.simulateLocation(
+                    com.clusternav.android.navigation.makeGpsLocation(28.6000, 77.2000, clock.wallNowMs, accuracyM = 8f, elapsedNanos = elapsedNs).apply {
+                        speed = speedMps
+                    }
+                )
+                elapsedNs += 2_000_000_000L
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            }
+
+            fun tick2s() {
+                clock.advance(kotlin.time.Duration.parse("2s"))
+                scope.testScheduler.advanceTimeBy(2_000L)
+                scope.testScheduler.runCurrent()
+            }
+
+            controller.startGroup(name = "Asha")
+            pushFix(speedMps = 10.0f)
+
+            // 1. Moving normally -> every 2 s (3 ticks -> 3 sends)
+            transport.sentFrames.clear()
+            repeat(3) {
+                tick2s()
+                pushFix(10.0f)
+            }
+            assertEquals("Moving without energy saving must send every 2 s", 3, transport.sentFrames.size)
+
+            // 2. Moving with energy saving -> every 6 s (at 2 s & 4 s skip, at 6 s send)
+            energySaving = true
+            transport.sentFrames.clear()
+            tick2s(); pushFix(10.0f) // +2 s (2+1=3 < 6) -> skip
+            tick2s(); pushFix(10.0f) // +4 s (4+1=5 < 6) -> skip
+            assertEquals("Moving with energy saving must skip at 4 s", 0, transport.sentFrames.size)
+            tick2s(); pushFix(10.0f) // +6 s (6+1=7 >= 6) -> send
+            assertEquals("Moving with energy saving must send at 6 s", 1, transport.sentFrames.size)
+
+            // 3. Stationary -> every 10 s (skip at 2/4/6/8 s, send at 10 s)
+            energySaving = false
+            transport.sentFrames.clear()
+            // Advance clock before pushing 0 m/s so LocationAdmission admits it before the +2 s tick fires.
+            clock.advance(kotlin.time.Duration.parse("2s"))
+            pushFix(0.0f)
+            scope.testScheduler.advanceTimeBy(2_000L)
+            scope.testScheduler.runCurrent() // +2 s (2+1=3 < 10) -> skip
+            repeat(3) {
+                tick2s(); pushFix(0.0f) // +4, +6, +8 (8+1=9 < 10) -> skip
+            }
+            assertEquals("Stationary must skip before 10 s", 0, transport.sentFrames.size)
+            tick2s(); pushFix(0.0f) // +10 s -> send
+            assertEquals("Stationary must send at 10 s", 1, transport.sentFrames.size)
+
+            // 4. Waiting for confirmation -> every 2 s even when stationary & saving energy
+            energySaving = true
+            controller.sendQuickNote(GroupQuickNote.WAIT)
+            transport.sentFrames.clear()
+            tick2s(); pushFix(0.0f)
+            assertEquals("Waiting for relay confirmation must retry every 2 s", 1, transport.sentFrames.size)
+        } finally {
+            controller.leaveGroup()
+        }
+    }
 }

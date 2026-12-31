@@ -155,7 +155,15 @@ class AppContainer(
         storageDir = appContext.noBackupFilesDir,
         isEnabled = { settingsStore.settings.value.recoveryEnabled }
     )
-    val groupRide = GroupRideController(appContext, clock, locationSource, voiceGuide, appScope, relayHost = relayHost)
+    val groupRide = GroupRideController(
+        appContext,
+        clock,
+        locationSource,
+        voiceGuide,
+        appScope,
+        relayHost = relayHost,
+        savesEnergy = { settingsStore.settings.value.energySaving }
+    )
     val ownNavigation = OwnNavigationController(
         context = appContext,
         clock = clock,

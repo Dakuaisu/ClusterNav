@@ -82,7 +82,8 @@ class GroupRideController(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     val relayHost: String = BuildConfig.RELAY_HOST,
     transportOverride: GroupTransportPort? = null,
-    private val storageDir: File = context.noBackupFilesDir
+    private val storageDir: File = context.noBackupFilesDir,
+    private val savesEnergy: () -> Boolean = { false }
 ) {
     val isAvailable: Boolean get() = relayHost.isNotBlank()
 
@@ -129,6 +130,7 @@ class GroupRideController(
     private var sessionJoinedWallMs: Long = 0L
     private var currentFix: AdmittedFix? = null
     private var lastSentMs: Long = 0L
+    private var lastSent: MonotonicInstant? = null
     private var lastHeard: MonotonicInstant = clock.now
     private var lastPing: MonotonicInstant = clock.now
     private var admitted = false
@@ -374,6 +376,7 @@ class GroupRideController(
         joinedMonotonic = null
         sessionJoinedWallMs = 0L
         currentFix = null
+        lastSent = null
         outgoingNote = null
         interruptedNote = null
         offeredPlan = null
@@ -498,7 +501,7 @@ class GroupRideController(
                 roster.prune(clock.now)
                 forgetOldNote()
                 updateDerivedState()
-                sendNow(keepOverride = null)
+                sendIfDue()
                 delay(TICK_INTERVAL_MS)
             }
         }
@@ -522,6 +525,19 @@ class GroupRideController(
     }
 
     private fun keepsOldPlan(): Boolean = planIsKept && offeredPlan == null
+
+    private fun sendIfDue() {
+        val moving = (currentFix?.sample?.cleanSpeed ?: 2.0) > 1.0
+        val interval = when {
+            isWaiting() -> kotlin.time.Duration.parse("2s")
+            moving -> if (savesEnergy()) kotlin.time.Duration.parse("6s") else kotlin.time.Duration.parse("2s")
+            else -> kotlin.time.Duration.parse("10s")
+        }
+        val prev = lastSent
+        if (prev == null || (clock.now - prev) + kotlin.time.Duration.parse("1s") >= interval) {
+            sendNow(keepOverride = null)
+        }
+    }
 
     private fun sendNow(keepOverride: Boolean?) {
         val invite = _ui.value.invite ?: return
@@ -553,6 +569,7 @@ class GroupRideController(
         }
         val keeps = keepOverride ?: (confirms() && (withPlan != null || clearsKept))
         if (confirms() && withPlan != null) planIsKept = true
+        lastSent = clock.now
         transport.send(sealed, keep = keeps)
         if (asks) {
             pings += 1
