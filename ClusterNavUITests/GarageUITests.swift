@@ -24,6 +24,21 @@ final class GarageUITests: XCTestCase {
         name.typeText("Tourer")
         enter("1000", in: app.textFields["garageBikeOdometerField"])
         app.buttons["saveGarageBikeButton"].tap()
+        XCTAssertTrue(app.staticTexts["Last service unknown"].firstMatch.waitForExistence(timeout: 10))
+        let record = app.buttons["Record service"].firstMatch
+        XCTAssertTrue(record.waitForExistence(timeout: 10))
+        record.tap()
+        XCTAssertTrue(app.datePickers["garageServiceDate"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.textFields["garageServiceOdometer"].exists)
+        app.navigationBars["Record service"].buttons["Cancel"].tap()
+        let serviceOptions = app.buttons["options-Chain lube"]
+        XCTAssertTrue(serviceOptions.waitForExistence(timeout: 10))
+        serviceOptions.tap()
+        app.buttons["Delete"].firstMatch.tap()
+        let confirmation = app.alerts["Delete Chain lube?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 10))
+        confirmation.buttons["Cancel"].tap()
+        XCTAssertTrue(app.staticTexts["Last service unknown"].firstMatch.exists)
         let addFuelButton = app.buttons["addGarageFuelButton"]
         for _ in 0..<5 where !addFuelButton.isHittable { app.swipeUp() }
         XCTAssertTrue(addFuelButton.waitForExistence(timeout: 10))

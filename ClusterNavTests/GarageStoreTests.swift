@@ -437,6 +437,25 @@ struct GarageStoreTests {
         #expect(abs(saved.lastDoneKm - 1_000.1) < 0.002 && saved.lastDoneAt == done)
     }
 
+    @Test func suggestedServicesStayUnknownUntilTheRiderRecordsABaseline() throws {
+        let store = GarageStore(directory: storage, now: start), first = bike()
+        let service = try #require(first.serviceItems.first)
+        #expect(store.addBike(first, baselineConfirmed: false))
+        let future = start.addingTimeInterval(400 * 86_400)
+        #expect(!store.isServiceBaselineKnown(service.id) && store.dueCount(now: future) == 0)
+        let reopened = GarageStore(directory: storage, now: start)
+        #expect(reopened.bikes == [first] && !reopened.isServiceBaselineKnown(service.id))
+        #expect(!reopened.completeService(service.id, on: first.id, now: start, odometer: .nan))
+        #expect(!reopened.isServiceBaselineKnown(service.id))
+        let done = start.addingTimeInterval(-86_400)
+        #expect(reopened.completeService(service.id, on: first.id, now: done, odometer: 850))
+        let saved = try #require(reopened.bikes.first?.serviceItems.first)
+        #expect(saved.lastDoneAt == done && saved.lastDoneKm == 850)
+        #expect(reopened.setOdometer(1_400, on: first.id, now: start))
+        let again = GarageStore(directory: storage, now: start)
+        #expect(again.isServiceBaselineKnown(service.id) && again.dueCount(now: future) == 1)
+    }
+
     /// Oil intervals can be chosen within the supported range, not outside it.
     @Test func oilServiceIntervalCanBeAdjusted() throws {
         let store = GarageStore(directory: storage, now: start), first = bike()
