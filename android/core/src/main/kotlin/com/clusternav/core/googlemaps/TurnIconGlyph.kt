@@ -18,16 +18,26 @@ class TurnIconGlyph(
         require(bits.size == BYTE_COUNT) { "Expected $BYTE_COUNT bytes for ${SIZE}x$SIZE glyph, got ${bits.size}" }
     }
 
+    private val rows: IntArray = IntArray(SIZE) { y ->
+        var mask = 0
+        for (x in 0 until SIZE) {
+            val index = y * SIZE + x
+            if ((bits[index ushr 3].toInt() and (1 shl (index and 7))) != 0) {
+                mask = mask or (1 shl x)
+            }
+        }
+        mask
+    }
+
     fun get(x: Int, y: Int): Boolean {
         if (x !in 0 until SIZE || y !in 0 until SIZE) return false
-        val index = y * SIZE + x
-        return (bits[index ushr 3].toInt() and (1 shl (index and 7))) != 0
+        return (rows[y] and (1 shl x)) != 0
     }
 
     val onCount: Int
         get() {
             var count = 0
-            for (b in bits) count += Integer.bitCount(b.toInt() and 0xFF)
+            for (r in rows) count += Integer.bitCount(r)
             return count
         }
 
@@ -37,17 +47,23 @@ class TurnIconGlyph(
      */
     fun iou(other: TurnIconGlyph, maxShift: Int = 1): Double {
         var best = 0.0
+        val otherRows = other.rows
         for (dy in -maxShift..maxShift) {
             for (dx in -maxShift..maxShift) {
                 var inter = 0
                 var union = 0
                 for (y in 0 until SIZE) {
-                    for (x in 0 until SIZE) {
-                        val a = get(x, y)
-                        val b = other.get(x - dx, y - dy)
-                        if (a && b) inter++
-                        if (a || b) union++
+                    val aRow = rows[y]
+                    val by = y - dy
+                    val bRow = if (by !in 0 until SIZE || dx >= SIZE || dx <= -SIZE) {
+                        0
+                    } else if (dx >= 0) {
+                        (otherRows[by] shl dx) and ROW_MASK
+                    } else {
+                        otherRows[by] ushr (-dx)
                     }
+                    inter += Integer.bitCount(aRow and bRow)
+                    union += Integer.bitCount(aRow or bRow)
                 }
                 if (union > 0) {
                     val score = inter.toDouble() / union.toDouble()
@@ -88,6 +104,7 @@ class TurnIconGlyph(
     companion object {
         const val SIZE = 24
         const val BYTE_COUNT = (SIZE * SIZE) / 8
+        private const val ROW_MASK = (1 shl SIZE) - 1
         private const val INNER_SIZE = 22
 
         fun fromBits(bits: ByteArray, hash: String? = null): TurnIconGlyph? {

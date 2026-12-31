@@ -29,6 +29,7 @@ data class WatchSnapshot(
     val confirmedArrival: Boolean? = null
 ) {
     fun positionIsFresh(nowMs: Long): Boolean {
+        if (confirmedArrival == true && scope != null) return true
         val expires = guidanceExpiresAtMs ?: return false
         return scope != null && nowMs < expires
     }
@@ -38,6 +39,16 @@ data class WatchSnapshot(
 
     fun currentCrash(nowMs: Long): WatchCrash? =
         if (WatchTiming.isFresh(capturedAtMs, nowMs)) crash else null
+
+    fun displayCrash(nowMs: Long): WatchCrash? {
+        val current = crash ?: return null
+        val ageMs = try {
+            Math.subtractExact(nowMs, capturedAtMs)
+        } catch (_: ArithmeticException) {
+            return null
+        }
+        return if (ageMs <= WatchTiming.MAX_CRASH_DISPLAY_AGE_MS) current else null
+    }
 
     fun directionAccessibilityLabel(): String = when (symbol) {
         "arrow.turn.up.left", "arrow.up.left" -> "Turn left"
@@ -115,6 +126,7 @@ object WatchCodec {
 object WatchTiming {
     const val MIN_AGE_MS = -1_000L
     const val MAX_AGE_MS = 5_000L
+    const val MAX_CRASH_DISPLAY_AGE_MS = 600_000L
 
     fun isFresh(sentAtMs: Long, nowMs: Long): Boolean {
         val ageMs = try {
@@ -141,24 +153,37 @@ class WatchInbox {
             val event = message.value
             if (!WatchTiming.isFresh(event.sentAtMs, nowMs) || event.id in recentEventSet) {
                 null
-            } else if (!accept(event.snapshot, nowMs)) {
-                null
             } else {
-                val requiresFreshPosition = when (event.cue) {
-                    WatchCue.LEFT, WatchCue.RIGHT, WatchCue.MANEUVER,
-                    WatchCue.SHARP_BEND, WatchCue.DISTANCE, WatchCue.ARRIVAL -> true
-                    WatchCue.GROUP_SOS, WatchCue.WEATHER, WatchCue.CRASH, WatchCue.STOPPED -> false
+                val current = snapshot
+                val isSameStreamOlderRevision = current != null &&
+                    current.stream == event.snapshot.stream &&
+                    event.snapshot.revision < current.revision
+                val accepted = accept(event.snapshot, nowMs)
+                val admitSafetyEventWithoutDowngrade = !accepted && isSameStreamOlderRevision && when (event.cue) {
+                    WatchCue.GROUP_SOS -> true
+                    WatchCue.CRASH -> event.snapshot.crash?.id != null && current.crash?.id == event.snapshot.crash.id
+                    WatchCue.STOPPED -> current.scope == null
+                    else -> false
                 }
-                if (requiresFreshPosition && !event.snapshot.positionIsFresh(nowMs)) {
+                if (!accepted && !admitSafetyEventWithoutDowngrade) {
                     null
                 } else {
-                    recentEvents.addLast(event.id)
-                    recentEventSet.add(event.id)
-                    if (recentEvents.size > MAX_RECENT_EVENTS) {
-                        val dropped = recentEvents.removeFirst()
-                        recentEventSet.remove(dropped)
+                    val requiresFreshPosition = when (event.cue) {
+                        WatchCue.LEFT, WatchCue.RIGHT, WatchCue.MANEUVER,
+                        WatchCue.SHARP_BEND, WatchCue.DISTANCE, WatchCue.ARRIVAL -> true
+                        WatchCue.GROUP_SOS, WatchCue.WEATHER, WatchCue.CRASH, WatchCue.STOPPED -> false
                     }
-                    event.cue
+                    if (requiresFreshPosition && !event.snapshot.positionIsFresh(nowMs)) {
+                        null
+                    } else {
+                        recentEvents.addLast(event.id)
+                        recentEventSet.add(event.id)
+                        if (recentEvents.size > MAX_RECENT_EVENTS) {
+                            val dropped = recentEvents.removeFirst()
+                            recentEventSet.remove(dropped)
+                        }
+                        event.cue
+                    }
                 }
             }
         }

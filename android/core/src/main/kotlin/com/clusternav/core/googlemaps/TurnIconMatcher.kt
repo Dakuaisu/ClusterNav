@@ -1,5 +1,6 @@
 package com.clusternav.core.googlemaps
 
+import com.clusternav.core.guidance.DrivingSide
 import com.clusternav.core.protocol.Maneuver
 import com.clusternav.core.protocol.RoundaboutDirection
 import kotlinx.serialization.Serializable
@@ -52,9 +53,9 @@ class TurnIconMatcher(
         data object Miss : ShapeOutcome()
     }
 
-    fun match(glyph: TurnIconGlyph): IconMatchResult? {
-        userByHash[glyph.hash]?.let { (tmplGlyph, tmpl) ->
-            if (opposite(tmpl.label) != null) {
+    fun match(glyph: TurnIconGlyph, drivingSide: DrivingSide? = null): IconMatchResult? {
+        userByHash[glyph.hash]?.takeIf { matchesDrivingSide(it.second.label, drivingSide) }?.let { (tmplGlyph, tmpl) ->
+            if (opposite(tmpl.label) != null && !skipOppositeMirrorCheck(tmpl.label, drivingSide)) {
                 val mirroredScore = glyph.mirroredHorizontally().iou(tmplGlyph, maxShift = 1)
                 if (1.0 - mirroredScore < OPPOSITE_SIDE_MARGIN) {
                     return null
@@ -68,14 +69,18 @@ class TurnIconMatcher(
             )
         }
 
-        if (userTemplates.isNotEmpty()) {
+        val eligibleUser = userTemplates.filter { matchesDrivingSide(it.second.label, drivingSide) }
+        val eligibleBuiltIn = builtInTemplates.filter { matchesDrivingSide(it.second, drivingSide) }
+
+        if (eligibleUser.isNotEmpty()) {
             when (
                 val outcome = bestWithMargin(
-                    candidates = userTemplates.map { it.first to (it.second.label to it.second.hash) },
+                    candidates = eligibleUser.map { it.first to (it.second.label to it.second.hash) },
                     glyph = glyph,
                     threshold = USER_SHAPE_THRESHOLD,
                     minMargin = USER_SHAPE_MARGIN,
-                    extraOppositeCandidates = builtInTemplates
+                    extraOppositeCandidates = eligibleBuiltIn,
+                    drivingSide = drivingSide
                 )
             ) {
                 is ShapeOutcome.Hit -> return IconMatchResult(
@@ -91,10 +96,11 @@ class TurnIconMatcher(
 
         return when (
             val outcome = bestWithMargin(
-                candidates = builtInTemplates.map { it.first to (it.second to null) },
+                candidates = eligibleBuiltIn.map { it.first to (it.second to null) },
                 glyph = glyph,
                 threshold = BUILTIN_SHAPE_THRESHOLD,
-                minMargin = BUILTIN_SHAPE_MARGIN
+                minMargin = BUILTIN_SHAPE_MARGIN,
+                drivingSide = drivingSide
             )
         ) {
             is ShapeOutcome.Hit -> IconMatchResult(
@@ -107,12 +113,25 @@ class TurnIconMatcher(
         }
     }
 
+    private fun matchesDrivingSide(label: TurnIconLabel, drivingSide: DrivingSide?): Boolean = when {
+        drivingSide == null -> true
+        label.maneuver == Maneuver.ROUNDABOUT_CLOCKWISE -> drivingSide == DrivingSide.LEFT
+        label.maneuver == Maneuver.ROUNDABOUT_COUNTER_CLOCKWISE -> drivingSide == DrivingSide.RIGHT
+        else -> true
+    }
+
+    private fun skipOppositeMirrorCheck(label: TurnIconLabel, drivingSide: DrivingSide?): Boolean =
+        drivingSide != null &&
+            (label.maneuver == Maneuver.ROUNDABOUT_CLOCKWISE || label.maneuver == Maneuver.ROUNDABOUT_COUNTER_CLOCKWISE) &&
+            (label.roundaboutDirection == null || label.roundaboutDirection == RoundaboutDirection.STRAIGHT)
+
     private fun bestWithMargin(
         candidates: List<Pair<TurnIconGlyph, Pair<TurnIconLabel, String?>>>,
         glyph: TurnIconGlyph,
         threshold: Double,
         minMargin: Double,
-        extraOppositeCandidates: List<Pair<TurnIconGlyph, TurnIconLabel>> = emptyList()
+        extraOppositeCandidates: List<Pair<TurnIconGlyph, TurnIconLabel>> = emptyList(),
+        drivingSide: DrivingSide? = null
     ): ShapeOutcome {
         var bestScore = -1.0
         var bestLabel: TurnIconLabel? = null
@@ -140,7 +159,7 @@ class TurnIconMatcher(
         if (bestScore - second < minMargin) return ShapeOutcome.Ambiguous
 
         val opp = opposite(chosen)
-        if (opp != null) {
+        if (opp != null && !skipOppositeMirrorCheck(chosen, drivingSide)) {
             val oppUserScore = bestByLabel[opp] ?: 0.0
             val oppExtraScore = extraOppositeCandidates
                 .filter { it.second == opp }

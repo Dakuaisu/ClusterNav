@@ -57,6 +57,11 @@ class WatchCrashHapticState {
 }
 
 fun WatchCue.haptic(navigationActive: Boolean): WatchHaptic? {
+    when (this) {
+        WatchCue.GROUP_SOS -> return WatchHaptic.FAILURE
+        WatchCue.CRASH -> return WatchHaptic.CRASH
+        else -> Unit
+    }
     if (!navigationActive) return null
     return when (this) {
         WatchCue.LEFT -> WatchHaptic.LEFT_TURN

@@ -87,21 +87,25 @@ class RouteLine private constructor(
     }
 
     fun beginning(route: PlannedRoute, toEnd: Double): PlannedRoute {
+        if (!toEnd.isFinite()) return PlannedRoute(emptyList(), 0.0)
+        val clampedEnd = toEnd.coerceIn(0.0, length)
         val steps = mutableListOf<PlannedStep>()
         var first = 0
         for (step in route.steps) {
             if (step.points.isEmpty()) continue
+            if (first >= alongs.size) break
             val from = alongs[first]
+            val lastIdx = (first + step.points.size - 1).coerceAtMost(alongs.lastIndex)
             first += step.points.size
-            if (alongs[first - 1] <= toEnd) {
+            if (alongs[lastIdx] <= clampedEnd) {
                 steps.add(step)
                 continue
             }
-            val pts = ahead(from, toEnd - from)
+            val pts = ahead(from, clampedEnd - from)
             if (pts.isNotEmpty()) steps.add(step.copy(points = pts))
             break
         }
-        return PlannedRoute(steps = steps, expectedTravelSeconds = route.expectedTravelSeconds * toEnd / length)
+        return PlannedRoute(steps = steps, expectedTravelSeconds = route.expectedTravelSeconds * clampedEnd / length)
     }
 
     fun route(start: Double, leadIn: PlannedRoute? = null, drivingSide: DrivingSide): PlannedRoute {
@@ -137,6 +141,7 @@ class RouteLine private constructor(
         var first = 0
         for ((i, step) in route.steps.withIndex()) {
             if (step.points.isEmpty()) continue
+            if (first >= alongs.size) break
             val end = first + step.points.size
             val keep = end <= alongs.size && (alongs[end - 1] > along + 1.0 || i == route.steps.lastIndex)
             if (keep) {
@@ -228,14 +233,20 @@ class RouteLine private constructor(
         val step = 5.0
         val places = polyline.positions(step)
         if (places.size <= 6) return emptyList()
-        val ways = (1 until places.size - 1).map { RoutePolyline.bearing(places[it - 1], places[it + 1]) ?: 0.0 }
-        val turns = (0 until ways.size - 1).map { RoutePolyline.turn(ways[it], ways[it + 1]) * circulation }
+        val ways: List<Double?> = (1 until places.size - 1).map { RoutePolyline.bearing(places[it - 1], places[it + 1]) }
+        val turns: List<Double?> = (0 until ways.size - 1).map { idx ->
+            val a = ways[idx]
+            val b = ways[idx + 1]
+            if (a == null || b == null) null else RoutePolyline.turn(a, b) * circulation
+        }
 
         fun swing(start: Int): Pair<Int, Double> {
             var end = start
             var degrees = 0.0
-            while (end < turns.size && end - start < 4 && turns[end] < -5.0) {
-                degrees -= turns[end]
+            while (end < turns.size && end - start < 4) {
+                val t = turns[end] ?: break
+                if (t >= -5.0) break
+                degrees -= t
                 end++
             }
             return end to degrees
@@ -254,9 +265,11 @@ class RouteLine private constructor(
             var end = intoEnd
             var round = 0.0
             var turning = 0
-            while (end < turns.size && end - intoEnd <= 40 && turns[end] >= -5.0) {
-                round += turns[end]
-                if (turns[end] > 4.0) turning++
+            while (end < turns.size && end - intoEnd <= 40) {
+                val t = turns[end] ?: break
+                if (t < -5.0) break
+                round += t
+                if (t > 4.0) turning++
                 end++
             }
             val (outEnd, outDegrees) = swing(end)

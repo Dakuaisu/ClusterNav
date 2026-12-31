@@ -87,8 +87,12 @@ object OnDeviceRouteMapper {
         }.take(3)
         val found = mutableListOf<PlannedCandidate>()
         for ((id, trip) in trips.withIndex()) {
-            val candidate = candidate(trip, id) ?: return null
-            found.add(candidate)
+            val candidate = candidate(trip, id)
+            if (candidate != null) {
+                found.add(candidate)
+            } else if (id == 0) {
+                return null
+            }
         }
         return found.sortedBy { it.option.expectedSeconds }
     }
@@ -186,7 +190,7 @@ object OnDeviceRouteMapper {
     fun maneuver(type: Int): Maneuver? = when (type) {
         1, 2, 3 -> null
         4, 5, 6 -> Maneuver.ARRIVAL
-        7, 8, 22, 29 -> Maneuver.STRAIGHT
+        7, 8, 17, 22, 29 -> Maneuver.STRAIGHT
         9 -> Maneuver.SLIGHT_RIGHT
         10 -> Maneuver.TURN_RIGHT
         11 -> Maneuver.SHARP_RIGHT
@@ -206,11 +210,16 @@ object OnDeviceRouteMapper {
     }
 
     fun roadName(names: List<String>?): String? {
-        val name = names?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val hasLatinOrDigit = name.any { ch ->
-            (ch in 'a'..'z') || (ch in 'A'..'Z') || (ch in '0'..'9')
+        if (names.isNullOrEmpty()) return null
+        for (raw in names) {
+            val name = raw.trim()
+            if (name.isEmpty()) continue
+            val hasLatinOrDigit = name.any { ch ->
+                (ch in 'a'..'z') || (ch in 'A'..'Z') || (ch in '0'..'9')
+            }
+            if (hasLatinOrDigit) return name
         }
-        return if (hasLatinOrDigit) name else null
+        return null
     }
 
     fun decodePolyline6(text: String): List<Coordinate>? {

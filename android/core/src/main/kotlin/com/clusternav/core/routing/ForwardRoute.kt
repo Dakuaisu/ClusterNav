@@ -12,9 +12,10 @@ object ForwardRoute {
     private const val REVERSED_METRES = 40.0
 
     fun best(candidates: List<PlannedRoute>, course: Double): Int? {
-        val quickest = candidates.indices.minByOrNull { candidates[it].expectedTravelSeconds } ?: return null
-        if (!turnsBack(candidates[quickest], course)) return quickest
-        return candidates.indices
+        val valid = candidates.indices.filter { candidates[it].expectedTravelSeconds.isFinite() }
+        val quickest = valid.minByOrNull { candidates[it].expectedTravelSeconds } ?: return null
+        if (!course.isFinite() || !turnsBack(candidates[quickest], course)) return quickest
+        return valid
             .filter { i ->
                 candidates[i].expectedTravelSeconds <= candidates[quickest].expectedTravelSeconds + WORTH_TURNING_SECONDS &&
                     !turnsBack(candidates[i], course)
@@ -23,6 +24,7 @@ object ForwardRoute {
     }
 
     fun turnsBack(route: PlannedRoute, course: Double): Boolean {
+        if (!course.isFinite()) return false
         val line = RoutePolyline.of(route.steps.flatMap { it.points }) ?: return false
         var since: Double? = null
         val limit = minOf(WATCHED_METRES + REVERSED_METRES, maxOf(line.length - 10.0, 0.0))

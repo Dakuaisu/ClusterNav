@@ -37,7 +37,7 @@ class NotificationCaptureBuffer(private val capacity: Int = 200) {
 
     fun record(notification: RawNavigationNotification, result: GoogleMapsParseResult) {
         synchronized(lock) {
-            if (!enabled) return
+            if (!enabled || capacity <= 0) return
             val outcome = when (result) {
                 GoogleMapsParseResult.Ignored -> "ignored"
                 is GoogleMapsParseResult.Clear -> "clear:${result.cause.name.lowercase()}"

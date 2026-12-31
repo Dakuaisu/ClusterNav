@@ -24,7 +24,13 @@ data class LocationSample(
     val cleanAltitude: Double? = if ((cleanVerticalAccuracy ?: 0.0) > 0.0 && altitude?.isFinite() == true) altitude else null
     val cleanSpeed: Double? = nonnegative(speed)
     val cleanSpeedAccuracy: Double? = if (cleanSpeed == null) null else nonnegative(speedAccuracy)
-    val cleanCourse: Double? = nonnegative(course)?.takeIf { it < 360.0 }
+    val cleanCourse: Double? = nonnegative(course)?.let {
+        when {
+            it == 360.0 -> 0.0
+            it < 360.0 -> it
+            else -> null
+        }
+    }
     val cleanCourseAccuracy: Double? = if (cleanCourse == null) null else nonnegative(courseAccuracy)
 
     val travelCourse: Double?

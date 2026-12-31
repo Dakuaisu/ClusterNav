@@ -61,6 +61,7 @@ class GroupArrivalWatch {
                     awaitingReturn.remove(key)
                 }
                 if (speed == null || !speed.isFinite() || speed < 0.0 || speed >= MAX_SPEED_MPS) continue
+                if (!pos.accuracy.isFinite() || pos.accuracy < 0.0 || pos.accuracy > MAX_ACCURACY_METRES) continue
                 val radius = maxOf(MIN_RADIUS_METRES, pos.accuracy)
                 if (distance <= radius && announced.add(key)) {
                     arrivals.add(Arrival(rider.id, rider.name, place))
@@ -72,6 +73,7 @@ class GroupArrivalWatch {
 
     companion object {
         const val MIN_RADIUS_METRES = 80.0
+        const val MAX_ACCURACY_METRES = 500.0
         const val REARM_METRES = 300.0
         const val MAX_SPEED_MPS = 3.0
     }

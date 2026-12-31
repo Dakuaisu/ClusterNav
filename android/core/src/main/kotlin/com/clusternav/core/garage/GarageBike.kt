@@ -86,8 +86,13 @@ data class GarageBike(
                     cost += entry.cost
                 }
                 if (!entry.isFull) continue
-                if (previous != null && entry.odometerKm > previous.odometerKm && litres > 0.0) {
-                    out.add(FuelTank(entry.odometerKm - previous.odometerKm, litres, cost))
+                if (previous != null) {
+                    if (entry.odometerKm > previous.odometerKm && litres > 0.0) {
+                        out.add(FuelTank(entry.odometerKm - previous.odometerKm, litres, cost))
+                    } else if (entry.odometerKm == previous.odometerKm && out.isNotEmpty() && litres > 0.0) {
+                        val last = out[out.lastIndex]
+                        out[out.lastIndex] = FuelTank(last.kilometres, last.litres + litres, last.cost + cost)
+                    }
                 }
                 previous = entry
                 litres = 0.0

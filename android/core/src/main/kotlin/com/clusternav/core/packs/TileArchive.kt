@@ -63,7 +63,11 @@ object TileArchive {
                 val tile = parseMember(header)
                 val target = File(intoFolder, tile.path)
                 val canonicalParent = target.parentFile?.canonicalFile
-                if (canonicalParent == null || !canonicalParent.path.startsWith(rootCanonical.path)) {
+                val rootPath = rootCanonical.toPath()
+                if (canonicalParent == null ||
+                    !canonicalParent.toPath().startsWith(rootPath) ||
+                    !target.canonicalFile.toPath().startsWith(rootPath)
+                ) {
                     throw Problem.UnexpectedEntry(tile.path)
                 }
                 val parent = target.parentFile ?: throw Problem.Storage()

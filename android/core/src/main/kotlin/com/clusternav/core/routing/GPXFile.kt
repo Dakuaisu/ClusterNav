@@ -6,16 +6,9 @@ import com.clusternav.core.domain.roundHalfAwayFromZero
 import com.clusternav.core.guidance.RoutePolyline
 import kotlinx.serialization.Serializable
 import org.xml.sax.Attributes
-import org.xml.sax.EntityResolver
-import org.xml.sax.InputSource
 import org.xml.sax.helpers.DefaultHandler
-import java.io.ByteArrayInputStream
-import java.io.StringReader
-import java.time.Instant
-import javax.xml.XMLConstants
-import javax.xml.parsers.SAXParserFactory
+import java.time.OffsetDateTime
 import kotlin.math.abs
-import kotlin.math.round
 
 @Serializable
 data class ElevationProfile(
@@ -135,37 +128,19 @@ data class GPXFile(
 
         fun parse(data: ByteArray): GPXFile {
             if (data.size > MAX_BYTES) throw Problem.TooLarge()
-            if (containsForbiddenDtd(data)) throw Problem.Unreadable()
+            if (!GpxXmlGuard.isSafeUtf8Xml(data)) throw Problem.Unreadable()
             val reader = Reader()
             try {
-                val factory = SAXParserFactory.newInstance()
-                factory.isNamespaceAware = true
-                for (feature in listOf(
-                    XMLConstants.FEATURE_SECURE_PROCESSING to true,
-                    "http://apache.org/xml/features/disallow-doctype-decl" to true,
-                    "http://xml.org/sax/features/external-general-entities" to false,
-                    "http://xml.org/sax/features/external-parameter-entities" to false,
-                    "http://apache.org/xml/features/nonvalidating/load-external-dtd" to false
-                )) {
-                    try {
-                        factory.setFeature(feature.first, feature.second)
-                    } catch (_: Exception) {
-                    }
-                }
-                val parser = factory.newSAXParser()
-                val xmlReader = parser.xmlReader
-                xmlReader.entityResolver = EntityResolver { _, _ -> InputSource(StringReader("")) }
-                xmlReader.contentHandler = reader
-                xmlReader.parse(InputSource(ByteArrayInputStream(data)))
+                GpxXmlGuard.parse(data, reader)
             } catch (_: Exception) {
                 throw Problem.Unreadable()
             }
             if (!reader.sawGpx) throw Problem.Unreadable()
 
-            val trackTotal = reader.track.sumOf { it.size }
-            val segments = if (trackTotal >= 2) reader.track.filter { it.isNotEmpty() } else listOf(reader.route)
-            val raw = segments.flatten()
-            val parts = thinned(segments.map { seg -> seg.map { it.coordinate } })
+            val useTrack = reader.trackStats.rawPoints >= 2
+            val rawSegments = if (useTrack) reader.track.filter { it.isNotEmpty() } else listOf(reader.route)
+            val stats = if (useTrack) reader.trackStats else reader.routeStats
+            val parts = thinned(rawSegments)
             val line = parts.flatten()
             if (line.size < 2) throw Problem.NoLine()
 
@@ -175,100 +150,156 @@ data class GPXFile(
             }
             val steps = (0 until line.size - 1).map { i -> line[i].distanceTo(line[i + 1]) }
             val distance = steps.sum()
-            if (distance < 100.0) throw Problem.NoLine()
-
             val jumps = starts.sumOf { steps[it - 1] }
-            val normalSteps = maxOf(steps.size - starts.size, 1)
-            if (distance - jumps > MAX_AVERAGE_SPACING_METRES * normalSteps) throw Problem.TooSparse()
+            val ridingDistance = (distance - jumps).coerceAtLeast(0.0)
+            if (ridingDistance < 100.0) throw Problem.NoLine()
 
-            val times = raw.mapNotNull { it.timeEpochMs }
-            val recordedSeconds = if (times.size == raw.size && times.size >= 2) {
-                val elapsed = (times.last() - times.first()) / 1000.0
-                if (elapsed > 0.0 && (distance / elapsed) in 1.5..50.0) elapsed else null
+            val rawNormalSteps = maxOf(stats.rawSteps, 1)
+            if (stats.rawDistance > MAX_AVERAGE_SPACING_METRES * rawNormalSteps) throw Problem.TooSparse()
+
+            val recordedSeconds = if (stats.timeCount == stats.rawPoints && stats.timeCount >= 2 &&
+                stats.firstTimeMs != null && stats.lastTimeMs != null
+            ) {
+                val elapsed = (stats.lastTimeMs!! - stats.firstTimeMs!!) / 1000.0
+                if (elapsed > 0.0 && (ridingDistance / elapsed) in 1.5..50.0) elapsed else null
             } else {
                 null
             }
             return GPXFile(
                 name = reader.name?.take(FavouritesList.MAX_LABEL_LENGTH),
                 points = line,
-                distanceMetres = distance,
+                distanceMetres = ridingDistance,
                 gaps = starts.filter { steps[it - 1] > MINIMUM_GAP_METRES },
                 longestGapMetres = steps.maxOrNull() ?: 0.0,
                 recordedSeconds = recordedSeconds,
-                elevation = ElevationProfile.from(raw.map { it.coordinate to it.elevation }),
+                elevation = stats.toElevationProfile(),
                 waypoints = RouteWaypoint.along(line, distance, reader.waypoints)
             )
         }
 
-        private fun containsForbiddenDtd(data: ByteArray): Boolean {
-            return containsAsciiIgnoreCase(data, DOCTYPE_BYTES) || containsAsciiIgnoreCase(data, ENTITY_BYTES)
-        }
-
-        private fun containsAsciiIgnoreCase(haystack: ByteArray, needleLower: ByteArray): Boolean {
-            val limit = haystack.size - needleLower.size
-            if (limit < 0) return false
-            var i = 0
-            while (i <= limit) {
-                if (haystack[i] == '<'.code.toByte()) {
-                    var matched = true
-                    for (j in 1 until needleLower.size) {
-                        val b = haystack[i + j].toInt() and 0xFF
-                        val lower = if (b in 'A'.code..'Z'.code) b + 32 else b
-                        if (lower != (needleLower[j].toInt() and 0xFF)) {
-                            matched = false
-                            break
-                        }
-                    }
-                    if (matched) return true
-                }
-                i++
-            }
-            return false
-        }
-
-        private val DOCTYPE_BYTES = "<!doctype".toByteArray(Charsets.US_ASCII)
-        private val ENTITY_BYTES = "<!entity".toByteArray(Charsets.US_ASCII)
-
         internal fun thinned(segments: List<List<Coordinate>>): List<List<Coordinate>> {
             var spacing = MINIMUM_SPACING_METRES
             while (true) {
-                val thin = segments.map { points ->
-                    val kept = mutableListOf<Coordinate>()
-                    for (point in points) {
-                        val last = kept.lastOrNull()
-                        if (last == null || last.distanceTo(point) >= spacing) kept.add(point)
-                    }
-                    val end = points.lastOrNull()
-                    if (end != null && kept.size > 1 && kept.last() != end) {
-                        if (kept.last().distanceTo(end) < MINIMUM_SPACING_METRES) {
-                            kept[kept.lastIndex] = end
-                        } else {
-                            kept.add(end)
-                        }
-                    }
-                    kept
-                }
+                val thin = thinWithSpacing(segments, spacing)
                 if (thin.sumOf { it.size } <= MAX_POINTS) return thin
                 if (thin.all { it.size <= 2 }) return thinned(listOf(thin.flatten()))
                 spacing *= 1.5
             }
         }
 
-        private data class RawPoint(
-            val coordinate: Coordinate,
-            var timeEpochMs: Long? = null,
-            var elevation: Double? = null
-        )
+        private fun thinWithSpacing(segments: List<List<Coordinate>>, spacing: Double): List<List<Coordinate>> =
+            segments.map { points ->
+                val kept = mutableListOf<Coordinate>()
+                for (point in points) {
+                    val last = kept.lastOrNull()
+                    if (last == null || last.distanceTo(point) >= spacing) kept.add(point)
+                }
+                val end = points.lastOrNull()
+                if (end != null && points.size > 1 && kept.isNotEmpty() && kept.last() != end) {
+                    if (kept.size > 1 && kept.last().distanceTo(end) < MINIMUM_SPACING_METRES) {
+                        kept[kept.lastIndex] = end
+                    } else {
+                        kept.add(end)
+                    }
+                }
+                kept
+            }
+
+        private class StreamStats(private val noiseMetres: Double = 5.0) {
+            var rawPoints = 0
+            var rawSteps = 0
+            var rawDistance = 0.0
+            var timeCount = 0
+            var firstTimeMs: Long? = null
+            var lastTimeMs: Long? = null
+            private var prevCoord: Coordinate? = null
+            private var elevAlong = 0.0
+            private var knownElev = 0
+            private var ascent = 0.0
+            private var descent = 0.0
+            private var refElev: Double? = null
+            private val elevSamples = mutableListOf<Pair<Double, Double>>()
+            private var elevSampleStep = 0.0
+
+            fun startSegment() {
+                prevCoord = null
+            }
+
+            fun record(coord: Coordinate, timeMs: Long?, elevation: Double?) {
+                rawPoints += 1
+                val prev = prevCoord
+                val d = if (prev != null) prev.distanceTo(coord) else 0.0
+                if (prev != null) {
+                    rawSteps += 1
+                    rawDistance += d
+                    elevAlong += d
+                }
+                prevCoord = coord
+                if (timeMs != null) {
+                    timeCount += 1
+                    if (firstTimeMs == null) firstTimeMs = timeMs
+                    lastTimeMs = timeMs
+                }
+                if (elevation != null) {
+                    knownElev += 1
+                    val ref = refElev
+                    if (ref == null) {
+                        refElev = elevation
+                    } else if (abs(elevation - ref) >= noiseMetres) {
+                        if (elevation > ref) ascent += elevation - ref else descent += ref - elevation
+                        refElev = elevation
+                    }
+                    val lastSample = elevSamples.lastOrNull()
+                    if (lastSample == null || elevAlong - lastSample.first >= elevSampleStep) {
+                        elevSamples.add(elevAlong to elevation)
+                        if (elevSamples.size > 1_600) {
+                            val compacted = mutableListOf<Pair<Double, Double>>()
+                            for (i in elevSamples.indices) {
+                                if (i == 0 || i == elevSamples.lastIndex || i % 2 == 0) compacted.add(elevSamples[i])
+                            }
+                            elevSamples.clear()
+                            elevSamples.addAll(compacted)
+                            elevSampleStep = if (elevAlong > 0.0) elevAlong / 800.0 else 0.0
+                        }
+                    } else if (elevSamples.size >= 2) {
+                        elevSamples[elevSamples.lastIndex] = elevAlong to elevation
+                    }
+                }
+            }
+
+            fun toElevationProfile(): ElevationProfile? {
+                if (elevAlong <= 0.0 || knownElev < 2 || knownElev < 0.8 * rawPoints || elevSamples.size < 2) {
+                    return null
+                }
+                var next = 1
+                val samples = (0 until ElevationProfile.SAMPLE_COUNT).map { i ->
+                    val at = elevAlong * i.toDouble() / (ElevationProfile.SAMPLE_COUNT - 1).toDouble()
+                    while (next < elevSamples.size - 1 && elevSamples[next].first < at) next++
+                    val a = elevSamples[next - 1]
+                    val b = elevSamples[next]
+                    val t = if (b.first > a.first) ((at - a.first) / (b.first - a.first)).coerceIn(0.0, 1.0) else 0.0
+                    (a.second + (b.second - a.second) * t).roundHalfAwayFromZero()
+                }
+                return ElevationProfile(ascent.roundHalfAwayFromZero(), descent.roundHalfAwayFromZero(), samples)
+            }
+        }
 
         private class Reader : DefaultHandler() {
             var sawGpx = false
             var name: String? = null
-            val track = mutableListOf<MutableList<RawPoint>>()
-            val route = mutableListOf<RawPoint>()
+            val track = mutableListOf<MutableList<Coordinate>>()
+            val route = mutableListOf<Coordinate>()
+            val trackStats = StreamStats()
+            val routeStats = StreamStats()
             val waypoints = mutableListOf<Triple<Coordinate, String, String>>()
+            private var trackBuffered = 0
+            private var trackSpacing = MINIMUM_SPACING_METRES
+            private var routeSpacing = MINIMUM_SPACING_METRES
             private val path = mutableListOf<String>()
             private val text = StringBuilder()
-            private var pending: RawPoint? = null
+            private var pendingCoord: Coordinate? = null
+            private var pendingTime: Long? = null
+            private var pendingElev: Double? = null
             private var pinCoord: Coordinate? = null
             private var pinName = ""
             private var pinSymbol = ""
@@ -280,10 +311,15 @@ data class GPXFile(
                 val elem = local(qName.orEmpty(), localName.orEmpty())
                 path.add(elem)
                 text.setLength(0)
-                if (elem == "trkseg") track.add(mutableListOf())
+                if (elem == "trkseg") {
+                    track.add(mutableListOf())
+                    trackStats.startSegment()
+                }
                 if (path.size == 1) sawGpx = elem == "gpx"
                 if (elem == "trkpt" || elem == "rtept") {
-                    pending = parseCoord(attributes)?.let { RawPoint(it) }
+                    pendingCoord = parseCoord(attributes)
+                    pendingTime = null
+                    pendingElev = null
                 } else if (elem == "wpt" && waypoints.size < 2_000) {
                     pinCoord = parseCoord(attributes)
                     pinName = ""
@@ -304,11 +340,11 @@ data class GPXFile(
                         if (value.isNotEmpty()) name = value
                     }
                     elem == "time" && (parent == "trkpt" || parent == "rtept") -> {
-                        pending?.timeEpochMs = runCatching { Instant.parse(value).toEpochMilli() }.getOrNull()
+                        pendingTime = runCatching { OffsetDateTime.parse(value).toInstant().toEpochMilli() }.getOrNull()
                     }
                     elem == "ele" && (parent == "trkpt" || parent == "rtept") -> {
                         val ele = value.toDoubleOrNull()
-                        pending?.elevation = ele?.takeIf { it in -500.0..9_000.0 }
+                        pendingElev = ele?.takeIf { it in -500.0..9_000.0 }
                     }
                     elem == "name" && parent == "wpt" -> pinName = text.toString()
                     (elem == "sym" || elem == "type") && parent == "wpt" -> pinSymbol += " $value"
@@ -317,13 +353,50 @@ data class GPXFile(
                         pinCoord = null
                     }
                     elem == "trkpt" -> {
-                        val p = pending
-                        if (p != null && track.isNotEmpty()) track.last().add(p)
-                        pending = null
+                        val coord = pendingCoord
+                        if (coord != null && track.isNotEmpty()) {
+                            trackStats.record(coord, pendingTime, pendingElev)
+                            val seg = track.last()
+                            val last = seg.lastOrNull()
+                            if (last == null || last.distanceTo(coord) >= trackSpacing) {
+                                seg.add(coord)
+                                trackBuffered += 1
+                                if (trackBuffered > MAX_POINTS * 2) {
+                                    trackSpacing *= 1.5
+                                    val compacted = thinWithSpacing(track, trackSpacing)
+                                    track.clear()
+                                    compacted.forEach { track.add(it.toMutableList()) }
+                                    trackBuffered = track.sumOf { it.size }
+                                }
+                            } else if (seg.size == 1 && last != coord) {
+                                seg.add(coord)
+                                trackBuffered += 1
+                            } else if (seg.size >= 2) {
+                                seg[seg.lastIndex] = coord
+                            }
+                        }
+                        pendingCoord = null
                     }
                     elem == "rtept" -> {
-                        pending?.let { route.add(it) }
-                        pending = null
+                        val coord = pendingCoord
+                        if (coord != null) {
+                            routeStats.record(coord, pendingTime, pendingElev)
+                            val last = route.lastOrNull()
+                            if (last == null || last.distanceTo(coord) >= routeSpacing) {
+                                route.add(coord)
+                                if (route.size > MAX_POINTS * 2) {
+                                    routeSpacing *= 1.5
+                                    val compacted = thinWithSpacing(listOf(route), routeSpacing).firstOrNull().orEmpty()
+                                    route.clear()
+                                    route.addAll(compacted)
+                                }
+                            } else if (route.size == 1 && last != coord) {
+                                route.add(coord)
+                            } else if (route.size >= 2) {
+                                route[route.lastIndex] = coord
+                            }
+                        }
+                        pendingCoord = null
                     }
                 }
                 if (path.isNotEmpty()) path.removeAt(path.lastIndex)

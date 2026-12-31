@@ -2,6 +2,7 @@ package com.clusternav.core.guidance
 
 import com.clusternav.core.protocol.Maneuver
 import com.clusternav.core.protocol.RoundaboutDirection
+import java.util.Locale
 import kotlin.math.abs
 
 object ManeuverClassifier {
@@ -35,7 +36,7 @@ object ManeuverClassifier {
 
     fun cues(instructions: String): Cues {
         SpanishInstruction.cues(instructions)?.let { return it }
-        var text = " ${instructions.lowercase()} "
+        var text = " ${instructions.lowercase(Locale.ROOT)} "
         val marker = nameMarkerRegex.find(text)
         if (marker != null) {
             text = text.substring(0, marker.range.first) + " "

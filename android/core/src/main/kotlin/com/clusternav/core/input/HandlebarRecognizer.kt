@@ -82,6 +82,11 @@ class HandlebarRecognizer(
             return (holds + listOfNotNull(runDeadline)).minOrNull()
         }
 
+    fun cancel(button: HandlebarButton) {
+        held.remove(button)
+        if (run?.button == button) run = null
+    }
+
     fun reset() {
         held.clear()
         run = null

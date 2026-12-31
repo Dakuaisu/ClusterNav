@@ -60,7 +60,7 @@ data class RideHealth(
         val action: Action? = null
     )
 
-    val severity: Severity get() = primary.severity
+    val severity: Severity get() = items.maxOfOrNull { it.severity } ?: primary.severity
 }
 
 object RideHealthEvaluator {

@@ -86,19 +86,34 @@ sealed class GoogleMapsParseResult {
 object GoogleMapsNotificationParser {
     const val GOOGLE_MAPS_PACKAGE = "com.google.android.apps.maps"
 
+    private val bidiStripRegex = Regex("[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]")
+    private val spaceNormRegex = Regex("[\u00A0\u2007\u2009\u202F]")
+    private val thousandsOnlyRegex = Regex("""^\d{1,3}(?:,\d{3})+$""")
     private val distanceRegex = Regex(
-        """^\s*(?:in\s+)?(\d+(?:[.,]\d+)?)\s*(km|m|mi|miles?|ft|feet|yd|yards?)\b\s*[-–—:,·•]?\s*(.*)$""",
-        RegexOption.IGNORE_CASE
+        """^\s*(?:in\s+)?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)\s*(km|m|mi|miles?|ft|feet|yd|yards?)\b\s*[-–—:,·•]?\s*(.*)$""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
     )
     private val inlineDistanceRegex = Regex(
-        """\b(\d+(?:[.,]\d+)?)\s*(km|m|mi|miles?|ft|feet|yd|yards?)\b""",
+        """\b(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)\s*(km|m|mi|miles?|ft|feet|yd|yards?)\b""",
         RegexOption.IGNORE_CASE
     )
-    private val eta12Regex = Regex("""\b(?:eta|arriving(?:\s+at)?|arrive(?:\s+at)?)?\s*(\d{1,2}):(\d{2})\s*(am|pm)\b""", RegexOption.IGNORE_CASE)
+    private val eta12Regex = Regex("""\b(?:eta|arriving(?:\s+at)?|arrive(?:\s+at)?)?\s*(\d{1,2}):(\d{2})\s*(a\.?m\.?|p\.?m\.?)\b""", RegexOption.IGNORE_CASE)
     private val eta24Regex = Regex("""\b(?:eta|arriving(?:\s+at)?|arrive(?:\s+at)?)?\s*([01]?\d|2[0-3]):([0-5]\d)\b""", RegexOption.IGNORE_CASE)
     private val durationHoursMinsRegex = Regex("""\b(\d+)\s*(?:hr|hrs|hour|hours|h)\s*(\d+)\s*(?:min|mins|minute|minutes|m)\b""", RegexOption.IGNORE_CASE)
     private val durationHoursRegex = Regex("""\b(\d+)\s*(?:hr|hrs|hour|hours|h)\b""", RegexOption.IGNORE_CASE)
-    private val durationMinsRegex = Regex("""\b(\d+)\s*(?:min|mins|minute|minutes|m)\b""", RegexOption.IGNORE_CASE)
+    private val durationMinsRegex = Regex("""\b(\d+)\s*(?:min|mins|minute|minutes)\b""", RegexOption.IGNORE_CASE)
+    private val standaloneDurationRegex = Regex(
+        """^\s*(?:\d+\s*(?:hr|hrs|hour|hours|h)(?:\s*\d+\s*(?:min|mins|minute|minutes|m))?|\d+\s*(?:min|mins|minute|minutes))\s*$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val standaloneDistanceRegex = Regex(
+        """^\s*(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)\s*(km|m|mi|miles?|ft|feet|yd|yards?)\s*$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val standaloneEtaRegex = Regex(
+        """^\s*(?:eta|arriving(?:\s+at)?|arrive(?:\s+at)?)?\s*(?:\d{1,2}:\d{2}\s*(?:a\.?m\.?|p\.?m\.?)|(?:[01]?\d|2[0-3]):[0-5]\d)(?:\s*eta)?\s*$""",
+        RegexOption.IGNORE_CASE
+    )
     private val ordinalExitRegex = Regex("""\b(\d+)(?:st|nd|rd|th)?\s+exit\b""", RegexOption.IGNORE_CASE)
     private val wordOrdinalExitRegex = Regex("""\b(first|second|third|fourth|fifth|sixth|seventh|eighth)\s+exit\b""", RegexOption.IGNORE_CASE)
     private val roadSeparatorRegex = Regex("""\s+(?:onto|for|toward|towards|via|to stay on|to merge onto|on(?!\s+(?:the|your)\b|\s+(?:left|right)\s*$))\s+(.+)$""", RegexOption.IGNORE_CASE)
@@ -133,8 +148,23 @@ object GoogleMapsNotificationParser {
             notification.isPromotedOngoing ||
             notification.iconGlyph != null
 
-        fun norm(s: String?): String =
-            s?.replace(Regex("[\u00A0\u2007\u2009\u202F]"), " ")?.trim().orEmpty()
+        fun norm(s: String?): String {
+            if (s.isNullOrEmpty()) return ""
+            val cleaned = spaceNormRegex.replace(bidiStripRegex.replace(s, ""), " ")
+            val sb = StringBuilder(cleaned.length)
+            var i = 0
+            while (i < cleaned.length) {
+                val cp = cleaned.codePointAt(i)
+                val digit = Character.digit(cp, 10)
+                if (cp !in '0'.code..'9'.code && digit in 0..9 && Character.getType(cp) == Character.DECIMAL_DIGIT_NUMBER.toInt()) {
+                    sb.append(('0'.code + digit).toChar())
+                } else {
+                    sb.appendCodePoint(cp)
+                }
+                i += Character.charCount(cp)
+            }
+            return sb.toString().trim()
+        }
 
         val title = norm(notification.title).takeIf { it.isNotEmpty() }
             ?: norm(notification.titleBig).takeIf { it.isNotEmpty() }
@@ -231,7 +261,7 @@ object GoogleMapsNotificationParser {
             return GoogleMapsParseResult.Clear(GoogleMapsClearCause.UNRECOGNIZED_MANEUVER)
         }
         val iconMatch = if (textClassified == null) {
-            notification.iconGlyph?.let { iconMatcher.match(it) }
+            notification.iconGlyph?.let { iconMatcher.match(it, drivingSide) }
         } else {
             null
         }
@@ -311,9 +341,19 @@ object GoogleMapsNotificationParser {
         return null to null
     }
 
-    private fun isOnlyTripSummary(text: String): Boolean =
-        (text.contains('·') || text.contains('•')) &&
-            (durationMinsRegex.containsMatchIn(text) || eta12Regex.containsMatchIn(text) || eta24Regex.containsMatchIn(text))
+    private fun isOnlyTripSummary(text: String): Boolean {
+        val parts = text.split('·', '•', '|').map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return false
+        var hasTimeOrEta = false
+        for (part in parts) {
+            val isDur = standaloneDurationRegex.matches(part)
+            val isEta = standaloneEtaRegex.matches(part)
+            val isDist = standaloneDistanceRegex.matches(part)
+            if (!isDur && !isEta && !isDist) return false
+            if (isDur || isEta) hasTimeOrEta = true
+        }
+        return hasTimeOrEta
+    }
 
     private fun containsTripSummary(text: String): Boolean =
         text.contains('·') || text.contains('•') || eta12Regex.containsMatchIn(text) ||
@@ -373,7 +413,7 @@ object GoogleMapsNotificationParser {
             val rawHour = m12.groupValues[1].toIntOrNull() ?: return null
             minute = m12.groupValues[2].toIntOrNull() ?: return null
             if (rawHour !in 1..12 || minute !in 0..59) return null
-            val pm = m12.groupValues[3].equals("pm", ignoreCase = true)
+            val pm = m12.groupValues[3].startsWith("p", ignoreCase = true)
             hour24 = when {
                 pm && rawHour < 12 -> rawHour + 12
                 !pm && rawHour == 12 -> 0
@@ -397,7 +437,14 @@ object GoogleMapsNotificationParser {
     }
 
     private fun toMetres(numberText: String, unitText: String): Int? {
-        val value = numberText.replace(',', '.').toDoubleOrNull() ?: return null
+        val normalized = when {
+            ',' in numberText && '.' in numberText && numberText.indexOf(',') < numberText.indexOf('.') ->
+                numberText.replace(",", "")
+            thousandsOnlyRegex.matches(numberText) ->
+                numberText.replace(",", "")
+            else -> numberText.replace(',', '.')
+        }
+        val value = normalized.toDoubleOrNull() ?: return null
         if (!value.isFinite() || value < 0.0) return null
         val factor = when (unitText.lowercase(Locale.ROOT)) {
             "m" -> 1.0

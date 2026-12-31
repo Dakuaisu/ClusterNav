@@ -67,6 +67,7 @@ class VoicePromptPlanner(
     private var step: StepKey? = null
     private var stage: Stage = Stage.NONE
     private var lastState: NavigationState? = null
+    private var lastSession: SessionId? = null
     private var saidRerouting: Boolean = false
     private var saidLost: Boolean = false
     private var foundAt: MonotonicInstant? = null
@@ -128,6 +129,15 @@ class VoicePromptPlanner(
         }
 
     private fun plan(snapshot: NavigationSnapshot): String? {
+        if (lastSession != null && snapshot.session != lastSession) {
+            step = null
+            stage = Stage.NONE
+            saidRerouting = false
+            saidLost = false
+            foundAt = null
+            lastState = null
+        }
+        lastSession = snapshot.session
         try {
             if (snapshot.state == NavigationState.NoLocation) {
                 foundAt = null

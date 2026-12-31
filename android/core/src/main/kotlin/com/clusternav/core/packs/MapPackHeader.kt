@@ -32,14 +32,23 @@ data class MapPackHeader(
             if (internalCompression !in 1..2 || tileCompression !in 1..2 || tileType != 1) return null
             if (minZoom > maxZoom || maxZoom > 15) return null
 
-            val tileOffset = readU64Le(56)
-            val tileLength = readU64Le(64)
-            if (tileOffset < 0L || tileLength < 0L) return null
-            if (tileOffset > Long.MAX_VALUE - tileLength) return null
+            fun validSection(offsetAt: Int, lengthAt: Int): Long? {
+                val offset = readU64Le(offsetAt)
+                val length = readU64Le(lengthAt)
+                if (offset < 0L || length < 0L) return null
+                if (offset > Long.MAX_VALUE - length) return null
+                if (length > 0L && offset < LENGTH.toLong()) return null
+                return offset + length
+            }
+
+            val rootEnd = validSection(8, 16) ?: return null
+            val metaEnd = validSection(24, 32) ?: return null
+            val leafEnd = validSection(40, 48) ?: return null
+            val tileEnd = validSection(56, 64) ?: return null
             return MapPackHeader(
                 minZoom = minZoom,
                 maxZoom = maxZoom,
-                dataEnd = tileOffset + tileLength
+                dataEnd = maxOf(rootEnd, metaEnd, leafEnd, tileEnd)
             )
         }
     }

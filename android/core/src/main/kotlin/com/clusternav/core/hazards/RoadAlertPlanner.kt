@@ -29,20 +29,16 @@ class RoadAlertPlanner<ID>(
         val metres: Int
     )
 
-    private val alerted = mutableSetOf<ID>()
+    private val alerted = mutableMapOf<ID, Coordinate>()
 
     fun check(
         candidates: List<Candidate<ID>>,
         from: LocationSample,
         route: Pair<RouteLine, Double>?
     ): List<Alert<ID>> {
-        for (candidate in candidates) {
-            if (from.coordinate.distanceTo(candidate.at) > 1_000.0) {
-                alerted.remove(candidate.id)
-            }
-        }
-        val speed = from.speed
-        val course = from.course
+        alerted.entries.removeAll { (_, at) -> from.coordinate.distanceTo(at) > 1_000.0 }
+        val speed = from.cleanSpeed
+        val course = from.cleanCourse
         if (speed == null || speed < 3.0 || course == null) return emptyList()
         val lead = (speed * seconds).coerceIn(leastLead, mostLead)
         val result = mutableListOf<Alert<ID>>()
@@ -62,12 +58,12 @@ class RoadAlertPlanner<ID>(
                 distance
             }
             if (metres > lead) continue
-            val bearing = candidate.bearing
+            val bearing = candidate.bearing?.takeIf { it.isFinite() }
             if (bearing != null) {
                 val difference = abs(RoutePolyline.turn(course, bearing))
                 if (difference > 45.0 && (candidate.oneway || difference < 135.0)) continue
             }
-            alerted.add(candidate.id)
+            alerted[candidate.id] = candidate.at
             result.add(Alert(id = candidate.id, metres = metres.roundToInt()))
         }
         return result

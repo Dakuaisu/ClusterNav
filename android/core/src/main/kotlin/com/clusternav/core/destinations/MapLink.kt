@@ -18,7 +18,7 @@ object MapLinkParser {
     private val pathPinRegex = Regex("[+\\s]*(-?\\d{1,2}\\.\\d+),[+\\s]*(-?\\d{1,3}\\.\\d+)")
     private val bangCoordRegex = Regex("!3d(-?\\d+(?:\\.\\d+)?)!4d(-?\\d+(?:\\.\\d+)?)")
     private val atCoordRegex = Regex("@(-?\\d+\\.\\d+),(-?\\d+\\.\\d+)")
-    private val coordTextRegex = Regex("^[+\\s]*(-?\\d+(?:\\.\\d+)?)\\s*,[+\\s]*(-?\\d+(?:\\.\\d+)?)")
+    private val coordTextRegex = Regex("^[+\\s]*(-?\\d+(?:\\.\\d+)?)\\s*,[+\\s]*(-?\\d+(?:\\.\\d+)?)(?:\\s*\\([^)]*\\))?\\s*$")
     private val geoLabelRegex = Regex("\\(([^)]+)\\)")
 
     fun isGoogleHost(host: String): Boolean = googleHostRegex.matches(host.lowercase(Locale.ROOT))
@@ -74,20 +74,28 @@ object MapLinkParser {
     fun parseUrl(rawUrl: String): MapLinkResult? {
         if (rawUrl.lowercase(Locale.ROOT).startsWith("geo:")) return parseGeo(rawUrl)
         val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return null
+        val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return null
+        if (scheme != "http" && scheme != "https") return null
         val host = uri.host?.lowercase(Locale.ROOT) ?: return null
-        if (isShortLinkHost(host)) return MapLinkResult.NeedsExpansion(rawUrl)
         val query = parseQuery(uri.rawQuery)
 
         if (isAppleMapsHost(host)) {
             val name = query["q"]?.takeIf { coordinateText(it) == null }
             query["daddr"]?.let { daddr ->
-                return coordinateText(daddr)?.let { MapLinkResult.Place(it, name) }
+                coordinateText(daddr)?.let { return MapLinkResult.Place(it, name) }
             }
             for (key in listOf("coordinate", "ll", "q")) {
                 val value = query[key] ?: continue
                 coordinateText(value)?.let { return MapLinkResult.Place(it, name) }
             }
+            if (isShortLinkHost(host)) {
+                return if (scheme == "https") MapLinkResult.NeedsExpansion(rawUrl) else null
+            }
             return null
+        }
+
+        if (isShortLinkHost(host)) {
+            return if (scheme == "https") MapLinkResult.NeedsExpansion(rawUrl) else null
         }
 
         if (isGoogleHost(host)) {
@@ -197,13 +205,7 @@ object MapLinkParser {
     }
 
     private fun extractUrl(token: String): String? {
-        val shortCandidate = unwrap(token.trim('.', ',')).trim('.', ',')
-        if (shortCandidate.lowercase(Locale.ROOT).startsWith("http")) {
-            val uri = runCatching { URI(shortCandidate) }.getOrNull()
-            val host = uri?.host
-            if (host != null && isShortLinkHost(host)) return shortCandidate
-        }
-        val candidate = unwrap(token)
+        val candidate = unwrap(token).trimEnd('.', ',', ';', ':', '!')
         val lower = candidate.lowercase(Locale.ROOT)
         if (!lower.startsWith("http") && !lower.startsWith("geo:")) return null
         return candidate

@@ -12,6 +12,7 @@ import kotlinx.serialization.encoding.encodeStructure
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.min
@@ -37,9 +38,12 @@ data class Coordinate internal constructor(
     }
 
     fun moved(metres: Double, towardsBearing: Double): Coordinate? {
+        if (!metres.isFinite() || !towardsBearing.isFinite()) return null
+        val cosLat = cos(latitude * PI / 180.0)
+        if (abs(cosLat) < 1e-6) return null
         val angle = towardsBearing * PI / 180.0
         val lat = latitude + metres * cos(angle) / 110_574.0
-        val lon = wrapTurn(0.0, longitude + metres * sin(angle) / (111_320.0 * cos(latitude * PI / 180.0)))
+        val lon = wrapTurn(0.0, longitude + metres * sin(angle) / (111_320.0 * cosLat))
         return of(lat, lon)
     }
 

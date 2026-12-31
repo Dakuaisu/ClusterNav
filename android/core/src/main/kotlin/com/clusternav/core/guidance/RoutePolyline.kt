@@ -20,7 +20,14 @@ class RoutePolyline private constructor(
     private val firstLongitude: Double
 ) {
     internal val closesAtStart: Boolean
-        get() = points.size >= 2 && points.first() == points.last()
+        get() {
+            if (points.size < 2) return false
+            val first = points.first()
+            val last = points.last()
+            if (first == last) return true
+            val scale = metresPerDegree((first.y + last.y) / 2.0)
+            return vecLength((last.x - first.x) * scale.x, (last.y - first.y) * scale.y) < 1.0
+        }
 
     fun project(
         coordinate: Coordinate,
@@ -28,13 +35,14 @@ class RoutePolyline private constructor(
         upper: Double,
         course: Double? = null
     ): Projection? {
-        if (lower > minOf(upper, length)) return null
+        if (!lower.isFinite() || !upper.isFinite() || lower > minOf(upper, length)) return null
         val here = Vec2(turn(firstLongitude, coordinate.longitude), coordinate.latitude)
         val scale = metresPerDegree(coordinate.latitude)
+        val usableCourse = course?.takeIf { it.isFinite() }
         var best: Projection? = null
         for (i in segmentAt(lower) until points.size - 1) {
             if (cumulative[i] > upper) break
-            if (course != null && runs(i, course)) continue
+            if (usableCourse != null && runs(i, usableCourse)) continue
             val fit = nearest(i, here, scale, lower, upper)
             if (best == null || fit.offset < best.offset) {
                 best = Projection(fit.along, fit.offset)
@@ -48,7 +56,7 @@ class RoutePolyline private constructor(
         from: Double,
         upper: Double
     ): Projection? {
-        if (from > minOf(upper, length)) return null
+        if (!from.isFinite() || !upper.isFinite() || from > minOf(upper, length)) return null
         val here = Vec2(turn(firstLongitude, coordinate.longitude), coordinate.latitude)
         val scale = metresPerDegree(coordinate.latitude)
         for (i in segmentAt(from) until points.size - 1) {
@@ -88,9 +96,16 @@ class RoutePolyline private constructor(
         val abx = (p1.x - p0.x) * scale.x
         val aby = (p1.y - p0.y) * scale.y
         val segLen = cumulative[i + 1] - cumulative[i]
-        val least = ((lower - cumulative[i]) / segLen).coerceIn(0.0, 1.0)
-        val most = ((upper - cumulative[i]) / segLen).coerceAtMost(1.0)
         val denom = abx * abx + aby * aby
+        if (!(segLen > 0.0) || !(denom > 0.0) || !denom.isFinite()) {
+            return NearestResult(
+                along = cumulative[i],
+                offset = vecLength(ax, ay),
+                isAtEnd = false
+            )
+        }
+        val least = ((lower - cumulative[i]) / segLen).coerceIn(0.0, 1.0)
+        val most = ((upper - cumulative[i]) / segLen).coerceIn(least, 1.0)
         val t = (-(ax * abx + ay * aby) / denom).coerceIn(least, most)
         return NearestResult(
             along = cumulative[i] + t * segLen,
@@ -112,6 +127,7 @@ class RoutePolyline private constructor(
     private fun positionAt(along: Double): Vec2 {
         val i = segmentAt(along)
         val segLen = cumulative[i + 1] - cumulative[i]
+        if (!(segLen > 0.0)) return points[i]
         val t = ((along - cumulative[i]) / segLen).coerceIn(0.0, 1.0)
         val p0 = points[i]
         val p1 = points[i + 1]
@@ -119,15 +135,21 @@ class RoutePolyline private constructor(
     }
 
     fun positions(every: Double): List<Vec2> {
+        if (!every.isFinite() || every <= 0.0) return emptyList()
         val result = mutableListOf<Vec2>()
         var i = 0
         var along = 0.0
         while (along <= length) {
             while (i < cumulative.size - 2 && cumulative[i + 1] <= along) i++
-            val t = ((along - cumulative[i]) / (cumulative[i + 1] - cumulative[i])).coerceIn(0.0, 1.0)
+            val segLen = cumulative[i + 1] - cumulative[i]
             val p0 = points[i]
-            val p1 = points[i + 1]
-            result.add(Vec2(p0.x + (p1.x - p0.x) * t, p0.y + (p1.y - p0.y) * t))
+            if (segLen > 0.0) {
+                val t = ((along - cumulative[i]) / segLen).coerceIn(0.0, 1.0)
+                val p1 = points[i + 1]
+                result.add(Vec2(p0.x + (p1.x - p0.x) * t, p0.y + (p1.y - p0.y) * t))
+            } else {
+                result.add(p0)
+            }
             along += every
         }
         return result
@@ -148,6 +170,7 @@ class RoutePolyline private constructor(
     }
 
     fun turnSpan(from: Double, to: Double, piece: Double = 15.0): Double {
+        if (!from.isFinite() || !to.isFinite() || !piece.isFinite() || piece <= 0.0) return 0.0
         var total = 0.0
         var last = bearing(from, from + piece)
         var at = from + piece

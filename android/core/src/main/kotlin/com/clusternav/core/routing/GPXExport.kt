@@ -6,14 +6,10 @@ import com.clusternav.core.destinations.FavouritesList
 import com.clusternav.core.destinations.RidePlan
 import com.clusternav.core.session.Itinerary
 import org.xml.sax.Attributes
-import org.xml.sax.InputSource
 import org.xml.sax.helpers.DefaultHandler
-import java.io.ByteArrayInputStream
 import java.nio.ByteBuffer
 import java.util.Locale
 import java.util.UUID
-import javax.xml.XMLConstants
-import javax.xml.parsers.SAXParserFactory
 
 data class TrimmedRoute(
     val points: List<Coordinate>,
@@ -133,21 +129,7 @@ object GPXExport {
         if (data.size > 64_000) return null
         val reader = PlanReader()
         try {
-            val factory = SAXParserFactory.newInstance()
-            factory.isNamespaceAware = true
-            for (feature in listOf(
-                XMLConstants.FEATURE_SECURE_PROCESSING to true,
-                "http://apache.org/xml/features/disallow-doctype-decl" to true,
-                "http://xml.org/sax/features/external-general-entities" to false,
-                "http://xml.org/sax/features/external-parameter-entities" to false,
-                "http://apache.org/xml/features/nonvalidating/load-external-dtd" to false
-            )) {
-                try {
-                    factory.setFeature(feature.first, feature.second)
-                } catch (_: Exception) {
-                }
-            }
-            factory.newSAXParser().parse(InputSource(ByteArrayInputStream(data)), reader)
+            GpxXmlGuard.parse(data, reader)
         } catch (_: Exception) {
             return null
         }
@@ -187,7 +169,7 @@ object GPXExport {
                 '>'.code -> sb.append("&gt;")
                 '"'.code -> sb.append("&quot;")
                 else -> {
-                    if (cp >= 0x20 && cp != 0xFFFE && cp != 0xFFFF) sb.appendCodePoint(cp) else sb.append(' ')
+                    if (cp >= 0x20 && cp != 0xFFFE && cp != 0xFFFF && cp !in 0xD800..0xDFFF) sb.appendCodePoint(cp) else sb.append(' ')
                 }
             }
             i += Character.charCount(cp)

@@ -97,13 +97,18 @@ class CompanionFeed {
         weather: List<WeatherHazard> = emptyList(),
         crash: CompanionCrashAlert? = null
     ): List<Event> {
-        if (session == null) return end()
+        if (session == null) {
+            val stopped = if (state.session != null) listOf(Event.Stopped) else emptyList()
+            resetNavigation()
+            state = state.copy(session = null, generation = null)
+            return stopped + updateAlerts(calls, weather, crash)
+        }
         val currentGen = state.generation
         if (state.session == session && currentGen != null && generation < currentGen) return emptyList()
 
         if (state.session != session) {
-            clearAll()
-            state = State(session = session, generation = generation)
+            if (state.session == null) resetNavigation() else clearAll()
+            state = state.copy(session = session, generation = generation)
         } else if (state.generation != generation) {
             resetNavigation()
             state = state.copy(generation = generation)

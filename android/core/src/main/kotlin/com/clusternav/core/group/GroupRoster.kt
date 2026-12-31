@@ -173,6 +173,10 @@ class GroupRoster {
         if (!ageSeconds.isFinite() || ageSeconds < 0.0 || ageSeconds >= HAZARD_LIFETIME_SECONDS) return false
         val kind = GroupMessage.HazardKind.fromWire(hazard.kind) ?: return false
         if (_hazards.any { it.id == hazard.id }) return false
+        val riderCount = _hazards.count { it.rider == rider }
+        if (riderCount >= MAX_HAZARDS_PER_RIDER) {
+            _hazards.filter { it.rider == rider }.minByOrNull { it.markedAt }?.let { _hazards.remove(it) }
+        }
         if (_hazards.size >= MAX_HAZARDS) {
             _hazards.minByOrNull { it.markedAt }?.let { _hazards.remove(it) }
         }
@@ -218,6 +222,7 @@ class GroupRoster {
         const val MAX_RIDERS = 32
         const val MAX_NOTES = 10
         const val MAX_HAZARDS = 64
+        const val MAX_HAZARDS_PER_RIDER = 8
         const val MOVED_METRES = 30.0
     }
 }

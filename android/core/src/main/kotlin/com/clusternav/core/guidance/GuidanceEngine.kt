@@ -138,7 +138,8 @@ class GuidanceEngine private constructor(
 
     fun setSecondsLeft(seconds: Double, from: Double) {
         if (!(seconds.isFinite() && seconds >= 0.0 && from.isFinite() && from >= 0.0 && totalMetres - from > 1.0)) return
-        expectedTravelSeconds = seconds * totalMetres / (totalMetres - from)
+        val scaled = seconds * totalMetres / (totalMetres - from)
+        if (scaled.isFinite()) expectedTravelSeconds = scaled
     }
 
     fun takeOver(from: GuidanceEngine, at: Coordinate, askedAt: MonotonicInstant? = null) {
@@ -151,7 +152,11 @@ class GuidanceEngine private constructor(
 
     fun update(fix: LocationFix): GuidanceUpdate {
         var result = evaluate(fix)
-        if (result.snapshot.measurementAt == null) {
+        val initialOffRouteHold = lastOnRoute == null &&
+            offRouteCount in 1 until configuration.offRouteFixes &&
+            result.snapshot.state == NavigationState.Active &&
+            result.snapshot.step == null
+        if (result.snapshot.measurementAt == null && !initialOffRouteHold) {
             result = result.copy(snapshot = result.snapshot.copy(measurementAt = fix.observedAt))
         }
         lastSnapshot = result.snapshot
@@ -281,19 +286,23 @@ class GuidanceEngine private constructor(
             maneuver = next.maneuver,
             roundaboutExit = next.exitNumber,
             roundaboutDirection = next.roundaboutDirection,
-            distanceMetres = maxOf(distance, 0.0).roundToInt(),
+            distanceMetres = safeMetres(distance),
             roadText = next.road,
             sequence = index,
             roundaboutAngleDegrees = next.roundaboutAngleDegrees,
             roundaboutPhase = phase
         )
+        val rawRemainingSeconds = if (totalMetres > 0.0) expectedTravelSeconds * remaining / totalMetres else 0.0
         return snapshot(NavigationState.Active, instant).copy(
             step = step,
             followingStep = following(index),
-            remainingMetres = remaining.roundToInt(),
-            remainingSeconds = if (totalMetres > 0.0) (expectedTravelSeconds * remaining / totalMetres).roundToInt() else 0
+            remainingMetres = safeMetres(remaining),
+            remainingSeconds = safeMetres(rawRemainingSeconds)
         )
     }
+
+    private fun safeMetres(value: Double): Int =
+        if (value.isFinite()) value.coerceIn(0.0, Int.MAX_VALUE.toDouble()).roundToInt() else 0
 
     private fun following(index: Int): GuidanceStep? {
         val current = maneuvers[index]
@@ -307,7 +316,7 @@ class GuidanceEngine private constructor(
             maneuver = next.maneuver,
             roundaboutExit = next.exitNumber,
             roundaboutDirection = next.roundaboutDirection,
-            distanceMetres = maxOf(gap, 0.0).roundToInt(),
+            distanceMetres = safeMetres(gap),
             roadText = next.road,
             sequence = after
         )
@@ -330,8 +339,12 @@ class GuidanceEngine private constructor(
                 continue
             }
             val cues = ManeuverClassifier.cues(instructions)
-            val ring = roundabout(polyline, along, result.lastOrNull()?.along ?: 0.0, next - along, configuration.drivingSide)
             val unreadable = cues.kind == null && cues.side == null
+            val ring = if (cues.kind == ManeuverClassifier.Kind.ROUNDABOUT || unreadable) {
+                roundabout(polyline, along, result.lastOrNull()?.along ?: 0.0, next - along, configuration.drivingSide)
+            } else {
+                null
+            }
             val ringInLine = unreadable &&
                 (ring != null && ring.entry <= along - 10.0) &&
                 leavesAgainstCirculation(polyline, along, next - along, configuration.drivingSide)

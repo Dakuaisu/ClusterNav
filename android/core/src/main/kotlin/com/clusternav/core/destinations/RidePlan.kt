@@ -33,10 +33,11 @@ data class RidePlanList(
 ) {
     fun save(plan: RidePlan): Pair<RidePlanList, Boolean> {
         val cleanName = normaliseName(plan)
-        val clean = plan.copy(name = cleanName, stops = plan.cappedStops)
         val replaces = items.any { it.name.equals(cleanName, ignoreCase = true) }
         if (!replaces && items.size >= MAX_PLANS) return this to false
         val remaining = items.filterNot { it.name.equals(cleanName, ignoreCase = true) }
+        val uniqueId = if (remaining.any { it.id == plan.id }) UUID.randomUUID().toString() else plan.id
+        val clean = plan.copy(id = uniqueId, name = cleanName, stops = plan.cappedStops)
         return copy(items = listOf(clean) + remaining) to true
     }
 

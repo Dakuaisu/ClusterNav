@@ -96,7 +96,19 @@ data class PackCells(val runs: List<List<Int>>) {
     fun contains(place: Coordinate): Boolean {
         val row = minOf(((place.latitude + 90.0) * 4.0).toInt(), ROWS - 1)
         val column = minOf(((place.longitude + 180.0) * 4.0).toInt(), COLUMNS - 1)
-        return runs.any { it[0] == row && column in it[1]..it[2] }
+        var lo = 0
+        var hi = runs.lastIndex
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            val run = runs[mid]
+            val r = run[0]
+            when {
+                r < row || (r == row && run[2] < column) -> lo = mid + 1
+                r > row || (r == row && run[1] > column) -> hi = mid - 1
+                else -> return true
+            }
+        }
+        return false
     }
 
     val count: Int get() = runs.sumOf { it[2] - it[1] + 1 }
@@ -319,7 +331,16 @@ data class PackCatalogue(
                     val text = baseElement.takeIf { it.isString }?.content ?: throw PackCatalogueProblem.Corrupt()
                     if (!text.startsWith("https://") || !text.endsWith("/")) throw PackCatalogueProblem.Corrupt()
                     val uri = runCatching { URI(text) }.getOrNull()
-                    if (uri == null || uri.host.isNullOrBlank()) throw PackCatalogueProblem.Corrupt()
+                    if (uri == null ||
+                        !uri.scheme.equals("https", ignoreCase = true) ||
+                        uri.host.isNullOrBlank() ||
+                        uri.userInfo != null ||
+                        uri.rawQuery != null ||
+                        uri.rawFragment != null ||
+                        uri.rawPath?.contains("..") == true
+                    ) {
+                        throw PackCatalogueProblem.Corrupt()
+                    }
                     text
                 }
                 else -> throw PackCatalogueProblem.Corrupt()

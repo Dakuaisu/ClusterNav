@@ -33,7 +33,7 @@ internal object SpanishInstruction {
     private val slightRegex = Regex("\\b(abierta|amplia|levemente|ligeramente)\\b")
     private val turnRegex = Regex("\\b(gira|dobla|vuelta|curva)\\b")
     private val dirigeteRegex = Regex("^\\s*dirigete\\b")
-    private val exitRegex = Regex("(\\w+|\\d\\.[aª]) salida\\b")
+    private val exitRegex = Regex("(\\w+|\\d\\.?(?:[aª]|ra|da|ta|ma|va)) salida\\b")
     private val numericExitRegex = Regex("(\\d)\\.?(?:[aª]|ra|da|ta|ma|va)")
     private val roadMarkerRegex = Regex(" (por(?! la (derecha|izquierda|\\S+ salida)\\b)|hacia|en direcci[oó]n a) |\\bincorp[oó]ra(te|rte) a ", RegexOption.IGNORE_CASE)
     private val roadKeepRegex = Regex("por |incorp", RegexOption.IGNORE_CASE)

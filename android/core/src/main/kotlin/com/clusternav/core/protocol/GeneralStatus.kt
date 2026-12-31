@@ -41,14 +41,14 @@ object GeneralStatusEncoder {
         b[2] = (fields.signal and 0x07).toByte()
         when (profile) {
             GeneralStatusProfile.LEGACY_55 -> {
-                b[1] = (((bars and 0x07) shl 3) or (fields.callState.raw and 0x0F)).toByte()
+                b[1] = (((bars.coerceAtMost(7) and 0x07) shl 3) or (fields.callState.raw and 0x07)).toByte()
                 b[3] = if (fields.callState == ClusterCallState.ACTIVE) 1 else 0
                 b[4] = if (fields.callState == ClusterCallState.ACTIVE) 0 else 1
                 putCaller(fields, b, flag = 18, lengthOffset = 20, offset = 21, max = 30)
                 b[53] = (fields.heartbeat and 0xFF).toByte()
             }
             GeneralStatusProfile.V2_89 -> {
-                b[1] = (((minOf(bars and 0xFF, 3) and 3) shl 4) or (fields.callState.raw and 0x0F)).toByte()
+                b[1] = (((bars.coerceAtMost(3) and 0x03) shl 4) or (fields.callState.raw and 0x0F)).toByte()
                 putCaller(fields, b, flag = 18, lengthOffset = 19, offset = 20, max = 32)
                 b[54] = (fields.heartbeat and 0xFF).toByte()
                 val model = utf8Prefix(cleaned(fields.phoneModel), MODEL_MAX_BYTES)

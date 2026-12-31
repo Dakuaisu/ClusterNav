@@ -16,7 +16,8 @@ data class RideAbout(
     val isFree: Boolean = false,
     val inGroup: Boolean = false
 ) {
-    val cleanTitle: String? = title?.takeIf { it.isNotEmpty() }?.take(RideDestination.MAX_LABEL_LENGTH)
+    val cleanTitle: String?
+        get() = title?.takeIf { it.isNotEmpty() }?.take(RideDestination.MAX_LABEL_LENGTH)
 }
 
 @Serializable
@@ -113,7 +114,7 @@ class RideAccumulator(
     companion object {
         const val MAX_ACCURACY = 25.0
         val MAX_GAP: Duration = 120.seconds
-        const val MAX_SPEED = 45.0
+        const val MAX_SPEED = 85.0
         const val MIN_STEP = 5.0
     }
 }
@@ -267,15 +268,22 @@ data class RideHistoryArchive(
         )
     }
 
-    fun removing(ride: RideSummary): RideHistoryArchive {
+    fun removing(ride: RideSummary, remainingLongestMetres: Double? = null): RideHistoryArchive {
         if (ride.id !in ids) return this
         val d = if (ride.estimatedMetres.isFinite()) maxOf(ride.estimatedMetres, 0.0) else 0.0
         val s = if (ride.activeSeconds.isFinite()) maxOf(ride.activeSeconds, 0.0) else 0.0
+        val nextRides = (rides - 1).coerceAtLeast(0)
+        val nextMetres = (metres - d).coerceAtLeast(0.0)
         return RideHistoryArchive(
-            rides = (rides - 1).coerceAtLeast(0),
-            metres = (metres - d).coerceAtLeast(0.0),
+            rides = nextRides,
+            metres = nextMetres,
             seconds = (seconds - s).coerceAtLeast(0.0),
-            longestMetres = if (rides <= 1) 0.0 else longestMetres,
+            longestMetres = when {
+                nextRides == 0 -> 0.0
+                remainingLongestMetres != null && remainingLongestMetres.isFinite() ->
+                    remainingLongestMetres.coerceIn(0.0, nextMetres)
+                else -> minOf(longestMetres, nextMetres)
+            },
             ids = ids.filterNot { it == ride.id }
         )
     }
@@ -307,15 +315,17 @@ data class RideHistoryEntry(
         }
 
     val startedAtMs: Long
-        get() = summary?.startedAtMs ?: track?.startedAtMs ?: 0L
+        get() = summary?.startedAtMs?.takeIf { it > 0L } ?: track?.startedAtMs?.takeIf { it > 0L } ?: 0L
 
     val estimatedMetres: Double
         get() = summary?.estimatedMetres ?: track?.distanceMetres ?: 0.0
 
     val activeSeconds: Double
         get() = summary?.activeSeconds ?: run {
+            val start = startedAtMs
+            if (start <= 0L) return@run 0.0
             val end = track?.endedAtMs ?: return@run 0.0
-            ((end - startedAtMs) / 1000.0).coerceAtLeast(0.0)
+            ((end - start) / 1000.0).coerceAtLeast(0.0)
         }
 
     val highestMetres: Double?
@@ -353,19 +363,23 @@ data class HistoryMetrics(
     val longestMetres: Double
 ) {
     companion object {
+        private fun cleanMetric(value: Double): Double =
+            if (value.isFinite() && value >= 0.0) value else 0.0
+
         fun compute(rides: List<RideSummary>): HistoryMetrics = HistoryMetrics(
             rideCount = rides.size,
-            totalMetres = rides.sumOf { it.estimatedMetres },
-            totalSeconds = rides.sumOf { it.activeSeconds },
-            longestMetres = rides.maxOfOrNull { it.estimatedMetres } ?: 0.0
+            totalMetres = rides.sumOf { cleanMetric(it.estimatedMetres) },
+            totalSeconds = rides.sumOf { cleanMetric(it.activeSeconds) },
+            longestMetres = rides.maxOfOrNull { cleanMetric(it.estimatedMetres) } ?: 0.0
         )
 
         fun computeEntries(entries: List<RideHistoryEntry>, archive: RideHistoryArchive = RideHistoryArchive()): HistoryMetrics {
-            val unarchived = entries.filter { it.id !in archive.ids }
+            val readable = entries.filter { !(it.summary == null && it.track?.unreadable == true) }
+            val unarchived = readable.filter { it.id !in archive.ids }
             val count = archive.rides + unarchived.size
-            val metres = archive.metres + unarchived.sumOf { it.estimatedMetres }
-            val seconds = archive.seconds + unarchived.sumOf { it.activeSeconds }
-            val longest = maxOf(archive.longestMetres, unarchived.maxOfOrNull { it.estimatedMetres } ?: 0.0)
+            val metres = cleanMetric(archive.metres) + unarchived.sumOf { cleanMetric(it.estimatedMetres) }
+            val seconds = cleanMetric(archive.seconds) + unarchived.sumOf { cleanMetric(it.activeSeconds) }
+            val longest = maxOf(cleanMetric(archive.longestMetres), unarchived.maxOfOrNull { cleanMetric(it.estimatedMetres) } ?: 0.0)
             return HistoryMetrics(count, metres, seconds, longest)
         }
     }

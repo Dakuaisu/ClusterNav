@@ -306,7 +306,15 @@ class SessionCoordinator(
     }
 
     fun clearForLinkRelease(complete: () -> Unit) {
-        if (linkRelease != null) return
+        val existing = linkRelease
+        if (existing != null) {
+            val previous = existing.complete
+            existing.complete = {
+                previous?.invoke()
+                complete()
+            }
+            return
+        }
         val currentPump = pump
         if (currentPump == null) {
             complete()
@@ -369,6 +377,7 @@ class SessionCoordinator(
     fun linkLost() {
         pump?.reset()
         pump = null
+        val pendingRelease = linkRelease
         linkRelease = null
         if (freshClearId != null && freshClearOutcome == null) {
             freshClearOutcome = DashboardDelivery.LINK_DOWN
@@ -379,6 +388,10 @@ class SessionCoordinator(
         clearAcknowledged = false
         delivery = DashboardDelivery.LINK_DOWN
         output = DashboardOutput.UNKNOWN_LINK_DOWN
+        pendingRelease?.complete?.let {
+            pendingRelease.complete = null
+            it()
+        }
     }
 
     private fun record(event: ClusterWriteEvent) {
@@ -391,7 +404,9 @@ class SessionCoordinator(
             is ClusterWriteEvent.Unhealthy -> DashboardDelivery.DELIVERY_UNCERTAIN
         }
         if ((event is ClusterWriteEvent.Failed && event.channel == ClusterChannel.NAVIGATION) ||
-            (event is ClusterWriteEvent.RejectedTooLarge && event.channel == ClusterChannel.NAVIGATION)
+            (event is ClusterWriteEvent.RejectedTooLarge && event.channel == ClusterChannel.NAVIGATION) ||
+            (event is ClusterWriteEvent.TimedOut && event.channel == ClusterChannel.NAVIGATION) ||
+            event is ClusterWriteEvent.Unhealthy
         ) {
             hasOpened = false
             words = null

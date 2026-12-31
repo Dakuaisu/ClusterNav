@@ -171,13 +171,14 @@ class CrashDetector(val tuning: CrashTuning = CrashTuning()) {
             } else {
                 null
             }
-            if (beforeAtNew != null) {
+            val newDrop = hasFreeFall()
+            if (beforeAtNew != null && (current.suspectedDrop || current.beforeSpeed == null || !newDrop)) {
                 candidate = Candidate(
                     startedAt = at,
                     peakAt = at,
                     peakG = total,
                     beforeSpeed = beforeAtNew.metresPerSecond,
-                    suspectedDrop = hasFreeFall(),
+                    suspectedDrop = newDrop,
                     referenceGravity = history.lastOrNull()?.gravity
                 )
             } else if (current.peakReported && (current.suspectedDrop || current.beforeSpeed == null)) {

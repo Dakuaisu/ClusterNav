@@ -61,6 +61,7 @@ class ClusterWritePump(
     private var clearRetryAt: MonotonicInstant? = null
     private var lastServed: ClusterChannel? = null
     private var consecutiveFailures = 0
+    private var pumping = false
 
     var stalled: Boolean = false
         private set
@@ -245,6 +246,8 @@ class ClusterWritePump(
         transport.canWrite(mode(channel))
 
     private fun pump() {
+        if (pumping) return
+        pumping = true
         try {
             while (!stalled && inFlight == null) {
                 val next = nextWrite() ?: break
@@ -285,12 +288,16 @@ class ClusterWritePump(
                     break
                 }
                 if (next.isClear) clearRetryAt = null
+                if (!waitsForCompletion && next.channel == ClusterChannel.NAVIGATION) {
+                    consecutiveFailures = 0
+                }
                 sentPackets += 1
                 if (!waitsForCompletion && next.isClear && continuation == null) {
                     onEvent?.invoke(ClusterWriteEvent.ClearHandedOff)
                 }
             }
         } finally {
+            pumping = false
             noteBlocked()
         }
     }
