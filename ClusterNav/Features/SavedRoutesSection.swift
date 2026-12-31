@@ -36,7 +36,7 @@ struct SavedRoutesSection: View {
         } header: {
             Text("GPX routes")
         } footer: {
-            Text("Follows the line in the file. Turns are worked out from its shape, so there are no road names. Sharing sends the whole line, which may begin at your home; the menu can leave out both ends.")
+            Text("Follows the line in the file. Turns are worked out from its shape, so there are no road names. Review what to include before sharing a route.")
         }
     }
 
@@ -55,6 +55,7 @@ private struct SavedRouteRow: View {
     let route: SavedRoute
     @State private var renaming = false
     @State private var newName = ""
+    @State private var reviewingShare = false
 
     var body: some View {
         HStack {
@@ -74,7 +75,14 @@ private struct SavedRouteRow: View {
                 .contentShape(Rectangle())
             }
             .accessibilityIdentifier("route-\(route.name)")
-            RowShareButton(file: SharedGPX(name: route.name) { [model] in model.routeFile(route.id, withoutEnds: false) })
+            Button { reviewingShare = true } label: {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.title3)
+                    .frame(width: RideTheme.parkedTarget, height: RideTheme.parkedTarget)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Share \(route.name)")
+            .accessibilityIdentifier("share-\(route.name)")
             RowMenu(name: route.name) {
                 if route.generated == true {
                     Button("Keep this round trip", systemImage: "bookmark") { model.routes.keepGenerated(route.id) }
@@ -83,12 +91,7 @@ private struct SavedRouteRow: View {
                 Button("Ride it in reverse", systemImage: "arrow.uturn.backward") {
                     model.rideRoute(SavedRouteRef(id: route.id, reversed: true))
                 }
-                if route.canShareWithoutEnds {
-                    let file = SharedGPX(name: route.name) { [model] in model.routeFile(route.id, withoutEnds: true) }
-                    ShareLink(item: file, preview: file.preview) {
-                        Label("Share without at least 500 m at each end", systemImage: "square.and.arrow.up")
-                    }
-                }
+                Button("Review sharing options", systemImage: "square.and.arrow.up") { reviewingShare = true }
                 Button("Rename", systemImage: "pencil") {
                     newName = route.name
                     renaming = true
@@ -97,11 +100,74 @@ private struct SavedRouteRow: View {
             }
         }
         .buttonStyle(.borderless)
+        .sheet(isPresented: $reviewingShare) { SavedRouteShareReview(route: route) }
         .swipeActions { Button("Remove", role: .destructive) { model.deleteRoute(route.id) } }
         .alert("Rename route", isPresented: $renaming) {
             TextField("Name", text: $newName)
             Button("Save") { model.routes.rename(route.id, to: newName) }
             Button("Cancel", role: .cancel) {}
         }
+    }
+}
+
+struct SavedRouteShareReview: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let route: SavedRoute
+    @State private(set) var hideEnds: Bool
+    @State private var canHideEnds: Bool?
+
+    init(route: SavedRoute) {
+        self.route = route
+        _hideEnds = State(initialValue: route.canShareWithoutEnds)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("What the file contains") {
+                    Text("The GPX contains the route name, line coordinates and included pins. It does not contain recorded ride times or measurements.")
+                }
+                Section("Choose what to share") {
+                    if let canHideEnds {
+                        if canHideEnds {
+                            Picker("Route", selection: $hideEnds) {
+                                Text("Hide at least 500 m around both ends").tag(true)
+                                Text("Share the whole route").tag(false)
+                            }
+                            .pickerStyle(.inline)
+                            .accessibilityIdentifier("routeShareChoice")
+                        } else {
+                            Text("Too little of this route remains to hide both ends. Only the whole route can be shared.")
+                        }
+                        Text("Hiding the ends does not make the route anonymous. Its name, pins and remaining shape can still reveal places.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        ShareLink(item: file, preview: file.preview) {
+                            Label("Share GPX", systemImage: "square.and.arrow.up")
+                        }
+                        .accessibilityIdentifier("confirmRouteShare")
+                    } else {
+                        ProgressView("Checking the route…")
+                    }
+                }
+            }
+            .rideListStyle()
+            .navigationTitle("Share route")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+            .onAppear {
+                let available = model.routeFile(route.id, withoutEnds: true) != nil
+                hideEnds = available
+                canHideEnds = available
+            }
+        }
+    }
+
+    private var file: SharedGPX {
+        let id = route.id, hiding = hideEnds
+        return SharedGPX(name: route.name) { [model] in model.routeFile(id, withoutEnds: hiding) }
     }
 }

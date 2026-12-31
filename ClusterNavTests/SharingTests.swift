@@ -53,6 +53,7 @@ struct SharingTests {
         await h.model.importRoute(from: try file(GPXExport.route(name: "Block", points: points, gaps: [], waypoints: [])))
         let route = try #require(h.model.routes.routes.first)
         #expect(route.distanceMetres > 4_500 && !route.canShareWithoutEnds)
+        #expect(!SavedRouteShareReview(route: route).hideEnds)
         #expect(h.model.routes.gpx(route.id, withoutEnds: true) == nil)
         #expect(RideHarness(storage: h.storage, defaults: h.defaults).model.routes.routes.first?.canShareWithoutEnds == false)
     }
@@ -68,6 +69,7 @@ struct SharingTests {
         let points = (0...100).map { Coordinate(latitude: 12.97 + Double($0) * 0.00045, longitude: 77.59)! }
         await h.model.importRoute(from: try file(GPXExport.route(name: "Hills", points: points, gaps: [], waypoints: [])))
         let route = try #require(h.model.routes.routes.first)
+        #expect(SavedRouteShareReview(route: route).hideEnds)
         let whole = try GPXFile.parse(Data(try #require(h.model.routes.gpx(route.id, withoutEnds: false)).utf8))
         let cut = try GPXFile.parse(Data(try #require(h.model.routes.gpx(route.id, withoutEnds: true)).utf8))
         #expect(whole.name == "Hills" && whole.points.count == 101 && cut.points[0].distance(to: points[0]) >= 499)
