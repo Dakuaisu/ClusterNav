@@ -432,7 +432,13 @@ class OwnNavigationController(
         } else {
             cancelPendingRoute()
             retireOperation()
-            _ui.value = _ui.value.copy(isSimulating = false)
+            _ui.value = _ui.value.copy(
+                isCalculating = false,
+                activeContext = null,
+                waitingForLocationPermission = false,
+                outsideOfflineMap = false,
+                isSimulating = false
+            )
         }
         waitingPlan = null
         location.release(LocationOwner.RIDE_TAB)
@@ -481,6 +487,10 @@ class OwnNavigationController(
                 stops = stops.take(Itinerary.MAX_STOPS),
                 inboxItemId = inboxItemId
             ),
+            isCalculating = false,
+            activeContext = null,
+            waitingForLocationPermission = false,
+            outsideOfflineMap = false,
             routeError = null,
             isSimulating = false
         )
@@ -544,6 +554,10 @@ class OwnNavigationController(
             destination = null,
             stops = emptyList(),
             candidates = emptyList(),
+            isCalculating = false,
+            activeContext = null,
+            waitingForLocationPermission = false,
+            outsideOfflineMap = false,
             routeError = null,
             routeApproach = null,
             nearestSkips = null,
@@ -934,6 +948,10 @@ class OwnNavigationController(
             phase = OwnRidePhase.FREE_RIDE,
             asksAboutFreeRide = false,
             freeRideMessage = null,
+            isCalculating = false,
+            activeContext = null,
+            waitingForLocationPermission = false,
+            outsideOfflineMap = false,
             isSimulating = false,
             freeRide = FreeRideState(
                 rideId = rideId,
@@ -1166,7 +1184,7 @@ class OwnNavigationController(
                 }
                 onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.RouteRequest(denial))
                 restorePreviewInboxItem()
-                _ui.value = _ui.value.copy(isSimulating = false)
+                _ui.value = _ui.value.copy(isCalculating = false, isSimulating = false)
                 return
             }
         }

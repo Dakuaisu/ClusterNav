@@ -456,4 +456,106 @@ class RouteRequestCoalescingTests {
             h2.close()
         }
     }
+
+    @Test
+    fun backProposeFreeRideStopAndDeniedClearSpinnerContextAndUnlockBenchTools() {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val started = java.util.concurrent.CountDownLatch(1)
+        val engine = FakeRawRouteEngine {
+            started.countDown()
+            gate.await(2, java.util.concurrent.TimeUnit.SECONDS)
+            FakeRawRouteEngine.valhallaRouteJson(street = "Late Route")
+        }
+        val h = Harness(engine)
+        try {
+            h.sendFix(28.6000, 77.2000)
+            val dest = RideDestination(coordinate = Coordinate.of(28.6100, 77.2050)!!, label = "Dest", provenance = DestinationProvenance.MANUAL)
+
+            // 1. cancelDestination() while calculating clears spinner & context and ignores late response
+            h.controller.planTo(dest)
+            assertTrue(started.await(2, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue(h.controller.ui.value.isCalculating)
+            h.controller.cancelDestination()
+            val afterCancel = h.controller.ui.value
+            assertTrue("isCalculating must be false after cancelDestination", !afterCancel.isCalculating)
+            assertEquals("activeContext must be null after cancelDestination", null, afterCancel.activeContext)
+            assertTrue(!afterCancel.waitingForLocationPermission)
+            assertTrue(!afterCancel.outsideOfflineMap)
+            assertTrue(!afterCancel.isSimulating)
+            gate.countDown()
+            Thread.sleep(50)
+            h.scope.runCurrent()
+            assertEquals(OwnRidePhase.IDLE, h.controller.ui.value.phase)
+            assertTrue(h.controller.ui.value.candidates.isEmpty())
+
+            // 2. propose() while calculating clears spinner & flags
+            h.clock.advance(3.seconds)
+            val g2 = java.util.concurrent.CountDownLatch(1)
+            val s2 = java.util.concurrent.CountDownLatch(1)
+            val h2 = Harness(FakeRawRouteEngine {
+                s2.countDown()
+                g2.await(2, java.util.concurrent.TimeUnit.SECONDS)
+                FakeRawRouteEngine.valhallaRouteJson(street = "Late 2")
+            })
+            try {
+                h2.sendFix(28.6000, 77.2000)
+                h2.controller.planTo(dest)
+                assertTrue(s2.await(2, java.util.concurrent.TimeUnit.SECONDS))
+                h2.controller.propose(dest.coordinate, "Other")
+                val u = h2.controller.ui.value
+                assertTrue("isCalculating must be false after propose", !u.isCalculating)
+                assertEquals(null, u.activeContext)
+                assertTrue(!u.waitingForLocationPermission && !u.outsideOfflineMap && !u.isSimulating)
+                g2.countDown()
+            } finally {
+                h2.close()
+            }
+
+            // 3. startFreeRide() while calculating clears spinner & flags
+            val g3 = java.util.concurrent.CountDownLatch(1)
+            val s3 = java.util.concurrent.CountDownLatch(1)
+            val h3 = Harness(FakeRawRouteEngine {
+                s3.countDown()
+                g3.await(2, java.util.concurrent.TimeUnit.SECONDS)
+                FakeRawRouteEngine.valhallaRouteJson(street = "Late 3")
+            })
+            try {
+                h3.sendFix(28.6000, 77.2000)
+                h3.controller.planTo(dest)
+                assertTrue(s3.await(2, java.util.concurrent.TimeUnit.SECONDS))
+                h3.controller.startFreeRide(recording = false)
+                val u = h3.controller.ui.value
+                assertTrue("isCalculating must be false after startFreeRide", !u.isCalculating)
+                assertEquals(null, u.activeContext)
+                assertTrue(!u.waitingForLocationPermission && !u.outsideOfflineMap && !u.isSimulating)
+                g3.countDown()
+                h3.controller.endRide()
+            } finally {
+                h3.close()
+            }
+
+            // 4. stop() while calculating clears spinner & flags
+            val g4 = java.util.concurrent.CountDownLatch(1)
+            val s4 = java.util.concurrent.CountDownLatch(1)
+            val h4 = Harness(FakeRawRouteEngine {
+                s4.countDown()
+                g4.await(2, java.util.concurrent.TimeUnit.SECONDS)
+                FakeRawRouteEngine.valhallaRouteJson(street = "Late 4")
+            })
+            try {
+                h4.sendFix(28.6000, 77.2000)
+                h4.controller.planTo(dest)
+                assertTrue(s4.await(2, java.util.concurrent.TimeUnit.SECONDS))
+                h4.controller.stop()
+                val u = h4.controller.ui.value
+                assertTrue("isCalculating must be false after stop", !u.isCalculating)
+                assertEquals(null, u.activeContext)
+                g4.countDown()
+            } finally {
+                h4.close()
+            }
+        } finally {
+            h.close()
+        }
+    }
 }
