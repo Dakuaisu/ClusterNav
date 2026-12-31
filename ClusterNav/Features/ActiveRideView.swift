@@ -237,7 +237,8 @@ struct ActiveRideView: View {
                     Label("Faster route, saves ~\(offer.minutes) min", systemImage: "arrow.triangle.branch")
                         .font(.headline)
                     if let detail = Self.detail(offer.option) {
-                        Text(detail).font(.subheadline).foregroundStyle(.white.opacity(0.75)).lineLimit(2)
+                        Text(detail).font(.subheadline).foregroundStyle(.white.opacity(0.75))
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     if model.switchesToFasterRoutes {
                         Text("Switching soon, unless you cancel").font(.subheadline.weight(.semibold))
