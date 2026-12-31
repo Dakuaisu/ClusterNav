@@ -21,9 +21,11 @@ final class VaultNavigationUITests: XCTestCase {
         documents.tap()
         let unlock = app.buttons["vaultUnlockButton"]
         XCTAssertTrue(unlock.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS '2 minutes' AND label CONTAINS 'inactive'")).firstMatch.exists)
         unlock.tap()
         let empty = app.staticTexts["vaultEmptyState"]
         XCTAssertTrue(empty.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS '15 MiB' AND label CONTAINS '20'")).firstMatch.exists)
         let lock = app.buttons["vaultLockButton"]
         XCTAssertTrue(lock.waitForExistence(timeout: 10))
         lock.tap()

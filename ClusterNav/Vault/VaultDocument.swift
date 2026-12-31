@@ -13,6 +13,14 @@ struct VaultDocument: Codable, Equatable, Identifiable, Sendable {
             case .other: "Other"
             }
         }
+
+        var explanation: String {
+            switch self {
+            case .registration: "RC — registration certificate"
+            case .puc: "PUC — pollution under control certificate"
+            default: title
+            }
+        }
     }
 
     enum ContentType: String, Codable, Sendable { case pdf = "application/pdf", image = "image/jpeg" }
@@ -24,6 +32,12 @@ struct VaultDocument: Codable, Equatable, Identifiable, Sendable {
     let added: Date
     let contentType: ContentType
     let size: Int
+
+    func expiryDescription(now: Date, calendar: Calendar = .current) -> String {
+        guard let expiry else { return "No expiry" }
+        let date = expiry.formatted(date: .abbreviated, time: .omitted)
+        return calendar.startOfDay(for: expiry) < calendar.startOfDay(for: now) ? "Expired \(date)" : "Expires \(date)"
+    }
 }
 
 enum VaultError: Error, Equatable {
