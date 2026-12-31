@@ -106,6 +106,26 @@ struct RouteTransactionTests {
         #expect(h.spy.routeRequests == 2 && h.spy.discarded.count == 1)
     }
 
+    @Test func changedLocationPermissionBlocksStartBeforeAndAfterItsPositionCheck() {
+        h.model.locationAccuracyAuthorization = { .fullAccuracy }
+        h.model.propose(h.office, label: "Office")
+        h.model.confirmDestination(label: "Office", saveAsFavourite: false)
+        h.spy.pendingRoute?(.success(h.spy.options))
+        h.model.locationAccuracyAuthorization = { .reducedAccuracy }
+        h.model.startNavigation()
+        guard case .blocked(let approximate) = h.model.startStatus else { Issue.record("expected precise location warning"); return }
+        #expect(approximate.contains("Precise Location") && h.spy.committed.isEmpty)
+
+        h.model.locationAccuracyAuthorization = { .fullAccuracy }
+        h.spy.holdStartChecks = true
+        h.model.startNavigation()
+        #expect(h.model.startStatus == .checking)
+        h.model.locationAuthorization = { .restricted }
+        h.spy.heldStartCheck?(.ready)
+        guard case .blocked(let restricted) = h.model.startStatus else { Issue.record("expected restricted location warning"); return }
+        #expect(restricted.contains("restricted") && h.spy.committed.isEmpty)
+    }
+
     @Test func startWaitsForTheRouteWithTheNewChoices() {
         h.model.propose(h.office, label: "Office")
         h.model.confirmDestination(label: "Office", saveAsFavourite: false)

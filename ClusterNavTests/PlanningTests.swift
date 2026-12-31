@@ -42,6 +42,9 @@ struct PlanningTests {
         #expect(!h.model.rehearsalCanShowTurns)
         fix(1, accuracy: 10)
         #expect(!h.model.rehearsalCanShowTurns)
+        fix(0, accuracy: 10)
+        h.model.locationAccuracyAuthorization = { .reducedAccuracy }
+        #expect(!h.model.rehearsalCanShowTurns)
     }
 
     @Test func simulatedRehearsalDoesNotNeedARealPosition() {

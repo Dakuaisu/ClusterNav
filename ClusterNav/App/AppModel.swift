@@ -1404,7 +1404,8 @@ final class AppModel {
     var rehearsalCanShowTurns: Bool {
         guard case .preview = stage else { return false }
         if mode == .simulation { return true }
-        guard locationAuthorization() == .authorizedWhenInUse || locationAuthorization() == .authorizedAlways,
+        guard locationAccessProblem() == nil,
+              locationAuthorization() == .authorizedWhenInUse || locationAuthorization() == .authorizedAlways,
               let fix = provider?.lastFix else { return false }
         let now = clock.now
         return now >= fix.measuredAt && now < fix.expiresAt
@@ -2218,12 +2219,29 @@ final class AppModel {
             startStatus = .blocked("This route is more than two minutes old. Recalculate before starting.")
             return
         }
+        if let problem = locationAccessProblem() {
+            startStatus = .blocked(problem)
+            return
+        }
+        if locationAuthorization() == .notDetermined {
+            askForLocation()
+            startStatus = .blocked("Location finds your position for navigation. Respond to the iOS request, then tap Start again.")
+            return
+        }
         startStatus = .checking
         provider.checkStart(proposal.handle) { [weak self] check in
             guard let self, self.proposal?.handle == proposal.handle, case .preview = self.stage,
                   startStatus == .checking, !self.previewExpired else { return }
             switch check {
             case .ready:
+                if let problem = locationAccessProblem() {
+                    startStatus = .blocked(problem)
+                    return
+                }
+                guard locationAuthorization() != .notDetermined else {
+                    startStatus = .blocked("Location access is needed. Tap Start to request it again.")
+                    return
+                }
                 commitStart(proposal, pending: pending)
             case .noCurrentFix:
                 startStatus = .blocked("No current GPS fix. Move to open sky and tap Start again.")
