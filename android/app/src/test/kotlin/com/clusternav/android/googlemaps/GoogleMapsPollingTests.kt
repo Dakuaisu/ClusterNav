@@ -245,4 +245,76 @@ class GoogleMapsPollingTests {
         assertTrue("Restarting mode must keep moved-past turn cleared", coordinator.intent is DashboardIntent.Clear)
         bridge.stop()
     }
+
+    @Test
+    fun newKeyEmptyPollAfterDisconnectAndTransientClearDoNotReviveStaleTurn() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val clock = ManualClock(initialWallMs = 1_767_000_000_000L)
+        val coordinator = SessionCoordinator(clock, SessionConfiguration(freshness = 5.seconds))
+        val location = AndroidLocationSource(app, clock)
+        val scope = TestScope(StandardTestDispatcher())
+        var activeList: List<ExtractedNotification> = listOf(
+            navNotification("200 m", "Turn left onto High St", clock.wallNowMs, subText = "10 min · 3.1 km · 14:30").let {
+                it.copy(raw = it.raw.copy(notificationKey = "k1"))
+            }
+        )
+        val bridge = GoogleMapsBridge(
+            context = app,
+            clock = clock,
+            coordinator = coordinator,
+            drivingSideProvider = { DrivingSide.LEFT },
+            scope = scope,
+            activeNotificationsProvider = { activeList },
+            accessCheckProvider = { true },
+            locationSource = location
+        )
+
+        bridge.start()
+        assertTrue(coordinator.intent is DashboardIntent.Guidance)
+
+        // Become stale after 180 s unchanged.
+        clock.advance(180.seconds)
+        scope.advanceTimeBy(2_000L)
+        scope.runCurrent()
+        assertTrue(coordinator.intent is DashboardIntent.Clear)
+
+        // 1. New notification key with identical turn/road/distance must NOT revive it.
+        val sameTurnNewKey = navNotification("200 m", "Turn left onto High St", clock.wallNowMs, subText = "9 min · 2.8 km · 14:30").let {
+            it.copy(raw = it.raw.copy(notificationKey = "k2"))
+        }
+        activeList = listOf(sameTurnNewKey)
+        bridge.onNotificationPosted(sameTurnNewKey.raw, null)
+        scope.runCurrent()
+        assertTrue("New notification key must not revive stale turn", coordinator.intent is DashboardIntent.Clear)
+
+        // 2. Empty poll during/after listener interruption must NOT clear freshness guard.
+        bridge.onListenerDisconnected()
+        scope.runCurrent()
+        activeList = emptyList()
+        scope.advanceTimeBy(2_000L)
+        scope.runCurrent()
+        assertTrue(coordinator.intent is DashboardIntent.Clear)
+        activeList = listOf(sameTurnNewKey)
+        bridge.onNotificationPosted(sameTurnNewKey.raw, null)
+        scope.runCurrent()
+        assertTrue("Replay after listener interruption must stay cleared", coordinator.intent is DashboardIntent.Clear)
+
+        // 3. Transient unrecognized Clear must NOT clear freshness guard.
+        val transient = navNotification("200 m", "Head southwest", clock.wallNowMs, subText = "9 min · 2.8 km · 14:30")
+        bridge.onNotificationPosted(transient.raw, null)
+        scope.runCurrent()
+        assertTrue(coordinator.intent is DashboardIntent.Clear)
+        bridge.onNotificationPosted(sameTurnNewKey.raw, null)
+        scope.runCurrent()
+        assertTrue("Replay after transient Clear must stay cleared", coordinator.intent is DashboardIntent.Clear)
+
+        // 4. Genuine distance change renews guidance.
+        val changed = navNotification("150 m", "Turn left onto High St", clock.wallNowMs, subText = "9 min · 2.8 km · 14:30")
+        activeList = listOf(changed)
+        bridge.onNotificationPosted(changed.raw, null)
+        scope.runCurrent()
+        assertTrue("Changed distance must renew guidance", coordinator.intent is DashboardIntent.Guidance)
+        bridge.stop()
+    }
 }

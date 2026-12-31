@@ -73,8 +73,8 @@ class GoogleMapsBridge(
     private val coordinator: SessionCoordinator,
     private val drivingSideProvider: () -> DrivingSide,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
-    private val activeNotificationsProvider: () -> List<ExtractedNotification> = {
-        ClusterNotificationListener.activeNotificationsProvider?.invoke().orEmpty()
+    private val activeNotificationsProvider: () -> List<ExtractedNotification>? = {
+        ClusterNotificationListener.activeNotificationsProvider?.invoke()
     },
     private val accessCheckProvider: () -> Boolean = {
         NotificationAccessHelper.isGranted(context)
@@ -134,6 +134,7 @@ class GoogleMapsBridge(
     private var generation = RouteGeneration(0)
     private var activeNavNotificationKey: String? = null
     private var lastRawNotification: RawNavigationNotification? = null
+    private var listenerInterrupted = false
 
     override fun start() {
         active = true
@@ -181,11 +182,14 @@ class GoogleMapsBridge(
 
     fun pollActiveOnce() {
         if (!active) return
-        if (!accessCheckProvider()) {
+        if (!accessCheckProvider() || listenerInterrupted) {
             clearDashboard(GoogleMapsClearCause.LISTENER_DISCONNECTED)
             return
         }
-        val activeItems = activeNotificationsProvider()
+        val activeItems = activeNotificationsProvider() ?: run {
+            clearDashboard(GoogleMapsClearCause.LISTENER_DISCONNECTED)
+            return
+        }
         val match = activeItems.firstNotNullOfOrNull { item ->
             val parsed = GoogleMapsNotificationParser.parse(
                 notification = item.raw,
@@ -197,8 +201,6 @@ class GoogleMapsBridge(
         }
         if (match == null) {
             if (lastRawNotification != null || freshnessGuard.hasActiveTurn) {
-                freshnessGuard.clear()
-                activeNavNotificationKey = null
                 lastRawNotification = null
                 clearDashboard(GoogleMapsClearCause.REMOVED)
             }
@@ -439,6 +441,7 @@ class GoogleMapsBridge(
 
     private fun handleNotificationPosted(raw: RawNavigationNotification, iconPngBytes: ByteArray? = null) {
         if (!active) return
+        listenerInterrupted = false
         val result = GoogleMapsNotificationParser.parse(
             notification = raw,
             drivingSide = drivingSideProvider(),
@@ -502,7 +505,6 @@ class GoogleMapsBridge(
         when (result) {
             GoogleMapsParseResult.Ignored -> Unit
             is GoogleMapsParseResult.Clear -> {
-                freshnessGuard.clear()
                 clearDashboard(result.cause)
             }
             is GoogleMapsParseResult.Turn -> publishTurn(notificationKey, postedAtWallMs, result)
@@ -552,8 +554,15 @@ class GoogleMapsBridge(
         }
     }
 
+    fun onListenerConnected() {
+        scope.launch {
+            listenerInterrupted = false
+        }
+    }
+
     fun onListenerDisconnected() {
         scope.launch {
+            listenerInterrupted = true
             if (!active) return@launch
             clearDashboard(GoogleMapsClearCause.LISTENER_DISCONNECTED)
         }

@@ -12,7 +12,6 @@ import kotlin.time.Duration.Companion.seconds
 class GoogleMapsFreshnessGuard(
     private val maxUnchanged: Duration = DEFAULT_MAX_UNCHANGED
 ) {
-    private var lastKey: String? = null
     private var lastSignature: String? = null
     private var lastChangedAt: MonotonicInstant? = null
     private var lastStepMetres: Int? = null
@@ -43,8 +42,7 @@ class GoogleMapsFreshnessGuard(
             append('|')
             append(parsed.step?.roadText.orEmpty())
         }
-        if (lastChangedAt == null || key != lastKey || signature != lastSignature) {
-            lastKey = key
+        if (lastChangedAt == null || signature != lastSignature) {
             lastSignature = signature
             lastChangedAt = now - postedAge.coerceAtLeast(Duration.ZERO)
             lastStepMetres = parsed.step?.distanceMetres
@@ -85,7 +83,6 @@ class GoogleMapsFreshnessGuard(
     }
 
     fun clear() {
-        lastKey = null
         lastSignature = null
         lastChangedAt = null
         lastStepMetres = null

@@ -105,4 +105,27 @@ class GoogleMapsFreshnessGuardTests {
         )
         assertNull(guard.check(clock.now, start, 10.0))
     }
+
+    @Test
+    fun newNotificationKeyDoesNotReviveStaleOrMovedPastTurn() {
+        val clock = ManualClock()
+        val guard = GoogleMapsFreshnessGuard()
+        val start = Coordinate.of(28.6000, 77.2000)!!
+
+        guard.onTurn("k1", turn(200, road = "NH 48"), clock.now, start, 10.0)
+        clock.advance(180.seconds)
+        assertEquals(GoogleMapsClearCause.STALE_UNCHANGED, guard.check(clock.now, start, 10.0))
+
+        // Re-posting the identical turn under a brand-new key must stay stale.
+        guard.onTurn("k2", turn(200, road = "NH 48"), clock.now, start, 10.0)
+        assertEquals(GoogleMapsClearCause.STALE_UNCHANGED, guard.check(clock.now, start, 10.0))
+
+        // Changing distance renews it; moving past turn clears it; a new key must stay MOVED_PAST_TURN.
+        guard.onTurn("k2", turn(150, road = "NH 48"), clock.now, start, 10.0)
+        assertNull(guard.check(clock.now, start, 10.0))
+        val far = Coordinate.of(28.6030, 77.2000)!!
+        assertEquals(GoogleMapsClearCause.MOVED_PAST_TURN, guard.check(clock.now, far, 10.0))
+        guard.onTurn("k3", turn(150, road = "NH 48"), clock.now, far, 10.0)
+        assertEquals(GoogleMapsClearCause.MOVED_PAST_TURN, guard.check(clock.now, far, 10.0))
+    }
 }
