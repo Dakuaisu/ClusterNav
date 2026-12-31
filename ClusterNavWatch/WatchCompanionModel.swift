@@ -18,7 +18,7 @@ final class WatchCompanionModel {
         connection.onReachability = { [weak self] in self?.reachable = $0 }
         connection.onFailure = { [weak self] id in
             guard let self, snapshot?.currentCrash(at: Date())?.id == id else { return }
-            actionMessage = "Could not reach the phone. Check the phone."
+            actionMessage = "Couldn't reach the phone. Check when safe."
         }
         connection.start()
     }
@@ -26,13 +26,13 @@ final class WatchCompanionModel {
     func okay(_ id: UUID) {
         let now = Date()
         guard snapshot?.currentCrash(at: now)?.id == id else {
-            actionMessage = "Phone status is out of date. Check the phone."
+            actionMessage = "Phone status is out of date. Check when safe."
             return
         }
         if connection.sendOkay(WatchOkay(incident: id, sentAt: now)) {
-            actionMessage = "Request sent. Check the phone."
+            actionMessage = "Request sent. Check phone when safe."
         } else {
-            actionMessage = "Phone not reachable. Check the phone."
+            actionMessage = "Phone not reachable. Check when safe."
         }
     }
 

@@ -9,7 +9,7 @@ struct WatchRideView: View {
             ScrollView {
                 VStack(spacing: 8) {
                     content(at: context.date)
-                    Button(model.navigation.isActive || model.navigation.status == .requesting ? "Stop" : "Start") {
+                    Button(model.navigation.isActive || model.navigation.status == .requesting ? "Stop cues" : "Start cues") {
                         if model.navigation.isActive || model.navigation.status == .requesting {
                             model.navigation.stop()
                         } else {
@@ -18,7 +18,7 @@ struct WatchRideView: View {
                     }
                     .accessibilityIdentifier("watchStartStop")
                     Text(sessionStatus).font(.footnote).foregroundStyle(.secondary)
-                    if !model.reachable { Text("Phone not reachable. Check the phone.").font(.footnote) }
+                    if !model.reachable { Text("Phone not reachable. Cues may be missed.").font(.footnote) }
                     if let message = model.actionMessage { Text(message).font(.footnote) }
                 }
                 .frame(maxWidth: .infinity)
@@ -38,14 +38,14 @@ struct WatchRideView: View {
                 Text("\(max(0, Int(deadline.timeIntervalSince(now).rounded(.up)))) s")
                     .font(.title2.bold()).monospacedDigit()
             } else {
-                Text("Check the phone for emergency options.").font(.footnote)
+                Text("Check the phone when safe for emergency options.").font(.footnote)
             }
             Button("I'm OK") { model.okay(crash.id) }
                 .buttonStyle(.borderedProminent)
                 .disabled(!model.reachable)
                 .accessibilityIdentifier("watchOkay")
         } else if model.snapshot?.crash != nil {
-            Text("Phone status is out of date. Check the phone.").font(.headline)
+            Text("Phone status is out of date. Check when safe.").font(.headline)
         } else if let snapshot = model.snapshot, snapshot.guidanceIsFresh(at: now),
                   let symbol = snapshot.symbol, let distance = snapshot.distance {
             Image(systemName: symbol)
@@ -54,16 +54,16 @@ struct WatchRideView: View {
                 .accessibilityIdentifier("watchDirection")
             Text(distance).font(.title2.bold()).monospacedDigit()
         } else {
-            Text("Waiting for current directions").font(.headline)
+            Text("Guidance unavailable. Stop safely.").font(.headline)
         }
     }
 
     private var sessionStatus: String {
         switch model.navigation.status {
-        case .stopped: "Start navigation on the watch."
+        case .stopped: "Starting cues requests watch location and uses it in the background until stopped. The phone ride continues separately."
         case .requesting: "Waiting for location permission."
-        case .active: "Watch navigation is active."
-        case .denied: "Allow location for ClusterNav in Settings."
+        case .active: "Watch cues are active."
+        case .denied: "Watch location is off. Change it in Settings when parked."
         }
     }
 
