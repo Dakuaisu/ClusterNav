@@ -6,6 +6,7 @@ struct RideView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showSettings = false
     @State private var panelSize: RidePanelSize = .medium
     @State private var showingCockpit = false
@@ -70,6 +71,9 @@ struct RideView: View {
                     case .confirming, .navigating, .freeRide: break
                     }
                 }
+            }
+            .task(id: scenePhase) {
+                if scenePhase == .active { await model.refreshLocationServices() }
             }
             .sensoryFeedback(.selection, trigger: model.selectedRouteID) { old, new in
                 old != nil && new != nil && old != new
