@@ -249,6 +249,7 @@ class OwnNavigationController(
     private var activeOperation: ActiveRouteOperation? = null
     private var pendingRouteJob: Job? = null
     private var pendingRouteAction: (() -> Unit)? = null
+    private var pendingRouteCancel: (() -> Unit)? = null
     private var waitingPlan: WaitingPlan? = null
     private var sampleListenerId: UUID? = null
     private var fixListenerId: UUID? = null
@@ -450,6 +451,7 @@ class OwnNavigationController(
         if (previewInboxItemId != null && previewInboxItemId != inboxItemId) {
             restorePreviewInboxItem()
         }
+        cancelPendingRoute()
         clearWaitingPlan()
         retireOperation()
         _ui.value = _ui.value.copy(
@@ -611,6 +613,7 @@ class OwnNavigationController(
             preferences = RoutePreferences(s.avoidTolls, s.avoidHighways),
             savedRoute = ref
         ) ?: return
+        cancelPendingRoute()
         clearWaitingPlan()
         retireOperation()
         if (!preserveBlockedRoads) blockedRoads.clear()
@@ -827,6 +830,8 @@ class OwnNavigationController(
         }
         val s = settingsStore.settings.value
         val activeRecording = recording || s.recordRideHistory || s.recordGpsTracks
+        cancelPendingRoute()
+        retireOperation()
         clearWaitingPlan()
         val rideId = RideId()
         val nowMs = clock.wallNowMs
@@ -958,6 +963,8 @@ class OwnNavigationController(
         }
 
         if (!location.hasFinePermission()) {
+            cancelPendingRoute()
+            retireOperation()
             waitingPlan = WaitingPlan(destination, stops, savedRouteRef, savedLine, overrideContext, preserveBlockedRoads)
             location.acquire(LocationOwner.PLANNING)
             _ui.value = _ui.value.copy(
@@ -978,6 +985,8 @@ class OwnNavigationController(
         location.acquire(LocationOwner.PLANNING)
         val origin = location.latestSample.value?.takeIf(::isUsableForPlanning)?.coordinate
         if (origin == null) {
+            cancelPendingRoute()
+            retireOperation()
             waitingPlan = WaitingPlan(destination, stops, savedRouteRef, savedLine, overrideContext, preserveBlockedRoads)
             _ui.value = _ui.value.copy(
                 phase = OwnRidePhase.PREVIEW,
@@ -1221,6 +1230,7 @@ class OwnNavigationController(
         newSession: Boolean = isNewRide,
         ensureForegroundService: Boolean = isNewRide
     ) {
+        cancelPendingRoute()
         val side = settingsStore.settings.value.drivingSide.resolved()
         val needsNewSession = isNewRide || newSession || sessionId == null || coordinator.session != sessionId
         val sid = if (needsNewSession) SessionId() else sessionId!!
@@ -1527,6 +1537,9 @@ class OwnNavigationController(
         _ui.value = _ui.value.copy(recoveryOffer = null, blockedRoadsCount = blockedRoads.size)
 
         if (ctx.phase == LegPhase.AT_STOP) {
+            cancelPendingRoute()
+            retireOperation()
+            clearWaitingPlan()
             resumingRideId = null
             resumingStartedAtMs = 0L
             _ui.value = _ui.value.copy(
@@ -1714,6 +1727,7 @@ class OwnNavigationController(
             when (val arrival = ItineraryPolicy.arrival(ctx)) {
                 is ItineraryPolicy.Arrival.ReachedStop -> {
                     phase = OwnRidePhase.AT_STOP
+                    cancelPendingRoute()
                     retireOperation()
                     engine = null
                     routeLine = null
@@ -1724,6 +1738,8 @@ class OwnNavigationController(
                 }
                 ItineraryPolicy.Arrival.Completed -> {
                     phase = OwnRidePhase.ARRIVED
+                    cancelPendingRoute()
+                    retireOperation()
                     recoveryStore.clearRide(ctx.id, clock.wallNowMs)
                     heldRoutes?.clearRide(ctx.id)
                     if (!_ui.value.isSimulating) {
@@ -1981,7 +1997,10 @@ class OwnNavigationController(
         }
         val currentSession = sessionId
         val expectedGen = generation
-        if (!canDispatchOrQueue(isExplicit = true) {
+        if (!canDispatchOrQueue(
+                isExplicit = true,
+                onCancel = { inboxItemId?.let { incomingInbox?.setStatus(it, IncomingStatus.PENDING) } }
+            ) {
                 requestReplacementRoute(nextContext, expectedPhase, inboxItemId)
             }
         ) {
@@ -2090,9 +2109,13 @@ class OwnNavigationController(
     }
 
     private fun cancelPendingRoute() {
-        pendingRouteJob?.cancel()
+        val job = pendingRouteJob
+        val cancel = pendingRouteCancel
         pendingRouteJob = null
         pendingRouteAction = null
+        pendingRouteCancel = null
+        job?.cancel()
+        cancel?.invoke()
     }
 
     private fun routeGatePolicyAllows(): Boolean {
@@ -2105,24 +2128,44 @@ class OwnNavigationController(
         return true
     }
 
-    private fun canDispatchOrQueue(isExplicit: Boolean, retry: () -> Unit): Boolean {
+    private fun canDispatchOrQueue(
+        isExplicit: Boolean,
+        onCancel: (() -> Unit)? = null,
+        retry: () -> Unit
+    ): Boolean {
         if (!routeGatePolicyAllows()) {
             return false
         }
         val remaining = routeGate.cooldown
         if (remaining > kotlin.time.Duration.ZERO) {
             if (!isExplicit) return false
-            pendingRouteAction = retry
+            val previousCancel = pendingRouteCancel
             pendingRouteJob?.cancel()
+            pendingRouteCancel = null
+            previousCancel?.invoke()
+            val expectedPhase = _ui.value.phase
+            val expectedRideId = _ui.value.activeContext?.id
+            pendingRouteAction = retry
+            pendingRouteCancel = onCancel
             val waitMs = remaining.inWholeMilliseconds.coerceAtLeast(1L)
             pendingRouteJob = scope.launch {
                 delay(waitMs)
                 val next = pendingRouteAction ?: return@launch
+                val cancel = pendingRouteCancel
                 pendingRouteAction = null
+                pendingRouteCancel = null
                 pendingRouteJob = null
+                val stillSameRide = _ui.value.phase == expectedPhase &&
+                    _ui.value.activeContext?.id == expectedRideId
+                if (!stillSameRide) {
+                    cancel?.invoke()
+                    return@launch
+                }
                 val stillLeft = routeGate.cooldown
                 if (stillLeft <= kotlin.time.Duration.ZERO || stillLeft < remaining) {
                     next()
+                } else {
+                    cancel?.invoke()
                 }
             }
             return false
