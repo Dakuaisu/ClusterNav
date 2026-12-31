@@ -71,11 +71,8 @@ object SafeFileIO {
         if (target.isDirectory) {
             throw IOException("Cannot read directory as file: ${target.path}")
         }
-        val sourceLen = when {
-            hasTarget -> target.length()
-            else -> bak.length()
-        }
-        if (sourceLen > maxBytes.toLong()) {
+        val source = if (hasBak) bak else target
+        if (source.length() > maxBytes.toLong()) {
             throw FileTooLargeException("File exceeds maximum size of $maxBytes bytes: ${target.path}")
         }
         val bytes = readBytesAtomic(target) ?: return null

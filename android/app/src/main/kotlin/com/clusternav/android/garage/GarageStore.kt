@@ -145,6 +145,7 @@ class GarageStore(
             blockUnreadable()
         } catch (_: java.io.IOException) {
             _isBlocked.value = true
+            recovering = false
             fileUnavailable = true
             _problem.value = "Stored garage data is temporarily unavailable. Try again."
             publish()
@@ -156,6 +157,7 @@ class GarageStore(
     private fun blockUnreadable() {
         _isBlocked.value = true
         recovering = false
+        fileUnavailable = false
         _problem.value = "Stored garage data can't be read. Discard it to start again."
         publish()
     }

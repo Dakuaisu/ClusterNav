@@ -5,6 +5,7 @@ import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import java.io.ByteArrayOutputStream
@@ -45,13 +46,12 @@ object VaultFileReader {
             out.toByteArray()
         }
         if (type == VaultDocument.ContentType.PDF) {
-            if (!isPdfBytes(bytes)) {
-                bytes.fill(0)
-                throw VaultException(VaultError.CORRUPT)
-            }
             try {
+                if (!isPdfBytes(bytes)) {
+                    throw VaultException(VaultError.CORRUPT)
+                }
                 validatePdfReadable(context, uri, bytes)
-            } catch (e: VaultException) {
+            } catch (e: Throwable) {
                 bytes.fill(0)
                 throw e
             }
@@ -79,6 +79,8 @@ object VaultFileReader {
                 val pdf = PdfRenderer(dup)
                 renderer = pdf
                 if (pdf.pageCount <= 0) throw VaultException(VaultError.CORRUPT)
+            } catch (_: ErrnoException) {
+                throw VaultException(VaultError.UNAVAILABLE)
             } catch (_: SecurityException) {
                 throw VaultException(VaultError.CORRUPT)
             } catch (_: IOException) {

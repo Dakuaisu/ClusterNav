@@ -3,6 +3,7 @@ package com.clusternav.android.vault
 import com.clusternav.android.persistence.SafeFileIO
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,7 +59,9 @@ class DocumentVault(
             _deletionNeedsRetry.value ||
             _listIsDamaged.value
 
-    private val keyLock = Any()
+    // Strict lock ordering: always acquire ioLock before stateLock.
+    private val ioLock = Any()
+    private val stateLock = Any()
     private var vaultKey: ByteArray? = null
     private var idleJob: Job? = null
     private var generation = 0
@@ -68,6 +71,9 @@ class DocumentVault(
     private var authInFlight = false
     private var externalPickerInFlight = false
 
+    val isSceneActive: Boolean
+        get() = synchronized(stateLock) { sceneIsActive }
+
     init {
         val sealed = sealedFiles()
         hasSealedFiles = sealed.isNotEmpty()
@@ -75,149 +81,177 @@ class DocumentVault(
     }
 
     fun beginSystemPicker() {
-        externalPickerInFlight = true
+        synchronized(stateLock) { externalPickerInFlight = true }
     }
 
     fun endSystemPicker() {
-        externalPickerInFlight = false
+        synchronized(stateLock) { externalPickerInFlight = false }
     }
 
     suspend fun unlock(reason: String): Boolean {
-        if (deleting || _deletionNeedsRetry.value || !sceneIsActive) return false
-        invalidateUnlock()
-        _listIsDamaged.value = false
-        val attempt = generation
+        val attempt = synchronized(stateLock) {
+            if (deleting || _deletionNeedsRetry.value || !sceneIsActive) return false
+            invalidateUnlockLocked()
+            _listIsDamaged.value = false
+            generation
+        }
         return try {
-            val sealed = sealedFiles()
-            hasSealedFiles = sealed.isNotEmpty()
-            val exists = keys.exists()
-            if (generation != attempt || !sceneIsActive) return false
-            if (!exists && hasSealedFiles) {
-                _state.value = State.KEY_LOST
-                _problem.value = "These documents can no longer be opened on this phone."
-                return false
+            val sealed = synchronized(ioLock) { sealedFiles() }
+            val hasFiles = sealed.isNotEmpty()
+            synchronized(stateLock) {
+                if (generation != attempt || !sceneIsActive || deleting) return false
+                hasSealedFiles = hasFiles
             }
-            authInFlight = true
+            val exists = keys.exists()
+            synchronized(stateLock) {
+                if (generation != attempt || !sceneIsActive || deleting) return false
+                if (!exists && hasFiles) {
+                    _state.value = State.KEY_LOST
+                    _problem.value = "These documents can no longer be opened on this phone."
+                    return false
+                }
+                authInFlight = true
+            }
             val candidate = try {
                 keys.key(reason)
             } finally {
-                authInFlight = false
+                synchronized(stateLock) { authInFlight = false }
             }
-            if (generation != attempt) {
+            if (synchronized(stateLock) { generation != attempt || !sceneIsActive || deleting }) {
                 candidate.fill(0)
                 return false
             }
-            val indexFile = File(folder, INDEX_NAME)
-            val indexExists = sealed.any { it.name == INDEX_NAME }
-            val index: Index = if (indexExists) {
-                val bytes = readLimited(indexFile, MAX_INDEX_BYTES + VaultCrypto.OVERHEAD_BYTES)
-                val decoded = try {
-                    val plain = VaultCrypto.open(bytes, candidate, VaultCrypto.INDEX_ID, VaultCrypto.Purpose.INDEX)
-                    try {
-                        json.decodeFromString<Index>(plain.toString(Charsets.UTF_8))
-                    } finally {
-                        plain.fill(0)
+            val index: Index
+            val missing: Set<String>
+            synchronized(ioLock) {
+                val indexFile = File(folder, INDEX_NAME)
+                val indexExists = sealed.any { it.name == INDEX_NAME }
+                index = if (indexExists) {
+                    val bytes = readLimited(indexFile, MAX_INDEX_BYTES + VaultCrypto.OVERHEAD_BYTES)
+                    val decoded = try {
+                        val plain = VaultCrypto.open(bytes, candidate, VaultCrypto.INDEX_ID, VaultCrypto.Purpose.INDEX)
+                        try {
+                            json.decodeFromString<Index>(plain.toString(Charsets.UTF_8))
+                        } finally {
+                            plain.fill(0)
+                        }
+                    } catch (_: Exception) {
+                        candidate.fill(0)
+                        throw VaultException(VaultError.CORRUPT)
                     }
-                } catch (_: Exception) {
+                    if (decoded.schemaVersion != SCHEMA_VERSION) {
+                        candidate.fill(0)
+                        throw VaultException(VaultError.UNSUPPORTED_SCHEMA)
+                    }
+                    if (!isValid(decoded)) {
+                        candidate.fill(0)
+                        throw VaultException(VaultError.CORRUPT)
+                    }
+                    decoded
+                } else if (sealed.isNotEmpty()) {
                     candidate.fill(0)
                     throw VaultException(VaultError.CORRUPT)
+                } else {
+                    Index(schemaVersion = SCHEMA_VERSION, documents = emptyList())
                 }
-                if (decoded.schemaVersion != SCHEMA_VERSION) {
+                if (synchronized(stateLock) { generation != attempt || !sceneIsActive || deleting }) {
                     candidate.fill(0)
-                    throw VaultException(VaultError.UNSUPPORTED_SCHEMA)
+                    return false
                 }
-                if (!isValid(decoded)) {
+                val known = index.documents.map { it.id.lowercase(Locale.ROOT) }.toSet()
+                for (file in sealed) {
+                    if (file.name == INDEX_NAME) continue
+                    val base = file.name.removeSuffix(".sealed").lowercase(Locale.ROOT)
+                    if (base !in known) {
+                        SafeFileIO.deleteAtomic(file)
+                    }
+                }
+                missing = index.documents.filter { !SafeFileIO.existsAtomic(fileFor(it.id)) }.map { it.id }.toSet()
+            }
+            val committed = synchronized(stateLock) {
+                if (generation != attempt || !sceneIsActive || deleting) {
                     candidate.fill(0)
-                    throw VaultException(VaultError.CORRUPT)
-                }
-                decoded
-            } else if (sealed.isNotEmpty()) {
-                candidate.fill(0)
-                throw VaultException(VaultError.CORRUPT)
-            } else {
-                Index(schemaVersion = SCHEMA_VERSION, documents = emptyList())
-            }
-
-            val known = index.documents.map { it.id.lowercase(Locale.ROOT) }.toSet()
-            for (file in sealed) {
-                if (file.name == INDEX_NAME) continue
-                val base = file.name.removeSuffix(".sealed").lowercase(Locale.ROOT)
-                if (base !in known) {
-                    SafeFileIO.deleteAtomic(file)
+                    false
+                } else {
+                    _missingDocuments.value = missing
+                    _documents.value = index.documents
+                    vaultKey?.fill(0)
+                    vaultKey = candidate
+                    _state.value = State.UNLOCKED
+                    _problem.value = null
+                    true
                 }
             }
-            val missing = index.documents.filter { !SafeFileIO.existsAtomic(fileFor(it.id)) }.map { it.id }.toSet()
-            _missingDocuments.value = missing
-            _documents.value = index.documents
-            synchronized(keyLock) {
-                vaultKey?.fill(0)
-                vaultKey = candidate
-            }
-            _state.value = State.UNLOCKED
-            _problem.value = null
+            if (!committed) return false
             refreshExpiryReminders()
             touch()
             true
         } catch (e: CancellationException) {
             throw e
         } catch (e: VaultException) {
-            if (generation != attempt) return false
-            clearKey()
-            _documents.value = emptyList()
-            _missingDocuments.value = emptySet()
-            if (e.error == VaultError.KEY_LOST) {
-                _state.value = State.KEY_LOST
-                _problem.value = "These documents can no longer be opened on this phone."
-            } else if (e.error == VaultError.CORRUPT) {
-                _state.value = if (hasSealedFiles) State.LOCKED else State.EMPTY
-                _listIsDamaged.value = true
-                _problem.value = "The list of documents is damaged, so they can't be opened. You can delete them all and start again."
-            } else {
-                _state.value = if (hasSealedFiles) State.LOCKED else State.EMPTY
-                _problem.value = if (hasSealedFiles) {
-                    "Couldn't open the documents. Check the phone's screen lock and try again."
+            synchronized(stateLock) {
+                if (generation != attempt) return false
+                clearKeyLocked()
+                _documents.value = emptyList()
+                _missingDocuments.value = emptySet()
+                if (e.error == VaultError.KEY_LOST) {
+                    _state.value = State.KEY_LOST
+                    _problem.value = "These documents can no longer be opened on this phone."
+                } else if (e.error == VaultError.CORRUPT) {
+                    _state.value = if (hasSealedFiles) State.LOCKED else State.EMPTY
+                    _listIsDamaged.value = true
+                    _problem.value = "The list of documents is damaged, so they can't be opened. You can delete them all and start again."
                 } else {
-                    "Documents need a device screen lock. Check that one is set and try again."
+                    _state.value = if (hasSealedFiles) State.LOCKED else State.EMPTY
+                    _problem.value = if (hasSealedFiles) {
+                        "Couldn't open the documents. Check the phone's screen lock and try again."
+                    } else {
+                        "Documents need a device screen lock. Check that one is set and try again."
+                    }
                 }
             }
             false
         } catch (_: Exception) {
-            if (generation != attempt) return false
-            clearKey()
-            _documents.value = emptyList()
-            _missingDocuments.value = emptySet()
-            _state.value = if (hasSealedFiles) State.LOCKED else State.EMPTY
-            _problem.value = "Couldn't open the documents. Check the phone's screen lock and try again."
+            synchronized(stateLock) {
+                if (generation != attempt) return false
+                clearKeyLocked()
+                _documents.value = emptyList()
+                _missingDocuments.value = emptySet()
+                _state.value = if (hasSealedFiles) State.LOCKED else State.EMPTY
+                _problem.value = "Couldn't open the documents. Check the phone's screen lock and try again."
+            }
             false
         }
     }
 
     fun lock() {
-        clear(preservingPendingUnlock = false)
+        synchronized(stateLock) { clearLocked(preservingPendingUnlock = false) }
     }
 
     fun sceneChanged(active: Boolean, background: Boolean) {
-        sceneIsActive = active
-        if (!active) {
-            if (background && authInFlight && _state.value != State.UNLOCKED) {
-                clear(preservingPendingUnlock = true)
-            } else if (background && externalPickerInFlight && _state.value == State.UNLOCKED) {
-                return
-            } else {
-                clear(preservingPendingUnlock = !background && _state.value != State.UNLOCKED)
+        synchronized(stateLock) {
+            sceneIsActive = active
+            if (!active) {
+                if (background && authInFlight && _state.value != State.UNLOCKED) {
+                    clearLocked(preservingPendingUnlock = true)
+                } else if (background && externalPickerInFlight && _state.value == State.UNLOCKED) {
+                    return
+                } else {
+                    clearLocked(preservingPendingUnlock = !background && _state.value != State.UNLOCKED)
+                }
             }
         }
     }
 
-    private fun invalidateUnlock() {
+    private fun invalidateUnlockLocked() {
         generation += 1
     }
 
-    private fun clear(preservingPendingUnlock: Boolean) {
-        if (!preservingPendingUnlock) invalidateUnlock()
+    private fun clearLocked(preservingPendingUnlock: Boolean) {
+        if (!preservingPendingUnlock) invalidateUnlockLocked()
         idleJob?.cancel()
         idleJob = null
-        clearKey()
+        clearKeyLocked()
         _documents.value = emptyList()
         _missingDocuments.value = emptySet()
         if (_state.value != State.KEY_LOST) {
@@ -225,59 +259,84 @@ class DocumentVault(
         }
     }
 
-    private fun clearKey() {
-        synchronized(keyLock) {
-            vaultKey?.fill(0)
-            vaultKey = null
-        }
+    private fun clearKeyLocked() {
+        vaultKey?.fill(0)
+        vaultKey = null
     }
 
-    private fun copyKeyOrThrow(): ByteArray = synchronized(keyLock) {
+    private fun copyKeyOrThrowLocked(): ByteArray {
         val key = vaultKey ?: throw VaultException(VaultError.LOCKED)
-        if (_state.value != State.UNLOCKED) throw VaultException(VaultError.LOCKED)
-        key.copyOf()
+        if (_state.value != State.UNLOCKED || deleting) throw VaultException(VaultError.LOCKED)
+        return key.copyOf()
     }
 
     fun touch() {
-        if (_state.value != State.UNLOCKED) return
-        idleJob?.cancel()
-        idleJob = scope.launch {
-            delay(IDLE_TIME_MS)
-            lock()
+        val toStart: Job
+        synchronized(stateLock) {
+            if (_state.value != State.UNLOCKED) return
+            idleJob?.cancel()
+            lateinit var job: Job
+            job = scope.launch(start = CoroutineStart.LAZY) {
+                delay(IDLE_TIME_MS)
+                val shouldLock = synchronized(stateLock) { idleJob === job }
+                if (shouldLock) lock()
+            }
+            idleJob = job
+            toStart = job
         }
+        toStart.start()
     }
 
     fun setExpiryReminders(on: Boolean) {
-        if (_state.value != State.UNLOCKED) return
+        val docs = synchronized(stateLock) {
+            if (_state.value != State.UNLOCKED) return
+            val missing = _missingDocuments.value
+            _documents.value.filter { it.id !in missing }
+        }
         reminders?.setEnabled(on)
-        if (_state.value == State.UNLOCKED) refreshExpiryReminders()
+        val stillUnlocked = synchronized(stateLock) { _state.value == State.UNLOCKED }
+        if (stillUnlocked) reminders?.refresh(docs)
     }
 
     private fun refreshExpiryReminders() {
-        val missing = _missingDocuments.value
-        reminders?.refresh(_documents.value.filter { it.id !in missing })
+        val docs = synchronized(stateLock) {
+            if (_state.value != State.UNLOCKED) return
+            val missing = _missingDocuments.value
+            _documents.value.filter { it.id !in missing }
+        }
+        reminders?.refresh(docs)
     }
 
     suspend fun takeBiometricRebindOffer(): Boolean {
-        if (_state.value != State.UNLOCKED || !sceneIsActive) return false
-        val attempt = generation
+        val attempt = synchronized(stateLock) {
+            if (_state.value != State.UNLOCKED || !sceneIsActive) return false
+            generation
+        }
         return try {
             val offer = keys.takeBiometricRebindOffer()
-            generation == attempt && _state.value == State.UNLOCKED && sceneIsActive && offer
+            synchronized(stateLock) {
+                generation == attempt && _state.value == State.UNLOCKED && sceneIsActive && offer
+            }
         } catch (_: Exception) {
-            if (generation == attempt) _problem.value = "Couldn't check whether biometric settings changed."
+            synchronized(stateLock) {
+                if (generation == attempt) _problem.value = "Couldn't check whether biometric settings changed."
+            }
             false
         }
     }
 
     suspend fun rebind(reason: String): Boolean {
-        if (_state.value != State.UNLOCKED) return false
-        val attempt = generation
+        val attempt = synchronized(stateLock) {
+            if (_state.value != State.UNLOCKED) return false
+            generation
+        }
         return try {
             keys.rebind(reason)
             true
         } catch (_: Exception) {
-            if (generation == attempt) _problem.value = "Couldn't finish rebinding the documents. Unlock again to continue."
+            synchronized(stateLock) {
+                if (generation == attempt) _problem.value = "Couldn't finish rebinding the documents. Unlock again to continue."
+            }
             false
         }
     }
@@ -290,134 +349,236 @@ class DocumentVault(
         contentType: VaultDocument.ContentType,
         nowMs: Long
     ): VaultDocument {
-        val key = copyKeyOrThrow()
-        var encodedImage: ByteArray? = null
-        try {
-            if (_documents.value.size >= MAX_DOCUMENTS) throw VaultException(VaultError.TOO_MANY)
-            val plain = when (contentType) {
-                VaultDocument.ContentType.PDF -> data
-                VaultDocument.ContentType.IMAGE -> imageEncoder(data).also { encodedImage = it }
+        synchronized(ioLock) {
+            val attempt: Int
+            val key: ByteArray
+            val currentDocs: List<VaultDocument>
+            synchronized(stateLock) {
+                key = copyKeyOrThrowLocked()
+                attempt = generation
+                currentDocs = _documents.value
             }
-            if (plain.isEmpty() || plain.size > MAX_BYTES) throw VaultException(VaultError.TOO_LARGE)
-            val cleanName = title.trim().take(120).ifEmpty { kind.title }
-            val doc = VaultDocument(
-                id = UUID.randomUUID().toString().lowercase(Locale.ROOT),
-                kind = kind,
-                title = cleanName,
-                expiryMs = expiryMs,
-                addedMs = nowMs,
-                contentType = contentType,
-                size = plain.size
-            )
-            val sealed = VaultCrypto.seal(plain, key, doc.id, VaultCrypto.Purpose.FILE)
-            folder.mkdirs()
-            val dest = fileFor(doc.id)
+            var encodedImage: ByteArray? = null
             try {
-                val indexFile = File(folder, INDEX_NAME)
-                if (!SafeFileIO.existsAtomic(indexFile)) writeIndex(emptyList(), key)
-                SafeFileIO.writeBytesAtomic(dest, sealed)
-                writeIndex(_documents.value + doc, key)
-            } catch (_: Exception) {
-                SafeFileIO.deleteAtomic(dest)
-                throw VaultException(VaultError.UNAVAILABLE)
+                if (currentDocs.size >= MAX_DOCUMENTS) throw VaultException(VaultError.TOO_MANY)
+                val plain = when (contentType) {
+                    VaultDocument.ContentType.PDF -> data
+                    VaultDocument.ContentType.IMAGE -> imageEncoder(data).also { encodedImage = it }
+                }
+                if (plain.isEmpty() || plain.size > MAX_BYTES) throw VaultException(VaultError.TOO_LARGE)
+                val cleanName = title.trim().take(120).ifEmpty { kind.title }
+                val doc = VaultDocument(
+                    id = UUID.randomUUID().toString().lowercase(Locale.ROOT),
+                    kind = kind,
+                    title = cleanName,
+                    expiryMs = expiryMs,
+                    addedMs = nowMs,
+                    contentType = contentType,
+                    size = plain.size
+                )
+                val sealed = VaultCrypto.seal(plain, key, doc.id, VaultCrypto.Purpose.FILE)
+                folder.mkdirs()
+                val dest = fileFor(doc.id)
+                val nextDocs = currentDocs + doc
+                val stillValidBeforeCommit = synchronized(stateLock) {
+                    generation == attempt && _state.value == State.UNLOCKED && vaultKey != null && !deleting
+                }
+                if (!stillValidBeforeCommit) throw VaultException(VaultError.LOCKED)
+                try {
+                    val indexFile = File(folder, INDEX_NAME)
+                    if (!SafeFileIO.existsAtomic(indexFile)) writeIndex(emptyList(), key)
+                    SafeFileIO.writeBytesAtomic(dest, sealed)
+                    val stillValidForIndex = synchronized(stateLock) {
+                        generation == attempt && _state.value == State.UNLOCKED && vaultKey != null && !deleting
+                    }
+                    if (!stillValidForIndex) {
+                        SafeFileIO.deleteAtomic(dest)
+                        throw VaultException(VaultError.LOCKED)
+                    }
+                    writeIndex(nextDocs, key)
+                } catch (e: VaultException) {
+                    if (e.error == VaultError.LOCKED) throw e
+                    SafeFileIO.deleteAtomic(dest)
+                    throw VaultException(VaultError.UNAVAILABLE)
+                } catch (_: Exception) {
+                    SafeFileIO.deleteAtomic(dest)
+                    throw VaultException(VaultError.UNAVAILABLE)
+                }
+                val updated = synchronized(stateLock) {
+                    hasSealedFiles = true
+                    if (generation == attempt && _state.value == State.UNLOCKED && !deleting) {
+                        _documents.value = nextDocs
+                        true
+                    } else {
+                        false
+                    }
+                }
+                if (updated) {
+                    refreshExpiryReminders()
+                    touch()
+                }
+                return doc
+            } finally {
+                encodedImage?.fill(0)
+                key.fill(0)
             }
-            _documents.value = _documents.value + doc
-            hasSealedFiles = true
-            refreshExpiryReminders()
-            touch()
-            return doc
-        } finally {
-            encodedImage?.fill(0)
-            key.fill(0)
         }
     }
 
     fun open(id: String): ByteArray {
-        val key = copyKeyOrThrow()
-        try {
-            val doc = _documents.value.firstOrNull { it.id == id } ?: throw VaultException(VaultError.MISSING)
-            if (id in _missingDocuments.value) throw VaultException(VaultError.MISSING)
-            val sealed = readLimited(fileFor(id), MAX_BYTES + VaultCrypto.OVERHEAD_BYTES)
-            val plain = VaultCrypto.open(sealed, key, id, VaultCrypto.Purpose.FILE)
-            if (plain.size != doc.size) {
-                plain.fill(0)
-                throw VaultException(VaultError.CORRUPT)
+        synchronized(ioLock) {
+            val key: ByteArray
+            val doc: VaultDocument
+            synchronized(stateLock) {
+                key = copyKeyOrThrowLocked()
+                doc = _documents.value.firstOrNull { it.id == id } ?: run {
+                    key.fill(0)
+                    throw VaultException(VaultError.MISSING)
+                }
+                if (id in _missingDocuments.value) {
+                    key.fill(0)
+                    throw VaultException(VaultError.MISSING)
+                }
             }
-            touch()
-            return plain
-        } finally {
-            key.fill(0)
+            try {
+                val sealed = readLimited(fileFor(id), MAX_BYTES + VaultCrypto.OVERHEAD_BYTES)
+                val plain = VaultCrypto.open(sealed, key, id, VaultCrypto.Purpose.FILE)
+                if (plain.size != doc.size) {
+                    plain.fill(0)
+                    throw VaultException(VaultError.CORRUPT)
+                }
+                touch()
+                return plain
+            } finally {
+                key.fill(0)
+            }
         }
     }
 
     fun update(id: String, kind: VaultDocument.Kind, title: String, expiryMs: Long?) {
-        val key = copyKeyOrThrow()
-        try {
-            val idx = _documents.value.indexOfFirst { it.id == id }
-            if (idx < 0) throw VaultException(VaultError.MISSING)
-            val updated = _documents.value.toMutableList()
-            updated[idx] = updated[idx].copy(
-                kind = kind,
-                title = title.trim().take(120).ifEmpty { kind.title },
-                expiryMs = expiryMs
-            )
-            writeIndex(updated, key)
-            _documents.value = updated
-            refreshExpiryReminders()
-            touch()
-        } finally {
-            key.fill(0)
+        synchronized(ioLock) {
+            val attempt: Int
+            val key: ByteArray
+            val currentDocs: List<VaultDocument>
+            synchronized(stateLock) {
+                key = copyKeyOrThrowLocked()
+                attempt = generation
+                currentDocs = _documents.value
+            }
+            try {
+                val idx = currentDocs.indexOfFirst { it.id == id }
+                if (idx < 0) throw VaultException(VaultError.MISSING)
+                val updatedDocs = currentDocs.toMutableList()
+                updatedDocs[idx] = updatedDocs[idx].copy(
+                    kind = kind,
+                    title = title.trim().take(120).ifEmpty { kind.title },
+                    expiryMs = expiryMs
+                )
+                val stillValid = synchronized(stateLock) {
+                    generation == attempt && _state.value == State.UNLOCKED && vaultKey != null && !deleting
+                }
+                if (!stillValid) throw VaultException(VaultError.LOCKED)
+                writeIndex(updatedDocs, key)
+                val applied = synchronized(stateLock) {
+                    if (generation == attempt && _state.value == State.UNLOCKED && !deleting) {
+                        _documents.value = updatedDocs
+                        true
+                    } else {
+                        false
+                    }
+                }
+                if (applied) {
+                    refreshExpiryReminders()
+                    touch()
+                }
+            } finally {
+                key.fill(0)
+            }
         }
     }
 
     fun delete(id: String) {
-        val key = copyKeyOrThrow()
-        try {
-            if (_documents.value.none { it.id == id }) throw VaultException(VaultError.MISSING)
-            val remaining = _documents.value.filterNot { it.id == id }
-            writeIndex(remaining, key)
-            _documents.value = remaining
-            _missingDocuments.value = _missingDocuments.value - id
-            refreshExpiryReminders()
-            val file = fileFor(id)
-            if (SafeFileIO.existsAtomic(file) && !SafeFileIO.deleteAtomic(file)) {
-                _problem.value = "The document was removed from the list, but its sealed file couldn't be removed."
-                throw VaultException(VaultError.UNAVAILABLE)
+        synchronized(ioLock) {
+            val attempt: Int
+            val key: ByteArray
+            val currentDocs: List<VaultDocument>
+            synchronized(stateLock) {
+                key = copyKeyOrThrowLocked()
+                attempt = generation
+                currentDocs = _documents.value
             }
-            touch()
-        } finally {
-            key.fill(0)
+            try {
+                if (currentDocs.none { it.id == id }) throw VaultException(VaultError.MISSING)
+                val remaining = currentDocs.filterNot { it.id == id }
+                val stillValid = synchronized(stateLock) {
+                    generation == attempt && _state.value == State.UNLOCKED && vaultKey != null && !deleting
+                }
+                if (!stillValid) throw VaultException(VaultError.LOCKED)
+                writeIndex(remaining, key)
+                val applied = synchronized(stateLock) {
+                    if (generation == attempt && _state.value == State.UNLOCKED && !deleting) {
+                        _documents.value = remaining
+                        _missingDocuments.value = _missingDocuments.value - id
+                        true
+                    } else {
+                        false
+                    }
+                }
+                if (applied) refreshExpiryReminders()
+                val file = fileFor(id)
+                if (SafeFileIO.existsAtomic(file) && !SafeFileIO.deleteAtomic(file)) {
+                    synchronized(stateLock) {
+                        if (generation == attempt) {
+                            _problem.value = "The document was removed from the list, but its sealed file couldn't be removed."
+                        }
+                    }
+                    throw VaultException(VaultError.UNAVAILABLE)
+                }
+                if (applied) touch()
+            } finally {
+                key.fill(0)
+            }
         }
     }
 
     suspend fun deleteAll() {
-        if (deleting) throw VaultException(VaultError.UNAVAILABLE)
-        deleting = true
+        synchronized(stateLock) {
+            if (deleting) throw VaultException(VaultError.UNAVAILABLE)
+            deleting = true
+            clearLocked(preservingPendingUnlock = false)
+        }
         try {
-            lock()
-            val sealed = sealedFiles()
-            for (file in sealed) {
-                if (file.name != INDEX_NAME && !SafeFileIO.deleteAtomic(file)) {
+            val index = synchronized(ioLock) {
+                val sealed = sealedFiles()
+                for (file in sealed) {
+                    if (file.name != INDEX_NAME && !SafeFileIO.deleteAtomic(file)) {
+                        throw VaultException(VaultError.UNAVAILABLE)
+                    }
+                }
+                reminders?.cancelAll()
+                sealed.firstOrNull { it.name == INDEX_NAME }
+            }
+            keys.delete()
+            synchronized(ioLock) {
+                if (index != null && !SafeFileIO.deleteAtomic(index)) {
                     throw VaultException(VaultError.UNAVAILABLE)
                 }
             }
-            reminders?.cancelAll()
-            keys.delete()
-            val index = sealed.firstOrNull { it.name == INDEX_NAME }
-            if (index != null && !SafeFileIO.deleteAtomic(index)) {
-                throw VaultException(VaultError.UNAVAILABLE)
+            synchronized(stateLock) {
+                hasSealedFiles = false
+                _deletionNeedsRetry.value = false
+                _listIsDamaged.value = false
+                _state.value = State.EMPTY
+                _problem.value = null
             }
-            hasSealedFiles = false
-            _deletionNeedsRetry.value = false
-            _listIsDamaged.value = false
-            _state.value = State.EMPTY
-            _problem.value = null
         } catch (_: Exception) {
-            _deletionNeedsRetry.value = true
-            _problem.value = "Couldn't remove all documents and their key. Try again."
+            synchronized(stateLock) {
+                _deletionNeedsRetry.value = true
+                _problem.value = "Couldn't remove all documents and their key. Try again."
+            }
             throw VaultException(VaultError.UNAVAILABLE)
         } finally {
-            deleting = false
+            synchronized(stateLock) { deleting = false }
         }
     }
 

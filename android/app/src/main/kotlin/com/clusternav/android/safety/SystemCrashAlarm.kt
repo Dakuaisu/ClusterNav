@@ -16,15 +16,43 @@ import android.speech.tts.TextToSpeech
 import java.util.Locale
 import java.util.UUID
 
-class SystemCrashAlarm(context: Context) : CrashAlarmClient {
+internal interface AlarmTts {
+    val isSpeaking: Boolean
+    fun setAudioAttributes(attrs: AudioAttributes)
+    fun setLanguage(locale: Locale)
+    fun speak(text: String, queueMode: Int, params: Bundle?, utteranceId: String): Int
+    fun stop()
+    fun shutdown()
+}
+
+private class AndroidAlarmTts(private val tts: TextToSpeech) : AlarmTts {
+    override val isSpeaking: Boolean get() = tts.isSpeaking
+    override fun setAudioAttributes(attrs: AudioAttributes) { tts.setAudioAttributes(attrs) }
+    override fun setLanguage(locale: Locale) { tts.language = locale }
+    override fun speak(text: String, queueMode: Int, params: Bundle?, utteranceId: String): Int =
+        tts.speak(text, queueMode, params, utteranceId)
+    override fun stop() { tts.stop() }
+    override fun shutdown() { tts.shutdown() }
+}
+
+class SystemCrashAlarm internal constructor(
+    context: Context,
+    private val ttsFactory: (Context, TextToSpeech.OnInitListener) -> AlarmTts
+) : CrashAlarmClient {
+    constructor(context: Context) : this(
+        context = context,
+        ttsFactory = { ctx, listener -> AndroidAlarmTts(TextToSpeech(ctx, listener)) }
+    )
+
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private val lock = Any()
     private var track: AudioTrack? = null
-    private var tts: TextToSpeech? = null
+    private var tts: AlarmTts? = null
     private var ttsReady = false
     private var pendingAnnouncement: Pair<String, String>? = null
     private var focusRequest: AudioFocusRequest? = null
+    private var alarmGeneration = 0L
     @Volatile
     private var active = false
 
@@ -34,13 +62,15 @@ class SystemCrashAlarm(context: Context) : CrashAlarmClient {
         .build()
 
     override fun start() {
-        synchronized(lock) {
+        val gen = synchronized(lock) {
             if (active) return
             active = true
+            alarmGeneration += 1
+            alarmGeneration
         }
         requestFocus()
         ensureTts()
-        try {
+        val createdTrack = try {
             val pcm = CrashAlarmTone.pcmSamples()
             val bytes = pcm.size * 2
             val attrs = AudioAttributes.Builder()
@@ -52,7 +82,7 @@ class SystemCrashAlarm(context: Context) : CrashAlarmClient {
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                 .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                 .build()
-            track = AudioTrack.Builder()
+            AudioTrack.Builder()
                 .setAudioAttributes(attrs)
                 .setAudioFormat(format)
                 .setTransferMode(AudioTrack.MODE_STATIC)
@@ -61,7 +91,19 @@ class SystemCrashAlarm(context: Context) : CrashAlarmClient {
                     write(pcm, 0, pcm.size)
                 }
         } catch (_: Exception) {
-            track = null
+            null
+        }
+        val shouldRelease = synchronized(lock) {
+            if (!active || alarmGeneration != gen) {
+                true
+            } else {
+                track = createdTrack
+                false
+            }
+        }
+        if (shouldRelease) {
+            runCatching { createdTrack?.release() }
+            return
         }
         pulse()
     }
@@ -69,7 +111,7 @@ class SystemCrashAlarm(context: Context) : CrashAlarmClient {
     override fun pulse() {
         vibrate()
         try {
-            val t = track ?: return
+            val t = synchronized(lock) { track } ?: return
             t.stop()
             t.reloadStaticData()
             t.play()
@@ -79,7 +121,7 @@ class SystemCrashAlarm(context: Context) : CrashAlarmClient {
 
     override fun announce(english: String, spanish: String) {
         ensureTts()
-        val engine: TextToSpeech
+        val engine: AlarmTts
         synchronized(lock) {
             if (!active) return
             val current = tts
@@ -92,12 +134,12 @@ class SystemCrashAlarm(context: Context) : CrashAlarmClient {
         speakNow(engine, english, spanish)
     }
 
-    private fun speakNow(engine: TextToSpeech, english: String, spanish: String) {
+    private fun speakNow(engine: AlarmTts, english: String, spanish: String) {
         val isSpanish = Locale.getDefault().language.startsWith("es", ignoreCase = true)
         try {
             if (engine.isSpeaking) return
             engine.setAudioAttributes(alarmSpeechAttrs)
-            engine.language = if (isSpanish) Locale.forLanguageTag("es-ES") else Locale.UK
+            engine.setLanguage(if (isSpanish) Locale.forLanguageTag("es-ES") else Locale.UK)
             val params = Bundle().apply {
                 putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_ALARM)
             }
@@ -112,13 +154,17 @@ class SystemCrashAlarm(context: Context) : CrashAlarmClient {
     }
 
     override fun stop() {
-        val engineToClose: TextToSpeech?
+        val engineToClose: AlarmTts?
+        val trackToClose: AudioTrack?
         synchronized(lock) {
             active = false
+            alarmGeneration += 1
             pendingAnnouncement = null
             ttsReady = false
             engineToClose = tts
             tts = null
+            trackToClose = track
+            track = null
         }
         try {
             engineToClose?.stop()
@@ -126,11 +172,10 @@ class SystemCrashAlarm(context: Context) : CrashAlarmClient {
         } catch (_: Exception) {
         }
         try {
-            track?.stop()
-            track?.release()
+            trackToClose?.stop()
+            trackToClose?.release()
         } catch (_: Exception) {
         }
-        track = null
         abandonFocus()
     }
 
@@ -158,42 +203,64 @@ class SystemCrashAlarm(context: Context) : CrashAlarmClient {
     }
 
     private fun ensureTts() {
-        synchronized(lock) {
-            if (tts != null) return
+        val gen = synchronized(lock) {
+            if (!active || tts != null) return
+            alarmGeneration
         }
         try {
-            var createdRef: TextToSpeech? = null
-            val created = TextToSpeech(appContext) { status ->
+            var createdRef: AlarmTts? = null
+            var earlyInitStatus: Int? = null
+            val created = ttsFactory(appContext) { status ->
                 val ok = status == TextToSpeech.SUCCESS
                 val pending: Pair<String, String>?
-                val readyEngine: TextToSpeech?
+                val readyEngine: AlarmTts?
                 synchronized(lock) {
-                    val current = tts
-                    if (!active || current == null || (createdRef != null && current !== createdRef)) {
+                    val local = createdRef
+                    if (local == null) {
+                        // Callback fired synchronously before ttsFactory returned.
+                        earlyInitStatus = status
                         pending = null
                         readyEngine = null
                     } else {
-                        ttsReady = ok
-                        pending = if (ok) pendingAnnouncement.also { pendingAnnouncement = null } else null
-                        readyEngine = if (ok) current else null
+                        val current = tts
+                        if (!active || alarmGeneration != gen || current == null || current !== local) {
+                            pending = null
+                            readyEngine = null
+                        } else {
+                            ttsReady = ok
+                            pending = if (ok) pendingAnnouncement.also { pendingAnnouncement = null } else null
+                            readyEngine = if (ok) current else null
+                        }
                     }
                 }
                 if (readyEngine != null && pending != null) {
                     speakNow(readyEngine, pending.first, pending.second)
                 }
             }
-            createdRef = created
             val shutDownImmediately: Boolean
+            val pending: Pair<String, String>?
             synchronized(lock) {
-                if (!active) {
+                createdRef = created
+                if (!active || alarmGeneration != gen || tts != null) {
                     shutDownImmediately = true
+                    pending = null
                 } else {
                     tts = created
                     shutDownImmediately = false
+                    val early = earlyInitStatus
+                    if (early != null) {
+                        val ok = early == TextToSpeech.SUCCESS
+                        ttsReady = ok
+                        pending = if (ok) pendingAnnouncement.also { pendingAnnouncement = null } else null
+                    } else {
+                        pending = null
+                    }
                 }
             }
             if (shutDownImmediately) {
                 runCatching { created.shutdown() }
+            } else if (pending != null) {
+                speakNow(created, pending.first, pending.second)
             }
         } catch (_: Exception) {
         }

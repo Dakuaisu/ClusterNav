@@ -182,4 +182,33 @@ class CrashWatchAndEmergencyTests {
             )
         )
     }
+
+    @Test
+    fun systemCrashAlarmDrainsPendingAnnouncementWhenTtsInitializesSynchronously() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val spoken = mutableListOf<String>()
+        var stopped = false
+        var shutDown = false
+        val fakeTts = object : AlarmTts {
+            override val isSpeaking: Boolean = false
+            override fun setAudioAttributes(attrs: android.media.AudioAttributes) = Unit
+            override fun setLanguage(locale: java.util.Locale) = Unit
+            override fun speak(text: String, queueMode: Int, params: android.os.Bundle?, utteranceId: String): Int {
+                spoken.add(text)
+                return android.speech.tts.TextToSpeech.SUCCESS
+            }
+            override fun stop() { stopped = true }
+            override fun shutdown() { shutDown = true }
+        }
+        val alarm = SystemCrashAlarm(app) { _, listener ->
+            listener.onInit(android.speech.tts.TextToSpeech.SUCCESS)
+            fakeTts
+        }
+        alarm.start()
+        alarm.announce("Rider may have crashed", "El motociclista pudo haberse caído")
+        assertEquals(listOf("Rider may have crashed"), spoken)
+        alarm.stop()
+        assertTrue(stopped)
+        assertTrue(shutDown)
+    }
 }

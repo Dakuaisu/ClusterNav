@@ -66,9 +66,13 @@ class RecoveryStore(
         }
         val bytes = try {
             SafeFileIO.readBytesAtomicLimited(file, MAX_BYTES)
-        } catch (_: Exception) {
+        } catch (_: SafeFileIO.FileTooLargeException) {
             _isBlocked = true
             _problem.value = "The saved ride was too large. Discard it to continue."
+            return RecoveryJournal()
+        } catch (_: Exception) {
+            _isBlocked = true
+            _problem.value = "The saved ride can't be opened right now."
             return RecoveryJournal()
         }
         if (bytes == null) {

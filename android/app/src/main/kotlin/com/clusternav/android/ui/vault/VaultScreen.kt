@@ -105,7 +105,9 @@ fun VaultScreen(
 
     DisposableEffect(Unit) {
         onDispose {
-            vault.endSystemPicker()
+            if (view.context.findActivity()?.isChangingConfigurations != true) {
+                vault.endSystemPicker()
+            }
             pendingImport?.data?.fill(0)
             pendingImport = null
         }
@@ -135,7 +137,7 @@ fun VaultScreen(
         scope.launch {
             try {
                 val imported = withContext(Dispatchers.IO) { VaultFileReader.read(context, uri) }
-                if (vault.state.value == DocumentVault.State.UNLOCKED && isSceneActive) {
+                if (vault.state.value == DocumentVault.State.UNLOCKED && vault.isSceneActive) {
                     pendingImport?.data?.fill(0)
                     pendingImport = imported
                 } else {
@@ -215,7 +217,7 @@ fun VaultScreen(
                                         rebindSucceeded = false
                                         scope.launch {
                                             if (vault.unlock("Open the documents on this phone") &&
-                                                vault.takeBiometricRebindOffer() && isSceneActive
+                                                vault.takeBiometricRebindOffer() && vault.isSceneActive
                                             ) {
                                                 showingRebind = true
                                             }

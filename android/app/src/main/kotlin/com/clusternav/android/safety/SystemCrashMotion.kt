@@ -18,8 +18,199 @@ import kotlin.math.abs
 class SystemCrashMotion(
     context: Context,
     private val clock: RideClock
-) : CrashMotionClient, SensorEventListener {
+) : CrashMotionClient {
     private enum class ClockDomain { BOOTTIME, MONOTONIC, FALLBACK }
+
+    private class TimeChannel(private val admission: MotionTimestampAdmission) {
+        private var domain: ClockDomain? = null
+        private var domainConfirmed = false
+        private var mismatchCount = 0
+
+        fun begin(uptimeSec: Double, before: MonotonicInstant, now: MonotonicInstant) {
+            admission.begin(uptimeSec, before, now)
+            domain = null
+            domainConfirmed = false
+            mismatchCount = 0
+        }
+
+        fun accept(
+            eventTimestampNs: Long,
+            boottimeSec: Double,
+            monotonicSec: Double,
+            before: MonotonicInstant,
+            now: MonotonicInstant
+        ): MonotonicInstant? {
+            val eventSec = eventTimestampNs / 1_000_000_000.0
+            val current = domain
+            if (current == null) {
+                val chosen = when {
+                    abs(boottimeSec - eventSec) <= 0.5 -> {
+                        domainConfirmed = true
+                        ClockDomain.BOOTTIME
+                    }
+                    abs(monotonicSec - eventSec) <= 0.5 -> {
+                        domainConfirmed = true
+                        admission.begin(monotonicSec, before, now)
+                        ClockDomain.MONOTONIC
+                    }
+                    else -> {
+                        domainConfirmed = false
+                        ClockDomain.FALLBACK
+                    }
+                }
+                domain = chosen
+                mismatchCount = 0
+                return acceptInDomain(chosen, eventSec, boottimeSec, monotonicSec, before, now)
+            }
+            if (current == ClockDomain.FALLBACK && !domainConfirmed) {
+                when {
+                    abs(boottimeSec - eventSec) <= 0.5 -> {
+                        domain = ClockDomain.BOOTTIME
+                        domainConfirmed = true
+                        mismatchCount = 0
+                        admission.begin(boottimeSec, before, now)
+                    }
+                    abs(monotonicSec - eventSec) <= 0.5 -> {
+                        domain = ClockDomain.MONOTONIC
+                        domainConfirmed = true
+                        mismatchCount = 0
+                        admission.begin(monotonicSec, before, now)
+                    }
+                }
+            } else if (current != ClockDomain.FALLBACK) {
+                val refSec = if (current == ClockDomain.BOOTTIME) boottimeSec else monotonicSec
+                if (abs(refSec - eventSec) > 0.5) {
+                    mismatchCount += 1
+                    if (mismatchCount >= DOMAIN_MISMATCH_THRESHOLD) {
+                        val alt = if (current == ClockDomain.BOOTTIME) ClockDomain.MONOTONIC else ClockDomain.BOOTTIME
+                        val altSec = if (alt == ClockDomain.BOOTTIME) boottimeSec else monotonicSec
+                        if (abs(altSec - eventSec) <= 0.5) {
+                            domain = alt
+                            domainConfirmed = true
+                            admission.begin(altSec, before, now)
+                        } else {
+                            domain = ClockDomain.FALLBACK
+                            domainConfirmed = false
+                            admission.begin(boottimeSec, before, now)
+                        }
+                        mismatchCount = 0
+                    }
+                } else {
+                    mismatchCount = 0
+                }
+            }
+            return acceptInDomain(domain ?: ClockDomain.FALLBACK, eventSec, boottimeSec, monotonicSec, before, now)
+        }
+
+        private fun acceptInDomain(
+            chosen: ClockDomain,
+            eventSec: Double,
+            boottimeSec: Double,
+            monotonicSec: Double,
+            before: MonotonicInstant,
+            now: MonotonicInstant
+        ): MonotonicInstant? = when (chosen) {
+            ClockDomain.BOOTTIME -> admission.accept(eventSec, boottimeSec, before, now)
+            ClockDomain.MONOTONIC -> admission.accept(eventSec, monotonicSec, before, now)
+            ClockDomain.FALLBACK -> admission.accept(boottimeSec, boottimeSec, before, now)
+        }
+    }
+
+    private inner class MotionSession(
+        initialUptimeSec: Double,
+        before: MonotonicInstant,
+        now: MonotonicInstant
+    ) : SensorEventListener {
+        val motionChannel = TimeChannel(MotionTimestampAdmission()).apply { begin(initialUptimeSec, before, now) }
+        val altitudeChannel = TimeChannel(MotionTimestampAdmission()).apply { begin(initialUptimeSec, before, now) }
+        var lastGravity = CrashVector(0.0, 0.0, 0.0)
+        var hasGravity = false
+        var lastAccelTimestampNs: Long? = null
+        var lastRotation = CrashVector(0.0, 0.0, 0.0)
+        var basePressureHpa: Double? = null
+        var thread: HandlerThread? = null
+        @Volatile
+        var active = true
+
+        override fun onSensorChanged(event: SensorEvent) {
+            if (!active || activeSession !== this) return
+            val values = event.values
+            when (event.sensor.type) {
+                Sensor.TYPE_GRAVITY -> {
+                    if (values.size < 3) return
+                    val x = values[0] / GRAVITY_MPS2
+                    val y = values[1] / GRAVITY_MPS2
+                    val z = values[2] / GRAVITY_MPS2
+                    if (!x.isFinite() || !y.isFinite() || !z.isFinite()) return
+                    lastGravity = CrashVector(x, y, z)
+                    hasGravity = true
+                }
+                Sensor.TYPE_GYROSCOPE -> {
+                    if (values.size < 3) return
+                    val x = values[0].toDouble()
+                    val y = values[1].toDouble()
+                    val z = values[2].toDouble()
+                    if (!x.isFinite() || !y.isFinite() || !z.isFinite()) return
+                    lastRotation = CrashVector(x, y, z)
+                }
+                Sensor.TYPE_PRESSURE -> {
+                    if (values.isEmpty()) return
+                    val hpa = values[0].toDouble()
+                    if (!hpa.isFinite() || hpa <= 0.0) return
+                    val base = basePressureHpa ?: hpa.also { basePressureHpa = it }
+                    val alt = SensorManager.getAltitude(base.toFloat(), hpa.toFloat()).toDouble()
+                    if (!alt.isFinite()) return
+                    val before = clock.now
+                    val boottimeSec = SystemClock.elapsedRealtimeNanos() / 1_000_000_000.0
+                    val monotonicSec = System.nanoTime() / 1_000_000_000.0
+                    val now = clock.now
+                    val measured = altitudeChannel.accept(event.timestamp, boottimeSec, monotonicSec, before, now) ?: return
+                    onAltitude?.invoke(alt, measured)
+                }
+                Sensor.TYPE_ACCELEROMETER -> {
+                    if (values.size < 3) return
+                    val tx = values[0] / GRAVITY_MPS2
+                    val ty = values[1] / GRAVITY_MPS2
+                    val tz = values[2] / GRAVITY_MPS2
+                    if (!tx.isFinite() || !ty.isFinite() || !tz.isFinite()) return
+                    val total = CrashVector(tx, ty, tz)
+                    if (gravitySensor != null) {
+                        if (!hasGravity) return
+                    } else if (!hasGravity) {
+                        lastGravity = total
+                        hasGravity = true
+                        lastAccelTimestampNs = event.timestamp
+                        return
+                    } else {
+                        val prevNs = lastAccelTimestampNs ?: event.timestamp
+                        lastAccelTimestampNs = event.timestamp
+                        val dt = ((event.timestamp - prevNs) / 1_000_000_000.0).coerceIn(0.0, 1.0)
+                        val alpha = (dt / (GRAVITY_TAU_SEC + dt)).coerceIn(0.01, 0.2)
+                        lastGravity = CrashVector(
+                            lastGravity.x + alpha * (total.x - lastGravity.x),
+                            lastGravity.y + alpha * (total.y - lastGravity.y),
+                            lastGravity.z + alpha * (total.z - lastGravity.z)
+                        )
+                    }
+                    val before = clock.now
+                    val boottimeSec = SystemClock.elapsedRealtimeNanos() / 1_000_000_000.0
+                    val monotonicSec = System.nanoTime() / 1_000_000_000.0
+                    val now = clock.now
+                    val measured = motionChannel.accept(event.timestamp, boottimeSec, monotonicSec, before, now) ?: return
+                    onSample?.invoke(
+                        CrashMotionSample(
+                            measuredAt = measured,
+                            totalAccelerationG = total,
+                            gravityG = lastGravity,
+                            rotationRadians = lastRotation
+                        )
+                    )
+                }
+            }
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
 
     override var onSample: ((CrashMotionSample) -> Unit)? = null
     override var onAltitude: ((Double, MonotonicInstant) -> Unit)? = null
@@ -31,23 +222,14 @@ class SystemCrashMotion(
     private val gyroSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
     private val pressureSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_PRESSURE)
 
-    private var thread: HandlerThread? = null
     @Volatile
-    private var running = false
-    private val motionTime = MotionTimestampAdmission()
-    private val altitudeTime = MotionTimestampAdmission()
-    private var lastGravity = CrashVector(0.0, 0.0, 0.0)
-    private var hasGravity = false
-    private var lastAccelTimestampNs: Long? = null
-    private var clockDomain: ClockDomain? = null
-    private var lastRotation = CrashVector(0.0, 0.0, 0.0)
-    private var basePressureHpa: Double? = null
+    private var activeSession: MotionSession? = null
 
     override val status: CrashMotionStatus
         get() = if (accelSensor != null) CrashMotionStatus.AUTHORIZED else CrashMotionStatus.UNAVAILABLE
 
     override fun start() {
-        if (running) return
+        if (activeSession != null) return
         val sm = sensorManager
         val accel = accelSensor
         if (sm == null || accel == null) {
@@ -57,131 +239,31 @@ class SystemCrashMotion(
         val before = clock.now
         val uptimeSec = SystemClock.elapsedRealtimeNanos() / 1_000_000_000.0
         val now = clock.now
-        motionTime.begin(uptimeSec, before, now)
-        altitudeTime.begin(uptimeSec, before, now)
-        lastGravity = CrashVector(0.0, 0.0, 0.0)
-        hasGravity = false
-        lastAccelTimestampNs = null
-        clockDomain = null
-        lastRotation = CrashVector(0.0, 0.0, 0.0)
-        basePressureHpa = null
-        running = true
+        val session = MotionSession(uptimeSec, before, now)
         val ht = HandlerThread("ClusterNav-CrashMotion").apply { start() }
-        thread = ht
+        session.thread = ht
+        activeSession = session
         val handler = Handler(ht.looper)
         val periodUs = 20_000 // 50 Hz
-        sm.registerListener(this, accel, periodUs, handler)
-        gravitySensor?.let { sm.registerListener(this, it, periodUs, handler) }
-        gyroSensor?.let { sm.registerListener(this, it, periodUs, handler) }
-        pressureSensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL, handler) }
+        sm.registerListener(session, accel, periodUs, handler)
+        gravitySensor?.let { sm.registerListener(session, it, periodUs, handler) }
+        gyroSensor?.let { sm.registerListener(session, it, periodUs, handler) }
+        pressureSensor?.let { sm.registerListener(session, it, SensorManager.SENSOR_DELAY_NORMAL, handler) }
         onStatus?.invoke(CrashMotionStatus.AUTHORIZED)
     }
 
     override fun stop() {
-        if (!running) return
-        running = false
-        sensorManager?.unregisterListener(this)
-        thread?.quitSafely()
-        thread = null
+        val session = activeSession ?: return
+        activeSession = null
+        session.active = false
+        sensorManager?.unregisterListener(session)
+        session.thread?.quitSafely()
+        session.thread = null
     }
-
-    private fun admitTimestamp(
-        admission: MotionTimestampAdmission,
-        eventTimestampNs: Long
-    ): MonotonicInstant? {
-        val before = clock.now
-        val eventSec = eventTimestampNs / 1_000_000_000.0
-        val boottimeSec = SystemClock.elapsedRealtimeNanos() / 1_000_000_000.0
-        val monotonicSec = System.nanoTime() / 1_000_000_000.0
-        val now = clock.now
-        val domain = clockDomain ?: run {
-            val chosen = when {
-                abs(boottimeSec - eventSec) <= 0.5 -> ClockDomain.BOOTTIME
-                abs(monotonicSec - eventSec) <= 0.5 -> ClockDomain.MONOTONIC
-                else -> ClockDomain.FALLBACK
-            }
-            clockDomain = chosen
-            if (chosen == ClockDomain.MONOTONIC) {
-                motionTime.begin(monotonicSec, before, now)
-                altitudeTime.begin(monotonicSec, before, now)
-            }
-            chosen
-        }
-        return when (domain) {
-            ClockDomain.BOOTTIME -> admission.accept(eventSec, boottimeSec, before, now)
-            ClockDomain.MONOTONIC -> admission.accept(eventSec, monotonicSec, before, now)
-            ClockDomain.FALLBACK -> admission.accept(boottimeSec, boottimeSec, before, now)
-        }
-    }
-
-    override fun onSensorChanged(event: SensorEvent) {
-        if (!running) return
-        when (event.sensor.type) {
-            Sensor.TYPE_GRAVITY -> {
-                lastGravity = CrashVector(
-                    event.values[0] / GRAVITY_MPS2,
-                    event.values[1] / GRAVITY_MPS2,
-                    event.values[2] / GRAVITY_MPS2
-                )
-                hasGravity = true
-            }
-            Sensor.TYPE_GYROSCOPE -> {
-                lastRotation = CrashVector(
-                    event.values[0].toDouble(),
-                    event.values[1].toDouble(),
-                    event.values[2].toDouble()
-                )
-            }
-            Sensor.TYPE_PRESSURE -> {
-                val hpa = event.values[0].toDouble()
-                if (!hpa.isFinite() || hpa <= 0.0) return
-                val base = basePressureHpa ?: hpa.also { basePressureHpa = it }
-                val alt = SensorManager.getAltitude(base.toFloat(), hpa.toFloat()).toDouble()
-                if (!alt.isFinite()) return
-                val measured = admitTimestamp(altitudeTime, event.timestamp) ?: return
-                onAltitude?.invoke(alt, measured)
-            }
-            Sensor.TYPE_ACCELEROMETER -> {
-                val total = CrashVector(
-                    event.values[0] / GRAVITY_MPS2,
-                    event.values[1] / GRAVITY_MPS2,
-                    event.values[2] / GRAVITY_MPS2
-                )
-                if (gravitySensor != null) {
-                    if (!hasGravity) return
-                } else if (!hasGravity) {
-                    lastGravity = total
-                    hasGravity = true
-                    lastAccelTimestampNs = event.timestamp
-                    return
-                } else {
-                    val prevNs = lastAccelTimestampNs ?: event.timestamp
-                    lastAccelTimestampNs = event.timestamp
-                    val dt = ((event.timestamp - prevNs) / 1_000_000_000.0).coerceIn(0.0, 1.0)
-                    val alpha = (dt / (GRAVITY_TAU_SEC + dt)).coerceIn(0.01, 0.2)
-                    lastGravity = CrashVector(
-                        lastGravity.x + alpha * (total.x - lastGravity.x),
-                        lastGravity.y + alpha * (total.y - lastGravity.y),
-                        lastGravity.z + alpha * (total.z - lastGravity.z)
-                    )
-                }
-                val measured = admitTimestamp(motionTime, event.timestamp) ?: return
-                onSample?.invoke(
-                    CrashMotionSample(
-                        measuredAt = measured,
-                        totalAccelerationG = total,
-                        gravityG = lastGravity,
-                        rotationRadians = lastRotation
-                    )
-                )
-            }
-        }
-    }
-
-    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     companion object {
         private const val GRAVITY_MPS2 = 9.80665
         private const val GRAVITY_TAU_SEC = 0.5
+        private const val DOMAIN_MISMATCH_THRESHOLD = 5
     }
 }

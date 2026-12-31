@@ -1,11 +1,15 @@
 package com.clusternav.android.vault
 
+import android.app.Activity
+import android.app.KeyguardManager
 import android.content.Context
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.security.keystore.UserNotAuthenticatedException
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
@@ -17,6 +21,7 @@ import java.io.IOException
 import java.security.KeyStore
 import java.security.SecureRandom
 import java.security.UnrecoverableKeyException
+import java.util.UUID
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -99,12 +104,18 @@ class AndroidVaultKeyStore(
     }
 
     override suspend fun exists(): Boolean {
-        val raw = runCatching { SafeFileIO.readBytesAtomic(wrappedKeyFile) }.getOrNull() ?: return false
+        val raw = try {
+            SafeFileIO.readBytesAtomic(wrappedKeyFile)
+        } catch (_: IOException) {
+            throw VaultException(VaultError.UNAVAILABLE)
+        } ?: return false
         val payload = parsePayload(raw)
-        return runCatching {
+        return try {
             val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
             ks.containsAlias(payload.alias)
-        }.getOrDefault(false)
+        } catch (_: Exception) {
+            throw VaultException(VaultError.UNAVAILABLE)
+        }
     }
 
     override suspend fun key(reason: String): ByteArray {
@@ -116,19 +127,23 @@ class AndroidVaultKeyStore(
         }
         if (raw == null) {
             val fresh = ByteArray(32).also { SecureRandom().nextBytes(it) }
-            val alias = KEY_ALIAS
-            val wrapping = getOrCreateWrappingKey(alias, forceNew = false)
-            folderDir.mkdirs()
-            val wrapped = wrap(fresh, wrapping)
-            SafeFileIO.writeBytesAtomic(wrappedKeyFile, encodePayload(alias, wrapped))
-            return fresh
+            try {
+                val alias = KEY_ALIAS
+                val wrapping = getOrCreateWrappingKey(alias, forceNew = false)
+                folderDir.mkdirs()
+                val wrapped = wrap(fresh, wrapping)
+                SafeFileIO.writeBytesAtomic(wrappedKeyFile, encodePayload(alias, wrapped))
+                return fresh
+            } catch (e: Throwable) {
+                fresh.fill(0)
+                throw e
+            }
         }
         val payload = parsePayload(raw)
         val wrapping = loadWrappingKey(payload.alias) ?: throw VaultException(VaultError.KEY_LOST)
         return try {
             unwrap(payload.cipherBytes, wrapping)
         } catch (_: KeyPermanentlyInvalidatedException) {
-            needsRebindOffer = true
             throw VaultException(VaultError.KEY_LOST)
         } catch (_: UnrecoverableKeyException) {
             throw VaultException(VaultError.KEY_LOST)
@@ -198,28 +213,63 @@ class AndroidVaultKeyStore(
 
     private suspend fun authenticate(reason: String) {
         val activity = activityProvider() ?: throw VaultException(VaultError.UNAVAILABLE)
-        val authenticators = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        } else {
-            @Suppress("DEPRECATION")
-            BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        }
         val manager = BiometricManager.from(context)
-        if (manager.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
-            throw VaultException(VaultError.UNAVAILABLE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            if (manager.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
+                throw VaultException(VaultError.UNAVAILABLE)
+            }
+            suspendCancellableCoroutine<Unit> { cont ->
+                val executor = ContextCompat.getMainExecutor(activity)
+                val prompt = BiometricPrompt(
+                    activity,
+                    executor,
+                    object : BiometricPrompt.AuthenticationCallback() {
+                        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                            if (cont.isActive) cont.resume(Unit)
+                        }
+
+                        override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                            if (cont.isActive) cont.resumeWithException(VaultException(VaultError.LOCKED, errString.toString()))
+                        }
+                    }
+                )
+                cont.invokeOnCancellation { prompt.cancelAuthentication() }
+                val info = BiometricPrompt.PromptInfo.Builder()
+                    .setTitle("Unlock documents")
+                    .setSubtitle(reason)
+                    .setAllowedAuthenticators(authenticators)
+                    .build()
+                prompt.authenticate(info)
+            }
+            return
         }
-        suspendCancellableCoroutine<Unit> { cont ->
+
+        // biometric-1.4.0 rejects combining BIOMETRIC_STRONG with DEVICE_CREDENTIAL (and DEVICE_CREDENTIAL alone) on API 29.
+        val canBiometric = manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
+            BiometricManager.BIOMETRIC_SUCCESS
+        if (!canBiometric) {
+            confirmDeviceCredentialApi29(activity, reason)
+            return
+        }
+        val fallbackToCredential = suspendCancellableCoroutine<Boolean> { cont ->
             val executor = ContextCompat.getMainExecutor(activity)
             val prompt = BiometricPrompt(
                 activity,
                 executor,
                 object : BiometricPrompt.AuthenticationCallback() {
                     override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                        if (cont.isActive) cont.resume(Unit)
+                        if (cont.isActive) cont.resume(false)
                     }
 
                     override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                        if (cont.isActive) cont.resumeWithException(VaultException(VaultError.LOCKED, errString.toString()))
+                        if (!cont.isActive) return
+                        if (errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON) {
+                            cont.resume(true)
+                        } else {
+                            cont.resumeWithException(VaultException(VaultError.LOCKED, errString.toString()))
+                        }
                     }
                 }
             )
@@ -227,9 +277,49 @@ class AndroidVaultKeyStore(
             val info = BiometricPrompt.PromptInfo.Builder()
                 .setTitle("Unlock documents")
                 .setSubtitle(reason)
-                .setAllowedAuthenticators(authenticators)
+                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+                .setNegativeButtonText("Use screen lock")
                 .build()
             prompt.authenticate(info)
+        }
+        if (fallbackToCredential) {
+            confirmDeviceCredentialApi29(activity, reason)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private suspend fun confirmDeviceCredentialApi29(activity: FragmentActivity, reason: String) {
+        val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+            ?: throw VaultException(VaultError.UNAVAILABLE)
+        val intent = keyguard.createConfirmDeviceCredentialIntent("Unlock documents", reason)
+            ?: throw VaultException(VaultError.UNAVAILABLE)
+        suspendCancellableCoroutine<Unit> { cont ->
+            val key = "vault-cred-${UUID.randomUUID()}"
+            var launcher: ActivityResultLauncher<android.content.Intent>? = null
+            launcher = activity.activityResultRegistry.register(
+                key,
+                ActivityResultContracts.StartActivityForResult()
+            ) { result ->
+                launcher?.unregister()
+                launcher = null
+                if (!cont.isActive) return@register
+                if (result.resultCode == Activity.RESULT_OK) {
+                    cont.resume(Unit)
+                } else {
+                    cont.resumeWithException(VaultException(VaultError.LOCKED, "Screen lock confirmation cancelled."))
+                }
+            }
+            cont.invokeOnCancellation {
+                launcher?.unregister()
+                launcher = null
+            }
+            try {
+                launcher?.launch(intent)
+            } catch (e: Throwable) {
+                launcher?.unregister()
+                launcher = null
+                if (cont.isActive) cont.resumeWithException(VaultException(VaultError.UNAVAILABLE, e.message ?: "Screen lock unavailable."))
+            }
         }
     }
 

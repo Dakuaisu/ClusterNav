@@ -31,6 +31,7 @@ class RideForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastNotificationSignature = null
         val action = intent?.action
         if (action == null) {
             isRunning = false
@@ -104,6 +105,7 @@ class RideForegroundService : Service() {
 
     override fun onTimeout(startId: Int, fgsType: Int) {
         isRunning = false
+        lastNotificationSignature = null
         _refusalReason.value = "Android stopped the background ride service after its time limit."
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         cancelNotification(this)
@@ -112,6 +114,7 @@ class RideForegroundService : Service() {
 
     override fun onDestroy() {
         isRunning = false
+        lastNotificationSignature = null
         cancelNotification(this)
         super.onDestroy()
     }
@@ -159,7 +162,7 @@ class RideForegroundService : Service() {
 
         private val channelCreated = java.util.concurrent.atomic.AtomicBoolean(false)
         @Volatile
-        private var lastNotificationSignature: String? = null
+        private var lastNotificationSignature: List<Any?>? = null
 
         private val _refusalReason = MutableStateFlow<String?>(null)
         val refusalReason: StateFlow<String?> = _refusalReason.asStateFlow()
@@ -292,19 +295,23 @@ class RideForegroundService : Service() {
                 } else {
                     null
                 }
-                val sig = listOf(
+                val sig: List<Any?> = listOf(
                     ui?.snapshot?.state,
                     ui?.snapshot?.step?.maneuver,
+                    ui?.snapshot?.step?.roundaboutExit,
                     ui?.snapshot?.step?.distanceMetres,
                     ui?.snapshot?.step?.roadText,
                     ui?.snapshot?.remainingMetres,
+                    ui?.health?.directionEligible,
+                    ui?.health?.estimating,
+                    ui?.health?.items?.any { it.kind == com.clusternav.core.session.RideHealth.Kind.POSITION } == true,
                     ui?.health?.primary?.message,
                     bikeReady,
                     ui?.activeContext?.itinerary?.stop != null,
                     fr?.startedAtMs,
                     fr?.recording,
                     medical
-                ).joinToString("|")
+                )
                 if (sig == lastNotificationSignature) return
                 lastNotificationSignature = sig
                 val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return

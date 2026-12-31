@@ -48,6 +48,20 @@ class ReminderWorker(
         val body = inputData.getString(KEY_BODY).orEmpty()
         val passive = inputData.getBoolean(KEY_PASSIVE, true)
         val fireAtMs = inputData.getLong(KEY_FIRE_AT_MS, -1L)
+        val prefs = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val shouldNotify = synchronized(pendingLock) {
+            val pendingSet = prefs.getStringSet(KEY_PENDING, emptySet())?.toMutableSet() ?: mutableSetOf()
+            if (id !in pendingSet) return@synchronized false
+            val storedFireAt = prefs.getLong(fireAtKey(id), -1L)
+            if (fireAtMs >= 0L && storedFireAt != fireAtMs) return@synchronized false
+            pendingSet.remove(id)
+            prefs.edit {
+                putStringSet(KEY_PENDING, pendingSet)
+                remove(fireAtKey(id))
+            }
+            true
+        }
+        if (!shouldNotify) return Result.success()
         WorkManagerReminderScheduler.ensureChannel(applicationContext)
         val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             ?: return Result.success()
@@ -71,18 +85,6 @@ class ReminderWorker(
         try {
             nm.notify(id, NOTIFICATION_ID, notification)
         } catch (_: SecurityException) {
-        }
-        val prefs = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        synchronized(pendingLock) {
-            val storedFireAt = prefs.getLong(fireAtKey(id), -1L)
-            if (fireAtMs < 0L || storedFireAt < 0L || storedFireAt == fireAtMs) {
-                val next = prefs.getStringSet(KEY_PENDING, emptySet())?.toMutableSet() ?: mutableSetOf()
-                next.remove(id)
-                prefs.edit {
-                    putStringSet(KEY_PENDING, next)
-                    remove(fireAtKey(id))
-                }
-            }
         }
         return Result.success()
     }
@@ -130,21 +132,40 @@ class WorkManagerReminderScheduler(
             .setInputData(data)
             .addTag(request.id)
             .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(request.id, ExistingWorkPolicy.REPLACE, work)
+        val hadId: Boolean
+        val prevFireAt: Long?
         synchronized(ReminderWorker.pendingLock) {
             val ids = prefs.getStringSet(ReminderWorker.KEY_PENDING, emptySet())?.toMutableSet() ?: mutableSetOf()
+            hadId = request.id in ids
+            prevFireAt = if (prefs.contains(ReminderWorker.fireAtKey(request.id))) {
+                prefs.getLong(ReminderWorker.fireAtKey(request.id), -1L)
+            } else {
+                null
+            }
             ids.add(request.id)
             prefs.edit {
                 putStringSet(ReminderWorker.KEY_PENDING, ids)
                 putLong(ReminderWorker.fireAtKey(request.id), request.fireAtMs)
             }
         }
+        try {
+            WorkManager.getInstance(context).enqueueUniqueWork(request.id, ExistingWorkPolicy.REPLACE, work)
+        } catch (e: Throwable) {
+            synchronized(ReminderWorker.pendingLock) {
+                val ids = prefs.getStringSet(ReminderWorker.KEY_PENDING, emptySet())?.toMutableSet() ?: mutableSetOf()
+                if (!hadId) ids.remove(request.id)
+                prefs.edit {
+                    putStringSet(ReminderWorker.KEY_PENDING, ids)
+                    if (prevFireAt == null) remove(ReminderWorker.fireAtKey(request.id))
+                    else putLong(ReminderWorker.fireAtKey(request.id), prevFireAt)
+                }
+            }
+            throw e
+        }
     }
 
     override fun cancel(ids: Collection<String>) {
         if (ids.isEmpty()) return
-        val wm = WorkManager.getInstance(context)
-        ids.forEach { id -> wm.cancelUniqueWork(id) }
         synchronized(ReminderWorker.pendingLock) {
             val existing = prefs.getStringSet(ReminderWorker.KEY_PENDING, emptySet())?.toMutableSet() ?: mutableSetOf()
             existing.removeAll(ids.toSet())
@@ -153,6 +174,8 @@ class WorkManagerReminderScheduler(
                 ids.forEach { remove(ReminderWorker.fireAtKey(it)) }
             }
         }
+        val wm = WorkManager.getInstance(context)
+        ids.forEach { id -> wm.cancelUniqueWork(id) }
     }
 
     override fun pending(): List<String> = synchronized(ReminderWorker.pendingLock) {

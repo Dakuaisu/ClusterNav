@@ -723,7 +723,7 @@ class AppContainer(
         val own = ownNavigation.ui.value
         val activeSession = coordinator.session
         val snap = own.snapshot
-        val gen = snap?.generation ?: com.clusternav.core.domain.RouteGeneration(0)
+        val gen = coordinator.generation
         val calls = groupRide.ui.value.riders
             .filter { it.needsHelp }
             .map { com.clusternav.core.companion.CompanionCall(it.id, "${it.name}: needs help") }

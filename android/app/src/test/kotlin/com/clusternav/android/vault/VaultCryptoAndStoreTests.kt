@@ -114,4 +114,44 @@ class VaultCryptoAndStoreTests {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun concurrentLockDuringAddRejectsCommitAndLeavesVaultLockedWithoutOrphans() = runTest {
+        val dir = java.nio.file.Files.createTempDirectory("vlt-race").toFile()
+        val scope = TestScope(StandardTestDispatcher(testScheduler))
+        val keys = MemoryVaultKeyStore()
+        var vaultRef: DocumentVault? = null
+        try {
+            val vault = DocumentVault(
+                storageDir = dir,
+                keys = keys,
+                scope = scope,
+                reminders = null,
+                imageEncoder = { bytes ->
+                    vaultRef?.lock()
+                    bytes
+                }
+            )
+            vaultRef = vault
+            assertTrue(vault.unlock("Unlock"))
+            val result = runCatching {
+                vault.add(
+                    data = byteArrayOf(1, 2, 3, 4),
+                    kind = VaultDocument.Kind.OTHER,
+                    title = "In-flight",
+                    expiryMs = null,
+                    contentType = VaultDocument.ContentType.IMAGE,
+                    nowMs = 1_700_000_000_000L
+                )
+            }
+            assertTrue(result.exceptionOrNull() is VaultException)
+            assertEquals(VaultError.LOCKED, (result.exceptionOrNull() as VaultException).error)
+            assertEquals(DocumentVault.State.EMPTY, vault.state.value)
+            assertTrue(vault.documents.value.isEmpty())
+            val remainingSealed = vault.folder.listFiles().orEmpty().filter { it.name.endsWith(".sealed") }
+            assertTrue("Expected no sealed files after aborted add, got $remainingSealed", remainingSealed.isEmpty())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

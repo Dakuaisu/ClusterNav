@@ -57,7 +57,10 @@ import androidx.core.graphics.createBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clusternav.android.vault.DocumentVault
 import com.clusternav.android.vault.VaultDocument
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.io.FileDescriptor
 import kotlin.math.max
@@ -87,10 +90,12 @@ fun VaultDocumentViewer(
     }
 
     val pdfLock = remember(documentId) { Any() }
+    val viewerState = remember(documentId) { object { var disposed = false } }
     var imageBitmap by remember(documentId) { mutableStateOf<ImageBitmap?>(null) }
     var pdfPageCount by remember(documentId) { mutableIntStateOf(0) }
     var pdfPageIndex by remember(documentId) { mutableIntStateOf(0) }
     var pdfBytes by remember(documentId) { mutableStateOf<ByteArray?>(null) }
+    var pdfVersion by remember(documentId) { mutableIntStateOf(0) }
     var pdfSizeBytes by remember(documentId) { mutableStateOf<Int?>(null) }
     var problem by remember(documentId) { mutableStateOf<String?>(null) }
     var scale by remember { mutableFloatStateOf(1f) }
@@ -109,8 +114,10 @@ fun VaultDocumentViewer(
         onDispose {
             imageBitmap = null
             synchronized(pdfLock) {
+                viewerState.disposed = true
                 pdfBytes?.fill(0)
                 pdfBytes = null
+                pdfVersion += 1
             }
             if (!hadSecure) window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             if (!hadKeepScreenOn) window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -118,11 +125,13 @@ fun VaultDocumentViewer(
     }
 
     LaunchedEffect(doc?.id, isSceneActive, state) {
+        problem = null
         if (doc == null) {
             imageBitmap = null
             synchronized(pdfLock) {
                 pdfBytes?.fill(0)
                 pdfBytes = null
+                pdfVersion += 1
             }
             pdfPageCount = 0
             pdfPageIndex = 0
@@ -145,34 +154,53 @@ fun VaultDocumentViewer(
                     imageBitmap = decoded
                 }
             } else {
-                val bytes = withContext(Dispatchers.IO) { vault.open(doc.id) }
-                pdfSizeBytes = bytes.size
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    synchronized(pdfLock) {
-                        pdfBytes?.fill(0)
-                        pdfBytes = bytes
+                val legacySizeBytes = withContext(Dispatchers.IO) {
+                    val bytes = vault.open(doc.id)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        val active = currentCoroutineContext().isActive
+                        synchronized(pdfLock) {
+                            if (!active || viewerState.disposed) {
+                                bytes.fill(0)
+                            } else {
+                                pdfBytes?.fill(0)
+                                pdfBytes = bytes
+                                pdfVersion += 1
+                            }
+                        }
+                        null
+                    } else {
+                        val size = bytes.size
+                        bytes.fill(0)
+                        synchronized(pdfLock) {
+                            pdfBytes?.fill(0)
+                            pdfBytes = null
+                            pdfVersion += 1
+                        }
+                        size
                     }
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    pdfSizeBytes = null
                     pdfPageIndex = 0
                 } else {
-                    bytes.fill(0)
-                    synchronized(pdfLock) {
-                        pdfBytes?.fill(0)
-                        pdfBytes = null
-                    }
+                    pdfSizeBytes = legacySizeBytes
                     pdfPageCount = 0
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             problem = "The document isn't available. Unlock the vault and try again."
         }
     }
 
-    LaunchedEffect(pdfBytes, pdfPageIndex) {
-        val currentRef = pdfBytes ?: return@LaunchedEffect
+    LaunchedEffect(pdfVersion, pdfPageIndex) {
+        val currentRef = synchronized(pdfLock) { pdfBytes } ?: return@LaunchedEffect
+        val expectedVersion = pdfVersion
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val rendered = withContext(Dispatchers.Default) {
                 val copy = synchronized(pdfLock) {
-                    if (pdfBytes !== currentRef) return@withContext null
+                    if (viewerState.disposed || pdfBytes !== currentRef) return@withContext null
                     currentRef.copyOf()
                 }
                 try {
@@ -181,6 +209,10 @@ fun VaultDocumentViewer(
                     copy.fill(0)
                 }
             }
+            val stillCurrent = synchronized(pdfLock) {
+                !viewerState.disposed && pdfVersion == expectedVersion && pdfBytes === currentRef
+            }
+            if (!stillCurrent) return@LaunchedEffect
             if (rendered != null) {
                 imageBitmap = rendered.first.asImageBitmap()
                 pdfPageCount = rendered.second
@@ -271,6 +303,10 @@ fun VaultDocumentViewer(
                     }
                 }
             }
+        } else if (problem != null) {
+            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                Text(problem!!)
+            }
         } else if (pdfSizeBytes != null) {
             Column(
                 modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
@@ -287,10 +323,6 @@ fun VaultDocumentViewer(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
-        } else if (problem != null) {
-            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text(problem!!)
             }
         } else {
             Box(modifier = Modifier.fillMaxSize().padding(padding))
