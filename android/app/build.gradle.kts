@@ -70,6 +70,18 @@ val relayHost = (localProps.getProperty("relayHost") ?: "")
 val packCatalogueUrl = (localProps.getProperty("packCatalogueUrl")
     ?: "https://dakuaisu.github.io/clusternav-maps/v1/catalog.json").trim()
 
+val weatherHost = (localProps.getProperty("weatherHost") ?: "api.open-meteo.com")
+    .trim()
+    .removePrefix("https://")
+    .removePrefix("http://")
+    .trimEnd('/')
+
+val watchCompanionEnabled = (
+    providers.gradleProperty("watchCompanion").orNull
+        ?: localProps.getProperty("watchCompanion")
+        ?: "false"
+    ).trim().equals("true", ignoreCase = true)
+
 val requestedDebugAbis: List<String>? = when (
     val raw = providers.gradleProperty("abi").orNull?.trim()
 ) {
@@ -111,6 +123,8 @@ android {
 
         buildConfigField("String", "RELAY_HOST", "\"${relayHost.replace("\"", "\\\"")}\"")
         buildConfigField("String", "PACK_CATALOGUE_URL", "\"${packCatalogueUrl.replace("\"", "\\\"")}\"")
+        buildConfigField("String", "WEATHER_HOST", "\"${weatherHost.replace("\"", "\\\"")}\"")
+        buildConfigField("boolean", "WATCH_COMPANION_ENABLED", watchCompanionEnabled.toString())
         buildConfigField("String", "VALHALLA_VERSION", "\"valhalla-3.9.2\"")
         manifestPlaceholders["relayHost"] = relayHost.ifEmpty { "relay.disabled.invalid" }
     }

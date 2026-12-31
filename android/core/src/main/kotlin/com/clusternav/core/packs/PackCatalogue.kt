@@ -26,6 +26,29 @@ object PackFormat {
     const val VALHALLA_SERIES = "3.9"
 }
 
+object PackHost {
+    private val hostRegex = Regex("""(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}""")
+    private val folderRegex = Regex("""[A-Za-z0-9][A-Za-z0-9._-]*""")
+
+    fun validateHost(text: String): String? {
+        val host = text.trim()
+        return if (hostRegex.matches(host)) host else null
+    }
+
+    fun validatePackHost(text: String): String? {
+        val trimmed = text.trim()
+        val slash = trimmed.indexOf('/')
+        if (slash < 0) return validateHost(trimmed)
+        val host = validateHost(trimmed.substring(0, slash)) ?: return null
+        val folder = trimmed.substring(slash + 1)
+        if (folder == "." || folder == ".." || !folderRegex.matches(folder)) return null
+        return "$host/$folder"
+    }
+
+    fun catalogueUrl(packHostText: String): String? =
+        validatePackHost(packHostText)?.let { "https://$it/v1/catalog.json" }
+}
+
 sealed class PackCatalogueProblem(message: String) : Exception(message) {
     class TooLarge : PackCatalogueProblem("Pack catalogue is too large")
     class Corrupt : PackCatalogueProblem("Pack catalogue is unreadable")

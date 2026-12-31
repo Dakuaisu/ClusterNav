@@ -103,6 +103,7 @@ class GuidanceEngine private constructor(
     }
 
     val totalMetres: Double = polyline.length
+    private val closesAtStart: Boolean = polyline.closesAtStart
     var maneuvers: List<PlannedManeuver> = classified()
         private set
 
@@ -203,7 +204,12 @@ class GuidanceEngine private constructor(
         val advanced = maxOf(projected.along - progressMetres, 0.0)
         progressMetres += advanced
         missingMetres = maxOf(missingMetres * exp(-ridden / FORGET_METRES) + ridden - advanced, 0.0)
-        if (totalMetres - progressMetres <= configuration.arrivalMetres) {
+        val arrivalWindow = if (closesAtStart) {
+            minOf(configuration.arrivalMetres, totalMetres * 0.1)
+        } else {
+            configuration.arrivalMetres
+        }
+        if (totalMetres - progressMetres <= arrivalWindow) {
             arrived = true
             return GuidanceUpdate(snapshot(NavigationState.Arrived, fix.observedAt), false)
         }

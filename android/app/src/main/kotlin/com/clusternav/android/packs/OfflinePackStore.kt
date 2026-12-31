@@ -125,6 +125,7 @@ class OfflinePackStore(
     private val stopped = mutableSetOf<String>()
     private val failures = mutableMapOf<String, String>()
     private val underWay = mutableSetOf<String>()
+    private val resumed = mutableSetOf<String>()
     private val finished = mutableMapOf<String, Long>()
     private val assembled = mutableMapOf<String, PackManifest.RoutingInfo>()
     private val routingJobs = ArrayDeque<() -> Unit>()
@@ -508,6 +509,11 @@ class OfflinePackStore(
         underWay.add(part.file)
         updatePending(part.file) { it.copy(mobileData = _usesMobileData.value) }
         val partialLen = folder.partial(part.file).takeIf { it.exists() }?.length() ?: 0L
+        if (partialLen > 0L) {
+            resumed.add(part.file)
+        } else {
+            resumed.remove(part.file)
+        }
         progress[part.file] = partialLen
         transfers.start(part.file, part.address, part.bytes, _usesMobileData.value, folder)
     }
@@ -597,7 +603,18 @@ class OfflinePackStore(
             }
             PackTransferFailure.Gone -> failPart(part, GONE)
             PackTransferFailure.NoSpace -> failPart(part, NOT_SAVED)
-            is PackTransferFailure.Refused, PackTransferFailure.Other ->
+            is PackTransferFailure.Refused -> {
+                if (resumed.remove(file)) {
+                    PackFolder.delete(folder.partial(file))
+                    progress[file] = 0L
+                    beginTransfer(part)
+                    saveManifest()
+                    bump()
+                } else {
+                    failPart(part, "The download failed. Try again.")
+                }
+            }
+            PackTransferFailure.Other ->
                 failPart(part, "The download failed. Try again.")
         }
     }
@@ -615,6 +632,7 @@ class OfflinePackStore(
         }
         _manifest.value = _manifest.value.copy(pending = _manifest.value.pending.filterNot { it.file == part.file })
         progress.remove(part.file)
+        resumed.remove(part.file)
         busy.remove(part.file)
         assembled.remove(part.file)
         if (_manifest.value.pending.none { it.region == part.region }) {
@@ -689,6 +707,7 @@ class OfflinePackStore(
         val pendingAfter = _manifest.value.pending.filterNot { it.file == part.file }
         _manifest.value = _manifest.value.copy(pending = pendingAfter)
         progress.remove(part.file)
+        resumed.remove(part.file)
         busy.remove(part.file)
         assembled.remove(part.file)
         val isLast = pendingAfter.none { it.region == part.region }

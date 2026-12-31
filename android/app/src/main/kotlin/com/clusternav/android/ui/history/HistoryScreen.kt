@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.clusternav.android.persistence.RideHistoryStore
 import com.clusternav.android.persistence.RideSettingsStore
+import com.clusternav.core.destinations.Coordinate
 import com.clusternav.android.persistence.RideTrackStore
 import com.clusternav.android.persistence.RouteLibrary
 import com.clusternav.android.persistence.SafeFileIO
@@ -722,24 +723,117 @@ private fun RecapMapCanvas(track: RideTrack, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val pts = track.coordinates
         if (pts.size < 2) return@Canvas
-        val minLat = pts.minOf { it.latitude }
-        val maxLat = pts.maxOf { it.latitude }
-        val minLon = pts.minOf { it.longitude }
-        val maxLon = pts.maxOf { it.longitude }
+        val breaks = track.gapIndices.toSet()
+        val rawSegments = mutableListOf<MutableList<Coordinate>>()
+        pts.forEachIndexed { idx, c ->
+            if (idx == 0 || idx in breaks) {
+                rawSegments.add(mutableListOf(c))
+            } else {
+                rawSegments.last().add(c)
+            }
+        }
+        val unwrappedSegments = rawSegments.map { unwrapLongitudeSegment(it) }
+        val simplifiedSegments = unwrappedSegments.map { simplifyRecapSegment(it, maxPoints = 2_000) }
+        val allPts = simplifiedSegments.flatten()
+        if (allPts.isEmpty()) return@Canvas
+        val minLat = allPts.minOf { it.latitude }
+        val maxLat = allPts.maxOf { it.latitude }
+        val minLon = allPts.minOf { it.lon }
+        val maxLon = allPts.maxOf { it.lon }
         val latSpan = (maxLat - minLat).coerceAtLeast(1e-4)
         val lonSpan = (maxLon - minLon).coerceAtLeast(1e-4)
         val scale = minOf(size.width / lonSpan, size.height / latSpan)
         val ox = (size.width - lonSpan * scale).toFloat() / 2f
         val oy = (size.height - latSpan * scale).toFloat() / 2f
-        val breaks = track.gapIndices.toSet()
         val path = Path()
-        pts.forEachIndexed { idx, c ->
-            val x = ox + ((c.longitude - minLon) * scale).toFloat()
-            val y = oy + ((maxLat - c.latitude) * scale).toFloat()
-            if (idx == 0 || idx in breaks) path.moveTo(x, y) else path.lineTo(x, y)
+        for (seg in simplifiedSegments) {
+            if (seg.size < 2) continue
+            seg.forEachIndexed { idx, p ->
+                val x = ox + ((p.lon - minLon) * scale).toFloat()
+                val y = oy + ((maxLat - p.latitude) * scale).toFloat()
+                if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
         }
         drawPath(path, color = RidePalette.CyanTurn, style = Stroke(width = 6f))
     }
+}
+
+internal data class UnwrappedPoint(val latitude: Double, val lon: Double)
+
+internal fun unwrapLongitudeSegment(points: List<Coordinate>): List<UnwrappedPoint> {
+    if (points.isEmpty()) return emptyList()
+    val out = ArrayList<UnwrappedPoint>(points.size)
+    var prevLon = points.first().longitude
+    out.add(UnwrappedPoint(points.first().latitude, prevLon))
+    for (i in 1 until points.size) {
+        val c = points[i]
+        var lon = c.longitude
+        val turns = kotlin.math.round((prevLon - lon) / 360.0)
+        lon += turns * 360.0
+        prevLon = lon
+        out.add(UnwrappedPoint(c.latitude, lon))
+    }
+    return out
+}
+
+internal fun simplifyRecapSegment(
+    points: List<UnwrappedPoint>,
+    maxPoints: Int = 2_000
+): List<UnwrappedPoint> {
+    if (points.size <= maxPoints) return points
+    var toleranceMetres = 3.0
+    var current = points
+    while (current.size > maxPoints && toleranceMetres < 100_000.0) {
+        current = douglasPeucker(points, toleranceMetres)
+        toleranceMetres *= 2.0
+    }
+    if (current.size <= maxPoints) return current
+    val step = (points.size - 1).toDouble() / (maxPoints - 1).toDouble()
+    return List(maxPoints) { i ->
+        points[(i * step).roundToInt().coerceIn(0, points.lastIndex)]
+    }
+}
+
+private fun douglasPeucker(points: List<UnwrappedPoint>, toleranceMetres: Double): List<UnwrappedPoint> {
+    if (points.size <= 2) return points
+    val keep = BooleanArray(points.size)
+    keep[0] = true
+    keep[points.lastIndex] = true
+    val stack = ArrayDeque<Pair<Int, Int>>()
+    stack.addLast(0 to points.lastIndex)
+    val cosLat = kotlin.math.cos(Math.toRadians(points[points.size / 2].latitude)).coerceAtLeast(1e-3)
+    while (stack.isNotEmpty()) {
+        val (start, end) = stack.removeLast()
+        if (end <= start + 1) continue
+        val a = points[start]
+        val b = points[end]
+        val dx = (b.lon - a.lon) * 111_320.0 * cosLat
+        val dy = (b.latitude - a.latitude) * 110_574.0
+        val segLenSq = dx * dx + dy * dy
+        var maxDist = -1.0
+        var maxIdx = start
+        for (i in (start + 1) until end) {
+            val p = points[i]
+            val px = (p.lon - a.lon) * 111_320.0 * cosLat
+            val py = (p.latitude - a.latitude) * 110_574.0
+            val dist = if (segLenSq < 1e-6) {
+                kotlin.math.hypot(px, py)
+            } else {
+                val t = ((px * dx + py * dy) / segLenSq).coerceIn(0.0, 1.0)
+                kotlin.math.hypot(px - t * dx, py - t * dy)
+            }
+            if (dist > maxDist) {
+                maxDist = dist
+                maxIdx = i
+            }
+        }
+        if (maxDist > toleranceMetres) {
+            keep[maxIdx] = true
+            stack.addLast(start to maxIdx)
+            stack.addLast(maxIdx to end)
+        }
+    }
+    return points.filterIndexed { idx, _ -> keep[idx] }
 }
 
 @Composable

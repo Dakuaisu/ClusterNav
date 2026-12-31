@@ -222,7 +222,9 @@ data class RideTrackMetadata(
     val averageKmh: Double? = null,
     val maximumKmh: Double? = null,
     val highestMetres: Double? = null,
-    val about: RideAbout? = null
+    val about: RideAbout? = null,
+    val finishing: Boolean = false,
+    val unreadable: Boolean = false
 ) {
     companion object {
         fun from(track: RideTrack): RideTrackMetadata {

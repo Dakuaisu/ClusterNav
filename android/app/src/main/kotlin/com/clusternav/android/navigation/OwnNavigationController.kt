@@ -1631,6 +1631,8 @@ class OwnNavigationController(
         val ctx = _ui.value.activeContext ?: return false
         val outcome = ItineraryPolicy.skipStop(ctx)
         return if (outcome is ItineraryPolicy.Outcome.Success) {
+            val places = outcome.context.itinerary.stops.map { it.coordinate } + outcome.context.itinerary.final.coordinate
+            heldRoutes?.keepLegs(places, outcome.context.id, clock.wallNowMs)
             requestReplacementRoute(outcome.context, expectedPhase = OwnRidePhase.NAVIGATING)
             true
         } else {

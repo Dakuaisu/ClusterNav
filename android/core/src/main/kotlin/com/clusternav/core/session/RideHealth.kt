@@ -107,6 +107,17 @@ object RideHealthEvaluator {
             is RideHealthInput.Position.Measured -> {
                 if (arrived) {
                     true
+                } else if (pos.age < Duration.ZERO) {
+                    if (riding) {
+                        items.add(
+                            RideHealth.Item(
+                                RideHealth.Kind.POSITION,
+                                RideHealth.Severity.CRITICAL,
+                                "No GPS position yet - directions paused."
+                            )
+                        )
+                    }
+                    false
                 } else if (pos.age >= MAX_MEASUREMENT_AGE) {
                     if (riding) {
                         items.add(

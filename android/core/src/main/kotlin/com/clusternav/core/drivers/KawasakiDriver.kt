@@ -106,7 +106,7 @@ class KawasakiSession : ClusterSession {
     private var next = 0
 
     override fun start(): List<ClusterStep> =
-        KawasakiFrame.notify.map { ClusterStep.Listen(it) } + ask()
+        KawasakiFrame.notify.map { ClusterStep.Listen(it) } + ClusterStep.Timer(1)
 
     private fun ask(): List<ClusterStep> {
         if (next >= KawasakiFrame.questions.size) {

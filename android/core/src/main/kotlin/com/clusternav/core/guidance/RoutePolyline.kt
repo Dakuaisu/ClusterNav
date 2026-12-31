@@ -19,6 +19,9 @@ class RoutePolyline private constructor(
     private val cumulative: DoubleArray,
     private val firstLongitude: Double
 ) {
+    internal val closesAtStart: Boolean
+        get() = points.size >= 2 && points.first() == points.last()
+
     fun project(
         coordinate: Coordinate,
         lower: Double,

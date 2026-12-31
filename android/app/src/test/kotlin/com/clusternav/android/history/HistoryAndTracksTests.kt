@@ -58,10 +58,12 @@ class HistoryAndTracksTests {
         store.add(rideId, TrackPoint(28.6012, 77.2000, timestampMs = 16_000L, speedMps = 12.0, altitudeMetres = 295.0), nowMs = 16_000L)
         // >= 20 s since start triggers periodic checkpoint to disk (still <= 5 s gap)
         store.add(rideId, TrackPoint(28.6015, 77.2000, timestampMs = 21_000L, speedMps = 14.0, altitudeMetres = 280.0), nowMs = 21_000L)
+        store.awaitPendingWrites()
 
         // Simulate crash -> fresh RideTrackStore sees endedAtMs == null and closes abandoned draft as incomplete
         val reopened = RideTrackStore(dir)
         reopened.closeAbandonedDrafts()
+        reopened.awaitPendingWrites()
         val meta = reopened.tracks.value.firstOrNull { it.rideId == rideId }
         assertNotNull(meta)
         assertFalse(meta!!.complete)
