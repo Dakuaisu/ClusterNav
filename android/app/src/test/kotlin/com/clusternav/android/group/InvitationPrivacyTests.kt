@@ -201,4 +201,30 @@ class InvitationPrivacyTests {
         assertTrue("Expected warning to mention other.example.com, got: $problem", problem!!.contains("other.example.com"))
         assertFalse("Must never auto-join", container.groupRide.ui.value.active)
     }
+
+    @Test
+    fun invitationsWithPortsAndTrailingSlashAreRecognisedAndNeverReachPlaceSearch() {
+        val withPort = "https://relay.example:8443/join#$secret"
+        val withPortSlash = "https://relay.example:8443/join/?x=1#$secret"
+        val deepWithPort = "n250ride://group?relay=relay.example:8443#$secret"
+        val deepWithEncodedPort = "n250ride://group?relay=relay.example%3A8443#$secret"
+        val shapeOnly = "https://relay.example:8443/join/?x=1"
+
+        for (raw in listOf(withPort, withPortSlash, deepWithPort, deepWithEncodedPort, shapeOnly)) {
+            assertTrue("Expected looksLikeInvite == true for $raw", GroupLink.looksLikeInvite(raw))
+        }
+        // Per relay/test/vectors/group-vectors.json and iOS GroupInvite.swift, GroupLink.parse rejects :port.
+        assertEquals(null, GroupLink.parse(withPort))
+
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        var searchCalls = 0
+        val lookup = AndroidPlaceLookup(app) { _, _ ->
+            searchCalls++
+            Result.success(emptyList())
+        }
+        for (raw in listOf(withPort, withPortSlash, deepWithPort, deepWithEncodedPort, shapeOnly)) {
+            assertTrue("lookup.search must reject $raw", runBlocking { lookup.search(raw) }.isFailure)
+        }
+        assertEquals(0, searchCalls)
+    }
 }

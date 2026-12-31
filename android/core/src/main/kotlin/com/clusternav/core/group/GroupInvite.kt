@@ -104,7 +104,7 @@ sealed class GroupLink {
         )
         private val relayParamRegex = Regex("(?:^|&)relay=([a-z0-9.-]+)", RegexOption.IGNORE_CASE)
         private val inviteShapeRegex = Regex(
-            "(?:https?://[a-z0-9.-]+/join(?:\\?|#|\\s|$)|n250ride://(?:group|join)\\b)",
+            "(?:https?://[a-z0-9.-]+(?::[0-9]{1,5})?/join/?(?:\\?|#|\\s|$)|n250ride://(?:group|join)\\b)",
             RegexOption.IGNORE_CASE
         )
 

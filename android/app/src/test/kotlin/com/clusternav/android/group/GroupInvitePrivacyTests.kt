@@ -134,4 +134,37 @@ class GroupInvitePrivacyTests {
         assertNull(app.container.groupRide.ui.value.offeredInvite)
         controller.destroy()
     }
+
+    @Test
+    fun mainActivityReplaysPreOnboardingGroupInviteAfterRecreationAndOnboardingCompletion() {
+        val ctx = ApplicationProvider.getApplicationContext<Application>()
+        val app = ctx as com.clusternav.android.ClusterNavApplication
+        val prevContainer = app.container
+        app.container = com.clusternav.android.AppContainer(app, relayHost = "relay.example")
+        try {
+            app.container.settingsStore.update { it.copy(onboardingDone = false) }
+            val invite = GroupInvite.generate()
+            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                data = android.net.Uri.parse(invite.link("relay.example"))
+            }
+            val controller = org.robolectric.Robolectric.buildActivity(com.clusternav.android.MainActivity::class.java, intent)
+            controller.setup()
+            // Before onboarding finishes: never offered, never active.
+            assertFalse(app.container.groupRide.ui.value.active)
+            assertNull(app.container.groupRide.ui.value.offeredInvite)
+
+            // Survives activity recreation before onboarding completes.
+            controller.recreate()
+            assertNull(app.container.groupRide.ui.value.offeredInvite)
+
+            // Finishing onboarding replays the stashed invitation.
+            app.container.settingsStore.update { it.copy(onboardingDone = true) }
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            assertEquals(invite, app.container.groupRide.ui.value.offeredInvite)
+            assertFalse(app.container.groupRide.ui.value.active)
+            controller.destroy()
+        } finally {
+            app.container = prevContainer
+        }
+    }
 }

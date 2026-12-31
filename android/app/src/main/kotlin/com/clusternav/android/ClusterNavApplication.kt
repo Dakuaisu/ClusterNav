@@ -4,7 +4,7 @@ import android.app.Application
 
 class ClusterNavApplication : Application() {
     lateinit var container: AppContainer
-        private set
+        internal set
 
     override fun onCreate() {
         super.onCreate()

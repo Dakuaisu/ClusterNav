@@ -137,6 +137,7 @@ class MainActivity : ComponentActivity() {
     private val requestedSub = MutableStateFlow<SubScreen?>(null)
     private val requestedGroupSheet = MutableStateFlow(false)
     private var composeTextInputCount = 0
+    private var pendingOnboardingIntent: Intent? = null
 
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -145,6 +146,9 @@ class MainActivity : ComponentActivity() {
         syncGroupDynamicShortcut(this, container.groupRide.isAvailable)
         container.handlebarCoordinator.isTypingText = {
             composeTextInputCount > 0 || currentFocus is android.widget.EditText
+        }
+        pendingOnboardingIntent = savedInstanceState?.let {
+            androidx.core.os.BundleCompat.getParcelable(it, KEY_PENDING_ONBOARDING_INTENT, Intent::class.java)
         }
         if (savedInstanceState == null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) {
             if (handleIncomingIntent(intent)) {
@@ -169,10 +173,25 @@ class MainActivity : ComponentActivity() {
                         activityWindow = window,
                         requestedTab = requestedTab,
                         requestedSub = requestedSub,
-                        requestedGroupSheet = requestedGroupSheet
+                        requestedGroupSheet = requestedGroupSheet,
+                        onOnboardingReady = { replayPendingOnboardingIntent() }
                     )
                 }
             }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        pendingOnboardingIntent?.let { outState.putParcelable(KEY_PENDING_ONBOARDING_INTENT, it) }
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun replayPendingOnboardingIntent() {
+        val pending = pendingOnboardingIntent ?: return
+        if (!container.settingsStore.settings.value.onboardingDone) return
+        pendingOnboardingIntent = null
+        if (handleIncomingIntent(pending)) {
+            setIntent(Intent(this, MainActivity::class.java))
         }
     }
 
@@ -205,8 +224,13 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?): Boolean {
         intent ?: return false
-        if (!container.settingsStore.settings.value.onboardingDone) return false
         val action = intent.action ?: return false
+        if (!container.settingsStore.settings.value.onboardingDone) {
+            if (action != Intent.ACTION_MAIN) {
+                pendingOnboardingIntent = Intent(intent)
+            }
+            return false
+        }
         val target = IntentHandlerTarget(
             onTab = {
                 requestedSub.value = SubScreen.NONE
@@ -335,6 +359,8 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val KEY_PENDING_ONBOARDING_INTENT = "pending_onboarding_intent"
+
         internal fun dispatchDeepLink(uri: Uri, container: AppContainer, target: IntentHandlerTarget) {
             val ownRelay = container.groupRide.relayHost.takeIf { it.isNotBlank() }
             val inviteLink = GroupLink.parse(uri.toString(), ownRelay)
@@ -477,9 +503,15 @@ private fun AppShell(
     activityWindow: Window?,
     requestedTab: MutableStateFlow<MainTab?>,
     requestedSub: MutableStateFlow<SubScreen?>,
-    requestedGroupSheet: MutableStateFlow<Boolean>
+    requestedGroupSheet: MutableStateFlow<Boolean>,
+    onOnboardingReady: () -> Unit = {}
 ) {
     val settings by container.settingsStore.settings.collectAsState()
+    LaunchedEffect(settings.onboardingDone) {
+        if (settings.onboardingDone) {
+            onOnboardingReady()
+        }
+    }
     val ownUi by container.ownNavigation.ui.collectAsState()
     val googleState by container.googleMapsBridge.state.collectAsState()
     val googleRunning by container.googleMapsBridge.isRunning.collectAsState()
