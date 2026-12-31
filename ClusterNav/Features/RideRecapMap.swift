@@ -191,6 +191,9 @@ struct RideRecapMap: View {
     private var summary: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("\(pointCount) visible \(pointCount == 1 ? "point" : "points") · \(geometry.segments.count) \(geometry.segments.count == 1 ? "segment" : "segments")")
+            if geometry.segments.count > 1 {
+                Text("\(geometry.segments.count - 1) gaps between recorded segments. The lines are not connected across gaps.")
+            }
             if pointCount > 1 {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) {

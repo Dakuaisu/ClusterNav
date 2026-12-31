@@ -72,12 +72,12 @@ struct RideRecapDetailView: View {
 
                     VStack(alignment: .leading, spacing: RideRecapStyle.elementSpacing) {
                         RideRecapStats(
-                            distance: geometry.distance.map { Format.distance($0) } ?? "Not enough points",
+                            distance: geometry.distance.map { Format.distance($0) } ?? "Not recorded",
                             elapsed: Self.elapsed(track),
                             average: speeds.averageKmh.map { String(format: "%.1f km/h", $0) } ?? "Not recorded",
                             maximum: speeds.maximumKmh.map { String(format: "%.1f km/h", $0) } ?? "Not recorded")
                             .recapCard()
-                        Text("Distance is estimated from GPS within each segment, not the bike's odometer. Elapsed time includes any stops. Average speed includes recorded stops. An unfinished or incomplete track may be missing part of the ride.")
+                        Text("Distance is estimated from GPS within each segment, not the bike's odometer. Elapsed time includes stops. Average speed is the mean of recorded speed samples, including recorded stops, not a time-weighted moving average. An unfinished or incomplete track may be missing part of the ride.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -129,7 +129,7 @@ struct RideRecapDetailView: View {
                             Button("Save the whole ride") { save(track, hidingEnds: false) }
                             Button("Cancel", role: .cancel) {}
                         } message: {
-                            Text("Useful when the ride began or ended in a driveway or car park.")
+                            Text("The saved route is a separate local copy. It remains if you delete this recap. Hiding the ends does not make it anonymous.")
                         }
                         Text(savedRoute?.message ?? "Your own rides work as routes without any connection.")
                             .font(.footnote)
@@ -248,7 +248,7 @@ struct RideRecapDetailView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This stops recording this track if it is still in progress. The ride summary and exported copies are not deleted.")
+            Text("This stops recording this track if it is still in progress. The ride summary, separately saved routes and exported copies are not deleted.")
         }
         .alert("Delete this ride summary?", isPresented: $confirmingSummaryDelete) {
             Button("Delete ride summary", role: .destructive) {
@@ -260,7 +260,7 @@ struct RideRecapDetailView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This stops recording this summary if the ride is still in progress. The GPS track and exported copies are not deleted.")
+            Text("This stops recording this summary if the ride is still in progress. The GPS track, separately saved routes and exported copies are not deleted.")
         }
         .fileExporter(isPresented: $showingExporter, document: exportDocument,
                       contentTypes: [RideRecapGPXDocument.contentType], defaultFilename: "ClusterNav-ride.gpx") { result in
@@ -384,12 +384,12 @@ private struct RideRecapStats: View {
                 Grid(alignment: .leading, horizontalSpacing: RideRecapStyle.sectionSpacing,
                      verticalSpacing: RideRecapStyle.horizontalPadding) {
                     GridRow(alignment: .top) {
-                        RideRecapStat(title: "GPS distance", value: distance)
-                        RideRecapStat(title: "Elapsed time", value: elapsed)
+                        RideRecapStat(title: "Estimated GPS distance", value: distance)
+                        RideRecapStat(title: "Elapsed including stops", value: elapsed)
                     }
                     GridRow(alignment: .top) {
-                        RideRecapStat(title: "Average speed", value: average)
-                        RideRecapStat(title: "Max speed", value: maximum)
+                        RideRecapStat(title: "Average recorded speed", value: average)
+                        RideRecapStat(title: "Maximum recorded speed", value: maximum)
                     }
                 }
                 .fixedSize(horizontal: true, vertical: false)
@@ -401,10 +401,10 @@ private struct RideRecapStats: View {
 
     private var singleColumn: some View {
         VStack(alignment: .leading, spacing: RideRecapStyle.horizontalPadding) {
-            RideRecapStat(title: "GPS distance", value: distance)
-            RideRecapStat(title: "Elapsed time", value: elapsed)
-            RideRecapStat(title: "Average speed", value: average)
-            RideRecapStat(title: "Max speed", value: maximum)
+            RideRecapStat(title: "Estimated GPS distance", value: distance)
+            RideRecapStat(title: "Elapsed including stops", value: elapsed)
+            RideRecapStat(title: "Average recorded speed", value: average)
+            RideRecapStat(title: "Maximum recorded speed", value: maximum)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -522,7 +522,7 @@ private struct RideRecapExportSheet: View {
                             .foregroundStyle(.secondary)
                     }
 
-                    Text("The file contains these precise coordinates, their timestamps and GPS accuracy. It may also include available speed, altitude, course and navigation and dashboard data, including turn distances, states and reasons for clearing the dashboard. Anyone you share it with can see where and when you travelled; hiding the ends does not change remaining timestamps. Road names and IDs are not exported.")
+                    Text("The file contains these precise coordinates, their timestamps and GPS accuracy. It may also include available speed, altitude, course and navigation and dashboard data, including turn distances, states and reasons for clearing the dashboard. Anyone you share it with can see where and when you travelled; hiding the ends does not change remaining timestamps or make the ride anonymous. Road names and IDs are not exported. Saved or shared copies remain after you delete this recap.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
 
