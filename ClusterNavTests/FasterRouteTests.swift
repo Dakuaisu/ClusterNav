@@ -126,6 +126,8 @@ struct FasterRouteTests {
         #expect(h.spy.fasterCommitted.isEmpty && h.model.fasterRoute == offer)
         h.wait(1)
         h.emit(metres: 300)
+        h.wait(1)
+        h.emit(metres: 300)
         #expect(h.spy.fasterCommitted == [offer.handle])
     }
 
@@ -135,9 +137,11 @@ struct FasterRouteTests {
         h.emit(metres: 40)
         h.wait(2)
         #expect(h.spy.fasterCommitted.isEmpty && h.model.fasterRoute == offer)
-        h.wait(29)
-        h.emit(metres: 300)
         h.wait(1)
+        h.emit(metres: 300)
+        h.wait(28)
+        h.emit(metres: 300)
+        h.wait(2)
         #expect(h.spy.fasterCommitted == [offer.handle])
     }
 
@@ -174,6 +178,29 @@ struct FasterRouteTests {
         input.routeFailure = false
         selection = RideAlertPriority.select(input)
         #expect(selection.routine && selection.automaticSwitch)
+    }
+
+    @Test func anOfferWaitsToBeAnnouncedUntilTheTurnHasPassed() throws {
+        h.startRide()
+        rideToCheck()
+        let search = try #require(h.spy.checks.last)
+        h.emit(metres: 40)
+        let offer = offer()
+        search.answer(RouteCheck(offer: offer))
+        for _ in 0..<5 { h.speech.finish() }
+        #expect(h.model.fasterRoute == offer)
+        #expect(!h.speech.texts.contains { $0.contains("faster route") })
+        h.wait(1)
+        h.emit(metres: 300)
+        for _ in 0..<5 { h.speech.finish() }
+        #expect(h.speech.texts.contains { $0.contains("faster route") })
+    }
+
+    @Test func anOfferQueuedBeforeATurnIsNotSpokenDuringIt() throws {
+        _ = try offered()
+        h.emit(metres: 40)
+        for _ in 0..<5 { h.speech.finish() }
+        #expect(!h.speech.texts.contains { $0.contains("faster route") })
     }
 
     /// The turn-off may already be behind the rider, for instance in a tunnel.

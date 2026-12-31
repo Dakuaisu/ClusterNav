@@ -83,6 +83,9 @@ final class RouteMonitor {
     @ObservationIgnored private var checkTimer: TimerToken?
     @ObservationIgnored private var pausedUntil: MonotonicInstant?
     @ObservationIgnored private var offerTimer: TimerToken?
+    @ObservationIgnored private var offerPresentation: UUID?
+    @ObservationIgnored private var routineIsVisible = true
+    private(set) var offerIsPresented = false
 
     init(clock: RideClock, timers: RideTimers, voice: VoiceGuide) {
         self.clock = clock
@@ -108,20 +111,21 @@ final class RouteMonitor {
 
     func dropCheck() { checkRequest = nil }
 
-    func answered(_ id: UUID, _ check: RouteCheck, isWanted: Bool, _ wishes: Wishes) {
+    func answered(_ id: UUID, _ check: RouteCheck, isWanted: Bool, _ wishes: Wishes, canPresentRoutine: Bool = true) {
         guard checkRequest == id, isWanted else {
             if let offer = check.offer { onDiscard?(offer.handle) }
             return
         }
         checkRequest = nil
+        routineIsVisible = canPresentRoutine
         let delay = check.left.flatMap { traffic.update(secondsLeft: $0.seconds, metresLeft: $0.metres, at: clock.now) }
         if let offer = check.offer {
             if wishes.fasterRoutes, offer.savedSeconds >= acceptedSeconds + 120, pausedUntil.map({ clock.now >= $0 }) ?? true {
-                return show(offer, switches: wishes.switches)
+                return show(offer, switches: wishes.switches, canPresent: canPresentRoutine)
             }
             onDiscard?(offer.handle)
         }
-        if wishes.traffic, let delay { showTrafficDelay(minutes: Int((delay / 60).rounded())) }
+        if wishes.traffic, let delay { showTrafficDelay(minutes: Int((delay / 60).rounded()), announce: canPresentRoutine) }
     }
 
     /// Another route is being ridden: what was known about the old one no longer counts.
@@ -144,12 +148,15 @@ final class RouteMonitor {
 
     // MARK: Traffic
 
-    private func showTrafficDelay(minutes: Int) {
+    private func showTrafficDelay(minutes: Int, announce: Bool) {
         trafficTimer?.cancel()
         trafficDelay = minutes
         trafficTimer = timers.schedule(after: AppModel.trafficDelayLifetime) { [weak self] in self?.trafficDelay = nil }
-        voice.announce(SpokenLine("Traffic ahead. About \(minutes) minutes more.", "Hay tráfico más adelante. Unos \(minutes) minutos más."),
-                       aboutRoute: true, importance: .routine)
+        if announce {
+            voice.announce(SpokenLine("Traffic ahead. About \(minutes) minutes more.", "Hay tráfico más adelante. Unos \(minutes) minutos más."),
+                           aboutRoute: true, importance: .routine,
+                           whileRelevant: { [weak self] in self?.routineIsVisible == true && self?.trafficDelay == minutes })
+        }
     }
 
     func dismissTrafficDelay() {
@@ -159,9 +166,21 @@ final class RouteMonitor {
 
     // MARK: Faster routes
 
-    private func show(_ offer: FasterRouteOffer, switches: Bool) {
+    private func show(_ offer: FasterRouteOffer, switches: Bool, canPresent: Bool) {
         dismissTrafficDelay()
         fasterRoute = offer
+        offerIsPresented = false
+        setOfferVisible(canPresent, switches: switches)
+    }
+
+    func setOfferVisible(_ visible: Bool, switches: Bool) {
+        routineIsVisible = visible
+        guard let offer = fasterRoute else { return }
+        guard visible else { return deferOffer() }
+        guard !offerIsPresented else { return }
+        offerIsPresented = true
+        let presentation = UUID()
+        offerPresentation = presentation
         let wait = switches ? AppModel.fasterSwitchDelay : AppModel.fasterOfferLifetime
         offerTimer?.cancel()
         offerTimer = timers.schedule(after: wait) { [weak self] in self?.onOfferUnanswered?() }
@@ -170,11 +189,16 @@ final class RouteMonitor {
         let spanish = "Hay una ruta más rápida. Ahorra unos \(offer.minutes) minutos." + (tolls ? " Tiene peajes." : "")
         voice.announce(SpokenLine(english + (switches ? " Switching soon, unless you cancel." : ""),
                                   spanish + (switches ? " Cambiaremos pronto, a menos que canceles." : "")),
-                       aboutRoute: true, importance: switches ? .essential : .routine)
+                       aboutRoute: true, importance: switches ? .essential : .routine,
+                       whileRelevant: { [weak self] in self?.offerPresentation == presentation && self?.routineIsVisible == true })
     }
+
+    func setRoutineVisibility(_ visible: Bool) { routineIsVisible = visible }
 
     func withdrawOffer() {
         offerTimer?.cancel()
+        offerIsPresented = false
+        offerPresentation = nil
         guard let offer = fasterRoute else { return }
         fasterRoute = nil
         onDiscard?(offer.handle)
@@ -188,12 +212,16 @@ final class RouteMonitor {
     func deferOffer() {
         guard fasterRoute != nil else { return }
         offerTimer?.cancel()
-        offerTimer = timers.schedule(after: AppModel.fasterSwitchDelay) { [weak self] in self?.onOfferUnanswered?() }
+        offerTimer = nil
+        offerIsPresented = false
+        offerPresentation = nil
     }
 
     /// It is the route being ridden now, so there is nothing to discard.
     func offerTaken() {
         offerTimer?.cancel()
+        offerIsPresented = false
+        offerPresentation = nil
         fasterRoute = nil
         acceptedSeconds = 0
     }
