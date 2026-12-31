@@ -7,14 +7,24 @@ struct RouteRehearsalView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var current = 0
+    @State private var positionExpired = false
 
     var body: some View {
         let steps = model.rehearsalSteps
         List {
             Group {
+                Section {
+                    Text("Route preview - not live guidance")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
                 if steps.isEmpty {
                     Text("This route is no longer open. Go back and choose a route again.")
                         .foregroundStyle(.secondary)
+                } else if !model.rehearsalCanShowTurns || positionExpired {
+                    Text("Waiting for an accurate GPS position to show turns")
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("rehearsalWaitingForGPS")
                 } else {
                     let step = steps[min(current, steps.count - 1)]
                     Section {
@@ -50,7 +60,7 @@ struct RouteRehearsalView: View {
                         ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
                             Button {
                                 withAnimation(reduceMotion ? nil : .snappy) { current = index }
-                                model.hearRehearsalCue(step)
+                                model.voice.stopSample()
                             } label: {
                                 HStack(spacing: 12) {
                                     Image(systemName: TurnCard.symbol(for: step.maneuver))
@@ -76,6 +86,16 @@ struct RouteRehearsalView: View {
         .rideListStyle()
         .navigationTitle("Rehearse the route")
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: model.lastFixTime) {
+            positionExpired = false
+            guard model.mode == .live, let fix = model.provider?.lastFix else { return }
+            let expiry = min(fix.expiresAt, fix.measuredAt + RideHealthEvaluator.maxMeasurementAge)
+            let remaining = expiry.duration(since: model.clock.now)
+            if remaining > .zero { try? await Task.sleep(for: remaining) }
+            guard !Task.isCancelled else { return }
+            positionExpired = true
+            model.voice.stopSample()
+        }
         .onDisappear { model.voice.stopSample() }
     }
 
@@ -96,7 +116,7 @@ struct RouteRehearsalView: View {
         // The route may have become shorter since.
         let shown = min(current, steps.count - 1)
         withAnimation(reduceMotion ? nil : .snappy) { current = min(max(shown + by, 0), steps.count - 1) }
-        model.hearRehearsalCue(steps[current])
+        model.voice.stopSample()
     }
 
     private var audioNote: String {

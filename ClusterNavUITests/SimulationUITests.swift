@@ -105,6 +105,20 @@ final class SimulationUITests: XCTestCase {
         XCTAssertTrue(reveal(app.textFields["searchField"], in: app.collectionViews.firstMatch, up: false))
     }
 
+    func testRehearsalRemainsAvailableInSimulationWithoutGPS() {
+        paste("12.9716, 77.5946")
+        let confirm = app.buttons["confirmDestinationButton"]
+        XCTAssertTrue(reveal(confirm))
+        confirm.tap()
+        let rehearsal = app.buttons["rehearseRouteLink"]
+        XCTAssertTrue(reveal(rehearsal, in: app.collectionViews.firstMatch))
+        rehearsal.tap()
+        XCTAssertTrue(app.buttons["rehearsalHear"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["rehearsalWaitingForGPS"].exists)
+        app.buttons["rehearsalNext"].tap()
+        XCTAssertTrue(app.staticTexts["rehearsalCue"].exists)
+    }
+
     func testConfirmStartAndStopSimulatedRide() {
         paste("12.9716, 77.5946")
         let confirm = app.buttons["confirmDestinationButton"]
