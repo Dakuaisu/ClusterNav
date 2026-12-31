@@ -15,6 +15,9 @@ import java.util.concurrent.ConcurrentHashMap
 object OfflineMapStyle {
     private val jsonCodec = Json { ignoreUnknownKeys = true }
     private val parsedTemplates = ConcurrentHashMap<String, JsonObject>()
+    private val renderedJsonCache = object : LinkedHashMap<String, String>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean = size > 4
+    }
 
     fun template(context: Context, dark: Boolean): String? = try {
         val name = if (dark) "ride-dark.json" else "ride-light.json"
@@ -28,6 +31,10 @@ object OfflineMapStyle {
     fun json(template: String, packFiles: List<File>): String? {
         val validFiles = packFiles.distinctBy { it.absolutePath }
         if (validFiles.isEmpty()) return null
+        val cacheKey = "${template.hashCode()}:${template.length}|" + validFiles.joinToString(";") { it.absolutePath }
+        synchronized(renderedJsonCache) {
+            renderedJsonCache[cacheKey]?.let { return it }
+        }
         fun pmtilesUri(file: File): String {
             val path = file.absolutePath.replace('\\', '/').trimStart('/')
             return "pmtiles://file:///$path"
@@ -76,7 +83,11 @@ object OfflineMapStyle {
                 }
                 updatedRoot["layers"] = JsonArray(newLayers)
             }
-            jsonCodec.encodeToString(JsonObject.serializer(), JsonObject(updatedRoot))
+            jsonCodec.encodeToString(JsonObject.serializer(), JsonObject(updatedRoot)).also { encoded ->
+                synchronized(renderedJsonCache) {
+                    renderedJsonCache[cacheKey] = encoded
+                }
+            }
         } catch (_: Exception) {
             null
         }

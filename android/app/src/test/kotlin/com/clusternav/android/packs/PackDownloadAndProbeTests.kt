@@ -447,4 +447,34 @@ class PackDownloadAndProbeTests {
         val cancelResult = PackDownloadWorker.resultForOutcome(PackDownloadOutcome.Cancelled, isFgsTimeout = false)
         assertTrue("Ordinary cancellation should retry, got $cancelResult", cancelResult is androidx.work.ListenableWorker.Result.Retry)
     }
+
+    @Test
+    fun packDownloaderSelectsActiveWorkOverStaleTerminalAndRecognizesFgsTimeoutEnqueued() {
+        val failedId = java.util.UUID.randomUUID()
+        val activeId = java.util.UUID.randomUUID()
+        val staleFailed = androidx.work.WorkInfo(
+            id = failedId,
+            state = androidx.work.WorkInfo.State.FAILED,
+            tags = emptySet(),
+            outputData = androidx.work.Data.EMPTY,
+            progress = androidx.work.Data.EMPTY,
+            runAttemptCount = 1,
+            generation = 0,
+            stopReason = androidx.work.WorkInfo.STOP_REASON_NOT_STOPPED
+        )
+        val runningInfo = androidx.work.WorkInfo(
+            id = activeId,
+            state = androidx.work.WorkInfo.State.ENQUEUED,
+            tags = emptySet(),
+            outputData = androidx.work.Data.EMPTY,
+            progress = androidx.work.Data.EMPTY,
+            runAttemptCount = 1,
+            generation = 1,
+            stopReason = -128
+        )
+        val chosen = OkHttpPackDownloader.selectBestWorkInfo(listOf(staleFailed, runningInfo))
+        assertEquals(activeId, chosen?.id)
+        assertTrue(OkHttpPackDownloader.isForegroundTimeoutStopReason(-128))
+        assertTrue(OkHttpPackDownloader.isForegroundTimeoutStopReason(androidx.work.WorkInfo.STOP_REASON_FOREGROUND_SERVICE_TIMEOUT))
+    }
 }

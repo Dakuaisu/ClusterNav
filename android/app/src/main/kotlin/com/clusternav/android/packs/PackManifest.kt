@@ -98,12 +98,12 @@ class PackFolder(baseDir: File) {
     fun list(region: String, buildId: String): File = contained(build(buildId), "$region.list")
 
     private fun contained(parent: File, childName: String): File {
-        val parentCanonical = parent.canonicalFile.toPath()
-        val candidate = File(parent, childName).canonicalFile
-        if (!candidate.toPath().startsWith(parentCanonical) || candidate.toPath() == parentCanonical) {
+        val parentPath = parent.toPath().toAbsolutePath().normalize()
+        val candidatePath = parentPath.resolve(childName).normalize()
+        if (!candidatePath.startsWith(parentPath) || candidatePath == parentPath) {
             throw java.io.IOException("Invalid pack path: $childName")
         }
-        return candidate
+        return candidatePath.toFile()
     }
 
     fun make(dir: File) {
@@ -141,16 +141,18 @@ class PackFolder(baseDir: File) {
     fun install(tiles: List<TileArchive.Tile>, region: String, buildId: String) {
         val staged = staging(region, buildId)
         val all = tiles(buildId)
-        val allCanonical = all.canonicalFile.toPath()
-        val stagedCanonical = staged.canonicalFile.toPath()
+        val allPath = all.toPath().toAbsolutePath().normalize()
+        val stagedPath = staged.toPath().toAbsolutePath().normalize()
         val newlyMoved = mutableListOf<File>()
         try {
             for (tile in tiles) {
-                val dest = File(all, tile.path).canonicalFile
-                val src = File(staged, tile.path).canonicalFile
-                if (!dest.toPath().startsWith(allCanonical) || !src.toPath().startsWith(stagedCanonical)) {
+                val destPath = allPath.resolve(tile.path).normalize()
+                val srcPath = stagedPath.resolve(tile.path).normalize()
+                if (!destPath.startsWith(allPath) || !srcPath.startsWith(stagedPath)) {
                     throw java.io.IOException("Tile path escaped pack directory: ${tile.path}")
                 }
+                val dest = destPath.toFile()
+                val src = srcPath.toFile()
                 if (dest.exists() && dest.length() == tile.bytes) continue
                 val existedBefore = dest.exists()
                 dest.parentFile?.let(::make)
@@ -184,12 +186,12 @@ class PackFolder(baseDir: File) {
         }
         val needed = others.flatMapTo(mutableSetOf()) { it.tiles.keys }
         val tilesDir = tiles(buildId)
-        val tilesCanonical = tilesDir.canonicalFile.toPath()
+        val tilesPath = tilesDir.toPath().toAbsolutePath().normalize()
         for (path in mine.tiles.keys) {
             if (path !in needed) {
-                val target = File(tilesDir, path).canonicalFile
-                if (target.toPath().startsWith(tilesCanonical)) {
-                    target.delete()
+                val targetPath = tilesPath.resolve(path).normalize()
+                if (targetPath.startsWith(tilesPath) && targetPath != tilesPath) {
+                    targetPath.toFile().delete()
                 }
             }
         }

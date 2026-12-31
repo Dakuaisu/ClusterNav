@@ -11,6 +11,7 @@ import com.clusternav.core.routing.RoutePreferences
 import com.clusternav.core.routing.RouteResult
 import com.clusternav.core.routing.RouteSource
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -107,7 +108,7 @@ class LoopCoordinator(
         original: LoopCandidate?
     ) {
         stepJob?.cancel()
-        stepJob = scope.launch {
+        val launched = scope.launch(start = CoroutineStart.LAZY) {
             if (legDelayMs > 0L) delay(legDelayMs)
             if (runId != id) return@launch
             if (!eligible()) {
@@ -168,6 +169,8 @@ class LoopCoordinator(
                 completeRing(id, ring, winner)
             }
         }
+        stepJob = launched
+        launched.start()
     }
 
     private fun completeRing(id: UUID, ring: Int, candidate: LoopCandidate?) {

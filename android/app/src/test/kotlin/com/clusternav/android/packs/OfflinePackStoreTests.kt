@@ -117,4 +117,91 @@ class OfflinePackStoreTests {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun catalogJsonRawBytesRoundTripOfflineAfterRefresh() {
+        val tempDir = Files.createTempDirectory("pack-cat").toFile()
+        val rawCatalog = """
+            {
+              "schema": 1,
+              "generated": "2026-01-01T00:00:00Z",
+              "licence": "ODbL-1.0",
+              "base": "https://example.invalid/v1/",
+              "regions": [
+                {
+                  "id": "in-ncr",
+                  "name": "Delhi NCR",
+                  "group": "India",
+                  "cells": [[474, 1028, 1029]],
+                  "map": {
+                    "format": "pmtiles",
+                    "build": "20260101",
+                    "tiles": "protomaps-4",
+                    "file": "in-ncr-20260101.pmtiles",
+                    "bytes": 1000,
+                    "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                    "minZoom": 0,
+                    "maxZoom": 14
+                  }
+                }
+              ]
+            }
+        """.trimIndent().toByteArray(Charsets.UTF_8)
+        try {
+            val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Unconfined)
+            val store1 = OfflinePackStore(
+                storageDir = tempDir,
+                catalogueAddress = "https://example.invalid/v1/catalog.json",
+                fetchCatalogueBytes = { rawCatalog },
+                scope = scope
+            )
+            store1.refreshCatalogue()
+            val catFile = File(store1.folder.root, "catalog.json")
+            val deadline = System.currentTimeMillis() + 3_000L
+            while (!catFile.exists() && System.currentTimeMillis() < deadline) Thread.sleep(10)
+            assertTrue("Expected catalog.json written", catFile.exists())
+
+            val store2 = OfflinePackStore(
+                storageDir = tempDir,
+                catalogueAddress = "https://example.invalid/v1/catalog.json",
+                fetchCatalogueBytes = { null },
+                scope = scope
+            )
+            assertEquals(1, store2.catalogue.value?.regions?.size ?: 0)
+            assertEquals("in-ncr", store2.catalogue.value?.regions?.firstOrNull()?.id)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun executeDownloadCompletesImmediatelyWhenPartMatchesExpectedBytes() {
+        val tempDir = Files.createTempDirectory("pack-complete-part").toFile()
+        val folder = PackFolder(tempDir)
+        folder.make(folder.downloads)
+        val payload = ByteArray(512) { (it % 100).toByte() }
+        val fileName = "done-20260101.pmtiles"
+        folder.partial(fileName).writeBytes(payload)
+        val server = MockWebServer()
+        server.start()
+        try {
+            val outcome = PackDownloadWorker.executeDownload(
+                client = OkHttpPackDownloader.defaultClient(),
+                file = fileName,
+                url = server.url("/$fileName").toString(),
+                expectedBytes = payload.size.toLong(),
+                mobileData = true,
+                folder = folder,
+                networkCheck = { PackNetwork.ONLINE },
+                isCancelled = { false },
+                onProgress = { _, _ -> }
+            )
+            assertTrue("Expected Finished, got $outcome", outcome is PackDownloadOutcome.Finished)
+            assertEquals(0, server.requestCount)
+            assertTrue(payload.contentEquals((outcome as PackDownloadOutcome.Finished).location.readBytes()))
+        } finally {
+            server.shutdown()
+            tempDir.deleteRecursively()
+        }
+    }
 }

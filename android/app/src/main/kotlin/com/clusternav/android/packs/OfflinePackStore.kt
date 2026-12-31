@@ -30,6 +30,7 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 sealed class PackStatus {
     data object Available : PackStatus()
@@ -91,6 +92,8 @@ class OfflinePackStore(
     private val catalogueFile = File(folder.root, "catalog.json")
     private val jsonCodec = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val worker = Executors.newSingleThreadExecutor()
+    private val manifestWriter = Executors.newSingleThreadExecutor()
+    private val manifestWriteGen = AtomicLong(0L)
 
     private val _manifest = MutableStateFlow(PackManifest())
     val manifest: StateFlow<PackManifest> = _manifest.asStateFlow()
@@ -295,10 +298,13 @@ class OfflinePackStore(
                 }
                 _catalogue.value = parsed
                 _listProblem.value = null
-                try {
-                    folder.make(folder.root)
-                    writeAtomic(catalogueFile, jsonCodec.encodeToString(PackCatalogue.serializer(), parsed))
-                } catch (_: Exception) {
+                val rawCatalogueBytes = bytes.copyOf()
+                worker.execute {
+                    try {
+                        folder.make(folder.root)
+                        SafeFileIO.writeBytesAtomic(catalogueFile, rawCatalogueBytes)
+                    } catch (_: Exception) {
+                    }
                 }
                 dropWhatIsNoLongerOffered(parsed)
                 bump()
@@ -380,7 +386,7 @@ class OfflinePackStore(
     fun removeAll() {
         _manifest.value.pending.forEach(::cancelPart)
         val mapFiles = _manifest.value.regions.mapNotNull { it.map?.file }
-        if (manifestFile.exists() && !manifestFile.delete()) {
+        if (SafeFileIO.existsAtomic(manifestFile) && !SafeFileIO.deleteAtomic(manifestFile)) {
             _problem.value = "Couldn't remove the offline maps."
             bump()
             return
@@ -396,22 +402,23 @@ class OfflinePackStore(
         finished.clear()
         val openMaps = mapFiles.filter { isMapFileOpen(folder.map(it)) }.toSet()
         worker.execute {
-            PackFolder.delete(folder.downloads)
+            runCatching { PackFolder.delete(folder.downloads) }
             for (name in PackFolder.names(folder.maps)) {
-                if (name !in openMaps) PackFolder.delete(folder.map(name))
+                if (name !in openMaps) runCatching { PackFolder.delete(folder.map(name)) }
             }
         }
         enqueueRoutingJob {
-            changeRouting(PackManifest(), { PackFolder.delete(folder.routing) }) { endRoutingJob() }
+            changeRouting(PackManifest(), { PackFolder.delete(folder.routing); true }) { endRoutingJob() }
         }
         onMapPacksChange?.invoke()
         bump()
     }
 
     private fun readFromDisk() {
-        if (manifestFile.exists()) {
+        if (SafeFileIO.existsAtomic(manifestFile)) {
             val loaded = runCatching {
-                jsonCodec.decodeFromString(PackManifest.serializer(), manifestFile.readText())
+                val text = SafeFileIO.readTextAtomic(manifestFile) ?: return@runCatching null
+                jsonCodec.decodeFromString(PackManifest.serializer(), text)
             }.getOrNull()
             if (loaded != null) {
                 _manifest.value = loaded
@@ -423,17 +430,35 @@ class OfflinePackStore(
             }
         }
         routable = _manifest.value
-        if (catalogueFile.exists()) {
+        if (SafeFileIO.existsAtomic(catalogueFile)) {
             _catalogue.value = runCatching {
-                PackCatalogue.read(catalogueFile.readBytes())
+                val raw = SafeFileIO.readBytesAtomic(catalogueFile) ?: return@runCatching null
+                PackCatalogue.read(raw)
             }.getOrNull()
         }
     }
 
     private fun saveManifest(): Boolean {
+        val encoded = try {
+            jsonCodec.encodeToString(PackManifest.serializer(), _manifest.value)
+        } catch (_: Exception) {
+            return false
+        }
+        val gen = manifestWriteGen.incrementAndGet()
         return try {
-            folder.make(folder.root)
-            writeAtomic(manifestFile, jsonCodec.encodeToString(PackManifest.serializer(), _manifest.value))
+            manifestWriter.execute {
+                if (gen < manifestWriteGen.get()) return@execute
+                try {
+                    folder.make(folder.root)
+                    writeAtomic(manifestFile, encoded)
+                } catch (_: Exception) {
+                    scope.launch {
+                        if (gen == manifestWriteGen.get()) {
+                            _problem.value = NOT_SAVED
+                        }
+                    }
+                }
+            }
             true
         } catch (_: Exception) {
             false
@@ -651,9 +676,7 @@ class OfflinePackStore(
     }
 
     private fun cancelPart(part: PackManifest.Pending) {
-        if (underWay.remove(part.file)) {
-            transfers.stop(part.file, folder) {}
-        }
+        val wasRunning = underWay.remove(part.file)
         _manifest.value = _manifest.value.copy(pending = _manifest.value.pending.filterNot { it.file == part.file })
         progress.remove(part.file)
         resumed.remove(part.file)
@@ -665,9 +688,16 @@ class OfflinePackStore(
         }
         val partialFile = runCatching { folder.partial(part.file) }.getOrNull()
         val downloadFile = runCatching { folder.download(part.file) }.getOrNull()
-        worker.execute {
-            partialFile?.let(PackFolder::delete)
-            downloadFile?.let(PackFolder::delete)
+        val deleteFiles = {
+            worker.execute {
+                partialFile?.let { runCatching { PackFolder.delete(it) } }
+                downloadFile?.let { runCatching { PackFolder.delete(it) } }
+            }
+        }
+        if (wasRunning) {
+            transfers.stop(part.file, folder) { deleteFiles() }
+        } else {
+            deleteFiles()
         }
     }
 
@@ -815,7 +845,7 @@ class OfflinePackStore(
             probe = routing.probe
         )
         val moveOk = AtomicBoolean(false)
-        val moveTiles: () -> Unit = {
+        val moveTiles: () -> Boolean = {
             val ok = try {
                 folder.install(tiles, part.region, build)
                 true
@@ -823,6 +853,7 @@ class OfflinePackStore(
                 false
             }
             moveOk.set(ok)
+            ok
         }
         val activeRouting = _manifest.value.routing
         if (activeRouting != null && activeRouting.build != build) {
@@ -871,10 +902,10 @@ class OfflinePackStore(
         }
     }
 
-    private fun changeRouting(target: PackManifest, change: () -> Unit, done: () -> Unit) {
+    private fun changeRouting(target: PackManifest, change: () -> Boolean, done: () -> Unit) {
         changeRoutingTiles({
-            change()
-            routable = target
+            val ok = runCatching { change() }.getOrDefault(false)
+            if (ok) routable = target
         }, done)
     }
 
@@ -925,7 +956,8 @@ class OfflinePackStore(
             val archives = currentReady.map { folder.download(it.file) }
             changeRouting(updated, {
                 PackFolder.delete(folder.build(currentOld.build))
-                archives.forEach(PackFolder::delete)
+                archives.forEach { runCatching { PackFolder.delete(it) } }
+                true
             }) {
                 onRoutingInstalled?.invoke()
                 bump()
@@ -947,7 +979,10 @@ class OfflinePackStore(
     private fun removeRouting(regionId: String, buildId: String) {
         enqueueRoutingJob {
             val before = routable
-            changeRouting(_manifest.value, { folder.remove(regionId, buildId) }) {
+            changeRouting(_manifest.value, {
+                folder.remove(regionId, buildId)
+                !folder.list(regionId, buildId).exists()
+            }) {
                 if (folder.list(regionId, buildId).exists()) {
                     routable = before
                     changeRoutingTiles({}, {})
@@ -999,7 +1034,7 @@ class OfflinePackStore(
                                     val target = _manifest.value.copy(routing = build).updating(part.source) {
                                         it.copy(routing = info)
                                     }
-                                    changeRouting(target, {}) {
+                                    changeRouting(target, { true }) {
                                         if (findPending(part.file) != null) {
                                             val updated = _manifest.value.copy(routing = build).updating(part.source) {
                                                 it.copy(routing = info)
@@ -1090,11 +1125,11 @@ class OfflinePackStore(
         private fun sweep(folder: PackFolder, manifest: PackManifest) {
             val activeDownloads = manifest.pending.flatMapTo(mutableSetOf()) { listOf(it.file, "${it.file}.part") }
             for (name in PackFolder.names(folder.downloads)) {
-                if (name !in activeDownloads) PackFolder.delete(folder.download(name))
+                if (name !in activeDownloads) runCatching { PackFolder.delete(folder.download(name)) }
             }
             val activeMaps = (manifest.regions.mapNotNull { it.map?.file } + manifest.pending.map { it.file }).toSet()
             for (name in PackFolder.names(folder.maps)) {
-                if (name !in activeMaps) PackFolder.delete(folder.map(name))
+                if (name !in activeMaps) runCatching { PackFolder.delete(folder.map(name)) }
             }
             val activeBuilds = buildSet {
                 manifest.routing?.build?.let(::add)
@@ -1102,9 +1137,9 @@ class OfflinePackStore(
             }
             for (build in PackFolder.names(folder.routing)) {
                 if (build !in activeBuilds) {
-                    PackFolder.delete(folder.build(build))
+                    runCatching { PackFolder.delete(folder.build(build)) }
                 } else {
-                    PackFolder.delete(File(folder.build(build), "staging"))
+                    runCatching { PackFolder.delete(File(folder.build(build), "staging")) }
                 }
             }
         }

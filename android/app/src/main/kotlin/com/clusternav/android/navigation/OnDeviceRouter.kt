@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import java.util.concurrent.Executors
 
 sealed class RouterState {
@@ -58,7 +59,10 @@ class OnDeviceRouter(
 
     fun route(query: DirectionsQuery, callback: (RouteResult<List<PlannedCandidate>>) -> Unit) {
         if (executor.isShutdown || !canAnswer || packs.routingTiles == null) {
-            scope.launch { callback(RouteResult.Failure(RouteRequestFailure.NoOfflineMap)) }
+            scope.launch {
+                yield()
+                callback(RouteResult.Failure(RouteRequestFailure.NoOfflineMap))
+            }
             return
         }
         val requestJson = OnDeviceRouteRequest.json(query)

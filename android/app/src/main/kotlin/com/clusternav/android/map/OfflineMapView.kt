@@ -28,7 +28,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -206,10 +212,17 @@ private class OfflineMapHolder(
 ) {
     var map: MapLibreMap? = null
     var loadedStyleKey: String? = null
+    var pendingStyleJob: Job? = null
     var styleReady = false
     var currentScene = OfflineMapScene()
     var hasFramedRider = false
+    var needsRouteFrame = false
     var isDisposed = false
+    private val layoutListener = android.view.View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+        if (!isDisposed && styleReady && needsRouteFrame && mapView.width > 0 && mapView.height > 0) {
+            renderScene(currentScene, forceCamera = false)
+        }
+    }
 
     fun attach(onReady: () -> Unit) {
         mapView.getMapAsync { m ->
@@ -256,30 +269,44 @@ private class OfflineMapHolder(
             mapView.addOnDidFailLoadingMapListener {
                 if (!isDisposed) onMapFailure()
             }
+            mapView.addOnLayoutChangeListener(layoutListener)
             onReady()
         }
     }
 
-    fun applyStyleIfNeeded(context: Context, packFiles: List<File>, dark: Boolean) {
+    fun detachLayoutListener() {
+        pendingStyleJob?.cancel()
+        pendingStyleJob = null
+        mapView.removeOnLayoutChangeListener(layoutListener)
+    }
+
+    fun applyStyleIfNeeded(context: Context, scope: CoroutineScope, packFiles: List<File>, dark: Boolean) {
         if (isDisposed) return
         val m = map ?: return
         val key = packFiles.joinToString(";") { it.absolutePath } + "|$dark"
         if (loadedStyleKey == key) return
-        val template = OfflineMapStyle.template(context, dark) ?: run {
-            onMapFailure()
-            return
-        }
-        val json = OfflineMapStyle.json(template, packFiles) ?: run {
-            onMapFailure()
-            return
-        }
         loadedStyleKey = key
         styleReady = false
-        m.setStyle(Style.Builder().fromJson(json)) { style ->
-            if (isDisposed || loadedStyleKey != key) return@setStyle
-            installLayers(style)
-            styleReady = true
-            renderScene(currentScene, forceCamera = true)
+        pendingStyleJob?.cancel()
+        val appContext = context.applicationContext
+        val filesCopy = packFiles.toList()
+        pendingStyleJob = scope.launch {
+            val json = withContext(Dispatchers.IO) {
+                val template = OfflineMapStyle.template(appContext, dark) ?: return@withContext null
+                OfflineMapStyle.json(template, filesCopy)
+            }
+            if (isDisposed || loadedStyleKey != key) return@launch
+            if (json == null) {
+                loadedStyleKey = null
+                onMapFailure()
+                return@launch
+            }
+            m.setStyle(Style.Builder().fromJson(json)) { style ->
+                if (isDisposed || loadedStyleKey != key) return@setStyle
+                installLayers(style)
+                styleReady = true
+                renderScene(currentScene, forceCamera = true)
+            }
         }
     }
 
@@ -478,31 +505,42 @@ private class OfflineMapHolder(
             m.setPadding(scene.insets.leftPx, scene.insets.topPx, scene.insets.rightPx, scene.insets.bottomPx)
         }
         when (scene.framing) {
-            MapFraming.FREE -> Unit
-            MapFraming.ROUTE -> if (scene.line.size >= 2 && (forceCamera || lineChanged || (scene.alternativeLines !== old.alternativeLines && scene.alternativeLines != old.alternativeLines) || scene.framing != old.framing)) {
-                val viewW = mapView.width
-                val viewH = mapView.height
-                if (viewW <= 0 || viewH <= 0) return
-                val availW = viewW - scene.insets.leftPx - scene.insets.rightPx
-                val availH = viewH - scene.insets.topPx - scene.insets.bottomPx
-                val builder = LatLngBounds.Builder()
-                scene.line.forEach { builder.include(LatLng(it.latitude, it.longitude)) }
-                scene.alternativeLines.forEach { alt -> alt.points.forEach { builder.include(LatLng(it.latitude, it.longitude)) } }
-                val update = runCatching {
-                    val bounds = builder.build()
-                    val pad = minOf(64, (availW / 4).coerceAtLeast(0), (availH / 4).coerceAtLeast(0))
-                    val degenerate = bounds.latitudeSpan < 1e-6 && bounds.longitudeSpan < 1e-6
-                    if (availW <= 32 || availH <= 32 || degenerate) {
-                        CameraUpdateFactory.newLatLngZoom(bounds.center, 14.0)
-                    } else {
-                        CameraUpdateFactory.newLatLngBounds(bounds, pad)
+            MapFraming.FREE -> needsRouteFrame = false
+            MapFraming.ROUTE -> {
+                val wantsFrame = forceCamera || needsRouteFrame || lineChanged ||
+                    (scene.alternativeLines !== old.alternativeLines && scene.alternativeLines != old.alternativeLines) ||
+                    scene.framing != old.framing ||
+                    scene.insets != old.insets
+                if (scene.line.size >= 2 && wantsFrame) {
+                    val viewW = mapView.width
+                    val viewH = mapView.height
+                    if (viewW <= 0 || viewH <= 0) {
+                        needsRouteFrame = true
+                        return
                     }
-                }.getOrNull() ?: return
-                runCatching {
-                    if (scene.animates && !forceCamera) m.animateCamera(update, 600) else m.moveCamera(update)
+                    needsRouteFrame = false
+                    val availW = viewW - scene.insets.leftPx - scene.insets.rightPx
+                    val availH = viewH - scene.insets.topPx - scene.insets.bottomPx
+                    val builder = LatLngBounds.Builder()
+                    scene.line.forEach { builder.include(LatLng(it.latitude, it.longitude)) }
+                    scene.alternativeLines.forEach { alt -> alt.points.forEach { builder.include(LatLng(it.latitude, it.longitude)) } }
+                    val update = runCatching {
+                        val bounds = builder.build()
+                        val pad = minOf(64, (availW / 4).coerceAtLeast(0), (availH / 4).coerceAtLeast(0))
+                        val degenerate = bounds.latitudeSpan < 1e-6 && bounds.longitudeSpan < 1e-6
+                        if (availW <= 32 || availH <= 32 || degenerate) {
+                            CameraUpdateFactory.newLatLngZoom(bounds.center, 14.0)
+                        } else {
+                            CameraUpdateFactory.newLatLngBounds(bounds, pad)
+                        }
+                    }.getOrNull() ?: return
+                    runCatching {
+                        if (scene.animates && !forceCamera) m.animateCamera(update, 600) else m.moveCamera(update)
+                    }
                 }
             }
             MapFraming.RIDER -> {
+                needsRouteFrame = false
                 val target = scene.pose?.centre ?: scene.rider?.coordinate ?: scene.focusPlace
                 if (target != null && (forceCamera || scene.rider != old.rider || scene.pose != old.pose || scene.framing != old.framing || !hasFramedRider)) {
                     val zoom = scene.pose?.let { distanceToZoom(it.distanceMetres, target.latitude) } ?: 15.0
@@ -544,6 +582,7 @@ fun OfflineMapView(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val mapScope = rememberCoroutineScope()
     var mapReady by remember(context, lifecycleOwner) { mutableStateOf(false) }
     val cameraRevision = remember(context, lifecycleOwner) { mutableIntStateOf(0) }
 
@@ -590,7 +629,7 @@ fun OfflineMapView(
         holder.isDisposed = false
         holder.attach {
             mapReady = true
-            holder.applyStyleIfNeeded(context, packFiles, scene.dark)
+            holder.applyStyleIfNeeded(context, mapScope, packFiles, scene.dark)
         }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -604,6 +643,7 @@ fun OfflineMapView(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             holder.isDisposed = true
+            holder.detachLayoutListener()
             lifecycleOwner.lifecycle.removeObserver(observer)
             holder.mapView.onPause()
             holder.mapView.onStop()
@@ -619,7 +659,7 @@ fun OfflineMapView(
                 .semantics { contentDescription = "Offline map" },
             update = {
                 if (mapReady) {
-                    holder.applyStyleIfNeeded(context, packFiles, scene.dark)
+                    holder.applyStyleIfNeeded(context, mapScope, packFiles, scene.dark)
                     holder.renderScene(scene)
                 }
             }

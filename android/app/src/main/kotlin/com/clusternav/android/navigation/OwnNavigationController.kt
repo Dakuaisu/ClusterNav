@@ -1317,6 +1317,9 @@ class OwnNavigationController(
         }
 
         if (!preserveBlockedRoads) blockedRoads.clear()
+        previewApproach = null
+        previewJoinAlong = 0.0
+        if (savedRouteRef == null) previewFollow = null
         if (s.simulationMode && savedLine == null) {
             clearWaitingPlan()
             startSimulationPreview(ctx)
@@ -1355,7 +1358,12 @@ class OwnNavigationController(
                 outsideOfflineMap = false,
                 activeContext = ctx,
                 blockedRoadsCount = blockedRoads.size,
-                isSimulating = false
+                isSimulating = false,
+                routeApproach = null,
+                joinsNearest = false,
+                nearestSkips = null,
+                activeElevation = if (savedRouteRef == null) null else _ui.value.activeElevation,
+                activeWaypoints = if (savedRouteRef == null) emptyList() else _ui.value.activeWaypoints
             )
             refreshWeather()
             return
@@ -1376,7 +1384,12 @@ class OwnNavigationController(
                 routeError = "Location permission is needed to find a route from here.",
                 outsideOfflineMap = !packs.hasAnyMap(),
                 activeContext = ctx,
-                isSimulating = false
+                isSimulating = false,
+                routeApproach = null,
+                joinsNearest = false,
+                nearestSkips = null,
+                activeElevation = if (savedRouteRef == null) null else _ui.value.activeElevation,
+                activeWaypoints = if (savedRouteRef == null) emptyList() else _ui.value.activeWaypoints
             )
             return
         }
@@ -1397,7 +1410,12 @@ class OwnNavigationController(
                 routeError = "Waiting for a GPS position to calculate the route.",
                 outsideOfflineMap = !packs.hasAnyMap(),
                 activeContext = ctx,
-                isSimulating = false
+                isSimulating = false,
+                routeApproach = null,
+                joinsNearest = false,
+                nearestSkips = null,
+                activeElevation = if (savedRouteRef == null) null else _ui.value.activeElevation,
+                activeWaypoints = if (savedRouteRef == null) emptyList() else _ui.value.activeWaypoints
             )
             return
         }
@@ -1418,6 +1436,11 @@ class OwnNavigationController(
                 outsideOfflineMap = true,
                 activeContext = ctx,
                 isSimulating = false,
+                routeApproach = null,
+                joinsNearest = false,
+                nearestSkips = null,
+                activeElevation = if (savedRouteRef == null) null else _ui.value.activeElevation,
+                activeWaypoints = if (savedRouteRef == null) emptyList() else _ui.value.activeWaypoints,
                 savedRoutesLeadingToDestination = if (savedRouteRef == null) savedRoutesLeadingTo(target.coordinate) else emptyList()
             )
             return
@@ -1475,7 +1498,12 @@ class OwnNavigationController(
             outsideOfflineMap = false,
             activeContext = ctx,
             blockedRoadsCount = blockedRoads.size,
-            isSimulating = false
+            isSimulating = false,
+            routeApproach = null,
+            joinsNearest = false,
+            nearestSkips = null,
+            activeElevation = if (savedRouteRef == null) null else _ui.value.activeElevation,
+            activeWaypoints = if (savedRouteRef == null) emptyList() else _ui.value.activeWaypoints
         )
         val query = DirectionsQuery(
             origin = origin,
@@ -1592,6 +1620,9 @@ class OwnNavigationController(
         }
         restorePreviewInboxItem()
         recoveryStore.clearPendingStart(clock.wallNowMs)
+        previewApproach = null
+        previewJoinAlong = 0.0
+        previewFollow = null
         _ui.value = _ui.value.copy(
             phase = OwnRidePhase.PREVIEW,
             destination = ctx.itinerary.final,
@@ -1601,7 +1632,12 @@ class OwnNavigationController(
             routeError = null,
             outsideOfflineMap = false,
             activeContext = ctx,
-            isSimulating = true
+            isSimulating = true,
+            routeApproach = null,
+            joinsNearest = false,
+            nearestSkips = null,
+            activeElevation = null,
+            activeWaypoints = emptyList()
         )
     }
 
@@ -2055,12 +2091,13 @@ class OwnNavigationController(
         resumingRideId = ctx.id
         resumingStartedAtMs = origStartMs
         val savedRef = ctx.savedRoute
-        if (savedRef != null) {
+        if (savedRef != null && ctx.itinerary.stops.isEmpty()) {
             rideRoute(savedRef, joinsNearest = true, overrideContext = ctx, preserveBlockedRoads = true)
         } else {
             planTo(
                 destination = ctx.itinerary.final,
                 stops = ctx.itinerary.stops,
+                savedRouteRef = savedRef,
                 overrideContext = ctx,
                 preserveBlockedRoads = true
             )

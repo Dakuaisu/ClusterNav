@@ -33,8 +33,10 @@ import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 sealed class PackTransferFailure {
     data object Connection : PackTransferFailure()
@@ -86,8 +88,11 @@ class OkHttpPackDownloader(
     override var onFailed: ((String, PackTransferFailure) -> Unit)? = null
     override var onReattached: ((String) -> Unit)? = null
 
-    private val jobs = ConcurrentHashMap<String, Job>()
-    private val observers = ConcurrentHashMap<String, Job>()
+    private class ActiveJob(val job: Job, val cancelled: AtomicBoolean = AtomicBoolean(false))
+    private class ObserverEntry(val workId: UUID, val job: Job)
+
+    private val jobs = ConcurrentHashMap<String, ActiveJob>()
+    private val observers = ConcurrentHashMap<String, ObserverEntry>()
     private val activeCalls = ConcurrentHashMap<String, okhttp3.Call>()
     private val stopping = ConcurrentHashMap.newKeySet<String>()
 
@@ -95,70 +100,83 @@ class OkHttpPackDownloader(
         stopping.remove(file)
         val ctx = context
         if (ctx != null && useWorkManager) {
-            if (enqueueWorker(ctx, file, url, expectedBytes, mobileData, folder)) {
-                observeWorker(ctx, file, expectedBytes, folder)
+            val workId = enqueueWorker(ctx, file, url, expectedBytes, mobileData, folder)
+            if (workId != null) {
+                observeWorker(ctx, file, workId, expectedBytes, folder)
                 return
             }
         }
-        val existing = jobs[file]
-        if (existing != null && existing.isActive) return
-        lateinit var launched: Job
-        launched = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
-            try {
-                val outcome = PackDownloadWorker.executeDownload(
-                    client = client,
-                    file = file,
-                    url = url,
-                    expectedBytes = expectedBytes,
-                    mobileData = mobileData,
-                    folder = folder,
-                    networkCheck = networkCheck ?: { PackNetwork.ONLINE },
-                    isCancelled = { stopping.contains(file) },
-                    onCallCreated = { call ->
-                        activeCalls[file] = call
-                        if (stopping.contains(file)) call.cancel()
-                    },
-                    onProgress = { received, total -> onProgress?.invoke(file, received, total) }
-                )
-                when (outcome) {
-                    is PackDownloadOutcome.Finished -> onFinished?.invoke(file, outcome.location)
-                    PackDownloadOutcome.Cancelled -> Unit
-                    is PackDownloadOutcome.Failed -> {
-                        if (!stopping.remove(file)) onFailed?.invoke(file, outcome.failure)
+        var createdToStart: ActiveJob? = null
+        jobs.compute(file) { _, existing ->
+            if (existing != null && existing.job.isActive) {
+                existing
+            } else {
+                val cancelledFlag = AtomicBoolean(false)
+                lateinit var active: ActiveJob
+                val launched = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                    try {
+                        val outcome = PackDownloadWorker.executeDownload(
+                            client = client,
+                            file = file,
+                            url = url,
+                            expectedBytes = expectedBytes,
+                            mobileData = mobileData,
+                            folder = folder,
+                            networkCheck = networkCheck ?: { PackNetwork.ONLINE },
+                            isCancelled = { cancelledFlag.get() || stopping.contains(file) },
+                            onCallCreated = { call ->
+                                activeCalls[file] = call
+                                if (cancelledFlag.get() || stopping.contains(file)) call.cancel()
+                            },
+                            onProgress = { received, total -> onProgress?.invoke(file, received, total) }
+                        )
+                        when (outcome) {
+                            is PackDownloadOutcome.Finished -> onFinished?.invoke(file, outcome.location)
+                            PackDownloadOutcome.Cancelled -> Unit
+                            is PackDownloadOutcome.Failed -> {
+                                if (!cancelledFlag.get() && !stopping.remove(file)) {
+                                    onFailed?.invoke(file, outcome.failure)
+                                }
+                            }
+                        }
+                    } finally {
+                        activeCalls.remove(file)
+                        jobs.remove(file, active)
                     }
                 }
-            } finally {
-                activeCalls.remove(file)
-                jobs.remove(file, launched)
+                active = ActiveJob(launched, cancelledFlag)
+                createdToStart = active
+                active
             }
         }
-        val prior = jobs.putIfAbsent(file, launched)
-        if (prior == null || !prior.isActive) {
-            if (prior != null && !jobs.replace(file, prior, launched)) {
-                launched.cancel()
-                return
-            }
-            launched.start()
-        } else {
-            launched.cancel()
-        }
+        createdToStart?.job?.start()
     }
 
     override fun stop(file: String, folder: PackFolder, onStopped: (Long) -> Unit) {
         stopping.add(file)
         activeCalls.remove(file)?.cancel()
-        jobs.remove(file)?.cancel()
-        observers.remove(file)?.cancel()
+        val activeJob = jobs.remove(file)
+        activeJob?.cancelled?.set(true)
+        activeJob?.job?.cancel()
+        observers.remove(file)?.job?.cancel()
         context?.let {
             runCatching { WorkManager.getInstance(it).cancelUniqueWork(workName(file)) }
         }
-        val part = folder.partial(file)
-        onStopped(if (part.exists()) part.length() else 0L)
+        if (activeJob != null) {
+            scope.launch(Dispatchers.IO) {
+                runCatching { activeJob.job.join() }
+                val part = folder.partial(file)
+                onStopped(if (part.exists()) part.length() else 0L)
+            }
+        } else {
+            val part = folder.partial(file)
+            onStopped(if (part.exists()) part.length() else 0L)
+        }
     }
 
     override fun running(): List<String> =
-        (jobs.entries.filter { it.value.isActive }.map { it.key } +
-            observers.entries.filter { it.value.isActive }.map { it.key })
+        (jobs.entries.filter { it.value.job.isActive }.map { it.key } +
+            observers.entries.filter { it.value.job.isActive }.map { it.key })
             .distinct()
             .sorted()
 
@@ -168,14 +186,25 @@ class OkHttpPackDownloader(
         scope.launch(Dispatchers.IO) {
             val wm = runCatching { WorkManager.getInstance(ctx) }.getOrNull() ?: return@launch
             for (item in pending) {
-                val info = runCatching {
-                    wm.getWorkInfosForUniqueWork(workName(item.file)).get()?.firstOrNull()
-                }.getOrNull() ?: continue
+                val infos = runCatching {
+                    wm.getWorkInfosForUniqueWork(workName(item.file)).get()
+                }.getOrNull().orEmpty()
+                val info = selectBestWorkInfo(infos) ?: continue
                 when (info.state) {
-                    WorkInfo.State.ENQUEUED,
+                    WorkInfo.State.ENQUEUED -> {
+                        if (isForegroundTimeoutStop(info)) {
+                            runCatching { wm.cancelUniqueWork(workName(item.file)) }
+                            if (!stopping.remove(item.file)) {
+                                onFailed?.invoke(item.file, PackTransferFailure.TimeLimit)
+                            }
+                        } else {
+                            observeWorker(ctx, item.file, info.id, item.bytes, folder)
+                            onReattached?.invoke(item.file)
+                        }
+                    }
                     WorkInfo.State.RUNNING,
                     WorkInfo.State.BLOCKED -> {
-                        observeWorker(ctx, item.file, item.bytes, folder)
+                        observeWorker(ctx, item.file, info.id, item.bytes, folder)
                         onReattached?.invoke(item.file)
                     }
                     WorkInfo.State.SUCCEEDED -> {
@@ -208,7 +237,7 @@ class OkHttpPackDownloader(
         expectedBytes: Long,
         mobileData: Boolean,
         folder: PackFolder
-    ): Boolean = try {
+    ): UUID? = try {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(if (mobileData) NetworkType.CONNECTED else NetworkType.UNMETERED)
             .build()
@@ -224,79 +253,100 @@ class OkHttpPackDownloader(
             .setInputData(input)
             .build()
         WorkManager.getInstance(ctx).enqueueUniqueWork(workName(file), ExistingWorkPolicy.REPLACE, req)
-        true
+        req.id
     } catch (_: Exception) {
-        false
+        null
     }
 
     private fun isForegroundTimeoutStop(info: WorkInfo): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            info.stopReason == WorkInfo.STOP_REASON_FOREGROUND_SERVICE_TIMEOUT
+            isForegroundTimeoutStopReason(info.stopReason)
 
-    private fun observeWorker(ctx: Context, file: String, expectedBytes: Long, folder: PackFolder) {
-        val existing = observers[file]
-        if (existing != null && existing.isActive) return
-        lateinit var job: Job
-        job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
-            try {
-                WorkManager.getInstance(ctx).getWorkInfosForUniqueWorkFlow(workName(file)).collect { infos ->
-                    val info = infos.firstOrNull() ?: return@collect
-                    when (info.state) {
-                        WorkInfo.State.RUNNING -> {
-                            val received = info.progress.getLong(PackDownloadWorker.KEY_RECEIVED, -1L)
-                            if (received >= 0L) {
-                                val total = info.progress.getLong(PackDownloadWorker.KEY_TOTAL, expectedBytes)
-                                onProgress?.invoke(file, received, total)
-                            }
-                        }
-                        WorkInfo.State.SUCCEEDED -> {
-                            val loc = info.outputData.getString(PackDownloadWorker.KEY_LOCATION)
-                                ?.let(::File) ?: folder.download(file)
-                            observers.remove(file, job)
-                            onFinished?.invoke(file, loc)
-                            cancel()
-                        }
-                        WorkInfo.State.FAILED -> {
-                            observers.remove(file, job)
-                            if (!stopping.remove(file)) {
-                                val failure = if (isForegroundTimeoutStop(info)) {
-                                    PackTransferFailure.TimeLimit
-                                } else {
-                                    decodeFailure(info.outputData.getString(PackDownloadWorker.KEY_FAILURE))
+    private fun observeWorker(ctx: Context, file: String, workId: UUID, expectedBytes: Long, folder: PackFolder) {
+        var entryToStart: ObserverEntry? = null
+        observers.compute(file) { _, existing ->
+            if (existing != null && existing.workId == workId && existing.job.isActive) {
+                existing
+            } else {
+                existing?.job?.cancel()
+                lateinit var entry: ObserverEntry
+                val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                    try {
+                        val wm = WorkManager.getInstance(ctx)
+                        wm.getWorkInfoByIdFlow(workId).collect { info ->
+                            if (info == null) return@collect
+                            when (info.state) {
+                                WorkInfo.State.ENQUEUED -> {
+                                    if (isForegroundTimeoutStop(info)) {
+                                        observers.remove(file, entry)
+                                        runCatching { wm.cancelUniqueWork(workName(file)) }
+                                        if (!stopping.remove(file)) {
+                                            onFailed?.invoke(file, PackTransferFailure.TimeLimit)
+                                        }
+                                        cancel()
+                                    }
                                 }
-                                onFailed?.invoke(file, failure)
+                                WorkInfo.State.RUNNING -> {
+                                    val received = info.progress.getLong(PackDownloadWorker.KEY_RECEIVED, -1L)
+                                    if (received >= 0L) {
+                                        val total = info.progress.getLong(PackDownloadWorker.KEY_TOTAL, expectedBytes)
+                                        onProgress?.invoke(file, received, total)
+                                    }
+                                }
+                                WorkInfo.State.SUCCEEDED -> {
+                                    val loc = info.outputData.getString(PackDownloadWorker.KEY_LOCATION)
+                                        ?.let(::File) ?: folder.download(file)
+                                    observers.remove(file, entry)
+                                    onFinished?.invoke(file, loc)
+                                    cancel()
+                                }
+                                WorkInfo.State.FAILED -> {
+                                    observers.remove(file, entry)
+                                    if (!stopping.remove(file)) {
+                                        val failure = if (isForegroundTimeoutStop(info)) {
+                                            PackTransferFailure.TimeLimit
+                                        } else {
+                                            decodeFailure(info.outputData.getString(PackDownloadWorker.KEY_FAILURE))
+                                        }
+                                        onFailed?.invoke(file, failure)
+                                    }
+                                    cancel()
+                                }
+                                WorkInfo.State.CANCELLED -> {
+                                    observers.remove(file, entry)
+                                    if (!stopping.remove(file) && isForegroundTimeoutStop(info)) {
+                                        onFailed?.invoke(file, PackTransferFailure.TimeLimit)
+                                    }
+                                    cancel()
+                                }
+                                else -> Unit
                             }
-                            cancel()
                         }
-                        WorkInfo.State.CANCELLED -> {
-                            observers.remove(file, job)
-                            if (!stopping.remove(file) && isForegroundTimeoutStop(info)) {
-                                onFailed?.invoke(file, PackTransferFailure.TimeLimit)
-                            }
-                            cancel()
-                        }
-                        else -> Unit
+                    } catch (_: CancellationException) {
+                    } catch (_: Exception) {
+                    } finally {
+                        observers.remove(file, entry)
                     }
                 }
-            } catch (_: CancellationException) {
-            } catch (_: Exception) {
-            } finally {
-                observers.remove(file, job)
+                entry = ObserverEntry(workId, job)
+                entryToStart = entry
+                entry
             }
         }
-        val prior = observers.putIfAbsent(file, job)
-        if (prior == null || !prior.isActive) {
-            if (prior != null && !observers.replace(file, prior, job)) {
-                job.cancel()
-                return
-            }
-            job.start()
-        } else {
-            job.cancel()
-        }
+        entryToStart?.job?.start()
     }
 
     companion object {
+        internal fun selectBestWorkInfo(infos: List<WorkInfo>): WorkInfo? =
+            infos.firstOrNull {
+                it.state == WorkInfo.State.RUNNING ||
+                    it.state == WorkInfo.State.ENQUEUED ||
+                    it.state == WorkInfo.State.BLOCKED
+            } ?: infos.firstOrNull()
+
+        internal fun isForegroundTimeoutStopReason(stopReason: Int): Boolean =
+            stopReason == WorkInfo.STOP_REASON_FOREGROUND_SERVICE_TIMEOUT || stopReason == -128
+
         fun workName(file: String): String = "pack-$file"
 
         fun encodeFailure(failure: PackTransferFailure): String = when (failure) {
@@ -516,6 +566,12 @@ class PackDownloadWorker(
                 folder.make(folder.downloads)
                 val part = folder.partial(file)
                 val existing = if (part.exists()) part.length() else 0L
+                if (expectedBytes > 0L && existing == expectedBytes) {
+                    val done = folder.download(file)
+                    folder.move(part, done)
+                    onProgress(expectedBytes, expectedBytes)
+                    return PackDownloadOutcome.Finished(done)
+                }
                 val resumeOffset = if (expectedBytes > 0L && existing in 1 until expectedBytes) existing else 0L
                 if (resumeOffset == 0L && part.exists()) {
                     part.delete()
