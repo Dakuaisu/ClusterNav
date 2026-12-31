@@ -26,14 +26,15 @@ class FakeGroupTransport : GroupTransportPort {
     private val _state = MutableStateFlow(GroupConnectionState.OFFLINE)
     override val state: StateFlow<GroupConnectionState> = _state.asStateFlow()
     override var relayVersion: Int = 2
+    override var onConnecting: (() -> Unit)? = null
     override var onMessage: ((String) -> Unit)? = null
     override var onGot: ((String) -> Unit)? = null
+    override var onVersion: ((Int) -> Unit)? = null
     override var onConnected: (() -> Unit)? = null
     override var onDisconnected: ((Int?) -> Unit)? = null
 
     val connectCalls = mutableListOf<String>()
     val sentFrames = mutableListOf<Pair<String, Boolean>>()
-    val pingCalls = mutableListOf<Int>()
     var disconnectCalls = 0
     var dropForReconnectCalls = 0
 
@@ -46,10 +47,6 @@ class FakeGroupTransport : GroupTransportPort {
     override fun send(text: String, keep: Boolean): Boolean {
         sentFrames.add(text to keep)
         return true
-    }
-
-    override fun ping(number: Int) {
-        pingCalls.add(number)
     }
 
     override fun disconnect() {

@@ -51,14 +51,14 @@ import kotlin.time.Duration.Companion.seconds
 private class CompletenessFakeGroupTransport : GroupTransportPort {
     override val state = MutableStateFlow(GroupConnectionState.OFFLINE)
     override var relayVersion: Int = 2
+    override var onConnecting: (() -> Unit)? = null
     override var onMessage: ((String) -> Unit)? = null
     override var onGot: ((String) -> Unit)? = null
+    override var onVersion: ((Int) -> Unit)? = null
     override var onConnected: (() -> Unit)? = null
     override var onDisconnected: ((Int?) -> Unit)? = null
-    override var onPingReply: ((Int) -> Unit)? = null
 
     val sentFrames = mutableListOf<String>()
-    var pingCount = 0
     var connectCount = 0
     var disconnectCount = 0
 
@@ -71,10 +71,6 @@ private class CompletenessFakeGroupTransport : GroupTransportPort {
     override fun send(text: String, keep: Boolean): Boolean {
         sentFrames.add(if (keep) RelayFrame.keep(text) else text)
         return true
-    }
-
-    override fun ping(number: Int) {
-        pingCount = number
     }
 
     override fun disconnect() {
@@ -146,22 +142,18 @@ class GroupRideCompletenessTests {
         transport.onGot?.invoke(frameId)
         assertFalse("onGot should mark note proven", group.ui.value.noteIsWaiting)
 
-        // Share plan on v2 relay -> sent with keep prefix
+        // Share plan before relay 2 arrives (v1 initially) -> once relay 2 announces itself, plan is re-sent with keep.
+        transport.relayVersion = 1
+        transport.sentFrames.clear()
         group.sharePlan(listOf(Coordinate.of(28.65, 77.25)!! to "Pass"))
-        assertTrue(transport.sentFrames.last().startsWith("keep "))
+        assertFalse("Before relay 2 announcement, frame must not carry keep prefix", transport.sentFrames.last().startsWith("keep "))
+        transport.relayVersion = 2
+        transport.onVersion?.invoke(2)
+        assertTrue("onVersion(2) must re-send waiting plan with keep prefix", transport.sentFrames.last().startsWith("keep "))
         assertTrue(group.ui.value.planIsWaiting)
         val planRaw = transport.sentFrames.last().removePrefix("keep ")
         transport.onGot?.invoke(RelayFrame.idOf(planRaw))
         assertFalse(group.ui.value.planIsWaiting)
-
-        // v1 relay falls back to ping reply
-        transport.relayVersion = 1
-        val prevPing = transport.pingCount
-        assertTrue(group.sendQuickNote(GroupQuickNote.WAIT))
-        assertTrue(group.ui.value.noteIsWaiting)
-        assertTrue("v1 relay should send ping after waiting message", transport.pingCount > prevPing)
-        transport.onPingReply?.invoke(transport.pingCount)
-        assertFalse("ping reply should prove waiting message on v1 relay", group.ui.value.noteIsWaiting)
 
         group.leaveGroup()
         assertFalse("Leaving group must release LocationOwner.GROUP", location.activeOwners.contains(LocationOwner.GROUP))

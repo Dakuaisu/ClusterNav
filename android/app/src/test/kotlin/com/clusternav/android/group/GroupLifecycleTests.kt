@@ -120,7 +120,7 @@ class GroupLifecycleTests {
     }
 
     @Test
-    fun silenceLimitReconnectsInsteadOfDisconnectingAndSendsTenSecondKeepalivePings() {
+    fun silenceLimitReconnectsInsteadOfDisconnectingAndRetryReportsConnectingForConnectLimit() {
         val ctx = ApplicationProvider.getApplicationContext<Application>()
         val clock = ManualClock()
         val transport = FakeGroupTransport()
@@ -139,22 +139,24 @@ class GroupLifecycleTests {
             assertEquals(GroupConnectionState.ONLINE, controller.ui.value.connection)
             assertEquals(0, transport.disconnectCalls)
 
-            // Advance 12 s -> keepalive ping should have been sent while online.
-            repeat(6) {
-                clock.advance(kotlin.time.Duration.parse("2s"))
-                scope.testScheduler.advanceTimeBy(2_000L)
-                scope.testScheduler.runCurrent()
-            }
-            assertTrue("Expected keepalive ping within 12 s while online", transport.pingCalls.isNotEmpty())
-
             // Advance past 25 s SILENCE_LIMIT without any reply -> must NOT call permanent disconnect()!
-            repeat(8) {
+            repeat(14) {
                 clock.advance(kotlin.time.Duration.parse("2s"))
                 scope.testScheduler.advanceTimeBy(2_000L)
                 scope.testScheduler.runCurrent()
             }
             assertEquals("SILENCE_LIMIT must NOT call permanent disconnect()", 0, transport.disconnectCalls)
             assertEquals("SILENCE_LIMIT must drop for reconnect", 1, transport.dropForReconnectCalls)
+
+            // Retry transitions through onConnecting -> CONNECTING with fresh lastHeard, bounded by CONNECT_LIMIT (12 s).
+            transport.onConnecting?.invoke()
+            assertEquals(GroupConnectionState.CONNECTING, controller.ui.value.connection)
+            repeat(7) {
+                clock.advance(kotlin.time.Duration.parse("2s"))
+                scope.testScheduler.advanceTimeBy(2_000L)
+                scope.testScheduler.runCurrent()
+            }
+            assertEquals("CONNECT_LIMIT must drop stalled retry attempt", 2, transport.dropForReconnectCalls)
         } finally {
             controller.leaveGroup()
         }

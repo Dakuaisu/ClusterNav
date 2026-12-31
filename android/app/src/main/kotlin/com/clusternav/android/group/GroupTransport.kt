@@ -30,17 +30,15 @@ enum class GroupConnectionState {
 interface GroupTransportPort {
     val state: StateFlow<GroupConnectionState>
     val relayVersion: Int
+    var onConnecting: (() -> Unit)?
     var onMessage: ((String) -> Unit)?
     var onGot: ((String) -> Unit)?
+    var onVersion: ((Int) -> Unit)?
     var onConnected: (() -> Unit)?
     var onDisconnected: ((Int?) -> Unit)?
-    var onPingReply: ((Int) -> Unit)?
-        get() = null
-        set(_) {}
 
     fun connect(roomHex: String)
     fun send(text: String, keep: Boolean = false): Boolean
-    fun ping(number: Int) {}
     fun dropForReconnect() { disconnect() }
     fun disconnect()
 }
@@ -48,12 +46,14 @@ interface GroupTransportPort {
 class GroupTransport(
     private val context: Context,
     private val relayHost: String,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    private val scheme: String = "wss",
+    clientOverride: OkHttpClient? = null
 ) : GroupTransportPort {
-    private val client = OkHttpClient.Builder()
+    private val client = clientOverride ?: OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
-        .pingInterval(20, TimeUnit.SECONDS)
+        .pingInterval(10, TimeUnit.SECONDS)
         .build()
 
     private val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -70,15 +70,12 @@ class GroupTransport(
     override var relayVersion: Int = 1
         private set
 
+    override var onConnecting: (() -> Unit)? = null
     override var onMessage: ((String) -> Unit)? = null
     override var onGot: ((String) -> Unit)? = null
+    override var onVersion: ((Int) -> Unit)? = null
     override var onConnected: (() -> Unit)? = null
     override var onDisconnected: ((Int?) -> Unit)? = null
-    override var onPingReply: ((Int) -> Unit)? = null
-
-    override fun ping(number: Int) {
-        socket?.send("ping $number")
-    }
 
     override fun connect(roomHex: String) {
         if (relayHost.isBlank()) return
@@ -100,7 +97,7 @@ class GroupTransport(
     override fun dropForReconnect() {
         val old = socket
         socket = null
-        old?.close(1000, "timeout")
+        old?.cancel()
         relayVersion = 1
         _state.value = GroupConnectionState.OFFLINE
         if (!closedByUser && room != null) {
@@ -125,13 +122,13 @@ class GroupTransport(
         val activeRoom = room ?: return
         if (closedByUser) return
         _state.value = GroupConnectionState.CONNECTING
-        val url = "wss://$relayHost/v1/room/$activeRoom"
+        onConnecting?.invoke()
+        val url = "$scheme://$relayHost/v1/room/$activeRoom"
         val req = Request.Builder().url(url).build()
         val created = client.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 scope.launch {
                     if (webSocket !== socket) return@launch
-                    attempt = 0
                     relayVersion = 1
                     _state.value = GroupConnectionState.ONLINE
                     onConnected?.invoke()
@@ -142,14 +139,14 @@ class GroupTransport(
                 if (text.length > MAX_FRAME_BYTES) return
                 scope.launch {
                     if (webSocket !== socket) return@launch
+                    attempt = 0
                     when (val ctrl = RelayFrame.parse(text)) {
-                        is RelayFrame.Version -> relayVersion = ctrl.number
-                        is RelayFrame.Got -> onGot?.invoke(ctrl.id)
-                        null -> if (text.startsWith("pong ")) {
-                            text.removePrefix("pong ").toIntOrNull()?.let { onPingReply?.invoke(it) }
-                        } else {
-                            onMessage?.invoke(text)
+                        is RelayFrame.Version -> {
+                            relayVersion = ctrl.number
+                            onVersion?.invoke(ctrl.number)
                         }
+                        is RelayFrame.Got -> onGot?.invoke(ctrl.id)
+                        null -> onMessage?.invoke(text)
                     }
                 }
             }

@@ -94,7 +94,6 @@ class GroupRideController(
 
     private data class SentMessage(
         val id: String,
-        val ping: Int?,
         val noteId: UUID?,
         val meetSet: Long?,
         val planSet: Long?,
@@ -132,7 +131,6 @@ class GroupRideController(
     private var lastSentMs: Long = 0L
     private var lastSent: MonotonicInstant? = null
     private var lastHeard: MonotonicInstant = clock.now
-    private var lastPing: MonotonicInstant = clock.now
     private var admitted = false
     private var returning = false
     private var outgoingNote: OutgoingNote? = null
@@ -140,7 +138,6 @@ class GroupRideController(
     private var offeredPlan: GroupMessage.Plan? = null
     private var planIsKept = false
     private var unproven = mutableListOf<SentMessage>()
-    private var pings = 0
     private var calls = mutableListOf<Pair<UUID, String>>()
     private var apartSince = mutableMapOf<UUID, MonotonicInstant>()
     private var warnedRiders = mutableSetOf<UUID>()
@@ -168,6 +165,12 @@ class GroupRideController(
                 currentFix = fix
             }
         }
+        transport.onConnecting = {
+            if (_ui.value.active) {
+                lastHeard = clock.now
+                _ui.value = _ui.value.copy(connection = GroupConnectionState.CONNECTING)
+            }
+        }
         transport.onMessage = { frame -> handleIncoming(frame) }
         transport.onGot = { id ->
             lastHeard = clock.now
@@ -175,17 +178,18 @@ class GroupRideController(
             persistCurrentMembership()
             prove { it.id == id }
         }
-        transport.onPingReply = { num ->
-            lastHeard = clock.now
-            admitted = true
-            persistCurrentMembership()
-            if (!confirms()) {
-                prove { it.ping != null && it.ping <= num }
+        transport.onVersion = {
+            if (_ui.value.active) {
+                lastHeard = clock.now
+                admitted = true
+                persistCurrentMembership()
+                if (offeredPlan != null && confirms() && !planIsKept) {
+                    sendNow(keepOverride = true)
+                }
             }
         }
         transport.onConnected = {
             lastHeard = clock.now
-            lastPing = clock.now
             unproven.clear()
             planIsKept = false
             _ui.value = _ui.value.copy(connection = GroupConnectionState.ONLINE)
@@ -286,7 +290,6 @@ class GroupRideController(
         sessionJoinedWallMs = clock.wallNowMs
         currentFix = null
         lastHeard = clock.now
-        lastPing = clock.now
         admitted = false
         returning = effectiveRejoin && (matchingSaved?.wasAdmitted ?: prevAdmitted)
         val effectiveRole = matchingSaved?.roleWire?.let { GroupMessage.Role.fromWire(it) } ?: _ui.value.role
@@ -493,10 +496,6 @@ class GroupRideController(
                 } else if (conn == GroupConnectionState.ONLINE && silence > SILENCE_LIMIT) {
                     transport.dropForReconnect()
                     handleDisconnect(null)
-                } else if (conn == GroupConnectionState.ONLINE && (clock.now - lastPing) >= PING_INTERVAL) {
-                    lastPing = clock.now
-                    pings += 1
-                    transport.ping(pings)
                 }
                 roster.prune(clock.now)
                 forgetOldNote()
@@ -552,13 +551,11 @@ class GroupRideController(
             ?.takeIf { it.length <= GroupMessage.MAX_SEALED_LENGTH } ?: return
 
         val waiting = isWaiting()
-        val asks = waiting && !confirms()
         val clearsKept = keepsOldPlan()
         if (waiting) {
             unproven.add(
                 SentMessage(
                     id = RelayFrame.idOf(sealed),
-                    ping = if (asks) pings + 1 else null,
                     noteId = base.note?.id,
                     meetSet = base.meet?.set,
                     planSet = if (withPlan != null) offeredPlan?.set else null,
@@ -571,10 +568,6 @@ class GroupRideController(
         if (confirms() && withPlan != null) planIsKept = true
         lastSent = clock.now
         transport.send(sealed, keep = keeps)
-        if (asks) {
-            pings += 1
-            transport.ping(pings)
-        }
     }
 
     private fun prove(predicate: (SentMessage) -> Boolean) {
@@ -814,7 +807,6 @@ class GroupRideController(
         val UNSENT_NOTE_LIFETIME: Duration = 300.seconds
         val SILENCE_LIMIT: Duration = 25.seconds
         val CONNECT_LIMIT: Duration = 12.seconds
-        val PING_INTERVAL: Duration = 10.seconds
         val APART_FOR: Duration = 15.seconds
         const val LIFETIME_MS: Long = 12L * 3_600L * 1_000L
 
