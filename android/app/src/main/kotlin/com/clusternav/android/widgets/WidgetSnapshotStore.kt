@@ -1,6 +1,11 @@
 package com.clusternav.android.widgets
 
 import android.content.Context
+import androidx.glance.appwidget.updateAll
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
@@ -41,7 +46,14 @@ object WidgetSnapshotStore {
             editor.remove("parkedAtMs")
         }
         editor.apply()
+        val appContext = context.applicationContext ?: context
+        updateScope.launch {
+            runCatching { ParkedBikeWidget().updateAll(appContext) }
+            runCatching { QuickRideWidget().updateAll(appContext) }
+        }
     }
+
+    private val updateScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun read(context: Context): WidgetSnapshot {
         val p = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

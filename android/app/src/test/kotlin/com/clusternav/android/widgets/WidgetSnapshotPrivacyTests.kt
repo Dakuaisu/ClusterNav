@@ -41,4 +41,24 @@ class WidgetSnapshotPrivacyTests {
         assertTrue(read.parkedSummary().contains("May have moved"))
         assertFalse(read.parkedSummary().contains("28.61"))
     }
+
+    @Test
+    fun quickRideWidgetHidesGroupWithoutRelayAndNeverMapsWorkShortcutToMaps() {
+        val noWorkNoRelay = QuickRideWidget.buildActions(
+            WidgetSnapshot(hasHome = true, hasWork = false),
+            relayHost = ""
+        )
+        assertFalse("Group must be hidden when relayHost is blank", noWorkNoRelay.any { it.label == "Group" })
+        assertFalse("Missing Work must not show misleading Maps label", noWorkNoRelay.any { it.label == "Maps" })
+        assertFalse("Missing Work must not emit SHORTCUT_WORK", noWorkNoRelay.any { it.intentAction.endsWith("SHORTCUT_WORK") })
+        assertTrue(noWorkNoRelay.any { it.label == "Home" && it.intentAction.endsWith("SHORTCUT_HOME") })
+        assertTrue(noWorkNoRelay.any { it.label == "Just ride" && it.intentAction.endsWith("SHORTCUT_FREE_RIDE") })
+
+        val withRelayAndWork = QuickRideWidget.buildActions(
+            WidgetSnapshot(hasHome = true, hasWork = true),
+            relayHost = "relay.example.com"
+        )
+        assertTrue(withRelayAndWork.any { it.label == "Work" && it.intentAction.endsWith("SHORTCUT_WORK") })
+        assertTrue(withRelayAndWork.any { it.label == "Group" && it.intentAction.endsWith("SHORTCUT_GROUP") })
+    }
 }

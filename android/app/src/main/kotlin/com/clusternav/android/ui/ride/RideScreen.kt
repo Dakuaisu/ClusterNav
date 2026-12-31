@@ -191,6 +191,13 @@ fun RideScreen(
         return
     }
 
+    androidx.activity.compose.BackHandler(
+        enabled = settings.navigationMode == NavigationMode.OWN_NAVIGATION &&
+            (ownState.phase == OwnRidePhase.PREVIEW || ownState.phase == OwnRidePhase.CONFIRMING)
+    ) {
+        ownNav.cancelDestination()
+    }
+
     var searchText by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<FoundPlace>>(emptyList()) }
     var searchMessage by remember { mutableStateOf<String?>(null) }
@@ -862,10 +869,15 @@ fun RideScreen(
                                     Button(onClick = { requestStartSelectedRoute() }, modifier = Modifier.weight(1f)) {
                                         Text("Start ride")
                                     }
-                                    OutlinedButton(onClick = { editingPreviewStops = true }) {
+                                    OutlinedButton(onClick = { ownNav.cancelDestination() }) {
+                                        Text("Cancel")
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    OutlinedButton(onClick = { editingPreviewStops = true }, modifier = Modifier.weight(1f)) {
                                         Text("Add/Edit stops")
                                     }
-                                    OutlinedButton(onClick = onOpenRehearsal) {
+                                    OutlinedButton(onClick = onOpenRehearsal, modifier = Modifier.weight(1f)) {
                                         Text("Rehearse")
                                     }
                                 }
