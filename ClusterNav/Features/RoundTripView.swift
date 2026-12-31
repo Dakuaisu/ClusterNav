@@ -4,6 +4,9 @@ import SwiftUI
 struct RoundTripSection: View {
     @Environment(AppModel.self) private var model
     @State private var showing = false
+    @State private var kilometres = 60
+    @State private var direction = LoopDirection.north
+    @State private var keep = false
 
     var body: some View {
         if model.canOfferRoundTrip {
@@ -19,7 +22,9 @@ struct RoundTripSection: View {
                     }
                 }
                 .accessibilityIdentifier("roundTripButton")
-                .sheet(isPresented: $showing) { RoundTripSheet() }
+                .sheet(isPresented: $showing) {
+                    RoundTripSheet(kilometres: $kilometres, direction: $direction, keep: $keep)
+                }
             }
         }
     }
@@ -28,20 +33,25 @@ struct RoundTripSection: View {
 private struct RoundTripSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var kilometres = 60
-    @State private var direction = LoopDirection.north
-    @State private var keep = false
+    @Binding var kilometres: Int
+    @Binding var direction: LoopDirection
+    @Binding var keep: Bool
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Your ride") {
+                Section {
                     Stepper("Distance: \(kilometres) km", value: $kilometres, in: 10...300, step: 10)
                         .accessibilityIdentifier("roundTripDistance")
                     Picker("Direction", selection: $direction) {
                         ForEach(LoopDirection.allCases) { direction in Text(direction.rawValue).tag(direction) }
                     }
                     .accessibilityIdentifier("roundTripDirection")
+                } header: {
+                    Text("Your ride")
+                } footer: {
+                    Text("Direction biases where the loop goes, not clockwise or anticlockwise. Distance and time are estimates. A downloaded offline map covering your position is required. An unkept round trip is replaced by the next one.")
+                        .accessibilityIdentifier("roundTripExplanation")
                 }
                 .disabled(model.loop.isSearching)
 
@@ -72,7 +82,7 @@ private struct RoundTripSheet: View {
                                 if model.rideRoundTrip(candidate.id, keep: keep) { dismiss() }
                             } label: {
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text("\(Format.distance(candidate.rating.distanceMetres)) · \(Format.duration(candidate.route.expectedTravelSeconds))")
+                                    Text("\(Format.distance(candidate.rating.distanceMetres)) estimated · \(Format.duration(candidate.route.expectedTravelSeconds)) estimated")
                                         .font(.headline)
                                     Text("Twistiness \(Int(candidate.rating.twistiness.rounded())) · repeated road \(Format.distance(candidate.rating.repeatedMetres))")
                                         .font(.caption).foregroundStyle(.secondary)
