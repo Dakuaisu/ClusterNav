@@ -1259,6 +1259,7 @@ class RideTrackStore(storageDir: File) {
         awaitPendingWrites()
         active = active?.let { it.copy(about = it.about?.copy(title = null)) }
         val removedIds = mutableSetOf<RideId>()
+        var scrubProblem: String? = null
         val candidateIds = dir.listFiles { f ->
             f.isFile && f.name != "index.json" &&
                 (f.name.endsWith(".json") || f.name.endsWith(".json.bak"))
@@ -1278,16 +1279,16 @@ class RideTrackStore(storageDir: File) {
                 if (deleteTrackFile(id)) {
                     removedIds.add(id)
                 } else {
-                    _problem.value = "Couldn't remove a saved GPS track containing a destination name."
+                    scrubProblem = "Couldn't remove a saved GPS track containing a destination name."
                 }
             } else if (parsed.about?.title != null) {
                 val scrubbed = parsed.copy(about = parsed.about?.copy(title = null))
                 if (!writeTrack(scrubbed)) {
                     if (deleteTrackFile(id)) {
                         removedIds.add(id)
-                        _problem.value = "Couldn't rewrite a saved GPS track to forget its destination name, so it was removed."
+                        scrubProblem = scrubProblem ?: "Couldn't rewrite a saved GPS track to forget its destination name, so it was removed."
                     } else {
-                        _problem.value = "Couldn't remove a saved GPS track containing a destination name."
+                        scrubProblem = "Couldn't remove a saved GPS track containing a destination name."
                     }
                 }
             }
@@ -1306,6 +1307,9 @@ class RideTrackStore(storageDir: File) {
         if (changed) {
             _tracks.value = next
             persistIndex(next)
+        }
+        if (scrubProblem != null) {
+            _problem.value = scrubProblem
         }
     }
 
