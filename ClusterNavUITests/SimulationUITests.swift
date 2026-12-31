@@ -480,6 +480,25 @@ final class RideTabUITests: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground)
     }
 
+    func testStopsOfferBothDirectionsAndKeepTheirOrder() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "YES", "-disableLiveActivity", "YES",
+                                "-savedPlaces", "{}", "-favourites", favourites(10...11)]
+        app.launch()
+        XCUIDevice.shared.system.open(URL(string: "n250ride://open?ll=12.9716,77.5946&name=Office")!)
+        let stops = app.buttons["stopsLink"]
+        XCTAssertTrue(stops.waitForExistence(timeout: 20))
+        stops.tap()
+        app.buttons["addStop-Place 10"].tap()
+        app.buttons["addStop-Place 11"].tap()
+        XCTAssertTrue(app.staticTexts["2 of 8 stops"].waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["moveStopDown-0"].tap()
+        XCTAssertTrue(app.staticTexts["stopName-1"].label.contains("Place 10"))
+        app.buttons["moveStopUp-1"].tap()
+        XCTAssertTrue(app.staticTexts["stopName-0"].label.contains("Place 10"))
+    }
+
     private func favourites(_ numbers: ClosedRange<Int>) -> String {
         let saved = numbers.map { "{\"id\":\"\(UUID())\",\"label\":\"Place \($0)\",\"coordinate\":{\"latitude\":12.\($0),\"longitude\":77.5}}" }
         return "<" + Data("{\"items\":[\(saved.joined(separator: ","))]}".utf8).map { String(format: "%02x", $0) }.joined() + ">"

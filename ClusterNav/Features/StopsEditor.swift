@@ -10,6 +10,7 @@ struct StopsEditor: View {
     @State private var search = PlaceSearch()
     @State private var comparing: [RideDestination]?
     @State private var order: AppModel.StopOrder?
+    @AccessibilityFocusState private var focusedStop: UUID?
 
     private var savedPlaces: [Favourite] {
         model.stopCandidates.filter { place in
@@ -28,13 +29,23 @@ struct StopsEditor: View {
                     ForEach(Array(stops.enumerated()), id: \.element.id) { index, stop in
                         row(stop, at: index)
                     }
-                    .onMove { stops.move(fromOffsets: $0, toOffset: $1) }
+                    .onMove { offsets, destination in
+                        let moved = offsets.first.map { stops[$0] }
+                        stops.move(fromOffsets: offsets, toOffset: destination)
+                        if let moved { focus(on: moved) }
+                    }
                     .onDelete { stops.remove(atOffsets: $0) }
                     if stops.count > 1 { orderRow }
                 } header: {
-                    Text("In riding order")
+                    HStack {
+                        Text("In riding order")
+                        Spacer()
+                        Text("\(stops.count) of \(Itinerary.maxStops) stops")
+                    }
                 } footer: {
-                    Text("Up to \(Itinerary.maxStops) stops. Each leg gets a fresh route when you set off on it.")
+                    Text(stops.count == Itinerary.maxStops
+                         ? "Remove a stop before adding another. Each leg gets a fresh route when you set off on it."
+                         : "Up to \(Itinerary.maxStops) stops. Each leg gets a fresh route when you set off on it.")
                 }
 
                 if stops.count < Itinerary.maxStops {
@@ -102,20 +113,28 @@ struct StopsEditor: View {
 
     @ViewBuilder private var orderRow: some View {
         if comparing != nil {
-            HStack(spacing: 12) {
-                ProgressView()
-                Text("Comparing orders…")
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text("Comparing a possible order using road estimates")
+                }
+                Button("Cancel") { comparing = nil }
+                    .accessibilityIdentifier("cancelOrderComparisonButton")
             }
         } else if case .better(let best, let saved) = order {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Saves \(Format.duration(saved.seconds))\(saved.metres >= 100 ? " and \(Format.distance(saved.metres))" : "")")
+                Text("Saves about \(Format.duration(saved.seconds))\(saved.metres >= 100 ? " and \(Format.distance(saved.metres))" : ""), estimated")
                     .font(.headline)
                     .accessibilityIdentifier("orderSaving")
-                Text(best.map { $0.label.isEmpty ? "Unnamed place" : $0.label }.joined(separator: ", "))
+                Text("Current order: \(names(stops))")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                Text("Possible order: \(names(best))")
                     .font(.subheadline).foregroundStyle(.secondary)
                 Button { stops = best } label: { Text("Use this order").prominentLabel() }
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("useOrderButton")
+                Button("Keep current order") { order = nil }
+                    .accessibilityIdentifier("keepOrderButton")
             }
         } else {
             Button("Find a shorter order", systemImage: "arrow.triangle.swap") { comparing = stops }
@@ -127,31 +146,56 @@ struct StopsEditor: View {
 
     private func row(_ stop: RideDestination, at index: Int) -> some View {
         let name = stop.label.isEmpty ? "Unnamed place" : stop.label
-        return HStack(spacing: 4) {
-            Image(systemName: "\(index + 1).circle.fill").font(.title3).foregroundStyle(RideTheme.cobalt)
-            Text(name).lineLimit(2).padding(.leading, 8)
-            Spacer(minLength: 0)
-            if index > 0 {
-                Button { moveUp(stop) } label: { icon("arrow.up") }
-                    .accessibilityLabel("Move \(name) up")
-                    .accessibilityIdentifier("moveStopUp-\(index)")
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("\(index + 1). \(name)")
+                .accessibilityLabel("Stop \(index + 1) of \(stops.count), \(name)")
+                .accessibilityIdentifier("stopName-\(index)")
+                .accessibilityFocused($focusedStop, equals: stop.id)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { controls(for: stop, at: index, name: name) }
+                VStack(alignment: .leading, spacing: 4) { controls(for: stop, at: index, name: name) }
             }
-            Button(role: .destructive) { stops.removeAll { $0.id == stop.id } } label: { icon("minus.circle.fill") }
-                .tint(.red)
-                .accessibilityLabel("Remove \(name)")
-                .accessibilityIdentifier("removeStop-\(index)")
         }
         .buttonStyle(.borderless)
     }
 
-    private func icon(_ symbol: String) -> some View {
-        Image(systemName: symbol).frame(width: 44, height: 44).contentShape(Rectangle())
+    @ViewBuilder private func controls(for stop: RideDestination, at index: Int, name: String) -> some View {
+        Button { move(stop, by: -1) } label: {
+            Label("Move up", systemImage: "arrow.up").frame(minHeight: RideTheme.parkedTarget)
+        }
+        .disabled(index == 0)
+        .accessibilityLabel("Move \(name) up")
+        .accessibilityIdentifier("moveStopUp-\(index)")
+        Button { move(stop, by: 1) } label: {
+            Label("Move down", systemImage: "arrow.down").frame(minHeight: RideTheme.parkedTarget)
+        }
+        .disabled(index == stops.count - 1)
+        .accessibilityLabel("Move \(name) down")
+        .accessibilityIdentifier("moveStopDown-\(index)")
+        Button(role: .destructive) { stops.removeAll { $0.id == stop.id } } label: {
+            Label("Remove", systemImage: "minus.circle.fill").frame(minHeight: RideTheme.parkedTarget)
+        }
+        .tint(.red)
+        .accessibilityLabel("Remove \(name)")
+        .accessibilityIdentifier("removeStop-\(index)")
     }
 
-    /// Looked up again: a second quick tap can come from a row that has moved or gone.
-    private func moveUp(_ stop: RideDestination) {
-        guard let index = stops.firstIndex(where: { $0.id == stop.id }), index > 0 else { return }
-        stops.swapAt(index, index - 1)
+    private func names(_ stops: [RideDestination]) -> String {
+        stops.map { $0.label.isEmpty ? "Unnamed place" : $0.label }.joined(separator: ", ")
+    }
+
+    private func move(_ stop: RideDestination, by amount: Int) {
+        guard let index = stops.firstIndex(where: { $0.id == stop.id }), stops.indices.contains(index + amount) else { return }
+        stops.swapAt(index, index + amount)
+        focus(on: stop)
+    }
+
+    private func focus(on stop: RideDestination) {
+        focusedStop = nil
+        Task { @MainActor in
+            await Task.yield()
+            if stops.contains(where: { $0.id == stop.id }) { focusedStop = stop.id }
+        }
     }
 
     private func add(_ stop: RideDestination) {
