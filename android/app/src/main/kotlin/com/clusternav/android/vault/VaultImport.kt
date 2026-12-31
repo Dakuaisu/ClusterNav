@@ -1,8 +1,16 @@
 package com.clusternav.android.vault
 
 import android.content.Context
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.system.Os
+import android.system.OsConstants
 import java.io.ByteArrayOutputStream
+import java.io.FileDescriptor
+import java.io.IOException
+import java.util.Locale
 import java.util.UUID
 
 data class VaultPendingImport(
@@ -13,8 +21,8 @@ data class VaultPendingImport(
 
 object VaultFileReader {
     fun read(context: Context, uri: Uri): VaultPendingImport {
-        val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
-        val isPdf = mime.contains("pdf") || uri.toString().lowercase().endsWith(".pdf")
+        val mime = context.contentResolver.getType(uri).orEmpty().lowercase(Locale.ROOT)
+        val isPdf = mime.contains("pdf") || uri.toString().lowercase(Locale.ROOT).endsWith(".pdf")
         val type = if (isPdf) VaultDocument.ContentType.PDF else VaultDocument.ContentType.IMAGE
         val stream = context.contentResolver.openInputStream(uri)
             ?: throw VaultException(VaultError.UNAVAILABLE)
@@ -36,10 +44,65 @@ object VaultFileReader {
             }
             out.toByteArray()
         }
-        if (type == VaultDocument.ContentType.PDF && !isPdfBytes(bytes)) {
-            throw VaultException(VaultError.CORRUPT)
+        if (type == VaultDocument.ContentType.PDF) {
+            if (!isPdfBytes(bytes)) {
+                bytes.fill(0)
+                throw VaultException(VaultError.CORRUPT)
+            }
+            try {
+                validatePdfReadable(context, uri, bytes)
+            } catch (e: VaultException) {
+                bytes.fill(0)
+                throw e
+            }
         }
         return VaultPendingImport(data = bytes, contentType = type)
+    }
+
+    private fun validatePdfReadable(context: Context, uri: Uri, bytes: ByteArray) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            var rawFd: FileDescriptor? = null
+            var pfd: ParcelFileDescriptor? = null
+            var renderer: PdfRenderer? = null
+            try {
+                val fd = Os.memfd_create("vault-validate", 0)
+                rawFd = fd
+                var written = 0
+                while (written < bytes.size) {
+                    val count = Os.write(fd, bytes, written, bytes.size - written)
+                    if (count <= 0) throw VaultException(VaultError.CORRUPT)
+                    written += count
+                }
+                Os.lseek(fd, 0L, OsConstants.SEEK_SET)
+                val dup = ParcelFileDescriptor.dup(fd)
+                pfd = dup
+                val pdf = PdfRenderer(dup)
+                renderer = pdf
+                if (pdf.pageCount <= 0) throw VaultException(VaultError.CORRUPT)
+            } catch (_: SecurityException) {
+                throw VaultException(VaultError.CORRUPT)
+            } catch (_: IOException) {
+                throw VaultException(VaultError.CORRUPT)
+            } finally {
+                runCatching { renderer?.close() }
+                runCatching { pfd?.close() }
+                if (rawFd != null) runCatching { Os.close(rawFd) }
+            }
+        } else {
+            try {
+                val pfd = context.contentResolver.openFileDescriptor(uri, "r")
+                    ?: throw VaultException(VaultError.CORRUPT)
+                pfd.use {
+                    PdfRenderer(it).use { pdf ->
+                        if (pdf.pageCount <= 0) throw VaultException(VaultError.CORRUPT)
+                    }
+                }
+            } catch (_: SecurityException) {
+                throw VaultException(VaultError.CORRUPT)
+            } catch (_: IOException) {
+                throw VaultException(VaultError.CORRUPT)
+            }
+        }
     }
 
     fun isPdfBytes(bytes: ByteArray): Boolean {

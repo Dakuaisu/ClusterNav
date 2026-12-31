@@ -1,6 +1,8 @@
 package com.clusternav.android.ui.vault
 
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -11,6 +13,7 @@ import android.system.Os
 import android.system.OsConstants
 import android.text.format.Formatter
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -43,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -50,11 +54,19 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.createBitmap
 import com.clusternav.android.vault.DocumentVault
 import com.clusternav.android.vault.VaultDocument
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.FileDescriptor
+import kotlin.math.max
+
+internal tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -74,7 +86,8 @@ fun VaultDocumentViewer(
         null
     }
 
-    var bitmap by remember(documentId) { mutableStateOf<Bitmap?>(null) }
+    val pdfLock = remember(documentId) { Any() }
+    var imageBitmap by remember(documentId) { mutableStateOf<ImageBitmap?>(null) }
     var pdfPageCount by remember(documentId) { mutableIntStateOf(0) }
     var pdfPageIndex by remember(documentId) { mutableIntStateOf(0) }
     var pdfBytes by remember(documentId) { mutableStateOf<ByteArray?>(null) }
@@ -84,63 +97,68 @@ fun VaultDocumentViewer(
     var offsetX by remember { mutableFloatStateOf(0f) }
     var offsetY by remember { mutableFloatStateOf(0f) }
 
+    BackHandler(onBack = onBack)
+
     DisposableEffect(view) {
-        val window = (view.context as? Activity)?.window
+        val window = view.context.findActivity()?.window
+        val priorFlags = window?.attributes?.flags ?: 0
+        val hadSecure = (priorFlags and WindowManager.LayoutParams.FLAG_SECURE) != 0
+        val hadKeepScreenOn = (priorFlags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
         window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose {
-            bitmap?.recycle()
-            bitmap = null
-            pdfBytes?.fill(0)
-            pdfBytes = null
-            window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            imageBitmap = null
+            synchronized(pdfLock) {
+                pdfBytes?.fill(0)
+                pdfBytes = null
+            }
+            if (!hadSecure) window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            if (!hadKeepScreenOn) window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
 
     LaunchedEffect(doc?.id, isSceneActive, state) {
         if (doc == null) {
-            bitmap?.recycle()
-            bitmap = null
-            pdfBytes?.fill(0)
-            pdfBytes = null
+            imageBitmap = null
+            synchronized(pdfLock) {
+                pdfBytes?.fill(0)
+                pdfBytes = null
+            }
             pdfPageCount = 0
             pdfPageIndex = 0
             pdfSizeBytes = null
             return@LaunchedEffect
         }
         try {
-            val bytes = vault.open(doc.id)
             if (doc.contentType == VaultDocument.ContentType.IMAGE) {
-                val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                bytes.fill(0)
+                val decoded = withContext(Dispatchers.IO) {
+                    val bytes = vault.open(doc.id)
+                    try {
+                        decodeSampledImageBitmap(bytes, maxDim = 2048)
+                    } finally {
+                        bytes.fill(0)
+                    }
+                }
                 if (decoded == null) {
                     problem = "The image is damaged."
                 } else {
-                    bitmap?.recycle()
-                    bitmap = decoded
+                    imageBitmap = decoded
                 }
             } else {
+                val bytes = withContext(Dispatchers.IO) { vault.open(doc.id) }
                 pdfSizeBytes = bytes.size
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    val rendered = withContext(Dispatchers.Default) {
-                        renderPdfPageInMemory(bytes, pageIndex = 0)
-                    }
-                    if (rendered != null) {
-                        bitmap?.recycle()
-                        bitmap = rendered.first
-                        pdfPageCount = rendered.second
-                        pdfPageIndex = 0
+                    synchronized(pdfLock) {
                         pdfBytes?.fill(0)
                         pdfBytes = bytes
-                    } else {
-                        bytes.fill(0)
-                        pdfBytes = null
-                        pdfPageCount = 0
                     }
+                    pdfPageIndex = 0
                 } else {
                     bytes.fill(0)
-                    pdfBytes = null
+                    synchronized(pdfLock) {
+                        pdfBytes?.fill(0)
+                        pdfBytes = null
+                    }
                     pdfPageCount = 0
                 }
             }
@@ -149,19 +167,29 @@ fun VaultDocumentViewer(
         }
     }
 
-    LaunchedEffect(pdfPageIndex, pdfBytes) {
-        val raw = pdfBytes ?: return@LaunchedEffect
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && pdfPageCount > 0) {
+    LaunchedEffect(pdfBytes, pdfPageIndex) {
+        val currentRef = pdfBytes ?: return@LaunchedEffect
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val rendered = withContext(Dispatchers.Default) {
-                renderPdfPageInMemory(raw, pageIndex = pdfPageIndex)
+                val copy = synchronized(pdfLock) {
+                    if (pdfBytes !== currentRef) return@withContext null
+                    currentRef.copyOf()
+                }
+                try {
+                    renderPdfPageInMemory(copy, pageIndex = pdfPageIndex)
+                } finally {
+                    copy.fill(0)
+                }
             }
             if (rendered != null) {
-                bitmap?.recycle()
-                bitmap = rendered.first
+                imageBitmap = rendered.first.asImageBitmap()
+                pdfPageCount = rendered.second
                 scale = 1f
                 offsetX = 0f
                 offsetY = 0f
                 vault.touch()
+            } else if (pdfPageCount == 0) {
+                problem = "This PDF can't be displayed."
             }
         }
     }
@@ -185,7 +213,7 @@ fun VaultDocumentViewer(
                     .padding(padding)
                     .background(MaterialTheme.colorScheme.background)
             )
-        } else if (bitmap != null) {
+        } else if (imageBitmap != null) {
             Column(modifier = Modifier.fillMaxSize().padding(padding)) {
                 Box(
                     modifier = Modifier
@@ -208,7 +236,7 @@ fun VaultDocumentViewer(
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
-                        bitmap = bitmap!!.asImageBitmap(),
+                        bitmap = imageBitmap!!,
                         contentDescription = doc.title,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
@@ -270,6 +298,18 @@ fun VaultDocumentViewer(
     }
 }
 
+private fun decodeSampledImageBitmap(bytes: ByteArray, maxDim: Int): ImageBitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (max(bounds.outWidth / (sample * 2), bounds.outHeight / (sample * 2)) >= maxDim) {
+        sample *= 2
+    }
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
+}
+
 private fun renderPdfPageInMemory(bytes: ByteArray, pageIndex: Int): Pair<Bitmap, Int>? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || bytes.isEmpty()) return null
     var rawFd: FileDescriptor? = null
@@ -296,7 +336,7 @@ private fun renderPdfPageInMemory(bytes: ByteArray, pageIndex: Int): Pair<Bitmap
             val baseScale = minOf(2f, maxDim / maxOf(page.width, page.height).toFloat().coerceAtLeast(1f))
             val width = (page.width * baseScale).toInt().coerceAtLeast(1)
             val height = (page.height * baseScale).toInt().coerceAtLeast(1)
-            val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val out = createBitmap(width, height, Bitmap.Config.ARGB_8888)
             out.eraseColor(Color.WHITE)
             page.render(out, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
             out to pdf.pageCount
@@ -304,19 +344,8 @@ private fun renderPdfPageInMemory(bytes: ByteArray, pageIndex: Int): Pair<Bitmap
     } catch (_: Exception) {
         null
     } finally {
-        try {
-            renderer?.close()
-        } catch (_: Exception) {
-        }
-        try {
-            pfd?.close()
-        } catch (_: Exception) {
-        }
-        if (rawFd != null) {
-            try {
-                Os.close(rawFd)
-            } catch (_: Exception) {
-            }
-        }
+        runCatching { renderer?.close() }
+        runCatching { pfd?.close() }
+        if (rawFd != null) runCatching { Os.close(rawFd) }
     }
 }

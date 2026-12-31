@@ -211,6 +211,7 @@ dependencies {
     implementation(libs.androidx.glance.material3)
     implementation(libs.androidx.sqlite.bundled)
     implementation(libs.androidx.biometric)
+    implementation(libs.androidx.exifinterface)
     implementation(libs.androidx.car.app)
     implementation(libs.androidx.car.app.projected)
     if (watchCompanionEnabled) {

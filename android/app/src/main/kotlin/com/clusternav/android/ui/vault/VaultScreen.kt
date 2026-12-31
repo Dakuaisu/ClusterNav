@@ -1,5 +1,9 @@
 package com.clusternav.android.ui.vault
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -30,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -41,8 +46,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.clusternav.android.ui.theme.RidePalette
 import com.clusternav.android.vault.DocumentVault
 import com.clusternav.android.vault.VaultDocument
@@ -51,6 +58,7 @@ import com.clusternav.android.vault.VaultException
 import com.clusternav.android.vault.VaultFileReader
 import com.clusternav.android.vault.VaultPendingImport
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -62,40 +70,74 @@ fun VaultScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
     val state by vault.state.collectAsState()
     val documents by vault.documents.collectAsState()
     val missing by vault.missingDocuments.collectAsState()
     val problem by vault.problem.collectAsState()
     val deletionNeedsRetry by vault.deletionNeedsRetry.collectAsState()
-    val remindersEnabled = vault.reminders?.enabled?.collectAsState()?.value ?: false
-    val reminderProblem = vault.reminders?.problem?.collectAsState()?.value
+    val remindersEnabledFlow = remember(vault.reminders) { vault.reminders?.enabled ?: MutableStateFlow(false) }
+    val reminderProblemFlow = remember(vault.reminders) { vault.reminders?.problem ?: MutableStateFlow(null) }
+    val remindersEnabled by remindersEnabledFlow.collectAsState()
+    val reminderProblem by reminderProblemFlow.collectAsState()
 
     var viewingId by remember { mutableStateOf<String?>(null) }
     var pendingImport by remember { mutableStateOf<VaultPendingImport?>(null) }
     var editingDoc by remember { mutableStateOf<VaultDocument?>(null) }
+    var confirmingDeleteDoc by remember { mutableStateOf<VaultDocument?>(null) }
     var confirmingDeleteAll by remember { mutableStateOf(false) }
     var showingRebind by remember { mutableStateOf(false) }
     var rebindSucceeded by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
 
+    val secureScreen = state == DocumentVault.State.UNLOCKED || viewingId != null
+    DisposableEffect(view, secureScreen) {
+        val window = view.context.findActivity()?.window
+        val priorSecure = ((window?.attributes?.flags ?: 0) and WindowManager.LayoutParams.FLAG_SECURE) != 0
+        if (secureScreen) window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose {
+            if (secureScreen && !priorSecure) window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            vault.endSystemPicker()
+            pendingImport?.data?.fill(0)
+            pendingImport = null
+        }
+    }
+
     LaunchedEffect(state, isSceneActive) {
         if (state != DocumentVault.State.UNLOCKED || !isSceneActive) {
+            pendingImport?.data?.fill(0)
             pendingImport = null
             editingDoc = null
+            confirmingDeleteDoc = null
             viewingId = null
             showingRebind = false
             confirmingDeleteAll = false
         }
     }
 
+    val notificationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        vault.setExpiryReminders(true)
+    }
+
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        vault.endSystemPicker()
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             try {
                 val imported = withContext(Dispatchers.IO) { VaultFileReader.read(context, uri) }
-                if (state == DocumentVault.State.UNLOCKED && isSceneActive) {
+                if (vault.state.value == DocumentVault.State.UNLOCKED && isSceneActive) {
+                    pendingImport?.data?.fill(0)
                     pendingImport = imported
+                } else {
+                    imported.data.fill(0)
                 }
             } catch (e: VaultException) {
                 message = when (e.error) {
@@ -219,13 +261,9 @@ fun VaultScreen(
                                         )
                                     }
                                     TextButton(onClick = { editingDoc = doc }) { Text("Edit") }
-                                    TextButton(onClick = {
-                                        try {
-                                            vault.delete(doc.id)
-                                        } catch (_: Exception) {
-                                            message = "Couldn't delete the document."
-                                        }
-                                    }) { Text("Delete", color = RidePalette.Danger) }
+                                    TextButton(onClick = { confirmingDeleteDoc = doc }) {
+                                        Text("Delete", color = RidePalette.Danger)
+                                    }
                                 }
                             }
                         }
@@ -234,7 +272,13 @@ fun VaultScreen(
                     Button(
                         onClick = {
                             vault.touch()
-                            filePicker.launch(arrayOf("application/pdf", "image/*"))
+                            vault.beginSystemPicker()
+                            runCatching {
+                                filePicker.launch(arrayOf("application/pdf", "image/*"))
+                            }.onFailure {
+                                vault.endSystemPicker()
+                                message = "No document picker is available on this phone."
+                            }
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Choose a PDF or image") }
@@ -257,7 +301,19 @@ fun VaultScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text("Expiry reminders", modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                                    Switch(checked = remindersEnabled, onCheckedChange = { vault.setExpiryReminders(it) })
+                                    Switch(
+                                        checked = remindersEnabled,
+                                        onCheckedChange = { on ->
+                                            if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                                                PackageManager.PERMISSION_GRANTED
+                                            ) {
+                                                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                            } else {
+                                                vault.setExpiryReminders(on)
+                                            }
+                                        }
+                                    )
                                 }
                                 Text(
                                     "Reminders can appear while the vault is locked. They show the kind of document, not its title.",
@@ -285,19 +341,33 @@ fun VaultScreen(
         VaultMetadataDialog(
             imported = imported,
             document = null,
-            onSave = { kind, title, expiryMs ->
-                try {
-                    vault.add(imported.data, kind, title, expiryMs, imported.contentType, System.currentTimeMillis())
-                    null
-                } catch (e: VaultException) {
-                    when (e.error) {
-                        VaultError.TOO_LARGE -> "A document can be at most 15 MB."
-                        VaultError.TOO_MANY -> "The vault holds at most 20 documents."
-                        else -> "Couldn't save the document. Unlock the vault and try again."
+            onSave = { kind, title, expiryMs, onResult ->
+                scope.launch {
+                    val err = withContext(Dispatchers.IO) {
+                        try {
+                            vault.add(imported.data, kind, title, expiryMs, imported.contentType, System.currentTimeMillis())
+                            null
+                        } catch (e: VaultException) {
+                            when (e.error) {
+                                VaultError.TOO_LARGE -> "A document can be at most 15 MB."
+                                VaultError.TOO_MANY -> "The vault holds at most 20 documents."
+                                else -> "Couldn't save the document. Unlock the vault and try again."
+                            }
+                        } catch (_: Exception) {
+                            "Couldn't save the document. Unlock the vault and try again."
+                        }
                     }
+                    if (err == null) {
+                        imported.data.fill(0)
+                        pendingImport = null
+                    }
+                    onResult(err)
                 }
             },
-            onDismiss = { pendingImport = null }
+            onDismiss = {
+                imported.data.fill(0)
+                pendingImport = null
+            }
         )
     }
 
@@ -305,15 +375,44 @@ fun VaultScreen(
         VaultMetadataDialog(
             imported = null,
             document = doc,
-            onSave = { kind, title, expiryMs ->
-                try {
-                    vault.update(doc.id, kind, title, expiryMs)
-                    null
-                } catch (_: Exception) {
-                    "Couldn't save the document. Unlock the vault and try again."
+            onSave = { kind, title, expiryMs, onResult ->
+                scope.launch {
+                    val err = withContext(Dispatchers.IO) {
+                        try {
+                            vault.update(doc.id, kind, title, expiryMs)
+                            null
+                        } catch (_: Exception) {
+                            "Couldn't save the document. Unlock the vault and try again."
+                        }
+                    }
+                    if (err == null) editingDoc = null
+                    onResult(err)
                 }
             },
             onDismiss = { editingDoc = null }
+        )
+    }
+
+    confirmingDeleteDoc?.let { doc ->
+        AlertDialog(
+            onDismissRequest = { confirmingDeleteDoc = null },
+            title = { Text("Delete document?") },
+            text = { Text("Remove \"${doc.title}\" from this phone?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmingDeleteDoc = null
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) {
+                                runCatching { vault.delete(doc.id) }.isSuccess
+                            }
+                            if (!ok) message = "Couldn't delete the document."
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = RidePalette.Danger, contentColor = Color.White)
+                ) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { confirmingDeleteDoc = null }) { Text("Cancel") } }
         )
     }
 

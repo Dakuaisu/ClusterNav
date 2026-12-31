@@ -745,6 +745,7 @@ The default Android app (`:app`) includes the following AndroidX libraries under
 
 - `androidx.sqlite:sqlite-bundled` 2.7.1 (bundled SQLite with RTree for offline road hazard packs)
 - `androidx.biometric:biometric` 1.4.0 (biometric and device-credential prompts for the Document Vault)
+- `androidx.exifinterface:exifinterface` 1.4.2 (EXIF orientation parsing for Document Vault images)
 - `androidx.car.app:app` and `androidx.car.app:app-projected` 1.8.0 (Android Auto navigation templates; no Google Play Services dependency)
 
 The optional Wear OS companion module (`:wear`) and opt-in `-PwatchCompanion=true` phone build additionally include:

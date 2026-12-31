@@ -994,7 +994,7 @@ private fun AppShell(
                     )
                     SubScreen.VAULT -> com.clusternav.android.ui.vault.VaultScreen(
                         vault = container.documentVault,
-                        isSceneActive = container.isAppInForeground,
+                        isSceneActive = container.isAppInForegroundFlow.collectAsState().value,
                         onBack = { sub = SubScreen.GARAGE }
                     )
                     SubScreen.VOICE_PICKER -> VoicePickerScreen(

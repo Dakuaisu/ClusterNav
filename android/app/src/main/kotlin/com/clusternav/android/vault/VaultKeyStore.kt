@@ -5,6 +5,7 @@ import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
+import android.security.keystore.UserNotAuthenticatedException
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
@@ -12,8 +13,11 @@ import androidx.fragment.app.FragmentActivity
 import com.clusternav.android.persistence.SafeFileIO
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
+import java.io.IOException
 import java.security.KeyStore
 import java.security.SecureRandom
+import java.security.UnrecoverableKeyException
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -74,41 +78,90 @@ class AndroidVaultKeyStore(
     private val folderDir = folder
     private var needsRebindOffer = false
 
+    private data class WrappedPayload(val alias: String, val cipherBytes: ByteArray)
+
+    private fun parsePayload(raw: ByteArray): WrappedPayload {
+        if (raw.size > 4 && raw[0] == 'v'.code.toByte() && raw[1] == '2'.code.toByte() && raw[2] == ':'.code.toByte()) {
+            val nl = raw.indexOf('\n'.code.toByte())
+            if (nl in 4 until raw.size - 1) {
+                val alias = raw.copyOfRange(3, nl).toString(Charsets.UTF_8)
+                if (alias.startsWith(ALIAS_PREFIX)) {
+                    return WrappedPayload(alias, raw.copyOfRange(nl + 1, raw.size))
+                }
+            }
+        }
+        return WrappedPayload(KEY_ALIAS, raw)
+    }
+
+    private fun encodePayload(alias: String, cipherBytes: ByteArray): ByteArray {
+        val header = "v2:$alias\n".toByteArray(Charsets.UTF_8)
+        return header + cipherBytes
+    }
+
     override suspend fun exists(): Boolean {
-        if (!wrappedKeyFile.isFile) return false
+        val raw = runCatching { SafeFileIO.readBytesAtomic(wrappedKeyFile) }.getOrNull() ?: return false
+        val payload = parsePayload(raw)
         return runCatching {
             val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
-            ks.containsAlias(KEY_ALIAS)
+            ks.containsAlias(payload.alias)
         }.getOrDefault(false)
     }
 
     override suspend fun key(reason: String): ByteArray {
         authenticate(reason)
-        if (!wrappedKeyFile.isFile) {
+        val raw = try {
+            SafeFileIO.readBytesAtomic(wrappedKeyFile)
+        } catch (_: IOException) {
+            throw VaultException(VaultError.UNAVAILABLE)
+        }
+        if (raw == null) {
             val fresh = ByteArray(32).also { SecureRandom().nextBytes(it) }
-            val wrapping = getOrCreateWrappingKey(forceNew = false)
+            val alias = KEY_ALIAS
+            val wrapping = getOrCreateWrappingKey(alias, forceNew = false)
             folderDir.mkdirs()
             val wrapped = wrap(fresh, wrapping)
-            SafeFileIO.writeBytesAtomic(wrappedKeyFile, wrapped)
+            SafeFileIO.writeBytesAtomic(wrappedKeyFile, encodePayload(alias, wrapped))
             return fresh
         }
-        val wrapping = loadWrappingKey() ?: throw VaultException(VaultError.KEY_LOST)
+        val payload = parsePayload(raw)
+        val wrapping = loadWrappingKey(payload.alias) ?: throw VaultException(VaultError.KEY_LOST)
         return try {
-            unwrap(wrappedKeyFile.readBytes(), wrapping)
+            unwrap(payload.cipherBytes, wrapping)
         } catch (_: KeyPermanentlyInvalidatedException) {
             needsRebindOffer = true
             throw VaultException(VaultError.KEY_LOST)
-        } catch (_: Exception) {
+        } catch (_: UnrecoverableKeyException) {
             throw VaultException(VaultError.KEY_LOST)
+        } catch (_: AEADBadTagException) {
+            throw VaultException(VaultError.KEY_LOST)
+        } catch (_: UserNotAuthenticatedException) {
+            throw VaultException(VaultError.LOCKED)
+        } catch (_: IOException) {
+            throw VaultException(VaultError.UNAVAILABLE)
+        } catch (_: Exception) {
+            throw VaultException(VaultError.UNAVAILABLE)
         }
     }
 
     override suspend fun rebind(reason: String) {
+        val raw = try {
+            SafeFileIO.readBytesAtomic(wrappedKeyFile)
+        } catch (_: IOException) {
+            throw VaultException(VaultError.UNAVAILABLE)
+        }
+        val oldAlias = raw?.let { parsePayload(it).alias } ?: KEY_ALIAS
         val existing = key(reason)
+        val newAlias = "${ALIAS_PREFIX}.v${System.currentTimeMillis()}"
         try {
-            val wrapping = getOrCreateWrappingKey(forceNew = true)
+            val wrapping = getOrCreateWrappingKey(newAlias, forceNew = true)
             val wrapped = wrap(existing, wrapping)
-            SafeFileIO.writeBytesAtomic(wrappedKeyFile, wrapped)
+            SafeFileIO.writeBytesAtomic(wrappedKeyFile, encodePayload(newAlias, wrapped))
+            runCatching {
+                val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+                if (oldAlias != newAlias && ks.containsAlias(oldAlias)) {
+                    ks.deleteEntry(oldAlias)
+                }
+            }
             needsRebindOffer = false
         } finally {
             existing.fill(0)
@@ -116,13 +169,22 @@ class AndroidVaultKeyStore(
     }
 
     override suspend fun delete() {
+        val oldAlias = runCatching {
+            SafeFileIO.readBytesAtomic(wrappedKeyFile)?.let { parsePayload(it).alias }
+        }.getOrNull()
         try {
-            if (wrappedKeyFile.exists()) wrappedKeyFile.delete()
+            SafeFileIO.deleteAtomic(wrappedKeyFile)
         } catch (_: Exception) {
         }
         try {
             val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+            if (oldAlias != null && ks.containsAlias(oldAlias)) ks.deleteEntry(oldAlias)
             if (ks.containsAlias(KEY_ALIAS)) ks.deleteEntry(KEY_ALIAS)
+            val aliases = ks.aliases()
+            while (aliases.hasMoreElements()) {
+                val a = aliases.nextElement()
+                if (a.startsWith(ALIAS_PREFIX)) ks.deleteEntry(a)
+            }
         } catch (_: Exception) {
         }
         needsRebindOffer = false
@@ -161,6 +223,7 @@ class AndroidVaultKeyStore(
                     }
                 }
             )
+            cont.invokeOnCancellation { prompt.cancelAuthentication() }
             val info = BiometricPrompt.PromptInfo.Builder()
                 .setTitle("Unlock documents")
                 .setSubtitle(reason)
@@ -170,27 +233,28 @@ class AndroidVaultKeyStore(
         }
     }
 
-    private fun loadWrappingKey(): SecretKey? {
+    private fun loadWrappingKey(alias: String): SecretKey? {
         val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
-        return ks.getKey(KEY_ALIAS, null) as? SecretKey
+        return ks.getKey(alias, null) as? SecretKey
     }
 
-    private fun getOrCreateWrappingKey(forceNew: Boolean): SecretKey {
+    private fun getOrCreateWrappingKey(alias: String, forceNew: Boolean): SecretKey {
         val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
-        if (forceNew && ks.containsAlias(KEY_ALIAS)) {
-            ks.deleteEntry(KEY_ALIAS)
-        } else if (ks.containsAlias(KEY_ALIAS)) {
-            (ks.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        if (forceNew && ks.containsAlias(alias)) {
+            ks.deleteEntry(alias)
+        } else if (ks.containsAlias(alias)) {
+            (ks.getKey(alias, null) as? SecretKey)?.let { return it }
         }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
         val builder = KeyGenParameterSpec.Builder(
-            KEY_ALIAS,
+            alias,
             KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
         )
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
             .setUserAuthenticationRequired(true)
+            .setInvalidatedByBiometricEnrollment(false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             builder.setUserAuthenticationParameters(
                 10,
@@ -223,6 +287,7 @@ class AndroidVaultKeyStore(
 
     companion object {
         private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
-        private const val KEY_ALIAS = "clusternav.vault.wrap"
+        private const val ALIAS_PREFIX = "clusternav.vault.wrap"
+        private const val KEY_ALIAS = ALIAS_PREFIX
     }
 }

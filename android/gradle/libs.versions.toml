@@ -12,6 +12,7 @@ work = "2.11.2"
 glance = "1.2.0"
 sqlite = "2.7.1"
 biometric = "1.4.0"
+exifinterface = "1.4.2"
 carApp = "1.8.0"
 wearable = "20.0.1"
 wearCompose = "1.7.2"
@@ -51,6 +52,7 @@ androidx-glance-material3 = { group = "androidx.glance", name = "glance-material
 androidx-sqlite-bundled = { group = "androidx.sqlite", name = "sqlite-bundled", version.ref = "sqlite" }
 androidx-sqlite-bundled-jvm = { group = "androidx.sqlite", name = "sqlite-bundled-jvm", version.ref = "sqlite" }
 androidx-biometric = { group = "androidx.biometric", name = "biometric", version.ref = "biometric" }
+androidx-exifinterface = { group = "androidx.exifinterface", name = "exifinterface", version.ref = "exifinterface" }
 androidx-car-app = { group = "androidx.car.app", name = "app", version.ref = "carApp" }
 androidx-car-app-projected = { group = "androidx.car.app", name = "app-projected", version.ref = "carApp" }
 androidx-car-app-testing = { group = "androidx.car.app", name = "app-testing", version.ref = "carApp" }

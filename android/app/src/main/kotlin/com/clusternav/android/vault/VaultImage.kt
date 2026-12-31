@@ -3,7 +3,7 @@ package com.clusternav.android.vault
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
-import android.media.ExifInterface
+import androidx.exifinterface.media.ExifInterface
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import kotlin.math.max
@@ -20,21 +20,69 @@ object VaultImage {
             throw VaultException(VaultError.INVALID_IMAGE)
         }
         var sample = 1
-        while (max(bounds.outWidth / sample, bounds.outHeight / sample) > MAX_PIXEL_SIZE * 2) {
+        while (max(bounds.outWidth / (sample * 2), bounds.outHeight / (sample * 2)) >= MAX_PIXEL_SIZE) {
             sample *= 2
         }
         val opts = BitmapFactory.Options().apply { inSampleSize = sample }
         val decoded = BitmapFactory.decodeByteArray(data, 0, data.size, opts)
             ?: throw VaultException(VaultError.INVALID_IMAGE)
-        val oriented = applyExifOrientation(decoded, readExifOrientation(data))
-        val scaled = scaleDown(oriented, MAX_PIXEL_SIZE)
-        val out = ByteArrayOutputStream()
-        val ok = scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
-        if (scaled !== oriented) scaled.recycle()
-        if (oriented !== decoded) oriented.recycle()
-        decoded.recycle()
-        if (!ok) throw VaultException(VaultError.INVALID_IMAGE)
-        return out.toByteArray()
+        var result: Bitmap? = null
+        try {
+            val orientation = readExifOrientation(data)
+            val matrix = Matrix()
+            var hasTransform = false
+            when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> {
+                    matrix.postRotate(90f)
+                    hasTransform = true
+                }
+                ExifInterface.ORIENTATION_ROTATE_180 -> {
+                    matrix.postRotate(180f)
+                    hasTransform = true
+                }
+                ExifInterface.ORIENTATION_ROTATE_270 -> {
+                    matrix.postRotate(270f)
+                    hasTransform = true
+                }
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> {
+                    matrix.postScale(-1f, 1f)
+                    hasTransform = true
+                }
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> {
+                    matrix.postScale(1f, -1f)
+                    hasTransform = true
+                }
+                ExifInterface.ORIENTATION_TRANSPOSE -> {
+                    matrix.postRotate(90f)
+                    matrix.postScale(-1f, 1f)
+                    hasTransform = true
+                }
+                ExifInterface.ORIENTATION_TRANSVERSE -> {
+                    matrix.postRotate(270f)
+                    matrix.postScale(-1f, 1f)
+                    hasTransform = true
+                }
+            }
+            val longest = max(decoded.width, decoded.height)
+            if (longest > MAX_PIXEL_SIZE) {
+                val ratio = MAX_PIXEL_SIZE.toFloat() / longest.toFloat()
+                matrix.postScale(ratio, ratio)
+                hasTransform = true
+            }
+            val outputBitmap = if (hasTransform) {
+                Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+            } else {
+                decoded
+            }
+            result = outputBitmap
+            val out = ByteArrayOutputStream()
+            val ok = outputBitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+            if (!ok) throw VaultException(VaultError.INVALID_IMAGE)
+            return out.toByteArray()
+        } finally {
+            if (result != null && result !== decoded) result.recycle()
+            decoded.recycle()
+        }
     }
 
     private fun readExifOrientation(data: ByteArray): Int = runCatching {
@@ -43,26 +91,4 @@ object VaultImage {
             ExifInterface.ORIENTATION_NORMAL
         )
     }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
-
-    private fun applyExifOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
-        val matrix = Matrix()
-        when (orientation) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
-            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
-            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
-            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
-            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
-            else -> return bitmap
-        }
-        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-    }
-
-    private fun scaleDown(bitmap: Bitmap, maxDim: Int): Bitmap {
-        val longest = max(bitmap.width, bitmap.height)
-        if (longest <= maxDim) return bitmap
-        val ratio = maxDim.toFloat() / longest.toFloat()
-        val w = (bitmap.width * ratio).toInt().coerceAtLeast(1)
-        val h = (bitmap.height * ratio).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(bitmap, w, h, true)
-    }
 }

@@ -24,28 +24,35 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.clusternav.android.vault.VaultDocument
 import com.clusternav.android.vault.VaultPendingImport
-import java.text.SimpleDateFormat
-import java.util.Locale
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 @Composable
 internal fun VaultMetadataDialog(
     imported: VaultPendingImport?,
     document: VaultDocument?,
-    onSave: (kind: VaultDocument.Kind, title: String, expiryMs: Long?) -> String?,
+    onSave: (kind: VaultDocument.Kind, title: String, expiryMs: Long?, onResult: (String?) -> Unit) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val fmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.ROOT) }
+    val zone = remember { ZoneId.systemDefault() }
     var kind by remember { mutableStateOf(document?.kind ?: VaultDocument.Kind.REGISTRATION) }
     var title by remember { mutableStateOf(document?.title.orEmpty()) }
     var hasExpiry by remember { mutableStateOf(document?.expiryMs != null) }
     var expiryText by remember {
-        mutableStateOf(document?.expiryMs?.let { fmt.format(it) }.orEmpty())
+        mutableStateOf(
+            document?.expiryMs?.let {
+                Instant.ofEpochMilli(it).atZone(zone).toLocalDate().format(DateTimeFormatter.ISO_LOCAL_DATE)
+            }.orEmpty()
+        )
     }
+    var saving by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!saving) onDismiss() },
         title = { Text(if (document == null) "Add document" else "Edit document") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -101,21 +108,32 @@ internal fun VaultMetadataDialog(
             }
         },
         confirmButton = {
-            Button(onClick = {
-                val parsedExpiry = if (hasExpiry) {
-                    val ms = runCatching { fmt.parse(expiryText.trim())?.time }.getOrNull()
-                    if (ms == null) {
-                        problem = "Use YYYY-MM-DD for the expiry date."
-                        return@Button
+            Button(
+                enabled = !saving,
+                onClick = {
+                    val parsedExpiry = if (hasExpiry) {
+                        val ms = runCatching {
+                            val date = LocalDate.parse(expiryText.trim(), DateTimeFormatter.ISO_LOCAL_DATE)
+                            if (date.year !in 1900..2200) return@runCatching null
+                            date.atStartOfDay(zone).toInstant().toEpochMilli()
+                        }.getOrNull()
+                        if (ms == null) {
+                            problem = "Use YYYY-MM-DD for the expiry date."
+                            return@Button
+                        }
+                        ms
+                    } else {
+                        null
                     }
-                    ms
-                } else {
-                    null
+                    saving = true
+                    problem = null
+                    onSave(kind, title, parsedExpiry) { err ->
+                        saving = false
+                        if (err != null) problem = err
+                    }
                 }
-                val err = onSave(kind, title, parsedExpiry)
-                if (err == null) onDismiss() else problem = err
-            }) { Text("Save") }
+            ) { Text("Save") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text("Cancel") } }
     )
 }
