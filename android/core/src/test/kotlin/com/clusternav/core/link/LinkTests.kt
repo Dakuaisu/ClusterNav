@@ -23,6 +23,7 @@ class LinkTests {
     private class FakeTransport(
         var maxWriteLength: Int = 185,
         override var canSendWriteWithoutResponse: Boolean = true,
+        override val reportsWithoutResponseCompletion: Boolean = false,
         var acceptWrite: (ByteArray, ClusterChannel, WriteMode) -> Boolean = { _, _, _ -> true }
     ) : ClusterWriteTransport {
         val writes = mutableListOf<Triple<ByteArray, ClusterChannel, WriteMode>>()
@@ -271,5 +272,52 @@ class LinkTests {
         assertEquals(1, transport.writes.size)
         assertTrue(transport.writes[0].first.contentEquals(TbtFrame.stop()))
         assertTrue(events.contains(ClusterWriteEvent.ClearHandedOff))
+    }
+
+    @Test
+    fun withoutResponseCompletionWaitsRetriesSingleAndMultiPacketClearAndSignalsUnhealthy() {
+        val clock = ManualClock()
+        val transport = FakeTransport(reportsWithoutResponseCompletion = true)
+        val singlePump = ClusterWritePump(
+            transport,
+            clock,
+            ClusterLinkInfo(WriteMode.WITHOUT_RESPONSE, null, 185)
+        )
+        val events = mutableListOf<ClusterWriteEvent>()
+        singlePump.onEvent = { events.add(it) }
+        singlePump.submitClear()
+        assertEquals(1, transport.writes.size)
+        assertFalse(events.contains(ClusterWriteEvent.ClearHandedOff))
+        singlePump.didCompleteWrite(ClusterChannel.NAVIGATION, false)
+        assertFalse(events.contains(ClusterWriteEvent.ClearHandedOff))
+        assertEquals(2, transport.writes.size)
+        singlePump.didCompleteWrite(ClusterChannel.NAVIGATION, true)
+        assertEquals(1, events.count { it == ClusterWriteEvent.ClearHandedOff })
+
+        val multiTransport = FakeTransport(reportsWithoutResponseCompletion = true)
+        val multiPump = ClusterWritePump(
+            multiTransport,
+            clock,
+            ClusterLinkInfo(WriteMode.WITHOUT_RESPONSE, null, 185),
+            clearPackets = listOf(byteArrayOf(1), byteArrayOf(2))
+        )
+        val multiEvents = mutableListOf<ClusterWriteEvent>()
+        multiPump.onEvent = { multiEvents.add(it) }
+        multiPump.submitClear()
+        multiPump.didCompleteWrite(ClusterChannel.NAVIGATION, true)
+        assertFalse(multiEvents.contains(ClusterWriteEvent.ClearHandedOff))
+        multiPump.didCompleteWrite(ClusterChannel.NAVIGATION, false)
+        assertFalse(multiEvents.contains(ClusterWriteEvent.ClearHandedOff))
+        // Retry restarts from packet 1.
+        assertTrue(multiTransport.writes.last().first.contentEquals(byteArrayOf(1)))
+        multiPump.didCompleteWrite(ClusterChannel.NAVIGATION, true)
+        multiPump.didCompleteWrite(ClusterChannel.NAVIGATION, true)
+        assertEquals(1, multiEvents.count { it == ClusterWriteEvent.ClearHandedOff })
+
+        // Three consecutive failures emit Unhealthy(3).
+        multiEvents.clear()
+        multiPump.submitClear()
+        repeat(3) { multiPump.didCompleteWrite(ClusterChannel.NAVIGATION, false) }
+        assertTrue(multiEvents.contains(ClusterWriteEvent.Unhealthy(3)))
     }
 }

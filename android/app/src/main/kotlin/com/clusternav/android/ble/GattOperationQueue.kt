@@ -5,7 +5,6 @@ import com.clusternav.core.domain.MonotonicInstant
 import com.clusternav.core.domain.RideClock
 import com.clusternav.core.domain.WriteMode
 import com.clusternav.core.link.ClusterChannel
-import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -22,7 +21,6 @@ class GattOperationQueue(
     private val onOpStarted: () -> Unit = {}
 ) {
     sealed class GattOp {
-        val id: Long = nextOpId.incrementAndGet()
         abstract val kind: Kind
         abstract val timeout: Duration
         abstract val start: () -> Boolean
@@ -84,10 +82,6 @@ class GattOperationQueue(
             override val start: () -> Boolean
         ) : GattOp() {
             override val kind = Kind.READ_RSSI
-        }
-
-        companion object {
-            private val nextOpId = AtomicLong(0L)
         }
     }
 

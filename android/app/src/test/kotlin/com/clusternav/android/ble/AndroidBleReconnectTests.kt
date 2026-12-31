@@ -54,6 +54,7 @@ class AndroidBleReconnectTests {
         val scope = TestScope(StandardTestDispatcher())
         var connectCalls = 0
         var lastCallback: BluetoothGattCallback? = null
+        var lastGatt: BluetoothGatt? = null
 
         val link = AndroidBleLink(
             context = app,
@@ -65,7 +66,7 @@ class AndroidBleReconnectTests {
             gattConnector = { device, callback ->
                 connectCalls++
                 lastCallback = callback
-                device.connectGatt(app, false, callback, BluetoothDevice.TRANSPORT_LE)
+                device.connectGatt(app, false, callback, BluetoothDevice.TRANSPORT_LE).also { lastGatt = it }
             }
         )
         try {
@@ -80,10 +81,8 @@ class AndroidBleReconnectTests {
             assertEquals(1, connectCalls)
 
             // Simulate failed connect -> Reconnecting(1).
-            val dummyGatt = shadowOf(adapter.getRemoteDevice(bikeMac)).let {
-                adapter.getRemoteDevice(bikeMac).connectGatt(app, false, object : BluetoothGattCallback() {})
-            }
-            lastCallback!!.onConnectionStateChange(dummyGatt, 133, BluetoothProfile.STATE_DISCONNECTED)
+            val firstGatt = lastGatt!!
+            lastCallback!!.onConnectionStateChange(firstGatt, 133, BluetoothProfile.STATE_DISCONNECTED)
             scope.runCurrent()
             assertEquals(BikeLinkState.Reconnecting(1), link.state.value)
 
@@ -94,9 +93,11 @@ class AndroidBleReconnectTests {
             assertEquals(BikeLinkState.Reconnecting(1), link.state.value)
 
             // STATE_CONNECTED WITHOUT validation followed by drop must advance to Reconnecting(2), NOT reset to 1!
-            lastCallback!!.onConnectionStateChange(dummyGatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+            val secondGatt = checkNotNull(lastGatt)
+            val secondCb = checkNotNull(lastCallback)
+            secondCb.onConnectionStateChange(secondGatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
             scope.runCurrent()
-            lastCallback!!.onConnectionStateChange(dummyGatt, 133, BluetoothProfile.STATE_DISCONNECTED)
+            secondCb.onConnectionStateChange(secondGatt, 133, BluetoothProfile.STATE_DISCONNECTED)
             scope.runCurrent()
             assertEquals(BikeLinkState.Reconnecting(2), link.state.value)
 

@@ -17,6 +17,7 @@ enum class ClusterChannel {
 interface ClusterWriteTransport {
     fun maximumWriteLength(mode: WriteMode): Int
     val canSendWriteWithoutResponse: Boolean
+    val reportsWithoutResponseCompletion: Boolean get() = false
     fun canWrite(mode: WriteMode): Boolean =
         mode == WriteMode.WITH_RESPONSE || canSendWriteWithoutResponse
     fun write(bytes: ByteArray, channel: ClusterChannel, mode: WriteMode): Boolean
@@ -68,7 +69,8 @@ class ClusterWritePump(
         val channel: ClusterChannel,
         val isClear: Boolean,
         val endsClear: Boolean,
-        val startedAt: MonotonicInstant
+        val startedAt: MonotonicInstant,
+        val mode: WriteMode
     )
 
     private data class Blocked(
@@ -147,7 +149,14 @@ class ClusterWritePump(
         inFlight = null
         if (success) {
             if (channel == ClusterChannel.NAVIGATION) consecutiveFailures = 0
-            if (current.endsClear && !pendingClear) onEvent?.invoke(ClusterWriteEvent.ClearAcknowledged)
+            if (current.endsClear && !pendingClear) {
+                val event = if (current.mode == WriteMode.WITH_RESPONSE) {
+                    ClusterWriteEvent.ClearAcknowledged
+                } else {
+                    ClusterWriteEvent.ClearHandedOff
+                }
+                onEvent?.invoke(event)
+            }
         } else {
             continuation = null
             retryIfClear(current.isClear)
@@ -251,18 +260,20 @@ class ClusterWritePump(
                 }
                 lastServed = next.channel
                 val payload = numbered?.invoke(next.bytes, sentPackets) ?: next.bytes
+                val waitsForCompletion = writeMode == WriteMode.WITH_RESPONSE || transport.reportsWithoutResponseCompletion
                 // Set in-flight before write so synchronous mock acknowledgements are not dropped.
-                if (writeMode == WriteMode.WITH_RESPONSE) {
+                if (waitsForCompletion) {
                     inFlight = InFlight(
                         channel = next.channel,
                         isClear = next.isClear,
                         endsClear = next.isClear && continuation == null,
-                        startedAt = clock.now
+                        startedAt = clock.now,
+                        mode = writeMode
                     )
                 }
                 val accepted = transport.write(payload, next.channel, writeMode)
                 if (!accepted) {
-                    if (writeMode == WriteMode.WITH_RESPONSE) {
+                    if (waitsForCompletion) {
                         inFlight = null
                     }
                     continuation = null
@@ -275,7 +286,7 @@ class ClusterWritePump(
                 }
                 if (next.isClear) clearRetryAt = null
                 sentPackets += 1
-                if (writeMode != WriteMode.WITH_RESPONSE && next.isClear && continuation == null) {
+                if (!waitsForCompletion && next.isClear && continuation == null) {
                     onEvent?.invoke(ClusterWriteEvent.ClearHandedOff)
                 }
             }

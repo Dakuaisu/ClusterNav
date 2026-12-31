@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
 import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothGattService
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
@@ -400,6 +401,556 @@ class AndroidBlePumpQueueTests {
             )
         } finally {
             h.close()
+        }
+    }
+
+    @Test
+    fun timedOutRawWithResponseWriteClosesReopensAndIgnoresLateCallback() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val h = BajajHarness(app, "pump-queue-raw-timeout")
+        try {
+            h.connectToReadyWithRssiInFlight()
+            h.cb.onReadRemoteRssi(h.gatt, -60, BluetoothGatt.GATT_SUCCESS)
+            h.scope.runCurrent()
+
+            val events = mutableListOf<com.clusternav.core.link.ClusterWriteEvent>()
+            h.link.onWriteEvent = { events.add(it) }
+            val sessionId = SessionId()
+            h.coordinator.beginSession(sessionId)
+            h.coordinator.receive(
+                NavigationSnapshot(
+                    session = sessionId,
+                    generation = h.coordinator.generation,
+                    observedAt = h.clock.now,
+                    state = NavigationState.Active,
+                    step = GuidanceStep(maneuver = Maneuver.TURN_LEFT, distanceMetres = 200, roadText = "MG Rd"),
+                    remainingMetres = 1_500,
+                    remainingSeconds = 120
+                )
+            )
+            repeat(2) {
+                h.cb.onCharacteristicWrite(h.gatt, h.navCh, BluetoothGatt.GATT_SUCCESS)
+                h.scope.runCurrent()
+            }
+            val firstGatt = h.gatt
+            val firstCb = h.cb
+            val err = h.link.rawWrite(byteArrayOf(0x01, 0x02), ClusterGATT.NAVIGATION, withResponse = true)
+            assertTrue("Expected raw write to dispatch, got $err", err == null)
+            h.writtenFrames.clear()
+            events.clear()
+            h.coordinator.endSession()
+
+            // Raw write times out after 3 s; link must close and schedule reconnect (not send Clear on stale GATT).
+            h.clock.advance(3_100.milliseconds)
+            h.scope.advanceTimeBy(3_100L)
+            h.scope.runCurrent()
+
+            assertTrue(
+                "Timed-out RAW write must close and reconnect, got state=${h.link.state.value}",
+                h.link.state.value is com.clusternav.core.domain.BikeLinkState.Reconnecting
+            )
+            assertTrue(
+                "Must not dispatch queued Clear on timed-out GATT connection",
+                h.writtenFrames.isEmpty()
+            )
+            // Late callback from old GATT must never confirm a clear.
+            firstCb.onCharacteristicWrite(firstGatt, h.navCh, BluetoothGatt.GATT_SUCCESS)
+            h.scope.runCurrent()
+            assertFalse(h.coordinator.clearAcknowledged)
+            assertFalse(events.contains(com.clusternav.core.link.ClusterWriteEvent.ClearAcknowledged))
+
+            // Reconnect opens a fresh GATT and sends a fresh Clear.
+            h.scope.advanceTimeBy(1_500L)
+            h.scope.runCurrent()
+            assertTrue("Expected fresh GATT after reconnect", h.gatt !== firstGatt)
+            h.cb.onConnectionStateChange(h.gatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+            h.scope.runCurrent()
+            h.cb.onMtuChanged(h.gatt, 185, BluetoothGatt.GATT_SUCCESS)
+            h.scope.runCurrent()
+            h.cb.onServicesDiscovered(h.gatt, BluetoothGatt.GATT_SUCCESS)
+            h.scope.runCurrent()
+            assertTrue(h.writtenFrames.any { it.second.contentEquals(TbtFrame.stop()) })
+        } finally {
+            h.close()
+        }
+    }
+
+    @Test
+    fun timedOutRawWithoutResponseWriteClosesAndReconnects() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val h = BajajHarness(app, "pump-queue-raw-wwr-timeout")
+        try {
+            h.connectToReadyWithRssiInFlight()
+            h.cb.onReadRemoteRssi(h.gatt, -60, BluetoothGatt.GATT_SUCCESS)
+            h.scope.runCurrent()
+
+            val err = h.link.rawWrite(byteArrayOf(0x01, 0x02), ClusterGATT.NAVIGATION, withResponse = false)
+            assertTrue("Expected raw WWR write to dispatch, got $err", err == null)
+
+            h.clock.advance(3_100.milliseconds)
+            h.scope.advanceTimeBy(3_100L)
+            h.scope.runCurrent()
+
+            assertTrue(
+                "Timed-out RAW WWR write must close and reconnect, got state=${h.link.state.value}",
+                h.link.state.value is com.clusternav.core.domain.BikeLinkState.Reconnecting
+            )
+        } finally {
+            h.close()
+        }
+    }
+
+    @Test
+    fun timedOutSessionWriteClosesAndReconnects() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+        val adapter = (app.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+        shadowOf(adapter).setEnabled(true)
+        val mac = "33:44:55:66:77:88"
+        shadowOf(adapter.getRemoteDevice(mac)).setName("MDL010001")
+        val svc = BluetoothGattService(
+            UUID.fromString(com.clusternav.core.drivers.ClusterProfile.hero.service),
+            BluetoothGattService.SERVICE_TYPE_PRIMARY
+        )
+        val writeCh = BluetoothGattCharacteristic(
+            UUID.fromString(com.clusternav.core.drivers.ClusterProfile.hero.write),
+            BluetoothGattCharacteristic.PROPERTY_WRITE,
+            BluetoothGattCharacteristic.PERMISSION_WRITE
+        )
+        val dataCh = BluetoothGattCharacteristic(
+            UUID.fromString(com.clusternav.core.drivers.HeroSession.DATA),
+            BluetoothGattCharacteristic.PROPERTY_NOTIFY,
+            BluetoothGattCharacteristic.PERMISSION_READ
+        ).apply {
+            addDescriptor(BluetoothGattDescriptor(UUID.fromString("00002902-0000-1000-8000-00805F9B34FB"), BluetoothGattDescriptor.PERMISSION_WRITE))
+        }
+        val bikeCreditsCh = BluetoothGattCharacteristic(
+            UUID.fromString(com.clusternav.core.drivers.HeroSession.BIKE_CREDITS),
+            BluetoothGattCharacteristic.PROPERTY_NOTIFY,
+            BluetoothGattCharacteristic.PERMISSION_READ
+        ).apply {
+            addDescriptor(BluetoothGattDescriptor(UUID.fromString("00002902-0000-1000-8000-00805F9B34FB"), BluetoothGattDescriptor.PERMISSION_WRITE))
+        }
+        val creditsCh = BluetoothGattCharacteristic(
+            UUID.fromString(com.clusternav.core.drivers.HeroSession.CREDITS),
+            BluetoothGattCharacteristic.PROPERTY_WRITE,
+            BluetoothGattCharacteristic.PERMISSION_WRITE
+        )
+        svc.addCharacteristic(writeCh)
+        svc.addCharacteristic(dataCh)
+        svc.addCharacteristic(bikeCreditsCh)
+        svc.addCharacteristic(creditsCh)
+
+        val clock = ManualClock()
+        val coordinator = SessionCoordinator(clock)
+        val scope = TestScope(StandardTestDispatcher())
+        var gatt: BluetoothGatt? = null
+        var cb: BluetoothGattCallback? = null
+        val prefs = app.getSharedPreferences("pump-queue-session-timeout", Context.MODE_PRIVATE).apply { edit().clear().commit() }
+        val link = AndroidBleLink(
+            context = app,
+            scope = scope,
+            clock = clock,
+            coordinator = coordinator,
+            prefs = prefs,
+            hondaKeyStore = HondaKeyStore(app),
+            gattConnector = { device, callback ->
+                cb = callback
+                @Suppress("DEPRECATION")
+                device.connectGatt(app, false, callback, BluetoothDevice.TRANSPORT_LE).also { gatt = it }
+            },
+            characteristicWriter = { _, _, _, _ -> true },
+            descriptorWriter = { _, _, _ -> true },
+            servicesProvider = { listOf(svc) },
+            mtuRequester = { _, _ -> true },
+            serviceDiscoverer = { true },
+            notificationSetter = { _, _, _ -> true }
+        )
+        try {
+            link.connect(mac)
+            val activeGatt = gatt!!
+            val activeCb = cb!!
+            activeCb.onConnectionStateChange(activeGatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+            scope.runCurrent()
+            activeCb.onMtuChanged(activeGatt, 185, BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            activeCb.onServicesDiscovered(activeGatt, BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            // Complete the two Listen descriptor writes so Hero's SESSION Write(credits) is in flight.
+            activeCb.onDescriptorWrite(activeGatt, bikeCreditsCh.descriptors.first(), BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            activeCb.onDescriptorWrite(activeGatt, dataCh.descriptors.first(), BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            // Do not complete creditsCh write; advance past 3 s write timeout.
+            clock.advance(3_100.milliseconds)
+            scope.advanceTimeBy(3_100L)
+            scope.runCurrent()
+            assertTrue(
+                "Timed-out SESSION write must close and reconnect, got state=${link.state.value}",
+                link.state.value is com.clusternav.core.domain.BikeLinkState.Reconnecting
+            )
+        } finally {
+            link.close()
+        }
+    }
+
+    @Test
+    fun timedOutTripperWriteClosesAndReconnects() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+        val adapter = (app.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+        shadowOf(adapter).setEnabled(true)
+        val mac = "44:55:66:77:88:99"
+        shadowOf(adapter.getRemoteDevice(mac)).setName("RE_DISP")
+        val svc = BluetoothGattService(
+            UUID.fromString(com.clusternav.core.drivers.ClusterProfile.tripper.service),
+            BluetoothGattService.SERVICE_TYPE_PRIMARY
+        )
+        val writeCh = BluetoothGattCharacteristic(
+            UUID.fromString(com.clusternav.core.drivers.ClusterProfile.tripper.write),
+            BluetoothGattCharacteristic.PROPERTY_WRITE,
+            BluetoothGattCharacteristic.PERMISSION_WRITE
+        )
+        svc.addCharacteristic(writeCh)
+        val clock = ManualClock()
+        val coordinator = SessionCoordinator(clock)
+        val scope = TestScope(StandardTestDispatcher())
+        var gatt: BluetoothGatt? = null
+        var cb: BluetoothGattCallback? = null
+        val prefs = app.getSharedPreferences("pump-queue-tripper-timeout", Context.MODE_PRIVATE).apply { edit().clear().commit() }
+        val link = AndroidBleLink(
+            context = app,
+            scope = scope,
+            clock = clock,
+            coordinator = coordinator,
+            prefs = prefs,
+            hondaKeyStore = HondaKeyStore(app),
+            gattConnector = { device, callback ->
+                cb = callback
+                @Suppress("DEPRECATION")
+                device.connectGatt(app, false, callback, BluetoothDevice.TRANSPORT_LE).also { gatt = it }
+            },
+            characteristicWriter = { _, _, _, _ -> true },
+            servicesProvider = { listOf(svc) },
+            mtuRequester = { _, _ -> true },
+            serviceDiscoverer = { true }
+        )
+        try {
+            link.connect(mac)
+            val activeGatt = gatt!!
+            val activeCb = cb!!
+            activeCb.onConnectionStateChange(activeGatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+            scope.runCurrent()
+            activeCb.onMtuChanged(activeGatt, 185, BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            activeCb.onServicesDiscovered(activeGatt, BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            // Tripper handshake writes to navChar (WriteSource.TRIPPER); never answer it.
+            clock.advance(3_100.milliseconds)
+            scope.advanceTimeBy(3_100L)
+            scope.runCurrent()
+            assertTrue(
+                "Timed-out TRIPPER write must close and reconnect, got state=${link.state.value}",
+                link.state.value is com.clusternav.core.domain.BikeLinkState.Reconnecting
+            )
+        } finally {
+            link.close()
+        }
+    }
+
+    @Test
+    fun wwrOnlyPumpTimeoutAndClearFailureRetryAndUnhealthyWorkThroughAndroidBleLink() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+        val adapter = (app.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+        shadowOf(adapter).setEnabled(true)
+        val mac = "55:66:77:88:99:AA"
+        shadowOf(adapter.getRemoteDevice(mac)).setName("SBM210000001")
+        val svc = BluetoothGattService(
+            UUID.fromString("0000FFF0-0000-1000-8000-00805F9B34FB"),
+            BluetoothGattService.SERVICE_TYPE_PRIMARY
+        )
+        val writeCh = BluetoothGattCharacteristic(
+            UUID.fromString("0000FFF1-0000-1000-8000-00805F9B34FB"),
+            BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE,
+            BluetoothGattCharacteristic.PERMISSION_WRITE
+        )
+        val notifyCh = BluetoothGattCharacteristic(
+            UUID.fromString("0000FFF2-0000-1000-8000-00805F9B34FB"),
+            BluetoothGattCharacteristic.PROPERTY_NOTIFY,
+            BluetoothGattCharacteristic.PERMISSION_READ
+        ).apply {
+            addDescriptor(BluetoothGattDescriptor(UUID.fromString("00002902-0000-1000-8000-00805F9B34FB"), BluetoothGattDescriptor.PERMISSION_WRITE))
+        }
+        svc.addCharacteristic(writeCh)
+        svc.addCharacteristic(notifyCh)
+
+        val clock = ManualClock()
+        val coordinator = SessionCoordinator(clock)
+        val scope = TestScope(StandardTestDispatcher())
+        var gatt: BluetoothGatt? = null
+        var cb: BluetoothGattCallback? = null
+        val writes = mutableListOf<ByteArray>()
+        val events = mutableListOf<com.clusternav.core.link.ClusterWriteEvent>()
+        val prefs = app.getSharedPreferences("pump-queue-wwr-clear", Context.MODE_PRIVATE).apply { edit().clear().commit() }
+        val link = AndroidBleLink(
+            context = app,
+            scope = scope,
+            clock = clock,
+            coordinator = coordinator,
+            prefs = prefs,
+            hondaKeyStore = HondaKeyStore(app),
+            gattConnector = { device, callback ->
+                cb = callback
+                @Suppress("DEPRECATION")
+                device.connectGatt(app, false, callback, BluetoothDevice.TRANSPORT_LE).also { gatt = it }
+            },
+            characteristicWriter = { _, _, payload, _ ->
+                writes.add(payload.copyOf())
+                true
+            },
+            descriptorWriter = { _, _, _ -> true },
+            servicesProvider = { listOf(svc) },
+            mtuRequester = { _, _ -> true },
+            serviceDiscoverer = { true },
+            notificationSetter = { _, _, _ -> true }
+        )
+        link.onWriteEvent = { events.add(it) }
+        try {
+            link.connect(mac)
+            val activeGatt = gatt!!
+            val activeCb = cb!!
+            activeCb.onConnectionStateChange(activeGatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+            scope.runCurrent()
+            activeCb.onMtuChanged(activeGatt, 185, BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            activeCb.onServicesDiscovered(activeGatt, BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            activeCb.onDescriptorWrite(activeGatt, notifyCh.descriptors.first(), BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            assertTrue(link.state.value.isReady)
+
+            // Greeting + 10-packet WWR clear: ClearHandedOff must NOT fire before Android confirms all clear packets.
+            assertFalse(
+                "WWR clear must NOT emit ClearHandedOff before onCharacteristicWrite confirms it",
+                events.contains(com.clusternav.core.link.ClusterWriteEvent.ClearHandedOff)
+            )
+            // First packet (greeting) succeeds.
+            activeCb.onCharacteristicWrite(activeGatt, writeCh, BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            // Fail clear packet 1 twice, then succeed on all 10 clear packets.
+            activeCb.onCharacteristicWrite(activeGatt, writeCh, BluetoothGatt.GATT_FAILURE)
+            scope.runCurrent()
+            assertFalse(events.contains(com.clusternav.core.link.ClusterWriteEvent.ClearHandedOff))
+            activeCb.onCharacteristicWrite(activeGatt, writeCh, BluetoothGatt.GATT_FAILURE)
+            scope.runCurrent()
+            assertFalse(events.contains(com.clusternav.core.link.ClusterWriteEvent.ClearHandedOff))
+            assertFalse(events.any { it is com.clusternav.core.link.ClusterWriteEvent.Unhealthy })
+            repeat(10) {
+                assertFalse(
+                    "ClearHandedOff must wait for final clear packet #$it",
+                    events.contains(com.clusternav.core.link.ClusterWriteEvent.ClearHandedOff)
+                )
+                activeCb.onCharacteristicWrite(activeGatt, writeCh, BluetoothGatt.GATT_SUCCESS)
+                scope.runCurrent()
+            }
+            assertTrue(
+                "ClearHandedOff must emit once final WWR clear packet succeeds",
+                events.contains(com.clusternav.core.link.ClusterWriteEvent.ClearHandedOff)
+            )
+
+            // Ack the initial Suzuki keepalive queued after connect clear.
+            activeCb.onCharacteristicWrite(activeGatt, writeCh, BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+
+            // Now 3 consecutive WWR clear failures must emit Unhealthy(3) and reconnect.
+            events.clear()
+            assertTrue("Expected fresh clear request", coordinator.requestFreshClear() != null)
+            repeat(3) {
+                activeCb.onCharacteristicWrite(activeGatt, writeCh, BluetoothGatt.GATT_FAILURE)
+                scope.runCurrent()
+            }
+            assertTrue(
+                "Expected Unhealthy(3) after 3 WWR clear failures, got $events",
+                events.contains(com.clusternav.core.link.ClusterWriteEvent.Unhealthy(3))
+            )
+            assertTrue(
+                "Expected reconnect after Unhealthy(3), got state=${link.state.value}",
+                link.state.value is com.clusternav.core.domain.BikeLinkState.Reconnecting
+            )
+        } finally {
+            link.close()
+        }
+    }
+
+    @Test
+    fun wwrClearForLinkReleaseWaitsForFinalCallbackAndRetriesOnFailure() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+        val adapter = (app.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+        shadowOf(adapter).setEnabled(true)
+        val mac = "77:88:99:AA:BB:CC"
+        shadowOf(adapter.getRemoteDevice(mac)).setName("SBM210000003")
+        val svc = BluetoothGattService(
+            UUID.fromString("0000FFF0-0000-1000-8000-00805F9B34FB"),
+            BluetoothGattService.SERVICE_TYPE_PRIMARY
+        )
+        val writeCh = BluetoothGattCharacteristic(
+            UUID.fromString("0000FFF1-0000-1000-8000-00805F9B34FB"),
+            BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE,
+            BluetoothGattCharacteristic.PERMISSION_WRITE
+        )
+        val notifyCh = BluetoothGattCharacteristic(
+            UUID.fromString("0000FFF2-0000-1000-8000-00805F9B34FB"),
+            BluetoothGattCharacteristic.PROPERTY_NOTIFY,
+            BluetoothGattCharacteristic.PERMISSION_READ
+        ).apply {
+            addDescriptor(BluetoothGattDescriptor(UUID.fromString("00002902-0000-1000-8000-00805F9B34FB"), BluetoothGattDescriptor.PERMISSION_WRITE))
+        }
+        svc.addCharacteristic(writeCh)
+        svc.addCharacteristic(notifyCh)
+
+        val clock = ManualClock()
+        val coordinator = SessionCoordinator(clock)
+        val scope = TestScope(StandardTestDispatcher())
+        var gatt: BluetoothGatt? = null
+        var cb: BluetoothGattCallback? = null
+        val prefs = app.getSharedPreferences("pump-queue-wwr-release", Context.MODE_PRIVATE).apply { edit().clear().commit() }
+        val link = AndroidBleLink(
+            context = app,
+            scope = scope,
+            clock = clock,
+            coordinator = coordinator,
+            prefs = prefs,
+            hondaKeyStore = HondaKeyStore(app),
+            gattConnector = { device, callback ->
+                cb = callback
+                @Suppress("DEPRECATION")
+                device.connectGatt(app, false, callback, BluetoothDevice.TRANSPORT_LE).also { gatt = it }
+            },
+            characteristicWriter = { _, _, _, _ -> true },
+            descriptorWriter = { _, _, _ -> true },
+            servicesProvider = { listOf(svc) },
+            mtuRequester = { _, _ -> true },
+            serviceDiscoverer = { true },
+            notificationSetter = { _, _, _ -> true }
+        )
+        try {
+            link.connect(mac)
+            val activeGatt = gatt!!
+            val activeCb = cb!!
+            activeCb.onConnectionStateChange(activeGatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+            scope.runCurrent()
+            activeCb.onMtuChanged(activeGatt, 185, BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            activeCb.onServicesDiscovered(activeGatt, BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            activeCb.onDescriptorWrite(activeGatt, notifyCh.descriptors.first(), BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            // Drain initial greeting + 10 clears + keepalive.
+            repeat(12) {
+                activeCb.onCharacteristicWrite(activeGatt, writeCh, BluetoothGatt.GATT_SUCCESS)
+                scope.runCurrent()
+            }
+            var released = false
+            coordinator.clearForLinkRelease { released = true }
+            assertFalse("clearForLinkRelease must not complete before Android confirms WWR clear", released)
+            // Fail first clear packet once so retry restarts the 10-packet clear.
+            activeCb.onCharacteristicWrite(activeGatt, writeCh, BluetoothGatt.GATT_FAILURE)
+            scope.runCurrent()
+            assertFalse(released)
+            repeat(10) {
+                assertFalse("clearForLinkRelease must wait for packet #$it", released)
+                activeCb.onCharacteristicWrite(activeGatt, writeCh, BluetoothGatt.GATT_SUCCESS)
+                scope.runCurrent()
+            }
+            assertTrue("clearForLinkRelease must complete once final WWR clear packet succeeds", released)
+        } finally {
+            link.close()
+        }
+    }
+
+    @Test
+    fun wwrPumpWriteTimeoutClosesAndReconnects() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+        val adapter = (app.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+        shadowOf(adapter).setEnabled(true)
+        val mac = "66:77:88:99:AA:BB"
+        shadowOf(adapter.getRemoteDevice(mac)).setName("SBM210000002")
+        val svc = BluetoothGattService(
+            UUID.fromString("0000FFF0-0000-1000-8000-00805F9B34FB"),
+            BluetoothGattService.SERVICE_TYPE_PRIMARY
+        )
+        val writeCh = BluetoothGattCharacteristic(
+            UUID.fromString("0000FFF1-0000-1000-8000-00805F9B34FB"),
+            BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE,
+            BluetoothGattCharacteristic.PERMISSION_WRITE
+        )
+        val notifyCh = BluetoothGattCharacteristic(
+            UUID.fromString("0000FFF2-0000-1000-8000-00805F9B34FB"),
+            BluetoothGattCharacteristic.PROPERTY_NOTIFY,
+            BluetoothGattCharacteristic.PERMISSION_READ
+        ).apply {
+            addDescriptor(BluetoothGattDescriptor(UUID.fromString("00002902-0000-1000-8000-00805F9B34FB"), BluetoothGattDescriptor.PERMISSION_WRITE))
+        }
+        svc.addCharacteristic(writeCh)
+        svc.addCharacteristic(notifyCh)
+
+        val clock = ManualClock()
+        val coordinator = SessionCoordinator(clock)
+        val scope = TestScope(StandardTestDispatcher())
+        var gatt: BluetoothGatt? = null
+        var cb: BluetoothGattCallback? = null
+        val prefs = app.getSharedPreferences("pump-queue-wwr-timeout", Context.MODE_PRIVATE).apply { edit().clear().commit() }
+        val link = AndroidBleLink(
+            context = app,
+            scope = scope,
+            clock = clock,
+            coordinator = coordinator,
+            prefs = prefs,
+            hondaKeyStore = HondaKeyStore(app),
+            gattConnector = { device, callback ->
+                cb = callback
+                @Suppress("DEPRECATION")
+                device.connectGatt(app, false, callback, BluetoothDevice.TRANSPORT_LE).also { gatt = it }
+            },
+            characteristicWriter = { _, _, _, _ -> true },
+            descriptorWriter = { _, _, _ -> true },
+            servicesProvider = { listOf(svc) },
+            mtuRequester = { _, _ -> true },
+            serviceDiscoverer = { true },
+            notificationSetter = { _, _, _ -> true }
+        )
+        try {
+            link.connect(mac)
+            val activeGatt = gatt!!
+            val activeCb = cb!!
+            activeCb.onConnectionStateChange(activeGatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+            scope.runCurrent()
+            activeCb.onMtuChanged(activeGatt, 185, BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            activeCb.onServicesDiscovered(activeGatt, BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            activeCb.onDescriptorWrite(activeGatt, notifyCh.descriptors.first(), BluetoothGatt.GATT_SUCCESS)
+            scope.runCurrent()
+            assertTrue(link.state.value.isReady)
+
+            // Drain greeting + 10 clears + keepalive so strictly one WWR clear packet is in flight.
+            repeat(12) {
+                activeCb.onCharacteristicWrite(activeGatt, writeCh, BluetoothGatt.GATT_SUCCESS)
+                scope.runCurrent()
+            }
+            assertTrue("Expected fresh clear request", coordinator.requestFreshClear() != null)
+            clock.advance(3_100.milliseconds)
+            scope.advanceTimeBy(3_100L)
+            scope.runCurrent()
+            assertTrue(
+                "Timed-out WWR PUMP write must close and reconnect, got state=${link.state.value}",
+                link.state.value is com.clusternav.core.domain.BikeLinkState.Reconnecting
+            )
+        } finally {
+            link.close()
         }
     }
 }
