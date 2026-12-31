@@ -33,6 +33,7 @@ struct RoundTripSection: View {
 private struct RoundTripSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @Binding var kilometres: Int
     @Binding var direction: LoopDirection
     @Binding var keep: Bool
@@ -50,7 +51,7 @@ private struct RoundTripSheet: View {
                 } header: {
                     Text("Your ride")
                 } footer: {
-                    Text("Direction biases where the loop goes, not clockwise or anticlockwise. Distance and time are estimates. A downloaded offline map covering your position is required. An unkept round trip is replaced by the next one.")
+                    Text("Location finds where your round trip starts. Direction biases where the loop goes, not clockwise or anticlockwise. Distance and time are estimates. A downloaded offline map covering your position is required. An unkept round trip is replaced by the next one.")
                         .accessibilityIdentifier("roundTripExplanation")
                 }
                 .disabled(model.loop.isSearching)
@@ -70,6 +71,10 @@ private struct RoundTripSheet: View {
                     if let message = model.loop.message {
                         Text(message).font(.footnote).foregroundStyle(.orange)
                             .accessibilityIdentifier("roundTripMessage")
+                        if model.locationAccessProblem() != nil, model.locationSettingsUseful,
+                           let settings = URL(string: UIApplication.openSettingsURLString) {
+                            Button("Open Settings") { openURL(settings) }
+                        }
                     }
                 }
 
