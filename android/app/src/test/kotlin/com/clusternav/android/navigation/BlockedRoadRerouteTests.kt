@@ -282,4 +282,138 @@ class BlockedRoadRerouteTests {
             h.close()
         }
     }
+
+    @Test
+    fun recoveredSavedGpxRideAvoidsBlockedRoadAndReportsErrorWhenNoDetour() {
+        val requests = mutableListOf<String>()
+        var provideDetour = true
+        val engine = FakeRawRouteEngine { reqJson ->
+            requests.add(reqJson)
+            val blockedJson = FakeRawRouteEngine.valhallaRouteJson(
+                points = listOf(28.6000 to 77.2000, 28.6020 to 77.2000, 28.6040 to 77.2000, 28.6060 to 77.2000),
+                street = "Blocked North"
+            )
+            if (provideDetour) {
+                val detourJson = FakeRawRouteEngine.valhallaRouteJson(
+                    points = listOf(28.6000 to 77.2000, 28.6000 to 77.2060, 28.6060 to 77.2060, 28.6060 to 77.2000),
+                    street = "Detour East"
+                )
+                blockedJson.dropLast(1) + """, "alternates": [$detourJson] }"""
+            } else {
+                blockedJson
+            }
+        }
+        val h = Harness(engine)
+        try {
+            val gpx = GPXFile.parse(savedLineGpx())
+            assertTrue(h.routeLibrary.add(gpx, "North Track", h.clock.wallNowMs) == null)
+            val ref = SavedRouteRef(h.routeLibrary.routes.value.first().id, reversed = false)
+            h.controller.start()
+            h.sendFix(28.6000, 77.2000)
+            h.controller.rideRoute(ref)
+            h.controller.startSelectedRoute()
+            h.sendFix(28.6001, 77.2000)
+
+            val ctx = h.controller.ui.value.activeContext!!
+            h.clock.advanceSeconds(3)
+            h.controller.blockRoadAhead(400.0)
+            h.waitReroute()
+            assertTrue(h.controller.ui.value.blockedRoadsCount >= 1)
+            val reqsBefore = requests.size
+            h.clock.advanceSeconds(3)
+            h.controller.rideRoute(ref, joinsNearest = true, overrideContext = ctx, preserveBlockedRoads = true)
+            h.waitReroute()
+            assertTrue("Recovered GPX ride must route around preserved block", requests.size > reqsBefore)
+            assertTrue(
+                "Recovered GPX preview must avoid the blocked road (detour east), got ${h.controller.ui.value.selectedCandidate?.line?.take(5)}",
+                h.controller.ui.value.selectedCandidate?.line?.any { it.longitude > 77.2040 } == true
+            )
+
+            // When no detour avoids the block, recovery must surface Blocked error instead of silent approach through block.
+            provideDetour = false
+            h.clock.advanceSeconds(3)
+            h.controller.rideRoute(ref, joinsNearest = true, overrideContext = ctx, preserveBlockedRoads = true)
+            h.waitReroute()
+            assertNotNull("Expected routeError when recovered GPX has no detour around block", h.controller.ui.value.routeError)
+            assertTrue(
+                "Expected blocked road message, got: ${h.controller.ui.value.routeError}",
+                h.controller.ui.value.routeError!!.contains("blocked", ignoreCase = true)
+            )
+        } finally {
+            h.close()
+        }
+    }
+
+    @Test
+    fun rerouteAfterPassingBlockRejoinsSavedGpxLineInsteadOfDroppingIt() {
+        val requests = mutableListOf<String>()
+        val engine = FakeRawRouteEngine { reqJson ->
+            requests.add(reqJson)
+            val call = requests.size
+            if (call == 1) {
+                val blockedJson = FakeRawRouteEngine.valhallaRouteJson(
+                    points = listOf(28.6000 to 77.2000, 28.6020 to 77.2000, 28.6040 to 77.2000, 28.6060 to 77.2000),
+                    street = "Blocked North"
+                )
+                val detourJson = FakeRawRouteEngine.valhallaRouteJson(
+                    points = listOf(28.6000 to 77.2000, 28.6000 to 77.2060, 28.6060 to 77.2060, 28.6060 to 77.2000),
+                    street = "Detour East"
+                )
+                blockedJson.dropLast(1) + """, "alternates": [$detourJson] }"""
+            } else {
+                FakeRawRouteEngine.valhallaRouteJson(
+                    points = listOf(28.6120 to 77.2055, 28.6120 to 77.2035, 28.6120 to 77.2018, 28.6120 to 77.2000),
+                    street = "Link Back Rd"
+                )
+            }
+        }
+        val h = Harness(engine)
+        try {
+            val gpx = GPXFile.parse(savedLineGpx())
+            assertTrue(h.routeLibrary.add(gpx, "North Track", h.clock.wallNowMs) == null)
+            val ref = SavedRouteRef(h.routeLibrary.routes.value.first().id, reversed = false)
+            h.controller.start()
+            h.sendFix(28.6000, 77.2000)
+            h.controller.rideRoute(ref)
+            h.controller.startSelectedRoute()
+            h.sendFix(28.6001, 77.2000)
+
+            h.clock.advanceSeconds(3)
+            h.controller.blockRoadAhead(400.0)
+            h.waitReroute()
+            assertEquals(1, h.controller.ui.value.blockedRoadsCount)
+
+            // Move well past the block (off-line to the east at 28.6120, 77.2055) in realistic steps.
+            h.clock.advanceSeconds(30)
+            h.sendFix(28.6060, 77.2060)
+            h.clock.advanceSeconds(30)
+            h.sendFix(28.6060, 77.2000)
+            h.clock.advanceSeconds(30)
+            h.sendFix(28.6100, 77.2000)
+            h.clock.advanceSeconds(30)
+            h.sendFix(28.6120, 77.2055)
+            val beforeRejoin = requests.size
+            h.clock.advanceSeconds(4)
+            h.sendFix(28.6121, 77.2055)
+            h.clock.advanceSeconds(4)
+            h.sendFix(28.6122, 77.2055)
+            h.clock.advanceSeconds(4)
+            h.sendFix(28.6123, 77.2055)
+            h.waitReroute()
+
+            assertTrue("Expected off-route reroute after passing block", requests.size > beforeRejoin)
+            val rejoinReq = requests.last()
+            assertTrue(
+                "Post-block reroute must target the saved GPX line near 28.612, NOT final 28.620; got $rejoinReq",
+                !rejoinReq.contains("28.62")
+            )
+            assertEquals("Saved route must NOT be dropped after passing a block", ref, h.controller.ui.value.activeContext?.savedRoute)
+            assertTrue(
+                "Spliced route must still end at the saved line endpoint (28.6200)",
+                h.controller.ui.value.activeRouteLine.last().latitude > 28.6190
+            )
+        } finally {
+            h.close()
+        }
+    }
 }

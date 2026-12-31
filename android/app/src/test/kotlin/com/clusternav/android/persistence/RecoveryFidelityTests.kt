@@ -346,6 +346,7 @@ class RecoveryFidelityTests {
             nav.refreshRecoveryOffer()
             startedCount = 0
             resumedCount = 0
+            clock.advanceSeconds(3)
             nav.resumeRecoveryOffer()
             val deadline2 = System.currentTimeMillis() + 3_000L
             while (nav.ui.value.candidates.isEmpty() && System.currentTimeMillis() < deadline2) {
