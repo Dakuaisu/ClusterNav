@@ -236,4 +236,51 @@ class FreeRideTests {
             nav.shutdown()
         }
     }
+
+    @Test
+    fun endingJustRideCancelsQueuedGroupSpeechOnEndStopAndSimulation() {
+        val dir = Files.createTempDirectory("freeride-voice-").toFile()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        val lm = shadowOf(app.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
+        lm.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        val clock = ManualClock()
+        val scope = TestScope(StandardTestDispatcher())
+        val settings = RideSettingsStore(app)
+        settings.update { it.copy(simulationMode = false, recordRideHistory = false, recordGpsTracks = false) }
+        val packs = OfflinePackStore(File(dir, "packs"), catalogueAddress = null, scope = scope)
+        val router = OnDeviceRouter(packs, object : RawRouteEngine {
+            override fun open(tileDirectory: File, cacheBytes: Long) {}
+            override fun close() {}
+            override fun route(requestJson: String): String = """{"error_code":171}"""
+        }, scope)
+        val location = AndroidLocationSource(app, clock)
+        val coord = SessionCoordinator(clock)
+        val bike = ScriptedBikeTransport(clock, coord)
+        val recovery = RecoveryStore(File(dir, "rec"), isEnabled = { true })
+        var stopCount = 0
+        val voice = AndroidVoiceGuide(app, clock, speechSink = { _, _ -> }, stopSink = { stopCount += 1 })
+        val nav = OwnNavigationController(app, clock, location, router, packs, coord, bike, settings, recovery, voice, scope)
+        try {
+            // 1. User endRide() during Just ride cancels queued group speech.
+            nav.startFreeRide(recording = false)
+            val beforeEnd = stopCount
+            nav.endRide(userEnded = true)
+            assertTrue("Ending Just ride via endRide must stop queued group speech", stopCount > beforeEnd)
+
+            // 2. stop() (switching to Google Maps mode) cancels queued group speech.
+            nav.startFreeRide(recording = false)
+            val beforeStop = stopCount
+            nav.stop()
+            assertTrue("Stopping Just ride via stop() must stop queued group speech", stopCount > beforeStop)
+
+            // 3. startSimulationRide() cancels queued group speech.
+            nav.startFreeRide(recording = false)
+            val beforeSim = stopCount
+            nav.startSimulationRide()
+            assertTrue("Starting simulation during Just ride must stop queued group speech", stopCount > beforeSim)
+        } finally {
+            nav.shutdown()
+        }
+    }
 }

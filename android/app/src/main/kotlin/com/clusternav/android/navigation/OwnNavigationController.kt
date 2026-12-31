@@ -1350,6 +1350,7 @@ class OwnNavigationController(
             } else {
                 false
             }
+            voice.stopSpeaking()
             _ui.value = OwnRideUiState(
                 riderSample = _ui.value.riderSample,
                 recoveryOffer = recoveryStore.pendingOffer(clock.wallNowMs),

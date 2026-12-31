@@ -91,7 +91,8 @@ class AndroidVoiceGuide internal constructor(
     private var speechGeneration = 0L
     private var routeGeneration = 0L
     private var pendingChimeFuture: Future<*>? = null
-    private var pendingChimeCount = 0
+    private val pendingChimeIds = HashSet<Long>()
+    private var nextChimeId = 0L
     private val activeUtteranceIds = HashSet<String>()
     private var pendingOrSpeakingTurn = false
     private var isShutDown = false
@@ -143,7 +144,7 @@ class AndroidVoiceGuide internal constructor(
                 activeUtteranceIds.clear()
             }
             if (activeUtteranceIds.isEmpty()) pendingOrSpeakingTurn = false
-            activeUtteranceIds.isEmpty() && pendingChimeCount == 0
+            activeUtteranceIds.isEmpty() && pendingChimeIds.isEmpty()
         }
         if (shouldAbandon) {
             abandonFocus()
@@ -383,23 +384,25 @@ class AndroidVoiceGuide internal constructor(
 
     fun stopSpeaking() {
         val futureToCancel: Future<*>?
+        val sink = stopSink
         synchronized(stateLock) {
             speechGeneration += 1L
             futureToCancel = pendingChimeFuture
             pendingChimeFuture = null
-            pendingChimeCount = 0
+            pendingChimeIds.clear()
             activeUtteranceIds.clear()
             pendingOrSpeakingTurn = false
+            if (sink == null) {
+                try {
+                    backendOverride?.stopEngine() ?: tts?.stop()
+                } catch (_: Exception) {
+                }
+            }
         }
         futureToCancel?.cancel(true)
-        val sink = stopSink
         if (sink != null) {
             sink()
             return
-        }
-        try {
-            backendOverride?.stopEngine() ?: tts?.stop()
-        } catch (_: Exception) {
         }
         abandonFocus()
     }
@@ -462,9 +465,10 @@ class AndroidVoiceGuide internal constructor(
                 speechGeneration += 1L
                 futureToCancel = pendingChimeFuture
                 pendingChimeFuture = null
-                pendingChimeCount = 0
+                pendingChimeIds.clear()
                 activeUtteranceIds.clear()
                 pendingOrSpeakingTurn = isTurn
+                runCatching { backendOverride?.stopEngine() ?: tts?.stop() }
             } else {
                 futureToCancel = null
                 if (isTurn) pendingOrSpeakingTurn = true
@@ -473,9 +477,6 @@ class AndroidVoiceGuide internal constructor(
             routeGen = routeGeneration
         }
         futureToCancel?.cancel(true)
-        if (interrupt) {
-            runCatching { backendOverride?.stopEngine() ?: tts?.stop() }
-        }
         if (!(backendOverride?.requestAudioFocus() ?: requestFocus())) return
         val now = clock.now
         val needsChime = lastSpokeAt == null || (now - lastSpokeAt!!).secondsDouble >= 3.0
@@ -491,8 +492,8 @@ class AndroidVoiceGuide internal constructor(
         }
 
         if (needsChime) {
-            synchronized(stateLock) {
-                pendingChimeCount += 1
+            val chimeId = synchronized(stateLock) {
+                (++nextChimeId).also { pendingChimeIds.add(it) }
             }
             val submitted = try {
                 chimeExecutor.submit {
@@ -502,9 +503,8 @@ class AndroidVoiceGuide internal constructor(
                         } else {
                             playWakeChime { !isStillValid() }
                         }
-                        val shouldAbandon: Boolean
-                        val proceed = synchronized(stateLock) {
-                            pendingChimeCount = (pendingChimeCount - 1).coerceAtLeast(0)
+                        val shouldAbandon = synchronized(stateLock) {
+                            pendingChimeIds.remove(chimeId)
                             val ok = !isShutDown &&
                                 speechGeneration == gen &&
                                 (isPreview || (enabled && routeGeneration == routeGen)) &&
@@ -512,31 +512,27 @@ class AndroidVoiceGuide internal constructor(
                             if (ok) {
                                 activeUtteranceIds.add(utteranceId)
                                 if (isTurn) pendingOrSpeakingTurn = true
-                            }
-                            shouldAbandon = !ok && activeUtteranceIds.isEmpty() && pendingChimeCount == 0
-                            ok
-                        }
-                        if (!proceed) {
-                            if (shouldAbandon) abandonFocus()
-                            return@submit
-                        }
-                        val okSpeak = try {
-                            if (backendOverride != null) {
-                                backendOverride.speakEngine(text, queueMode, utteranceId)
+                                val okSpeak = try {
+                                    if (backendOverride != null) {
+                                        backendOverride.speakEngine(text, queueMode, utteranceId)
+                                    } else {
+                                        tts?.speak(text, queueMode, null, utteranceId) == TextToSpeech.SUCCESS
+                                    }
+                                } catch (_: Exception) {
+                                    false
+                                }
+                                if (!okSpeak) {
+                                    activeUtteranceIds.remove(utteranceId)
+                                    if (activeUtteranceIds.isEmpty()) pendingOrSpeakingTurn = false
+                                    activeUtteranceIds.isEmpty() && pendingChimeIds.isEmpty()
+                                } else {
+                                    false
+                                }
                             } else {
-                                tts?.speak(text, queueMode, null, utteranceId) == TextToSpeech.SUCCESS
+                                activeUtteranceIds.isEmpty() && pendingChimeIds.isEmpty()
                             }
-                        } catch (_: Exception) {
-                            false
                         }
-                        if (!okSpeak) {
-                            val abandonNow = synchronized(stateLock) {
-                                activeUtteranceIds.remove(utteranceId)
-                                if (activeUtteranceIds.isEmpty()) pendingOrSpeakingTurn = false
-                                activeUtteranceIds.isEmpty() && pendingChimeCount == 0
-                            }
-                            if (abandonNow) abandonFocus()
-                        }
+                        if (shouldAbandon) abandonFocus()
                     } finally {
                         synchronized(stateLock) {
                             if (pendingChimeFuture != null && speechGeneration == gen) {
@@ -547,8 +543,8 @@ class AndroidVoiceGuide internal constructor(
                 }
             } catch (_: Exception) {
                 val abandonNow = synchronized(stateLock) {
-                    pendingChimeCount = (pendingChimeCount - 1).coerceAtLeast(0)
-                    activeUtteranceIds.isEmpty() && pendingChimeCount == 0
+                    pendingChimeIds.remove(chimeId)
+                    activeUtteranceIds.isEmpty() && pendingChimeIds.isEmpty()
                 }
                 if (abandonNow) abandonFocus()
                 null
@@ -559,35 +555,32 @@ class AndroidVoiceGuide internal constructor(
                 }
             }
         } else {
-            val proceed = synchronized(stateLock) {
+            val abandonNow = synchronized(stateLock) {
                 val ok = !isShutDown &&
                     speechGeneration == gen &&
                     (isPreview || (enabled && routeGeneration == routeGen)) &&
                     (!isTurn || eligible)
-                if (ok) {
-                    activeUtteranceIds.add(utteranceId)
-                    if (isTurn) pendingOrSpeakingTurn = true
+                if (!ok) return
+                activeUtteranceIds.add(utteranceId)
+                if (isTurn) pendingOrSpeakingTurn = true
+                val okSpeak = try {
+                    if (backendOverride != null) {
+                        backendOverride.speakEngine(text, queueMode, utteranceId)
+                    } else {
+                        tts?.speak(text, queueMode, null, utteranceId) == TextToSpeech.SUCCESS
+                    }
+                } catch (_: Exception) {
+                    false
                 }
-                ok
-            }
-            if (!proceed) return
-            val okSpeak = try {
-                if (backendOverride != null) {
-                    backendOverride.speakEngine(text, queueMode, utteranceId)
-                } else {
-                    tts?.speak(text, queueMode, null, utteranceId) == TextToSpeech.SUCCESS
-                }
-            } catch (_: Exception) {
-                false
-            }
-            if (!okSpeak) {
-                val abandonNow = synchronized(stateLock) {
+                if (!okSpeak) {
                     activeUtteranceIds.remove(utteranceId)
                     if (activeUtteranceIds.isEmpty()) pendingOrSpeakingTurn = false
-                    activeUtteranceIds.isEmpty() && pendingChimeCount == 0
+                    activeUtteranceIds.isEmpty() && pendingChimeIds.isEmpty()
+                } else {
+                    false
                 }
-                if (abandonNow) abandonFocus()
             }
+            if (abandonNow) abandonFocus()
         }
     }
 

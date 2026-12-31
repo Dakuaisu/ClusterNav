@@ -32,6 +32,9 @@ class AndroidVoiceGuideTests {
         var externalOutput: Boolean = true,
         var onPlayChime: (() -> Unit)? = null
     ) : SpeechBackend {
+        var onSpeakEngine: ((String) -> Unit)? = null
+        var onStopEngine: (() -> Unit)? = null
+        val events = java.util.Collections.synchronizedList(mutableListOf<String>())
         override val isReady: Boolean = true
         override val isInCallOrRingtone: Boolean = false
         val spoken = mutableListOf<Pair<String, String>>() // id to text
@@ -52,10 +55,14 @@ class AndroidVoiceGuideTests {
             onPlayChime?.invoke()
         }
         override fun speakEngine(text: String, queueMode: Int, utteranceId: String): Boolean {
+            onSpeakEngine?.invoke(text)
+            events.add("speak:$text")
             synchronized(spoken) { spoken.add(utteranceId to text) }
             return true
         }
         override fun stopEngine() {
+            onStopEngine?.invoke()
+            events.add("stop")
             stopCalls += 1
         }
         override fun setOnUtteranceProgressListener(listener: UtteranceProgressListener) {
@@ -192,6 +199,92 @@ class AndroidVoiceGuideTests {
             Thread.sleep(120)
             assertEquals("Rehearsal preview must play on speaker when requested by user", 1, backend.spoken.size)
             assertNull(guide.heldReason.value)
+        } finally {
+            guide.shutdown()
+        }
+    }
+
+    @Test
+    fun stopSpeakingIsAtomicAgainstChimeWorkerSpeakEngineAcrossAllStopPaths() {
+        val ctx = ApplicationProvider.getApplicationContext<Application>()
+        val clock = ManualClock()
+        val stopPaths: List<Pair<String, (AndroidVoiceGuide) -> Unit>> = listOf(
+            "stopSpeaking" to { it.stopSpeaking() },
+            "newRoute" to { it.newRoute() },
+            "setEligible(false)" to { it.setEligible(false) },
+            "configure(disabled)" to { it.configure(enabled = false, style = VoiceStyle.DETAILED, voiceName = null, languageCode = "en", allowSpeakerFallback = true) }
+        )
+        for ((name, stopAction) in stopPaths) {
+            val entered = CountDownLatch(1)
+            val proceed = CountDownLatch(1)
+            var speakInsideStopWindow = false
+            val backend = FakeSpeechBackend(onPlayChime = {
+                entered.countDown()
+                proceed.await(2, TimeUnit.SECONDS)
+            })
+            val guide = AndroidVoiceGuide(ctx, clock, backendOverride = backend)
+            try {
+                guide.setEligible(true)
+                val snap = turnSnapshot(clock)
+                guide.handleSnapshot(snap, eligible = true)
+                assertTrue("$name: chime started", entered.await(2, TimeUnit.SECONDS))
+                val stopper = Thread { stopAction(guide) }
+                backend.onSpeakEngine = {
+                    // If stopAction already entered stopEngine before speakEngine, this is a race violation!
+                    if (backend.stopCalls > 0) speakInsideStopWindow = true
+                }
+                proceed.countDown()
+                stopper.start()
+                stopper.join(2_000)
+                Thread.sleep(60)
+                val ev = backend.events.toList()
+                val lastSpeak = ev.indexOfLast { it.startsWith("speak:") }
+                val lastStop = ev.indexOfLast { it == "stop" }
+                assertTrue(
+                    "$name: speak must never finish after stop (events=$ev, violation=$speakInsideStopWindow)",
+                    !speakInsideStopWindow && (lastSpeak < 0 || lastStop > lastSpeak)
+                )
+            } finally {
+                proceed.countDown()
+                guide.shutdown()
+            }
+        }
+    }
+
+    @Test
+    fun endingChimeFromCancelledUtteranceDoesNotLeaveSpeakUnguardedWithStopLock() {
+        val ctx = ApplicationProvider.getApplicationContext<Application>()
+        val clock = ManualClock()
+        val backend = FakeSpeechBackend(onPlayChime = {})
+        val guide = AndroidVoiceGuide(ctx, clock, backendOverride = backend)
+        var speakSawStopAfterCall = false
+        try {
+            // Queue a second utterance after chime: stopSpeaking called inside onSpeakEngine
+            // proves stopEngine cannot interleave inside the check+speak critical section.
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            backend.onPlayChime = {
+                entered.countDown()
+                release.await(2, TimeUnit.SECONDS)
+            }
+            val stopperFinished = java.util.concurrent.atomic.AtomicBoolean(false)
+            val stopperThread = Thread {
+                guide.stopSpeaking()
+                stopperFinished.set(true)
+            }
+            backend.onSpeakEngine = {
+                // Start stopSpeaking from another thread while inside speakEngine;
+                // if speakEngine holds stateLock, stopSpeaking must wait until speakEngine returns!
+                stopperThread.start()
+                Thread.sleep(150)
+                speakSawStopAfterCall = stopperFinished.get()
+            }
+            guide.speakLine("Hello group", "Hola grupo", interrupt = false)
+            assertTrue(entered.await(2, TimeUnit.SECONDS))
+            release.countDown()
+            Thread.sleep(300)
+            if (stopperThread.state != Thread.State.NEW) stopperThread.join(2_000)
+            assertTrue("stopSpeaking must wait for in-progress speakEngine critical section (finishedEarly=$speakSawStopAfterCall)", !speakSawStopAfterCall)
         } finally {
             guide.shutdown()
         }
