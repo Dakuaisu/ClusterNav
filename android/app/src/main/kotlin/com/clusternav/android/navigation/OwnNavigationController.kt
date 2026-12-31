@@ -424,7 +424,7 @@ class OwnNavigationController(
     override fun stop() {
         val currentPhase = _ui.value.phase
         if (currentPhase != OwnRidePhase.IDLE) {
-            endRide(userEnded = false)
+            endRide(userEnded = true, openHistory = false)
         } else {
             cancelPendingRoute()
             retireOperation()
@@ -1219,7 +1219,7 @@ class OwnNavigationController(
     fun startSimulationRide() {
         if (isOtherModeActive()) return
         if (_ui.value.phase != OwnRidePhase.IDLE) {
-            endRide(userEnded = false)
+            endRide(userEnded = true, openHistory = false)
         }
         val dest = RideDestination(
             coordinate = Coordinate.of(28.6139, 77.2090)!!,
@@ -1419,7 +1419,7 @@ class OwnNavigationController(
         startTicker()
     }
 
-    fun endRide(userEnded: Boolean = true, keepingGroup: Boolean = false) {
+    fun endRide(userEnded: Boolean = true, keepingGroup: Boolean = false, openHistory: Boolean = userEnded) {
         val freeRide = _ui.value.freeRide
         if (_ui.value.phase == OwnRidePhase.FREE_RIDE || freeRide != null) {
             val elapsedSec = freeRide?.let {
@@ -1448,12 +1448,13 @@ class OwnNavigationController(
                 voiceEnabled = settingsStore.settings.value.voiceEnabled
             )
             _state.value = NavigationSourceState(mode, NavigationState.Idle, null)
-            if (saved && userEnded) {
+            if (saved && openHistory) {
                 onFreeRideSaved?.invoke()
             }
             return
         }
-        val wasRiding = _ui.value.phase in setOf(OwnRidePhase.NAVIGATING, OwnRidePhase.AT_STOP, OwnRidePhase.ARRIVED)
+        val prevPhase = _ui.value.phase
+        val wasRiding = prevPhase in setOf(OwnRidePhase.NAVIGATING, OwnRidePhase.AT_STOP, OwnRidePhase.ARRIVED)
         val ctx = _ui.value.activeContext
         val ownedSession = sessionId
         val dist = engine?.progressMetres ?: 0.0
@@ -1480,7 +1481,9 @@ class OwnNavigationController(
         }
         sessionId = null
         voice.newRoute()
-        if (userEnded && ctx != null && !_ui.value.isSimulating) {
+        if (userEnded && ctx != null && !_ui.value.isSimulating &&
+            prevPhase in setOf(OwnRidePhase.NAVIGATING, OwnRidePhase.AT_STOP)
+        ) {
             recoveryStore.clearRide(ctx.id, clock.wallNowMs)
             heldRoutes?.clearRide(ctx.id)
             onRideCompleted?.invoke(ctx, rideStartedAtMs, dist)

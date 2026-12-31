@@ -271,7 +271,7 @@ class HistoryAndTracksTests {
             com.clusternav.android.navigation.FakeRawRouteEngine(),
             scope
         )
-        val location = com.clusternav.android.location.AndroidLocationSource(app, clock)
+        val location = com.clusternav.android.location.AndroidLocationSource(app, clock).apply { setForeground(true) }
         val coord = com.clusternav.core.session.SessionCoordinator(clock)
         val bike = com.clusternav.android.ble.ScriptedBikeTransport(clock, coord)
         val recovery = com.clusternav.android.persistence.RecoveryStore(java.io.File(dir, "rec")) { false }

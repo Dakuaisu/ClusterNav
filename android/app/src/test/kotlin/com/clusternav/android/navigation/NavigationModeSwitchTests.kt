@@ -28,6 +28,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class NavigationModeSwitchTests {
@@ -191,5 +192,117 @@ class NavigationModeSwitchTests {
         assertFalse("Google Maps must not start during NAVIGATING", container.googleMapsBridge.isRunning.value)
         assertEquals(NavigationState.Stopped, container.googleMapsBridge.state.value.state)
         container.ownNavigation.endRide()
+    }
+
+    @Test
+    fun switchingToGoogleMapsPreservesGuidedAtStopAndFreeRideHistoryWithoutOpeningHistoryOrDoubleCompleting() {
+        val ctx = ApplicationProvider.getApplicationContext<Application>()
+        org.robolectric.Shadows.shadowOf(ctx).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        val lm = org.robolectric.Shadows.shadowOf(ctx.getSystemService(android.content.Context.LOCATION_SERVICE) as android.location.LocationManager)
+        lm.setProviderEnabled(android.location.LocationManager.GPS_PROVIDER, true)
+        val dir = java.nio.file.Files.createTempDirectory("mode-history-").toFile()
+        try {
+            val clock = ManualClock(initialWallMs = 1_767_000_000_000L)
+            val container = AppContainer(ctx, clock)
+            container.historyStore.clearAll()
+            container.trackStore.clearAll()
+            container.recoveryStore.clearAll()
+            container.locationSource.setForeground(true)
+            container.settingsStore.update {
+                it.copy(
+                    navigationMode = NavigationMode.OWN_NAVIGATION,
+                    simulationMode = false,
+                    recordRideHistory = true,
+                    recordGpsTracks = true,
+                    recoveryEnabled = true
+                )
+            }
+            var freeRideOpenedHistory = false
+            container.ownNavigation.onFreeRideSaved = { freeRideOpenedHistory = true }
+
+            // 1. Guided ride (>60 s) -> switch to GOOGLE_MAPS saves history & track as ENDED_BY_RIDER and clears recovery
+            val tiles = FakeRawRouteEngine.sampleTiles(java.io.File(dir, "tiles"))
+            val testScope = kotlinx.coroutines.test.TestScope(kotlinx.coroutines.test.UnconfinedTestDispatcher())
+            val localNav = OwnNavigationController(
+                ctx, clock, container.locationSource,
+                OnDeviceRouter(FakeRoutingPackSource(tiles), FakeRawRouteEngine(), testScope),
+                com.clusternav.android.packs.OfflinePackStore(java.io.File(dir, "packs"), null, scope = testScope),
+                container.coordinator, container.bikeLink, container.settingsStore, container.recoveryStore,
+                container.ownNavigation.voice, testScope
+            )
+            val completedIds = mutableListOf<com.clusternav.core.session.RideId>()
+            localNav.onRideStarted = container.ownNavigation.onRideStarted
+            localNav.onRideAdmittedFix = container.ownNavigation.onRideAdmittedFix
+            localNav.onRideLocationSample = container.ownNavigation.onRideLocationSample
+            localNav.onRideResumed = container.ownNavigation.onRideResumed
+            localNav.onRideArrived = container.ownNavigation.onRideArrived
+            localNav.onRideCompleted = { rc, startMs, dist ->
+                completedIds.add(rc.id)
+                container.ownNavigation.onRideCompleted?.invoke(rc, startMs, dist)
+            }
+            localNav.onRideEnded = container.ownNavigation.onRideEnded
+            localNav.onFreeRideStarted = container.ownNavigation.onFreeRideStarted
+            localNav.onFreeRideEnded = container.ownNavigation.onFreeRideEnded
+            localNav.onFreeRideSaved = { freeRideOpenedHistory = true }
+
+            val baseNanos = android.os.SystemClock.elapsedRealtimeNanos() + 2_000_000_000L
+            container.locationSource.acquire(com.clusternav.android.location.LocationOwner.PLANNING)
+            lm.simulateLocation(makeGpsLocation(28.6000, 77.2000, clock.wallNowMs, accuracyM = 8f, elapsedNanos = baseNanos))
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+
+            localNav.planTo(RideDestination(coordinate = Coordinate.of(28.6100, 77.2050)!!, label = "Office", provenance = DestinationProvenance.MANUAL))
+            val deadline = System.currentTimeMillis() + 3_000L
+            while (localNav.ui.value.candidates.isEmpty() && System.currentTimeMillis() < deadline) {
+                Thread.sleep(15)
+            }
+            assertTrue("Expected route candidate", localNav.ui.value.candidates.isNotEmpty())
+            localNav.startSelectedRoute()
+            val guidedId = localNav.ui.value.activeContext!!.id
+            clock.advance(kotlin.time.Duration.parse("75s"))
+            lm.simulateLocation(makeGpsLocation(28.6010, 77.2010, clock.wallNowMs, accuracyM = 8f, elapsedNanos = baseNanos + 75_000_000_000L))
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+
+            // Simulates AppContainer.setNavigationMode(GOOGLE_MAPS) -> localNav.stop()
+            localNav.stop()
+            val savedGuided = container.historyStore.rides.value.firstOrNull { it.id == guidedId }
+            assertTrue("Guided ride must be saved when switching to Google Maps", savedGuided != null)
+            assertEquals(com.clusternav.core.history.RideSummary.Outcome.ENDED_BY_RIDER, savedGuided!!.outcome)
+            assertTrue("Guided track must be saved", container.trackStore.tracks.value.any { it.rideId == guidedId })
+            assertNull("Recovery offer must be cleared", container.recoveryStore.pendingOffer(clock.wallNowMs))
+
+            // 2. AT_STOP ride (>60 s) -> stop() saves history & clears recovery
+            val stopCtx = com.clusternav.core.session.RideContext.of(
+                itinerary = com.clusternav.core.session.Itinerary(
+                    final = RideDestination(coordinate = Coordinate.of(28.6200, 77.2100)!!, label = "Home", provenance = DestinationProvenance.MANUAL),
+                    stops = listOf(RideDestination(coordinate = Coordinate.of(28.6100, 77.2050)!!, label = "Stop", provenance = DestinationProvenance.MANUAL))
+                )
+            )!!.let {
+                val r = com.clusternav.core.session.ItineraryPolicy.arrival(it)
+                (r as com.clusternav.core.session.ItineraryPolicy.Arrival.ReachedStop).context
+            }
+            container.recoveryStore.recordCommitted(stopCtx, clock.wallNowMs, clock.wallNowMs)
+            localNav.refreshRecoveryOffer()
+            localNav.resumeRecoveryOffer()
+            assertEquals(OwnRidePhase.AT_STOP, localNav.ui.value.phase)
+            clock.advance(kotlin.time.Duration.parse("75s"))
+            localNav.stop()
+            assertTrue("AT_STOP ride must be saved when switching to Google Maps", container.historyStore.rides.value.any { it.id == stopCtx.id })
+
+            // 3. Free ride (>60 s) -> stop() saves history WITHOUT firing onFreeRideSaved
+            localNav.startFreeRide(recording = true)
+            val freeId = localNav.ui.value.freeRide!!.rideId
+            clock.advance(kotlin.time.Duration.parse("75s"))
+            lm.simulateLocation(makeGpsLocation(28.6020, 77.2020, clock.wallNowMs, accuracyM = 8f, elapsedNanos = baseNanos + 225_000_000_000L))
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            localNav.stop()
+            assertTrue("Free ride must be saved on mode switch", container.historyStore.rides.value.any { it.id == freeId })
+            assertFalse("Mode switch must NOT open History tab", freeRideOpenedHistory)
+
+            // 4. Verify completedIds recorded guided + atStop (never double-counted on stop)
+            assertEquals(2, completedIds.size)
+            localNav.shutdown()
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }
