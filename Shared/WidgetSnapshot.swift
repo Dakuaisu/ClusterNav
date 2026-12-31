@@ -9,12 +9,16 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
     var hasWork = false
 
     static func load(from folder: URL? = AppGroup.folder) -> WidgetSnapshot {
-        file(in: folder).flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(Self.self, from: $0) } ?? WidgetSnapshot()
+        read(from: folder) ?? WidgetSnapshot()
+    }
+
+    static func read(from folder: URL? = AppGroup.folder) -> WidgetSnapshot? {
+        file(in: folder).flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(Self.self, from: $0) }
     }
 
     /// False when the widgets know it already, or can't be told.
     func save(in folder: URL? = AppGroup.folder) -> Bool {
-        guard let file = Self.file(in: folder), self != Self.load(from: folder), let data = try? JSONEncoder().encode(self) else { return false }
+        guard let file = Self.file(in: folder), Self.read(from: folder) != self, let data = try? JSONEncoder().encode(self) else { return false }
         return (try? AppGroup.write(data, to: file)) != nil
     }
 

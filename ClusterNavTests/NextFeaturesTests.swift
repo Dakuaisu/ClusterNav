@@ -393,11 +393,16 @@ struct NextFeaturesTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let snapshot = WidgetSnapshot(parkedAt: Date(timeIntervalSince1970: 1_800_000_000.25), hasHome: true)
-        #expect(!WidgetSnapshot().save(in: folder), "that is what they show without a file")
+        #expect(WidgetSnapshot.read(from: folder) == nil && WidgetSnapshot.read(from: nil) == nil)
+        #expect(WidgetSnapshot().save(in: folder), "an empty, readable snapshot is distinct from a missing file")
+        #expect(WidgetSnapshot.read(from: folder) == WidgetSnapshot())
         #expect(snapshot.save(in: folder) && WidgetSnapshot.load(from: folder) == snapshot && !snapshot.save(in: folder))
         let file = folder.appendingPathComponent("widgets.json")
         #expect(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
         #expect(WidgetSnapshot().save(in: folder) && WidgetSnapshot.load(from: folder) == WidgetSnapshot())
+        try Data("not a snapshot".utf8).write(to: file)
+        #expect(WidgetSnapshot.read(from: folder) == nil)
+        #expect(WidgetSnapshot().save(in: folder) && WidgetSnapshot.read(from: folder) == WidgetSnapshot())
         #expect(!snapshot.save(in: nil))
     }
 

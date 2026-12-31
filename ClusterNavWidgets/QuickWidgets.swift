@@ -4,7 +4,7 @@ import WidgetKit
 
 private struct SnapshotEntry: TimelineEntry {
     let date: Date
-    let snapshot: WidgetSnapshot
+    let snapshot: WidgetSnapshot?
     var target = QuickTarget.home
 }
 
@@ -16,10 +16,10 @@ private let sample = WidgetSnapshot(parkedAt: Date().addingTimeInterval(-2_400),
 private struct ParkedProvider: TimelineProvider {
     func placeholder(in context: Context) -> SnapshotEntry { SnapshotEntry(date: .now, snapshot: sample) }
     func getSnapshot(in context: Context, completion: @escaping (SnapshotEntry) -> Void) {
-        completion(SnapshotEntry(date: .now, snapshot: context.isPreview ? sample : .load()))
+        completion(SnapshotEntry(date: .now, snapshot: context.isPreview ? sample : WidgetSnapshot.read()))
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<SnapshotEntry>) -> Void) {
-        completion(Timeline(entries: [SnapshotEntry(date: .now, snapshot: .load())], policy: .never))
+        completion(Timeline(entries: [SnapshotEntry(date: .now, snapshot: WidgetSnapshot.read())], policy: .never))
     }
 }
 
@@ -38,7 +38,7 @@ struct ParkedBikeWidget: Widget {
 
 struct ParkedBikeWidgetView: View {
     @Environment(\.widgetFamily) private var family
-    let snapshot: WidgetSnapshot
+    let snapshot: WidgetSnapshot?
 
     var body: some View {
         switch family {
@@ -69,10 +69,12 @@ struct ParkedBikeWidgetView: View {
         }
     }
 
-    private var moved: Bool { snapshot.parkedAt != nil && snapshot.mayHaveMoved }
+    private var moved: Bool { snapshot?.parkedAt != nil && snapshot?.mayHaveMoved == true }
 
     @ViewBuilder private var age: some View {
-        if let parkedAt = snapshot.parkedAt {
+        if snapshot == nil {
+            Text("Couldn't read. Open ClusterNav to check.")
+        } else if let parkedAt = snapshot?.parkedAt {
             Text(parkedAt, style: .relative).lineLimit(1)
         } else {
             Text("Not saved").lineLimit(1)
@@ -128,10 +130,10 @@ struct QuickRideConfiguration: WidgetConfigurationIntent {
 private struct QuickProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> SnapshotEntry { SnapshotEntry(date: .now, snapshot: sample) }
     func snapshot(for configuration: QuickRideConfiguration, in context: Context) async -> SnapshotEntry {
-        SnapshotEntry(date: .now, snapshot: context.isPreview ? sample : .load(), target: configuration.target)
+        SnapshotEntry(date: .now, snapshot: context.isPreview ? sample : WidgetSnapshot.read(), target: configuration.target)
     }
     func timeline(for configuration: QuickRideConfiguration, in context: Context) async -> Timeline<SnapshotEntry> {
-        Timeline(entries: [SnapshotEntry(date: .now, snapshot: .load(), target: configuration.target)], policy: .never)
+        Timeline(entries: [SnapshotEntry(date: .now, snapshot: WidgetSnapshot.read(), target: configuration.target)], policy: .never)
     }
 }
 
@@ -149,21 +151,24 @@ struct QuickRideWidget: Widget {
 
 struct QuickRideWidgetView: View {
     @Environment(\.widgetFamily) private var family
-    let snapshot: WidgetSnapshot
+    let snapshot: WidgetSnapshot?
     let target: QuickTarget
 
     var body: some View {
         switch family {
         case .systemMedium:
-            HStack(spacing: 10) {
-                ForEach([QuickTarget.home, .work, .group, .ride], id: \.self) { item in
-                    Link(destination: item.url) { tile(item) }
+            VStack(alignment: .leading, spacing: 4) {
+                if snapshot == nil { Text("Couldn't read. Open ClusterNav to check.").font(.caption) }
+                HStack(spacing: 10) {
+                    ForEach([QuickTarget.home, .work, .group, .ride], id: \.self) { item in
+                        Link(destination: item.url) { tile(item) }
+                    }
                 }
             }
         case .accessoryCircular:
             VStack(spacing: 1) {
                 Image(systemName: target.symbol).font(.title3)
-                Text(target.title).font(.caption2).minimumScaleFactor(0.6).lineLimit(1)
+                Text(title(target)).font(.caption2).minimumScaleFactor(0.6).lineLimit(1)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(spoken(target))
@@ -172,8 +177,9 @@ struct QuickRideWidgetView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Image(systemName: target.symbol).font(.title).foregroundStyle(.blue)
                 Spacer(minLength: 0)
-                Text(target.title).font(.headline)
-                Text(target.isSet(in: snapshot) ? "Tap to open" : "Not set yet").font(.subheadline).foregroundStyle(.secondary)
+                Text(title(target)).font(.headline)
+                Text(snapshot == nil ? "Couldn't read. Open ClusterNav to check." : "Tap to open")
+                    .font(.subheadline).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .widgetURL(target.url)
@@ -181,7 +187,12 @@ struct QuickRideWidgetView: View {
     }
 
     private func spoken(_ item: QuickTarget) -> String {
-        item.isSet(in: snapshot) ? item.title : "\(item.title), not set yet"
+        snapshot == nil ? "\(item.title). Couldn't read. Open ClusterNav to check." : title(item)
+    }
+
+    private func title(_ item: QuickTarget) -> String {
+        guard let snapshot else { return item.title }
+        return item.isSet(in: snapshot) ? item.title : "Set \(item.title)"
     }
 
     private func tile(_ item: QuickTarget) -> some View {
@@ -189,10 +200,9 @@ struct QuickRideWidgetView: View {
             Image(systemName: item.symbol).font(.title2).foregroundStyle(.blue)
                 .frame(width: 54, height: 54)
                 .background(.blue.opacity(0.14), in: Circle())
-            Text(item.title).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+            Text(title(item)).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity)
-        .opacity(item.isSet(in: snapshot) ? 1 : 0.45)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken(item))
     }
