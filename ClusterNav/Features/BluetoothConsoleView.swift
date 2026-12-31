@@ -4,6 +4,7 @@ import SwiftUI
 struct BluetoothConsoleView: View {
     @Environment(AppModel.self) private var model
     @State private var presetProfile: GeneralStatusProfile = .legacy55
+    @State private var pendingPreset: BluetoothConsole.Preset?
 
     var body: some View {
         @Bindable var console = model.console
@@ -58,6 +59,7 @@ struct BluetoothConsoleView: View {
                     .disabled(console.parsed == nil || model.diagnosticsLocked || !model.bike.state.isReady)
                     .accessibilityIdentifier("consoleSend")
                     Button("Clear dashboard", role: .destructive) { console.clearDashboard() }
+                        .disabled(model.diagnosticsLocked)
                 } header: {
                     Text("Send")
                 } footer: {
@@ -71,13 +73,14 @@ struct BluetoothConsoleView: View {
                     }
                     .pickerStyle(.segmented)
                     ForEach(BluetoothConsole.presets(statusProfile: presetProfile)) { preset in
-                        Button(preset.name) { console.run(preset) }
+                        Button(preset.name) { pendingPreset = preset }
                     }
                 } header: {
                     Text("Experiments")
                 } footer: {
-                    Text("Tapping an experiment sends it straight away. Call experiments pause the app's own status packets until you send Call ended or leave the console.")
+                    Text("Confirm before an experiment is sent. Call experiments pause the app's own status packets until you send Call ended or leave the console.")
                 }
+                .disabled(model.diagnosticsLocked)
 
                 Section {
                     Toggle("Watch buttons (control channel)", isOn: Binding(get: { console.polling },
@@ -89,6 +92,7 @@ struct BluetoothConsoleView: View {
                 } footer: {
                     Text("Reads the dashboard's button channel every 0.7 s and highlights bytes that change. Press Mode briefly, then hold it, and watch.")
                 }
+                .disabled(model.diagnosticsLocked)
 
                 Section {
                     Button("Explore services") { console.explore() }
@@ -106,6 +110,7 @@ struct BluetoothConsoleView: View {
                 } header: {
                     Text("Services")
                 }
+                .disabled(model.diagnosticsLocked)
 
                 Section {
                     ShareLink(item: console.exportText) { Label("Share log", systemImage: "square.and.arrow.up") }
@@ -136,6 +141,13 @@ struct BluetoothConsoleView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This channel's purpose isn't known. Writing unknown data could change dashboard settings.")
+        }
+        .alert("Send this experiment?", isPresented: Binding(get: { pendingPreset != nil }, set: { if !$0 { pendingPreset = nil } }),
+               presenting: pendingPreset) { preset in
+            Button("Send") { console.run(preset); pendingPreset = nil }
+            Button("Cancel", role: .cancel) { pendingPreset = nil }
+        } message: { preset in
+            Text("\(preset.name) sends test bytes to \(preset.target). It may change what the dashboard shows. Use only while parked.")
         }
     }
 
