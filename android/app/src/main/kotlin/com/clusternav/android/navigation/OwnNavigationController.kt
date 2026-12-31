@@ -1217,11 +1217,14 @@ class OwnNavigationController(
         follow: FollowedRoute? = activeFollow,
         joinAlong: Double = activeJoinAlong,
         approach: RouteApproach? = null,
-        takeOverFrom: Pair<GuidanceEngine, Coordinate>? = null
+        takeOverFrom: Pair<GuidanceEngine, Coordinate>? = null,
+        newSession: Boolean = isNewRide,
+        ensureForegroundService: Boolean = isNewRide
     ) {
         val side = settingsStore.settings.value.drivingSide.resolved()
-        val sid = if (isNewRide) SessionId() else (sessionId ?: SessionId())
-        val gen = if (isNewRide) RouteGeneration(0) else coordinator.replaceRoute()
+        val needsNewSession = isNewRide || newSession || sessionId == null || coordinator.session != sessionId
+        val sid = if (needsNewSession) SessionId() else sessionId!!
+        val gen = if (needsNewSession) RouteGeneration(0) else coordinator.replaceRoute()
         sessionId = sid
         generation = gen
         fixture?.stop()
@@ -1276,6 +1279,9 @@ class OwnNavigationController(
                 onRideStarted?.invoke(ctx)
             }
         } else {
+            if (needsNewSession) {
+                coordinator.beginSession(sid)
+            }
             heldRoutes?.holdActive(ctx.id, guidedPoints, blockedRoads.toList(), clock.wallNowMs)
         }
         val clearedHealth = evaluateHealth(snapshot = null, estimating = false, phaseOverride = OwnRidePhase.NAVIGATING)
@@ -1309,7 +1315,7 @@ class OwnNavigationController(
         location.release(LocationOwner.PLANNING)
         location.acquire(LocationOwner.NAVIGATION)
         try {
-            if (isNewRide) {
+            if (ensureForegroundService) {
                 com.clusternav.android.service.RideForegroundService.start(
                     context,
                     ctx.itinerary.final.label,
@@ -1454,7 +1460,11 @@ class OwnNavigationController(
         val ctx = _ui.value.activeContext ?: return
         val outcome = ItineraryPolicy.continueJourney(ctx)
         if (outcome is ItineraryPolicy.Outcome.Success) {
-            requestReplacementRoute(outcome.context, expectedPhase = OwnRidePhase.AT_STOP)
+            if (_ui.value.isSimulating) {
+                beginSimulationNavigation(outcome.context)
+            } else {
+                requestReplacementRoute(outcome.context, expectedPhase = OwnRidePhase.AT_STOP)
+            }
         }
     }
 
@@ -1728,10 +1738,12 @@ class OwnNavigationController(
         }
 
         // Never send GPS-gap estimates to the motorcycle dashboard or Lock Screen.
-        if (estimate == null) {
-            coordinator.receive(snapshot)
-        } else {
-            coordinator.tick()
+        if (phase != OwnRidePhase.AT_STOP) {
+            if (estimate == null) {
+                coordinator.receive(snapshot)
+            } else {
+                coordinator.tick()
+            }
         }
 
         val healthWithoutEstimate = evaluateHealth(snapshot, estimating = false, phaseOverride = phase)
@@ -2047,7 +2059,9 @@ class OwnNavigationController(
                         isNewRide = false,
                         follow = keepFollow,
                         joinAlong = if (keepFollow != null) activeJoinAlong else 0.0,
-                        approach = null
+                        approach = null,
+                        newSession = true,
+                        ensureForegroundService = expectedPhase == OwnRidePhase.AT_STOP
                     )
                 }
                 is RouteResult.Failure -> {
