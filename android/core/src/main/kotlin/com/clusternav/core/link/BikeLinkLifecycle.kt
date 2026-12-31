@@ -82,4 +82,8 @@ class BikeLinkLifecycle {
         validatedEpoch = epoch
         return true
     }
+
+    fun resetValidation(deviceId: String, epoch: Int) {
+        if (owns(deviceId, epoch) && isCurrent(deviceId)) validatedEpoch = null
+    }
 }

@@ -104,7 +104,9 @@ class CompanionFeed {
             return stopped + updateAlerts(calls, weather, crash)
         }
         val currentGen = state.generation
-        if (state.session == session && currentGen != null && generation < currentGen) return emptyList()
+        if (state.session == session && currentGen != null && generation < currentGen) {
+            return updateAlerts(calls, weather, crash)
+        }
 
         if (state.session != session) {
             if (state.session == null) resetNavigation() else clearAll()

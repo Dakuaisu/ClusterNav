@@ -309,8 +309,12 @@ class SessionCoordinator(
         val existing = linkRelease
         if (existing != null) {
             val previous = existing.complete
+            if (previous == null) {
+                complete()
+                return
+            }
             existing.complete = {
-                previous?.invoke()
+                previous()
                 complete()
             }
             return
@@ -341,14 +345,20 @@ class SessionCoordinator(
         driver: ClusterDriver? = null,
         greeting: List<ByteArray> = emptyList()
     ) {
+        val pendingRelease = linkRelease
+        linkRelease = null
         this.pump?.reset()
+        this.pump = null
+        pendingRelease?.complete?.let {
+            pendingRelease.complete = null
+            it()
+        }
         this.pump = pump
         this.driver = driver
         lastKeepaliveAt = null
         words = null
         lastUnit = null
         hasOpened = false
-        linkRelease = null
         clearAcknowledged = false
         pump.onEvent = { event ->
             record(event)

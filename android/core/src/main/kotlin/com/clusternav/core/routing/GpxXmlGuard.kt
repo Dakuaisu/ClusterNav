@@ -29,10 +29,29 @@ internal object GpxXmlGuard {
             if (b0 == 0x00 && b1 == 0x00 && b2 == 0xFE && b3 == 0xFF) return false
             if (b0 == 0xFF && b1 == 0xFE && b2 == 0x00 && b3 == 0x00) return false
         }
-        for (byte in data) {
+        val n = data.size
+        val docLen = DOCTYPE_BYTES.size
+        val entLen = ENTITY_BYTES.size
+        var i = 0
+        while (i < n) {
+            val byte = data[i]
             if (byte == 0.toByte()) return false
+            if (byte == '<'.code.toByte()) {
+                if (i + docLen <= n && matchesAsciiLower(data, i, DOCTYPE_BYTES)) return false
+                if (i + entLen <= n && matchesAsciiLower(data, i, ENTITY_BYTES)) return false
+            }
+            i++
         }
-        return !containsAsciiIgnoreCase(data, DOCTYPE_BYTES) && !containsAsciiIgnoreCase(data, ENTITY_BYTES)
+        return true
+    }
+
+    private fun matchesAsciiLower(haystack: ByteArray, offset: Int, needleLower: ByteArray): Boolean {
+        for (j in 1 until needleLower.size) {
+            val b = haystack[offset + j].toInt() and 0xFF
+            val lower = if (b in 'A'.code..'Z'.code) b + 32 else b
+            if (lower != (needleLower[j].toInt() and 0xFF)) return false
+        }
+        return true
     }
 
     fun parse(data: ByteArray, handler: DefaultHandler) {
@@ -73,27 +92,5 @@ internal object GpxXmlGuard {
         override fun startCDATA() = Unit
         override fun endCDATA() = Unit
         override fun comment(ch: CharArray?, start: Int, length: Int) = Unit
-    }
-
-    private fun containsAsciiIgnoreCase(haystack: ByteArray, needleLower: ByteArray): Boolean {
-        val limit = haystack.size - needleLower.size
-        if (limit < 0) return false
-        var i = 0
-        while (i <= limit) {
-            if (haystack[i] == '<'.code.toByte()) {
-                var matched = true
-                for (j in 1 until needleLower.size) {
-                    val b = haystack[i + j].toInt() and 0xFF
-                    val lower = if (b in 'A'.code..'Z'.code) b + 32 else b
-                    if (lower != (needleLower[j].toInt() and 0xFF)) {
-                        matched = false
-                        break
-                    }
-                }
-                if (matched) return true
-            }
-            i++
-        }
-        return false
     }
 }

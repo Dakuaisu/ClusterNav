@@ -307,18 +307,33 @@ object GoogleMapsNotificationParser {
             lower.contains("finding faster route") || lower.contains("recalculating")
     }
 
+    private fun cleanInstructionLines(raw: String, stripLeadingStandaloneDistance: Boolean = false): String {
+        val lines = secondaryClauseRegex.replace(raw, "")
+            .lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !isOnlyTripSummary(it) }
+            .toList()
+        val trimmed = if (stripLeadingStandaloneDistance && lines.size > 1 && standaloneDistanceRegex.matches(lines.first())) {
+            lines.drop(1)
+        } else {
+            lines
+        }
+        return trimmed.joinToString(" ")
+    }
+
     private fun extractStepDistance(title: String, text: String, bigText: String): Pair<Int?, String?> {
         if (title.isNotEmpty()) {
             val match = distanceRegex.matchEntire(title)
             if (match != null) {
                 val metres = toMetres(match.groupValues[1], match.groupValues[2])
-                val tail = match.groupValues[3].trim()
+                val tail = cleanInstructionLines(match.groupValues[3])
                 val instruction = when {
                     tail.isNotEmpty() -> tail
-                    text.isNotEmpty() && !isOnlyTripSummary(text) -> text
-                    bigText.isNotEmpty() && !isOnlyTripSummary(bigText) -> bigText.lineSequence().first().trim()
+                    text.isNotEmpty() && !isOnlyTripSummary(text) -> cleanInstructionLines(text)
+                    bigText.isNotEmpty() && !isOnlyTripSummary(bigText) ->
+                        cleanInstructionLines(bigText, stripLeadingStandaloneDistance = true)
                     else -> null
-                }
+                }?.takeIf { it.isNotEmpty() }
                 return metres to instruction
             }
         }
@@ -327,22 +342,26 @@ object GoogleMapsNotificationParser {
             val match = distanceRegex.matchEntire(candidate)
             if (match != null) {
                 val metres = toMetres(match.groupValues[1], match.groupValues[2])
-                val tail = match.groupValues[3].trim().takeIf { it.isNotEmpty() }
-                    ?: listOf(text, title).firstOrNull { it.isNotEmpty() && it != candidate && !isOnlyTripSummary(it) }
+                val cleanedTail = cleanInstructionLines(match.groupValues[3]).takeIf { it.isNotEmpty() }
+                val tail = cleanedTail
+                    ?: listOf(text, title)
+                        .firstOrNull { it.isNotEmpty() && it != candidate && !isOnlyTripSummary(it) }
+                        ?.let { cleanInstructionLines(it) }
+                        ?.takeIf { it.isNotEmpty() }
                 return metres to tail
             }
         }
         if (text.isNotEmpty()) {
             val titleDist = inlineDistanceRegex.find(title)?.let { toMetres(it.groupValues[1], it.groupValues[2]) }
             if (titleDist != null && !isOnlyTripSummary(text)) {
-                return titleDist to text
+                return titleDist to cleanInstructionLines(text).takeIf { it.isNotEmpty() }
             }
         }
         return null to null
     }
 
     private fun isOnlyTripSummary(text: String): Boolean {
-        val parts = text.split('·', '•', '|').map { it.trim() }.filter { it.isNotEmpty() }
+        val parts = text.split('·', '•', '|', '\r', '\n').map { it.trim() }.filter { it.isNotEmpty() }
         if (parts.isEmpty()) return false
         var hasTimeOrEta = false
         for (part in parts) {
@@ -367,7 +386,12 @@ object GoogleMapsNotificationParser {
 
     private fun parseSummary(summaryText: String, nowMs: Long, timeZone: TimeZone): Summary {
         if (summaryText.isEmpty()) return Summary()
-        val parts = summaryText.split('·', '•', '|').map { it.trim() }.filter { it.isNotEmpty() }
+        val lines = summaryText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        val summaryLines = lines.filter { containsTripSummary(it) }.ifEmpty { lines }
+        val parts = summaryLines
+            .flatMap { it.split('·', '•', '|') }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
         var remSeconds: Int? = null
         var remMetres: Int? = null
         var etaMs: Long? = null

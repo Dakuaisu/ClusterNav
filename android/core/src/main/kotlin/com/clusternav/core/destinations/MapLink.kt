@@ -82,7 +82,7 @@ object MapLinkParser {
         if (isAppleMapsHost(host)) {
             val name = query["q"]?.takeIf { coordinateText(it) == null }
             query["daddr"]?.let { daddr ->
-                coordinateText(daddr)?.let { return MapLinkResult.Place(it, name) }
+                return coordinateText(daddr)?.let { MapLinkResult.Place(it, name) }
             }
             for (key in listOf("coordinate", "ll", "q")) {
                 val value = query[key] ?: continue
@@ -205,7 +205,13 @@ object MapLinkParser {
     }
 
     private fun extractUrl(token: String): String? {
-        val candidate = unwrap(token).trimEnd('.', ',', ';', ':', '!')
+        var candidate = token
+        while (true) {
+            val next = unwrap(candidate.trimEnd('.', ',', ';', ':', '!', '?'))
+                .trimEnd('.', ',', ';', ':', '!', '?')
+            if (next == candidate) break
+            candidate = next
+        }
         val lower = candidate.lowercase(Locale.ROOT)
         if (!lower.startsWith("http") && !lower.startsWith("geo:")) return null
         return candidate
@@ -214,7 +220,7 @@ object MapLinkParser {
     private fun unwrap(token: String): String {
         var c = token.trim('<', '>', '"', '\'')
         if (c.startsWith('(')) c = c.substring(1)
-        if (c.endsWith(')') && '(' !in c) c = c.substring(0, c.length - 1)
+        if (c.endsWith(')') && c.count { it == ')' } > c.count { it == '(' }) c = c.substring(0, c.length - 1)
         return c
     }
 }

@@ -264,7 +264,7 @@ data class RideHistoryArchive(
             metres = metres + d,
             seconds = seconds + s,
             longestMetres = maxOf(longestMetres, d),
-            ids = (ids + ride.id).takeLast(1_000)
+            ids = ids + ride.id
         )
     }
 
@@ -375,7 +375,8 @@ data class HistoryMetrics(
 
         fun computeEntries(entries: List<RideHistoryEntry>, archive: RideHistoryArchive = RideHistoryArchive()): HistoryMetrics {
             val readable = entries.filter { !(it.summary == null && it.track?.unreadable == true) }
-            val unarchived = readable.filter { it.id !in archive.ids }
+            val archivedIds = archive.ids.toHashSet()
+            val unarchived = readable.filter { it.id !in archivedIds }
             val count = archive.rides + unarchived.size
             val metres = cleanMetric(archive.metres) + unarchived.sumOf { cleanMetric(it.estimatedMetres) }
             val seconds = cleanMetric(archive.seconds) + unarchived.sumOf { cleanMetric(it.activeSeconds) }

@@ -128,13 +128,13 @@ data class GPXFile(
 
         fun parse(data: ByteArray): GPXFile {
             if (data.size > MAX_BYTES) throw Problem.TooLarge()
-            if (!GpxXmlGuard.isSafeUtf8Xml(data)) throw Problem.Unreadable()
             val reader = Reader()
             try {
                 GpxXmlGuard.parse(data, reader)
             } catch (_: Exception) {
                 throw Problem.Unreadable()
             }
+            reader.finish()
             if (!reader.sawGpx) throw Problem.Unreadable()
 
             val useTrack = reader.trackStats.rawPoints >= 2
@@ -220,6 +220,7 @@ data class GPXFile(
             private var refElev: Double? = null
             private val elevSamples = mutableListOf<Pair<Double, Double>>()
             private var elevSampleStep = 0.0
+            private var pendingElevSample: Pair<Double, Double>? = null
 
             fun startSegment() {
                 prevCoord = null
@@ -252,6 +253,7 @@ data class GPXFile(
                     val lastSample = elevSamples.lastOrNull()
                     if (lastSample == null || elevAlong - lastSample.first >= elevSampleStep) {
                         elevSamples.add(elevAlong to elevation)
+                        pendingElevSample = null
                         if (elevSamples.size > 1_600) {
                             val compacted = mutableListOf<Pair<Double, Double>>()
                             for (i in elevSamples.indices) {
@@ -261,13 +263,17 @@ data class GPXFile(
                             elevSamples.addAll(compacted)
                             elevSampleStep = if (elevAlong > 0.0) elevAlong / 800.0 else 0.0
                         }
-                    } else if (elevSamples.size >= 2) {
-                        elevSamples[elevSamples.lastIndex] = elevAlong to elevation
+                    } else {
+                        pendingElevSample = elevAlong to elevation
                     }
                 }
             }
 
             fun toElevationProfile(): ElevationProfile? {
+                pendingElevSample?.let { tail ->
+                    if (elevSamples.lastOrNull() != tail) elevSamples.add(tail)
+                    pendingElevSample = null
+                }
                 if (elevAlong <= 0.0 || knownElev < 2 || knownElev < 0.8 * rawPoints || elevSamples.size < 2) {
                     return null
                 }
@@ -300,6 +306,8 @@ data class GPXFile(
             private var pendingCoord: Coordinate? = null
             private var pendingTime: Long? = null
             private var pendingElev: Double? = null
+            private var pendingTrackTail: Coordinate? = null
+            private var pendingRouteTail: Coordinate? = null
             private var pinCoord: Coordinate? = null
             private var pinName = ""
             private var pinSymbol = ""
@@ -307,11 +315,66 @@ data class GPXFile(
             private fun local(qName: String, localName: String): String =
                 localName.ifEmpty { qName.substringAfterLast(':') }
 
+            private fun flushTrackTail() {
+                val tail = pendingTrackTail ?: return
+                pendingTrackTail = null
+                val seg = track.lastOrNull() ?: return
+                if (seg.lastOrNull() != tail) {
+                    seg.add(tail)
+                    trackBuffered += 1
+                    compactTrackIfNeeded()
+                }
+            }
+
+            private fun flushRouteTail() {
+                val tail = pendingRouteTail ?: return
+                pendingRouteTail = null
+                if (route.lastOrNull() != tail) {
+                    route.add(tail)
+                    compactRouteIfNeeded()
+                }
+            }
+
+            private fun compactTrackIfNeeded() {
+                while (trackBuffered > MAX_POINTS) {
+                    if (track.size > 1 && track.all { it.size <= 2 }) {
+                        val flattened = track.flatten().toMutableList()
+                        track.clear()
+                        if (flattened.isNotEmpty()) track.add(flattened)
+                        trackSpacing = MINIMUM_SPACING_METRES
+                    } else {
+                        trackSpacing *= 1.5
+                    }
+                    val compacted = thinWithSpacing(track, trackSpacing).filter { it.isNotEmpty() }
+                    track.clear()
+                    compacted.forEach { track.add(it.toMutableList()) }
+                    trackBuffered = track.sumOf { it.size }
+                    if (trackBuffered <= 2 || !trackSpacing.isFinite()) break
+                }
+            }
+
+            private fun compactRouteIfNeeded() {
+                while (route.size > MAX_POINTS) {
+                    routeSpacing *= 1.5
+                    val compacted = thinWithSpacing(listOf(route), routeSpacing).firstOrNull().orEmpty()
+                    route.clear()
+                    route.addAll(compacted)
+                    if (route.size <= 2 || !routeSpacing.isFinite()) break
+                }
+            }
+
+            fun finish() {
+                flushTrackTail()
+                flushRouteTail()
+                track.removeAll { it.isEmpty() }
+            }
+
             override fun startElement(uri: String?, localName: String?, qName: String?, attributes: Attributes?) {
                 val elem = local(qName.orEmpty(), localName.orEmpty())
                 path.add(elem)
                 text.setLength(0)
                 if (elem == "trkseg") {
+                    pendingTrackTail = null
                     track.add(mutableListOf())
                     trackStats.startSegment()
                 }
@@ -328,7 +391,15 @@ data class GPXFile(
             }
 
             override fun characters(ch: CharArray?, start: Int, length: Int) {
-                if (ch != null) text.append(ch, start, length)
+                if (ch == null || length <= 0 || text.length >= 1_024) return
+                val elem = path.lastOrNull() ?: return
+                val parent = if (path.size >= 2) path[path.size - 2] else null
+                val keep = (elem == "name" && parent in setOf("trk", "rte", "metadata", "wpt")) ||
+                    ((elem == "time" || elem == "ele") && (parent == "trkpt" || parent == "rtept")) ||
+                    ((elem == "sym" || elem == "type") && parent == "wpt")
+                if (!keep) return
+                val allowed = minOf(length, 1_024 - text.length)
+                if (allowed > 0) text.append(ch, start, allowed)
             }
 
             override fun endElement(uri: String?, localName: String?, qName: String?) {
@@ -347,10 +418,21 @@ data class GPXFile(
                         pendingElev = ele?.takeIf { it in -500.0..9_000.0 }
                     }
                     elem == "name" && parent == "wpt" -> pinName = text.toString()
-                    (elem == "sym" || elem == "type") && parent == "wpt" -> pinSymbol += " $value"
+                    (elem == "sym" || elem == "type") && parent == "wpt" -> {
+                        if (pinSymbol.length < 512) {
+                            pinSymbol = (pinSymbol + " " + value).take(512)
+                        }
+                    }
                     elem == "wpt" -> {
                         pinCoord?.let { waypoints.add(Triple(it, pinName, pinSymbol)) }
                         pinCoord = null
+                    }
+                    elem == "trkseg" -> {
+                        flushTrackTail()
+                        val seg = track.lastOrNull()
+                        if (seg != null && seg.isEmpty()) {
+                            track.removeAt(track.lastIndex)
+                        }
                     }
                     elem == "trkpt" -> {
                         val coord = pendingCoord
@@ -360,19 +442,11 @@ data class GPXFile(
                             val last = seg.lastOrNull()
                             if (last == null || last.distanceTo(coord) >= trackSpacing) {
                                 seg.add(coord)
+                                pendingTrackTail = null
                                 trackBuffered += 1
-                                if (trackBuffered > MAX_POINTS * 2) {
-                                    trackSpacing *= 1.5
-                                    val compacted = thinWithSpacing(track, trackSpacing)
-                                    track.clear()
-                                    compacted.forEach { track.add(it.toMutableList()) }
-                                    trackBuffered = track.sumOf { it.size }
-                                }
-                            } else if (seg.size == 1 && last != coord) {
-                                seg.add(coord)
-                                trackBuffered += 1
-                            } else if (seg.size >= 2) {
-                                seg[seg.lastIndex] = coord
+                                compactTrackIfNeeded()
+                            } else if (last != coord) {
+                                pendingTrackTail = coord
                             }
                         }
                         pendingCoord = null
@@ -384,16 +458,10 @@ data class GPXFile(
                             val last = route.lastOrNull()
                             if (last == null || last.distanceTo(coord) >= routeSpacing) {
                                 route.add(coord)
-                                if (route.size > MAX_POINTS * 2) {
-                                    routeSpacing *= 1.5
-                                    val compacted = thinWithSpacing(listOf(route), routeSpacing).firstOrNull().orEmpty()
-                                    route.clear()
-                                    route.addAll(compacted)
-                                }
-                            } else if (route.size == 1 && last != coord) {
-                                route.add(coord)
-                            } else if (route.size >= 2) {
-                                route[route.lastIndex] = coord
+                                pendingRouteTail = null
+                                compactRouteIfNeeded()
+                            } else if (last != coord) {
+                                pendingRouteTail = coord
                             }
                         }
                         pendingCoord = null

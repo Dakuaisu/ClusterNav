@@ -48,9 +48,11 @@ class CarAlertQueue {
         current = null
     }
 
-    fun endGuidance() {
+    fun endGuidance(keepActiveGroupSOS: Boolean = false) {
         alerts.removeAll { !it.groupSOS }
-        interruptCurrent()
+        if (!(keepActiveGroupSOS && current?.groupSOS == true)) {
+            interruptCurrent()
+        }
     }
 
     fun interruptCurrent() {

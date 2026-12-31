@@ -162,7 +162,18 @@ class WatchInbox {
         }
         is WatchMessage.Event -> {
             val event = message.value
-            if (!WatchTiming.isFresh(event.sentAtMs, nowMs) || event.id in recentEventSet) {
+            val isSafetyEvent = event.cue == WatchCue.CRASH || event.cue == WatchCue.GROUP_SOS || event.cue == WatchCue.STOPPED
+            val eventAgeMs = try {
+                Math.subtractExact(nowMs, event.sentAtMs)
+            } catch (_: ArithmeticException) {
+                return null
+            }
+            val eventFresh = if (isSafetyEvent) {
+                eventAgeMs in MAX_INBOX_CLOCK_LAG_MS..WatchTiming.MAX_AGE_MS
+            } else {
+                WatchTiming.isFresh(event.sentAtMs, nowMs)
+            }
+            if (!eventFresh || event.id in recentEventSet) {
                 null
             } else {
                 val current = snapshot
@@ -174,6 +185,7 @@ class WatchInbox {
                     WatchCue.GROUP_SOS -> true
                     WatchCue.CRASH -> event.snapshot.crash?.id != null && current.crash?.id == event.snapshot.crash.id
                     WatchCue.STOPPED -> current.scope == null
+                    WatchCue.ARRIVAL -> current.confirmedArrival == true && current.scope != null && current.scope == event.snapshot.scope
                     else -> false
                 }
                 if (!accepted && !admitSafetyEventWithoutDowngrade) {
@@ -207,7 +219,7 @@ class WatchInbox {
         } catch (_: ArithmeticException) {
             return false
         }
-        if (ageMs < WatchTiming.MIN_AGE_MS) return false
+        if (ageMs < MAX_INBOX_CLOCK_LAG_MS) return false
         val current = snapshot
         if (current != null) {
             if (current.stream == incoming.stream) {
@@ -225,5 +237,6 @@ class WatchInbox {
 
     companion object {
         const val MAX_RECENT_EVENTS = 256
+        const val MAX_INBOX_CLOCK_LAG_MS = -15_000L
     }
 }
