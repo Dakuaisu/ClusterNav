@@ -5,14 +5,14 @@ import Testing
 
 @MainActor
 struct OnboardingTests {
-    @Test func aNewRiderSeesItOnceAndIsAskedAboutLocationAfterwards() {
+    @Test func aNewRiderSeesItOnceWithoutARequestForLocation() {
         let h = RideHarness()
         h.model.locationAuthorization = { .notDetermined }
         var asked = 0
         h.model.askForLocation = { asked += 1 }
         #expect(h.model.needsOnboarding && asked == 0)
         h.model.finishOnboarding()
-        #expect(!h.model.needsOnboarding && asked == 1)
+        #expect(!h.model.needsOnboarding && asked == 0)
         let again = RideHarness(storage: h.storage, defaults: h.defaults)
         again.model.locationAuthorization = { .notDetermined }
         #expect(!again.model.needsOnboarding)

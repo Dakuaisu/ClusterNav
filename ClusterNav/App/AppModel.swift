@@ -891,10 +891,8 @@ final class AppModel {
             && bike.rememberedBikeID == nil
     }
 
-    /// iOS asks about location right after the reasons were read. Bluetooth waits for the first scan.
     func finishOnboarding() {
         defaults.set(true, forKey: Self.onboardingKey)
-        askForLocation()
     }
 
     // MARK: Destination flow
