@@ -105,14 +105,21 @@ class GoogleMapsBridge(
 
     var onDiagnosticsEvent: ((DiagnosticsLog.Event) -> Unit)? = null
 
+    private val captureLock = Any()
+    @Volatile
+    private var captureGeneration = 0L
     private val captureBuffer = NotificationCaptureBuffer(capacity = 200)
     private val captureDir = File(context.noBackupFilesDir, "google-maps-capture")
     private val captureIconsDir = File(captureDir, "icons")
     private val captureFile = File(captureDir, "capture.jsonl")
     private val captureIndexFile = File(captureDir, "icons-index.json")
     private val labelsFile = File(context.noBackupFilesDir, "google-maps-icon-labels.json")
+    private val captureShareDir = File(context.cacheDir, "shares")
+    private val captureShareZip = File(captureShareDir, "google-maps-capture.zip")
+    private val captureShareTmp = File(captureShareDir, "google-maps-capture.zip.tmp")
 
     private var userTemplates: MutableList<TurnIconTemplate> = loadUserTemplates().toMutableList()
+    @Volatile
     private var iconMatcher: TurnIconMatcher = TurnIconMatcher.withUserTemplates(userTemplates)
     private val iconsMap = LinkedHashMap<String, CapturedTurnIcon>().apply {
         loadCapturedIcons().forEach { put(it.hash, applyLabel(it)) }
@@ -221,26 +228,28 @@ class GoogleMapsBridge(
     }
 
     fun assignIconLabel(hash: String, label: TurnIconLabel) {
-        val existingIcon = iconsMap[hash]
-        val bitsHex = existingIcon?.bitsHex
-            ?: userTemplates.firstOrNull { it.hash == hash }?.bitsHex
-            ?: return
-        userTemplates.removeAll { it.hash == hash }
-        userTemplates.add(
-            TurnIconTemplate(
-                hash = hash,
-                bitsHex = bitsHex,
-                label = label,
-                createdAtMs = clock.wallNowMs
+        synchronized(captureLock) {
+            val existingIcon = iconsMap[hash]
+            val bitsHex = existingIcon?.bitsHex
+                ?: userTemplates.firstOrNull { it.hash == hash }?.bitsHex
+                ?: return
+            userTemplates.removeAll { it.hash == hash }
+            userTemplates.add(
+                TurnIconTemplate(
+                    hash = hash,
+                    bitsHex = bitsHex,
+                    label = label,
+                    createdAtMs = clock.wallNowMs
+                )
             )
-        )
-        persistUserTemplates()
-        iconMatcher = TurnIconMatcher.withUserTemplates(userTemplates)
-        _knownTurnCount.value = userTemplates.size
-        if (existingIcon != null) {
-            iconsMap[hash] = existingIcon.copy(label = label)
-            persistCapturedIcons()
-            _capturedIcons.value = iconsMap.values.sortedByDescending { it.lastSeenMs }
+            persistUserTemplates()
+            iconMatcher = TurnIconMatcher.withUserTemplates(userTemplates.toList())
+            _knownTurnCount.value = userTemplates.size
+            if (existingIcon != null) {
+                iconsMap[hash] = existingIcon.copy(label = label)
+                persistCapturedIcons()
+                _capturedIcons.value = iconsMap.values.sortedByDescending { it.lastSeenMs }
+            }
         }
         lastRawNotification?.let { raw ->
             if (active) {
@@ -250,16 +259,20 @@ class GoogleMapsBridge(
     }
 
     fun removeIconLabel(hash: String) {
-        val changed = userTemplates.removeAll { it.hash == hash }
-        if (!changed) return
-        persistUserTemplates()
-        iconMatcher = TurnIconMatcher.withUserTemplates(userTemplates)
-        _knownTurnCount.value = userTemplates.size
-        iconsMap[hash]?.let {
-            iconsMap[hash] = it.copy(label = null)
-            persistCapturedIcons()
-            _capturedIcons.value = iconsMap.values.sortedByDescending { item -> item.lastSeenMs }
+        val changed = synchronized(captureLock) {
+            val removed = userTemplates.removeAll { it.hash == hash }
+            if (!removed) return@synchronized false
+            persistUserTemplates()
+            iconMatcher = TurnIconMatcher.withUserTemplates(userTemplates.toList())
+            _knownTurnCount.value = userTemplates.size
+            iconsMap[hash]?.let {
+                iconsMap[hash] = it.copy(label = null)
+                persistCapturedIcons()
+                _capturedIcons.value = iconsMap.values.sortedByDescending { item -> item.lastSeenMs }
+            }
+            true
         }
+        if (!changed) return
         lastRawNotification?.let { raw ->
             if (active) {
                 evaluateAndPublish(raw)
@@ -301,36 +314,39 @@ class GoogleMapsBridge(
         }
         var added = 0
         var updated = 0
-        for (entry in valid) {
-            val idx = userTemplates.indexOfFirst { it.hash == entry.hash }
-            if (idx >= 0) {
-                userTemplates[idx] = entry
-                updated++
-            } else {
-                userTemplates.add(entry)
-                added++
+        val total = synchronized(captureLock) {
+            for (entry in valid) {
+                val idx = userTemplates.indexOfFirst { it.hash == entry.hash }
+                if (idx >= 0) {
+                    userTemplates[idx] = entry
+                    updated++
+                } else {
+                    userTemplates.add(entry)
+                    added++
+                }
             }
-        }
-        persistUserTemplates()
-        iconMatcher = TurnIconMatcher.withUserTemplates(userTemplates)
-        _knownTurnCount.value = userTemplates.size
-        var touchedIcons = false
-        for (entry in valid) {
-            iconsMap[entry.hash]?.let { existing ->
-                iconsMap[entry.hash] = existing.copy(label = entry.label)
-                touchedIcons = true
+            persistUserTemplates()
+            iconMatcher = TurnIconMatcher.withUserTemplates(userTemplates.toList())
+            _knownTurnCount.value = userTemplates.size
+            var touchedIcons = false
+            for (entry in valid) {
+                iconsMap[entry.hash]?.let { existing ->
+                    iconsMap[entry.hash] = existing.copy(label = entry.label)
+                    touchedIcons = true
+                }
             }
-        }
-        if (touchedIcons) {
-            persistCapturedIcons()
-            _capturedIcons.value = iconsMap.values.sortedByDescending { it.lastSeenMs }
+            if (touchedIcons) {
+                persistCapturedIcons()
+                _capturedIcons.value = iconsMap.values.sortedByDescending { it.lastSeenMs }
+            }
+            userTemplates.size
         }
         lastRawNotification?.let { raw ->
             if (active) {
                 evaluateAndPublish(raw)
             }
         }
-        return ImportLabelsResult.Success(added = added, updated = updated, total = userTemplates.size)
+        return ImportLabelsResult.Success(added = added, updated = updated, total = total)
     }
 
     private fun extractLabelsJsonFromZip(zipBytes: ByteArray): ByteArray? = runCatching {
@@ -357,21 +373,24 @@ class GoogleMapsBridge(
         }
     }.getOrNull()
 
-    fun exportCaptureFile(): File? {
-        flushCaptureNow()
-        return captureFile.takeIf { it.exists() && it.length() > 0L }
+    fun exportCaptureFile(): File? = synchronized(captureLock) {
+        flushCaptureNowLocked(captureGeneration)
+        captureFile.takeIf { it.exists() && it.length() > 0L }
     }
 
-    private fun scheduleCaptureFlush() {
+    private fun scheduleCaptureFlush(expectedGeneration: Long) {
         captureDirty = true
         if (captureFlushJob?.isActive == true) return
         captureFlushJob = scope.launch(Dispatchers.IO) {
             delay(1_000L)
-            flushCaptureNow()
+            synchronized(captureLock) {
+                flushCaptureNowLocked(expectedGeneration)
+            }
         }
     }
 
-    private fun flushCaptureNow() {
+    private fun flushCaptureNowLocked(expectedGeneration: Long) {
+        if (expectedGeneration != captureGeneration) return
         if (!captureDirty && captureFile.exists()) return
         val text = captureBuffer.exportJsonLines()
         captureDirty = false
@@ -380,16 +399,15 @@ class GoogleMapsBridge(
         }
     }
 
-    fun exportCaptureBundle(): File? {
-        val jsonl = exportCaptureFile()
+    fun exportCaptureBundle(): File? = synchronized(captureLock) {
+        flushCaptureNowLocked(captureGeneration)
+        val jsonl = captureFile.takeIf { it.exists() && it.length() > 0L }
         val hasLabels = labelsFile.exists() && labelsFile.length() > 0L
         val pngFiles = captureIconsDir.listFiles { f -> f.isFile && f.extension == "png" }.orEmpty()
-        if (jsonl == null && !hasLabels && pngFiles.isEmpty()) return null
+        if (jsonl == null && !hasLabels && pngFiles.isEmpty()) return@synchronized null
 
-        val sharesDir = File(context.cacheDir, "shares").apply { mkdirs() }
-        val target = File(sharesDir, "google-maps-capture.zip")
-        val tmp = File(sharesDir, "google-maps-capture.zip.tmp")
-        ZipOutputStream(FileOutputStream(tmp)).use { zip ->
+        captureShareDir.mkdirs()
+        ZipOutputStream(FileOutputStream(captureShareTmp)).use { zip ->
             if (jsonl != null && jsonl.exists()) {
                 zip.putNextEntry(ZipEntry("capture.jsonl"))
                 jsonl.inputStream().use { it.copyTo(zip) }
@@ -409,23 +427,28 @@ class GoogleMapsBridge(
                 zip.closeEntry()
             }
         }
-        moveReplace(tmp, target)
-        return target
+        moveReplace(captureShareTmp, captureShareZip)
+        captureShareZip
     }
 
     fun clearCapture() {
-        captureFlushJob?.cancel()
-        captureFlushJob = null
-        captureDirty = false
-        captureBuffer.clear()
-        iconsMap.clear()
-        userTemplates.clear()
-        iconMatcher = TurnIconMatcher.default()
-        _knownTurnCount.value = 0
-        _capturedIcons.value = emptyList()
-        if (labelsFile.exists()) labelsFile.delete()
-        if (captureDir.exists()) captureDir.deleteRecursively()
-        _captureCount.value = 0
+        synchronized(captureLock) {
+            captureGeneration += 1L
+            captureFlushJob?.cancel()
+            captureFlushJob = null
+            captureDirty = false
+            captureBuffer.clear()
+            iconsMap.clear()
+            userTemplates.clear()
+            iconMatcher = TurnIconMatcher.default()
+            _knownTurnCount.value = 0
+            _capturedIcons.value = emptyList()
+            if (labelsFile.exists()) labelsFile.delete()
+            if (captureDir.exists()) captureDir.deleteRecursively()
+            if (captureShareZip.exists()) captureShareZip.delete()
+            if (captureShareTmp.exists()) captureShareTmp.delete()
+            _captureCount.value = 0
+        }
         lastRawNotification?.let { raw ->
             if (active) {
                 evaluateAndPublish(raw)
@@ -459,30 +482,34 @@ class GoogleMapsBridge(
 
         lastRawNotification = raw
         if (captureBuffer.enabled) {
-            captureBuffer.record(raw, result)
-            _captureCount.value = captureBuffer.snapshot().size
-            scheduleCaptureFlush()
-            val glyph = raw.iconGlyph
-            if (glyph != null && iconPngBytes != null && iconPngBytes.isNotEmpty()) {
-                val pngFile = File(captureIconsDir, "${glyph.hash}.png")
-                if (!pngFile.exists()) {
-                    writeAtomicBytes(pngFile, iconPngBytes)
+            synchronized(captureLock) {
+                if (!captureBuffer.enabled) return@synchronized
+                val gen = captureGeneration
+                captureBuffer.record(raw, result)
+                _captureCount.value = captureBuffer.snapshot().size
+                scheduleCaptureFlush(gen)
+                val glyph = raw.iconGlyph
+                if (glyph != null && iconPngBytes != null && iconPngBytes.isNotEmpty()) {
+                    val pngFile = File(captureIconsDir, "${glyph.hash}.png")
+                    if (!pngFile.exists()) {
+                        writeAtomicBytes(pngFile, iconPngBytes)
+                    }
+                    val prev = iconsMap[glyph.hash]
+                    val next = CapturedTurnIcon(
+                        hash = glyph.hash,
+                        bitsHex = glyph.toHexBits(),
+                        pngPath = pngFile.absolutePath,
+                        sampleTitle = raw.title ?: prev?.sampleTitle,
+                        sampleText = raw.text ?: prev?.sampleText,
+                        sampleSubText = raw.subText ?: prev?.sampleSubText,
+                        seenCount = (prev?.seenCount ?: 0) + 1,
+                        lastSeenMs = clock.wallNowMs,
+                        label = userTemplates.firstOrNull { it.hash == glyph.hash }?.label
+                    )
+                    iconsMap[glyph.hash] = next
+                    persistCapturedIcons()
+                    _capturedIcons.value = iconsMap.values.sortedByDescending { it.lastSeenMs }
                 }
-                val prev = iconsMap[glyph.hash]
-                val next = CapturedTurnIcon(
-                    hash = glyph.hash,
-                    bitsHex = glyph.toHexBits(),
-                    pngPath = pngFile.absolutePath,
-                    sampleTitle = raw.title ?: prev?.sampleTitle,
-                    sampleText = raw.text ?: prev?.sampleText,
-                    sampleSubText = raw.subText ?: prev?.sampleSubText,
-                    seenCount = (prev?.seenCount ?: 0) + 1,
-                    lastSeenMs = clock.wallNowMs,
-                    label = userTemplates.firstOrNull { it.hash == glyph.hash }?.label
-                )
-                iconsMap[glyph.hash] = next
-                persistCapturedIcons()
-                _capturedIcons.value = iconsMap.values.sortedByDescending { it.lastSeenMs }
             }
         }
 

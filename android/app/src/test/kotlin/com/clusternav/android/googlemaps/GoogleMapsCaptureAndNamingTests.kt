@@ -278,4 +278,81 @@ class GoogleMapsCaptureAndNamingTests {
         assertTrue(coordinator.intent is DashboardIntent.Clear)
         bridge.stop()
     }
+
+    @Test
+    fun clearCaptureDeletesCachedZipAndTmpPreventsStaleFlushAndBufferIsThreadSafe() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val clock = ManualClock(initialWallMs = 1_767_000_000_000L)
+        val coordinator = SessionCoordinator(clock)
+        val bridge = GoogleMapsBridge(
+            context = app,
+            clock = clock,
+            coordinator = coordinator,
+            drivingSideProvider = { DrivingSide.LEFT }
+        )
+        bridge.clearCapture()
+        bridge.start()
+        bridge.setCaptureEnabled(true)
+
+        val notification = Notification.Builder(app, "nav")
+            .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .setContentTitle("120 m")
+            .setContentText("Ring Rd")
+            .setOngoing(true)
+            .setLargeIcon(Icon.createWithBitmap(makeCustomShapeBitmap()))
+            .build()
+        val extracted = NotificationExtractor.extractFromNotification(
+            context = app,
+            packageName = GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE,
+            notificationKey = "0|com.google.android.apps.maps|19|null|100",
+            postedAtWallMs = clock.wallNowMs,
+            notification = notification
+        )
+        bridge.onNotificationPosted(extracted.raw, extracted.iconPngBytes)
+        val zipFile = bridge.exportCaptureBundle()
+        assertNotNull(zipFile)
+        assertTrue(zipFile!!.exists())
+        val tmpFile = java.io.File(zipFile.parentFile, "google-maps-capture.zip.tmp").apply { writeText("partial") }
+
+        // Clear immediately after export + another posted capture whose flush may be queued.
+        bridge.onNotificationPosted(extracted.raw, extracted.iconPngBytes)
+        bridge.clearCapture()
+        Thread.sleep(1_200L)
+
+        assertTrue("Cached capture ZIP must be deleted by clearCapture()", !zipFile.exists())
+        assertTrue("Cached capture ZIP .tmp must be deleted by clearCapture()", !tmpFile.exists())
+        assertTrue(
+            "capture.jsonl must not be resurrected after clearCapture()",
+            !java.io.File(app.noBackupFilesDir, "google-maps-capture/capture.jsonl").exists()
+        )
+        assertTrue(
+            "icon-labels.json must remain deleted after clearCapture()",
+            !java.io.File(app.noBackupFilesDir, "google-maps-icon-labels.json").exists()
+        )
+
+        // Concurrent NotificationCaptureBuffer stress check.
+        val buffer = com.clusternav.core.diagnostics.NotificationCaptureBuffer(capacity = 50)
+        buffer.enabled = true
+        val errors = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+        val writer = Thread {
+            runCatching {
+                repeat(500) {
+                    buffer.record(extracted.raw, com.clusternav.core.googlemaps.GoogleMapsParseResult.Ignored)
+                }
+            }.onFailure(errors::add)
+        }
+        val reader = Thread {
+            runCatching {
+                repeat(500) {
+                    buffer.snapshot()
+                    buffer.exportJsonLines()
+                    if (it % 100 == 0) buffer.clear()
+                }
+            }.onFailure(errors::add)
+        }
+        writer.start(); reader.start()
+        writer.join(); reader.join()
+        assertTrue("Concurrent NotificationCaptureBuffer ops threw: $errors", errors.isEmpty())
+        bridge.stop()
+    }
 }
