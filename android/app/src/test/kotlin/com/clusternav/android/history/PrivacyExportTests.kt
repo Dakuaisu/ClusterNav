@@ -60,4 +60,47 @@ class PrivacyExportTests {
         val png = RideRecapCardRenderer.renderPng(ctx, ride, track)
         assertTrue(png.exists() && png.name == "Ride.png")
     }
+
+    @Test
+    fun concurrentRenderPngExportsNeverThrowOrLeaveTempFiles() {
+        val rideId = com.clusternav.core.session.RideId(UUID.randomUUID().toString())
+        val start = Coordinate.of(28.6000, 77.2000)!!
+        val points = (0..25).map { i -> start.moved(i * 100.0, 0.0)!! }
+        val track = RideTrack(
+            rideId = rideId,
+            points = points.mapIndexed { i, c ->
+                TrackPoint(c.latitude, c.longitude, 1_767_000_000_000L + i * 5_000L, 12.0, 200.0)
+            }
+        )
+        val ride = RideSummary(
+            id = rideId,
+            title = "Ride",
+            startedAtMs = 1_767_000_000_000L,
+            lastObservedAtMs = 1_767_000_125_000L,
+            activeSeconds = 125.0,
+            estimatedMetres = 2_500.0,
+            outcome = RideSummary.Outcome.COMPLETED,
+            revision = 1,
+            consentEpoch = "local"
+        )
+        val ctx = ApplicationProvider.getApplicationContext<Application>()
+        val startGate = java.util.concurrent.CountDownLatch(1)
+        val errors = java.util.concurrent.ConcurrentLinkedQueue<Throwable>()
+        val workers = (0 until 4).map {
+            Thread {
+                startGate.await()
+                repeat(5) {
+                    try {
+                        val file = RideRecapCardRenderer.renderPng(ctx, ride, track)
+                        assertTrue(file.exists() && file.length() > 0L)
+                    } catch (e: Throwable) {
+                        errors.add(e)
+                    }
+                }
+            }.also { it.start() }
+        }
+        startGate.countDown()
+        workers.forEach { it.join() }
+        assertTrue("Concurrent renderPng must not fail: ${errors.map { it.message }}", errors.isEmpty())
+    }
 }

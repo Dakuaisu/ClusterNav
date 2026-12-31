@@ -109,4 +109,39 @@ class AtomicStorageTests {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun writeWithTempReplaceHandlesConcurrentWritersWithUniqueTempFiles() {
+        val dir = createTempDirectory("atomic-concurrent").toFile()
+        try {
+            val target = File(dir, "Ride.png")
+            val threads = 8
+            val iterations = 25
+            val startGate = java.util.concurrent.CountDownLatch(1)
+            val errors = java.util.concurrent.ConcurrentLinkedQueue<Throwable>()
+            val pool = (0 until threads).map { t ->
+                Thread {
+                    startGate.await()
+                    repeat(iterations) { i ->
+                        try {
+                            val payload = "thread=$t,iter=$i".repeat(200)
+                            SafeFileIO.writeWithTempReplace(target) { tmp ->
+                                tmp.writeText(payload)
+                            }
+                        } catch (e: Throwable) {
+                            errors.add(e)
+                        }
+                    }
+                }.also { it.start() }
+            }
+            startGate.countDown()
+            pool.forEach { it.join() }
+            assertTrue("Concurrent writeWithTempReplace must not fail: ${errors.map { it.message }}", errors.isEmpty())
+            assertTrue(target.exists() && target.length() > 0L)
+            val leftoverTmps = dir.listFiles { f -> f.name.endsWith(".tmp") }.orEmpty()
+            assertTrue("No stray .tmp files should remain", leftoverTmps.isEmpty())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

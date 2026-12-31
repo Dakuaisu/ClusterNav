@@ -475,6 +475,7 @@ fun RideRecapDetailScreen(
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var hideEndsOnExport by remember { mutableStateOf(true) }
     var choosingSaveTrim by remember { mutableStateOf(false) }
+    var exportingPicture by remember { mutableStateOf(false) }
 
     val speeds = remember(track) { track?.points?.mapNotNull { it.speedMps?.times(3.6) }.orEmpty() }
     val altitudes = remember(track) { track?.points?.mapNotNull { it.altitudeMetres }.orEmpty() }
@@ -565,12 +566,23 @@ fun RideRecapDetailScreen(
 
             if (ride != null) {
                 Button(
+                    enabled = !exportingPicture,
                     onClick = {
+                        if (exportingPicture) return@Button
+                        exportingPicture = true
                         scope.launch {
-                            val file = withContext(Dispatchers.Default) {
-                                RideRecapCardRenderer.renderPng(context, ride, track)
+                            try {
+                                runCatching {
+                                    val file = withContext(Dispatchers.Default) {
+                                        RideRecapCardRenderer.renderPng(context, ride, track)
+                                    }
+                                    shareFile(context, file, "image/png", "Share ride picture")
+                                }.onFailure {
+                                    statusMessage = "Couldn't export ride picture."
+                                }
+                            } finally {
+                                exportingPicture = false
                             }
-                            shareFile(context, file, "image/png", "Share ride picture")
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
@@ -603,9 +615,13 @@ fun RideRecapDetailScreen(
                         } else {
                             GPXExport.trimmedRide(track.coordinates, track.gapIndices)
                         }
-                        val file = File(File(context.cacheDir, "shares").apply { mkdirs() }, "ClusterNav-ride.gpx")
-                        SafeFileIO.writeWithTempReplace(file) { it.writeText(xml) }
-                        shareFile(context, file, "application/gpx+xml", "Share GPX")
+                        runCatching {
+                            val file = File(File(context.cacheDir, "shares").apply { mkdirs() }, "ClusterNav-ride.gpx")
+                            SafeFileIO.writeWithTempReplace(file) { it.writeText(xml) }
+                            shareFile(context, file, "application/gpx+xml", "Share GPX")
+                        }.onFailure {
+                            statusMessage = "Couldn't export GPX file."
+                        }
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Export GPX") }

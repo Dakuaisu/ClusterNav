@@ -9,6 +9,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
 object SafeFileIO {
+    private val moveLock = Any()
 
     fun writeTextAtomic(target: File, content: String) {
         writeBytesAtomic(target, content.toByteArray(Charsets.UTF_8))
@@ -90,10 +91,12 @@ object SafeFileIO {
         if (parent != null && !parent.exists() && !parent.mkdirs()) {
             throw IOException("Could not create directory: ${parent.path}")
         }
-        val tmp = File(parent, "${target.name}.tmp")
+        val tmp = File.createTempFile("tmp-${target.name}.", ".tmp", parent)
         try {
             write(tmp)
-            moveReplaceAtomic(tmp, target)
+            synchronized(moveLock) {
+                moveReplaceAtomic(tmp, target)
+            }
         } catch (e: Throwable) {
             tmp.delete()
             throw e
