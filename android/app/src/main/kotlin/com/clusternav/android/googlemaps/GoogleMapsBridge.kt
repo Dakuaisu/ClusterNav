@@ -21,6 +21,7 @@ import com.clusternav.core.googlemaps.TurnIconMatcher
 import com.clusternav.core.googlemaps.TurnIconTemplate
 import com.clusternav.core.protocol.Maneuver
 import com.clusternav.core.guidance.DrivingSide
+import com.clusternav.core.guidance.LocationAdmission
 import com.clusternav.core.navigation.NavigationMode
 import com.clusternav.core.navigation.NavigationSource
 import com.clusternav.core.navigation.NavigationSourceState
@@ -142,7 +143,9 @@ class GoogleMapsBridge(
     private var generation = RouteGeneration(0)
     private var activeNavNotificationKey: String? = null
     private var lastRawNotification: RawNavigationNotification? = null
+    private var lastClearCause: GoogleMapsClearCause? = null
     private var listenerInterrupted = false
+    private val captureIoLock = Any()
 
     override fun start() {
         if (isOtherModeActive()) {
@@ -206,26 +209,48 @@ class GoogleMapsBridge(
             clearDashboard(GoogleMapsClearCause.LISTENER_DISCONNECTED)
             return
         }
-        val match = activeItems.firstNotNullOfOrNull { item ->
+        var turnMatch: Pair<ExtractedNotification, GoogleMapsParseResult.Turn>? = null
+        var firstClear: Pair<ExtractedNotification, GoogleMapsParseResult.Clear>? = null
+        for (item in activeItems) {
             val parsed = GoogleMapsNotificationParser.parse(
                 notification = item.raw,
                 drivingSide = drivingSideProvider(),
                 timeZone = TimeZone.getDefault(),
                 iconMatcher = iconMatcher
             )
-            if (parsed is GoogleMapsParseResult.Turn) item to parsed else null
+            when (parsed) {
+                is GoogleMapsParseResult.Turn -> {
+                    turnMatch = item to parsed
+                    break
+                }
+                is GoogleMapsParseResult.Clear -> {
+                    if (firstClear == null) firstClear = item to parsed
+                }
+                GoogleMapsParseResult.Ignored -> Unit
+            }
         }
-        if (match == null) {
-            if (lastRawNotification != null || freshnessGuard.hasActiveTurn) {
-                lastRawNotification = null
-                clearDashboard(GoogleMapsClearCause.REMOVED)
+        if (turnMatch != null) {
+            val (item, turnResult) = turnMatch
+            lastRawNotification = item.raw
+            activeNavNotificationKey = item.raw.notificationKey
+            publishTurn(item.raw.notificationKey, item.raw.postedAtWallMs, turnResult)
+            return
+        }
+        if (firstClear != null) {
+            // Preserve freshnessGuard on transient Clear so stale turns cannot revive later.
+            val (item, clearResult) = firstClear
+            lastRawNotification = item.raw
+            if (lastClearCause != clearResult.cause) {
+                clearDashboard(clearResult.cause)
             }
             return
         }
-        val (item, turnResult) = match
-        lastRawNotification = item.raw
-        activeNavNotificationKey = item.raw.notificationKey
-        publishTurn(item.raw.notificationKey, item.raw.postedAtWallMs, turnResult)
+        if (lastRawNotification != null || freshnessGuard.hasActiveTurn || activeNavNotificationKey != null) {
+            freshnessGuard.clear()
+            activeNavNotificationKey = null
+            lastRawNotification = null
+            clearDashboard(GoogleMapsClearCause.REMOVED)
+        }
     }
 
     fun setCaptureEnabled(enabled: Boolean) {
@@ -408,36 +433,51 @@ class GoogleMapsBridge(
         }
     }
 
-    fun exportCaptureBundle(): File? = synchronized(captureLock) {
-        flushCaptureNowLocked(captureGeneration)
-        val jsonl = captureFile.takeIf { it.exists() && it.length() > 0L }
-        val hasLabels = labelsFile.exists() && labelsFile.length() > 0L
-        val pngFiles = captureIconsDir.listFiles { f -> f.isFile && f.extension == "png" }.orEmpty()
-        if (jsonl == null && !hasLabels && pngFiles.isEmpty()) return@synchronized null
-
-        captureShareDir.mkdirs()
-        ZipOutputStream(FileOutputStream(captureShareTmp)).use { zip ->
-            if (jsonl != null && jsonl.exists()) {
-                zip.putNextEntry(ZipEntry("capture.jsonl"))
-                jsonl.inputStream().use { it.copyTo(zip) }
-                zip.closeEntry()
-            }
-            zip.putNextEntry(ZipEntry("icon-labels.json"))
-            val labelsText = if (labelsFile.exists()) {
-                labelsFile.readText()
+    fun exportCaptureBundle(): File? {
+        val (jsonlText, labelsText, pngFiles) = synchronized(captureLock) {
+            val pendingFlushText = if (captureDirty || !captureFile.exists()) {
+                captureDirty = false
+                captureBuffer.exportJsonLines()
             } else {
-                json.encodeToString(ListSerializer(TurnIconTemplate.serializer()), userTemplates)
+                null
             }
-            zip.write(labelsText.toByteArray(Charsets.UTF_8))
-            zip.closeEntry()
-            for (png in pngFiles) {
-                zip.putNextEntry(ZipEntry("icons/${png.name}"))
-                png.inputStream().use { it.copyTo(zip) }
-                zip.closeEntry()
-            }
+            val labelsSnapshot = json.encodeToString(ListSerializer(TurnIconTemplate.serializer()), userTemplates.toList())
+            val iconFiles = captureIconsDir.listFiles { f -> f.isFile && f.extension == "png" }.orEmpty().toList()
+            Triple(pendingFlushText, labelsSnapshot, iconFiles)
         }
-        moveReplace(captureShareTmp, captureShareZip)
-        captureShareZip
+        return synchronized(captureIoLock) {
+            if (!jsonlText.isNullOrEmpty()) {
+                writeAtomicText(captureFile, jsonlText)
+            }
+            val jsonl = captureFile.takeIf { it.exists() && it.length() > 0L }
+            val hasLabels = labelsFile.exists() && labelsFile.length() > 0L
+            if (jsonl == null && !hasLabels && pngFiles.isEmpty()) return@synchronized null
+
+            captureShareDir.mkdirs()
+            ZipOutputStream(FileOutputStream(captureShareTmp)).use { zip ->
+                if (jsonl != null && jsonl.exists()) {
+                    zip.putNextEntry(ZipEntry("capture.jsonl"))
+                    jsonl.inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
+                zip.putNextEntry(ZipEntry("icon-labels.json"))
+                val effectiveLabels = if (labelsFile.exists()) {
+                    labelsFile.readText()
+                } else {
+                    labelsText
+                }
+                zip.write(effectiveLabels.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+                for (png in pngFiles) {
+                    if (!png.exists()) continue
+                    zip.putNextEntry(ZipEntry("icons/${png.name}"))
+                    png.inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
+            }
+            moveReplace(captureShareTmp, captureShareZip)
+            captureShareZip
+        }
     }
 
     fun clearCapture() {
@@ -549,10 +589,11 @@ class GoogleMapsBridge(
 
     private fun publishTurn(notificationKey: String?, postedAtWallMs: Long, result: GoogleMapsParseResult.Turn) {
         val currentSession = session ?: return
-        val fix = locationSource?.latestFix?.value
-        val fixCoord = fix?.sample?.coordinate
-        val fixAcc = fix?.sample?.horizontalAccuracy
         val now = clock.now
+        val fix = locationSource?.latestFix?.value
+        val freshFix = fix?.takeIf { now < it.expiresAt && (now - it.measuredAt) <= LocationAdmission.MAX_AGE }
+        val fixCoord = freshFix?.sample?.coordinate
+        val fixAcc = freshFix?.sample?.horizontalAccuracy
         val postedAge = if (postedAtWallMs > 0L) {
             (clock.wallNowMs - postedAtWallMs).coerceAtLeast(0L).milliseconds
         } else {
@@ -564,6 +605,7 @@ class GoogleMapsBridge(
             clearDashboard(staleCause)
             return
         }
+        lastClearCause = null
         val snapshot = result.parsed.toSnapshot(currentSession, generation, now, now)
         activeNavNotificationKey = notificationKey
         coordinator.receive(snapshot)
@@ -606,6 +648,7 @@ class GoogleMapsBridge(
 
     private fun clearDashboard(cause: GoogleMapsClearCause) {
         val currentSession = session ?: return
+        lastClearCause = cause
         val now = clock.now
         val clearState = if (cause == GoogleMapsClearCause.REMOVED || cause == GoogleMapsClearCause.NOT_ONGOING) {
             NavigationState.Idle

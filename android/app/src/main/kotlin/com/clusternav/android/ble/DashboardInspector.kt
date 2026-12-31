@@ -121,8 +121,16 @@ class DashboardInspector(
                         runCatching { g.close() }
                         return@launch
                     }
+                    if (active == null) this@DashboardInspector.gatt = g
                     if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
-                        if (!g.requestMtu(185)) g.discoverServices()
+                        val mtuOk = runCatching { g.requestMtu(185) }.getOrDefault(false)
+                        if (!mtuOk) {
+                            val discoverOk = runCatching { g.discoverServices() }.getOrDefault(false)
+                            if (!discoverOk) {
+                                closeGatt()
+                                _step.value = Step.Failed("Couldn't read its Bluetooth services.")
+                            }
+                        }
                     } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                         if (_step.value == Step.Reading) {
                             closeGatt()
@@ -134,21 +142,29 @@ class DashboardInspector(
 
             override fun onMtuChanged(g: BluetoothGatt, newMtu: Int, status: Int) {
                 scope.launch {
-                    if (epoch != readEpoch || g !== this@DashboardInspector.gatt) {
+                    val active = this@DashboardInspector.gatt
+                    if (epoch != readEpoch || (active != null && g !== active)) {
                         runCatching { g.close() }
                         return@launch
                     }
+                    if (active == null) this@DashboardInspector.gatt = g
                     if (status == BluetoothGatt.GATT_SUCCESS) mtu = newMtu
-                    g.discoverServices()
+                    val discoverOk = runCatching { g.discoverServices() }.getOrDefault(false)
+                    if (!discoverOk) {
+                        closeGatt()
+                        _step.value = Step.Failed("Couldn't read its Bluetooth services.")
+                    }
                 }
             }
 
             override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
                 scope.launch {
-                    if (epoch != readEpoch || g !== this@DashboardInspector.gatt) {
+                    val active = this@DashboardInspector.gatt
+                    if (epoch != readEpoch || (active != null && g !== active)) {
                         runCatching { g.close() }
                         return@launch
                     }
+                    if (active == null) this@DashboardInspector.gatt = g
                     if (status != BluetoothGatt.GATT_SUCCESS) {
                         closeGatt()
                         _step.value = Step.Failed("Couldn't read its Bluetooth services.")
@@ -188,6 +204,15 @@ class DashboardInspector(
             }
             return
         }
+        if (connected == null) {
+            if (epoch == readEpoch) {
+                timeoutJob?.cancel()
+                timeoutJob = null
+                closeGatt()
+                _step.value = Step.Failed("Couldn't connect to this dashboard.")
+            }
+            return
+        }
         gatt = connected
     }
 
@@ -218,6 +243,16 @@ class DashboardInspector(
     }
 
     private val scanCallback = object : ScanCallback() {
+        override fun onScanFailed(errorCode: Int) {
+            scope.launch {
+                if (_step.value != Step.Scanning) return@launch
+                timeoutJob?.cancel()
+                timeoutJob = null
+                stopScanOnly()
+                _step.value = Step.Failed("Couldn't start scanning for dashboards (error $errorCode).")
+            }
+        }
+
         @SuppressLint("MissingPermission")
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             val device = result.device ?: return

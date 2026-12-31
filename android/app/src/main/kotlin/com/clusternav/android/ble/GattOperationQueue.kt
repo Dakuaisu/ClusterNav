@@ -100,6 +100,9 @@ class GattOperationQueue(
     val isBusy: Boolean
         get() = inFlight != null || pending.isNotEmpty()
 
+    fun hasActiveOrQueued(kind: GattOp.Kind): Boolean =
+        inFlight?.kind == kind || pending.any { it.kind == kind }
+
     val nextDeadline: MonotonicInstant?
         get() {
             val op = inFlight ?: return null
@@ -113,11 +116,19 @@ class GattOperationQueue(
      */
     fun tryDispatchImmediate(op: GattOp): Boolean {
         if (isBusy) return false
-        val started = runCatching { op.start() }.getOrDefault(false)
-        if (!started) return false
         inFlight = op
         inFlightStartedAt = clock.now
-        onOpStarted()
+        val started = runCatching { op.start() }.getOrDefault(false)
+        if (!started) {
+            if (inFlight === op) {
+                inFlight = null
+                inFlightStartedAt = null
+            }
+            return false
+        }
+        if (inFlight === op) {
+            onOpStarted()
+        }
         return true
     }
 
@@ -127,46 +138,58 @@ class GattOperationQueue(
      */
     fun enqueue(op: GattOp): Boolean {
         if (inFlight == null && pending.isEmpty()) {
-            val started = runCatching { op.start() }.getOrDefault(false)
-            if (!started) return false
             inFlight = op
             inFlightStartedAt = clock.now
-            onOpStarted()
+            val started = runCatching { op.start() }.getOrDefault(false)
+            if (!started) {
+                if (inFlight === op) {
+                    inFlight = null
+                    inFlightStartedAt = null
+                }
+                return false
+            }
+            if (inFlight === op) {
+                onOpStarted()
+            }
             return true
         }
         pending.addLast(op)
         return true
     }
 
-    fun completeWrite(uuid: String): GattOp.WriteCharacteristic? =
-        completeIf { it is GattOp.WriteCharacteristic && BluetoothUuid.matches(it.uuid, uuid) }
+    fun completeWrite(uuid: String, drain: Boolean = true): GattOp.WriteCharacteristic? =
+        completeIf(drain) { it is GattOp.WriteCharacteristic && BluetoothUuid.matches(it.uuid, uuid) }
             as? GattOp.WriteCharacteristic
 
-    fun completeRead(uuid: String): GattOp.ReadCharacteristic? =
-        completeIf { it is GattOp.ReadCharacteristic && BluetoothUuid.matches(it.uuid, uuid) }
+    fun completeRead(uuid: String, drain: Boolean = true): GattOp.ReadCharacteristic? =
+        completeIf(drain) { it is GattOp.ReadCharacteristic && BluetoothUuid.matches(it.uuid, uuid) }
             as? GattOp.ReadCharacteristic
 
-    fun completeDescriptorWrite(uuid: String): GattOp.WriteDescriptor? =
-        completeIf {
+    fun completeDescriptorWrite(uuid: String, drain: Boolean = true): GattOp.WriteDescriptor? =
+        completeIf(drain) {
             it is GattOp.WriteDescriptor &&
                 (uuid.isEmpty() || BluetoothUuid.matches(it.uuid, uuid))
         } as? GattOp.WriteDescriptor
 
-    fun completeMtu(): GattOp.RequestMtu? =
-        completeIf { it is GattOp.RequestMtu } as? GattOp.RequestMtu
+    fun completeMtu(drain: Boolean = true): GattOp.RequestMtu? =
+        completeIf(drain) { it is GattOp.RequestMtu } as? GattOp.RequestMtu
 
-    fun completeDiscoverServices(): GattOp.DiscoverServices? =
-        completeIf { it is GattOp.DiscoverServices } as? GattOp.DiscoverServices
+    fun completeDiscoverServices(drain: Boolean = true): GattOp.DiscoverServices? =
+        completeIf(drain) { it is GattOp.DiscoverServices } as? GattOp.DiscoverServices
 
-    fun completeReadRssi(): GattOp.ReadRemoteRssi? =
-        completeIf { it is GattOp.ReadRemoteRssi } as? GattOp.ReadRemoteRssi
+    fun completeReadRssi(drain: Boolean = true): GattOp.ReadRemoteRssi? =
+        completeIf(drain) { it is GattOp.ReadRemoteRssi } as? GattOp.ReadRemoteRssi
 
-    private fun completeIf(matches: (GattOp) -> Boolean): GattOp? {
+    fun advance() {
+        drain()
+    }
+
+    private fun completeIf(drain: Boolean, matches: (GattOp) -> Boolean): GattOp? {
         val current = inFlight ?: return null
         if (!matches(current)) return null
         inFlight = null
         inFlightStartedAt = null
-        drain()
+        if (drain) drain()
         return current
     }
 
@@ -190,12 +213,18 @@ class GattOperationQueue(
     private fun drain() {
         while (inFlight == null) {
             val next = pending.removeFirstOrNull() ?: break
+            inFlight = next
+            inFlightStartedAt = clock.now
             val started = runCatching { next.start() }.getOrDefault(false)
             if (started) {
-                inFlight = next
-                inFlightStartedAt = clock.now
-                onOpStarted()
+                if (inFlight === next) {
+                    onOpStarted()
+                }
                 return
+            }
+            if (inFlight === next) {
+                inFlight = null
+                inFlightStartedAt = null
             }
             onDeferredFailure(next)
         }

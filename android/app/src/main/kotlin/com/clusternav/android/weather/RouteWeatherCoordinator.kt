@@ -91,8 +91,9 @@ class RouteWeatherCoordinator(
     private var requestedSamples: List<WeatherSample>? = null
     private var requestId: UUID = UUID.randomUUID()
     private var refreshJob: Job? = null
+    @Volatile
     private var riding: Boolean = false
-    private val spoken = mutableSetOf<WeatherHazard>()
+    private val spoken: MutableSet<WeatherHazard> = java.util.Collections.synchronizedSet(mutableSetOf())
 
     fun update(
         points: List<Coordinate>,

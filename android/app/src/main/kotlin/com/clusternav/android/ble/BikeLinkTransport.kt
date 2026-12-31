@@ -114,10 +114,6 @@ interface BikeLinkController {
     fun rawWrite(bytes: ByteArray, uuid: String, withResponse: Boolean): String?
 }
 
-interface GattWriteCallback {
-    fun onCharacteristicWrite(uuid: String, success: Boolean)
-}
-
 fun writeModeLabel(mode: WriteMode): String = when (mode) {
     WriteMode.WITH_RESPONSE -> "Acknowledged"
     WriteMode.WITHOUT_RESPONSE -> "Without response"

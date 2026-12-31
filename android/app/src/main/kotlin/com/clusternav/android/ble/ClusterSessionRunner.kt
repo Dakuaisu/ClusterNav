@@ -126,6 +126,7 @@ class ClusterSessionRunner(
         if (next.isNotEmpty()) {
             stepTimer?.cancel()
             stepTimer = null
+            steps.removeAll { it is ClusterStep.Timer }
         }
         run(next)
     }
@@ -155,7 +156,8 @@ class ClusterSessionRunner(
         val runEpoch = epoch
         when (step) {
             is ClusterStep.Listen -> {
-                if (port.characteristicProperties(step.characteristic) == null) {
+                val props = port.characteristicProperties(step.characteristic)
+                if (props == null || CharacteristicProperties.NOTIFY !in props) {
                     onIncompatible(BikeLinkFailure.CharacteristicNotFound(step.characteristic))
                     return
                 }
@@ -165,7 +167,8 @@ class ClusterSessionRunner(
                 }
             }
             is ClusterStep.Read -> {
-                if (port.characteristicProperties(step.characteristic) == null) {
+                val props = port.characteristicProperties(step.characteristic)
+                if (props == null || CharacteristicProperties.READ !in props) {
                     onIncompatible(BikeLinkFailure.CharacteristicNotFound(step.characteristic))
                     return
                 }
@@ -226,6 +229,7 @@ class ClusterSessionRunner(
             is ClusterStep.Ready -> {
                 stepTimer?.cancel()
                 stepTimer = null
+                steps.removeAll { it is ClusterStep.Timer }
                 isReady = true
                 onReady()
             }

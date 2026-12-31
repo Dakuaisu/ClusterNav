@@ -231,6 +231,10 @@ class GoogleMapsPollingTests {
         scope.runCurrent()
         activeList = listOf(navNotification("200 m", "Turn left onto High St", clock.wallNowMs, subText = "7 min · 2.2 km · 14:30"))
         bridge.start()
+        lm.simulateLocation(makeGpsLocation(28.6000, 77.2000, clock.wallNowMs, accuracyM = 10f, elapsedNanos = baseNanos + 180_000_000_000L))
+        shadowOf(Looper.getMainLooper()).idle()
+        scope.advanceTimeBy(2_000L)
+        scope.runCurrent()
         assertTrue("Re-posting after genuine removal must show guidance", coordinator.intent is DashboardIntent.Guidance)
 
         // Move past turn -> cleared; stop/start must stay cleared.

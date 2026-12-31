@@ -1,5 +1,6 @@
 package com.clusternav.android.googlemaps
 
+import android.content.ComponentName
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.clusternav.android.ClusterNavApplication
@@ -12,13 +13,14 @@ class ClusterNotificationListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        activeInstance = this
         activeNotificationsProvider = {
             if (bridge?.isRunning?.value != true) {
                 emptyList()
             } else {
                 runCatching { activeNotifications }.getOrNull()
                     ?.filter { it.packageName == GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE }
-                    ?.map { NotificationExtractor.extract(this, it) }
+                    ?.map { NotificationExtractor.extract(this, it, includePngBytes = false) }
             }
         }
         bridge?.onListenerConnected()
@@ -32,9 +34,11 @@ class ClusterNotificationListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         sbn ?: return
         if (sbn.packageName != GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE) return
-        if (bridge?.isRunning?.value != true) return
-        val extracted = NotificationExtractor.extract(this, sbn)
-        bridge?.onNotificationPosted(extracted.raw, extracted.iconPngBytes)
+        val activeBridge = bridge ?: return
+        if (!activeBridge.isRunning.value) return
+        val includePng = activeBridge.captureEnabled.value
+        val extracted = NotificationExtractor.extract(this, sbn, includePngBytes = includePng)
+        activeBridge.onNotificationPosted(extracted.raw, extracted.iconPngBytes)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
@@ -43,12 +47,29 @@ class ClusterNotificationListener : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
-        activeNotificationsProvider = null
+        if (activeInstance === this) {
+            activeInstance = null
+            activeNotificationsProvider = null
+        }
         bridge?.onListenerDisconnected()
+        if (NotificationAccessHelper.isGranted(this)) {
+            runCatching { requestRebind(ComponentName(this, ClusterNotificationListener::class.java)) }
+        }
         super.onListenerDisconnected()
     }
 
+    override fun onDestroy() {
+        if (activeInstance === this) {
+            activeInstance = null
+            activeNotificationsProvider = null
+        }
+        super.onDestroy()
+    }
+
     companion object {
+        @Volatile
+        private var activeInstance: ClusterNotificationListener? = null
+
         @Volatile
         var activeNotificationsProvider: (() -> List<ExtractedNotification>?)? = null
     }

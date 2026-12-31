@@ -49,6 +49,10 @@ class HandlebarCoordinator(
     val usesDashboardButtons: StateFlow<Boolean> = _usesDashboardButtons.asStateFlow()
 
     var learningMode: Boolean = false
+        set(value) {
+            if (field && !value) linkLost()
+            field = value
+        }
     var isOnRide: () -> Boolean = { false }
     var isTypingText: () -> Boolean = { false }
     var onAction: ((RiderAction) -> Unit)? = null
@@ -61,6 +65,15 @@ class HandlebarCoordinator(
 
     fun handleKeyEvent(event: KeyEvent): Boolean {
         if (event.isShiftPressed || event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) {
+            if (event.action == KeyEvent.ACTION_UP) {
+                val button = buttonForKeyCode(event.keyCode)
+                if (button != null) {
+                    recognizer.cancel(button)
+                    schedulePollIfNeeded()
+                } else {
+                    linkLost()
+                }
+            }
             return false
         }
         if (!learningMode && isTypingText()) {
@@ -68,6 +81,7 @@ class HandlebarCoordinator(
             return false
         }
         if (!learningMode && !isOnRide()) {
+            linkLost()
             return false
         }
         val button = buttonForKeyCode(event.keyCode) ?: return false
@@ -82,7 +96,12 @@ class HandlebarCoordinator(
                 true
             }
             KeyEvent.ACTION_UP -> {
-                processEvent(HandlebarEvent(button, HandlebarEvent.Kind.Up))
+                if (event.isCanceled) {
+                    recognizer.cancel(button)
+                    schedulePollIfNeeded()
+                } else {
+                    processEvent(HandlebarEvent(button, HandlebarEvent.Kind.Up))
+                }
                 true
             }
             else -> false
@@ -94,7 +113,10 @@ class HandlebarCoordinator(
             linkLost()
             return
         }
-        if (!learningMode && (!_usesDashboardButtons.value || !isOnRide())) return
+        if (!learningMode && (!_usesDashboardButtons.value || !isOnRide())) {
+            linkLost()
+            return
+        }
         processEvent(event)
     }
 

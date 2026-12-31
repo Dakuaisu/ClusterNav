@@ -17,32 +17,41 @@ class TripperGattServer(
     private val context: Context,
     private val onWrite: (ByteArray) -> Unit
 ) {
+    @Volatile
     private var server: BluetoothGattServer? = null
 
     @SuppressLint("MissingPermission")
     fun open() {
         if (server != null) return
         val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager ?: return
-        val gattServer = manager.openGattServer(context, object : BluetoothGattServerCallback() {
-            override fun onCharacteristicWriteRequest(
-                device: BluetoothDevice,
-                requestId: Int,
-                characteristic: BluetoothGattCharacteristic,
-                preparedWrite: Boolean,
-                responseNeeded: Boolean,
-                offset: Int,
-                value: ByteArray?
-            ) {
-                if (value != null && characteristic.uuid.toString().equals(ANSWER_CHARACTERISTIC, ignoreCase = true)) {
-                    onWrite(value.copyOf())
-                }
-                if (responseNeeded) {
-                    runCatching {
-                        server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, value)
+        val gattServer = runCatching {
+            manager.openGattServer(context, object : BluetoothGattServerCallback() {
+                override fun onCharacteristicWriteRequest(
+                    device: BluetoothDevice,
+                    requestId: Int,
+                    characteristic: BluetoothGattCharacteristic,
+                    preparedWrite: Boolean,
+                    responseNeeded: Boolean,
+                    offset: Int,
+                    value: ByteArray?
+                ) {
+                    var status = BluetoothGatt.GATT_SUCCESS
+                    try {
+                        if (value != null && characteristic.uuid.toString().equals(ANSWER_CHARACTERISTIC, ignoreCase = true)) {
+                            onWrite(value.copyOf())
+                        }
+                    } catch (_: Throwable) {
+                        status = BluetoothGatt.GATT_FAILURE
+                    } finally {
+                        if (responseNeeded) {
+                            runCatching {
+                                server?.sendResponse(device, requestId, status, offset, value)
+                            }
+                        }
                     }
                 }
-            }
-        }) ?: return
+            })
+        }.getOrNull() ?: return
         val service = BluetoothGattService(UUID.fromString(SERVICE_UUID), BluetoothGattService.SERVICE_TYPE_PRIMARY)
         val characteristic = BluetoothGattCharacteristic(
             UUID.fromString(ANSWER_CHARACTERISTIC),
@@ -50,8 +59,14 @@ class TripperGattServer(
             BluetoothGattCharacteristic.PERMISSION_WRITE
         )
         service.addCharacteristic(characteristic)
-        gattServer.addService(service)
+        // Assign before addService so Binder callbacks arriving immediately can respond.
         server = gattServer
+        val added = runCatching { gattServer.addService(service) }.getOrDefault(false)
+        if (!added) {
+            server = null
+            runCatching { gattServer.clearServices() }
+            runCatching { gattServer.close() }
+        }
     }
 
     @SuppressLint("MissingPermission")

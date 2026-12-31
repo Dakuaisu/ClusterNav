@@ -222,6 +222,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     }
 
     override fun onStop() {
+        container.handlebarCoordinator.linkLost()
         container.isAppInForeground = false
         container.locationSource.setForeground(false)
         container.documentVault.sceneChanged(active = false, background = true)
@@ -229,6 +230,13 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             container.currentActivityRef = null
         }
         super.onStop()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) {
+            container.handlebarCoordinator.linkLost()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -102,12 +102,15 @@ class RoadAlertsCoordinator(
     private var planner = RoadAlertPlanner<Long>(leastLead = 150.0)
     private var candidates = emptyList<HazardRecord>()
     private val pending = mutableListOf<HazardRecord>()
+    @Volatile
     private var currentRecords = emptyList<HazardRecord>()
     private var centre: Coordinate? = null
+    @Volatile
     private var latest: Pair<LocationSample, Pair<RouteLine, Double>?>? = null
     private var loadJob: Job? = null
     private var expiryJob: Job? = null
     private var generation = 0
+    @Volatile
     private var lastSpoken: MonotonicInstant? = null
 
     fun setSpeedBreakers(enabled: Boolean) {

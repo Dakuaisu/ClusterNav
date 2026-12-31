@@ -24,7 +24,7 @@ data class ExtractedNotification(
 object NotificationExtractor {
     private const val ICON_EXPORT_SIZE = 64
 
-    fun extract(context: Context, sbn: StatusBarNotification): ExtractedNotification {
+    fun extract(context: Context, sbn: StatusBarNotification, includePngBytes: Boolean = true): ExtractedNotification {
         val notification = sbn.notification ?: return ExtractedNotification(
             RawNavigationNotification(
                 packageName = sbn.packageName,
@@ -39,7 +39,8 @@ object NotificationExtractor {
             notificationKey = sbn.key,
             postedAtWallMs = sbn.postTime,
             notification = notification,
-            sbnOngoing = sbn.isOngoing
+            sbnOngoing = sbn.isOngoing,
+            includePngBytes = includePngBytes
         )
     }
 
@@ -49,7 +50,8 @@ object NotificationExtractor {
         notificationKey: String?,
         postedAtWallMs: Long,
         notification: Notification,
-        sbnOngoing: Boolean = false
+        sbnOngoing: Boolean = false,
+        includePngBytes: Boolean = true
     ): ExtractedNotification {
         val extras = notification.extras
         val isPromoted = if (Build.VERSION.SDK_INT >= 36) {
@@ -68,10 +70,10 @@ object NotificationExtractor {
         }
 
         var progress: Int? = extras?.let {
-            if (it.containsKey(Notification.EXTRA_PROGRESS)) it.getInt(Notification.EXTRA_PROGRESS) else null
+            runCatching { if (it.containsKey(Notification.EXTRA_PROGRESS)) it.getInt(Notification.EXTRA_PROGRESS) else null }.getOrNull()
         }
         var progressMax: Int? = extras?.let {
-            if (it.containsKey(Notification.EXTRA_PROGRESS_MAX)) it.getInt(Notification.EXTRA_PROGRESS_MAX) else null
+            runCatching { if (it.containsKey(Notification.EXTRA_PROGRESS_MAX)) it.getInt(Notification.EXTRA_PROGRESS_MAX) else null }.getOrNull()
         }
         var progressTrackerIcon: Icon? = null
         if (Build.VERSION.SDK_INT >= 36) {
@@ -87,48 +89,60 @@ object NotificationExtractor {
 
         val largeIconDrawable = loadLargeIconDrawable(context, packageName, notification, progressTrackerIcon)
         val bitmap = largeIconDrawable?.let { renderToSquareBitmap(it, ICON_EXPORT_SIZE) }
-        val glyph = bitmap?.let { bmp ->
-            val pixels = IntArray(bmp.width * bmp.height)
-            bmp.getPixels(pixels, 0, bmp.width, 0, 0, bmp.width, bmp.height)
-            TurnIconGlyph.fromArgb(bmp.width, bmp.height, pixels)
-        }
-        val pngBytes = bitmap?.let { bmp ->
-            runCatching {
-                ByteArrayOutputStream().use { out ->
-                    if (bmp.compress(Bitmap.CompressFormat.PNG, 100, out)) out.toByteArray() else null
+        var glyph: TurnIconGlyph? = null
+        var pngBytes: ByteArray? = null
+        if (bitmap != null) {
+            try {
+                val pixels = IntArray(bitmap.width * bitmap.height)
+                bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                glyph = TurnIconGlyph.fromArgb(bitmap.width, bitmap.height, pixels)
+                if (includePngBytes) {
+                    pngBytes = runCatching {
+                        ByteArrayOutputStream().use { out ->
+                            if (bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) out.toByteArray() else null
+                        }
+                    }.getOrNull()
                 }
-            }.getOrNull()
+            } finally {
+                bitmap.recycle()
+            }
         }
 
-        val textLines = extras?.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
-            ?.mapNotNull { it?.toString()?.takeIf(String::isNotBlank) }
-            .orEmpty()
+        val textLines = extras?.let {
+            runCatching {
+                it.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+                    ?.mapNotNull { line -> line?.toString()?.takeIf(String::isNotBlank) }
+            }.getOrNull()
+        }.orEmpty()
 
         val raw = RawNavigationNotification(
             packageName = packageName,
             postedAtWallMs = postedAtWallMs,
             isOngoing = isOngoing,
-            title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
-            text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
-            subText = extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
-            bigText = extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString(),
-            infoText = extras?.getCharSequence(Notification.EXTRA_INFO_TEXT)?.toString(),
+            title = safeCharSequence(extras, Notification.EXTRA_TITLE),
+            text = safeCharSequence(extras, Notification.EXTRA_TEXT),
+            subText = safeCharSequence(extras, Notification.EXTRA_SUB_TEXT),
+            bigText = safeCharSequence(extras, Notification.EXTRA_BIG_TEXT),
+            infoText = safeCharSequence(extras, Notification.EXTRA_INFO_TEXT),
             contentDescription = notification.tickerText?.toString(),
             notificationKey = notificationKey,
             category = notification.category,
             channelId = notification.channelId,
-            titleBig = extras?.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString(),
-            summaryText = extras?.getCharSequence(Notification.EXTRA_SUMMARY_TEXT)?.toString(),
+            titleBig = safeCharSequence(extras, Notification.EXTRA_TITLE_BIG),
+            summaryText = safeCharSequence(extras, Notification.EXTRA_SUMMARY_TEXT),
             textLines = textLines,
             shortCriticalText = shortCriticalText,
             isPromotedOngoing = isPromoted,
-            template = extras?.getString(Notification.EXTRA_TEMPLATE),
+            template = extras?.let { runCatching { it.getString(Notification.EXTRA_TEMPLATE) }.getOrNull() },
             progress = progress,
             progressMax = progressMax,
             iconGlyph = glyph
         )
         return ExtractedNotification(raw = raw, iconPngBytes = pngBytes)
     }
+
+    private fun safeCharSequence(extras: android.os.Bundle?, key: String): String? =
+        extras?.let { runCatching { it.getCharSequence(key)?.toString() }.getOrNull() }
 
     private fun loadLargeIconDrawable(
         context: Context,
@@ -173,19 +187,35 @@ object NotificationExtractor {
 
     private fun renderToSquareBitmap(drawable: Drawable, targetSize: Int): Bitmap? = runCatching {
         if (drawable is BitmapDrawable && drawable.bitmap != null && !drawable.bitmap.isRecycled) {
-            val src = drawable.bitmap
-            val maxDim = max(src.width, src.height)
+            val rawSrc = drawable.bitmap
+            val maxDim = max(rawSrc.width, rawSrc.height)
             if (maxDim <= 0) return null
-            val scale = targetSize.toFloat() / maxDim.toFloat()
-            val w = (src.width * scale).toInt().coerceAtLeast(1)
-            val h = (src.height * scale).toInt().coerceAtLeast(1)
-            val out = createBitmap(targetSize, targetSize)
-            val canvas = Canvas(out)
-            val left = (targetSize - w) / 2
-            val top = (targetSize - h) / 2
-            val scaled = if (w == src.width && h == src.height) src else Bitmap.createScaledBitmap(src, w, h, true)
-            canvas.drawBitmap(scaled, left.toFloat(), top.toFloat(), null)
-            return out
+            val needsCopy = rawSrc.config == Bitmap.Config.HARDWARE
+            val src = if (needsCopy) rawSrc.copy(Bitmap.Config.ARGB_8888, false) ?: return null else rawSrc
+            var scaled: Bitmap? = null
+            try {
+                val scale = targetSize.toFloat() / maxDim.toFloat()
+                val w = (src.width * scale).toInt().coerceAtLeast(1)
+                val h = (src.height * scale).toInt().coerceAtLeast(1)
+                val out = createBitmap(targetSize, targetSize)
+                val canvas = Canvas(out)
+                val left = (targetSize - w) / 2
+                val top = (targetSize - h) / 2
+                val drawn = if (w == src.width && h == src.height) {
+                    src
+                } else {
+                    Bitmap.createScaledBitmap(src, w, h, true).also { scaled = it }
+                }
+                canvas.drawBitmap(drawn, left.toFloat(), top.toFloat(), null)
+                return out
+            } finally {
+                if (scaled !== null && scaled !== src && scaled !== rawSrc) {
+                    scaled?.recycle()
+                }
+                if (needsCopy && src !== rawSrc) {
+                    src.recycle()
+                }
+            }
         }
         val out = createBitmap(targetSize, targetSize)
         val canvas = Canvas(out)

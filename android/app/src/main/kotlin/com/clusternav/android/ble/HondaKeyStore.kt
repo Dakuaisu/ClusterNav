@@ -8,7 +8,10 @@ import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.security.InvalidKeyException
 import java.security.KeyStore
+import java.security.KeyStoreException
+import java.security.UnrecoverableKeyException
 import java.util.Locale
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -22,38 +25,41 @@ class HondaKeyStore(context: Context) {
     private val _problem = MutableStateFlow<String?>(null)
     val problem: StateFlow<String?> = _problem.asStateFlow()
 
+    @Synchronized
     fun load(deviceId: String): ByteArray? {
         val name = keyName(deviceId)
-        val encoded = prefs.getString(name, null)
-        if (encoded != null) {
-            val decrypted = runCatching {
-                val combined = Base64.decode(encoded, Base64.NO_WRAP)
-                if (combined.size <= 12) return@runCatching null
-                val iv = combined.copyOfRange(0, 12)
-                val cipherText = combined.copyOfRange(12, combined.size)
-                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-                cipher.init(Cipher.DECRYPT_MODE, getOrCreateMasterKey(), GCMParameterSpec(128, iv))
-                cipher.doFinal(cipherText)
-            }.getOrElse {
-                _problem.value = "Couldn't unlock the saved Honda key from Android Keystore."
-                null
-            }
-            if (decrypted != null) return decrypted
+        inMemoryFallback[name]?.let { return it.copyOf() }
+        val encoded = prefs.getString(name, null) ?: return null
+        val decrypted = runCatching {
+            val combined = Base64.decode(encoded, Base64.NO_WRAP)
+            if (combined.size <= 12) return@runCatching null
+            val iv = combined.copyOfRange(0, 12)
+            val cipherText = combined.copyOfRange(12, combined.size)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateMasterKey(), GCMParameterSpec(128, iv))
+            cipher.doFinal(cipherText)
+        }.getOrElse {
+            _problem.value = "Couldn't unlock the saved Honda key from Android Keystore."
+            null
         }
-        return inMemoryFallback[name]?.copyOf()
+        if (decrypted != null) {
+            _problem.value = null
+            return decrypted
+        }
+        return null
     }
 
+    @Synchronized
     fun save(deviceId: String, key: ByteArray) {
         val name = keyName(deviceId)
         inMemoryFallback[name] = key.copyOf()
-        val ok = runCatching {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateMasterKey())
-            val encrypted = cipher.doFinal(key)
-            val combined = cipher.iv + encrypted
-            prefs.edit(commit = true) { putString(name, Base64.encodeToString(combined, Base64.NO_WRAP)) }
-            true
+        val ok = encryptAndPersist(name, key) || runCatching {
+            resetMasterKey()
+            encryptAndPersist(name, key)
         }.getOrDefault(false)
+        if (!ok) {
+            prefs.edit(commit = true) { remove(name) }
+        }
         _problem.value = if (ok) {
             null
         } else {
@@ -61,6 +67,24 @@ class HondaKeyStore(context: Context) {
         }
     }
 
+    private fun encryptAndPersist(name: String, key: ByteArray): Boolean = try {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateMasterKey())
+        val encrypted = cipher.doFinal(key)
+        val combined = cipher.iv + encrypted
+        prefs.edit(commit = true) { putString(name, Base64.encodeToString(combined, Base64.NO_WRAP)) }
+        true
+    } catch (e: InvalidKeyException) {
+        false
+    } catch (e: UnrecoverableKeyException) {
+        false
+    } catch (e: KeyStoreException) {
+        false
+    } catch (_: Exception) {
+        false
+    }
+
+    @Synchronized
     fun delete(deviceId: String) {
         val name = keyName(deviceId)
         inMemoryFallback.remove(name)
@@ -69,6 +93,13 @@ class HondaKeyStore(context: Context) {
     }
 
     private fun keyName(deviceId: String): String = "honda_${deviceId.uppercase(Locale.ROOT)}"
+
+    private fun resetMasterKey() {
+        val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+        if (ks.containsAlias(ALIAS)) {
+            ks.deleteEntry(ALIAS)
+        }
+    }
 
     private fun getOrCreateMasterKey(): SecretKey {
         val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
