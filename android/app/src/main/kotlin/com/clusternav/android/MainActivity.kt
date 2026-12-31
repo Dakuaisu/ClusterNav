@@ -180,6 +180,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         container.isAppInForeground = true
         container.locationSource.setForeground(true)
+        container.groupRide.checkConnection()
         container.bikeLink.connectRemembered(automatically = true)
     }
 

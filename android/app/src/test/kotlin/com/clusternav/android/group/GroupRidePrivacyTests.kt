@@ -217,4 +217,58 @@ class GroupRidePrivacyTests {
         assertEquals(beforeExpired, transport.sentFrames.size)
         group.leaveGroup()
     }
+
+    @Test
+    fun twelveHourLimitEndsGroupBeforeAnySendNoteActionOrReconnectWithoutSendingGoodbye() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        val lm = shadowOf(app.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
+        lm.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        val clock = ManualClock(initialWallMs = 1_767_000_000_000L)
+        val scope = TestScope(StandardTestDispatcher())
+        val location = AndroidLocationSource(app, clock)
+        val baseNanos = SystemClock.elapsedRealtimeNanos()
+        var fixIdx = 0
+
+        val actions: List<Pair<String, (GroupRideController, FakeGroupTransport) -> Unit>> = listOf(
+            "sendQuickNote" to { g, _ -> assertFalse(g.sendQuickNote(GroupQuickNote.WAIT)) },
+            "setMeetingPoint" to { g, _ -> g.setMeetingPoint(com.clusternav.core.destinations.Coordinate.of(28.61, 77.21)) },
+            "setMeetingPointHere" to { g, _ ->
+                fixIdx += 1
+                lm.simulateLocation(makeGpsLocation(28.61, 77.21, clock.wallNowMs - 1_000L, accuracyM = 5f, elapsedNanos = baseNanos + fixIdx * 10_000_000_000L))
+                shadowOf(Looper.getMainLooper()).idle()
+                assertFalse(g.setMeetingPointHere())
+            },
+            "sharePlan" to { g, _ -> g.sharePlan(listOf(com.clusternav.core.destinations.Coordinate.of(28.61, 77.21)!! to "Pass")) },
+            "setRole" to { g, _ -> g.setRole(GroupMessage.Role.LEAD) },
+            "onConnected" to { _, t -> t.onConnected?.invoke() },
+            "onConnecting" to { _, t -> t.onConnecting?.invoke() },
+            "onVersion" to { _, t -> t.onVersion?.invoke(2) },
+            "checkConnection" to { g, _ -> g.checkConnection() }
+        )
+
+        for ((label, trigger) in actions) {
+            val transport = FakeGroupTransport()
+            val group = GroupRideController(
+                context = app,
+                clock = clock,
+                location = location,
+                voice = AndroidVoiceGuide(app, clock, speechSink = { _, _ -> }, stopSink = {}),
+                scope = scope,
+                relayHost = "relay.example",
+                transportOverride = transport,
+                storageDir = File(app.noBackupFilesDir, "grp-exp-$label-${UUID.randomUUID()}")
+            )
+            group.startGroup(GroupInvite.generate(), name = "Asha")
+            assertTrue("$label should start active", group.ui.value.active)
+            // Advance past 12 h WITHOUT running startLoop tick yet.
+            clock.advance(12.hours + 1.seconds)
+            transport.sentFrames.clear()
+            trigger(group, transport)
+            assertFalse("$label past 12 h must end the group immediately", group.ui.value.active)
+            assertNull("$label past 12 h must clear rejoinable membership", group.ui.value.rejoinable)
+            assertEquals("$label past 12 h must send ZERO frames (not even goodbye)", 0, transport.sentFrames.size)
+            assertEquals("The group ride ended after 12 hours.", group.ui.value.inviteProblem)
+        }
+    }
 }

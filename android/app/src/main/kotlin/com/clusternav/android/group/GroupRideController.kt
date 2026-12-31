@@ -172,20 +172,22 @@ class GroupRideController(
             }
         }
         transport.onConnecting = {
-            if (_ui.value.active) {
+            if (_ui.value.active && !expireIfEnded()) {
                 lastHeard = clock.now
                 _ui.value = _ui.value.copy(connection = GroupConnectionState.CONNECTING)
             }
         }
         transport.onMessage = { frame -> handleIncoming(frame) }
         transport.onGot = { id ->
-            lastHeard = clock.now
-            admitted = true
-            persistCurrentMembership()
-            prove { it.id == id }
+            if (!expireIfEnded()) {
+                lastHeard = clock.now
+                admitted = true
+                persistCurrentMembership()
+                prove { it.id == id }
+            }
         }
         transport.onVersion = {
-            if (_ui.value.active) {
+            if (_ui.value.active && !expireIfEnded()) {
                 lastHeard = clock.now
                 admitted = true
                 persistCurrentMembership()
@@ -195,12 +197,14 @@ class GroupRideController(
             }
         }
         transport.onConnected = {
-            lastHeard = clock.now
-            unproven.clear()
-            planIsKept = false
-            _ui.value = _ui.value.copy(connection = GroupConnectionState.ONLINE)
-            onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.Group(DiagnosticsLog.GroupLinkSummary.Online))
-            sendNow(keepOverride = null)
+            if (!expireIfEnded()) {
+                lastHeard = clock.now
+                unproven.clear()
+                planIsKept = false
+                _ui.value = _ui.value.copy(connection = GroupConnectionState.ONLINE)
+                onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.Group(DiagnosticsLog.GroupLinkSummary.Online))
+                sendNow(keepOverride = null)
+            }
         }
         transport.onDisconnected = { code ->
             handleDisconnect(code)
@@ -347,10 +351,31 @@ class GroupRideController(
         _ui.value = _ui.value.copy(rejoinable = null)
     }
 
+    fun checkConnection() {
+        expireIfEnded()
+    }
+
+    private fun expireIfEnded(): Boolean {
+        if (!_ui.value.active) return false
+        val limit = endsAt
+        val wallExpired = joinedAtMs > 0L && (clock.wallNowMs - joinedAtMs) >= LIFETIME_MS
+        if ((limit != null && clock.now >= limit) || wallExpired) {
+            leaveGroupInternal(sendGoodbye = false)
+            forgetRejoinable()
+            _ui.value = _ui.value.copy(inviteProblem = "The group ride ended after 12 hours.")
+            return true
+        }
+        return false
+    }
+
     fun leaveGroup() {
+        leaveGroupInternal(sendGoodbye = true)
+    }
+
+    private fun leaveGroupInternal(sendGoodbye: Boolean) {
         val current = _ui.value
         val invite = current.invite
-        if (invite != null) {
+        if (sendGoodbye && invite != null) {
             val saved = GroupMembership(
                 inviteCode = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(invite.secret),
                 riderId = riderId.toString(),
@@ -375,6 +400,9 @@ class GroupRideController(
                 transport.send(leaveMsg.sealed(invite))
             } catch (_: Exception) {
             }
+        } else {
+            rejoinableMembership = null
+            runCatching { membershipFile.delete() }
         }
         transport.disconnect()
         location.release(LocationOwner.GROUP)
@@ -411,13 +439,14 @@ class GroupRideController(
     }
 
     fun setRole(role: GroupMessage.Role?) {
+        if (expireIfEnded()) return
         _ui.value = _ui.value.copy(role = role)
         persistCurrentMembership()
         sendNow(keepOverride = false)
     }
 
     fun sendQuickNote(note: GroupQuickNote): Boolean {
-        if (!_ui.value.active) return false
+        if (!_ui.value.active || expireIfEnded()) return false
         if (_ui.value.noteIsWaiting && outgoingNote?.kind == GroupQuickNote.HELP && note != GroupQuickNote.HELP && note != GroupQuickNote.ALL_GOOD) {
             return false
         }
@@ -447,7 +476,7 @@ class GroupRideController(
     }
 
     fun setMeetingPoint(coordinate: Coordinate?) {
-        if (!_ui.value.active) return
+        if (!_ui.value.active || expireIfEnded()) return
         val meet = GroupMessage.Meet(at = coordinate, by = _ui.value.displayName, set = nextSentMs())
         roster.setMeet(meet)
         _ui.value = _ui.value.copy(meet = roster.meet, meetIsWaiting = true)
@@ -455,7 +484,7 @@ class GroupRideController(
     }
 
     fun setMeetingPointHere(): Boolean {
-        if (!_ui.value.active) return false
+        if (!_ui.value.active || expireIfEnded()) return false
         val sample = freshAdmittedSample() ?: run {
             _ui.value = _ui.value.copy(canMeetHere = false)
             return false
@@ -467,7 +496,7 @@ class GroupRideController(
     fun clearMeetingPoint() = setMeetingPoint(null)
 
     fun sharePlan(places: List<Pair<Coordinate, String>>) {
-        if (!_ui.value.active || places.isEmpty()) return
+        if (!_ui.value.active || expireIfEnded() || places.isEmpty()) return
         val plan = GroupMessage.Plan(
             places = places.take(9).map { GroupMessage.Plan.Place.create(it.first, it.second) },
             by = _ui.value.displayName,
@@ -497,13 +526,7 @@ class GroupRideController(
         loopJob?.cancel()
         loopJob = scope.launch {
             while (_ui.value.active) {
-                val limit = endsAt
-                if (limit != null && clock.now >= limit) {
-                    leaveGroup()
-                    forgetRejoinable()
-                    _ui.value = _ui.value.copy(inviteProblem = "The group ride ended after 12 hours.")
-                    return@launch
-                }
+                if (expireIfEnded()) return@launch
                 val conn = _ui.value.connection
                 val silence = clock.now - lastHeard
                 if (conn == GroupConnectionState.CONNECTING && silence > CONNECT_LIMIT) {
@@ -555,6 +578,7 @@ class GroupRideController(
     }
 
     private fun sendNow(keepOverride: Boolean?) {
+        if (expireIfEnded()) return
         val invite = _ui.value.invite ?: return
         if (transport.state.value != GroupConnectionState.ONLINE) return
         forgetOldNote()
@@ -649,6 +673,7 @@ class GroupRideController(
     }
 
     private fun handleIncoming(frame: String) {
+        if (expireIfEnded()) return
         val invite = _ui.value.invite ?: return
         val (msg, heldFor) = GroupMessage.open(frame, invite, clock.wallNowMs / 1000.0) ?: return
         if (msg.rider == riderId) return
