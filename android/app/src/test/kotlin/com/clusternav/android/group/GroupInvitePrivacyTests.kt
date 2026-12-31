@@ -33,7 +33,9 @@ class FakeGroupTransport : GroupTransportPort {
 
     val connectCalls = mutableListOf<String>()
     val sentFrames = mutableListOf<Pair<String, Boolean>>()
+    val pingCalls = mutableListOf<Int>()
     var disconnectCalls = 0
+    var dropForReconnectCalls = 0
 
     override fun connect(roomHex: String) {
         connectCalls.add(roomHex)
@@ -46,9 +48,23 @@ class FakeGroupTransport : GroupTransportPort {
         return true
     }
 
+    override fun ping(number: Int) {
+        pingCalls.add(number)
+    }
+
     override fun disconnect() {
         disconnectCalls++
         _state.value = GroupConnectionState.OFFLINE
+    }
+
+    override fun dropForReconnect() {
+        recordDropForReconnect()
+    }
+
+    fun recordDropForReconnect() {
+        dropForReconnectCalls++
+        _state.value = GroupConnectionState.OFFLINE
+        onDisconnected?.invoke(null)
     }
 
     fun deliver(frame: String) {

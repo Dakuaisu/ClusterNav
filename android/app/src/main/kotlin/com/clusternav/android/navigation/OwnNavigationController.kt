@@ -1570,6 +1570,12 @@ class OwnNavigationController(
         return voice.repeat(snap, eligible = true)
     }
 
+    fun currentRouteProgress(): Pair<RouteLine, Double>? {
+        val line = routeLine ?: return null
+        val eng = engine ?: return null
+        return if (_ui.value.phase == OwnRidePhase.NAVIGATING) line to eng.progressMetres else null
+    }
+
     fun rehearsalSteps(): List<com.clusternav.core.domain.GuidanceStep> {
         val current = _ui.value
         if (current.isSimulating) {

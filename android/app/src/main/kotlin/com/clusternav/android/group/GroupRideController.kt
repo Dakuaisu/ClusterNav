@@ -129,6 +129,7 @@ class GroupRideController(
     private var currentFix: AdmittedFix? = null
     private var lastSentMs: Long = 0L
     private var lastHeard: MonotonicInstant = clock.now
+    private var lastPing: MonotonicInstant = clock.now
     private var admitted = false
     private var returning = false
     private var outgoingNote: OutgoingNote? = null
@@ -156,6 +157,7 @@ class GroupRideController(
 
     var onHelpChanged: ((Boolean) -> Unit)? = null
     var onDiagnosticsEvent: ((DiagnosticsLog.Event) -> Unit)? = null
+    var routeProgressProvider: () -> Pair<com.clusternav.core.routing.RouteLine, Double>? = { null }
 
     init {
         location.addAdmittedFixListener { fix ->
@@ -180,6 +182,7 @@ class GroupRideController(
         }
         transport.onConnected = {
             lastHeard = clock.now
+            lastPing = clock.now
             unproven.clear()
             planIsKept = false
             _ui.value = _ui.value.copy(connection = GroupConnectionState.ONLINE)
@@ -280,6 +283,7 @@ class GroupRideController(
         sessionJoinedWallMs = clock.wallNowMs
         currentFix = null
         lastHeard = clock.now
+        lastPing = clock.now
         admitted = false
         returning = effectiveRejoin && (matchingSaved?.wasAdmitted ?: prevAdmitted)
         val effectiveRole = matchingSaved?.roleWire?.let { GroupMessage.Role.fromWire(it) } ?: _ui.value.role
@@ -480,11 +484,15 @@ class GroupRideController(
                 val conn = _ui.value.connection
                 val silence = clock.now - lastHeard
                 if (conn == GroupConnectionState.CONNECTING && silence > CONNECT_LIMIT) {
-                    transport.disconnect()
+                    transport.dropForReconnect()
                     handleDisconnect(null)
                 } else if (conn == GroupConnectionState.ONLINE && silence > SILENCE_LIMIT) {
-                    transport.disconnect()
+                    transport.dropForReconnect()
                     handleDisconnect(null)
+                } else if (conn == GroupConnectionState.ONLINE && (clock.now - lastPing) >= PING_INTERVAL) {
+                    lastPing = clock.now
+                    pings += 1
+                    transport.ping(pings)
                 }
                 roster.prune(clock.now)
                 forgetOldNote()
@@ -679,10 +687,11 @@ class GroupRideController(
         var separation: String? = null
         val warnMetres = _ui.value.warnMetres
 
+        val routeProgress = routeProgressProvider()
         for (rider in riders) {
             val pos = rider.position?.at ?: continue
             if (mySample == null) continue
-            val gap = GroupGap.compute(mySample, pos, route = null)
+            val gap = GroupGap.compute(mySample, pos, route = routeProgress)
             val distText = if (gap.metres >= 1000.0) {
                 String.format(Locale.ROOT, "%.1f km", gap.metres / 1000.0)
             } else {
@@ -715,8 +724,13 @@ class GroupRideController(
                 } else {
                     "${rider.name} is $km km behind."
                 }
+                val spanish = if (gap.side == GroupGap.Side.AHEAD) {
+                    "Estás a $km km detrás de ${rider.name}, líder."
+                } else {
+                    "${rider.name} está a $km km detrás."
+                }
                 if (warnedRiders.add(rider.id)) {
-                    voice.speakLine(separation, separation)
+                    voice.speakLine(separation, spanish)
                 }
             }
         }
@@ -782,6 +796,7 @@ class GroupRideController(
         val UNSENT_NOTE_LIFETIME: Duration = 300.seconds
         val SILENCE_LIMIT: Duration = 25.seconds
         val CONNECT_LIMIT: Duration = 12.seconds
+        val PING_INTERVAL: Duration = 10.seconds
         val APART_FOR: Duration = 15.seconds
         const val LIFETIME_MS: Long = 12L * 3_600L * 1_000L
 

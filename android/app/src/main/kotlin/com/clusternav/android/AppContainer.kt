@@ -247,6 +247,7 @@ class AppContainer(
             }
         }
         groupRide.onHelpChanged = { help -> coordinator.groupNeedsHelp = help }
+        groupRide.routeProgressProvider = { ownNavigation.currentRouteProgress() }
         bikeLink.onDashboardButton = { event -> handlebarCoordinator.handleDashboardEvent(event) }
         handlebarCoordinator.isOnRide = {
             ownNavigation.ui.value.phase == OwnRidePhase.NAVIGATING ||

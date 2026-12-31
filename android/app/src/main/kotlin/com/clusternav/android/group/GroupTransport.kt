@@ -41,6 +41,7 @@ interface GroupTransportPort {
     fun connect(roomHex: String)
     fun send(text: String, keep: Boolean = false): Boolean
     fun ping(number: Int) {}
+    fun dropForReconnect() { disconnect() }
     fun disconnect()
 }
 
@@ -96,12 +97,24 @@ class GroupTransport(
         return current.send(frame)
     }
 
+    override fun dropForReconnect() {
+        val old = socket
+        socket = null
+        old?.close(1000, "timeout")
+        relayVersion = 1
+        _state.value = GroupConnectionState.OFFLINE
+        if (!closedByUser && room != null) {
+            scheduleReconnect()
+        }
+    }
+
     override fun disconnect() {
         closedByUser = true
         reconnectJob?.cancel()
         reconnectJob = null
-        socket?.close(1000, "Leaving group")
+        val old = socket
         socket = null
+        old?.close(1000, "Leaving group")
         room = null
         relayVersion = 1
         _state.value = GroupConnectionState.OFFLINE
@@ -114,9 +127,10 @@ class GroupTransport(
         _state.value = GroupConnectionState.CONNECTING
         val url = "wss://$relayHost/v1/room/$activeRoom"
         val req = Request.Builder().url(url).build()
-        socket = client.newWebSocket(req, object : WebSocketListener() {
+        val created = client.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 scope.launch {
+                    if (webSocket !== socket) return@launch
                     attempt = 0
                     relayVersion = 1
                     _state.value = GroupConnectionState.ONLINE
@@ -127,6 +141,7 @@ class GroupTransport(
             override fun onMessage(webSocket: WebSocket, text: String) {
                 if (text.length > MAX_FRAME_BYTES) return
                 scope.launch {
+                    if (webSocket !== socket) return@launch
                     when (val ctrl = RelayFrame.parse(text)) {
                         is RelayFrame.Version -> relayVersion = ctrl.number
                         is RelayFrame.Got -> onGot?.invoke(ctrl.id)
@@ -140,17 +155,19 @@ class GroupTransport(
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                handleDrop(code)
+                handleDrop(webSocket, code)
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                handleDrop(response?.code)
+                handleDrop(webSocket, response?.code)
             }
         })
+        socket = created
     }
 
-    private fun handleDrop(code: Int?) {
+    private fun handleDrop(webSocket: WebSocket, code: Int?) {
         scope.launch {
+            if (webSocket !== socket) return@launch
             socket = null
             _state.value = GroupConnectionState.OFFLINE
             onDisconnected?.invoke(code)

@@ -6,29 +6,43 @@ import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlin.math.atan2
+import kotlin.math.roundToInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -150,21 +164,53 @@ private const val LYR_PINS = "ride-pins"
 private const val LYR_RIDER = "ride-rider"
 private const val LYR_FRIENDS = "ride-friends"
 
+internal object OffscreenEdgeIndicator {
+    data class Placement(val xPx: Float, val yPx: Float, val arrowDegrees: Float)
+
+    fun layout(
+        screenX: Float,
+        screenY: Float,
+        widthPx: Float,
+        heightPx: Float,
+        paddingPx: Float
+    ): Placement? {
+        if (widthPx <= 0f || heightPx <= 0f) return null
+        if (screenX in 0f..widthPx && screenY in 0f..heightPx) return null
+        val cx = widthPx / 2f
+        val cy = heightPx / 2f
+        val dx = screenX - cx
+        val dy = screenY - cy
+        if (dx == 0f && dy == 0f) return null
+        val maxHalfW = (cx - paddingPx).coerceAtLeast(1f)
+        val maxHalfH = (cy - paddingPx).coerceAtLeast(1f)
+        val scaleX = if (dx != 0f) maxHalfW / kotlin.math.abs(dx) else Float.POSITIVE_INFINITY
+        val scaleY = if (dy != 0f) maxHalfH / kotlin.math.abs(dy) else Float.POSITIVE_INFINITY
+        val t = minOf(scaleX, scaleY)
+        val edgeX = (cx + dx * t).coerceIn(paddingPx, (widthPx - paddingPx).coerceAtLeast(paddingPx))
+        val edgeY = (cy + dy * t).coerceIn(paddingPx, (heightPx - paddingPx).coerceAtLeast(paddingPx))
+        val degrees = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
+        return Placement(edgeX, edgeY, degrees)
+    }
+}
+
 private class OfflineMapHolder(
     val mapView: MapView,
     var onLongPress: (Coordinate) -> Unit,
     var onUserMoved: () -> Unit,
     var onMapFailure: () -> Unit,
-    var onSelectAlternative: (Int) -> Unit
+    var onSelectAlternative: (Int) -> Unit,
+    var onCameraChanged: () -> Unit = {}
 ) {
     var map: MapLibreMap? = null
     var loadedStyleKey: String? = null
     var styleReady = false
     var currentScene = OfflineMapScene()
     var hasFramedRider = false
+    var isDisposed = false
 
     fun attach(onReady: () -> Unit) {
         mapView.getMapAsync { m ->
+            if (isDisposed) return@getMapAsync
             map = m
             m.uiSettings.isLogoEnabled = false
             m.uiSettings.isAttributionEnabled = false
@@ -172,7 +218,13 @@ private class OfflineMapHolder(
             m.addOnMapClickListener { latLng ->
                 if (styleReady) {
                     val screenPoint = m.projection.toScreenLocation(latLng)
-                    val hits = m.queryRenderedFeatures(screenPoint, LYR_ALT_LINE)
+                    val hitBox = RectF(
+                        screenPoint.x - 36f,
+                        screenPoint.y - 36f,
+                        screenPoint.x + 36f,
+                        screenPoint.y + 36f
+                    )
+                    val hits = m.queryRenderedFeatures(hitBox, LYR_ALT_LINE)
                     val idx = hits.firstOrNull()?.getNumberProperty("candidateIndex")?.toInt()
                     if (idx != null) {
                         onSelectAlternative(idx)
@@ -190,11 +242,14 @@ private class OfflineMapHolder(
                     onUserMoved()
                 }
             }
+            m.addOnCameraMoveListener { onCameraChanged() }
+            m.addOnCameraIdleListener { onCameraChanged() }
             onReady()
         }
     }
 
     fun applyStyleIfNeeded(context: Context, packFile: File, dark: Boolean) {
+        if (isDisposed) return
         val m = map ?: return
         val key = "${packFile.absolutePath}|$dark"
         if (loadedStyleKey == key) return
@@ -209,6 +264,7 @@ private class OfflineMapHolder(
         loadedStyleKey = key
         styleReady = false
         m.setStyle(Style.Builder().fromJson(json)) { style ->
+            if (isDisposed) return@setStyle
             installLayers(style)
             styleReady = true
             renderScene(currentScene, forceCamera = true)
@@ -430,6 +486,7 @@ fun OfflineMapView(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var mapReady by remember { mutableStateOf(false) }
+    var cameraRevision by remember { mutableIntStateOf(0) }
 
     val holder = remember(context) {
         if (!MapLibreInit.ensure(context)) {
@@ -464,8 +521,10 @@ fun OfflineMapView(
     holder.onUserMoved = onUserMovedMap
     holder.onMapFailure = onFailure
     holder.onSelectAlternative = onSelectAlternative
+    holder.onCameraChanged = { cameraRevision += 1 }
 
     DisposableEffect(lifecycleOwner, holder) {
+        holder.isDisposed = false
         holder.attach {
             mapReady = true
             holder.applyStyleIfNeeded(context, packFile, scene.dark)
@@ -481,6 +540,7 @@ fun OfflineMapView(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            holder.isDisposed = true
             lifecycleOwner.lifecycle.removeObserver(observer)
             holder.mapView.onPause()
             holder.mapView.onStop()
@@ -501,33 +561,46 @@ fun OfflineMapView(
                 }
             }
         )
-        val offscreenFriends = remember(scene.friendMarkers, mapReady, holder.map?.cameraPosition) {
+        val offscreenFriends = remember(scene.friendMarkers, mapReady, cameraRevision) {
             val m = holder.map ?: return@remember emptyList()
             val width = holder.mapView.width.takeIf { it > 0 } ?: return@remember emptyList()
             val height = holder.mapView.height.takeIf { it > 0 } ?: return@remember emptyList()
             scene.friendMarkers.filter { it.symbol == "friend" }.mapNotNull { pin ->
                 val pt = runCatching { m.projection.toScreenLocation(LatLng(pin.coordinate.latitude, pin.coordinate.longitude)) }.getOrNull()
                     ?: return@mapNotNull null
-                if (pt.x in 0f..width.toFloat() && pt.y in 0f..height.toFloat()) null else pin
+                val placement = OffscreenEdgeIndicator.layout(
+                    screenX = pt.x,
+                    screenY = pt.y,
+                    widthPx = width.toFloat(),
+                    heightPx = height.toFloat(),
+                    paddingPx = 44f
+                ) ?: return@mapNotNull null
+                pin to placement
             }
         }
-        if (offscreenFriends.isNotEmpty()) {
-            androidx.compose.foundation.layout.Row(
+        offscreenFriends.take(5).forEach { (pin, placement) ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 64.dp, end = 10.dp),
-                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)
+                    .offset {
+                        IntOffset(
+                            (placement.xPx - 36f).roundToInt().coerceAtLeast(0),
+                            (placement.yPx - 14f).roundToInt().coerceAtLeast(0)
+                        )
+                    }
+                    .background(Color(0xCC0F172A), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
-                offscreenFriends.take(3).forEach { pin ->
-                    Text(
-                        text = "↗ ${pin.title}",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        modifier = Modifier
-                            .background(Color(0xCC0F172A), RoundedCornerShape(10.dp))
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                    contentDescription = null,
+                    tint = Color(0xFF30D158),
+                    modifier = Modifier
+                        .size(12.dp)
+                        .rotate(placement.arrowDegrees)
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(text = pin.title, color = Color.White, fontSize = 11.sp)
             }
         }
         Text(
