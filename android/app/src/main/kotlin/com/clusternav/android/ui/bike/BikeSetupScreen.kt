@@ -26,11 +26,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -105,6 +107,7 @@ fun BikeSetupScreen(
     bikeLink: BikeLinkController,
     coordinator: SessionCoordinator,
     reportsStore: BikeReportsStore,
+    lockReason: String? = null,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -136,6 +139,10 @@ fun BikeSetupScreen(
     }
 
     fun sendSample(maneuver: Maneuver, metres: Int, holdSeconds: Int = 5) {
+        if (lockReason != null) {
+            message = lockReason
+            return
+        }
         val driver = coordinator.driver
         if (driver != null) {
             val guidance = com.clusternav.core.drivers.ClusterGuidance(
@@ -172,6 +179,13 @@ fun BikeSetupScreen(
         }
     }
 
+    LaunchedEffect(step, clearRequestId, report.clearTransport) {
+        while (step == BikeSetupStep.CLEAR && clearRequestId != null && report.clearTransport == SetupObservation.NOT_RUN) {
+            refreshClear()
+            delay(150L)
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -197,6 +211,16 @@ fun BikeSetupScreen(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold
             )
+            lockReason?.let { reason ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        reason,
+                        modifier = Modifier.padding(12.dp),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
             message?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
             }
@@ -220,11 +244,14 @@ fun BikeSetupScreen(
                 BikeSetupStep.CLEAR -> {
                     Text("Send a clear command and wait for Bluetooth to confirm delivery.")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
-                            report = report.copy(clearTransport = SetupObservation.NOT_RUN)
-                            clearRequestId = coordinator.requestFreshClear()
-                            refreshClear()
-                        }) { Text("Send clear") }
+                        Button(
+                            enabled = lockReason == null,
+                            onClick = {
+                                report = report.copy(clearTransport = SetupObservation.NOT_RUN)
+                                clearRequestId = coordinator.requestFreshClear()
+                                refreshClear()
+                            }
+                        ) { Text("Send clear") }
                         OutlinedButton(onClick = { refreshClear() }) { Text("Check answer") }
                     }
                     Text("Transport result: ${report.clearTransport.label}")
@@ -236,7 +263,10 @@ fun BikeSetupScreen(
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(sample.label, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                                    OutlinedButton(onClick = { sendSample(sample.maneuver, sample.metres) }) {
+                                    OutlinedButton(
+                                        enabled = lockReason == null,
+                                        onClick = { sendSample(sample.maneuver, sample.metres) }
+                                    ) {
                                         Text("Show")
                                     }
                                 }
@@ -252,11 +282,14 @@ fun BikeSetupScreen(
                 }
                 BikeSetupStep.STOP_FRAME -> {
                     Text("1. Show a right-turn arrow (held for 60 s) and confirm you saw it.")
-                    Button(onClick = {
-                        sendSample(Maneuver.TURN_RIGHT, 300, holdSeconds = 60)
-                        stopFrameRequested = false
-                        report = report.copy(arrowAppeared = SetupObservation.NOT_RUN, stopFrameVisual = SetupObservation.NOT_RUN)
-                    }) { Text("1. Show a right-turn arrow") }
+                    Button(
+                        enabled = lockReason == null,
+                        onClick = {
+                            sendSample(Maneuver.TURN_RIGHT, 300, holdSeconds = 60)
+                            stopFrameRequested = false
+                            report = report.copy(arrowAppeared = SetupObservation.NOT_RUN, stopFrameVisual = SetupObservation.NOT_RUN)
+                        }
+                    ) { Text("1. Show a right-turn arrow") }
                     ObservationRow(
                         selected = report.arrowAppeared,
                         onSelect = { obs ->
@@ -268,7 +301,7 @@ fun BikeSetupScreen(
                     )
                     Text("2. Turn navigation off and record whether the arrow disappeared.")
                     Button(
-                        enabled = report.arrowAppeared == SetupObservation.PASS,
+                        enabled = lockReason == null && report.arrowAppeared == SetupObservation.PASS,
                         onClick = {
                             coordinator.clearDiagnosticFrame()
                             stopFrameRequested = true
@@ -353,13 +386,15 @@ fun BikeSetupScreen(
             }
 
             if (step != BikeSetupStep.REPORT) {
-                Button(onClick = {
-                    message = null
-                    when (step) {
-                        BikeSetupStep.PARKED -> if (coordinator.session != null) {
-                            message = "End the active ride before running the bike check."
-                            return@Button
-                        }
+                Button(
+                    enabled = !(step == BikeSetupStep.PARKED && lockReason != null),
+                    onClick = {
+                        message = null
+                        when (step) {
+                            BikeSetupStep.PARKED -> if (lockReason != null || coordinator.session != null) {
+                                message = lockReason ?: "End the active ride before running the bike check."
+                                return@Button
+                            }
                         BikeSetupStep.CONNECT -> {
                             val ready = state as? BikeLinkState.Ready ?: run {
                                 message = "Connect to the bike on the Bike tab first."

@@ -133,8 +133,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         syncGroupDynamicShortcut(this, container.groupRide.isAvailable)
         if (savedInstanceState == null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) {
-            handleIncomingIntent(intent)
-            setIntent(Intent(this, MainActivity::class.java))
+            if (handleIncomingIntent(intent)) {
+                setIntent(Intent(this, MainActivity::class.java))
+            }
         }
         setContent {
             RideTheme {
@@ -164,8 +165,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleIncomingIntent(intent)
-        setIntent(Intent(this, MainActivity::class.java))
+        if (handleIncomingIntent(intent)) {
+            setIntent(Intent(this, MainActivity::class.java))
+        }
     }
 
     @android.annotation.SuppressLint("RestrictedApi")
@@ -175,10 +177,10 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
-    private fun handleIncomingIntent(intent: Intent?) {
-        intent ?: return
-        if (!container.settingsStore.settings.value.onboardingDone) return
-        val action = intent.action ?: return
+    private fun handleIncomingIntent(intent: Intent?): Boolean {
+        intent ?: return false
+        if (!container.settingsStore.settings.value.onboardingDone) return false
+        val action = intent.action ?: return false
         val target = IntentHandlerTarget(
             onTab = {
                 requestedSub.value = SubScreen.NONE
@@ -194,33 +196,51 @@ class MainActivity : ComponentActivity() {
                 requestedGroupSheet.value = false
             }
         )
-        when (action) {
-            "com.clusternav.android.SHORTCUT_HOME" -> dispatchDeepLink(Uri.parse("n250ride://home"), container, target)
-            "com.clusternav.android.SHORTCUT_WORK" -> dispatchDeepLink(Uri.parse("n250ride://work"), container, target)
-            "com.clusternav.android.SHORTCUT_FREE_RIDE" -> dispatchDeepLink(Uri.parse("n250ride://ride"), container, target)
-            "com.clusternav.android.SHORTCUT_PARKED_BIKE" -> dispatchDeepLink(Uri.parse("n250ride://bike"), container, target)
-            "com.clusternav.android.SHORTCUT_GROUP" -> dispatchDeepLink(Uri.parse("n250ride://group"), container, target)
+        return when (action) {
+            "com.clusternav.android.SHORTCUT_HOME" -> {
+                dispatchDeepLink(Uri.parse("n250ride://home"), container, target)
+                true
+            }
+            "com.clusternav.android.SHORTCUT_WORK" -> {
+                dispatchDeepLink(Uri.parse("n250ride://work"), container, target)
+                true
+            }
+            "com.clusternav.android.SHORTCUT_FREE_RIDE" -> {
+                dispatchDeepLink(Uri.parse("n250ride://ride"), container, target)
+                true
+            }
+            "com.clusternav.android.SHORTCUT_PARKED_BIKE" -> {
+                dispatchDeepLink(Uri.parse("n250ride://bike"), container, target)
+                true
+            }
+            "com.clusternav.android.SHORTCUT_GROUP" -> {
+                dispatchDeepLink(Uri.parse("n250ride://group"), container, target)
+                true
+            }
             Intent.ACTION_SEND -> {
                 val stream = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
                 if (stream != null && isGpxIntent(intent.type, stream)) {
                     importGpxFromUri(stream)
-                    return
+                    return true
                 }
-                val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
+                val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return false
                 consumeSharedText(text)
+                true
             }
             Intent.ACTION_VIEW -> {
-                val data = intent.data ?: return
+                val data = intent.data ?: return false
                 if (data.scheme.equals("n250ride", ignoreCase = true)) {
                     dispatchDeepLink(data, container, target)
-                    return
+                    return true
                 }
                 if (isGpxIntent(intent.type, data)) {
                     importGpxFromUri(data)
                 } else {
                     consumeSharedText(data.toString())
                 }
+                true
             }
+            else -> false
         }
     }
 
@@ -529,6 +549,7 @@ private fun AppShell(
                 bikeLink = container.bikeLink,
                 coordinator = container.coordinator,
                 reportsStore = container.bikeReportsStore,
+                lockReason = lockReason,
                 onBack = { sub = SubScreen.NONE }
             )
             return

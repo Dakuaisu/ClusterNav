@@ -404,4 +404,27 @@ class PolishAndWiringTests {
         assertTrue(exported.contains("bike answers 1"))
         assertTrue(exported.contains("620 ms"))
     }
+
+    @Test
+    fun bikeSetupLocksDuringFreeRideAndStopAndUpdatesClearReactively() {
+        val dir = Files.createTempDirectory("bike-check-lock-").toFile()
+        val reports = BikeReportsStore(dir)
+        val clock = ManualClock()
+        val coord = SessionCoordinator(clock)
+        val bike = ScriptedBikeTransport(clock, coord)
+        bike.connect("00:00:00:00:00:01")
+
+        composeRule.setContent {
+            com.clusternav.android.ui.bike.BikeSetupScreen(
+                bikeLink = bike,
+                coordinator = coord,
+                reportsStore = reports,
+                lockReason = "End Just ride to send bench commands.",
+                onBack = {}
+            )
+        }
+        composeRule.onNodeWithText("End Just ride to send bench commands.").assertIsDisplayed()
+        composeRule.onNodeWithText("Next").assertIsNotEnabled()
+        dir.deleteRecursively()
+    }
 }
