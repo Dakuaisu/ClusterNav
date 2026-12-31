@@ -22,6 +22,7 @@ class CrashTraceRecorder(private val prefs: SharedPreferences) {
     var sampleCount: Int = 0
         private set
 
+    private val lock = Any()
     private val recent = mutableListOf<Entry>()
     private val captured = mutableListOf<Entry>()
     private var lastMeasured: MonotonicInstant? = null
@@ -31,7 +32,7 @@ class CrashTraceRecorder(private val prefs: SharedPreferences) {
     private var peakTime: MonotonicInstant? = null
     private var captureUntil: MonotonicInstant? = null
 
-    fun setEnabled(on: Boolean) {
+    fun setEnabled(on: Boolean) = synchronized(lock) {
         _enabled.value = on
         prefs.edit { putBoolean(KEY_ENABLED, on) }
         if (!on) {
@@ -48,11 +49,11 @@ class CrashTraceRecorder(private val prefs: SharedPreferences) {
         }
     }
 
-    fun record(sample: CrashMotionSample, now: MonotonicInstant) {
-        if (!_enabled.value) return
-        if (sample.measuredAt > now || (now - sample.measuredAt) >= CrashTuning().maximumMotionAge) return
+    fun record(sample: CrashMotionSample, now: MonotonicInstant) = synchronized(lock) {
+        if (!_enabled.value) return@synchronized
+        if (sample.measuredAt > now || (now - sample.measuredAt) >= CrashTuning().maximumMotionAge) return@synchronized
         val prev = lastMeasured
-        if (prev != null && sample.measuredAt <= prev) return
+        if (prev != null && sample.measuredAt <= prev) return@synchronized
         if (prev != null) {
             maximumGapSec = maxOf(maximumGapSec, (sample.measuredAt - prev).inWholeNanoseconds / 1_000_000_000.0)
         }
@@ -77,14 +78,14 @@ class CrashTraceRecorder(private val prefs: SharedPreferences) {
         }
     }
 
-    fun recordAltitude(value: Double, measuredAt: MonotonicInstant, now: MonotonicInstant) {
-        if (!_enabled.value || !value.isFinite() || measuredAt > now || (now - measuredAt).inWholeSeconds >= 5L) return
-        if (altitude != null && measuredAt <= altitude!!.second) return
+    fun recordAltitude(value: Double, measuredAt: MonotonicInstant, now: MonotonicInstant) = synchronized(lock) {
+        if (!_enabled.value || !value.isFinite() || measuredAt > now || (now - measuredAt).inWholeSeconds >= 5L) return@synchronized
+        if (altitude != null && measuredAt <= altitude!!.second) return@synchronized
         altitude = value to measuredAt
     }
 
-    fun peak(instant: MonotonicInstant) {
-        if (!_enabled.value) return
+    fun peak(instant: MonotonicInstant) = synchronized(lock) {
+        if (!_enabled.value) return@synchronized
         val tuning = CrashTuning()
         val start = MonotonicInstant(instant.offset - tuning.beforeImpact)
         val end = instant + tuning.afterImpact
@@ -96,11 +97,11 @@ class CrashTraceRecorder(private val prefs: SharedPreferences) {
         captureUntil = if (lastAt < end) end else null
     }
 
-    fun export(): String? {
-        if (!_enabled.value) return null
-        val entries = if (captured.isEmpty()) recent else captured
-        val reference = peakTime ?: entries.firstOrNull()?.sample?.measuredAt ?: return null
-        if (entries.isEmpty()) return null
+    fun export(): String? = synchronized(lock) {
+        if (!_enabled.value) return@synchronized null
+        val entries = if (captured.isEmpty()) recent.toList() else captured.toList()
+        val reference = peakTime ?: entries.firstOrNull()?.sample?.measuredAt ?: return@synchronized null
+        if (entries.isEmpty()) return@synchronized null
         val gap = String.format(Locale.ROOT, "%.3f", maximumGapSec)
         val refName = if (peakTime == null) "first_sample" else "candidate_peak"
         val summary = "# samples_received=$receivedCount,maximum_gap_seconds=$gap,reference=$refName"
@@ -117,7 +118,7 @@ class CrashTraceRecorder(private val prefs: SharedPreferences) {
             val height = entry.altitude?.let { String.format(Locale.ROOT, "%.3f", it) }.orEmpty()
             (fields + height).joinToString(",")
         }
-        return (listOf(summary, header) + rows).joinToString("\n") + "\n"
+        (listOf(summary, header) + rows).joinToString("\n") + "\n"
     }
 
     companion object {

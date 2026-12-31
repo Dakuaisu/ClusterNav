@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -24,11 +25,6 @@ object CrashNotificationIdentity {
     private const val PREFIX = "crash."
 
     fun tag(incident: UUID): String = PREFIX + incident.toString()
-
-    fun incidentFrom(tag: String?, action: String?): UUID? {
-        if (action != OKAY_ACTION || tag == null || !tag.startsWith(PREFIX)) return null
-        return runCatching { UUID.fromString(tag.removePrefix(PREFIX)) }.getOrNull()
-    }
 }
 
 class CrashNotificationReceiver : BroadcastReceiver() {
@@ -36,8 +32,33 @@ class CrashNotificationReceiver : BroadcastReceiver() {
         if (intent.action != CrashNotificationIdentity.OKAY_ACTION) return
         val raw = intent.getStringExtra(CrashNotificationIdentity.EXTRA_INCIDENT_ID) ?: return
         val id = runCatching { UUID.fromString(raw) }.getOrNull() ?: return
+        runCatching {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            nm?.cancel(CrashNotificationIdentity.tag(id), SystemCrashNotifications.NOTIFICATION_ID)
+        }
         val app = context.applicationContext as? ClusterNavApplication ?: return
         app.container.crashWatch.okay(id)
+    }
+}
+
+class SystemCrashWakeLock(context: Context) : CrashWakeLock {
+    private val pm = context.applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    private var lock: PowerManager.WakeLock? = null
+
+    override fun acquire(timeoutMs: Long) {
+        runCatching {
+            val wl = lock ?: pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "clusternav:crash-countdown")
+                ?.apply { setReferenceCounted(false) }
+                ?.also { lock = it }
+            if (wl != null && !wl.isHeld) wl.acquire(timeoutMs)
+        }
+    }
+
+    override fun release() {
+        runCatching {
+            val wl = lock
+            if (wl != null && wl.isHeld) wl.release()
+        }
     }
 }
 
@@ -54,16 +75,21 @@ class SystemCrashNotifications(
     }
 
     override fun requestPermission(onResult: (Boolean) -> Unit) {
-        val allowed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        onResult(canPost())
+    }
+
+    private fun canPost(): Boolean {
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
                 PackageManager.PERMISSION_GRANTED
         } else {
-            NotificationManagerCompat.from(context).areNotificationsEnabled()
+            true
         }
-        onResult(allowed)
     }
 
     override fun post(incident: UUID) = gate.post(incident)
+    override fun postEmergency(incident: UUID) = gate.postEmergency(incident)
     override fun clear(incident: UUID) = gate.clear(incident)
 
     override fun register(onResult: (Boolean) -> Unit) {
@@ -85,13 +111,28 @@ class SystemCrashNotifications(
         }
     }
 
-    override fun schedule(incident: UUID, onResult: (Boolean) -> Unit) {
+    override fun schedule(incident: UUID, onResult: (Boolean) -> Unit) =
+        scheduleInternal(incident, emergency = false, onResult = onResult)
+
+    override fun scheduleEmergency(incident: UUID, onResult: (Boolean) -> Unit) =
+        scheduleInternal(incident, emergency = true, onResult = onResult)
+
+    private fun scheduleInternal(incident: UUID, emergency: Boolean, onResult: (Boolean) -> Unit) {
         try {
+            if (!canPost()) return onResult(false)
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                ?: return onResult(false)
+            val ch = nm.getNotificationChannel(CrashNotificationIdentity.CHANNEL_ID)
+            if (ch != null && ch.importance == NotificationManager.IMPORTANCE_NONE) {
+                return onResult(false)
+            }
             val openIntent = PendingIntent.getActivity(
                 context,
                 incident.hashCode(),
                 Intent(context, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP
                 },
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
@@ -106,24 +147,29 @@ class SystemCrashNotifications(
             )
             val medical = medicalLineProvider()?.takeIf { it.isNotBlank() }
             val body = buildString {
-                append("Tap I'm OK to stop the alarm, or open the app to get help. Nothing is sent by itself.")
+                if (emergency) {
+                    append("Open ClusterNav for emergency options, or tap I'm OK. Nothing is sent by itself.")
+                } else {
+                    append("Tap I'm OK to stop the alarm, or open the app to get help. Nothing is sent by itself.")
+                }
                 if (medical != null) append("\nMedical: $medical")
             }
-            val notification = NotificationCompat.Builder(context, CrashNotificationIdentity.CHANNEL_ID)
+            val builder = NotificationCompat.Builder(context, CrashNotificationIdentity.CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_dialog_alert)
-                .setContentTitle("Possible crash")
+                .setContentTitle(if (emergency) "Possible crash — Emergency options" else "Possible crash")
                 .setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_ALARM)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setContentIntent(openIntent)
+                .setOnlyAlertOnce(emergency)
                 .addAction(0, "I'm OK", okayIntent)
                 .setOngoing(true)
-                .build()
-            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-                ?: return onResult(false)
-            nm.notify(CrashNotificationIdentity.tag(incident), NOTIFICATION_ID, notification)
+            if (!emergency) {
+                builder.setFullScreenIntent(openIntent, true)
+            }
+            nm.notify(CrashNotificationIdentity.tag(incident), NOTIFICATION_ID, builder.build())
             onResult(true)
         } catch (_: Exception) {
             onResult(false)

@@ -44,9 +44,11 @@ class CrashWatchAndEmergencyTests {
         override var onOkay: ((UUID) -> Unit)? = null
         override var onFailure: ((UUID) -> Unit)? = null
         val posted = mutableListOf<UUID>()
+        val emergencyPosted = mutableListOf<UUID>()
         val cleared = mutableListOf<UUID>()
         override fun requestPermission(onResult: (Boolean) -> Unit) = onResult(true)
         override fun post(incident: UUID) { posted.add(incident) }
+        override fun postEmergency(incident: UUID) { emergencyPosted.add(incident) }
         override fun clear(incident: UUID) { cleared.add(incident) }
     }
 
@@ -132,13 +134,15 @@ class CrashWatchAndEmergencyTests {
         scope.runCurrent()
         assertEquals(CrashIncidentPhase.EMERGENCY, watch.incident.value!!.phase)
         assertEquals(0, helps)
-        assertEquals(listOf(inc.id), notes.cleared)
+        assertTrue(notes.cleared.isEmpty())
+        assertEquals(listOf(inc.id), notes.emergencyPosted)
 
         // Rider manually asks group for help, then taps I'm OK -> sends all-clear to same rider ID.
         watch.requestHelp(inc.id)
         assertEquals(1, helps)
         assertTrue(watch.incident.value!!.helpRequested)
         watch.okay(inc.id)
+        assertEquals(listOf(inc.id), notes.cleared)
         assertEquals(listOf(activeRider), allGoods)
         assertNull(watch.incident.value)
     }

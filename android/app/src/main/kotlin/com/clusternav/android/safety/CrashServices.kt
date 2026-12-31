@@ -27,7 +27,13 @@ interface CrashNotificationClient {
     var onFailure: ((UUID) -> Unit)?
     fun requestPermission(onResult: (Boolean) -> Unit)
     fun post(incident: UUID)
+    fun postEmergency(incident: UUID) = post(incident)
     fun clear(incident: UUID)
+}
+
+interface CrashWakeLock {
+    fun acquire(timeoutMs: Long)
+    fun release()
 }
 
 interface CrashAlarmClient {

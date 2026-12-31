@@ -41,14 +41,10 @@ class CrashEmergencyStore(storageDir: File) {
     }
 
     private fun load() {
-        if (!file.exists()) return
+        if (!SafeFileIO.existsAtomic(file)) return
         try {
-            if (file.length() > MAX_BYTES) {
-                isBlocked = true
-                _problem.value = "Emergency details can't be read. They have not been overwritten."
-                return
-            }
-            val env = json.decodeFromString<CrashEmergencyEnvelope>(file.readText(Charsets.UTF_8))
+            val bytes = SafeFileIO.readBytesAtomicLimited(file, MAX_BYTES) ?: return
+            val env = json.decodeFromString<CrashEmergencyEnvelope>(bytes.toString(Charsets.UTF_8))
             if (env.schemaVersion != SCHEMA_VERSION) {
                 isBlocked = true
                 _problem.value = "Emergency details can't be read. They have not been overwritten."
@@ -93,7 +89,10 @@ class CrashEmergencyStore(storageDir: File) {
     }
 
     fun clear(): Boolean = try {
-        if (file.exists()) file.delete()
+        if (SafeFileIO.existsAtomic(file) && !SafeFileIO.deleteAtomic(file)) {
+            _problem.value = "Emergency details couldn't be removed."
+            return false
+        }
         _details.value = CrashEmergencyDetails()
         isBlocked = false
         _problem.value = null

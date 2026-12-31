@@ -1,12 +1,21 @@
 package com.clusternav.android.ui.safety
 
+import android.Manifest
 import android.content.Intent
-import android.net.Uri
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.ContextCompat
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.net.toUri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -63,10 +72,14 @@ fun CrashAlertScreen(
     val context = LocalContext.current
     var confirmsCall by remember { mutableStateOf(false) }
 
+    BackHandler(enabled = true) {
+        if (incident.phase == CrashIncidentPhase.REHEARSAL_FINISHED) onOkay()
+    }
+
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Scaffold(
             bottomBar = {
-                Surface(tonalElevation = 4.dp) {
+                Surface(tonalElevation = 4.dp, modifier = Modifier.navigationBarsPadding()) {
                     Button(
                         onClick = onOkay,
                         modifier = Modifier
@@ -157,7 +170,7 @@ fun CrashAlertScreen(
                             onClick = {
                                 val sms = Intent(
                                     Intent.ACTION_SENDTO,
-                                    Uri.parse("smsto:${emergencyDetails.contactNumber}")
+                                    "smsto:${emergencyDetails.contactNumber}".toUri()
                                 ).apply {
                                     putExtra("sms_body", "I may need help. Please contact me. This message was prepared by ClusterNav.")
                                 }
@@ -200,7 +213,7 @@ fun CrashAlertScreen(
                 Button(onClick = {
                     confirmsCall = false
                     try {
-                        context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${emergencyDetails.emergencyNumber}")))
+                        context.startActivity(Intent(Intent.ACTION_DIAL, "tel:${emergencyDetails.emergencyNumber}".toUri()))
                     } catch (_: Exception) {
                     }
                 }) { Text("Call ${emergencyDetails.emergencyNumber}") }
@@ -230,6 +243,11 @@ fun CrashSafetySettingsScreen(
 
     var showDisclosure by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        crashWatch.setEnabled(true)
+    }
     var emergencyNum by remember(stored) { mutableStateOf(stored.emergencyNumber) }
     var contactNum by remember(stored) { mutableStateOf(stored.contactNumber) }
     var medical by remember(stored) { mutableStateOf(stored.medicalLine) }
@@ -251,6 +269,7 @@ fun CrashSafetySettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -406,7 +425,14 @@ fun CrashSafetySettingsScreen(
             confirmButton = {
                 Button(onClick = {
                     showDisclosure = false
-                    crashWatch.setEnabled(true)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                        PackageManager.PERMISSION_GRANTED
+                    ) {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        crashWatch.setEnabled(true)
+                    }
                 }) { Text("Turn on") }
             },
             dismissButton = { TextButton(onClick = { showDisclosure = false }) { Text("Cancel") } }

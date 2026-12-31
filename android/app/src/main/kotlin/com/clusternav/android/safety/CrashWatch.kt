@@ -43,7 +43,8 @@ class CrashWatch(
     private val alarm: CrashAlarmClient,
     private val prefs: SharedPreferences,
     private val sendHelp: () -> UUID?,
-    private val sendAllGood: (UUID) -> Unit
+    private val sendAllGood: (UUID) -> Unit,
+    private val wakeLock: CrashWakeLock? = null
 ) {
     val trace = CrashTraceRecorder(prefs)
 
@@ -71,6 +72,7 @@ class CrashWatch(
     var onChange: (() -> Unit)? = null
     var onPeak: ((CrashPeak) -> Unit)? = null
 
+    private val detectorLock = Any()
     private val detector = CrashDetector()
     private var tickJob: Job? = null
     private var notificationIncident: UUID? = null
@@ -135,25 +137,30 @@ class CrashWatch(
     private fun updateMonitoring() {
         val wanted = _enabled.value && _rideActive.value
         if (wanted && !_monitoring.value) {
-            detector.reset()
+            synchronized(detectorLock) { detector.reset() }
             _monitoring.value = true
             motion.start()
         } else if (!wanted && _monitoring.value) {
             _monitoring.value = false
             motion.stop()
-            detector.reset()
+            synchronized(detectorLock) { detector.reset() }
         }
     }
 
     fun receive(fix: AdmittedFix) {
         if (!_monitoring.value) return
-        handle(detector.accept(fix, clock.now))
+        val events = synchronized(detectorLock) { detector.accept(fix, clock.now) }
+        handle(events)
     }
 
     private fun receive(sample: CrashMotionSample) {
         if (!_monitoring.value) return
-        trace.record(sample, clock.now)
-        handle(detector.accept(sample, clock.now))
+        val now = clock.now
+        trace.record(sample, now)
+        val events = synchronized(detectorLock) { detector.accept(sample, now) }
+        if (events.isNotEmpty()) {
+            scope.launch { handle(events) }
+        }
     }
 
     private fun handle(events: List<CrashDetector.Event>) {
@@ -190,6 +197,7 @@ class CrashWatch(
             phase = CrashIncidentPhase.COUNTDOWN
         )
         if (!rehearsal) {
+            wakeLock?.acquire(45_000L)
             notificationIncident = id
             notifications.post(id)
         }
@@ -208,7 +216,7 @@ class CrashWatch(
         val rider = helpMembership?.takeIf { it.first == id }?.second
         if (helpInFlight == id) acknowledgedDuringHelp = id
         dismiss(active)
-        detector.reset()
+        synchronized(detectorLock) { detector.reset() }
         if (needsAllGood && rider != null) sendAllGood(rider)
     }
 
@@ -263,8 +271,9 @@ class CrashWatch(
             )
             tickJob?.cancel()
             tickJob = null
+            wakeLock?.release()
             alarm.stop()
-            if (!current.rehearsal) clearNotification(id)
+            if (!current.rehearsal) notifications.postEmergency(id)
             onChange?.invoke()
             return
         }
@@ -281,6 +290,7 @@ class CrashWatch(
     private fun dismiss(current: CrashIncident) {
         tickJob?.cancel()
         tickJob = null
+        wakeLock?.release()
         if (current.phase == CrashIncidentPhase.COUNTDOWN) alarm.stop()
         if (!current.rehearsal) clearNotification(current.id)
         if (helpMembership?.first == current.id) helpMembership = null
@@ -317,7 +327,7 @@ class CrashWatch(
             if (_monitoring.value) {
                 _monitoring.value = false
                 motion.stop()
-                detector.reset()
+                synchronized(detectorLock) { detector.reset() }
             }
         } else if (_enabled.value && _rideActive.value && !_monitoring.value) {
             updateMonitoring()
