@@ -499,7 +499,7 @@ private struct RideHistorySettingsView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This also discards any unreadable saved tracks and stops the current track. Ride-history summaries and exported copies are not deleted.")
+                Text("This also discards any unreadable saved tracks and stops the current track. Ride-history summaries, separately saved routes and exported copies are not deleted.")
             }
             .alert("Couldn't complete the action", isPresented: Binding(
                 get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
