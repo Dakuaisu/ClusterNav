@@ -37,12 +37,13 @@ data class ServiceItem(
     enum class Status { FINE, DUE_SOON, OVERDUE }
 
     fun status(odometerKm: Double, nowMs: Long): Status {
-        val remainingKm = everyKm?.takeIf { it > 0.0 && it.isFinite() }?.let { lastDoneKm + it - odometerKm }
+        val kmInterval = everyKm?.takeIf { it > 0.0 && it.isFinite() }
+        val remainingKm = kmInterval?.let { lastDoneKm + it - odometerKm }
         val remainingMs = everyDays?.takeIf { it > 0 }?.let { lastDoneAtMs + it.toLong() * DAY_MS - nowMs }
         if ((remainingKm != null && remainingKm < 0.0) || (remainingMs != null && remainingMs < 0L)) {
             return Status.OVERDUE
         }
-        if (remainingKm != null && remainingKm <= everyKm!! / 10.0) {
+        if (remainingKm != null && remainingKm <= kmInterval / 10.0) {
             return Status.DUE_SOON
         }
         if (remainingMs != null && remainingMs <= 7L * DAY_MS) {

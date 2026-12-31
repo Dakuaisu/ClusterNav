@@ -205,6 +205,8 @@ dependencies {
     implementation(libs.androidx.glance.material3)
     implementation(libs.androidx.sqlite.bundled)
     implementation(libs.androidx.biometric)
+    implementation(libs.androidx.car.app)
+    implementation(libs.androidx.car.app.projected)
 
     implementation(libs.okhttp)
     implementation(libs.maplibre)
@@ -220,4 +222,5 @@ dependencies {
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.androidx.sqlite.bundled.jvm)
     testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.androidx.car.app.testing)
 }
