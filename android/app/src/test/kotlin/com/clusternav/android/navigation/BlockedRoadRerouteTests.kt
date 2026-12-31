@@ -53,7 +53,7 @@ class BlockedRoadRerouteTests {
         val voice = AndroidVoiceGuide(ctx, clock, speechSink = { text, _ -> spoken.add(text) }, stopSink = {})
         val dispatcher = StandardTestDispatcher()
         val scope = TestScope(dispatcher)
-        val location = AndroidLocationSource(ctx, clock)
+        val location = AndroidLocationSource(ctx, clock).apply { setForeground(true) }
         val packsDir = File(ctx.noBackupFilesDir, "test-blk-${System.nanoTime()}").apply { mkdirs() }
         val packStore = OfflinePackStore(storageDir = packsDir, catalogueAddress = null, scope = scope)
         val router = OnDeviceRouter(FakeRoutingPackSource(FakeRawRouteEngine.sampleTiles(File(packsDir, "tiles"))), engine, scope)
@@ -319,26 +319,48 @@ class BlockedRoadRerouteTests {
             h.controller.blockRoadAhead(400.0)
             h.waitReroute()
             assertTrue(h.controller.ui.value.blockedRoadsCount >= 1)
-            val reqsBefore = requests.size
-            h.clock.advanceSeconds(3)
-            h.controller.rideRoute(ref, joinsNearest = true, overrideContext = ctx, preserveBlockedRoads = true)
-            h.waitReroute()
-            assertTrue("Recovered GPX ride must route around preserved block", requests.size > reqsBefore)
-            assertTrue(
-                "Recovered GPX preview must avoid the blocked road (detour east), got ${h.controller.ui.value.selectedCandidate?.line?.take(5)}",
-                h.controller.ui.value.selectedCandidate?.line?.any { it.longitude > 77.2040 } == true
-            )
 
-            // When no detour avoids the block, recovery must surface Blocked error instead of silent approach through block.
-            provideDetour = false
-            h.clock.advanceSeconds(3)
-            h.controller.rideRoute(ref, joinsNearest = true, overrideContext = ctx, preserveBlockedRoads = true)
-            h.waitReroute()
-            assertNotNull("Expected routeError when recovered GPX has no detour around block", h.controller.ui.value.routeError)
-            assertTrue(
-                "Expected blocked road message, got: ${h.controller.ui.value.routeError}",
-                h.controller.ui.value.routeError!!.contains("blocked", ignoreCase = true)
+            // Simulate process death & restart: recover via real RecoveryStore + HeldRoutes -> resumeRecoveryOffer().
+            val recStore = RecoveryStore(File(h.packsDir, "rec-gpx"), isEnabled = { true })
+            val held = com.clusternav.android.persistence.HeldRoutes(File(h.packsDir, "held-gpx"), isEnabled = { true })
+            val block = com.clusternav.core.routing.BlockedRoad.of(
+                listOf(
+                    Coordinate.of(28.6010, 77.2000)!!,
+                    Coordinate.of(28.6030, 77.2000)!!,
+                    Coordinate.of(28.6050, 77.2000)!!
+                )
+            )!!
+            recStore.recordCommitted(ctx, startedAtMs = h.clock.wallNowMs - 60_000L, nowMs = h.clock.wallNowMs)
+            held.holdActive(ctx.id, h.controller.ui.value.activeRouteLine, listOf(block), h.clock.wallNowMs)
+            val recovered = OwnNavigationController(
+                h.ctx, h.clock, h.location, h.router, h.packStore, h.coordinator, h.bike, h.settings, recStore, h.voice, h.scope,
+                routeLibrary = h.routeLibrary,
+                heldRoutes = held
             )
+            try {
+                val reqsBefore = requests.size
+                h.clock.advanceSeconds(3)
+                recovered.resumeRecoveryOffer()
+                h.waitReroute()
+                assertTrue("Recovered GPX ride must route around preserved block", requests.size > reqsBefore)
+                assertTrue(
+                    "Recovered GPX preview must avoid the blocked road (detour east), got ${recovered.ui.value.selectedCandidate?.line?.take(5)}",
+                    recovered.ui.value.selectedCandidate?.line?.any { it.longitude > 77.2040 } == true
+                )
+
+                // When no detour avoids the block, recovery must surface Blocked error instead of silent approach through block.
+                provideDetour = false
+                h.clock.advanceSeconds(3)
+                recovered.rideRoute(ref, joinsNearest = true, overrideContext = ctx, preserveBlockedRoads = true)
+                h.waitReroute()
+                assertNotNull("Expected routeError when recovered GPX has no detour around block", recovered.ui.value.routeError)
+                assertTrue(
+                    "Expected blocked road message, got: ${recovered.ui.value.routeError}",
+                    recovered.ui.value.routeError!!.contains("blocked", ignoreCase = true)
+                )
+            } finally {
+                recovered.shutdown()
+            }
         } finally {
             h.close()
         }

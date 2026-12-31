@@ -57,7 +57,7 @@ class WaitingPlanAndLocationTests {
         val raw = FakeRawRouteEngine()
         val packs = OfflinePackStore(File(dir, "packs"), catalogueAddress = null, scope = scope)
         val router = OnDeviceRouter(FakeRoutingPackSource(tiles), raw, scope)
-        val location = AndroidLocationSource(app, clock)
+        val location = AndroidLocationSource(app, clock).apply { setForeground(true) }
         val coord = SessionCoordinator(clock)
         val bike = ScriptedBikeTransport(clock, coord)
         val recovery = RecoveryStore(File(dir, "rec")) { false }
@@ -128,7 +128,7 @@ class WaitingPlanAndLocationTests {
         val raw = FakeRawRouteEngine()
         val packs = OfflinePackStore(File(dir, "packs"), catalogueAddress = null, scope = scope)
         val router = OnDeviceRouter(FakeRoutingPackSource(tiles), raw, scope)
-        val location = AndroidLocationSource(app, clock)
+        val location = AndroidLocationSource(app, clock).apply { setForeground(true) }
         val coord = SessionCoordinator(clock)
         val bike = ScriptedBikeTransport(clock, coord)
         val recovery = RecoveryStore(File(dir, "rec")) { false }
@@ -162,7 +162,7 @@ class WaitingPlanAndLocationTests {
         lm.setProviderEnabled(LocationManager.NETWORK_PROVIDER, false)
 
         val clock = ManualClock(initialWallMs = 1_700_000_000_000L)
-        val location = AndroidLocationSource(app, clock)
+        val location = AndroidLocationSource(app, clock).apply { setForeground(true) }
         val samples = mutableListOf<Double>()
         val admitted = mutableListOf<Double>()
         location.addSampleListener { samples.add(it.horizontalAccuracy) }

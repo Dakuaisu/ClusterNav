@@ -149,7 +149,7 @@ class AppContainer(
         backgroundSaveEnabled = { settingsStore.settings.value.parkedBackgroundSave }
     )
     @Volatile
-    var isAppInForeground: Boolean = true
+    var isAppInForeground: Boolean = false
     private var wasBikeReady = false
     val recoveryStore = RecoveryStore(
         storageDir = appContext.noBackupFilesDir,

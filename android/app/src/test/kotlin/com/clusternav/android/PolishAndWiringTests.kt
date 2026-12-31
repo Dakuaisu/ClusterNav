@@ -156,7 +156,7 @@ class PolishAndWiringTests {
         val settings = RideSettingsStore(ctx)
         settings.update { it.copy(simulationMode = false, avoidTolls = false, avoidHighways = false) }
         val log = DiagnosticsLog()
-        val loc = AndroidLocationSource(ctx, clock)
+        val loc = AndroidLocationSource(ctx, clock).apply { setForeground(true) }
         val packs = installDelhiManifest(tempDir, withRouting = true)
         var routeCalls = 0
         val engine = FakeRawRouteEngine {
@@ -220,7 +220,7 @@ class PolishAndWiringTests {
         val settings = RideSettingsStore(ctx)
         settings.update { it.copy(simulationMode = false, navigationMode = NavigationMode.OWN_NAVIGATION, voiceEnabled = true) }
         val scope = TestScope(UnconfinedTestDispatcher())
-        val loc = AndroidLocationSource(ctx, clock)
+        val loc = AndroidLocationSource(ctx, clock).apply { setForeground(true) }
         val packs = installDelhiManifest(tempDir, withRouting = false)
         assertNotNull("Test Delhi map must be recognised as installed", packs.installedMap(Coordinate.of(28.6000, 77.2000)!!))
         val router = OnDeviceRouter(packs, FakeRawRouteEngine(), scope)

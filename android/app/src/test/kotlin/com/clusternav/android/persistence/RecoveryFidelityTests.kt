@@ -153,7 +153,7 @@ class RecoveryFidelityTests {
         val tiles = FakeRawRouteEngine.sampleTiles(File(dir, "tiles"))
         val router = OnDeviceRouter(FakeRoutingPackSource(tiles), FakeRawRouteEngine(), scope)
         val packs = OfflinePackStore(File(dir, "packs"), catalogueAddress = null, scope = scope)
-        val location = AndroidLocationSource(app, clock)
+        val location = AndroidLocationSource(app, clock).apply { setForeground(true) }
         val coord = SessionCoordinator(clock)
         val bike = ScriptedBikeTransport(clock, coord)
         val recovery = RecoveryStore(File(dir, "recovery"), isEnabled = { settings.settings.value.recoveryEnabled })
@@ -223,7 +223,7 @@ class RecoveryFidelityTests {
         val tiles = FakeRawRouteEngine.sampleTiles(File(dir, "tiles"))
         val router = OnDeviceRouter(FakeRoutingPackSource(tiles), FakeRawRouteEngine(), scope)
         val packs = OfflinePackStore(File(dir, "packs"), catalogueAddress = null, scope = scope)
-        val location = AndroidLocationSource(app, clock)
+        val location = AndroidLocationSource(app, clock).apply { setForeground(true) }
         val coord = SessionCoordinator(clock)
         val bike = ScriptedBikeTransport(clock, coord)
         val recovery = RecoveryStore(File(dir, "recovery"), isEnabled = { settings.settings.value.recoveryEnabled })

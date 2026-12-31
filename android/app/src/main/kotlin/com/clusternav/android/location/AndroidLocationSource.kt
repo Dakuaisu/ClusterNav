@@ -46,7 +46,7 @@ class AndroidLocationSource(
     private var providersReceiverRegistered = false
     private var networkFallbackRequested = false
     private var legacyStarted = false
-    private var inForeground = true
+    private var inForeground = false
     var parkedBackgroundAllowed: () -> Boolean = { false }
 
     private val providersReceiver = object : BroadcastReceiver() {

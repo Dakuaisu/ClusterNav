@@ -102,7 +102,7 @@ class SavedRoutesAndPlansTests {
             },
             scope = scope
         )
-        val location = AndroidLocationSource(app, clock)
+        val location = AndroidLocationSource(app, clock).apply { setForeground(true) }
         val coordinator = SessionCoordinator(clock)
         val bike = ScriptedBikeTransport(clock, coordinator)
         val recovery = RecoveryStore(File(storageDir, "recovery"), isEnabled = { true })

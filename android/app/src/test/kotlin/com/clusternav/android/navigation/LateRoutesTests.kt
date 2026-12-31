@@ -44,7 +44,7 @@ class LateRoutesTests {
         val voice = AndroidVoiceGuide(ctx, clock, speechSink = { _, _ -> }, stopSink = {})
         val dispatcher = StandardTestDispatcher()
         val scope = TestScope(dispatcher)
-        val location = AndroidLocationSource(ctx, clock)
+        val location = AndroidLocationSource(ctx, clock).apply { setForeground(true) }
         val packsDir = File(ctx.noBackupFilesDir, "test-late-${System.nanoTime()}").apply { mkdirs() }
         val packStore = OfflinePackStore(storageDir = packsDir, catalogueAddress = null, scope = scope)
         val router = OnDeviceRouter(FakeRoutingPackSource(FakeRawRouteEngine.sampleTiles(File(packsDir, "tiles"))), engine, scope)

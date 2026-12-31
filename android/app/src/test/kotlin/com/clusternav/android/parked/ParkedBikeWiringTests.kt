@@ -151,7 +151,7 @@ class ParkedBikeWiringTests {
         val lm = shadowOf(app.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
         lm.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
         val clock = ManualClock(initialWallMs = 1_767_000_000_000L)
-        val location = AndroidLocationSource(app, clock)
+        val location = AndroidLocationSource(app, clock).apply { setForeground(true) }
         val scope = TestScope(StandardTestDispatcher())
         val locator = AndroidParkingLocator(app, location, clock, scope)
 
@@ -174,7 +174,7 @@ class ParkedBikeWiringTests {
         val lm = shadowOf(app.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
         lm.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
         val clock = ManualClock(initialWallMs = 1_767_000_000_000L)
-        val location = AndroidLocationSource(app, clock)
+        val location = AndroidLocationSource(app, clock).apply { setForeground(true) }
         val scope = TestScope(StandardTestDispatcher())
         val locator = AndroidParkingLocator(app, location, clock, scope)
 
@@ -217,6 +217,59 @@ class ParkedBikeWiringTests {
             coord.bikeLeft(null, duringRide = false)
             assertEquals(1, locator.calls)
             assertNotNull(store.parked.value)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun appAndLocationDefaultToBackgroundAndSwitchOffBlocksRecentFallbackMovedAndMidLocateSaves() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val container = com.clusternav.android.AppContainer(app, ManualClock(initialWallMs = 1_767_000_000_000L))
+        assertFalse("Fresh AppContainer must default to background (isAppInForeground = false)", container.isAppInForeground)
+
+        val dir = createTempDirectory("parked-bg-off-").toFile()
+        try {
+            val clock = ManualClock(initialWallMs = 1_767_000_000_000L)
+            val store = ParkedBikeStore(dir)
+            val locator = FakeParkingLocator(completeImmediately = false)
+            var bgSwitch = false
+            val coord = ParkedBikeCoordinator(
+                store = store,
+                locator = locator,
+                clock = clock,
+                autoSaveEnabled = { true },
+                hasLocationPermission = { true },
+                hasBackgroundPermission = { true },
+                isInBackground = { true },
+                backgroundSaveEnabled = { bgSwitch }
+            )
+
+            // 1. Fresh recent fix in background with switch OFF must NOT be saved.
+            coord.bikeLeft(sample(28.6100, 77.2100, clock.wallNowMs, acc = 8.0), duringRide = false)
+            assertEquals("Recent fix must NOT save when background switch is off", null, store.parked.value)
+            assertEquals(0, locator.calls)
+
+            // 2. Fallback fix in background with switch OFF must NOT be saved.
+            coord.bikeLeft(sample(28.6200, 77.2200, clock.wallNowMs - 30_000L, acc = 50.0), duringRide = false)
+            assertEquals("Fallback fix must NOT save when background switch is off", null, store.parked.value)
+            assertEquals(0, locator.calls)
+
+            // 3. Switch ON starts riding wait; turning switch OFF before stopping must prevent moved() save.
+            bgSwitch = true
+            coord.bikeLeft(sample(28.6300, 77.2300, clock.wallNowMs, acc = 8.0, speed = 12.0), duringRide = true)
+            assertTrue(coord.isOnTheMove)
+            bgSwitch = false
+            coord.moved(sample(28.6400, 77.2400, clock.wallNowMs, acc = 8.0, speed = 0.0))
+            assertEquals("moved() must NOT save when background switch is turned off", null, store.parked.value)
+
+            // 4. Switch toggled OFF mid-locate must prevent saving async callback result.
+            bgSwitch = true
+            coord.bikeLeft(null, duringRide = false)
+            assertEquals(1, locator.calls)
+            bgSwitch = false
+            locator.deliver(sample(28.6500, 77.2500, clock.wallNowMs, acc = 8.0))
+            assertEquals("Async locate callback must NOT save after background switch is turned off", null, store.parked.value)
         } finally {
             dir.deleteRecursively()
         }

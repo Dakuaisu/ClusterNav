@@ -80,7 +80,7 @@ class DestinationAndStopsTests {
         val raw = FakeRawRouteEngine()
         val packs = OfflinePackStore(File(dir, "packs"), catalogueAddress = null, scope = scope)
         val router = OnDeviceRouter(FakeRoutingPackSource(tiles), raw, scope)
-        val location = AndroidLocationSource(app, clock)
+        val location = AndroidLocationSource(app, clock).apply { setForeground(true) }
         val coord = SessionCoordinator(clock)
         val bike = ScriptedBikeTransport(clock, coord)
         val recovery = RecoveryStore(File(dir, "rec")) { false }

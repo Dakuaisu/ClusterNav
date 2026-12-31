@@ -49,7 +49,7 @@ class GroupRidePrivacyTests {
         lm.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
         val clock = ManualClock(initialWallMs = 1_767_000_000_000L)
         val scope = TestScope(StandardTestDispatcher())
-        val location = AndroidLocationSource(app, clock)
+        val location = AndroidLocationSource(app, clock).apply { setForeground(true) }
         val transport = FakeGroupTransport()
         val voice = AndroidVoiceGuide(app, clock, speechSink = { _, _ -> }, stopSink = {})
         val group = GroupRideController(
@@ -170,7 +170,7 @@ class GroupRidePrivacyTests {
         lm.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
         val clock = ManualClock(initialWallMs = 1_767_000_000_000L)
         val scope = TestScope(StandardTestDispatcher())
-        val location = AndroidLocationSource(app, clock)
+        val location = AndroidLocationSource(app, clock).apply { setForeground(true) }
         val transport = FakeGroupTransport()
         val voice = AndroidVoiceGuide(app, clock, speechSink = { _, _ -> }, stopSink = {})
         val group = GroupRideController(
@@ -226,7 +226,7 @@ class GroupRidePrivacyTests {
         lm.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
         val clock = ManualClock(initialWallMs = 1_767_000_000_000L)
         val scope = TestScope(StandardTestDispatcher())
-        val location = AndroidLocationSource(app, clock)
+        val location = AndroidLocationSource(app, clock).apply { setForeground(true) }
         val baseNanos = SystemClock.elapsedRealtimeNanos()
         var fixIdx = 0
 

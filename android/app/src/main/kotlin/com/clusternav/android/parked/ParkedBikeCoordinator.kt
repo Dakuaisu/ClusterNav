@@ -140,8 +140,16 @@ class ParkedBikeCoordinator(
         store.bikeConnected()
     }
 
+    private fun allowsAutomaticSave(): Boolean =
+        autoSaveEnabled() && (!isInBackground() || backgroundSaveEnabled())
+
     fun bikeLeft(recent: LocationSample?, duringRide: Boolean) {
         if (!autoSaveEnabled()) return
+        if (!allowsAutomaticSave()) {
+            parksWhenStopped = false
+            store.missed(manual = false, needsBackground = false)
+            return
+        }
         val nowMs = clock.wallNowMs
         if (duringRide && recent != null && (recent.cleanSpeed ?: 0.0) > RIDING_MPS &&
             isFresh(recent, nowMs, maxAgeMs = 15_000L, maxAccuracyM = 100.0)
@@ -163,14 +171,14 @@ class ParkedBikeCoordinator(
         if (!parksWhenStopped) return
         val speed = sample.cleanSpeed ?: return
         if (speed > WALKING_MPS) rodeOn = true
-        if (rodeOn && speed < 1.0 && autoSaveEnabled() && sample.horizontalAccuracy.isFinite() && sample.horizontalAccuracy in 0.0..30.0) {
+        if (rodeOn && speed < 1.0 && allowsAutomaticSave() && sample.horizontalAccuracy.isFinite() && sample.horizontalAccuracy in 0.0..30.0) {
             rodeOn = false
             store.save(sample, manual = false)
         }
     }
 
     fun rideEnds(last: LocationSample?, ridesOn: Boolean = false) {
-        if (isOnTheMove && autoSaveEnabled()) {
+        if (isOnTheMove && allowsAutomaticSave()) {
             locate(manual = false, fallback = last)
         }
         parksWhenStopped = parksWhenStopped && ridesOn
@@ -179,14 +187,18 @@ class ParkedBikeCoordinator(
 
     private fun locate(manual: Boolean, fallback: LocationSample?) {
         if (!manual && locatesForRider) return
+        if (!manual && !allowsAutomaticSave()) {
+            store.missed(manual = false, needsBackground = false)
+            return
+        }
         if (!hasLocationPermission()) {
             store.missed(manual = manual)
             return
         }
         val inBg = isInBackground()
         val needsBg = !manual && inBg && !hasBackgroundPermission()
-        if (inBg && !manual && (!backgroundSaveEnabled() || !hasBackgroundPermission())) {
-            if (fallback != null) {
+        if (inBg && !manual && !hasBackgroundPermission()) {
+            if (fallback != null && allowsAutomaticSave()) {
                 store.save(fallback, manual = false)
             } else {
                 store.missed(manual = false, needsBackground = needsBg)
@@ -198,6 +210,7 @@ class ParkedBikeCoordinator(
         locator.locate(inBackground = inBg) { sample ->
             _isLocating.value = false
             locatesForRider = false
+            if (!manual && !allowsAutomaticSave()) return@locate
             val chosen = sample ?: fallback
             if (chosen != null) {
                 store.save(chosen, manual = manual)

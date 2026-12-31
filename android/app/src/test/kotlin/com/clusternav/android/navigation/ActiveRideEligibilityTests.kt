@@ -250,7 +250,7 @@ class ActiveRideEligibilityTests {
         val voice = AndroidVoiceGuide(ctx, clock, speechSink = { text, _ -> spoken.add(text) }, stopSink = {})
         val dispatcher = StandardTestDispatcher()
         val scope = TestScope(dispatcher)
-        val location = AndroidLocationSource(ctx, clock)
+        val location = AndroidLocationSource(ctx, clock).apply { setForeground(true) }
         val packsDir = File(ctx.noBackupFilesDir, "test-packs-1").apply { mkdirs() }
         val packStore = OfflinePackStore(storageDir = packsDir, catalogueAddress = null, scope = scope)
         val fakeEngine = FakeRawRouteEngine()

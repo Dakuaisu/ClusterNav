@@ -61,7 +61,7 @@ class LiveTabletFixesTests {
         shadowLm.setLocationEnabled(true)
         shadowLm.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
 
-        val source = AndroidLocationSource(app, ManualClock())
+        val source = AndroidLocationSource(app, ManualClock()).apply { setForeground(true) }
         source.acquire(LocationOwner.RIDE_TAB)
         try {
             assertTrue("Expected locationEnabled true initially", source.locationEnabled.value)

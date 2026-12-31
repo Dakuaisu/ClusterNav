@@ -75,7 +75,7 @@ class PositionAndPermissionsTests {
             engine = raw,
             scope = testScope
         )
-        val location = AndroidLocationSource(app, clock)
+        val location = AndroidLocationSource(app, clock).apply { setForeground(true) }
         val coordinator = SessionCoordinator(clock = clock)
         val bikeLink = ScriptedBikeTransport(clock = clock, coordinator = coordinator)
         val recovery = RecoveryStore(File(dir, "recovery")) { true }
@@ -122,7 +122,7 @@ class PositionAndPermissionsTests {
             Manifest.permission.ACCESS_COARSE_LOCATION
         )
         val clock = ManualClock(initialWallMs = 1_700_000_000_000L)
-        val location = AndroidLocationSource(app, clock)
+        val location = AndroidLocationSource(app, clock).apply { setForeground(true) }
         val lm = app.getSystemService(Context.LOCATION_SERVICE) as LocationManager
         val shadowLm = shadowOf(lm)
         shadowLm.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
@@ -356,6 +356,14 @@ class PositionAndPermissionsTests {
 
         location.acquire(LocationOwner.RIDE_TAB)
         location.acquire(LocationOwner.PLANNING)
+        // Fresh AndroidLocationSource defaults to background, so RIDE_TAB/PLANNING must not deliver fixes yet.
+        lm.simulateLocation(makeGpsLocation(28.5990, 77.2000, clock.wallNowMs, accuracyM = 8f, elapsedNanos = baseNanos - 1_000_000_000L))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("Background default must not deliver RIDE_TAB/PLANNING fixes", 0, seen)
+
+        // Entering foreground starts updates.
+        location.setForeground(true)
+        seen = 0
         lm.simulateLocation(makeGpsLocation(28.6000, 77.2000, clock.wallNowMs, accuracyM = 8f, elapsedNanos = baseNanos))
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(1, seen)
