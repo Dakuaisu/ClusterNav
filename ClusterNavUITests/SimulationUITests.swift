@@ -337,6 +337,16 @@ final class SimulationUITests: XCTestCase {
         XCTAssertEqual(picker.label, "N key, Repeat the direction")
     }
 
+    func testDiagnosticLogCanBePreviewedBeforeSharing() {
+        openRideSettings(in: app, section: .advanced)
+        let link = app.buttons["shareLogButton"]
+        XCTAssertTrue(reveal(link))
+        link.tap()
+        XCTAssertTrue(app.staticTexts["diagnosticLogPreview"].waitForExistence(timeout: 5))
+        XCTAssertTrue(reveal(app.buttons["sharePreparedLogButton"]))
+        app.buttons["Done"].tap()
+    }
+
     func testConsolePresetSendsOnTap() {
         openDiagnostics(in: app)
         let link = app.buttons["bluetoothConsoleLink"]

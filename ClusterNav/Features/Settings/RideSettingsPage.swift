@@ -229,7 +229,7 @@ struct RideSettingsPage: View {
                     .disabled(!model.weather.isAvailable).accessibilityIdentifier("weatherToggle")
             } footer: {
                 Text(model.weather.isAvailable
-                     ? "Off until enabled. Rounded route points and your internet address go to Open-Meteo. Weather is not checked in simulation or without a connection. Forecasts can miss conditions; no warning does not mean the road is clear."
+                     ? "Off until enabled. Rounded route points and your internet address go to Open-Meteo. Weather is not checked in simulation or without a connection. Arrival times are estimates; forecasts cover only two days and can miss conditions. No warning does not mean the road is clear."
                      : "This build has no weather service configured.")
             }
             Section {
@@ -264,6 +264,10 @@ struct RideSettingsPage: View {
         @Bindable var model = model
         return Section {
             Toggle("Energy saving", isOn: $model.energySaving).accessibilityIdentifier("energyToggle")
+            if model.isHot {
+                Text("Updates are temporarily reduced because the phone is hot.")
+                    .font(.footnote).foregroundStyle(.orange)
+            }
         } footer: {
             Text("Fewer Lock Screen updates and no map animations. Group position updates slow from 2 to 6 seconds. GPS accuracy, rerouting and dashboard timing are unchanged. Savings haven't been measured; the phone also reduces these updates when hot.")
         }
@@ -316,8 +320,10 @@ struct RideSettingsPage: View {
                 Text("Simulation replays a synthetic route without Apple or Google route requests. Change it only between rides. Diagnostics is for parked-bike testing.")
             }
             Section {
-                ShareLink(item: DiagnosticFile { [model] in model.diagnosticsExport() }, preview: SharePreview("ClusterNav log")) {
-                    Label("Share diagnostic log", systemImage: "stethoscope")
+                NavigationLink {
+                    DiagnosticLogView(done: done)
+                } label: {
+                    Label("Preview and share diagnostic log", systemImage: "stethoscope")
                 }
                 .accessibilityIdentifier("shareLogButton")
             } header: {

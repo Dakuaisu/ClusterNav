@@ -44,7 +44,7 @@ struct RideSettingsView: View {
         case .display:
             model.zoomsWithSpeed ? "Speed zoom on" : "Speed zoom off"
         case .power:
-            model.energySaving ? "Energy saving on" : "Energy saving off"
+            model.isHot ? "Phone hot · reduced" : (model.energySaving ? "Energy saving on" : "Energy saving off")
         case .privacy:
             model.recovery.enabled ? "Recovery on" : "Recovery off"
         case .places:

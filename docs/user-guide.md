@@ -170,7 +170,7 @@ In **Ride settings → Maps and road alerts → Road alert data**, use **Import 
 ## Privacy and problems
 
 - **What is kept.** Ride history, GPS tracks and ride recovery are each opt-in, stored on the phone only, and left out of backups. The latest parked spot is saved by default, on the phone only; turn it off or forget it on the Bike tab. The [privacy policy](privacy.html) lists what leaves the phone and when.
-- **Diagnostic log.** If something goes wrong on a ride, **Ride settings → Advanced and diagnostics → Share diagnostic log** saves the app's recent events as a text file, without locations, road names or people. Share it before closing the app; a shared copy remains where you send it.
+- **Diagnostic log.** If something goes wrong on a ride, **Ride settings → Advanced and diagnostics → Preview and share diagnostic log** shows the app's recent events before you choose whether to share the same text file. It contains no locations, road names or people. Share it before closing the app; a shared copy remains where you send it.
 
 ## Limits
 
