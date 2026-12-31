@@ -3,6 +3,7 @@ import SwiftUI
 /// For a bike the app doesn't know: reads what its Bluetooth offers and makes a report to share.
 struct DashboardReportView: View {
     @State private var inspector = DashboardInspector()
+    @State private var reviewed = false
 
     var body: some View {
         List {
@@ -22,12 +23,15 @@ struct DashboardReportView: View {
                             Text("Reading…")
                         }
                     case .done(let report):
-                        ShareLink(item: report) { Label("Share the report", systemImage: "square.and.arrow.up") }
-                            .accessibilityIdentifier("shareDashboardReport")
                         Text(report).font(.caption2.monospaced()).textSelection(.enabled)
+                        Toggle("I have reviewed this report", isOn: $reviewed)
+                            .accessibilityIdentifier("dashboardReportReviewed")
+                        ShareLink(item: report) { Label("Share the report", systemImage: "square.and.arrow.up") }
+                            .disabled(!reviewed)
+                            .accessibilityIdentifier("shareDashboardReport")
                     }
                 } footer: {
-                    Text("Park the bike with the ignition on. This only reads the list of Bluetooth services; it sends nothing to the bike. The report has the bike's Bluetooth name without its serial number, and nothing about where you are.")
+                    Text("Park the bike with the ignition on. This only reads Bluetooth services; it sends nothing to the bike. Parts of serial-like names are masked, but the report can still identify a device. Review it before sharing; public reports can be seen by anyone.")
                 }
                 if inspector.step == .scanning || inspector.step == .idle, !inspector.devices.isEmpty {
                     Section("Nearby devices - tap your bike") {
@@ -42,6 +46,9 @@ struct DashboardReportView: View {
         .rideListStyle()
         .navigationTitle("Unsupported dashboard")
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: inspector.step) { _, step in
+            if case .done = step {} else { reviewed = false }
+        }
         .onDisappear { inspector.stop() }
     }
 }
