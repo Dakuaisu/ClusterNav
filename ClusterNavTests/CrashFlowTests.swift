@@ -160,7 +160,7 @@ struct CrashFlowTests {
         #expect(h.model.crashWatch.incident?.helpRequested == false)
         h.model.crashWatch.requestHelp(incident.id)
         #expect(h.model.crashWatch.incident?.helpRequested == true)
-        #expect(h.model.group.banner?.text.contains("back online") == true)
+        #expect(h.model.group.banner?.text.contains("Waiting for signal") == true)
         h.model.crashWatch.okay(incident.id)
     }
 

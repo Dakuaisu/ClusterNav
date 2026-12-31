@@ -819,7 +819,7 @@ struct GroupConnectionTests {
         group.say(.fuel)
         #expect(group.banner?.text == "Still sending: needs help", "nothing takes its place until it is out")
         h.wait(26)
-        #expect(group.noteIsWaiting && group.banner?.text == "Will send when you're back online: needs help")
+        #expect(group.noteIsWaiting && group.banner?.text == "Waiting for signal: needs help. Delivery isn't guaranteed.")
         h.groupTransport.answers = true
         h.wait(4)
         #expect(!group.noteIsWaiting && group.banner?.text == "Sent: needs help" && h.groupTransport.connects == 2)

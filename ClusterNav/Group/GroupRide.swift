@@ -409,7 +409,9 @@ final class GroupRide {
         return false
     }
 
-    private static func later(_ kind: GroupMessage.Note) -> String { "Will send when you're back online: \(label(kind))" }
+    private static func later(_ kind: GroupMessage.Note) -> String {
+        "Waiting for signal: \(label(kind)). Delivery isn't guaranteed."
+    }
 
     /// Nil calls the meeting point off.
     func meet(at place: Coordinate?) {
@@ -426,7 +428,7 @@ final class GroupRide {
         planSentAt = nil
         planIsWaiting = true
         send()
-        show(connection == .online ? "Shared your route with the group" : "Will share your route when you're back online")
+        show(connection == .online ? "Sharing destination and stops" : "Waiting for signal to share destination and stops")
     }
 
     var here: Coordinate? { position?.coordinate }
@@ -858,7 +860,7 @@ final class GroupRide {
 
     /// "Ravi · Lead", for the map and lists.
     static func titled(_ rider: GroupRider) -> String {
-        called(rider.name) + (rider.role.map { " · \(title($0))" } ?? "")
+        called(rider.name) + " · " + (rider.role.map { title($0) } ?? "Rider")
     }
 
     static func called(_ name: String, in language: SpeechLanguage = .english) -> String {
@@ -888,7 +890,9 @@ final class GroupRide {
         guard rider.position != nil else { return "Waiting for GPS" }
         if rider.isStale(at: now) {
             let seconds = rider.age(at: now).components.seconds
-            return seconds < 60 ? "Seen \(seconds) s ago" : "Seen \(seconds / 60) min ago"
+            let seen = seconds < 60 ? "Seen \(seconds) s ago" : "Seen \(seconds / 60) min ago"
+            let distance = gap(to: rider).map { " · about \(Format.distance($0.metres)) away" } ?? ""
+            return "\(seen), last known\(distance)"
         }
         var parts: [String] = []
         if let gap = gap(to: rider) {
