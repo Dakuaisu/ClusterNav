@@ -427,4 +427,21 @@ class PolishAndWiringTests {
         composeRule.onNodeWithText("Next").assertIsNotEnabled()
         dir.deleteRecursively()
     }
+
+    @Test
+    fun simulationRideSendsNothingToCompanionFeed() {
+        val app = ctx as ClusterNavApplication
+        val c = app.container
+        c.ownNavigation.stop()
+        try {
+            c.ownNavigation.startSimulationRide()
+            c.syncCompanionFeed()
+            val feed = c.companionCoordinator.state.value
+            assertNull("Simulation must send no navigation snapshot to companions", feed.navigation)
+            assertNull("Simulation must send no session scope to companions", feed.session)
+            assertNull("Simulation must send no sharp bend to companions", feed.bend)
+        } finally {
+            c.ownNavigation.stop()
+        }
+    }
 }

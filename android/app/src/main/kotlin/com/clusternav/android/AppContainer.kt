@@ -722,24 +722,29 @@ class AppContainer(
 
     fun syncCompanionFeed() {
         val own = ownNavigation.ui.value
-        val activeSession = coordinator.session
-        val snap = own.snapshot
-        val gen = coordinator.generation
+        val simulating = own.isSimulating
+        val activeSession = if (simulating) null else coordinator.session
+        val snap = if (simulating) null else own.snapshot
+        val gen = if (simulating) com.clusternav.core.domain.RouteGeneration(0) else coordinator.generation
         val calls = groupRide.ui.value.riders
             .filter { it.needsHelp }
             .map { com.clusternav.core.companion.CompanionCall(it.id, "${it.name}: needs help") }
-        val forecasts = routeWeather.state.value.forecasts
-        val startTemp = forecasts.firstOrNull()?.conditions?.temperatureCelsius
-        val hazards = forecasts.flatMap {
-            com.clusternav.core.weather.WeatherHazard.at(it.conditions, startTemp)
-        }.distinct()
+        val hazards = if (simulating) {
+            emptyList()
+        } else {
+            val forecasts = routeWeather.state.value.forecasts
+            val startTemp = forecasts.firstOrNull()?.conditions?.temperatureCelsius
+            forecasts.flatMap {
+                com.clusternav.core.weather.WeatherHazard.at(it.conditions, startTemp)
+            }.distinct()
+        }
         companionCoordinator.update(
             session = activeSession,
             generation = gen,
             snapshot = snap,
             now = clock.now,
-            eligible = own.directionEligible,
-            bend = own.sharpBend,
+            eligible = if (simulating) false else own.directionEligible,
+            bend = if (simulating) null else own.sharpBend,
             calls = calls,
             weather = hazards,
             crash = crashWatch.companionAlert

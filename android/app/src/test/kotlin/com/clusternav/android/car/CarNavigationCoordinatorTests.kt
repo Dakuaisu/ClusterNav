@@ -444,4 +444,38 @@ class CarNavigationCoordinatorTests {
         assertEquals(3, ports.selectedCandidateIndex)
         assertEquals(1, ports.startedCount)
     }
+
+    @Test
+    fun simulationRideSendsNothingToAndroidAuto() {
+        val dispatcher = StandardTestDispatcher()
+        val scope = TestScope(dispatcher)
+        val clock = FakeClock()
+        val ports = FakeCarPorts(clock, scope)
+        val surface = FakeCarSurface()
+        val coordinator = CarNavigationCoordinator(ports, surface)
+        coordinator.connect()
+        scope.runCurrent()
+
+        val dest = RideDestination(coordinate = coord(28.62, 77.21), label = "Demo", provenance = DestinationProvenance.MANUAL)
+        ports.ownUi.value = OwnRideUiState(
+            phase = OwnRidePhase.PREVIEW,
+            isSimulating = true,
+            destination = dest,
+            candidates = listOf(candidate(0, "Demo route"))
+        )
+        scope.runCurrent()
+        assertNull("Simulation preview must not be sent to Android Auto", surface.previewTrip)
+        assertTrue(surface.mapUpdates.last().line.isEmpty())
+
+        ports.ownUi.value = OwnRideUiState(
+            phase = OwnRidePhase.NAVIGATING,
+            isSimulating = true,
+            destination = dest,
+            candidates = listOf(candidate(0, "Demo route")),
+            activeRouteLine = listOf(coord(28.61, 77.20), dest.coordinate)
+        )
+        scope.runCurrent()
+        assertNull("Simulation guidance must not start on Android Auto", surface.activeTrip)
+        assertTrue("Simulation line must not be drawn on Android Auto", surface.mapUpdates.last().line.isEmpty())
+    }
 }

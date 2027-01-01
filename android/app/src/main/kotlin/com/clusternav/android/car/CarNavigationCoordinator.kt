@@ -305,22 +305,35 @@ class CarNavigationCoordinator(
             surface.updateCrashAlert(state.crash)
         }
 
-        val line = routeLine(ui)
+        val line = if (ui.isSimulating) emptyList() else routeLine(ui)
         val fix = currentFix()
         val group = ports.groupUi.value
         surface.renderMap(
             CarMapContent(
                 line = line,
                 fix = fix,
-                metresToTurn = state.navigation?.step?.distanceMetres?.toDouble(),
+                metresToTurn = if (ui.isSimulating) null else state.navigation?.step?.distanceMetres?.toDouble(),
                 markers = group.riders,
                 meeting = group.meet?.at,
-                isPreview = ui.phase == OwnRidePhase.PREVIEW
+                isPreview = !ui.isSimulating && ui.phase == OwnRidePhase.PREVIEW
             )
         )
 
-        val idle = ui.phase == OwnRidePhase.IDLE
+        val idle = ui.phase == OwnRidePhase.IDLE || ui.isSimulating
         surface.setControls(placesEnabled = idle, cancelEnabled = !idle)
+
+        if (ui.isSimulating) {
+            if (preview != null) {
+                surface.hidePreview()
+                preview = null
+                previewCandidateIndices = emptyList()
+            }
+            if (activeTrip != null) {
+                surface.endGuidance(arrived = false)
+                activeTrip = null
+            }
+            return
+        }
 
         when (ui.phase) {
             OwnRidePhase.PREVIEW -> {
