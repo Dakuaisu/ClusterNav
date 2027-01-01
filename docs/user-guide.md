@@ -22,7 +22,7 @@ What the app can do and how to use it. To install it, see the [README](../README
 
 ## Your first ride
 
-The introduction can be skipped with **Explore without setup**. Finishing it does not ask for location. iOS asks when a location-dependent feature is first used; respond to the request and try the action again if asked. Just ride explains the request first and offers **Not now**. An invitation opened during the introduction waits until it closes, and you still choose whether to join.
+The introduction can be skipped with **Skip**. Finishing it does not ask for location. iOS asks when a location-dependent feature is first used; allow it and the app carries on with what you asked for. A round trip needs another tap once your position is found. Just ride explains the request first and offers **Not now**. An invitation opened during the introduction waits until it closes, and you still choose whether to join.
 
 1. While parked, close the bike maker's own app and disconnect other phones. Open **Bike → Scan for bike** and pick yours. Directions on the phone work without a bike too.
 2. On the **Ride** tab, search for a place and confirm it.

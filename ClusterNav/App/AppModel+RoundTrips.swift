@@ -57,8 +57,11 @@ extension AppModel {
         guard termsAccepted else { return loop.unavailable("Accept the navigation notice on the Ride tab first.") }
         if let problem = locationAccessProblem() { return loop.unavailable(problem) }
         if locationAuthorization() == .notDetermined {
-            askForLocation()
-            return loop.unavailable("Location finds where your round trip starts. Respond to the iOS request, then try again.")
+            let message = "Location finds where your round trip starts. Allow it in the iOS request, then try again."
+            loop.unavailable(message)
+            return askForLocation(toResume: { [weak self] in
+                self?.loop.unavailable(self?.locationAccessProblem() ?? "Location is on. Try again once your position is found.")
+            }, while: { [weak self] in self?.loop.message == message })
         }
         guard let fix = provider.lastFix, clock.now >= fix.measuredAt, clock.now < fix.expiresAt,
               clock.now.duration(since: fix.measuredAt) < RideHealthEvaluator.maxMeasurementAge,

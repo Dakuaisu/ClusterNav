@@ -113,6 +113,16 @@ final class CoreLocationClient: NSObject, LocationClient, CLLocationManagerDeleg
     }
 }
 
+/// Reports the rider's answer to the iOS location question.
+@MainActor
+final class LocationAnswer: NSObject, CLLocationManagerDelegate {
+    var onAnswer: (() -> Void)?
+
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        MainActor.assumeIsolated { onAnswer?() }
+    }
+}
+
 @MainActor
 final class MapKitDirectionsClient: DirectionsClient {
     private var directions: MKDirections?

@@ -412,7 +412,14 @@ final class AppModel {
     /// Injectable for tests.
     @ObservationIgnored var isInBackground: () -> Bool = { UIApplication.shared.applicationState == .background }
     @ObservationIgnored lazy var askForAlwaysLocation: () -> Void = { [locationManager] in locationManager.requestAlwaysAuthorization() }
-    @ObservationIgnored lazy var askForLocation: () -> Void = { [locationManager] in locationManager.requestWhenInUseAuthorization() }
+    @ObservationIgnored lazy var askForLocation: () -> Void = { [weak self, locationManager, locationAnswer] in
+        locationAnswer.onAnswer = { self?.locationAnswered() }
+        locationManager.delegate = locationAnswer
+        locationManager.requestWhenInUseAuthorization()
+    }
+    @ObservationIgnored private let locationAnswer = LocationAnswer()
+    /// What the rider asked for before iOS asked about location, while it is still wanted.
+    @ObservationIgnored private var waitingForLocation: (isWanted: () -> Bool, resume: () -> Void)?
     /// Injectable for tests; the first place Apple Maps finds by this name.
     @ObservationIgnored var lookUpPlace: (String) async -> Favourite? = { await PlaceSearch.first($0) }
     /// Injectable for tests; asks Apple what is at a point.
@@ -1688,8 +1695,12 @@ final class AppModel {
                 return
             }
             if locationAuthorization() == .notDetermined {
-                askForLocation()
-                refuseRoute(reason, pending: pending, message: "Location finds your position for this route. Respond to the iOS request, then try again.")
+                let message = "Location finds your position for this route. Allow it in the iOS request to continue."
+                refuseRoute(reason, pending: pending, message: message)
+                askForLocation(toResume: { [weak self] in self?.requestRoute(reason, context: proposed, pending: pending, fix: fix, quiet: quiet) },
+                               while: { [weak self] in
+                    self?.stage == .failed(pending, message) || self?.routeOperation == .failed(reason, message)
+                })
                 return
             }
         } else if reason == .replacement, !provider.supportsTransactionalReplacement {
@@ -2241,8 +2252,9 @@ final class AppModel {
             return
         }
         if locationAuthorization() == .notDetermined {
-            askForLocation()
-            startStatus = .blocked("Location finds your position for navigation. Respond to the iOS request, then tap Start again.")
+            let waiting = StartStatus.blocked("Location finds your position for navigation. Allow it in the iOS request to continue.")
+            startStatus = waiting
+            askForLocation(toResume: { [weak self] in self?.startNavigation() }, while: { [weak self] in self?.startStatus == waiting })
             return
         }
         startStatus = .checking
@@ -2452,7 +2464,20 @@ final class AppModel {
 
     func continueFreeRideLocationRequest() {
         asksForFreeRideLocation = false
+        let message = freeRideMessage
+        askForLocation(toResume: { [weak self] in self?.askAboutFreeRide() },
+                       while: { [weak self] in self?.stage == .choosing && self?.freeRideMessage == message })
+    }
+
+    func askForLocation(toResume resume: @escaping () -> Void, while isWanted: @escaping () -> Bool) {
+        waitingForLocation = (isWanted, resume)
         askForLocation()
+    }
+
+    func locationAnswered() {
+        guard locationAuthorization() != .notDetermined, let waiting = waitingForLocation else { return }
+        waitingForLocation = nil
+        if waiting.isWanted() { waiting.resume() }
     }
 
     func locationServicesRefreshed(previous: String?) {

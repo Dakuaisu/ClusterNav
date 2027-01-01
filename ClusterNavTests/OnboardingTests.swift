@@ -95,6 +95,56 @@ struct OnboardingTests {
         #expect(freeRequests == 1 && !free.model.asksForFreeRideLocation && free.model.freeRide == nil)
     }
 
+    @Test func allowingLocationContinuesWhatTheRiderAskedFor() {
+        let route = RideHarness()
+        var access = CLAuthorizationStatus.notDetermined
+        route.model.locationAuthorization = { access }
+        route.model.askForLocation = {}
+        route.model.propose(route.office, label: "Office")
+        route.model.confirmDestination(label: "Office", saveAsFavourite: false)
+        route.model.locationAnswered()
+        #expect(route.spy.routeRequests == 0, "iOS has not been answered yet")
+        access = .authorizedWhenInUse
+        route.model.locationAnswered()
+        #expect(route.spy.routeRequests == 1)
+        route.model.locationAnswered()
+        #expect(route.spy.routeRequests == 1, "one answer, one request")
+
+        let left = RideHarness()
+        access = .notDetermined
+        left.model.locationAuthorization = { access }
+        left.model.askForLocation = {}
+        left.model.propose(left.office, label: "Office")
+        left.model.confirmDestination(label: "Office", saveAsFavourite: false)
+        left.model.cancelDestination()
+        access = .authorizedWhenInUse
+        left.model.locationAnswered()
+        #expect(left.spy.routeRequests == 0 && left.model.stage == .choosing, "the rider gave up on that destination")
+
+        let free = RideHarness()
+        access = .notDetermined
+        free.model.locationAuthorization = { access }
+        free.model.askForLocation = {}
+        free.model.askAboutFreeRide()
+        free.model.continueFreeRideLocationRequest()
+        access = .authorizedWhenInUse
+        free.model.locationAnswered()
+        #expect(free.model.asksAboutFreeRide && free.model.freeRideMessage == nil)
+    }
+
+    @Test func refusingLocationSaysHowToAllowIt() {
+        let h = RideHarness()
+        var access = CLAuthorizationStatus.notDetermined
+        h.model.locationAuthorization = { access }
+        h.model.locationServicesEnabled = true
+        h.model.askForLocation = {}
+        h.model.askAboutFreeRide()
+        h.model.continueFreeRideLocationRequest()
+        access = .denied
+        h.model.locationAnswered()
+        #expect(!h.model.asksAboutFreeRide && h.model.freeRideMessage?.contains("Location access is off") == true)
+    }
+
     @Test func roundTripAndGroupAskForLocationOnlyWhenChosen() {
         let loop = RideHarness()
         loop.model.locationAuthorization = { .notDetermined }

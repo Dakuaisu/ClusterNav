@@ -52,7 +52,7 @@ struct RideView: View {
                 Button("Continue") { model.continueFreeRideLocationRequest() }
                 Button("Not now", role: .cancel) {}
             } message: {
-                Text("Location shows your position and speed. If you record, the GPS track is saved on this phone. Respond to iOS, then tap Just ride again.")
+                Text("Location shows your position and speed. If you record, the GPS track is saved on this phone.")
             }
             .alert(model.droppedPin.map { $0.label.isEmpty ? "Place on the map" : $0.label } ?? "",
                    isPresented: Binding(get: { model.droppedPin != nil }, set: { if !$0 { model.droppedPin = nil } })) {
