@@ -137,7 +137,7 @@ struct PillStyle: ButtonStyle {
             .multilineTextAlignment(.center)
             .padding(.horizontal, 14)
             .padding(.vertical, 4)
-            .frame(minWidth: RideTheme.parkedTarget, minHeight: RideTheme.parkedTarget)
+            .frame(maxWidth: .infinity, minHeight: RideTheme.parkedTarget)
             .background(Color.primary.opacity(configuration.isPressed ? 0.16 : 0.08), in: Capsule())
             .contentShape(Capsule())
             .opacity(isEnabled ? 1 : 0.45)

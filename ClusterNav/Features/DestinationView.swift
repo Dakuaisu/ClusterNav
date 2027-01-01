@@ -40,6 +40,15 @@ struct DestinationPicker: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear search")
+                } else {
+                    PasteButton(payloadType: String.self) { strings in
+                        guard let text = strings.first else { return }
+                        Task { @MainActor in model.handleIncoming(text) }
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonBorderShape(.capsule)
+                    .tint(RideTheme.cobalt)
+                    .accessibilityIdentifier("pasteLinkButton")
                 }
             }
             .font(.body.weight(.medium))
@@ -53,66 +62,61 @@ struct DestinationPicker: View {
             if focused { expandPanel() }
         }
 
-        Section {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading),
-                                     count: dynamicTypeSize >= .accessibility1 ? 1 : 2),
-                      alignment: .leading, spacing: 8) {
-                ShortcutButton(title: "Home", systemImage: "house.fill", place: model.places.home) {
-                    searchFocused = false
-                    expandPanel()
-                    shortcutSetup = .home
-                }
-                ShortcutButton(title: "Work", systemImage: "briefcase.fill", place: model.places.work) {
-                    searchFocused = false
-                    expandPanel()
-                    shortcutSetup = .work
-                }
-                PasteButton(payloadType: String.self) { strings in
-                    guard let text = strings.first else { return }
-                    Task { @MainActor in model.handleIncoming(text) }
-                }
-                .labelStyle(.titleAndIcon)
-                .buttonBorderShape(.capsule)
-                .tint(RideTheme.cobalt)
-                .fixedSize()
-                .frame(minWidth: RideTheme.parkedTarget, minHeight: RideTheme.parkedTarget)
-                .contentShape(Rectangle())
-                .accessibilityIdentifier("pasteLinkButton")
-                Button {
-                    expandPanel()
-                    searchFocused = false
-                    withAnimation(reduceMotion ? nil : .snappy) { showCoordinates.toggle() }
-                } label: {
-                    HStack {
-                        if dynamicTypeSize < .accessibility1 { Image(systemName: "number") }
-                        Text("Coordinates")
-                            .accessibilityLabel("Coordinates or plus code")
+        let isSearching = !search.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        // Results need the room above the keyboard.
+        if !isSearching || model.linkMessage != nil {
+            Section {
+                if !isSearching {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8),
+                                             count: dynamicTypeSize >= .accessibility1 ? 1 : 2),
+                              alignment: .leading, spacing: 8) {
+                        ShortcutButton(title: "Home", systemImage: "house.fill", place: model.places.home) {
+                            searchFocused = false
+                            expandPanel()
+                            shortcutSetup = .home
+                        }
+                        ShortcutButton(title: "Work", systemImage: "briefcase.fill", place: model.places.work) {
+                            searchFocused = false
+                            expandPanel()
+                            shortcutSetup = .work
+                        }
+                        Button {
+                            expandPanel()
+                            searchFocused = false
+                            withAnimation(reduceMotion ? nil : .snappy) { showCoordinates.toggle() }
+                        } label: {
+                            HStack {
+                                if dynamicTypeSize < .accessibility1 { Image(systemName: "number") }
+                                Text("Coordinates")
+                                    .accessibilityLabel("Coordinates or plus code")
+                            }
+                        }
+                        .buttonStyle(PillStyle())
+                        .accessibilityIdentifier("coordinatesButton")
+                        .accessibilityValue(showCoordinates ? "Expanded" : "Collapsed")
+                        .accessibilityHint("Show or hide coordinate entry")
+                        Button {
+                            searchFocused = false
+                            collapsePanel()
+                        } label: {
+                            HStack {
+                                if dynamicTypeSize < .accessibility1 { Image(systemName: "hand.tap") }
+                                Text("Pick on map")
+                            }
+                        }
+                        .buttonStyle(PillStyle())
+                        .accessibilityIdentifier("mapPickButton")
+                        .disabled(model.provider == nil)
+                        .accessibilityHint(model.provider == nil ? "Map unavailable" : "Long-press the map to choose a destination")
                     }
+                    .sheet(item: $shortcutSetup) { ShortcutSetup(target: $0) }
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
                 }
-                .buttonStyle(PillStyle())
-                .accessibilityIdentifier("coordinatesButton")
-                .accessibilityValue(showCoordinates ? "Expanded" : "Collapsed")
-                .accessibilityHint("Show or hide coordinate entry")
-                Button {
-                    searchFocused = false
-                    collapsePanel()
-                } label: {
-                    HStack {
-                        if dynamicTypeSize < .accessibility1 { Image(systemName: "hand.tap") }
-                        Text("Pick on map")
-                    }
+                if let message = model.linkMessage {
+                    Text(message).font(.footnote).foregroundStyle(RideTheme.warning)
                 }
-                .buttonStyle(PillStyle())
-                .accessibilityIdentifier("mapPickButton")
-                .disabled(model.provider == nil)
-                .accessibilityHint(model.provider == nil ? "Map unavailable" : "Long-press the map to choose a destination")
-            }
-            .sheet(item: $shortcutSetup) { ShortcutSetup(target: $0) }
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
-            if let message = model.linkMessage {
-                Text(message).font(.footnote).foregroundStyle(.orange)
             }
         }
 
@@ -665,7 +669,7 @@ struct PlaceSearchStatus: View {
         if search.isSearching {
             ProgressView("Finding places…").accessibilityIdentifier("placeSearchProgress")
         } else if let error = search.errorMessage {
-            Text(error).font(.footnote).foregroundStyle(.orange)
+            Text(error).font(.footnote).foregroundStyle(RideTheme.warning)
             Button("Try again") { search.retry() }.accessibilityIdentifier("retryPlaceSearchButton")
         } else if search.hasCompletedSearch, search.suggestions.isEmpty {
             Text("No places found. Try another name or coordinates.")
