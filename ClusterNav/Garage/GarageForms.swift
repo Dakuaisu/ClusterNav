@@ -35,6 +35,8 @@ struct GarageBikeSheet: View {
     @State private var name: String
     @State private var odometer = "0"
     @State private var problem: String?
+    @State private var nameProblem: String?
+    @State private var odometerProblem: String?
 
     init(form: GarageBikeForm) {
         self.form = form
@@ -45,8 +47,12 @@ struct GarageBikeSheet: View {
         NavigationStack {
             Form {
                 TextField("Bike name", text: $name).accessibilityIdentifier("garageBikeNameField")
+                if let nameProblem { Text(nameProblem).foregroundStyle(.orange) }
                 TextField("Odometer (km)", text: $odometer).keyboardType(.decimalPad)
                     .accessibilityIdentifier("garageBikeOdometerField")
+                if let odometerProblem { Text(odometerProblem).foregroundStyle(.orange) }
+                Text("Service intervals are suggestions. The last service is unknown until you record it.")
+                    .font(.footnote).foregroundStyle(.secondary)
                 if let problem { Text(problem).foregroundStyle(.orange) }
             }
             .navigationTitle("Add a bike")
@@ -61,14 +67,14 @@ struct GarageBikeSheet: View {
 
     private func save() {
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty, let reading = GarageFormat.parse(odometer), reading.isFinite, reading >= 0 else {
-            problem = "Enter a name and a valid odometer reading."
-            return
-        }
+        nameProblem = title.isEmpty ? "Enter a bike name." : nil
+        let reading = GarageFormat.parse(odometer)
+        odometerProblem = reading.map { $0.isFinite && $0 >= 0 } == true ? nil : "Enter a valid, non-negative odometer reading."
+        guard nameProblem == nil, odometerProblem == nil, let reading else { return }
         let now = model.clock.wallNow
         let bike = GarageBike(name: title, linkedBikeID: form.linked, odometerKm: reading, odometerSetAt: now,
                               serviceItems: ServiceItem.defaults(lastDoneKm: reading, lastDoneAt: now))
-        if model.garage.addBike(bike) { dismiss() } else { problem = model.garage.problem ?? "Couldn't add this bike." }
+        if model.garage.addBike(bike, baselineConfirmed: false) { dismiss() } else { problem = model.garage.problem ?? "Couldn't add this bike." }
     }
 }
 
@@ -81,7 +87,7 @@ struct GarageOdometerSheet: View {
 
     init(bike: GarageBike, estimate: Double) {
         self.bike = bike
-        _reading = State(initialValue: String(estimate))
+        _reading = State(initialValue: GarageFormat.editable(estimate))
     }
 
     var body: some View {
@@ -121,10 +127,13 @@ struct GarageFuelSheet: View {
     @State private var date: Date
     @State private var full: Bool
     @State private var problem: String?
+    @State private var readingProblem: String?
+    @State private var litresProblem: String?
+    @State private var costProblem: String?
 
     init(bike: GarageBike, estimate: Double) {
         (self.bike, editing) = (bike, nil)
-        _reading = State(initialValue: String(estimate))
+        _reading = State(initialValue: GarageFormat.editable(estimate))
         _litres = State(initialValue: "")
         _cost = State(initialValue: "")
         _date = State(initialValue: Date())
@@ -145,13 +154,18 @@ struct GarageFuelSheet: View {
             Form {
                 TextField("Odometer (km)", text: $reading).keyboardType(.decimalPad)
                     .accessibilityIdentifier("garageFuelOdometerField")
+                if let readingProblem { Text(readingProblem).foregroundStyle(.orange) }
                 TextField("Litres", text: $litres).keyboardType(.decimalPad)
                     .accessibilityIdentifier("garageFuelLitresField")
+                if let litresProblem { Text(litresProblem).foregroundStyle(.orange) }
                 TextField("Cost", text: $cost).keyboardType(.decimalPad)
                     .accessibilityIdentifier("garageFuelCostField")
+                if let costProblem { Text(costProblem).foregroundStyle(.orange) }
                 Toggle("Full tank", isOn: $full).accessibilityIdentifier("garageFuelFullToggle")
                 DatePicker("Date", selection: $date, displayedComponents: .date)
                     .accessibilityIdentifier("garageFuelDatePicker")
+                Text("Two full fills are needed for an estimate. Costs use the phone's current currency and are not converted.")
+                    .font(.footnote).foregroundStyle(.secondary)
                 if let problem { Text(problem).foregroundStyle(.orange) }
             }
             .navigationTitle(editing == nil ? "Add fuel" : "Edit fuel")
@@ -165,15 +179,19 @@ struct GarageFuelSheet: View {
     }
 
     private func save() {
-        guard let odometer = GarageFormat.parse(reading), let litres = GarageFormat.parse(litres),
-              let cost = GarageFormat.parse(cost) else {
-            problem = "Enter the odometer, litres and cost."
-            return
-        }
+        let odometer = GarageFormat.parse(reading), litres = GarageFormat.parse(litres), cost = GarageFormat.parse(cost)
+        readingProblem = odometer.map { $0.isFinite && $0 >= 0 } == true ? nil : "Enter a valid, non-negative odometer reading."
+        litresProblem = litres.map { $0.isFinite && $0 > 0 } == true ? nil : "Enter litres greater than zero."
+        costProblem = cost.map { $0.isFinite && $0 >= 0 } == true ? nil : "Enter a valid, non-negative cost."
+        guard readingProblem == nil, litresProblem == nil, costProblem == nil,
+              let odometer, let litres, let cost else { return }
         let entry = FuelEntry(id: editing?.id ?? UUID(), date: date, odometerKm: odometer, litres: litres, cost: cost, isFull: full)
         let saved = editing == nil ? model.garage.addFuel(entry, to: bike.id) : model.garage.updateFuel(entry, on: bike.id)
         if saved { return dismiss() }
-        problem = model.garage.problem ?? (editing == nil ? "Check the amounts and use an odometer no lower than the previous entry."
-            : "Check the amounts and use an odometer between the entries before and after.")
+        if let storageProblem = model.garage.problem { problem = storageProblem }
+        else {
+            readingProblem = editing == nil ? "The odometer cannot be lower than the previous entry."
+                : "The odometer must be between the entries before and after."
+        }
     }
 }

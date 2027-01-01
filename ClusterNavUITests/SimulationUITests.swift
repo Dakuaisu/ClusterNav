@@ -347,7 +347,7 @@ final class SimulationUITests: XCTestCase {
         app.buttons["Done"].tap()
     }
 
-    func testConsolePresetSendsOnTap() {
+    func testConsolePresetRequiresConfirmation() {
         openDiagnostics(in: app)
         let link = app.buttons["bluetoothConsoleLink"]
         XCTAssertTrue(link.waitForExistence(timeout: 5))
@@ -356,6 +356,9 @@ final class SimulationUITests: XCTestCase {
         for _ in 0..<4 where !preset.exists { app.swipeUp() }
         XCTAssertTrue(preset.waitForExistence(timeout: 5))
         preset.tap()
+        let confirmation = app.alerts["Send this experiment?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["Send"].tap()
         for _ in 0..<4 where !app.textViews["consoleHex"].exists && !app.textFields["consoleHex"].exists { app.swipeDown() }
         let hex = app.textViews["consoleHex"].exists ? app.textViews["consoleHex"] : app.textFields["consoleHex"]
         XCTAssertTrue((hex.value as? String ?? "").hasPrefix("01 04 54 45 53 54"))
@@ -373,6 +376,9 @@ final class SimulationUITests: XCTestCase {
         let send = app.buttons["Turn right, 300 m"].firstMatch
         XCTAssertTrue(reveal(send, attempts: 20))
         send.tap()
+        let confirmation = app.alerts["Send this experiment?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["Send"].tap()
         let outcome = app.segmentedControls["outcome.nav.turn"]
         XCTAssertTrue(reveal(outcome))
         outcome.buttons["Nothing"].tap()
@@ -385,8 +391,12 @@ final class SimulationUITests: XCTestCase {
 
     func testBikeCheckWaitsForTheBikeAndTheRider() {
         app.buttons["Bike"].tap()
+        let bikeScreenshot = XCTAttachment(screenshot: app.screenshot())
+        bikeScreenshot.name = "bike"
+        bikeScreenshot.lifetime = .keepAlways
+        add(bikeScreenshot)
         let link = app.buttons["bikeSetupLink"]
-        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        XCTAssertTrue(reveal(link, attempts: 15))
         link.tap()
         XCTAssertTrue(app.staticTexts["Step 1 of 9: Park safely"].waitForExistence(timeout: 5))
         app.buttons["setupNext"].tap()
@@ -394,6 +404,31 @@ final class SimulationUITests: XCTestCase {
         app.buttons["setupNext"].tap()
         XCTAssertTrue(app.staticTexts["Connect to the bike on the Bike tab first."].waitForExistence(timeout: 5),
                       "no step is skipped without a connected bike")
+    }
+
+    func testBikeAndCheckRemainReachableAtLargestTextSize() {
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Bike"].waitForExistence(timeout: 20))
+        app.buttons["Bike"].tap()
+        let phoneOnly = app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'without a connected bike'")).firstMatch
+        XCTAssertTrue(phoneOnly.waitForExistence(timeout: 10))
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "bike-large-text"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        let link = app.buttons["bikeSetupLink"]
+        XCTAssertTrue(reveal(link, attempts: 15))
+        link.tap()
+        let next = app.buttons["setupNext"]
+        XCTAssertTrue(reveal(next))
+        let check = XCTAttachment(screenshot: app.screenshot())
+        check.name = "bike-check-large-text"
+        check.lifetime = .keepAlways
+        add(check)
+        next.tap()
+        XCTAssertTrue(app.staticTexts["Step 2 of 9: Connect"].waitForExistence(timeout: 5))
     }
 
     func testSettingsOfferVoiceHistoryAndRecoveryChoices() {

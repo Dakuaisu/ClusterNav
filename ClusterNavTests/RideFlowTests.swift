@@ -1,3 +1,4 @@
+import CoreBluetooth
 import Foundation
 import RideCore
 import Testing
@@ -905,6 +906,17 @@ struct VoiceAdapterTests {
 
 @MainActor
 struct BikeSetupTests {
+    @Test func bluetoothFailuresExplainTheSpecificRecovery() {
+        let restricted = BikeView.connectionStatus(.unavailable(.unauthorized), authorization: .restricted)
+        let denied = BikeView.connectionStatus(.unavailable(.unauthorized), authorization: .denied)
+        let off = BikeView.connectionStatus(.unavailable(.poweredOff), authorization: .allowedAlways)
+        let timeout = BikeView.connectionStatus(.failed(.connectTimeout), authorization: .allowedAlways)
+        let refusal = BikeView.connectionStatus(.failed(.refused("Try another dashboard")), authorization: .allowedAlways)
+        #expect(restricted.contains("restricted") && denied.contains("denied"))
+        #expect(off.contains("off") && timeout.contains("timed out"))
+        #expect(refusal.contains("refused") && refusal.contains("Try another dashboard"))
+    }
+
     @Test func wizardAndConsoleSendAFreshStopEvenAfterTheTestArrowExpired() {
         let h = RideHarness()
         let transport = RecordingTransport()

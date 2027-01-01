@@ -26,7 +26,7 @@ final class GroupPrivacyUITests: XCTestCase {
         XCTAssertTrue(field.isHittable)
         XCTAssertNotEqual(field.value as? String, "private invitation text")
         let start = app.buttons["startGroupButton"]
-        for _ in 0..<5 where !start.isHittable { app.swipeDown() }
+        for _ in 0..<5 where !start.isHittable { app.swipeUp() }
         XCTAssertTrue(start.isHittable)
         start.tap()
         if allow.waitForExistence(timeout: 5) { allow.tap() }

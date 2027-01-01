@@ -64,6 +64,7 @@ final class GarageReminders {
         var keep: Set<String> = []
         for bike in store.bikes {
             for item in bike.serviceItems {
+                guard store.isServiceBaselineKnown(item.id) else { continue }
                 let id = Self.identifier(bike.id, item.id)
                 if let interval = item.everyKm, interval > 0,
                    (store.estimatedOdometer(for: bike.id) ?? bike.odometerKm) >= item.lastDoneKm + interval {
@@ -115,6 +116,7 @@ final class GarageReminders {
         for bike in store.bikes {
             guard let before = start[bike.id], let after = store.estimatedOdometer(for: bike.id) else { continue }
             for item in bike.serviceItems {
+                guard store.isServiceBaselineKnown(item.id) else { continue }
                 guard let interval = item.everyKm, interval > 0 else { continue }
                 let due = item.lastDoneKm + interval
                 guard before < due, after >= due else { continue }

@@ -95,6 +95,7 @@ struct DiagnosticsView: View {
                 } footer: {
                     Text("Sends this phone's battery level about once a second. Bajaj's one-colour dashboards get Legacy unless you choose something else; colour ones get nothing until you do. Keep the one that shows the battery correctly without errors. No call or message information is sent.")
                 }
+                .disabled(model.diagnosticsLocked)
 
                 CustomStatusSection()
 
@@ -158,7 +159,7 @@ private struct CustomStatusSection: View {
         @Bindable var model = model
         Section {
             Toggle("Use custom values", isOn: $model.customStatusEnabled)
-                .disabled(model.diagnosticsLocked && !model.customStatusEnabled)
+                .disabled(model.diagnosticsLocked)
                 .accessibilityIdentifier("customStatusToggle")
             Group {
                 Stepper("Volume: \(model.customVolume)", value: $model.customVolume, in: 0...15)

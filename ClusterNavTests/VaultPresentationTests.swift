@@ -2,12 +2,26 @@ import CryptoKit
 import Foundation
 import PDFKit
 import RideCore
+import SwiftUI
 import Testing
 import UIKit
 @testable import ClusterNav
 
 @MainActor
 struct VaultPresentationTests {
+    @Test func documentKindsAndExpiryAreDescribedInWords() {
+        let today = Date(timeIntervalSince1970: 1_700_000_000)
+        var document = VaultDocument(id: UUID(), kind: .registration, title: "Bike", expiry: nil,
+                                     added: today, contentType: .pdf, size: 1)
+        #expect(document.kind.explanation.contains("registration certificate"))
+        #expect(VaultDocument.Kind.puc.explanation.contains("pollution under control"))
+        #expect(document.expiryDescription(now: today) == "No expiry")
+        document.expiry = today.addingTimeInterval(86_400)
+        #expect(document.expiryDescription(now: today).hasPrefix("Expires "))
+        document.expiry = today.addingTimeInterval(-86_400)
+        #expect(document.expiryDescription(now: today).hasPrefix("Expired "))
+    }
+
     /// A PDF is constructed from memory and does not need a file URL.
     @Test func pdfPreviewUsesInMemoryBytes() throws {
         let data = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 100, height: 100)).pdfData { $0.beginPage() }
@@ -16,6 +30,35 @@ struct VaultPresentationTests {
             return
         }
         #expect(document.pageCount == 1 && document.documentURL == nil && VaultPreview.isPDF(data))
+    }
+
+    @Test func viewerReleasesTheInMemoryPDFWhenTheVaultLocks() async throws {
+        let h = RideHarness()
+        #expect(await h.model.vault.unlock(reason: "Open documents"))
+        let data = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 100, height: 100)).pdfData {
+            $0.beginPage()
+            $0.beginPage()
+        }
+        let document = try h.model.vault.add(data, kind: .other, title: "Test", expiry: nil,
+                                             contentType: .pdf, now: h.clock.wallNow)
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = scene.coordinateSpace.bounds
+        window.rootViewController = UIHostingController(rootView: NavigationStack {
+            VaultDocumentViewer(id: document.id).environment(h.model).environment(\.scenePhase, .active)
+        })
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func pdf(in view: UIView) -> PDFView? {
+            if let value = view as? PDFView { return value }
+            return view.subviews.lazy.compactMap { pdf(in: $0) }.first
+        }
+        for _ in 0..<100 where pdf(in: window)?.document == nil { try await Task.sleep(for: .milliseconds(20)) }
+        let view = try #require(pdf(in: window))
+        #expect(view.document?.pageCount == 2 && view.document?.documentURL == nil)
+        h.model.vault.lock()
+        for _ in 0..<100 where view.document != nil { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(view.document == nil && !h.model.viewingVaultDocument)
     }
 
     /// Invalid bytes never become a document preview.

@@ -1,5 +1,6 @@
 import PhotosUI
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct VaultView: View {
@@ -9,11 +10,13 @@ struct VaultView: View {
     @State private var importing = false
     @State private var pending: VaultPendingImport?
     @State private var editing: VaultDocument?
+    @State private var deleting: VaultDocument?
     @State private var confirmingDeleteAll = false
     @State private var showingRebind = false
     @State private var rebindSucceeded = false
     @State private var message: String?
     @State private var importGeneration = 0
+    @AccessibilityFocusState private var unlockFocused: Bool
 
     var body: some View {
         Group {
@@ -24,6 +27,17 @@ struct VaultView: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: [.pdf, .image]) { result in importFile(result) }
         .sheet(item: $pending) { VaultMetadataSheet(imported: $0) }
         .sheet(item: $editing) { VaultMetadataSheet(document: $0) }
+        .alert("Delete this copy?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+               presenting: deleting) { document in
+            Button("Delete copy", role: .destructive) {
+                do { try model.vault.delete(document.id) }
+                catch { message = "Couldn't delete the document." }
+                deleting = nil
+            }
+            Button("Cancel", role: .cancel) { deleting = nil }
+        } message: { document in
+            Text("Delete \(document.title) from this phone? The original in Photos or Files is not deleted.")
+        }
         .alert("Delete all documents?", isPresented: $confirmingDeleteAll) {
             Button("Delete all", role: .destructive) {
                 message = nil
@@ -51,7 +65,15 @@ struct VaultView: View {
         }
         .task(id: photo) { await importPhoto() }
         .onChange(of: scenePhase) { _, phase in if phase != .active { clearImport() } }
-        .onChange(of: model.vault.state) { _, state in if state != .unlocked { clearImport() } }
+        .onChange(of: model.vault.state) { previous, state in
+            if state != .unlocked {
+                clearImport()
+                if previous == .unlocked, state == .locked || state == .empty {
+                    unlockFocused = true
+                    UIAccessibility.post(notification: .announcement, argument: "Documents locked")
+                }
+            }
+        }
         .onDisappear { clearImport() }
     }
 
@@ -72,8 +94,11 @@ struct VaultView: View {
                 case .empty, .locked:
                     Section {
                         Text("Documents stay only on this phone and are not in a backup. A new or reset phone won't have them.")
+                        Text("Locks after 2 minutes without interaction and when the app becomes inactive. Removing the phone's passcode makes copies unreadable.")
+                            .font(.footnote).foregroundStyle(.secondary)
                         if !model.vault.deletionNeedsRetry {
                             Button("Unlock documents", systemImage: "lock.open") { unlock() }
+                                .accessibilityFocused($unlockFocused)
                                 .accessibilityIdentifier("vaultUnlockButton")
                         }
                     }
@@ -114,17 +139,17 @@ struct VaultView: View {
                         } label: {
                             VStack(alignment: .leading) {
                                 Text(document.title)
-                                Text(model.vault.missingDocuments.contains(document.id) ? "File missing" : document.kind.title)
-                                    .font(.caption).foregroundStyle(.secondary)
+                                Text(document.kind.explanation).font(.caption).foregroundStyle(.secondary)
+                                Text(document.expiryDescription(now: model.clock.wallNow)).font(.caption).foregroundStyle(.secondary)
+                                if model.vault.missingDocuments.contains(document.id) {
+                                    Text("File missing").font(.caption).foregroundStyle(.orange)
+                                }
                             }
                         }
                         .disabled(model.vault.missingDocuments.contains(document.id))
                         RowMenu(name: document.title) {
                             Button("Edit", systemImage: "pencil") { editing = document }
-                            Button("Delete", systemImage: "trash", role: .destructive) {
-                                do { try model.vault.delete(document.id) }
-                                catch { message = "Couldn't delete the document." }
-                            }
+                            Button("Delete", systemImage: "trash", role: .destructive) { deleting = document }
                         }
                     }
                 }
@@ -132,13 +157,15 @@ struct VaultView: View {
         }
         Section {
             PhotosPicker("Choose a photo", selection: $photo, matching: .images)
+                .disabled(model.vault.documents.count >= DocumentVault.maxDocuments)
                 .accessibilityIdentifier("vaultPhotoPicker")
             Button("Choose a PDF or image", systemImage: "folder") { importing = true }
+                .disabled(model.vault.documents.count >= DocumentVault.maxDocuments)
                 .accessibilityIdentifier("vaultFileImportButton")
             Button("Lock documents", systemImage: "lock") { model.vault.lock() }
                 .accessibilityIdentifier("vaultLockButton")
         } footer: {
-            Text("The original stays where it was. Copies stay only on this phone, are not backed up and won't be on a new or reset phone. Turning off the phone's passcode makes them unreadable for good.")
+            Text("Up to 20 documents, 15 MiB each. Images are resized and compressed. The original stays where it was. Copies stay only on this phone, are not backed up and won't be on a new or reset phone. Turning off the phone's passcode makes them unreadable for good. Locks after 2 minutes without interaction and when the app becomes inactive.")
         }
         if let reminders = model.vault.reminders {
             Section {
@@ -148,7 +175,7 @@ struct VaultView: View {
                 .accessibilityIdentifier("vaultExpiryRemindersToggle")
                 if let problem = reminders.problem { Text(problem).foregroundStyle(.orange) }
             } footer: {
-                Text("Reminders can appear while the vault is locked. They show the kind of document, not its title.")
+                Text("Local notifications may appear on the Lock Screen and show the document kind, not its title. Delivery may be delayed or suppressed.")
             }
         }
     }
@@ -188,7 +215,7 @@ struct VaultView: View {
                 }
                 pending = imported
             } catch VaultError.tooLarge {
-                message = "A document can be at most 15 MB."
+                message = "A document can be at most 15 MiB."
             } catch {
                 message = "Couldn't read that file. Try again."
             }
@@ -201,6 +228,7 @@ struct VaultView: View {
         photo = nil
         pending = nil
         editing = nil
+        deleting = nil
         showingRebind = false
         confirmingDeleteAll = false
     }

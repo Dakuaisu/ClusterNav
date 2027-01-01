@@ -42,7 +42,15 @@ struct DashboardInspectorTests {
         inspector.found(bike.identifier, name: "Bike", services: [], rssi: -50)
         radio.state = .poweredOff
         inspector.read(try #require(inspector.devices.first))
-        #expect(inspector.step == .failed("Turn Bluetooth on and allow it for ClusterNav first."))
+        #expect(inspector.step == .failed("Bluetooth is off. Turn it on, then look for the dashboard again."))
+    }
+
+    @Test func bluetoothPermissionProblemsHaveDifferentRecovery() {
+        let restricted = DashboardInspector.radioProblem(.unauthorized, authorization: .restricted)
+        let denied = DashboardInspector.radioProblem(.unauthorized, authorization: .denied)
+        let resetting = DashboardInspector.radioProblem(.resetting, authorization: .allowedAlways)
+        #expect(restricted.contains("restricted") && denied.contains("denied"))
+        #expect(resetting.contains("restarting"))
     }
 
     @Test func anotherDevicesAnswersDoNotCount() throws {

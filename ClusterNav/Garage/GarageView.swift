@@ -27,7 +27,7 @@ struct GarageView: View {
                 }
                 if model.garage.dueCount(now: model.clock.wallNow) > 0 {
                     Section {
-                        Label("Service is due or coming up", systemImage: "wrench.and.screwdriver")
+                        Label("Service due or coming up: \(bikesNeedingService)", systemImage: "wrench.and.screwdriver")
                             .accessibilityIdentifier("garageDueSummary")
                     }
                 }
@@ -47,6 +47,9 @@ struct GarageView: View {
                     }
                 }
                 .disabled(model.garage.isBlocked || model.garage.bikes.count >= GarageStore.maxBikes)
+                if model.garage.bikes.count >= GarageStore.maxBikes {
+                    Text("The garage holds up to \(GarageStore.maxBikes) bikes.").font(.footnote).foregroundStyle(.secondary)
+                }
                 Section {
                     NavigationLink {
                         VaultView()
@@ -121,6 +124,15 @@ struct GarageView: View {
         }
     }
 
+    private var bikesNeedingService: String {
+        model.garage.bikes.filter { bike in
+            let reading = model.garage.estimatedOdometer(for: bike.id) ?? bike.odometerKm
+            return bike.serviceItems.contains {
+                model.garage.isServiceBaselineKnown($0.id) && $0.status(odometerKm: reading, now: model.clock.wallNow) != .fine
+            }
+        }.map(\.name).joined(separator: ", ")
+    }
+
     @ViewBuilder private func bikeSections(_ bike: GarageBike) -> some View {
         Section {
             Picker("Bike", selection: Binding(get: { model.garage.selectedBikeID ?? bike.id },
@@ -138,16 +150,22 @@ struct GarageView: View {
         } footer: {
             Text("Distance is estimated from GPS, not read from the bike. Set the odometer to correct it.")
         }
-        Section("Service") {
+        Section {
             ForEach(bike.serviceItems) { item in GarageServiceRow(bike: bike, item: item) }
             Button("Add a service", systemImage: "plus") { showingService = true }
                 .disabled(bike.serviceItems.count >= GarageStore.maxServiceItems)
                 .accessibilityIdentifier("addGarageServiceButton")
+        } header: {
+            Text("Service")
+        } footer: {
+            Text("Intervals are suggestions, not a service history. Older records are unchanged, but need a confirmed date and odometer before due estimates or reminders. Check your motorcycle's maintenance schedule. Up to \(GarageStore.maxServiceItems) services per bike.")
         }
-        Section("Fuel") {
+        Section {
             if let average = bike.recentFuelAverage {
-                Text("\(GarageFormat.number(average.kilometresPerLitre)) km/L · \(GarageFormat.currency(average.costPerKilometre))/km")
+                Text("Estimated \(GarageFormat.number(average.kilometresPerLitre)) km/L · \(GarageFormat.currency(average.costPerKilometre))/km · \(min(bike.tanks.count, 5)) full-to-full \(min(bike.tanks.count, 5) == 1 ? "interval" : "intervals")")
                     .accessibilityIdentifier("garageConsumption")
+            } else {
+                Text("Add two full fills to estimate consumption.").foregroundStyle(.secondary)
             }
             ForEach(bike.fuelEntries.reversed()) { entry in
                 HStack {
@@ -166,31 +184,46 @@ struct GarageView: View {
             Button("Add fuel", systemImage: "plus") { showingFuel = true }
                 .disabled(bike.fuelEntries.count >= GarageStore.maxFuelEntries)
                 .accessibilityIdentifier("addGarageFuelButton")
+        } header: {
+            Text("Fuel")
+        } footer: {
+            Text("Estimates use up to five full-to-full intervals, including partial fills. Costs use the phone's current currency; past amounts are not converted. Up to \(GarageStore.maxFuelEntries) entries per bike.")
         }
     }
 }
 
 private struct GarageServiceRow: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let bike: GarageBike
     let item: ServiceItem
+    @State private var recording = false
+    @State private var confirmingDelete = false
 
     var body: some View {
         let reading = model.garage.estimatedOdometer(for: bike.id) ?? bike.odometerKm
         let status = item.status(odometerKm: reading, now: model.clock.wallNow)
+        let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout())
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
+            layout {
                 VStack(alignment: .leading) {
                     Text(item.kind.title)
-                    Text(status == .overdue ? "Overdue" : status == .dueSoon ? "Due soon" : "Up to date")
-                        .font(.caption).foregroundStyle(status == .fine ? Color.secondary : Color.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(!model.garage.isServiceBaselineKnown(item.id) ? "Last service unknown"
+                         : status == .overdue ? "Overdue" : status == .dueSoon ? "Due soon" : "Up to date")
+                        .font(.caption).foregroundStyle(!model.garage.isServiceBaselineKnown(item.id) || status == .fine ? Color.secondary : Color.orange)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer()
-                Button("Done") { model.garage.completeService(item.id, on: bike.id, now: model.clock.wallNow) }
-                    .accessibilityIdentifier("garageServiceDone-\(item.id.uuidString)")
-                    .buttonStyle(.borderless)
-                RowMenu(name: item.kind.title) {
-                    Button("Delete", systemImage: "trash", role: .destructive) { model.garage.removeService(item.id, from: bike.id) }
+                if !dynamicTypeSize.isAccessibilitySize { Spacer() }
+                HStack {
+                    Button("Record service") { recording = true }
+                        .frame(minHeight: RideTheme.parkedTarget)
+                        .accessibilityIdentifier("garageServiceDone-\(item.id.uuidString)")
+                        .buttonStyle(.borderless)
+                    if dynamicTypeSize.isAccessibilitySize { Spacer() }
+                    RowMenu(name: item.kind.title) {
+                        Button("Delete", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                    }
                 }
             }
             if item.kind == .engineOil {
@@ -201,6 +234,15 @@ private struct GarageServiceRow: View {
                 }
                 .accessibilityIdentifier("garageOilIntervalStepper")
             }
+        }
+        .sheet(isPresented: $recording) {
+            GarageRecordServiceSheet(bike: bike, item: item, estimate: reading, now: model.clock.wallNow)
+        }
+        .alert("Delete \(item.kind.title)?", isPresented: $confirmingDelete) {
+            Button("Delete", role: .destructive) { model.garage.removeService(item.id, from: bike.id) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes this service reminder from \(bike.name).")
         }
     }
 }

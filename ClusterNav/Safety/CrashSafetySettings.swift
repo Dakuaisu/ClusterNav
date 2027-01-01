@@ -3,6 +3,8 @@ import UniformTypeIdentifiers
 
 struct CrashSafetySettings: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
     @State private var showDisclosure = false
     @State private var confirmClear = false
     @State private var details = CrashEmergencyDetails()
@@ -15,14 +17,6 @@ struct CrashSafetySettings: View {
                     if on { showDisclosure = true } else { model.crashWatch.setEnabled(false) }
                 }))
                 .accessibilityIdentifier("crashDetectionToggle")
-                if model.crashWatch.enabled {
-                    Text(motionStatus).font(.footnote).foregroundStyle(.secondary)
-                        .accessibilityIdentifier("crashMotionStatus")
-                    if model.crashWatch.notificationsAllowed == false {
-                        Text("Notifications are unavailable. A locked-screen alert may not appear.")
-                            .font(.footnote).foregroundStyle(.orange)
-                    }
-                }
                 Button("Rehearse the alert") { _ = model.crashWatch.rehearse() }
                     .disabled(!model.crashWatch.canRehearse || model.isRiding || model.freeRide != nil)
                     .accessibilityIdentifier("crashRehearsalButton")
@@ -30,6 +24,24 @@ struct CrashSafetySettings: View {
                 Text("Crash detection")
             } footer: {
                 Text("Never tried on a ride. Thresholds are estimates. It can miss a crash or raise a false alarm. It sounds an alarm and offers ways to get help; it sends nothing by itself. Focus can silence notifications; motion may stop while the phone is locked. Rehearse while not riding.")
+            }
+
+            if model.crashWatch.enabled {
+                Section("Permissions and monitoring") {
+                    Text(motionStatus).font(.footnote).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("crashMotionStatus")
+                    if model.crashWatch.notificationsAllowed == false {
+                        Text("Notifications are unavailable. A locked-screen alert may not appear. Check notification settings on this phone.")
+                            .font(.footnote).foregroundStyle(.orange)
+                            .accessibilityIdentifier("crashNotificationsUnavailable")
+                        Button("Open notification settings") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                        }
+                    } else if model.crashWatch.notificationsAllowed == nil {
+                        Text("Notification permission has not been confirmed. A locked-screen alert may not appear.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
             }
 
             Section {
@@ -64,6 +76,9 @@ struct CrashSafetySettings: View {
                 }
                 .disabled(!model.crashWatch.trace.hasTrace)
                 .accessibilityIdentifier("crashTraceShare")
+                if !model.crashWatch.trace.hasTrace {
+                    Text("No trace available.").font(.footnote).foregroundStyle(.secondary)
+                }
             } header: {
                 Text("Motion diagnostics")
             } footer: {
@@ -74,6 +89,9 @@ struct CrashSafetySettings: View {
             guard !loaded else { return }
             details = model.crashEmergency.details
             loaded = true
+        }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { model.crashWatch.refreshNotificationStatus() }
         }
         .alert("Turn on crash detection?", isPresented: $showDisclosure) {
             Button("Turn on") { model.crashWatch.setEnabled(true) }.accessibilityIdentifier("crashEnableConfirm")
@@ -99,7 +117,7 @@ struct CrashSafetySettings: View {
         case .unavailable: "Motion data is unavailable; crash detection is not monitoring."
         case .notDetermined: "Motion access will be requested when monitoring starts."
         case .authorized: model.crashWatch.monitoring ? "Monitoring during this ride." : "Ready for a live ride."
-        case .unknown: model.crashWatch.monitoring ? "Monitoring; motion permission status is unavailable on this iOS version." : "Ready for a live ride; permission status is unavailable on this iOS version."
+        case .unknown: model.crashWatch.monitoring ? "Motion monitoring requested; permission status is unavailable on this iOS version." : "Ready for a live ride; permission status is unavailable on this iOS version."
         }
     }
 }

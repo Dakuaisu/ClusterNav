@@ -85,20 +85,24 @@ final class FriendAnnotationView: MKAnnotationView {
         label.bounds = .zero
         label.center = .zero
         alpha = 1
+        isHidden = false
         isAccessibilityElement = false
         accessibilityLabel = nil
     }
 
-    func show(_ marker: GroupMarker, mapHeading: Double) {
+    func show(_ marker: GroupMarker, mapHeading: Double, grouped: [GroupMarker] = []) {
         disc.backgroundColor = marker.stale ? .systemGray : GroupPalette.uiColor(marker.slot)
         alpha = marker.stale ? 0.75 : 1
         let symbol = marker.course != nil ? "location.north.fill" : marker.stale ? "clock.fill" : "pause.fill"
         disc.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .bold))
-        label.text = marker.stale ? "\(marker.name) · \(marker.detail.lowercased())" : marker.name
+        label.text = grouped.count > 1 ? "\(grouped.count) riders"
+            : marker.stale ? "\(marker.name) · \(marker.detail.lowercased())" : marker.name
         label.sizeToFit()
         label.center = CGPoint(x: bounds.midX, y: bounds.maxY + 4 + label.bounds.height / 2)
         isAccessibilityElement = true
-        accessibilityLabel = "\(marker.name), \(marker.detail)"
+        accessibilityLabel = grouped.count > 1
+            ? "\(grouped.count) riders: " + grouped.map { "\($0.name), \($0.detail)" }.joined(separator: "; ")
+            : "\(marker.name), \(marker.detail)"
         turn(marker, mapHeading: mapHeading)
     }
 
@@ -127,7 +131,7 @@ final class GroupMapLayer: UIView {
     private var hazards: [UUID: HazardAnnotation] = [:]
     private var edges: [UUID: UIButton] = [:]
 
-    static let edgeSize: CGFloat = 46
+    static let edgeSize: CGFloat = 60
     /// With less map than this the arrows would cover it; the row of friends has the distances.
     static let minimumHeight: CGFloat = 160
     static let jumpMetres = 1_000.0
@@ -168,7 +172,6 @@ final class GroupMapLayer: UIView {
             let before = friend.marker
             guard before != marker else { continue }
             friend.marker = marker
-            (map.view(for: friend) as? FriendAnnotationView)?.show(marker, mapHeading: map.camera.heading)
             guard before.coordinate != marker.coordinate else { continue }
             let target = CLLocationCoordinate2D(latitude: marker.coordinate.latitude, longitude: marker.coordinate.longitude)
             if animated, before.coordinate.distance(to: marker.coordinate) < Self.jumpMetres {
@@ -179,6 +182,9 @@ final class GroupMapLayer: UIView {
             } else {
                 friend.coordinate = target
             }
+        }
+        for friend in friends.values {
+            if let view = map.view(for: friend) as? FriendAnnotationView { configure(view, for: friend) }
         }
         let current = meeting.map { [$0.coordinate.latitude, $0.coordinate.longitude] }
         if current != place.map({ [$0.latitude, $0.longitude] }) {
@@ -193,8 +199,15 @@ final class GroupMapLayer: UIView {
         let view = (map?.dequeueReusableAnnotationView(withIdentifier: FriendAnnotationView.reuseID) as? FriendAnnotationView)
             ?? FriendAnnotationView(annotation: friend)
         view.annotation = friend
-        view.show(friend.marker, mapHeading: map?.camera.heading ?? 0)
+        configure(view, for: friend)
         return view
+    }
+
+    private func configure(_ view: FriendAnnotationView, for friend: FriendAnnotation) {
+        let grouped = friends.values.map(\.marker).filter { $0.coordinate == friend.marker.coordinate }
+            .sorted { ($0.slot, $0.id.uuidString) < ($1.slot, $1.id.uuidString) }
+        view.isHidden = !grouped.isEmpty && grouped.first?.id != friend.marker.id
+        view.show(friend.marker, mapHeading: map?.camera.heading ?? 0, grouped: grouped)
     }
 
     func view(for meeting: MeetingPointAnnotation) -> MKAnnotationView {
@@ -256,7 +269,7 @@ final class GroupMapLayer: UIView {
     func layoutEdges() {
         guard let map, bounds.width > 0 else { return }
         let free = map.bounds.inset(by: map.layoutMargins).insetBy(dx: 4, dy: 4)
-        var wanted: [(marker: GroupMarker, angle: Double, centre: CGPoint)] = []
+        var wanted: [(markers: [GroupMarker], angle: Double, centre: CGPoint)] = []
         if free.width > Self.edgeSize * 2, free.height >= Self.minimumHeight {
             let middle = map.convert(CGPoint(x: free.midX, y: free.midY), toCoordinateFrom: map)
             if let from = Coordinate(latitude: middle.latitude, longitude: middle.longitude) {
@@ -265,23 +278,44 @@ final class GroupMapLayer: UIView {
                     if free.contains(point) { continue }
                     // By bearing, because a tilted map places points behind the camera wrongly.
                     let angle = (from.bearing(to: friend.marker.coordinate) - map.camera.heading) * .pi / 180
-                    wanted.append((friend.marker, angle, Self.edgePoint(angle, in: free, avoiding: wanted.map(\.centre))))
+                    if let index = wanted.firstIndex(where: { $0.markers.contains { $0.coordinate == friend.marker.coordinate } }) {
+                        wanted[index].markers.append(friend.marker)
+                        continue
+                    }
+                    let centre = Self.edgePoint(angle, in: free, avoiding: wanted.map(\.centre))
+                    if let index = wanted.firstIndex(where: { Self.overlaps($0.centre, centre) }) {
+                        wanted[index].markers.append(friend.marker)
+                    } else {
+                        wanted.append(([friend.marker], angle, centre))
+                    }
                 }
             }
         }
-        let ids = Set(wanted.map(\.marker.id))
+        let ids = Set(wanted.compactMap { $0.markers.first?.id })
         for (id, button) in edges where !ids.contains(id) {
             button.removeFromSuperview()
             edges[id] = nil
         }
         for item in wanted {
-            let button = edges[item.marker.id] ?? makeEdge(item.marker.id)
-            button.backgroundColor = item.marker.stale ? .systemGray : GroupPalette.uiColor(item.marker.slot)
+            guard let marker = item.markers.first else { continue }
+            let button = edges[marker.id] ?? makeEdge(marker.id)
+            button.backgroundColor = marker.stale ? .systemGray : GroupPalette.uiColor(marker.slot)
             button.center = item.centre
             button.viewWithTag(2)?.transform = CGAffineTransform(rotationAngle: item.angle)
-            button.accessibilityLabel = "Show \(item.marker.name), \(item.marker.detail)"
-            (button.viewWithTag(1) as? UILabel)?.text = String(item.marker.name.prefix(8))
+            if item.markers.count == 1 {
+                button.accessibilityLabel = "Show \(marker.name), \(marker.detail)"
+                button.accessibilityHint = nil
+            } else {
+                let names = item.markers.map { "\($0.name), \($0.detail)" }.joined(separator: "; ")
+                button.accessibilityLabel = "\(item.markers.count) riders: \(names)"
+                button.accessibilityHint = "Shows the first rider on the map. Open the group for the full rider list."
+            }
+            (button.viewWithTag(1) as? UILabel)?.text = item.markers.count == 1 ? marker.name : "\(item.markers.count) riders"
         }
+    }
+
+    private static func overlaps(_ first: CGPoint, _ second: CGPoint) -> Bool {
+        abs(first.x - second.x) < edgeSize && abs(first.y - second.y) < edgeSize
     }
 
     /// Where a line from the middle at `angle` (clockwise from up) meets the edge, moved along
@@ -295,7 +329,7 @@ final class GroupMapLayer: UIView {
             let reach = min(abs(dx) < 1e-6 ? .infinity : inner.width / 2 / abs(dx),
                             abs(dy) < 1e-6 ? .infinity : inner.height / 2 / abs(dy))
             let point = CGPoint(x: inner.midX + dx * reach, y: inner.midY + dy * reach)
-            if taken.allSatisfy({ hypot($0.x - point.x, $0.y - point.y) >= edgeSize + 8 }) { return point }
+            if taken.allSatisfy({ !overlaps($0, point) }) { return point }
         }
         return CGPoint(x: inner.midX, y: inner.minY)
     }
@@ -311,13 +345,14 @@ final class GroupMapLayer: UIView {
         arrow.tag = 2
         arrow.tintColor = .white
         arrow.contentMode = .center
-        arrow.frame = button.bounds
+        arrow.frame = CGRect(x: 0, y: 0, width: Self.edgeSize, height: 42)
         button.addSubview(arrow)
-        let name = UILabel(frame: CGRect(x: -12, y: Self.edgeSize - 4, width: Self.edgeSize + 24, height: 15))
+        let name = UILabel(frame: CGRect(x: 0, y: 42, width: Self.edgeSize, height: 16))
         name.tag = 1
         name.font = .systemFont(ofSize: 11, weight: .bold)
         name.textAlignment = .center
         name.textColor = .white
+        name.lineBreakMode = .byTruncatingTail
         name.shadowColor = .black
         name.shadowOffset = CGSize(width: 0, height: 1)
         button.addSubview(name)

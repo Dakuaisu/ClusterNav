@@ -297,7 +297,7 @@ final class BikeSetupModel {
             message = nil
         case .clearHandedOffWithoutResponse:
             report.clearTransport = .inconclusive
-            message = "Sent; this bike doesn't confirm writes, so delivery is unconfirmed."
+            message = "Sent, not confirmed. This bike doesn't confirm writes, so delivery is unconfirmed."
         default:
             report.clearTransport = .fail
         }
