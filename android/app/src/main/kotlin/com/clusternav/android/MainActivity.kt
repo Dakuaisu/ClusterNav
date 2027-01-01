@@ -392,6 +392,16 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 container.groupRide.openInvite(group)
                 requestedSub.value = SubScreen.NONE
                 requestedGroupSheet.value = true
+            } else {
+                val reason = GroupLink.problemForUnparsedInvite(bounded)
+                    ?: "Group rides aren't set up in this copy of the app."
+                if (container.groupRide.isAvailable && group == null) {
+                    container.groupRide.reportInviteProblem(reason)
+                    requestedSub.value = SubScreen.NONE
+                    requestedGroupSheet.value = true
+                } else {
+                    container.ownNavigation.setRouteMessage(reason)
+                }
             }
             return
         }
@@ -418,12 +428,25 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
         internal fun dispatchDeepLink(uri: Uri, container: AppContainer, target: IntentHandlerTarget) {
             val ownRelay = container.groupRide.relayHost.takeIf { it.isNotBlank() }
-            val inviteLink = GroupLink.parse(uri.toString(), ownRelay)
+            val rawUri = uri.toString()
+            val inviteLink = GroupLink.parse(rawUri, ownRelay)
             if (inviteLink != null) {
                 if (container.groupRide.isAvailable) {
                     container.groupRide.openInvite(inviteLink)
                     target.onCloseOverlay()
                     target.onOpenGroup()
+                }
+                return
+            }
+            if (GroupLink.looksLikeInvite(rawUri)) {
+                val reason = GroupLink.problemForUnparsedInvite(rawUri)
+                    ?: "That invitation link couldn't be read. Ask for it to be sent again."
+                if (container.groupRide.isAvailable) {
+                    container.groupRide.reportInviteProblem(reason)
+                    target.onCloseOverlay()
+                    target.onOpenGroup()
+                } else {
+                    container.ownNavigation.setRouteMessage(reason)
                 }
                 return
             }

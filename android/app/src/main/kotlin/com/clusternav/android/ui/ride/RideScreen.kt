@@ -530,10 +530,15 @@ fun RideScreen(
                                     } else if (group != null && onOpenGroupSheet != null && showGroupButton) {
                                         searchMessage = "Open Group ride to use that invitation."
                                     } else {
-                                        searchMessage = if (group == GroupLink.Incomplete) {
-                                            "That invitation is incomplete. Ask for it to be sent again."
-                                        } else {
-                                            "Group rides aren't set up in this copy of the app."
+                                        searchMessage = when {
+                                            group == GroupLink.Incomplete ->
+                                                "That invitation is incomplete. Ask for it to be sent again."
+                                            group == null && GroupLink.hasUnsupportedPort(trimmed) ->
+                                                GroupLink.problemForUnparsedInvite(trimmed)
+                                            group == null && showGroupButton ->
+                                                GroupLink.problemForUnparsedInvite(trimmed)
+                                            else ->
+                                                "Group rides aren't set up in this copy of the app."
                                         }
                                     }
                                     return@RidePlanningSheet

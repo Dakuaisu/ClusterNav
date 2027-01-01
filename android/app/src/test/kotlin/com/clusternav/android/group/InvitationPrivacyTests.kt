@@ -226,5 +226,49 @@ class InvitationPrivacyTests {
             assertTrue("lookup.search must reject $raw", runBlocking { lookup.search(raw) }.isFailure)
         }
         assertEquals(0, searchCalls)
+
+        // Dispatching an invitation with a port must report why it was rejected instead of dropping silently.
+        val container = AppContainer(app, ManualClock(), relayHost = "relay.example")
+        var openedGroup = false
+        MainActivity.dispatchDeepLink(
+            Uri.parse(withPort),
+            container,
+            IntentHandlerTarget(onTab = {}, onOpenGroup = { openedGroup = true }, onCloseOverlay = {})
+        )
+        assertTrue("Rejected port invitation should surface message in group sheet", openedGroup)
+        val problem = container.groupRide.ui.value.inviteProblem
+        assertNotNull("Expected explanation for port invitation", problem)
+        assertTrue("Expected port explanation, got: $problem", problem!!.contains("port", ignoreCase = true))
+
+        // RideScreen search bar also explains why port invitations aren't accepted.
+        val clock = ManualClock()
+        val scope = TestScope(StandardTestDispatcher())
+        val (nav, packs) = makeNav(app, clock, scope)
+        try {
+            composeRule.setContent {
+                RideScreen(
+                    settingsStore = RideSettingsStore(app),
+                    ownNav = nav,
+                    googleMapsBridge = GoogleMapsBridge(app, clock, SessionCoordinator(clock), { DrivingSide.LEFT }, scope),
+                    packStore = packs,
+                    placeLookup = lookup,
+                    bikeLink = ScriptedBikeTransport(clock, SessionCoordinator(clock)),
+                    onOpenOfflineMaps = {},
+                    onOpenSettings = {},
+                    onOpenRehearsal = {},
+                    onOpenCredits = {},
+                    onOpenBikeTab = {},
+                    showGroupButton = true,
+                    relayHost = "relay.example"
+                )
+            }
+            composeRule.onNodeWithText("Search, coords or link").performTextReplacement(withPort)
+            composeRule.onNodeWithContentDescription("Find destination").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("Invitations with a port number aren't supported. Ask for a standard invitation link.").assertExists()
+            assertEquals(0, searchCalls)
+        } finally {
+            nav.shutdown()
+        }
     }
 }

@@ -107,9 +107,24 @@ sealed class GroupLink {
             "(?:https?://[a-z0-9.-]+(?::[0-9]{1,5})?/join/?(?:\\?|#|\\s|$)|n250ride://(?:group|join)\\b)",
             RegexOption.IGNORE_CASE
         )
+        private val portInviteRegex = Regex(
+            "(?:https?://[a-z0-9.-]+:[0-9]{1,5}/join(?:/|\\?|#|\\s|$)|n250ride://group\\?[^\\s#]*relay=[a-z0-9.-]+(?::|%3A)[0-9]{1,5})",
+            RegexOption.IGNORE_CASE
+        )
 
         fun looksLikeInvite(message: String): Boolean =
             parse(message) != null || inviteShapeRegex.containsMatchIn(message)
+
+        fun hasUnsupportedPort(message: String): Boolean =
+            portInviteRegex.containsMatchIn(message)
+
+        fun problemForUnparsedInvite(message: String): String? = when {
+            hasUnsupportedPort(message) ->
+                "Invitations with a port number aren't supported. Ask for a standard invitation link."
+            looksLikeInvite(message) ->
+                "That invitation link couldn't be read. Ask for it to be sent again."
+            else -> null
+        }
 
         fun parse(message: String, ownRelay: String? = null): GroupLink? {
             var isIncomplete = false

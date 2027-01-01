@@ -285,6 +285,11 @@ class GroupRideController(
         _ui.value = _ui.value.copy(offeredInvite = null, inviteProblem = null)
     }
 
+    fun reportInviteProblem(message: String) {
+        if (!isAvailable) return
+        _ui.value = _ui.value.copy(offeredInvite = null, inviteProblem = message)
+    }
+
     fun setWarnMetres(metres: Double) {
         prefs.edit { putFloat("warnMetres", metres.toFloat()) }
         apartSince.clear()
