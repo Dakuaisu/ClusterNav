@@ -195,4 +195,38 @@ class CarScreensRobolectricTests {
         assertTrue("Expected queued Group SOS to show after crash showAlert threw", shownAlerts.last().title.toString().contains("Group SOS"))
         assertEquals(0, invalidations)
     }
+
+    @Test
+    fun updateGuidanceNullSendsSteplessTripToCluster() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val carContext = TestCarContext.createCarContext(app)
+        val navManager = carContext.getCarService(androidx.car.app.testing.navigation.TestNavigationManager::class.java)
+        val surface = CarTemplateSurface(
+            carContext = carContext,
+            appManager = carContext.getCarService(AppManager::class.java),
+            navigationManager = navManager,
+            onMapChanged = {}
+        )
+        val screen = CarNavigationScreen(carContext, surface)
+        surface.attachRoot(screen)
+        surface.beginGuidance(CarTrip(coord(28.61, 77.20), coord(28.62, 77.21), "Cafe", emptyList()))
+        surface.updateGuidance(
+            NavigationSnapshot(
+                session = SessionId(),
+                generation = RouteGeneration(1),
+                state = NavigationState.Active,
+                step = GuidanceStep(maneuver = Maneuver.TURN_LEFT, distanceMetres = 120, roadText = "MG Rd", sequence = 1),
+                remainingMetres = 900,
+                remainingSeconds = 90,
+                observedAt = MonotonicInstant(10.seconds),
+                measurementAt = MonotonicInstant(10.seconds)
+            )
+        )
+        assertEquals(1, navManager.tripsSent.size)
+        assertEquals(1, navManager.tripsSent.last().steps.size)
+
+        surface.updateGuidance(null)
+        assertEquals("Clearing guidance must send a new trip without a step", 2, navManager.tripsSent.size)
+        assertTrue("New cluster trip must have no steps", navManager.tripsSent.last().steps.isEmpty())
+    }
 }

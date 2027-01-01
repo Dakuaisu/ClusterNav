@@ -158,9 +158,15 @@ class CarTemplateSurface(
     override fun updateGuidance(snapshot: NavigationSnapshot?) {
         if (guidanceSnapshot == snapshot) return
         guidanceSnapshot = snapshot
-        if (snapshot != null && activeTrip != null) {
+        val trip = activeTrip
+        if (trip != null) {
             try {
-                navigationManager.updateTrip(buildTrip(snapshot, activeTrip!!))
+                val payload = if (snapshot != null && snapshot.state == NavigationState.Active) {
+                    buildTrip(snapshot, trip)
+                } else {
+                    Trip.Builder().setLoading(true).build()
+                }
+                navigationManager.updateTrip(payload)
             } catch (_: Exception) {
             }
         }
