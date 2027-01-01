@@ -289,4 +289,45 @@ class AndroidVoiceGuideTests {
             guide.shutdown()
         }
     }
+
+    @Test
+    fun allowSpeakerNowUsesLatestSnapshotInsteadOfPassedHeldTurn() {
+        val ctx = ApplicationProvider.getApplicationContext<Application>()
+        val clock = ManualClock()
+        val backend = FakeSpeechBackend(externalOutput = false, onPlayChime = {})
+        val guide = AndroidVoiceGuide(ctx, clock, backendOverride = backend)
+        try {
+            guide.configure(
+                enabled = true,
+                style = VoiceStyle.DETAILED,
+                voiceName = null,
+                languageCode = "en",
+                allowSpeakerFallback = false
+            )
+            // Turn 1 held because there is no headset and speaker fallback is off.
+            val turn1 = turnSnapshot(clock, seq = 1)
+            guide.handleSnapshot(turn1, eligible = true)
+            assertEquals(0, backend.spoken.size)
+
+            // Rider passes turn 1 and is now 1500 m from turn 2 (right turn) — planner.next returns null.
+            val turn2 = NavigationSnapshot(
+                session = turn1.session,
+                generation = turn1.generation,
+                observedAt = clock.now,
+                measurementAt = clock.now,
+                state = NavigationState.Active,
+                step = GuidanceStep(maneuver = Maneuver.TURN_RIGHT, distanceMetres = 1_500, roadText = "Ring Rd", sequence = 2),
+                remainingMetres = 3_000,
+                remainingSeconds = 240
+            )
+            guide.handleSnapshot(turn2, eligible = true)
+            guide.allowSpeakerNow()
+            Thread.sleep(150)
+
+            val allSpoken = backend.spoken.joinToString(" | ") { it.second }.lowercase()
+            assertTrue("Passed left turn must never be spoken (spoken=$allSpoken)", !allSpoken.contains("left"))
+        } finally {
+            guide.shutdown()
+        }
+    }
 }

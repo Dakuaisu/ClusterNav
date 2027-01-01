@@ -442,7 +442,7 @@ fun RideScreen(
                             onContinueFromStop = { ownNav.continueFromStop() },
                             onEndRide = { ownNav.endRide() },
                             onOpenSettings = onOpenSettings,
-                            onAllowSpeaker = { ownNav.voice.allowSpeakerNow() },
+                            onAllowSpeaker = { ownNav.voice.allowSpeakerNow(ownNav.ui.value.snapshot) },
                             onOpenBike = onOpenBikeTab,
                             waitingItems = waitingItems,
                             onAddWaitingAsStop = { item ->

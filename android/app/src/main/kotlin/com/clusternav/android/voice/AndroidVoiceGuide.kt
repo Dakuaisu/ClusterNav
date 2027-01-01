@@ -145,6 +145,7 @@ class AndroidVoiceGuide internal constructor(
     private var lastBendSpokeAt: com.clusternav.core.domain.MonotonicInstant? = null
     private var lastBendAlong: Double? = null
     private var pendingResumeSnapshot: NavigationSnapshot? = null
+    private var latestSnapshot: NavigationSnapshot? = null
     private var heldForCall = false
 
     private var enabled = true
@@ -457,6 +458,7 @@ class AndroidVoiceGuide internal constructor(
         val droppedSeq: Int?
         synchronized(stateLock) {
             this.eligible = eligible
+            this.latestSnapshot = snapshot
             if (!eligible && snapshot.state == com.clusternav.core.domain.NavigationState.Active) {
                 pendingResumeSnapshot = null
                 shouldStop = pendingOrSpeakingTurn
@@ -665,19 +667,15 @@ class AndroidVoiceGuide internal constructor(
         _availableVoices.value = voices
     }
 
-    fun allowSpeakerNow() {
+    fun allowSpeakerNow(latestSnapshot: NavigationSnapshot? = this.latestSnapshot) {
         allowSpeakerFallback = true
         heldForCall = false
         _heldReason.value = null
-        if (!eligible) {
-            pendingResumeSnapshot = null
-            return
-        }
-        pendingResumeSnapshot?.let { snap ->
-            pendingResumeSnapshot = null
-            planner.resumePrompt(snap)?.let {
-                speak(it, interrupt = true, isTurn = true)
-            }
+        val hadPending = pendingResumeSnapshot != null
+        pendingResumeSnapshot = null
+        if (!hadPending || !enabled || !eligible || latestSnapshot == null) return
+        planner.resumePrompt(latestSnapshot)?.let {
+            speak(it, interrupt = true, isTurn = true)
         }
     }
 
@@ -700,6 +698,7 @@ class AndroidVoiceGuide internal constructor(
     fun newRoute() {
         planner = VoicePromptPlanner(style = planner.style, language = planner.language)
         pendingResumeSnapshot = null
+        latestSnapshot = null
         heldForCall = false
         lastBendAlong = null
         synchronized(stateLock) {
