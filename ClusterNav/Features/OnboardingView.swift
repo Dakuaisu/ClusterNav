@@ -29,7 +29,7 @@ struct OnboardingView: View {
                     if explainsPermissions { return finish() }
                     withAnimation(reduceMotion ? nil : RideTheme.motion) { explainsPermissions = true }
                 } label: {
-                    Text(explainsPermissions ? "Finish" : "Continue")
+                    Text(explainsPermissions ? "Get started" : "Continue")
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .accessibilityIdentifier("onboardingContinue")
@@ -41,9 +41,11 @@ struct OnboardingView: View {
                     .frame(minHeight: RideTheme.parkedTarget)
                     .accessibilityIdentifier("onboardingBack")
                 }
-                Button(explainsPermissions ? "Not now" : "Explore without setup", action: finish)
-                    .frame(minHeight: RideTheme.parkedTarget)
-                    .accessibilityIdentifier("onboardingSkip")
+                if !explainsPermissions {
+                    Button("Skip", action: finish)
+                        .frame(minHeight: RideTheme.parkedTarget)
+                        .accessibilityIdentifier("onboardingSkip")
+                }
             }
             .frame(maxWidth: 520)
             .padding(.horizontal, 24)
