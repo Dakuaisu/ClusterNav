@@ -1422,22 +1422,10 @@ final class AppModel {
         return provider?.rehearsalSteps(proposal.handle, option: selectedRouteID) ?? []
     }
 
-    var rehearsalCanShowTurns: Bool {
-        guard case .preview = stage else { return false }
-        if mode == .simulation { return true }
-        guard locationAccessProblem() == nil,
-              locationAuthorization() == .authorizedWhenInUse || locationAuthorization() == .authorizedAlways,
-              let fix = provider?.lastFix else { return false }
-        let now = clock.now
-        return now >= fix.measuredAt && now < fix.expiresAt
-            && now.duration(since: fix.measuredAt) < RideHealthEvaluator.maxMeasurementAge
-            && (0...RideHealthEvaluator.maxGuidanceAccuracy).contains(fix.sample.horizontalAccuracy)
-    }
-
     /// Speaks one step's cue on the audio output in use now. Only in a preview: never
     /// over a ride's own directions.
     func hearRehearsalCue(_ step: GuidanceStep) {
-        guard rehearsalCanShowTurns, let text = RouteRehearsal.cue(for: step, style: voiceStyle, language: voice.language) else { return }
+        guard case .preview = stage, let text = RouteRehearsal.cue(for: step, style: voiceStyle, language: voice.language) else { return }
         voice.speakSample(text)
     }
 
