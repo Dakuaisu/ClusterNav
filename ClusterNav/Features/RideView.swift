@@ -408,8 +408,6 @@ private struct RouteChoice: View {
             }
         }
 
-        PreRideReady()
-
         if model.mode == .live, pending.savedRoute == nil {
             Section {
                 Toggle("Avoid tolls", isOn: Bindable(model).routePreferences.avoidTolls)
@@ -458,6 +456,8 @@ private struct RouteChoice: View {
                 .accessibilityIdentifier("findStopsLink")
             }
         }
+
+        PreRideReady()
 
         Section {
             NavigationLink {
