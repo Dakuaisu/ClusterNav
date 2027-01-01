@@ -146,6 +146,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     private val requestedGroupSheet = MutableStateFlow<Boolean?>(null)
     private var composeTextInputCount = 0
     private var pendingOnboardingIntent: Intent? = null
+    private var pendingIncomingIntent: Intent? = null
 
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -166,7 +167,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             androidx.core.os.BundleCompat.getParcelable(it, KEY_PENDING_ONBOARDING_INTENT, Intent::class.java)
         }
         if (savedInstanceState == null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) {
-            if (handleIncomingIntent(intent)) {
+            if (intent.action != null && intent.action != Intent.ACTION_MAIN) {
+                pendingIncomingIntent = Intent(intent)
                 setIntent(Intent(this, MainActivity::class.java))
             }
         }
@@ -216,6 +218,16 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         container.isAppInForeground = true
         container.currentActivityRef = java.lang.ref.WeakReference(this)
         container.locationSource.setForeground(true)
+        pendingIncomingIntent?.let { pending ->
+            pendingIncomingIntent = null
+            if (handleIncomingIntent(pending)) {
+                setIntent(Intent(this, MainActivity::class.java))
+            }
+        }
+        container.ownNavigation.ensureForegroundServiceIfNeeded()
+        if (container.googleMapsBridge.isRunning.value && !com.clusternav.android.service.RideForegroundService.isRunning) {
+            com.clusternav.android.service.RideForegroundService.start(this, "ClusterNav", "Google Maps guidance active")
+        }
         container.documentVault.sceneChanged(active = true, background = false)
         container.crashWatch.refreshMotionStatus()
         container.crashWatch.catchUp()
@@ -243,7 +255,12 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (handleIncomingIntent(intent)) {
+        if (container.isAppInForeground) {
+            if (handleIncomingIntent(intent)) {
+                setIntent(Intent(this, MainActivity::class.java))
+            }
+        } else if (intent.action != null && intent.action != Intent.ACTION_MAIN) {
+            pendingIncomingIntent = Intent(intent)
             setIntent(Intent(this, MainActivity::class.java))
         }
     }

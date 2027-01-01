@@ -1201,6 +1201,44 @@ class OwnNavigationController(
 
     fun endFreeRide() = endRide(userEnded = true)
 
+    fun ensureForegroundServiceIfNeeded() {
+        if (com.clusternav.android.service.RideForegroundService.isRunning) return
+        val current = _ui.value
+        if (current.isSimulating) return
+        when (current.phase) {
+            OwnRidePhase.FREE_RIDE -> {
+                val fr = current.freeRide ?: return
+                val started = com.clusternav.android.service.RideForegroundService.startFreeRide(
+                    context,
+                    fr.startedAtMs,
+                    fr.recording
+                )
+                val refusal = com.clusternav.android.service.RideForegroundService.refusalReason.value
+                if (started) {
+                    if (current.freeRideMessage != null && current.freeRideMessage.contains("background ride service")) {
+                        _ui.value = current.copy(freeRideMessage = null)
+                    }
+                } else if (refusal != null) {
+                    _ui.value = current.copy(freeRideMessage = refusal)
+                }
+            }
+            OwnRidePhase.NAVIGATING, OwnRidePhase.AT_STOP -> {
+                val title = current.destination?.label?.ifBlank { "ClusterNav ride" } ?: "ClusterNav ride"
+                val detail = if (current.phase == OwnRidePhase.AT_STOP) "Paused at stop" else "Turn-by-turn navigation active"
+                val started = com.clusternav.android.service.RideForegroundService.start(context, title, detail)
+                val refusal = com.clusternav.android.service.RideForegroundService.refusalReason.value
+                if (started) {
+                    if (current.routeMessage != null && current.routeMessage.contains("background ride service")) {
+                        _ui.value = current.copy(routeMessage = null)
+                    }
+                } else if (refusal != null) {
+                    _ui.value = current.copy(routeMessage = refusal)
+                }
+            }
+            else -> Unit
+        }
+    }
+
     fun changeStops(stops: List<RideDestination>) {
         val dest = _ui.value.destination ?: return
         val saved = _ui.value.activeContext?.savedRoute

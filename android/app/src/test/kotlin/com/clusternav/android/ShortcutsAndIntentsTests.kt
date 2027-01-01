@@ -371,7 +371,7 @@ class ShortcutsAndIntentsTests {
         c.settingsStore.update { it.copy(onboardingDone = false, simulationMode = true) }
         c.ownNavigation.cancelDestination()
         val shortcutBeforeOnboarding = Intent("com.clusternav.android.SHORTCUT_HOME")
-        val act1 = org.robolectric.Robolectric.buildActivity(MainActivity::class.java, shortcutBeforeOnboarding).create().get()
+        val act1 = org.robolectric.Robolectric.buildActivity(MainActivity::class.java, shortcutBeforeOnboarding).create().start().get()
         assertEquals(
             "SHORTCUT_HOME before onboardingDone must be ignored",
             OwnRidePhase.IDLE,
@@ -408,10 +408,80 @@ class ShortcutsAndIntentsTests {
         val act4 = org.robolectric.Robolectric.buildActivity(
             MainActivity::class.java,
             Intent("com.clusternav.android.SHORTCUT_HOME")
-        ).create().get()
+        ).create().start().get()
         assertEquals(OwnRidePhase.PREVIEW, c.ownNavigation.ui.value.phase)
         assertEquals(null, act4.intent.action)
         c.ownNavigation.cancelDestination()
         act4.finish()
+    }
+
+    @Test
+    fun freeRideShortcutWithAppClosedStartsForegroundServiceAndOnStartRetriesRefusedService() {
+        val app = ApplicationProvider.getApplicationContext<ClusterNavApplication>()
+        val c = app.container
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(
+            android.Manifest.permission.ACCESS_FINE_LOCATION,
+            android.Manifest.permission.POST_NOTIFICATIONS
+        )
+        val lm = org.robolectric.Shadows.shadowOf(app.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager)
+        lm.setLocationEnabled(true)
+        lm.setProviderEnabled(android.location.LocationManager.GPS_PROVIDER, true)
+        c.ownNavigation.stop()
+        c.googleMapsBridge.stop()
+        c.settingsStore.update {
+            it.copy(
+                onboardingDone = true,
+                navigationMode = com.clusternav.core.navigation.NavigationMode.OWN_NAVIGATION,
+                simulationMode = false,
+                recordGpsTracks = true
+            )
+        }
+        c.isAppInForeground = false
+        com.clusternav.android.service.RideForegroundService.stop(app)
+        org.robolectric.Shadows.shadowOf(app).clearStartedServices()
+
+        val shortcutAct = org.robolectric.Robolectric.buildActivity(
+            MainActivity::class.java,
+            Intent("com.clusternav.android.SHORTCUT_FREE_RIDE")
+        ).create().start().get()
+        try {
+            assertEquals(OwnRidePhase.FREE_RIDE, c.ownNavigation.ui.value.phase)
+            org.junit.Assert.assertNull(
+                "Shortcut launch must not refuse foreground service before onStart()",
+                com.clusternav.android.service.RideForegroundService.refusalReason.value
+            )
+            org.junit.Assert.assertNull(c.ownNavigation.ui.value.freeRideMessage)
+            val started = org.robolectric.Shadows.shadowOf(app).nextStartedService
+            assertEquals(com.clusternav.android.service.RideForegroundService.ACTION_START_FREE_RIDE, started?.action)
+        } finally {
+            c.ownNavigation.endRide(userEnded = true)
+            shortcutAct.finish()
+        }
+
+        // Now simulate a free ride whose FGS was refused while backgrounded, then brought to foreground.
+        c.isAppInForeground = false
+        org.robolectric.Shadows.shadowOf(app).clearStartedServices()
+        c.ownNavigation.startFreeRide(recording = true)
+        assertEquals(OwnRidePhase.FREE_RIDE, c.ownNavigation.ui.value.phase)
+        assertEquals(
+            "Open ClusterNav to start the background ride service.",
+            com.clusternav.android.service.RideForegroundService.refusalReason.value
+        )
+
+        val reopenAct = org.robolectric.Robolectric.buildActivity(MainActivity::class.java).create().start().get()
+        try {
+            org.junit.Assert.assertNull(
+                "onStart must retry starting the refused foreground service",
+                com.clusternav.android.service.RideForegroundService.refusalReason.value
+            )
+            org.junit.Assert.assertNull(c.ownNavigation.ui.value.freeRideMessage)
+            assertEquals(
+                com.clusternav.android.service.RideForegroundService.ACTION_START_FREE_RIDE,
+                org.robolectric.Shadows.shadowOf(app).nextStartedService?.action
+            )
+        } finally {
+            c.ownNavigation.endRide(userEnded = true)
+            reopenAct.finish()
+        }
     }
 }
