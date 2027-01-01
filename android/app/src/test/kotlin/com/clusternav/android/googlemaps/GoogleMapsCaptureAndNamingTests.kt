@@ -355,4 +355,57 @@ class GoogleMapsCaptureAndNamingTests {
         assertTrue("Concurrent NotificationCaptureBuffer ops threw: $errors", errors.isEmpty())
         bridge.stop()
     }
+
+    @Test
+    fun textOnlyCapturePersistsCountAcrossRestartAndShowsDeleteButton() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val clock = ManualClock(initialWallMs = 1_767_000_000_000L)
+        val bridge1 = GoogleMapsBridge(app, clock, SessionCoordinator(clock), { DrivingSide.LEFT })
+        bridge1.clearCapture()
+        bridge1.start()
+        bridge1.setCaptureEnabled(true)
+
+        val raw = com.clusternav.core.googlemaps.RawNavigationNotification(
+            packageName = GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE,
+            postedAtWallMs = clock.wallNowMs,
+            isOngoing = true,
+            title = "200 m",
+            text = "Turn left onto Main St"
+        )
+        bridge1.onNotificationPosted(raw, iconPngBytes = null)
+        val exported = bridge1.exportCaptureFile()
+        assertNotNull(exported)
+        bridge1.stop()
+
+        // Restart with a fresh bridge instance: text-only capture count must be restored so Delete stays visible.
+        val bridge2 = GoogleMapsBridge(app, clock, SessionCoordinator(clock), { DrivingSide.LEFT })
+        assertTrue("Expected persisted text-only capture count > 0, got ${bridge2.captureCount.value}", bridge2.captureCount.value > 0)
+        composeRule.setContent { TurnIconCaptureCard(bridge = bridge2) }
+        composeRule.onNodeWithText("Delete capture & names").assertIsDisplayed()
+        bridge2.clearCapture()
+    }
+
+    @Test
+    fun clearCaptureDuringSlowImportPreventsResurrectingNames() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val clock = ManualClock(initialWallMs = 1_767_000_000_000L)
+        val bridge = GoogleMapsBridge(app, clock, SessionCoordinator(clock), { DrivingSide.LEFT })
+        bridge.clearCapture()
+        bridge.start()
+
+        val glyph = TurnIconGlyph.fromArgb(64, 64, IntArray(64 * 64) { x ->
+            val px = x % 64; val py = x / 64
+            if ((px in 12..52 && py in 12..22) || (px in 12..30 && py in 28..52) || (px in 38..52 && py in 36..52)) Color.WHITE else Color.TRANSPARENT
+        })!!
+        val tmpl = TurnIconTemplate(glyph.hash, glyph.toHexBits(), TurnIconLabel(Maneuver.TURN_LEFT), createdAtMs = 1L)
+        val bytes = Json.encodeToString(ListSerializer(TurnIconTemplate.serializer()), listOf(tmpl)).toByteArray(Charsets.UTF_8)
+
+        val genBeforeClear = bridge.currentCaptureGeneration()
+        bridge.clearCapture()
+        val res = bridge.importIconLabels(bytes, expectedGeneration = genBeforeClear)
+        assertTrue("Stale import after clearCapture must fail, got $res", res is ImportLabelsResult.Failure)
+        assertEquals(0, bridge.knownTurnCount.value)
+        assertTrue(!java.io.File(app.noBackupFilesDir, "google-maps-icon-labels.json").exists())
+        bridge.stop()
+    }
 }

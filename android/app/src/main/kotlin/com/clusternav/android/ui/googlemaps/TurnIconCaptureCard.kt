@@ -93,6 +93,7 @@ fun TurnIconCaptureCard(bridge: GoogleMapsBridge) {
     val scope = rememberCoroutineScope()
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
+        val importGen = bridge.currentCaptureGeneration()
         scope.launch {
             val bytes = withContext(Dispatchers.IO) {
                 runCatching {
@@ -117,7 +118,7 @@ fun TurnIconCaptureCard(bridge: GoogleMapsBridge) {
                 importMessage = "Couldn't open that file."
                 return@launch
             }
-            importMessage = when (val res = withContext(Dispatchers.IO) { bridge.importIconLabels(bytes) }) {
+            importMessage = when (val res = withContext(Dispatchers.IO) { bridge.importIconLabels(bytes, expectedGeneration = importGen) }) {
                 is ImportLabelsResult.Success -> "Imported ${res.added + res.updated} turn ${if (res.added + res.updated == 1) "name" else "names"} (${res.total} total)."
                 is ImportLabelsResult.Failure -> res.reason
             }

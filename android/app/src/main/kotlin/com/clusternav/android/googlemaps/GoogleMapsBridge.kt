@@ -120,6 +120,13 @@ class GoogleMapsBridge(
     private val captureShareZip = File(captureShareDir, "google-maps-capture.zip")
     private val captureShareTmp = File(captureShareDir, "google-maps-capture.zip.tmp")
 
+    @Volatile
+    private var persistedCaptureCount: Int = loadPersistedCaptureCount()
+
+    init {
+        _captureCount.value = persistedCaptureCount
+    }
+
     private var userTemplates: MutableList<TurnIconTemplate> = loadUserTemplates().toMutableList()
     @Volatile
     private var iconMatcher: TurnIconMatcher = TurnIconMatcher.withUserTemplates(userTemplates)
@@ -264,9 +271,12 @@ class GoogleMapsBridge(
         captureBuffer.enabled = enabled
         _captureEnabled.value = enabled
         if (!enabled) {
-            _captureCount.value = captureBuffer.snapshot().size
+            _captureCount.value = effectiveCaptureCount()
         }
     }
+
+    private fun effectiveCaptureCount(): Int =
+        captureBuffer.snapshot().size.takeIf { it > 0 } ?: persistedCaptureCount
 
     fun assignIconLabel(hash: String, label: TurnIconLabel) {
         synchronized(captureLock) {
@@ -325,7 +335,14 @@ class GoogleMapsBridge(
         }
     }
 
-    fun importIconLabels(bytes: ByteArray): ImportLabelsResult {
+    fun currentCaptureGeneration(): Long = synchronized(captureLock) { captureGeneration }
+
+    fun importIconLabels(bytes: ByteArray, expectedGeneration: Long? = null): ImportLabelsResult {
+        val startGen = synchronized(captureLock) { captureGeneration }
+        val reqGen = expectedGeneration ?: startGen
+        if (startGen != reqGen) {
+            return ImportLabelsResult.Failure("Capture was cleared before the import finished.")
+        }
         if (bytes.isEmpty()) return ImportLabelsResult.Failure("That file is empty.")
         if (bytes.size > MAX_IMPORT_BYTES) {
             return ImportLabelsResult.Failure("That file is too large to import.")
@@ -360,6 +377,9 @@ class GoogleMapsBridge(
         var added = 0
         var updated = 0
         val total = synchronized(captureLock) {
+            if (captureGeneration != reqGen) {
+                return ImportLabelsResult.Failure("Capture was cleared before the import finished.")
+            }
             for (entry in valid) {
                 val idx = userTemplates.indexOfFirst { it.hash == entry.hash }
                 if (idx >= 0) {
@@ -504,6 +524,7 @@ class GoogleMapsBridge(
             if (captureDir.exists()) captureDir.deleteRecursively()
             if (captureShareZip.exists()) captureShareZip.delete()
             if (captureShareTmp.exists()) captureShareTmp.delete()
+            persistedCaptureCount = 0
             _captureCount.value = 0
         }
         scope.launch {
@@ -706,6 +727,11 @@ class GoogleMapsBridge(
             writeAtomicText(labelsFile, json.encodeToString(ListSerializer(TurnIconTemplate.serializer()), userTemplates))
         }
     }
+
+    private fun loadPersistedCaptureCount(): Int = runCatching {
+        if (!captureFile.exists()) return 0
+        captureFile.useLines { lines -> lines.count { it.isNotBlank() } }
+    }.getOrDefault(0)
 
     private fun loadCapturedIcons(): List<CapturedTurnIcon> = runCatching {
         if (!captureIndexFile.exists()) return emptyList()
