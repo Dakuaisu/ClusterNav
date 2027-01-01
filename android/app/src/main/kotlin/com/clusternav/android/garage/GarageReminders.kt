@@ -41,15 +41,18 @@ class GarageReminders(
 
     fun refreshDates(nowMs: Long) {
         if (!_enabled.value || store.isBlocked.value) return
+        val pendingIds = scheduler.pending().toSet()
+        val deliveredIds = scheduler.delivered().toSet()
         val requests = mutableListOf<ReminderRequest>()
         val keep = mutableSetOf<String>()
         for (bike in store.bikes.value) {
             val odo = store.estimatedOdometer(bike.id) ?: bike.odometerKm
             for (item in bike.serviceItems) {
                 val id = identifier(bike.id, item.id)
+                val distId = "$id.distance"
                 val intervalKm = item.everyKm
-                if (intervalKm != null && intervalKm > 0.0 && odo >= item.lastDoneKm + intervalKm) {
-                    keep.add("$id.distance")
+                if ((intervalKm != null && intervalKm > 0.0 && odo >= item.lastDoneKm + intervalKm) || distId in deliveredIds) {
+                    keep.add(distId)
                 }
                 val days = item.everyDays ?: continue
                 if (days <= 0) continue
@@ -73,10 +76,17 @@ class GarageReminders(
                             passive = true
                         )
                     )
+                } else if (id in deliveredIds) {
+                    keep.add(id)
+                } else if (id in pendingIds) {
+                    val scheduledAt = scheduler.scheduledFireAt(id)
+                    if (scheduledAt == null || scheduledAt == dueMs) {
+                        keep.add(id)
+                    }
                 }
             }
         }
-        val obsolete = (scheduler.pending() + scheduler.delivered()).toSet().filter { it.startsWith(PREFIX) && it !in keep }
+        val obsolete = (pendingIds + deliveredIds).filter { it.startsWith(PREFIX) && it !in keep }
         scheduler.cancel(obsolete)
         scheduler.removeDelivered(obsolete)
         for (req in requests) {

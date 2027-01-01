@@ -28,6 +28,7 @@ class GarageStoreAndRemindersTests {
         override fun schedule(request: ReminderRequest) { scheduled[request.id] = request }
         override fun cancel(ids: Collection<String>) { ids.forEach { scheduled.remove(it) } }
         override fun pending(): List<String> = scheduled.keys.toList()
+        override fun scheduledFireAt(id: String): Long? = scheduled[id]?.fireAtMs
     }
 
     @Test
@@ -92,6 +93,47 @@ class GarageStoreAndRemindersTests {
             reminders.setEnabled(false, nowMs)
             assertTrue(scheduler.pending().contains("vault.abc.expiry"))
             assertTrue(scheduler.pending().none { it.startsWith("garage.") })
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun duePendingServiceReminderIsNotCancelledWhenAnotherBikeIsAdded() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val prefs = app.getSharedPreferences("gm-due-${UUID.randomUUID()}", Context.MODE_PRIVATE)
+        val dir = java.nio.file.Files.createTempDirectory("gm-due").toFile()
+        try {
+            val store = GarageStore(dir, prefs)
+            val nowMs = 1_700_000_000_000L
+            val serviceItem = ServiceItem(
+                id = "oil",
+                kind = ServiceItem.Kind.EngineOil,
+                everyKm = null,
+                everyDays = 10,
+                lastDoneKm = 1_000.0,
+                lastDoneAtMs = nowMs
+            )
+            val b1 = GarageBike("b1", "N250", null, 1_000.0, nowMs, listOf(serviceItem))
+            store.addBike(b1)
+
+            val scheduler = FakeScheduler()
+            val reminders = GarageReminders(store, scheduler, prefs)
+            reminders.setEnabled(true, nowMs)
+            val id = GarageReminders.identifier("b1", "oil")
+            val dueAt = scheduler.scheduled[id]!!.fireAtMs
+            assertTrue(scheduler.pending().contains(id))
+
+            // Time passes past dueAt before WorkManager delivers the notification; adding a bike refreshes dates.
+            val b2 = GarageBike("b2", "Duke", null, 500.0, dueAt + 300_000L, emptyList())
+            store.addBike(b2)
+            reminders.refreshDates(dueAt + 300_000L)
+            assertTrue("Due pending service reminder must not be cancelled on refresh", scheduler.pending().contains(id))
+
+            // Completing/changing the service date cancels the old due reminder.
+            store.completeService("oil", "b1", dueAt + 300_000L)
+            reminders.refreshDates(dueAt + 300_000L)
+            assertTrue(scheduler.scheduled[id]!!.fireAtMs > dueAt + 300_000L)
         } finally {
             dir.deleteRecursively()
         }

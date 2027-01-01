@@ -34,6 +34,7 @@ interface ReminderScheduler {
     fun schedule(request: ReminderRequest)
     fun cancel(ids: Collection<String>)
     fun pending(): List<String>
+    fun scheduledFireAt(id: String): Long? = null
     fun delivered(): List<String> = emptyList()
     fun removeDelivered(ids: Collection<String>) = Unit
 }
@@ -180,6 +181,12 @@ class WorkManagerReminderScheduler(
 
     override fun pending(): List<String> = synchronized(ReminderWorker.pendingLock) {
         prefs.getStringSet(ReminderWorker.KEY_PENDING, emptySet())?.toList().orEmpty()
+    }
+
+    override fun scheduledFireAt(id: String): Long? = synchronized(ReminderWorker.pendingLock) {
+        val pendingSet = prefs.getStringSet(ReminderWorker.KEY_PENDING, emptySet()).orEmpty()
+        if (id !in pendingSet) return@synchronized null
+        prefs.getLong(ReminderWorker.fireAtKey(id), -1L).takeIf { it >= 0L }
     }
 
     override fun delivered(): List<String> {

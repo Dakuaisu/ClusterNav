@@ -31,6 +31,7 @@ class VaultCryptoAndStoreTests {
         override fun schedule(request: ReminderRequest) { scheduled[request.id] = request }
         override fun cancel(ids: Collection<String>) { ids.forEach { scheduled.remove(it) } }
         override fun pending(): List<String> = scheduled.keys.toList()
+        override fun scheduledFireAt(id: String): Long? = scheduled[id]?.fireAtMs
     }
 
     @Test
@@ -153,5 +154,38 @@ class VaultCryptoAndStoreTests {
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun duePendingExpiryReminderIsNotCancelledOnUnlockRefresh() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val prefs = app.getSharedPreferences("vlt-due-${UUID.randomUUID()}", Context.MODE_PRIVATE)
+        var currentMs = 1_700_000_000_000L
+        val scheduler = FakeScheduler()
+        val reminders = VaultExpiryReminders(scheduler, prefs, nowMs = { currentMs })
+        reminders.setEnabled(true)
+
+        val doc = VaultDocument(
+            id = "doc-1",
+            kind = VaultDocument.Kind.INSURANCE,
+            title = "Secret",
+            expiryMs = currentMs + 20L * 86_400_000L,
+            addedMs = currentMs,
+            contentType = VaultDocument.ContentType.PDF,
+            size = 100
+        )
+        reminders.refresh(listOf(doc))
+        val advanceId = "vault.doc-1.expiry.advance"
+        val dueAt = scheduler.scheduled[advanceId]!!.fireAtMs
+        assertTrue(scheduler.pending().contains(advanceId))
+
+        // Past dueAt before WorkManager delivers it; unlocking refreshes reminders.
+        currentMs = dueAt + 300_000L
+        reminders.refresh(listOf(doc))
+        assertTrue("Due pending expiry reminder must not be cancelled on refresh", scheduler.pending().contains(advanceId))
+
+        // Deleting the document cancels the due reminder.
+        reminders.refresh(emptyList())
+        assertFalse(scheduler.pending().contains(advanceId))
     }
 }

@@ -37,15 +37,29 @@ class VaultExpiryReminders(
     fun refresh(documents: List<VaultDocument>) {
         if (!_enabled.value) return
         val currentMs = nowMs()
-        val requests = documents.flatMap { requestsFor(it, currentMs) }
-        apply(requests)
+        val pendingIds = scheduler.pending().toSet()
+        val deliveredIds = scheduler.delivered().toSet()
+        val keep = mutableSetOf<String>()
+        val requests = mutableListOf<ReminderRequest>()
+        for (document in documents) {
+            for (req in requestsFor(document, currentMs, keep, pendingIds, deliveredIds)) {
+                requests.add(req)
+            }
+        }
+        apply(requests, keep, pendingIds, deliveredIds)
     }
 
     fun cancelAll() {
-        apply(emptyList())
+        apply(emptyList(), emptySet(), scheduler.pending().toSet(), scheduler.delivered().toSet())
     }
 
-    private fun requestsFor(document: VaultDocument, afterMs: Long): List<ReminderRequest> {
+    private fun requestsFor(
+        document: VaultDocument,
+        afterMs: Long,
+        keep: MutableSet<String>,
+        pendingIds: Set<String>,
+        deliveredIds: Set<String>
+    ): List<ReminderRequest> {
         val expiryMs = document.expiryMs ?: return emptyList()
         val base = "$PREFIX${document.id.lowercase(Locale.ROOT)}.expiry"
         // Privacy rule: ONLY document.kind.title is placed in notifications — NEVER document.title.
@@ -63,11 +77,21 @@ class VaultExpiryReminders(
                 add(Calendar.DAY_OF_YEAR, -daysBefore)
             }
             val fireAt = cal.timeInMillis
+            val id = base + suffix
             if (fireAt <= afterMs) {
+                if (id in deliveredIds) {
+                    keep.add(id)
+                } else if (id in pendingIds) {
+                    val scheduledAt = scheduler.scheduledFireAt(id)
+                    if (scheduledAt == null || scheduledAt == fireAt) {
+                        keep.add(id)
+                    }
+                }
                 null
             } else {
+                keep.add(id)
                 ReminderRequest(
-                    id = base + suffix,
+                    id = id,
                     title = document.kind.title,
                     body = body,
                     fireAtMs = fireAt,
@@ -77,11 +101,13 @@ class VaultExpiryReminders(
         }
     }
 
-    private fun apply(requests: List<ReminderRequest>) {
-        val keep = requests.map { it.id }.toSet()
-        val obsolete = (scheduler.pending() + scheduler.delivered())
-            .toSet()
-            .filter { it.startsWith(PREFIX) && it !in keep }
+    private fun apply(
+        requests: List<ReminderRequest>,
+        keep: Set<String>,
+        pendingIds: Set<String>,
+        deliveredIds: Set<String>
+    ) {
+        val obsolete = (pendingIds + deliveredIds).filter { it.startsWith(PREFIX) && it !in keep }
         if (obsolete.isNotEmpty()) {
             scheduler.cancel(obsolete)
             scheduler.removeDelivered(obsolete)
