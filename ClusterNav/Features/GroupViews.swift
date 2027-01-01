@@ -74,13 +74,23 @@ struct GroupFriends: View {
         }
     }
 
+    /// It would cover the times standing on the routes.
+    private var choosingRoute: Bool {
+        if case .preview = model.stage { true } else { false }
+    }
+
     @ViewBuilder
     private func friends(_ group: GroupRide) -> some View {
         if group.connection != .online {
             chip(name: group.connection == .connecting ? "Connecting…" : "No connection", detail: "Friends may have moved",
                  color: RideTheme.warning)
-        } else if group.riders.isEmpty {
-            chip(name: "Just you so far", detail: "Share the invite", color: .gray)
+        } else if group.riders.isEmpty, !choosingRoute {
+            Button { model.showingGroup = true } label: {
+                chip(name: "Just you so far", detail: "Share the invite", color: .gray)
+            }
+            .buttonStyle(PressStyle())
+            .accessibilityHint("Opens the group ride")
+            .accessibilityIdentifier("inviteChip")
         }
         ForEach(group.riders) { rider in
             Button { model.provider?.focusOnRider(rider.id) } label: {
