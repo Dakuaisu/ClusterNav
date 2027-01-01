@@ -145,14 +145,7 @@ struct DestinationPicker: View {
 
         if !search.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             Section {
-                if search.isSearching {
-                    ProgressView("Finding places…")
-                        .accessibilityIdentifier("placeSearchProgress")
-                } else if search.hasCompletedSearch && search.suggestions.isEmpty && search.errorMessage == nil {
-                    Text("No places found. Try another name or coordinates.")
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("placeSearchEmpty")
-                } else if search.query.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 {
+                if search.query.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 {
                     Text("Enter at least two characters to search.").foregroundStyle(.secondary)
                 }
                 ForEach(model.search.suggestions) { suggestion in
@@ -177,11 +170,7 @@ struct DestinationPicker: View {
                     }
                     .accessibilityIdentifier("suggestion-\(suggestion.id)")
                 }
-                if let error = model.search.errorMessage {
-                    Text(error).font(.footnote).foregroundStyle(.orange)
-                    Button("Try again") { model.search.retry() }
-                        .accessibilityIdentifier("retryPlaceSearchButton")
-                }
+                PlaceSearchStatus(search: search)
             } footer: {
                 Text("Search uses Apple Maps.")
             }
@@ -469,9 +458,7 @@ private struct ShortcutSetup: View {
                         }
                         .accessibilityIdentifier("shortcutSuggestion-\(suggestion.id)")
                     }
-                    if let error = search.errorMessage {
-                        Text(error).font(.footnote).foregroundStyle(.orange)
-                    }
+                    PlaceSearchStatus(search: search)
                 } footer: {
                     Text("Search uses Apple Maps. Choose a result to review it before saving.")
                 }
@@ -666,6 +653,24 @@ struct DestinationConfirmation: View {
         case .live:
             "Location finds your position to calculate this route. Asks \(model.provider?.name ?? "the navigation provider") for up to three routes to choose from."
                 + (model.onDeviceRouter?.canAnswer == true ? " Without signal, the phone finds them itself where your offline maps reach." : "")
+        }
+    }
+}
+
+/// What became of a search without suggestions, under any place search field.
+struct PlaceSearchStatus: View {
+    let search: PlaceSearch
+
+    var body: some View {
+        if search.isSearching {
+            ProgressView("Finding places…").accessibilityIdentifier("placeSearchProgress")
+        } else if let error = search.errorMessage {
+            Text(error).font(.footnote).foregroundStyle(.orange)
+            Button("Try again") { search.retry() }.accessibilityIdentifier("retryPlaceSearchButton")
+        } else if search.hasCompletedSearch, search.suggestions.isEmpty {
+            Text("No places found. Try another name or coordinates.")
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("placeSearchEmpty")
         }
     }
 }

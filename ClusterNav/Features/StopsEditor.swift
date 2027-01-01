@@ -77,9 +77,7 @@ struct StopsEditor: View {
                                 }
                             }
                         }
-                        if let error = search.errorMessage {
-                            Text(error).font(.footnote).foregroundStyle(.orange)
-                        }
+                        PlaceSearchStatus(search: search)
                     }
                     if search.suggestions.isEmpty, !savedPlaces.isEmpty {
                         Section("Saved and recent places") {

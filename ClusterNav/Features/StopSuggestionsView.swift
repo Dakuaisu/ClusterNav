@@ -20,7 +20,7 @@ struct StopSuggestionsView: View {
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("stopKindPicker")
                 } footer: {
-                    Text("Asks Apple Maps for places near this route\(model.isRiding ? ", up to 30 km ahead" : ""). \(Self.source(followsSavedLine: followsSavedLine))")
+                    Text("Asks Apple Maps for places near this route\(model.isRiding ? ", up to 30 km ahead" : ""). \(Self.source(followsSavedLine: followsSavedLine)) Fuel, opening hours and safe access aren't checked.")
                 }
 
                 switch model.stopSearch {

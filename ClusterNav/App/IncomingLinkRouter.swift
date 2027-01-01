@@ -127,8 +127,8 @@ final class IncomingLinkRouter {
                 }
                 if ownsMessage && canOpen() { open(id) }
             } else {
-                inbox.setStatus(id, .failed("Couldn't read a location from that link."))
-                if ownsMessage { message = "Couldn't read a location from that link." }
+                inbox.setStatus(id, .failed("Couldn't read a location from that link. Short links need a connection."))
+                if ownsMessage { message = "Couldn't read a location from that link. Short links need a connection." }
             }
         }
     }
