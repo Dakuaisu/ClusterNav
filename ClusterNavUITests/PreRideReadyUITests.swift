@@ -93,14 +93,16 @@ final class PreRideReadyUITests: XCTestCase {
     private func reveal(_ element: XCUIElement, in app: XCUIApplication,
                         scrollArea: XCUIElement? = nil, up: Bool = true) -> Bool {
         if element.waitForExistence(timeout: 3), element.isHittable { return true }
+        // A flick passes a whole row of a short list, as on an iPhone SE.
         let container = scrollArea ?? app
-        for _ in 0..<24 {
-            if element.exists && element.isHittable { return true }
-            up ? container.swipeUp(velocity: .slow) : container.swipeDown(velocity: .slow)
+        func drag(up: Bool) {
+            let middle = container.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            middle.withOffset(CGVector(dx: 0, dy: up ? 50 : -50))
+                .press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: up ? -50 : 50)), withVelocity: .slow, thenHoldForDuration: 0.1)
         }
-        for _ in 0..<24 {
+        for step in 0..<48 {
             if element.exists && element.isHittable { return true }
-            up ? container.swipeDown(velocity: .slow) : container.swipeUp(velocity: .slow)
+            drag(up: step < 16 ? up : !up)
         }
         return element.exists && element.isHittable
     }

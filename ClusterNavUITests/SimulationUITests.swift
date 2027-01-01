@@ -209,13 +209,19 @@ final class SimulationUITests: XCTestCase {
         XCTAssertTrue(resize.waitForExistence(timeout: 10))
         for _ in 0..<3 where resize.value as? String != "Expanded" { resize.tap() }
         let justRide = app.buttons["justRideButton"]
-        XCTAssertTrue(reveal(justRide, in: app.collectionViews.firstMatch))
+        let list = app.collectionViews.firstMatch
+        func find() -> Bool {
+            reveal(justRide, in: list, attempts: 3) || reveal(justRide, in: list, up: false) || reveal(justRide, in: list)
+        }
+        XCTAssertTrue(find())
         justRide.tap()
+        let reason = app.alerts["Location for Just ride"]
+        if reason.waitForExistence(timeout: 3) { reason.buttons["Continue"].tap() }
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let allow = springboard.buttons["Allow While Using App"]
         if allow.waitForExistence(timeout: 3) {
             allow.tap()
-            XCTAssertTrue(reveal(justRide, in: app.collectionViews.firstMatch))
+            XCTAssertTrue(find())
             justRide.tap()
         }
         let recording = app.alerts["Record this ride?"]
