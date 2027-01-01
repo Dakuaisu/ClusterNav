@@ -53,7 +53,7 @@ Routes are Apple's car routes, because Apple Maps has no motorcycle profile.
 ## While riding
 
 - **Two turns close together.** When they come within 150 m of each other, the phone shows **Then** with the second one and says both together.
-- **Old positions are never shown as directions.** A position older than 5 s or worse than 50 m pauses the arrows on the phone, the dashboard and the Lock Screen.
+- **Old positions are never shown as directions.** A position 5 s old or older, or worse than 50 m, pauses the arrows on the phone, the dashboard and the Lock Screen.
 - **Cockpit.** Tap the gauge button for a black, high-contrast view of the next turn; tap the map button to go back. The screen stays awake while riding.
 - **Map zoom.** The map is closer in slow streets and before a turn, and further away with more road ahead when fast. Moving the map stops it until you tap the arrow button. Turn it off with **Zoom the map with speed**. With a handlebar remote, + and - (or the up and down keys) move the map up to two steps closer or further than the speed would choose, until the ride ends. They need **Zoom the map with speed** on and the map on the screen. Not yet tried with a remote.
 - **Voice.** Choose Detailed, Concise or Essential. Essential gives one cue near each turn and keeps warnings, rerouting and arrival, but skips routine traffic and group news. The speaker button repeats the last direction, and speech pauses if the headset disconnects. **Ride settings → Voice** lists the installed voices and plays a sample. Get more voices in iPhone Settings under **Accessibility → Spoken Content → Voices**. Directions speak English or Spanish; screens and Siri's answers are in English only. **Essential has not been tried on the road.**
