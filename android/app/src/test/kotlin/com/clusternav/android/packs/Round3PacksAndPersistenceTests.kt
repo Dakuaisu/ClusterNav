@@ -183,14 +183,48 @@ class Round3PacksAndPersistenceTests {
             val hist = RideHistoryStore(dir)
             assertTrue(hist.isBlocked)
 
-            // RideTrackStore.forgetDestinationNames() must not delete index.json or index.json.bak.
+            // RideTrackStore recovers index.json.bak content when index.json is missing and scrubs names cleanly.
             val tracksDir = File(dir, "tracks").apply { mkdirs() }
-            val indexFile = File(tracksDir, "index.json").apply { writeText("[]") }
-            val indexBak = File(tracksDir, "index.json.bak").apply { writeText("[]") }
+            val sampleRideId = RideId()
+            File(tracksDir, "${sampleRideId.raw}.json").writeText(
+                com.clusternav.android.persistence.AtomicJsonStore.json.encodeToString(
+                    com.clusternav.core.history.RideTrack.serializer(),
+                    com.clusternav.core.history.RideTrack(
+                        rideId = sampleRideId,
+                        points = listOf(com.clusternav.core.history.TrackPoint(28.60, 77.20, 1_767_000_000_000L)),
+                        startedAtMs = 1_767_000_000_000L,
+                        endedAtMs = 1_767_000_060_000L,
+                        complete = true,
+                        about = com.clusternav.core.history.RideAbout(title = "Secret Hill", isFree = false, inGroup = false)
+                    )
+                )
+            )
+            val sampleTrack = com.clusternav.core.history.RideTrackMetadata(
+                rideId = sampleRideId,
+                startedAtMs = 1_767_000_000_000L,
+                endedAtMs = 1_767_000_060_000L,
+                complete = true,
+                pointCount = 10,
+                segmentCount = 1,
+                distanceMetres = 1_200.0,
+                about = com.clusternav.core.history.RideAbout(title = "Secret Hill", isFree = false, inGroup = false)
+            )
+            File(tracksDir, "index.json.bak").writeText(
+                com.clusternav.android.persistence.AtomicJsonStore.json.encodeToString(
+                    kotlinx.serialization.builtins.ListSerializer(com.clusternav.core.history.RideTrackMetadata.serializer()),
+                    listOf(sampleTrack)
+                )
+            )
             val trackStore = RideTrackStore(dir)
+            assertEquals(1, trackStore.tracks.value.size)
+            assertEquals("Secret Hill", trackStore.tracks.value.single().about?.title)
+            assertEquals(1_200.0, trackStore.tracks.value.single().distanceMetres ?: 0.0, 0.01)
             trackStore.forgetDestinationNames()
-            assertTrue(indexFile.exists())
-            assertTrue(indexBak.exists())
+            val reopened = RideTrackStore(dir)
+            assertEquals(1, reopened.tracks.value.size)
+            assertEquals(sampleTrack.rideId, reopened.tracks.value.single().rideId)
+            assertEquals(1_200.0, reopened.tracks.value.single().distanceMetres ?: 0.0, 0.01)
+            assertNull(reopened.tracks.value.single().about?.title)
         } finally {
             dir.deleteRecursively()
         }
