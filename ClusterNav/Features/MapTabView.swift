@@ -110,7 +110,17 @@ struct MapControls: View {
                         notice(unavailable.message)
                     }
                     if (model.isRiding || model.freeRide != nil), model.offlineMap.mapNotFollowing {
-                        notice("Map not following. Re-centre to follow your position.")
+                        Button { model.recenterMap() } label: {
+                            Label("Map not following. Tap to re-centre", systemImage: "location.fill")
+                                .font(.subheadline.weight(.semibold))
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, 16)
+                                .frame(maxWidth: .infinity, minHeight: RideTheme.ridingTarget, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressStyle())
+                        .mapGlassSurface(RoundedRectangle(cornerRadius: 20, style: .continuous), interactive: true)
+                        .accessibilityIdentifier("recenterNotice")
                     }
                     if separateHint, let hint = RideMap.hint(for: model, groupActive: model.group.isActive) { notice(hint) }
                     buttons(provider)

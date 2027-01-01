@@ -32,7 +32,7 @@ final class GroupRideUITests: XCTestCase {
         for _ in 0..<6 where !invite.exists { app.swipeUp() }
         XCTAssertTrue(invite.waitForExistence(timeout: 10))
         let fuel = app.buttons["groupNote-fuel"]
-        for _ in 0..<6 where !fuel.isHittable { app.swipeDown() }
+        for _ in 0..<6 where !fuel.isHittable { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(fuel.isHittable)
         fuel.tap()
         XCTAssertTrue(app.staticTexts["Sent: stopping for fuel"].waitForExistence(timeout: 15))

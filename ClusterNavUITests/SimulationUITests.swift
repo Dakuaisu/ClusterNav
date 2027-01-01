@@ -247,6 +247,28 @@ final class SimulationUITests: XCTestCase {
         ended.buttons["Done"].tap()
     }
 
+    func testTheSpeakerButtonTurnsDirectionsOffAndOn() {
+        XCUIDevice.shared.system.open(URL(string: "n250ride://open?ll=12.9716,77.5946&name=Office")!)
+        let confirm = app.buttons["confirmDestinationButton"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 20))
+        XCTAssertTrue(confirm.isHittable, "in sight without scrolling")
+        confirm.tap()
+        let start = app.buttons["startNavigationButton"]
+        XCTAssertTrue(start.waitForExistence(timeout: 20))
+        start.tap()
+        let speaker = app.buttons["audioStatus"]
+        XCTAssertTrue(speaker.waitForExistence(timeout: 20))
+        XCTAssertTrue(speaker.label.hasPrefix("Audio"), speaker.label)
+        speaker.tap()
+        expectation(for: NSPredicate(format: "label == 'Spoken directions off'"), evaluatedWith: speaker)
+        waitForExpectations(timeout: 5)
+        speaker.tap()
+        expectation(for: NSPredicate(format: "label BEGINSWITH 'Audio'"), evaluatedWith: speaker)
+        waitForExpectations(timeout: 5)
+        XCTAssertLessThan(app.buttons["repeatInstructionButton"].frame.maxX, app.buttons["cockpitToggle"].frame.minX)
+        XCTAssertGreaterThan(app.buttons["stopButton"].frame.minX, app.buttons["roadBlockedButton"].frame.maxX)
+    }
+
     func testCockpitToggleKeepsTheRideAndReturnsToMap() {
         paste("12.9716, 77.5946")
         let confirm = app.buttons["confirmDestinationButton"]
@@ -732,6 +754,27 @@ final class RideTabUITests: XCTestCase {
         explanation.buttons["Not now"].tap()
         XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.waitForExistence(timeout: 2))
         XCTAssertFalse(app.buttons["endFreeRideButton"].exists)
+        app.resetAuthorizationStatus(for: .location)
+    }
+
+    func testADeniedLocationIsExplainedAfterAskingForRoutes() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.resetAuthorizationStatus(for: .location)
+        app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "NO", "-disableLiveActivity", "YES"]
+        app.launch()
+        let accept = app.buttons["acceptTermsButton"]
+        if accept.waitForExistence(timeout: 10) { accept.tap() }
+        XCUIDevice.shared.system.open(URL(string: "n250ride://open?ll=12.9507,77.5848&name=Lalbagh")!)
+        let confirm = app.buttons["confirmDestinationButton"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 20))
+        confirm.tap()
+        let deny = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH 'Don'")).firstMatch
+        XCTAssertTrue(deny.waitForExistence(timeout: 20))
+        deny.tap()
+        let error = app.staticTexts["routeError"]
+        XCTAssertTrue(error.waitForExistence(timeout: 10), "the planner must not come back without a reason")
         app.resetAuthorizationStatus(for: .location)
     }
 

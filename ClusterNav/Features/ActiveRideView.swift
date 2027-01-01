@@ -414,12 +414,15 @@ struct ActiveRideView: View {
             .accessibilityHint("Opens the Bike tab")
             .accessibilityIdentifier("linkStatus")
 
-            Button { showingDetails = true } label: {
+            Button {
+                if audioIsHeld { showingDetails = true } else { model.voiceEnabled.toggle() }
+            } label: {
                 statusGlyph(!audioReady ? "speaker.slash.fill" : model.voice.isExternalOutput ? "headphones" : "speaker.wave.2.fill",
                             tint: audioReady ? RideTheme.good : RideTheme.warning)
             }
             .accessibilityLabel(audioDescription)
-            .accessibilityHint("Opens ride details and recovery actions")
+            .accessibilityHint(audioIsHeld ? "Opens ride details and recovery actions"
+                               : model.voiceEnabled ? "Turns spoken directions off" : "Turns spoken directions on")
             .accessibilityIdentifier("audioStatus")
         }
         .buttonStyle(PressStyle())
@@ -435,6 +438,8 @@ struct ActiveRideView: View {
             .contentShape(Circle())
     }
 
+    /// Something else silences it, which a tap can't change.
+    private var audioIsHeld: Bool { model.voiceEnabled && model.voice.holdReason != nil }
     private var audioReady: Bool { model.voiceEnabled && model.voice.holdReason == nil }
 
     private var audioDescription: String {
@@ -445,20 +450,20 @@ struct ActiveRideView: View {
 
     private var actions: some View {
         VStack(spacing: 10) {
-            HazardButton()
             HStack(spacing: 10) {
-                action("ellipsis", label: "Ride details and controls", short: "Details") { showingDetails = true }
-                action(showingCockpit ? "map.fill" : "gauge.with.dots.needle.67percent",
-                       label: showingCockpit ? "Show map" : "Show cockpit", short: showingCockpit ? "Map" : "Cockpit") { showingCockpit.toggle() }
-                    .accessibilityIdentifier("cockpitToggle")
                 action(canRepeat ? "speaker.wave.2.fill" : "speaker.slash.fill", label: "Repeat instruction", short: "Repeat") {
                     model.repeatInstruction()
                 }
                 .disabled(!canRepeat)
                 .accessibilityHint(repeatHint)
                 .accessibilityIdentifier("repeatInstructionButton")
+                action(showingCockpit ? "map.fill" : "gauge.with.dots.needle.67percent",
+                       label: showingCockpit ? "Show map" : "Show cockpit", short: showingCockpit ? "Map" : "Cockpit") { showingCockpit.toggle() }
+                    .accessibilityIdentifier("cockpitToggle")
+                action("ellipsis", label: "Ride details and controls", short: "Details") { showingDetails = true }
             }
             HStack(spacing: 10) {
+                HazardButton()
                 action("nosign", label: "Road blocked ahead", short: "Blocked", fill: model.blocked.isEmpty ? .white.opacity(0.16) : RideTheme.warning.opacity(0.5)) {
                     reportingBlock = true
                 }

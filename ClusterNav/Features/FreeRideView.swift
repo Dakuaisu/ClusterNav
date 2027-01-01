@@ -124,6 +124,7 @@ struct FreeRideView: View {
             if sample(at: date) != nil { RoadAlertBanner() }
             if dynamicTypeSize < .accessibility1 { metrics(at: date) }
             HStack(spacing: 10) {
+                HazardButton()
                 if dynamicTypeSize >= .accessibility1 {
                     button("ellipsis", "Ride details", .white.opacity(0.16)) { showingDetails = true }
                         .accessibilityIdentifier("freeRideDetailsButton")
@@ -132,7 +133,6 @@ struct FreeRideView: View {
                 button("stop.fill", "End ride", RideTheme.red) { confirmingEnd = true }
                     .accessibilityIdentifier("endFreeRideButton")
             }
-            HazardButton()
         }
         .padding(14)
         .glassSurface(Self.shape, tint: RideTheme.overMap)

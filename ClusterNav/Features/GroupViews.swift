@@ -151,16 +151,23 @@ struct HazardTiles: View {
 
 struct HazardButton: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         if model.group.isActive {
             Button { model.openHazardPicker() } label: {
-                Label("Hazard", systemImage: "exclamationmark.triangle.fill")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity, minHeight: 60)
-                    .background(RideTheme.warning, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                VStack(spacing: 2) {
+                    Image(systemName: "exclamationmark.triangle.fill").font(.title2.weight(.semibold))
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    if dynamicTypeSize < .accessibility1 { Text("Hazard").font(.caption2.weight(.semibold)) }
+                }
+                .foregroundStyle(.black)
+                .frame(minWidth: 60, maxWidth: .infinity, minHeight: 60)
+                .background(Color.orange, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
             .buttonStyle(PressStyle())
+            .accessibilityLabel("Mark a hazard")
             .disabled(!model.group.knowsPosition)
             .accessibilityIdentifier("markHazardButton")
             .sheet(isPresented: Binding(get: { model.showingHazardPicker }, set: { if !$0 { model.closeHazardPicker() } })) {
@@ -175,7 +182,9 @@ struct HazardButton: View {
                     .rideListStyle()
                     .navigationTitle("Mark a hazard")
                     .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { model.closeHazardPicker() } } }
                 }
+                .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
             }
         }
     }
@@ -316,6 +325,8 @@ struct GroupSheet: View {
                 Text("Another invitation")
             }
         }
+        // Until somebody joins, inviting is all there is to do.
+        if group.riders.isEmpty { invite(group) }
         Section {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
                 note("Fuel stop", "fuelpump.fill", .fuel)
@@ -420,18 +431,7 @@ struct GroupSheet: View {
             }
         }
 
-        if let link = group.link {
-            Section {
-                InviteCode(text: link.absoluteString)
-                ShareLink(item: link) { Label("Send the invite", systemImage: "square.and.arrow.up") }
-                    .accessibilityIdentifier("shareGroupButton")
-            } header: {
-                Text("Invite")
-            } footer: {
-                Text("Friends can scan this with the Camera app. Anyone with the link can pass it on. If it is shared with someone you don't trust, start a new group.")
-            }
-        }
-
+        if !group.riders.isEmpty { invite(group) }
         Section {
             Picker("My place", selection: $group.role) {
                 Text("Rider").tag(GroupMessage.Role?.none)
@@ -455,6 +455,20 @@ struct GroupSheet: View {
                 } message: {
                     Text("Your position stops being shared. Friends may still see your last place for a while.")
                 }
+        }
+    }
+
+    @ViewBuilder private func invite(_ group: GroupRide) -> some View {
+        if let link = group.link {
+            Section {
+                InviteCode(text: link.absoluteString)
+                ShareLink(item: link) { Label("Send the invite", systemImage: "square.and.arrow.up") }
+                    .accessibilityIdentifier("shareGroupButton")
+            } header: {
+                Text("Invite")
+            } footer: {
+                Text("Friends can scan this with the Camera app. Anyone with the link can pass it on. If it is shared with someone you don't trust, start a new group.")
+            }
         }
     }
 
