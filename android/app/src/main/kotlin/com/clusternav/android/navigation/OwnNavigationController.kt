@@ -535,7 +535,8 @@ class OwnNavigationController(
                 activeContext = null,
                 waitingForLocationPermission = false,
                 outsideOfflineMap = false,
-                isSimulating = false
+                isSimulating = false,
+                recoveryOffer = recoveryStore.pendingOffer(clock.wallNowMs)
             )
         }
         waitingPlan = null
@@ -1566,11 +1567,17 @@ class OwnNavigationController(
 
         if (!canDispatchOrQueue(
                 isExplicit = true,
-                onCancel = { if (inboxItemId != null) restorePreviewInboxItem(ctx.id, inboxItemId) }
+                onCancel = {
+                    recoveryStore.clearPendingStart(clock.wallNowMs, rideId = ctx.id)
+                    if (inboxItemId != null) restorePreviewInboxItem(ctx.id, inboxItemId)
+                }
             ) {
-                planTo(destination, stops, savedRouteRef, savedLine, ctx, preserveBlockedRoads, inboxItemId)
+                planTo(destination, stops, savedRouteRef, savedLine, ctx, preserveBlockedRoads, inboxItemId, simulated)
             }
         ) {
+            if (!routeGatePolicyAllows()) {
+                recoveryStore.clearPendingStart(clock.wallNowMs, rideId = ctx.id)
+            }
             return
         }
         retireOperation()
@@ -1590,6 +1597,7 @@ class OwnNavigationController(
                     com.clusternav.core.routing.RouteRequestDenial.InvalidDestinationCount -> DiagnosticsLog.RouteRequestSummary.DENIED_INVALID
                 }
                 onDiagnosticsEvent?.invoke(DiagnosticsLog.Event.RouteRequest(denial))
+                recoveryStore.clearPendingStart(clock.wallNowMs, rideId = ctx.id)
                 restorePreviewInboxItem()
                 _ui.value = _ui.value.copy(isCalculating = false, isSimulating = false)
                 return

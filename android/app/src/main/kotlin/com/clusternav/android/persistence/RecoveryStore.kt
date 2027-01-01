@@ -153,10 +153,11 @@ class RecoveryStore(
         save(current.copy(pendingStart = PendingStart(context, reason, nowMs)))
     }
 
-    fun clearPendingStart(nowMs: Long) {
+    fun clearPendingStart(nowMs: Long, rideId: RideId? = null) {
         if (!isEnabled()) return
         val current = loadInternal()
-        if (_isBlocked || current.pendingStart == null) return
+        val pending = current.pendingStart ?: return
+        if (_isBlocked || (rideId != null && pending.context.id != rideId)) return
         val updated = current.copy(pendingStart = null)
         if (updated.isEmpty) {
             SafeFileIO.deleteAtomic(file)

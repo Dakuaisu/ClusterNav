@@ -587,4 +587,66 @@ class RecoveryFidelityTests {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun cancellingQueuedPlanDuringCooldownInIdleClearsPendingStartAndKeepsCommittedRide() {
+        val dir = Files.createTempDirectory("rec-cooldown-cancel-").toFile()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val lm = shadowOf(app.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
+        lm.setLocationEnabled(true)
+        lm.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        val clock = ManualClock()
+        val scope = TestScope(StandardTestDispatcher())
+        val settings = RideSettingsStore(app).apply { update { it.copy(simulationMode = false, recoveryEnabled = true) } }
+        val tiles = FakeRawRouteEngine.sampleTiles(File(dir, "tiles"))
+        val router = OnDeviceRouter(FakeRoutingPackSource(tiles), FakeRawRouteEngine(), scope)
+        val packs = OfflinePackStore(File(dir, "packs"), catalogueAddress = null, scope = scope)
+        val location = AndroidLocationSource(app, clock).apply { setForeground(true) }
+        val coord = SessionCoordinator(clock)
+        val bike = ScriptedBikeTransport(clock, coord)
+        val recoveryDir = File(dir, "recovery")
+        val recovery = RecoveryStore(recoveryDir, isEnabled = { settings.settings.value.recoveryEnabled })
+        val gate = com.clusternav.core.routing.RouteRequestGate(
+            clock = clock,
+            policy = com.clusternav.core.routing.RouteRequestPolicy.Metered(
+                com.clusternav.core.routing.RouteRequestLimits(perDay = 50, perMonth = 500)
+            ),
+            store = com.clusternav.core.routing.InMemoryUsageCounterStore()
+        )
+        val voice = AndroidVoiceGuide(app, clock, speechSink = { _, _ -> }, stopSink = {})
+        val nav = OwnNavigationController(app, clock, location, router, packs, coord, bike, settings, recovery, voice, scope, routeGate = gate)
+        try {
+            val baseNanos = android.os.SystemClock.elapsedRealtimeNanos() + 2_000_000_000L
+            location.acquire(com.clusternav.android.location.LocationOwner.PLANNING)
+            lm.simulateLocation(
+                com.clusternav.android.navigation.makeGpsLocation(28.6000, 77.2000, clock.wallNowMs, accuracyM = 8f, elapsedNanos = baseNanos)
+            )
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+
+            // Consume one route ticket so the 2-second cooldown is active while we are back in IDLE.
+            val ticket = (gate.authorize(1) as com.clusternav.core.routing.RouteAuthorization.Authorized).ticket
+            gate.finish(ticket)
+            assertTrue(gate.cooldown > kotlin.time.Duration.ZERO)
+
+            val destA = RideDestination(coordinate = Coordinate.of(28.6100, 77.2050)!!, label = "Fort A", provenance = DestinationProvenance.MANUAL)
+            val destB = RideDestination(coordinate = Coordinate.of(28.6150, 77.2080)!!, label = "Fort B", provenance = DestinationProvenance.MANUAL)
+
+            // Superseding planA with planB keeps planB in the journal.
+            nav.planTo(destA)
+            assertEquals(OwnRidePhase.IDLE, nav.ui.value.phase)
+            nav.planTo(destB)
+            assertEquals(destB.label, (RecoveryStore(recoveryDir) { true }.pendingOffer(clock.wallNowMs) as? RecoveryOffer.UnfinishedStart)?.pending?.context?.itinerary?.final?.label)
+
+            // Cancelling via stop() while still in IDLE during the 2-second wait clears pendingStart.
+            nav.stop()
+            assertNull(
+                "Cancelling a queued plan during cooldown must clear pendingStart",
+                RecoveryStore(recoveryDir) { true }.pendingOffer(clock.wallNowMs)
+            )
+        } finally {
+            nav.shutdown()
+            dir.deleteRecursively()
+        }
+    }
 }
