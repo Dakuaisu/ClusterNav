@@ -1,3 +1,4 @@
+import ActivityKit
 import RideCore
 import SwiftUI
 
@@ -14,6 +15,7 @@ struct ActiveRideView: View {
     /// The controls slide in as the planning panel leaves, so the map is never left bare.
     @State private var arrived = false
     @State private var hudHeight: CGFloat = 0
+    @State private var hudContentHeight: CGFloat = 130
     @State private var steadyControls: CGFloat = 48
 
     let pending: AppModel.PendingDestination
@@ -62,10 +64,10 @@ struct ActiveRideView: View {
             VStack(spacing: 12) {
                 if dynamicTypeSize < .accessibility1 {
                     ScrollView {
-                        hud
+                        hud.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { hudContentHeight = $0 }
                     }
                     .scrollBounceBehavior(.basedOnSize)
-                    .frame(maxHeight: 160)
+                    .frame(height: min(hudContentHeight, 220))
                 }
                 actions
                     .layoutPriority(2)
@@ -127,7 +129,7 @@ struct ActiveRideView: View {
 
     private var cockpit: some View {
         GeometryReader { geometry in
-            let arrow = dynamicTypeSize >= .accessibility1 ? 54 : min(max(geometry.size.height * 0.18, 70), 150)
+            let arrow = dynamicTypeSize >= .accessibility1 ? 54 : min(max(geometry.size.height * 0.24, 80), 200)
             VStack(spacing: 8) {
                 simulationLabel.frame(maxWidth: .infinity, alignment: .trailing)
                 VStack(spacing: 4) {
@@ -140,7 +142,7 @@ struct ActiveRideView: View {
                     turnHeading
                         .font(dynamicTypeSize >= .accessibility1
                               ? .system(.title2, design: .rounded).weight(.bold)
-                              : .system(size: 64, weight: .bold, design: .rounded))
+                              : .system(size: geometry.size.height < 620 ? 64 : 84, weight: .bold, design: .rounded))
                         .fixedSize(horizontal: false, vertical: true)
                     turnText(primary: .headline, secondary: .subheadline)
                         .multilineTextAlignment(.center)
@@ -481,6 +483,10 @@ struct ActiveRideView: View {
                         Text("To \(destinationTitle)")
                         RideHealthView(health: model.health)
                         dashboardStatus
+                        if !ActivityAuthorizationInfo().areActivitiesEnabled {
+                            Text("Live Activities are off for ClusterNav, so the Lock Screen shows no directions.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
                         if let ride = model.ride, ride.phase == .toStop {
                             Text("Then \((ride.itinerary.stops.dropFirst() + [ride.itinerary.final]).map { $0.label.isEmpty ? "unnamed place" : $0.label }.joined(separator: ", "))")
                         }

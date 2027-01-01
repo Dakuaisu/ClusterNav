@@ -54,7 +54,7 @@ struct WatchRideView: View {
                 .accessibilityIdentifier("watchDirection")
             Text(distance).font(.title2.bold()).monospacedDigit()
         } else {
-            Text("Guidance unavailable. Stop safely.").font(.headline)
+            Text("Guidance unavailable").font(.headline)
         }
     }
 
