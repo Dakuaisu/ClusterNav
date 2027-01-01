@@ -1,0 +1,56 @@
+name: Android
+
+on:
+  push:
+    branches: [android, main]
+    paths:
+      - "android/**"
+      - "MapAssets/**"
+      - "Packages/RideCore/Tests/RideCoreTests/Resources/**"
+      - "relay/test/vectors/**"
+      - "hud/vectors/**"
+      - ".github/workflows/android.yml"
+  pull_request:
+    branches: [android, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test-and-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Accept Android SDK licences
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          fi
+
+      - name: Run unit tests and lint (default build, no Play Services)
+        run: |
+          cd android
+          ./gradlew :core:test :app:testDebugUnitTest :wear:testDebugUnitTest :app:lintDebug :wear:lintDebug
+
+      - name: Compile and test optional Wear companion build
+        run: |
+          cd android
+          ./gradlew :app:compileDebugKotlin :app:testDebugUnitTest -PwatchCompanion=true
