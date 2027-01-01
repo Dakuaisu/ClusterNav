@@ -137,11 +137,13 @@ class Tier1AndTier3ReliabilityAppTests {
             freeBytesProvider = { 50_000_000_000L }
         )
         store.download("in-test")
+        store.awaitPendingWrites()
         ShadowLooper.idleMainLooper()
         assertEquals(listOf(400L), starts)
 
         // First Refused retries fresh without partial data.
         fake.onFailed?.invoke(regionFile, PackTransferFailure.Refused(403))
+        store.awaitPendingWrites()
         ShadowLooper.idleMainLooper()
         assertEquals(listOf(400L, 0L), starts)
         assertTrue(store.statusOf("in-test") is PackStatus.Downloading)

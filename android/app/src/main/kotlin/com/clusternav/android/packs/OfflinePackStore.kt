@@ -342,8 +342,22 @@ class OfflinePackStore(
             it.region == regionId && !it.isVerified && busy[it.file] == null && it.file !in underWay
         }
         if (existing.isNotEmpty()) {
-            existing.forEach(::beginTransfer)
-            saveManifest()
+            existing.forEach { part ->
+                updatePending(part.file) { it.copy(mobileData = _usesMobileData.value) }
+            }
+            val existingFiles = existing.mapTo(mutableSetOf()) { it.file }
+            val saved = saveManifest(onResult = { ok ->
+                if (!ok) return@saveManifest
+                _manifest.value.pending.filter {
+                    it.file in existingFiles && !it.isVerified && busy[it.file] == null && it.file !in underWay && it.region !in stopped
+                }.forEach(::beginTransfer)
+                bump()
+            })
+            if (!saved) {
+                _problem.value = NOT_SAVED
+                bump()
+                return NOT_SAVED
+            }
             bump()
         }
         if (source == null) {
@@ -610,14 +624,30 @@ class OfflinePackStore(
         if (toAdd.isEmpty()) return null
         noRoomMessage(toAdd)?.let { return it }
         val before = _manifest.value
+        val addedFiles = toAdd.mapTo(mutableSetOf()) { it.file }
         _manifest.value = before.copy(pending = before.pending + toAdd)
-        if (!saveManifest()) {
+        val saved = saveManifest(onResult = { ok ->
+            if (ok) {
+                _manifest.value.pending.filter {
+                    it.file in addedFiles && !it.isVerified && busy[it.file] == null && it.file !in underWay && it.region !in stopped
+                }.forEach {
+                    failures.remove(it.region)
+                    beginTransfer(it)
+                }
+                bump()
+            } else {
+                val unstarted = _manifest.value.pending.filter { it.file in addedFiles && it.file !in underWay }
+                if (unstarted.isNotEmpty()) {
+                    val drop = unstarted.mapTo(mutableSetOf()) { it.file }
+                    _manifest.value = _manifest.value.copy(pending = _manifest.value.pending.filterNot { it.file in drop })
+                }
+                _problem.value = NOT_SAVED
+                bump()
+            }
+        })
+        if (!saved) {
             _manifest.value = before
             return NOT_SAVED
-        }
-        toAdd.forEach {
-            failures.remove(it.region)
-            beginTransfer(it)
         }
         bump()
         return null
@@ -668,10 +698,16 @@ class OfflinePackStore(
             transfers.stop(part.file, folder) { _ ->
                 scope.launch {
                     val refreshed = findPending(part.file) ?: return@launch
-                    if (refreshed.file !in underWay) {
-                        beginTransfer(refreshed)
-                        saveManifest()
-                        bump()
+                    if (refreshed.file !in underWay && !refreshed.isVerified && busy[refreshed.file] == null && refreshed.region !in stopped) {
+                        updatePending(refreshed.file) { it.copy(mobileData = _usesMobileData.value) }
+                        saveManifest(onResult = { ok ->
+                            if (!ok) return@saveManifest
+                            val latest = findPending(refreshed.file) ?: return@saveManifest
+                            if (latest.file !in underWay && !latest.isVerified && busy[latest.file] == null && latest.region !in stopped) {
+                                beginTransfer(latest)
+                                bump()
+                            }
+                        })
                     }
                 }
             }
@@ -763,8 +799,21 @@ class OfflinePackStore(
                 if (resumed.remove(file)) {
                     PackFolder.delete(folder.partial(file))
                     progress[file] = 0L
-                    beginTransfer(part)
-                    saveManifest()
+                    updatePending(file) { it.copy(mobileData = _usesMobileData.value) }
+                    val saved = saveManifest(onResult = { ok ->
+                        val latest = findPending(file) ?: return@saveManifest
+                        if (ok) {
+                            if (!latest.isVerified && busy[file] == null && latest.file !in underWay && latest.region !in stopped) {
+                                beginTransfer(latest)
+                                bump()
+                            }
+                        } else {
+                            failPart(latest, NOT_SAVED)
+                        }
+                    })
+                    if (!saved) {
+                        failPart(part, NOT_SAVED)
+                    }
                     bump()
                 } else {
                     failPart(part, "The download failed. Try again.")

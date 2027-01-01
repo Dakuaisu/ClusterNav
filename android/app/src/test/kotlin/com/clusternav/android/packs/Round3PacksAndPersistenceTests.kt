@@ -286,4 +286,74 @@ class Round3PacksAndPersistenceTests {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun downloadSavesManifestBeforeQueueingTransferAndRollsBackOnWriteFailure() {
+        val dir = Files.createTempDirectory("packs-save-first-").toFile()
+        val failDir = Files.createTempDirectory("packs-save-fail-").toFile()
+        val dispatcher = StandardTestDispatcher()
+        val scope = TestScope(dispatcher)
+        try {
+            File(dir, "Packs").mkdirs()
+            File(dir, "Packs/catalog.json").writeBytes(rawCatalogJson())
+            var manifestHadEntryWhenStarted: Boolean? = null
+            val manifestFile = File(dir, "Packs/manifest.json")
+            val okTransfers = object : PackTransfers {
+                override var onProgress: ((String, Long, Long) -> Unit)? = null
+                override var onFinished: ((String, File) -> Unit)? = null
+                override var onFailed: ((String, PackTransferFailure) -> Unit)? = null
+                override var onReattached: ((String) -> Unit)? = null
+                override fun start(file: String, url: String, expectedBytes: Long, mobileData: Boolean, folder: PackFolder) {
+                    manifestHadEntryWhenStarted = manifestFile.exists() && manifestFile.readText().contains(file)
+                }
+                override fun stop(file: String, folder: PackFolder, onStopped: (Long) -> Unit) = onStopped(0L)
+                override fun running(): List<String> = emptyList()
+            }
+            val store = OfflinePackStore(
+                storageDir = dir,
+                catalogueAddress = "https://maps.example.com/catalog.json",
+                transfers = okTransfers,
+                freeBytesProvider = { 10_000_000_000L },
+                scope = scope
+            )
+            assertNull(store.download("in-a"))
+            store.awaitPendingWrites()
+            scope.testScheduler.runCurrent()
+            assertEquals("manifest.json must be saved on disk before transfers.start runs", true, manifestHadEntryWhenStarted)
+
+            // Block manifest.json.new so AtomicFile write throws IOException.
+            File(failDir, "Packs").mkdirs()
+            File(failDir, "Packs/catalog.json").writeBytes(rawCatalogJson())
+            File(failDir, "Packs/manifest.json.new").mkdirs()
+            File(failDir, "Packs/manifest.json.new/blocker").writeText("block")
+            var startedWhenSaveFailed = 0
+            val failTransfers = object : PackTransfers {
+                override var onProgress: ((String, Long, Long) -> Unit)? = null
+                override var onFinished: ((String, File) -> Unit)? = null
+                override var onFailed: ((String, PackTransferFailure) -> Unit)? = null
+                override var onReattached: ((String) -> Unit)? = null
+                override fun start(file: String, url: String, expectedBytes: Long, mobileData: Boolean, folder: PackFolder) {
+                    startedWhenSaveFailed += 1
+                }
+                override fun stop(file: String, folder: PackFolder, onStopped: (Long) -> Unit) = onStopped(0L)
+                override fun running(): List<String> = emptyList()
+            }
+            val failStore = OfflinePackStore(
+                storageDir = failDir,
+                catalogueAddress = "https://maps.example.com/catalog.json",
+                transfers = failTransfers,
+                freeBytesProvider = { 10_000_000_000L },
+                scope = scope
+            )
+            failStore.download("in-a")
+            failStore.awaitPendingWrites()
+            scope.testScheduler.runCurrent()
+            assertEquals("transfers.start must never be called when manifest save fails", 0, startedWhenSaveFailed)
+            assertTrue("Pending entry must be rolled back on save failure", failStore.manifest.value.pending.isEmpty())
+            assertEquals(OfflinePackStore.NOT_SAVED, failStore.problem.value)
+        } finally {
+            dir.deleteRecursively()
+            failDir.deleteRecursively()
+        }
+    }
 }
