@@ -14,11 +14,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,7 +70,7 @@ private val TestArrowPresets = listOf(
     TestArrowPreset("Arrived", Maneuver.ARRIVAL, ClusterIcon.DESTINATION_REACHED, 0)
 )
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun DiagnosticsScreen(
     bikeLink: BikeLinkController,
@@ -174,11 +176,15 @@ fun DiagnosticsScreen(
                             FilterChip(selected = !roundaboutClockwise, onClick = { roundaboutClockwise = false }, label = { Text("Anticlockwise (78)") })
                         }
                         Text("Exit nibble: $exitNibble")
+                        val exitSliderState = remember {
+                            SliderState(exitNibble.toFloat(), 14, 0f..15f)
+                        }
                         Slider(
-                            value = exitNibble.toFloat(),
-                            onValueChange = { exitNibble = it.roundToInt().coerceIn(0, 15) },
-                            valueRange = 0f..15f,
-                            steps = 14
+                            state = exitSliderState,
+                            onValueChange = {
+                                exitSliderState.value = it
+                                exitNibble = it.roundToInt().coerceIn(0, 15)
+                            }
                         )
                         Button(
                             enabled = state.isReady && !locked,
@@ -247,7 +253,10 @@ fun DiagnosticsScreen(
                                 putExtra(Intent.EXTRA_SUBJECT, "ClusterNav diagnostic log")
                                 putExtra(Intent.EXTRA_TEXT, text)
                             }
-                            runCatching { context.startActivity(Intent.createChooser(send, "Share diagnostic log")) }
+                            try {
+                                context.startActivity(Intent.createChooser(send, "Share diagnostic log"))
+                            } catch (_: Exception) {
+                            }
                         }) { Text("Share log") }
                         OutlinedButton(onClick = { diagnosticsLog.removeAll() }) { Text("Delete log") }
                     }

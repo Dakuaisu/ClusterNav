@@ -38,6 +38,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -87,9 +88,16 @@ fun BikeScreen(
     val rememberedId by bikeLink.rememberedBikeId.collectAsStateWithLifecycle()
     val rememberedName by bikeLink.rememberedBikeName.collectAsStateWithLifecycle()
     val selectedTvs by bikeLink.selectedTvsModel.collectAsStateWithLifecycle()
-    val savedReport = remember(rememberedId, reportsStore, state) {
-        rememberedId?.let { id -> reportsStore?.load()?.get(id) }
+    val reportsFlow = remember(reportsStore) { reportsStore?.reports ?: kotlinx.coroutines.flow.MutableStateFlow(emptyMap()) }
+    val allReports by reportsFlow.collectAsStateWithLifecycle()
+    LaunchedEffect(reportsStore) {
+        if (reportsStore != null) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                reportsStore.load()
+            }
+        }
     }
+    val savedReport = rememberedId?.let { allReports[it] }
     var showForgetDialog by remember { mutableStateOf(false) }
     var pinInput by remember { mutableStateOf("") }
     val activeStatusProfile by coordinator.statusProfileFlow.collectAsStateWithLifecycle()
@@ -202,10 +210,16 @@ fun BikeScreen(
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            Button(
-                                enabled = pinInput.length == 6,
-                                onClick = { bikeLink.submitPairingCode(pinInput) }
-                            ) { Text("Pair Tripper Pod") }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    enabled = pinInput.length == 6,
+                                    onClick = { bikeLink.submitPairingCode(pinInput) }
+                                ) { Text("Pair Tripper Pod") }
+                                OutlinedButton(onClick = { bikeLink.disconnect() }) { Text("Cancel") }
+                                if (rememberedName != null) {
+                                    OutlinedButton(onClick = { showForgetDialog = true }) { Text("Forget bike") }
+                                }
+                            }
                         }
                         BikeLinkState.NeedsModel -> {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -217,30 +231,53 @@ fun BikeScreen(
                                     )
                                 }
                             }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { bikeLink.disconnect() }) { Text("Cancel") }
+                                if (rememberedName != null) {
+                                    OutlinedButton(onClick = { showForgetDialog = true }) { Text("Forget bike") }
+                                }
+                            }
+                        }
+                        is BikeLinkState.Connecting,
+                        BikeLinkState.Discovering,
+                        is BikeLinkState.Reconnecting,
+                        BikeLinkState.CheckingCode -> {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { bikeLink.disconnect() }) { Text("Cancel") }
+                                if (rememberedName != null) {
+                                    OutlinedButton(onClick = { showForgetDialog = true }) { Text("Forget bike") }
+                                }
+                            }
                         }
                         is BikeLinkState.Unavailable -> {
-                            when (s.reason) {
-                                BluetoothUnavailableReason.UNAUTHORIZED -> Button(
-                                    onClick = { permissionLauncher.launch(requiredPermissions) }
-                                ) { Text("Allow Bluetooth") }
-                                BluetoothUnavailableReason.POWERED_OFF -> Button(
-                                    onClick = {
-                                        try {
-                                            context.startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
-                                        } catch (_: SecurityException) {
-                                            permissionLauncher.launch(requiredPermissions)
-                                        } catch (_: Exception) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                when (s.reason) {
+                                    BluetoothUnavailableReason.UNAUTHORIZED -> Button(
+                                        onClick = { permissionLauncher.launch(requiredPermissions) }
+                                    ) { Text("Allow Bluetooth") }
+                                    BluetoothUnavailableReason.POWERED_OFF -> Button(
+                                        onClick = {
+                                            try {
+                                                context.startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+                                            } catch (_: SecurityException) {
+                                                permissionLauncher.launch(requiredPermissions)
+                                            } catch (_: Exception) {
+                                            }
                                         }
-                                    }
-                                ) { Text("Turn on Bluetooth") }
-                                BluetoothUnavailableReason.UNSUPPORTED -> OutlinedButton(
-                                    onClick = {
-                                        runCatching {
-                                            context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                                    ) { Text("Turn on Bluetooth") }
+                                    BluetoothUnavailableReason.UNSUPPORTED -> OutlinedButton(
+                                        onClick = {
+                                            try {
+                                                context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                                            } catch (_: Exception) {
+                                            }
                                         }
-                                    }
-                                ) { Text("Open Bluetooth settings") }
-                                BluetoothUnavailableReason.RESETTING -> Unit
+                                    ) { Text("Open Bluetooth settings") }
+                                    BluetoothUnavailableReason.RESETTING -> Unit
+                                }
+                                if (rememberedName != null) {
+                                    OutlinedButton(onClick = { showForgetDialog = true }) { Text("Forget bike") }
+                                }
                             }
                         }
                         BikeLinkState.Scanning -> {

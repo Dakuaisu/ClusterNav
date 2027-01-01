@@ -168,7 +168,10 @@ fun GarageScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        androidx.compose.foundation.layout.FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
                             OutlinedButton(onClick = { showOdometer = true }) { Text("Set odometer") }
                             OutlinedButton(onClick = { renameText = selectedBike.name; renaming = true }) { Text("Rename") }
                             TextButton(onClick = { confirmingDeleteBike = true }) { Text("Delete", color = RidePalette.Danger) }
@@ -210,7 +213,11 @@ fun GarageScreen(
                                 }
                                 if (item.kind == ServiceItem.Kind.EngineOil) {
                                     val km = (item.everyKm ?: 5_000.0).toInt()
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    androidx.compose.foundation.layout.FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        itemVerticalAlignment = Alignment.CenterVertically
+                                    ) {
                                         Text("Every $km km", style = MaterialTheme.typography.bodySmall)
                                         OutlinedButton(
                                             enabled = km > 3_000,

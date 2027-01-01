@@ -150,7 +150,10 @@ fun ManualChecklistScreen(
                                 putExtra(Intent.EXTRA_SUBJECT, "ClusterNav manual checklist")
                                 putExtra(Intent.EXTRA_TEXT, report)
                             }
-                            runCatching { context.startActivity(Intent.createChooser(send, "Share checklist report")) }
+                            try {
+                                context.startActivity(Intent.createChooser(send, "Share checklist report"))
+                            } catch (_: Exception) {
+                            }
                         }) { Text("Export") }
                         OutlinedButton(onClick = { persist(emptyMap()) }) { Text("Reset") }
                     }

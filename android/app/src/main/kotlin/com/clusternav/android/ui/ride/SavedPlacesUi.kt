@@ -428,6 +428,8 @@ fun ShortcutSetupSheet(
                     value = query,
                     onValueChange = {
                         query = it
+                        searchJob?.cancel()
+                        searchJob = null
                         results = emptyList()
                         error = null
                     },

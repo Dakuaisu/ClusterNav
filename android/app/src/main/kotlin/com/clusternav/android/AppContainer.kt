@@ -691,7 +691,7 @@ class AppContainer(
     }
 
     private fun registerNetworkDiagnostics() {
-        runCatching {
+        try {
             val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
             val caps = cm.getNetworkCapabilities(cm.activeNetwork)
             val initiallyOnline = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
@@ -705,6 +705,7 @@ class AppContainer(
                     diagnosticsLog.record(DiagnosticsLog.Event.Network(false), clock.now)
                 }
             })
+        } catch (_: Exception) {
         }
     }
 

@@ -32,11 +32,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -70,34 +74,57 @@ import kotlin.time.Duration.Companion.seconds
 class BikeReportsStore(directory: File) {
     private val file = File(directory, "bike-reports.json")
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
+    @Volatile
+    private var readBlocked = false
+
+    private val _reports = MutableStateFlow<Map<String, BikeCapabilityReport>>(emptyMap())
+    val reports: StateFlow<Map<String, BikeCapabilityReport>> = _reports.asStateFlow()
 
     private val _problem = MutableStateFlow<String?>(null)
     val problem: StateFlow<String?> = _problem.asStateFlow()
 
-    fun load(): Map<String, BikeCapabilityReport> = runCatching {
-        val text = SafeFileIO.readTextAtomic(file) ?: return emptyMap()
-        json.decodeFromString<Map<String, BikeCapabilityReport>>(text)
-    }.getOrElse {
+    @Synchronized
+    fun load(): Map<String, BikeCapabilityReport> = try {
+        val text = SafeFileIO.readTextAtomic(file)
+        val parsed = if (text == null) {
+            emptyMap()
+        } else {
+            json.decodeFromString<Map<String, BikeCapabilityReport>>(text)
+        }
+        readBlocked = false
+        _problem.value = null
+        _reports.value = parsed
+        parsed
+    } catch (_: Exception) {
+        readBlocked = true
         _problem.value = "Couldn't read saved bike reports."
         emptyMap()
     }
 
+    @Synchronized
     fun save(bikeId: String, report: BikeCapabilityReport) {
         try {
-            val updated = load().toMutableMap()
+            val current = load()
+            if (readBlocked) return
+            val updated = current.toMutableMap()
             updated[bikeId] = report
             SafeFileIO.writeTextAtomic(file, json.encodeToString(updated))
+            _reports.value = updated
             _problem.value = null
         } catch (_: Exception) {
             _problem.value = "Couldn't save the bike report on this phone."
         }
     }
 
+    @Synchronized
     fun delete(bikeId: String) {
         try {
-            val updated = load().toMutableMap()
+            val current = load()
+            if (readBlocked) return
+            val updated = current.toMutableMap()
             if (updated.remove(bikeId) != null) {
                 SafeFileIO.writeTextAtomic(file, json.encodeToString(updated))
+                _reports.value = updated
             }
             _problem.value = null
         } catch (_: Exception) {
@@ -106,11 +133,16 @@ class BikeReportsStore(directory: File) {
     }
 }
 
+private val reportSaverJson = Json { ignoreUnknownKeys = true }
+
 private val BikeCapabilityReportSaver: Saver<BikeCapabilityReport, String> = Saver(
-    save = { Json.encodeToString(it) },
+    save = { reportSaverJson.encodeToString(it) },
     restore = { raw ->
-        runCatching { Json { ignoreUnknownKeys = true }.decodeFromString<BikeCapabilityReport>(raw) }
-            .getOrElse { BikeCapabilityReport(appVersion = BuildConfig.VERSION_NAME, dateEpochMs = System.currentTimeMillis()) }
+        try {
+            reportSaverJson.decodeFromString<BikeCapabilityReport>(raw)
+        } catch (_: Exception) {
+            BikeCapabilityReport(appVersion = BuildConfig.VERSION_NAME, dateEpochMs = System.currentTimeMillis())
+        }
     }
 )
 
@@ -124,13 +156,16 @@ fun BikeSetupScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val state by bikeLink.state.collectAsStateWithLifecycle()
     val connected by bikeLink.connectedBike.collectAsStateWithLifecycle()
     val rememberedId by bikeLink.rememberedBikeId.collectAsStateWithLifecycle()
-
-    val existingReport = remember(rememberedId) {
-        rememberedId?.let { id -> reportsStore.load()[id] }
+    val allReports by reportsStore.reports.collectAsStateWithLifecycle()
+    LaunchedEffect(reportsStore) {
+        withContext(Dispatchers.IO) { reportsStore.load() }
     }
+
+    val existingReport = rememberedId?.let { id -> allReports[id] }
     var step by rememberSaveable(rememberedId) {
         mutableStateOf(if (existingReport != null) BikeSetupStep.REPORT else BikeSetupStep.PARKED)
     }
@@ -350,16 +385,22 @@ fun BikeSetupScreen(
                             ObservationRow(
                                 selected = report.lockedPhone,
                                 onSelect = { obs ->
-                                    report = report.copy(lockedPhone = obs)
-                                    rememberedId?.let { reportsStore.save(it, report) }
+                                    val updated = report.copy(lockedPhone = obs)
+                                    report = updated
+                                    rememberedId?.let { id ->
+                                        scope.launch(Dispatchers.IO) { reportsStore.save(id, updated) }
+                                    }
                                 }
                             )
                             Text("5+ turns while moving:")
                             ObservationRow(
                                 selected = report.moving,
                                 onSelect = { obs ->
-                                    report = report.copy(moving = obs)
-                                    rememberedId?.let { reportsStore.save(it, report) }
+                                    val updated = report.copy(moving = obs)
+                                    report = updated
+                                    rememberedId?.let { id ->
+                                        scope.launch(Dispatchers.IO) { reportsStore.save(id, updated) }
+                                    }
                                 }
                             )
                         }
@@ -379,10 +420,16 @@ fun BikeSetupScreen(
                                 putExtra(Intent.EXTRA_SUBJECT, "ClusterNav dashboard report")
                                 putExtra(Intent.EXTRA_TEXT, report.shareText())
                             }
-                            runCatching { context.startActivity(Intent.createChooser(send, "Share report")) }
+                            try {
+                                context.startActivity(Intent.createChooser(send, "Share report"))
+                            } catch (_: Exception) {
+                            }
                         }) { Text("Share report") }
                         OutlinedButton(onClick = {
-                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, BikeSetupCatalog.REPORT_FORM_URL.toUri())) }
+                            try {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, BikeSetupCatalog.REPORT_FORM_URL.toUri()))
+                            } catch (_: Exception) {
+                            }
                         }) { Text("Open form") }
                     }
                     OutlinedButton(onClick = {
@@ -453,8 +500,11 @@ fun BikeSetupScreen(
                     val next = BikeSetupStep.entries.getOrNull(step.ordinal + 1) ?: return@Button
                     step = next
                     if (next == BikeSetupStep.REPORT) {
-                        report = report.copy(dateEpochMs = System.currentTimeMillis())
-                        rememberedId?.let { reportsStore.save(it, report) }
+                        val updated = report.copy(dateEpochMs = System.currentTimeMillis())
+                        report = updated
+                        rememberedId?.let { id ->
+                            scope.launch(Dispatchers.IO) { reportsStore.save(id, updated) }
+                        }
                     }
                 }) { Text("Next") }
             }

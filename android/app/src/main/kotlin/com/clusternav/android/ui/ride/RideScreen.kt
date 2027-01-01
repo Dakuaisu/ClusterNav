@@ -162,7 +162,8 @@ fun RideScreen(
     onOpenGarage: (() -> Unit)? = null,
     relayHost: String? = BuildConfig.RELAY_HOST.takeIf { it.isNotBlank() },
     onOpenGroupInvite: ((GroupLink) -> Unit)? = null,
-    isVisible: Boolean = true
+    isVisible: Boolean = true,
+    suppressModals: Boolean = false
 ) {
     val settings by settingsStore.settings.collectAsStateWithLifecycle()
     val ownState by ownNav.ui.collectAsStateWithLifecycle()
@@ -210,16 +211,26 @@ fun RideScreen(
             OwnRidePhase.ARRIVED
         )
         if (settings.navigationMode != NavigationMode.OWN_NAVIGATION || activeRide || ownState.phase == OwnRidePhase.CONFIRMING) {
-            if (showRoundTripSheet) {
+            if (showRoundTripSheet || activeRide) {
                 ownNav.loopCoordinator.clear()
-            } else if (activeRide) {
-                ownNav.loopCoordinator.cancel()
             }
             showRoundTripSheet = false
             editingPreviewStops = false
             shortcutSetup = null
             previewLongPressedPlace = null
             savingPlan = false
+            planSaveMessage = null
+        } else if (ownState.phase == OwnRidePhase.PREVIEW) {
+            if (showRoundTripSheet) {
+                ownNav.loopCoordinator.clear()
+            }
+            showRoundTripSheet = false
+            shortcutSetup = null
+        }
+        if (ownState.phase != OwnRidePhase.PREVIEW) {
+            previewLongPressedPlace = null
+            savingPlan = false
+            planSaveMessage = null
         }
         if (ownState.destination == null) {
             editingPreviewStops = false
@@ -419,6 +430,7 @@ fun RideScreen(
                         val waitingItems = inboxItems
                             .filter { it.status != IncomingStatus.RESERVED && it.coordinate != null }
                         ActiveRideOverlay(
+                            suppressModals = suppressModals,
                             state = ownState,
                             onRepeatVoice = { ownNav.repeatInstruction() },
                             onZoomStep = { ownNav.nudgeZoom(if (settings.followZoomBias <= -2) 2 else -1) },
@@ -1101,7 +1113,10 @@ private fun RidePlanningSheet(
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     FilterChip(
                         selected = settings.avoidTolls,
                         onClick = { ownNav.updateRoutePreferences(!settings.avoidTolls, settings.avoidHighways) },
@@ -1158,7 +1173,10 @@ private fun RidePlanningSheet(
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(picked.label, fontWeight = FontWeight.SemiBold)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            androidx.compose.foundation.layout.FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
                                 Button(onClick = {
                                     onClearPreviewLongPress()
                                     ownNav.changeStops(ownState.stops + picked)

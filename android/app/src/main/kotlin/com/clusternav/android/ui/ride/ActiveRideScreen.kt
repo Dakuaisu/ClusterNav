@@ -93,7 +93,8 @@ fun ActiveRideOverlay(
     onOpenGroup: () -> Unit = {},
     onMarkHazard: ((com.clusternav.core.group.GroupMessage.HazardKind) -> Unit)? = null,
     roadWarning: com.clusternav.android.hazards.RoadWarning? = null,
-    onRetryRoute: () -> Unit = {}
+    onRetryRoute: () -> Unit = {},
+    suppressModals: Boolean = false
 ) {
     val context = LocalContext.current
     var showBlockedSheet by remember { mutableStateOf(false) }
@@ -102,6 +103,14 @@ fun ActiveRideOverlay(
     var showQueuedSheet by remember { mutableStateOf(false) }
     var showHazardPicker by remember { mutableStateOf(false) }
     var confirmingEnd by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(suppressModals) {
+        if (suppressModals) {
+            showBlockedSheet = false
+            showDetailsSheet = false
+            showHealthSheet = false
+            confirmingEnd = false
+        }
+    }
 
     if (showQueuedSheet) {
         BackHandler { showQueuedSheet = false }
@@ -461,7 +470,7 @@ fun ActiveRideOverlay(
             }
         }
 
-        if (showBlockedSheet) {
+        if (showBlockedSheet && !suppressModals) {
             val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
             ModalBottomSheet(onDismissRequest = { showBlockedSheet = false }, sheetState = sheetState) {
                 Column(
@@ -498,7 +507,7 @@ fun ActiveRideOverlay(
             }
         }
 
-        if (showDetailsSheet) {
+        if (showDetailsSheet && !suppressModals) {
             val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
             ModalBottomSheet(onDismissRequest = { showDetailsSheet = false }, sheetState = sheetState) {
                 Column(
@@ -571,7 +580,7 @@ fun ActiveRideOverlay(
             }
         }
 
-        if (showHealthSheet) {
+        if (showHealthSheet && !suppressModals) {
             val health = state.health
             val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
             ModalBottomSheet(onDismissRequest = { showHealthSheet = false }, sheetState = sheetState) {
@@ -624,7 +633,7 @@ fun ActiveRideOverlay(
                 }
             }
         }
-        if (confirmingEnd) {
+        if (confirmingEnd && !suppressModals) {
             AlertDialog(
                 onDismissRequest = { confirmingEnd = false },
                 title = { Text("End this ride?") },

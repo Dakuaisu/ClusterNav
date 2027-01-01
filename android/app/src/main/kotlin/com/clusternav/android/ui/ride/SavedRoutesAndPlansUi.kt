@@ -310,9 +310,15 @@ fun SavedRoutesSection(
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(onClick = {
-                                    routeLibrary.rename(route.id, renameText)
+                                    val targetId = route.id
+                                    val newName = renameText
                                     renamingId = null
                                     expandedId = null
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            routeLibrary.rename(targetId, newName)
+                                        }
+                                    }
                                 }) { Text("Save") }
                                 TextButton(onClick = { renamingId = null }) { Text("Cancel") }
                             }
@@ -328,8 +334,13 @@ fun SavedRoutesSection(
                                 if (route.generated == true) {
                                     OutlinedButton(
                                         onClick = {
-                                            routeLibrary.keepGenerated(route.id)
+                                            val targetId = route.id
                                             expandedId = null
+                                            scope.launch {
+                                                withContext(Dispatchers.IO) {
+                                                    routeLibrary.keepGenerated(targetId)
+                                                }
+                                            }
                                         },
                                         modifier = Modifier.fillMaxWidth()
                                     ) { Text("Keep this round trip") }
@@ -393,7 +404,11 @@ fun SavedRoutesSection(
                     Text("Discard unreadable routes?", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                     TextButton(onClick = {
                         confirmingDiscard = false
-                        routeLibrary.discardStored()
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                routeLibrary.discardStored()
+                            }
+                        }
                     }) { Text("Discard", color = MaterialTheme.colorScheme.error) }
                     TextButton(onClick = { confirmingDiscard = false }) { Text("Cancel") }
                 }
@@ -418,10 +433,15 @@ fun SavedRoutesSection(
             confirmButton = {
                 Button(
                     onClick = {
+                        val targetId = route.id
                         confirmingDeleteRoute = null
                         expandedId = null
-                        routeLibrary.delete(route.id)
-                        onClearMessage()
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                routeLibrary.delete(targetId)
+                            }
+                            onClearMessage()
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = RidePalette.Danger, contentColor = Color.White)
                 ) { Text("Remove") }

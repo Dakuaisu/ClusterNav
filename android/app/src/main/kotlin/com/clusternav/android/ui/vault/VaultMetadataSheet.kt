@@ -3,8 +3,11 @@ package com.clusternav.android.ui.vault
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -55,7 +58,10 @@ internal fun VaultMetadataDialog(
         onDismissRequest = { if (!saving) onDismiss() },
         title = { Text(if (document == null) "Add document" else "Edit document") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 if (imported != null) {
                     Text(
                         "${if (imported.contentType == VaultDocument.ContentType.PDF) "PDF" else "Image"} · ${Formatter.formatShortFileSize(context, imported.data.size.toLong())}",
@@ -63,13 +69,11 @@ internal fun VaultMetadataDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    VaultDocument.Kind.entries.take(3).forEach { k ->
-                        FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(k.title) })
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    VaultDocument.Kind.entries.drop(3).forEach { k ->
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    VaultDocument.Kind.entries.forEach { k ->
                         FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(k.title) })
                     }
                 }

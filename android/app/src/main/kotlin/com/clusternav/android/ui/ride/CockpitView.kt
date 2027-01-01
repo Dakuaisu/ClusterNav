@@ -3,6 +3,7 @@ package com.clusternav.android.ui.ride
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -53,10 +54,14 @@ fun CockpitView(
     showGroupButton: Boolean = false,
     onOpenGroup: () -> Unit = {},
     onMarkHazard: ((com.clusternav.core.group.GroupMessage.HazardKind) -> Unit)? = null,
-    roadWarning: com.clusternav.android.hazards.RoadWarning? = null
+    roadWarning: com.clusternav.android.hazards.RoadWarning? = null,
+    suppressModals: Boolean = false
 ) {
     var showHazardPicker by remember { mutableStateOf(false) }
     var confirmingEnd by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(suppressModals) {
+        if (suppressModals) confirmingEnd = false
+    }
     BackHandler(onBack = onExit)
     val eligible = state.directionEligible
     val eligibleSnapshot = state.eligibleSnapshot
@@ -172,39 +177,42 @@ fun CockpitView(
             }
 
             if (isLandscapeTwoCol) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    headerRow()
-                    RoadAlertBanner(warning = roadWarning)
-                    if (showHazardPicker && onMarkHazard != null) {
-                        Spacer(Modifier.height(8.dp))
-                        HazardPickerStrip(
-                            onSelect = onMarkHazard,
-                            onDismiss = { showHazardPicker = false }
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(24.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) { turnBlock() }
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.Bottom,
-                            horizontalAlignment = Alignment.End
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        headerRow()
+                        RoadAlertBanner(warning = roadWarning)
+                        Row(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(24.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (state.weather.forecasts.isNotEmpty()) {
-                                ActiveWeatherCard(forecasts = state.weather.forecasts, modifier = Modifier.fillMaxWidth())
-                                Spacer(Modifier.height(10.dp))
+                            Column(
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) { turnBlock() }
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.Bottom,
+                                horizontalAlignment = Alignment.End
+                            ) {
+                                if (state.weather.forecasts.isNotEmpty()) {
+                                    ActiveWeatherCard(forecasts = state.weather.forecasts, modifier = Modifier.fillMaxWidth())
+                                    Spacer(Modifier.height(10.dp))
+                                }
+                                metricsBlock(Modifier.fillMaxWidth())
                             }
-                            metricsBlock(Modifier.fillMaxWidth())
+                        }
+                    }
+                    if (showHazardPicker && onMarkHazard != null) {
+                        Box(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 8.dp)) {
+                            HazardPickerStrip(
+                                onSelect = onMarkHazard,
+                                onDismiss = { showHazardPicker = false }
+                            )
                         }
                     }
                 }
@@ -230,7 +238,7 @@ fun CockpitView(
                 }
             }
         }
-        if (confirmingEnd) {
+        if (confirmingEnd && !suppressModals) {
             AlertDialog(
                 onDismissRequest = { confirmingEnd = false },
                 title = { Text("End this ride?") },

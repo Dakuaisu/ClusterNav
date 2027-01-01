@@ -699,6 +699,13 @@ private fun AppShell(
         container.garageStore.dueCount(container.clock.wallNowMs)
     }
 
+    val crashIncident by container.crashWatch.incident.collectAsStateWithLifecycle()
+    val emergencyDetails by container.crashEmergencyStore.details.collectAsStateWithLifecycle()
+    val crashNotifProblem by container.crashWatch.notificationProblem.collectAsStateWithLifecycle()
+    LaunchedEffect(crashIncident != null) {
+        if (crashIncident != null) showGroupSheet = false
+    }
+
     val isDarkActiveChrome = sub == SubScreen.NONE &&
         settings.navigationMode == com.clusternav.core.navigation.NavigationMode.OWN_NAVIGATION &&
         ownUi.phase in setOf(
@@ -708,7 +715,7 @@ private fun AppShell(
             com.clusternav.android.navigation.OwnRidePhase.FREE_RIDE
         )
     val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
-    val effectiveDarkBars = isDarkActiveChrome || inCockpit || systemDark
+    val effectiveDarkBars = systemDark || (crashIncident == null && sub == SubScreen.NONE && (isDarkActiveChrome || inCockpit))
     val hostView = androidx.compose.ui.platform.LocalView.current
     androidx.compose.runtime.SideEffect {
         activityWindow?.let { win ->
@@ -725,7 +732,7 @@ private fun AppShell(
 
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
-            modifier = if (sub != SubScreen.NONE || inCockpit) {
+            modifier = if (sub != SubScreen.NONE || inCockpit || crashIncident != null) {
                 Modifier.fillMaxSize().clearAndSetSemantics {}
             } else {
                 Modifier.fillMaxSize()
@@ -854,7 +861,8 @@ private fun AppShell(
                         container.groupRide.openInvite(link)
                         sub = SubScreen.NONE
                         showGroupSheet = true
-                    }
+                    },
+                    suppressModals = crashIncident != null
                 )
                 MainTab.HISTORY -> HistoryScreen(
                     historyStore = container.historyStore,
@@ -904,21 +912,31 @@ private fun AppShell(
         }
 
         if (inCockpit) {
-            com.clusternav.android.ui.ride.CockpitView(
-                state = ownUi,
-                onExit = { container.ownNavigation.setCockpitMode(false) },
-                onEndRide = { container.ownNavigation.endRide() },
-                showGroupButton = container.groupRide.isAvailable,
-                onOpenGroup = { showGroupSheet = true },
-                onMarkHazard = if (groupState.active) { kind -> container.groupRide.markHazard(kind) } else null,
-                roadWarning = roadWarning
-            )
+            Box(
+                modifier = if (crashIncident != null) {
+                    Modifier.fillMaxSize().clearAndSetSemantics {}
+                } else {
+                    Modifier.fillMaxSize()
+                }
+            ) {
+                com.clusternav.android.ui.ride.CockpitView(
+                    state = ownUi,
+                    onExit = { container.ownNavigation.setCockpitMode(false) },
+                    onEndRide = { container.ownNavigation.endRide() },
+                    showGroupButton = container.groupRide.isAvailable,
+                    onOpenGroup = { showGroupSheet = true },
+                    onMarkHazard = if (groupState.active) { kind -> container.groupRide.markHazard(kind) } else null,
+                    roadWarning = roadWarning,
+                    suppressModals = crashIncident != null
+                )
+            }
         }
 
         if (sub != SubScreen.NONE) {
             Surface(
                 modifier = Modifier
                     .fillMaxSize()
+                    .let { if (crashIncident != null) it.clearAndSetSemantics {} else it }
                     .clickable(indication = null, interactionSource = coverInteraction) {}
             ) {
                 when (sub) {
@@ -1064,7 +1082,7 @@ private fun AppShell(
         sub = previousSubScreen(sub, handlebarReturnSub, offlineMapsReturnSub, mapCreditsReturnSub)
     }
 
-    if (showGroupSheet && container.groupRide.isAvailable) {
+    if (showGroupSheet && container.groupRide.isAvailable && crashIncident == null) {
         val googleRunning by container.googleMapsBridge.isRunning.collectAsStateWithLifecycle()
         val allowGroupNavigation = !googleRunning && ownUi.phase !in setOf(
             com.clusternav.android.navigation.OwnRidePhase.NAVIGATING,
@@ -1113,17 +1131,24 @@ private fun AppShell(
         )
     }
 
-    val crashIncident by container.crashWatch.incident.collectAsStateWithLifecycle()
-    val emergencyDetails by container.crashEmergencyStore.details.collectAsStateWithLifecycle()
-    val crashNotifProblem by container.crashWatch.notificationProblem.collectAsStateWithLifecycle()
     crashIncident?.let { activeIncident ->
-        com.clusternav.android.ui.safety.CrashAlertScreen(
-            incident = activeIncident,
-            emergencyDetails = emergencyDetails,
-            notificationProblem = crashNotifProblem,
-            groupActive = groupState.active,
-            onOkay = { container.crashWatch.okay(activeIncident.id) },
-            onRequestGroupHelp = { container.crashWatch.requestHelp(activeIncident.id) }
-        )
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = {},
+            properties = androidx.compose.ui.window.DialogProperties(
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false,
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            com.clusternav.android.ui.safety.CrashAlertScreen(
+                incident = activeIncident,
+                emergencyDetails = emergencyDetails,
+                notificationProblem = crashNotifProblem,
+                groupActive = groupState.active,
+                onOkay = { container.crashWatch.okay(activeIncident.id) },
+                onRequestGroupHelp = { container.crashWatch.requestHelp(activeIncident.id) }
+            )
+        }
     }
 }

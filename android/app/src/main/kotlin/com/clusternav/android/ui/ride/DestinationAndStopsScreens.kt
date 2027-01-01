@@ -444,6 +444,8 @@ fun StopsEditorScreen(
                             value = searchQuery,
                             onValueChange = {
                                 searchQuery = it
+                                searchJob?.cancel()
+                                searchJob = null
                                 searchResults = emptyList()
                                 error = null
                             },

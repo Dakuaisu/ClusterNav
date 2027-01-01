@@ -70,7 +70,7 @@ fun RoundTripScreen(
     DisposableEffect(view) {
         onDispose {
             if (view.context.findActivity()?.isChangingConfigurations != true) {
-                loop.cancel()
+                loop.clear()
             }
         }
     }

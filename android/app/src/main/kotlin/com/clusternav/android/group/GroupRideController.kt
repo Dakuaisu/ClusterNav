@@ -1065,10 +1065,11 @@ class GroupRideController(
 
     private fun saveMembership(membership: GroupMembership) {
         storageDir.mkdirs()
-        runCatching {
+        try {
             val plain = jsonCodec.encodeToString(GroupMembership.serializer(), membership)
-            val encoded = encryptMembership(plain) ?: return@runCatching
+            val encoded = encryptMembership(plain) ?: return
             SafeFileIO.writeTextAtomic(membershipFile, encoded)
+        } catch (_: Exception) {
         }
     }
 

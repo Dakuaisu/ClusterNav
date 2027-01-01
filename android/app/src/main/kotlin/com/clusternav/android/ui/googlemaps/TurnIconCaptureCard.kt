@@ -232,7 +232,10 @@ fun TurnIconCaptureCard(bridge: GoogleMapsBridge) {
             }
 
             if (captureCount > 0 || capturedIcons.isNotEmpty() || knownTurnCount > 0) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     if (captureCount > 0 || capturedIcons.isNotEmpty()) {
                         OutlinedButton(onClick = {
                             scope.launch {

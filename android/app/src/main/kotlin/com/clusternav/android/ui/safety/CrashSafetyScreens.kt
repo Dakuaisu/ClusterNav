@@ -68,7 +68,8 @@ fun CrashAlertScreen(
     notificationProblem: String?,
     groupActive: Boolean,
     onOkay: () -> Unit,
-    onRequestGroupHelp: () -> Unit
+    onRequestGroupHelp: () -> Unit,
+    isDeviceLocked: Boolean = (LocalContext.current.getSystemService(android.content.Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager)?.isKeyguardLocked == true
 ) {
     val context = LocalContext.current
     val semantic = LocalRideSemanticColors.current
@@ -183,7 +184,9 @@ fun CrashAlertScreen(
                             },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                         ) { Text("Message saved contact") }
-                        if (emergencyDetails.medicalLine.isNotBlank()) {
+                        if (emergencyDetails.medicalLine.isNotBlank() &&
+                            (emergencyDetails.showMedicalOnLockScreen || !isDeviceLocked)
+                        ) {
                             Text(
                                 "Medical: ${emergencyDetails.medicalLine}",
                                 style = MaterialTheme.typography.bodyLarge

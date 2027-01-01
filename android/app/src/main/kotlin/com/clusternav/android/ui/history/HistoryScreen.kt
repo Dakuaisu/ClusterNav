@@ -651,23 +651,35 @@ fun RideRecapDetailScreen(
                 }
                 OutlinedButton(
                     onClick = {
-                        val id = runCatching { UUID.fromString(entry.id.raw) }.getOrElse { UUID(0L, 0L) }
-                        val xml = if (hideEndsOnExport) {
-                            val trimmed = GPXExport.withoutEnds(track.coordinates, track.gapIndices, emptyList(), id)
-                            if (trimmed == null) {
-                                statusMessage = "This ride is too short to trim start and finish for privacy."
-                                return@OutlinedButton
+                        scope.launch {
+                            val id = runCatching { UUID.fromString(entry.id.raw) }.getOrElse { UUID(0L, 0L) }
+                            val result = withContext(Dispatchers.IO) {
+                                val xml = if (hideEndsOnExport) {
+                                    val trimmed = GPXExport.withoutEnds(track.coordinates, track.gapIndices, emptyList(), id)
+                                        ?: return@withContext Result.failure<File>(IllegalStateException("short"))
+                                    GPXExport.trimmedRide(trimmed.points, trimmed.gaps)
+                                } else {
+                                    GPXExport.trimmedRide(track.coordinates, track.gapIndices)
+                                }
+                                runCatching {
+                                    val file = File(File(context.cacheDir, "shares").apply { mkdirs() }, "ClusterNav-ride.gpx")
+                                    SafeFileIO.writeWithTempReplace(file) { it.writeText(xml) }
+                                    file
+                                }
                             }
-                            GPXExport.trimmedRide(trimmed.points, trimmed.gaps)
-                        } else {
-                            GPXExport.trimmedRide(track.coordinates, track.gapIndices)
-                        }
-                        runCatching {
-                            val file = File(File(context.cacheDir, "shares").apply { mkdirs() }, "ClusterNav-ride.gpx")
-                            SafeFileIO.writeWithTempReplace(file) { it.writeText(xml) }
-                            shareFile(context, file, "application/gpx+xml", "Share GPX")
-                        }.onFailure {
-                            statusMessage = "Couldn't export GPX file."
+                            result.onSuccess { file ->
+                                try {
+                                    shareFile(context, file, "application/gpx+xml", "Share GPX")
+                                } catch (_: Exception) {
+                                    statusMessage = "Couldn't export GPX file."
+                                }
+                            }.onFailure { err ->
+                                statusMessage = if (err.message == "short") {
+                                    "This ride is too short to trim start and finish for privacy."
+                                } else {
+                                    "Couldn't export GPX file."
+                                }
+                            }
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
@@ -748,42 +760,50 @@ fun RideRecapDetailScreen(
             confirmButton = {
                 Button(onClick = {
                     choosingSaveTrim = false
-                    val id = runCatching { UUID.fromString(entry.id.raw) }.getOrElse { UUID(0L, 0L) }
-                    val trimmed = GPXExport.withoutEnds(track.coordinates, track.gapIndices, emptyList(), id)
-                    if (trimmed == null) {
-                        statusMessage = "This ride is too short to trim start and finish."
-                        return@Button
+                    scope.launch {
+                        val msg = withContext(Dispatchers.IO) {
+                            val id = runCatching { UUID.fromString(entry.id.raw) }.getOrElse { UUID(0L, 0L) }
+                            val trimmed = GPXExport.withoutEnds(track.coordinates, track.gapIndices, emptyList(), id)
+                                ?: return@withContext "This ride is too short to trim start and finish."
+                            val dateLabel = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+                                .format(Date(entry.startedAtMs))
+                            onSaveRoute(
+                                SavedRoute(
+                                    name = "Ride on $dateLabel",
+                                    points = trimmed.points,
+                                    gaps = trimmed.gaps,
+                                    distanceMetres = trimmed.distanceMetres,
+                                    createdAtMs = entry.startedAtMs
+                                )
+                            ) ?: "Saved trimmed route to your route library."
+                        }
+                        statusMessage = msg
                     }
-                    val dateLabel = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
-                        .format(Date(entry.startedAtMs))
-                    val err = onSaveRoute(
-                        SavedRoute(
-                            name = "Ride on $dateLabel",
-                            points = trimmed.points,
-                            gaps = trimmed.gaps,
-                            distanceMetres = trimmed.distanceMetres,
-                            createdAtMs = entry.startedAtMs
-                        )
-                    )
-                    statusMessage = err ?: "Saved trimmed route to your route library."
                 }) { Text("Leave out at least 500 m at each end") }
             },
             dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     TextButton(onClick = {
                         choosingSaveTrim = false
-                        val dateLabel = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
-                            .format(Date(entry.startedAtMs))
-                        val err = onSaveRoute(
-                            SavedRoute(
-                                name = "Ride on $dateLabel",
-                                points = track.coordinates,
-                                gaps = track.gapIndices,
-                                distanceMetres = entry.estimatedMetres,
-                                createdAtMs = entry.startedAtMs
-                            )
-                        )
-                        statusMessage = err ?: "Saved to your route library."
+                        scope.launch {
+                            val msg = withContext(Dispatchers.IO) {
+                                val dateLabel = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+                                    .format(Date(entry.startedAtMs))
+                                onSaveRoute(
+                                    SavedRoute(
+                                        name = "Ride on $dateLabel",
+                                        points = track.coordinates,
+                                        gaps = track.gapIndices,
+                                        distanceMetres = entry.estimatedMetres,
+                                        createdAtMs = entry.startedAtMs
+                                    )
+                                ) ?: "Saved to your route library."
+                            }
+                            statusMessage = msg
+                        }
                     }) { Text("Save the whole ride") }
                     TextButton(onClick = { choosingSaveTrim = false }) { Text("Cancel") }
                 }
