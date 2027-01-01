@@ -163,4 +163,50 @@ class DestinationPrivacyTests {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun forgettingDestinationsCleansReadableHistoryWhenOtherFileIsDamaged() {
+        val dir1 = Files.createTempDirectory("hist-arch-dmg-").toFile()
+        val dir2 = Files.createTempDirectory("hist-act-dmg-").toFile()
+        try {
+            val nowMs = 1_767_000_000_000L
+            // Case 1: archive damaged, active readable -> active must still be scrubbed and saved.
+            val seed1 = RideHistoryStore(dir1)
+            val id1 = RideId()
+            seed1.begin(id1, nowMs, nowMs, title = "Secret Active", about = RideAbout(title = "Secret Active", isFree = false, inGroup = false))
+            seed1.finish(id1, RideSummary.Outcome.COMPLETED, nowMs + 60_000L)
+            File(dir1, "ride-archive.json").writeText("{corrupt")
+
+            val store1 = RideHistoryStore(dir1)
+            assertTrue(store1.isBlocked)
+            store1.forgetDestinationNames()
+            val reloaded1 = AtomicJsonStore.json.decodeFromString(
+                kotlinx.serialization.builtins.ListSerializer(RideSummary.serializer()),
+                File(dir1, "ride-history.json").readText()
+            )
+            assertFalse("Readable active history must be scrubbed on disk", File(dir1, "ride-history.json").readText().contains("Secret Active"))
+            assertEquals("Ride", reloaded1.single().title)
+
+            // Case 2: active damaged, archive readable -> archive must still be scrubbed and saved.
+            val seed2 = RideHistoryStore(dir2)
+            val id2 = RideId()
+            seed2.begin(id2, nowMs, nowMs, title = "Secret Archive", about = RideAbout(title = "Secret Archive", isFree = false, inGroup = false))
+            seed2.finish(id2, RideSummary.Outcome.COMPLETED, nowMs + 60_000L)
+            seed2.archive(id2)
+            File(dir2, "ride-history.json").writeText("{corrupt")
+
+            val store2 = RideHistoryStore(dir2)
+            assertTrue(store2.isBlocked)
+            store2.forgetDestinationNames()
+            val reloaded2 = AtomicJsonStore.json.decodeFromString(
+                kotlinx.serialization.builtins.ListSerializer(RideSummary.serializer()),
+                File(dir2, "ride-archive.json").readText()
+            )
+            assertFalse("Readable archive history must be scrubbed on disk", File(dir2, "ride-archive.json").readText().contains("Secret Archive"))
+            assertEquals("Ride", reloaded2.single().title)
+        } finally {
+            dir1.deleteRecursively()
+            dir2.deleteRecursively()
+        }
+    }
 }

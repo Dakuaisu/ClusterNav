@@ -660,8 +660,10 @@ class RideHistoryStore(
     )
 
     private var recording: Recording? = null
-    var isBlocked: Boolean = false
-        private set
+    private var activeBlocked: Boolean = false
+    private var archiveBlocked: Boolean = false
+    val isBlocked: Boolean
+        get() = activeBlocked || archiveBlocked
 
     private val _problem = MutableStateFlow<String?>(null)
     val problem: StateFlow<String?> = _problem.asStateFlow()
@@ -689,7 +691,8 @@ class RideHistoryStore(
         _rides.value = emptyList()
         _archived.value = emptyList()
         _archiveTotals.value = RideHistoryArchive()
-        isBlocked = false
+        activeBlocked = false
+        archiveBlocked = false
         _problem.value = null
         pendingPrefs?.edit {
             remove(KEY_OPT_OUT_PENDING)
@@ -923,7 +926,7 @@ class RideHistoryStore(
         val text = AtomicJsonStore.readTextOrNull(file) ?: return emptyList()
         AtomicJsonStore.json.decodeFromString(ListSerializer(RideSummary.serializer()), text)
     } catch (_: Exception) {
-        isBlocked = true
+        if (file == activeFile) activeBlocked = true else archiveBlocked = true
         _problem.value = "Saved ride history couldn't be read."
         emptyList()
     }
@@ -956,7 +959,7 @@ class RideHistoryStore(
     } ?: emptyList()
 
     private fun persist(file: File, value: List<RideSummary>) {
-        if (isBlocked) return
+        if (if (file == activeFile) activeBlocked else archiveBlocked) return
         try {
             AtomicJsonStore.write(
                 file,
