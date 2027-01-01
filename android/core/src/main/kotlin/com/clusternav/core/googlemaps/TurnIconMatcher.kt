@@ -54,10 +54,26 @@ class TurnIconMatcher(
     }
 
     fun match(glyph: TurnIconGlyph, drivingSide: DrivingSide? = null): IconMatchResult? {
+        val eligibleUser = userTemplates.filter { matchesDrivingSide(it.second.label, drivingSide) }
+        val eligibleBuiltIn = builtInTemplates.filter { matchesDrivingSide(it.second, drivingSide) }
+
         userByHash[glyph.hash]?.takeIf { matchesDrivingSide(it.second.label, drivingSide) }?.let { (tmplGlyph, tmpl) ->
-            if (opposite(tmpl.label) != null && !skipOppositeMirrorCheck(tmpl.label, drivingSide)) {
+            val opp = opposite(tmpl.label)
+            if (opp != null && !skipOppositeMirrorCheck(tmpl.label, drivingSide)) {
                 val mirroredScore = glyph.mirroredHorizontally().iou(tmplGlyph, maxShift = 1)
                 if (1.0 - mirroredScore < OPPOSITE_SIDE_MARGIN) {
+                    return null
+                }
+                val oppUserScore = eligibleUser
+                    .filter { it.second.label == opp }
+                    .maxOfOrNull { glyph.iou(it.first, maxShift = 1) } ?: 0.0
+                val oppBuiltInScore = eligibleBuiltIn
+                    .filter { it.second == opp }
+                    .maxOfOrNull { glyph.iou(it.first, maxShift = 1) } ?: 0.0
+                if (oppBuiltInScore >= BUILTIN_SHAPE_THRESHOLD ||
+                    oppUserScore >= USER_SHAPE_THRESHOLD ||
+                    1.0 - maxOf(oppUserScore, oppBuiltInScore) < OPPOSITE_SIDE_MARGIN
+                ) {
                     return null
                 }
             }
@@ -68,9 +84,6 @@ class TurnIconMatcher(
                 matchedHash = tmpl.hash
             )
         }
-
-        val eligibleUser = userTemplates.filter { matchesDrivingSide(it.second.label, drivingSide) }
-        val eligibleBuiltIn = builtInTemplates.filter { matchesDrivingSide(it.second, drivingSide) }
 
         if (eligibleUser.isNotEmpty()) {
             when (

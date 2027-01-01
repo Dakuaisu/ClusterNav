@@ -502,4 +502,51 @@ class TurnIconMatcherTests {
         }
         assertTrue(right + unknown == cases.size, "Expected right + unknown == cases.size")
     }
+
+    @Test
+    fun builtInLeftArrowMislabelledAsRightIsRejectedEvenOnExactHashMatch() {
+        val leftArrow = TurnIconGlyph.fromArgb(
+            64,
+            64,
+            renderBitmap(64, 64) { set ->
+                drawLine(64, 64, 42.0, 54.0, 42.0, 22.0, 5.0, set)
+                drawLine(64, 64, 42.0, 22.0, 16.0, 22.0, 5.0, set)
+                drawLine(64, 64, 14.0, 22.0, 26.0, 11.0, 4.2, set)
+                drawLine(64, 64, 14.0, 22.0, 26.0, 33.0, 4.2, set)
+            }
+        )!!
+        // Verify built-in recognizes it as TURN_LEFT first.
+        assertEquals(Maneuver.TURN_LEFT, TurnIconMatcher.default().match(leftArrow)?.label?.maneuver)
+
+        val mislabelled = TurnIconTemplate(
+            hash = leftArrow.hash,
+            bitsHex = leftArrow.toHexBits(),
+            label = TurnIconLabel(Maneuver.TURN_RIGHT),
+            createdAtMs = 1L
+        )
+        val matcher = TurnIconMatcher.withUserTemplates(listOf(mislabelled))
+        assertNull(matcher.match(leftArrow), "Built-in left arrow mislabelled as right must be rejected even on exact hash match")
+
+        // A genuinely asymmetric custom shape that does not match the opposite arrow still matches USER_EXACT.
+        val customRight = TurnIconGlyph.fromArgb(
+            64,
+            64,
+            renderBitmap(64, 64) { set ->
+                for (y in 12..22) for (x in 12..52) set(x, y)
+                for (y in 28..52) for (x in 12..30) set(x, y)
+                for (y in 36..52) for (x in 38..52) set(x, y)
+            }
+        )!!
+        val validCustom = TurnIconTemplate(
+            hash = customRight.hash,
+            bitsHex = customRight.toHexBits(),
+            label = TurnIconLabel(Maneuver.TURN_RIGHT),
+            createdAtMs = 2L
+        )
+        val customMatcher = TurnIconMatcher.withUserTemplates(listOf(validCustom))
+        val matched = customMatcher.match(customRight)
+        assertNotNull(matched)
+        assertEquals(IconMatchResult.Source.USER_EXACT, matched!!.source)
+        assertEquals(Maneuver.TURN_RIGHT, matched.label.maneuver)
+    }
 }
