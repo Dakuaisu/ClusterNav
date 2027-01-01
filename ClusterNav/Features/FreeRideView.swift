@@ -89,6 +89,7 @@ struct FreeRideView: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: isLarge ? .leading : .trailing, spacing: 6) {
                 if sample == nil {
                     Label("No GPS", systemImage: "location.slash").foregroundStyle(.orange)
