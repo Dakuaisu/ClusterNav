@@ -119,11 +119,10 @@ class Round3SafetyAndVaultTests {
                 contentType = VaultDocument.ContentType.PDF,
                 nowMs = 1_700_000_000_000L
             )
-            // beginSystemPicker followed by foreground return must clear externalPickerInFlight.
-            vault.beginSystemPicker()
-            vault.sceneChanged(active = true, background = false)
+            // Backgrounding behind a system picker must still lock the vault and clear documents.
             vault.sceneChanged(active = false, background = true)
-            assertEquals(DocumentVault.State.LOCKED, vault.state.value)
+            assertEquals("Vault must lock when backgrounded behind picker", DocumentVault.State.LOCKED, vault.state.value)
+            assertTrue("Vault must clear decrypted documents when locked", vault.documents.value.isEmpty())
             assertTrue(File(vault.folder, "${doc.id}.sealed").isFile)
 
             // Unlock again, verify open works while unlocked and rejects after lock.

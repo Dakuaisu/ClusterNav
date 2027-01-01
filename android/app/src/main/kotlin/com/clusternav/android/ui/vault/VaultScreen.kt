@@ -40,7 +40,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.core.net.toUri
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -105,11 +107,11 @@ fun VaultScreen(
         }
     }
 
+    var pendingPickerUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var unlockAttemptedForUri by remember { mutableStateOf<String?>(null) }
+
     DisposableEffect(Unit) {
         onDispose {
-            if (view.context.findActivity()?.isChangingConfigurations != true) {
-                vault.endSystemPicker()
-            }
             pendingImport?.data?.fill(0)
             pendingImport = null
         }
@@ -127,6 +129,46 @@ fun VaultScreen(
         }
     }
 
+    LaunchedEffect(pendingPickerUri, isSceneActive, state) {
+        val raw = pendingPickerUri ?: return@LaunchedEffect
+        if (!isSceneActive) return@LaunchedEffect
+        if (state != DocumentVault.State.UNLOCKED) {
+            if (unlockAttemptedForUri != raw) {
+                unlockAttemptedForUri = raw
+                val unlocked = vault.unlock("Unlock to add the chosen document")
+                if (!unlocked) {
+                    pendingPickerUri = null
+                    unlockAttemptedForUri = null
+                }
+            }
+            return@LaunchedEffect
+        }
+        pendingPickerUri = null
+        unlockAttemptedForUri = null
+        var imported: VaultPendingImport? = null
+        try {
+            val loaded = withContext(Dispatchers.IO) { VaultFileReader.read(context, raw.toUri()) }
+            imported = loaded
+            if (vault.state.value == DocumentVault.State.UNLOCKED && vault.isSceneActive) {
+                pendingImport?.data?.fill(0)
+                pendingImport = loaded
+                imported = null
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: VaultException) {
+            message = when (e.error) {
+                VaultError.TOO_LARGE -> "A document can be at most 15 MB."
+                VaultError.CORRUPT -> "This PDF can't be read. If it has a password, remove that first."
+                else -> "Couldn't read that file. Try again."
+            }
+        } catch (_: Exception) {
+            message = "Couldn't read that file. Try again."
+        } finally {
+            imported?.data?.fill(0)
+        }
+    }
+
     val notificationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) {
@@ -134,32 +176,13 @@ fun VaultScreen(
     }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        vault.endSystemPicker()
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            var imported: VaultPendingImport? = null
-            try {
-                val loaded = withContext(Dispatchers.IO) { VaultFileReader.read(context, uri) }
-                imported = loaded
-                if (vault.state.value == DocumentVault.State.UNLOCKED && vault.isSceneActive) {
-                    pendingImport?.data?.fill(0)
-                    pendingImport = loaded
-                    imported = null
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: VaultException) {
-                message = when (e.error) {
-                    VaultError.TOO_LARGE -> "A document can be at most 15 MB."
-                    VaultError.CORRUPT -> "This PDF can't be read. If it has a password, remove that first."
-                    else -> "Couldn't read that file. Try again."
-                }
-            } catch (_: Exception) {
-                message = "Couldn't read that file. Try again."
-            } finally {
-                imported?.data?.fill(0)
-            }
+        if (uri == null) {
+            pendingPickerUri = null
+            unlockAttemptedForUri = null
+            return@rememberLauncherForActivityResult
         }
+        pendingPickerUri = uri.toString()
+        unlockAttemptedForUri = null
     }
 
     viewingId?.let { id ->
@@ -283,11 +306,9 @@ fun VaultScreen(
                     Button(
                         onClick = {
                             vault.touch()
-                            vault.beginSystemPicker()
                             runCatching {
                                 filePicker.launch(arrayOf("application/pdf", "image/*"))
                             }.onFailure {
-                                vault.endSystemPicker()
                                 message = "No document picker is available on this phone."
                             }
                         },

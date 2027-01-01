@@ -73,7 +73,6 @@ class DocumentVault(
     private var deleting = false
     private var sceneIsActive = true
     private var authInFlight = false
-    private var externalPickerInFlight = false
 
     val isSceneActive: Boolean
         get() = synchronized(stateLock) { sceneIsActive }
@@ -82,14 +81,6 @@ class DocumentVault(
         val sealed = sealedFiles()
         hasSealedFiles = sealed.isNotEmpty()
         _state.value = if (hasSealedFiles) State.LOCKED else State.EMPTY
-    }
-
-    fun beginSystemPicker() {
-        synchronized(stateLock) { externalPickerInFlight = true }
-    }
-
-    fun endSystemPicker() {
-        synchronized(stateLock) { externalPickerInFlight = false }
     }
 
     suspend fun unlock(reason: String): Boolean {
@@ -243,14 +234,9 @@ class DocumentVault(
     fun sceneChanged(active: Boolean, background: Boolean) {
         synchronized(stateLock) {
             sceneIsActive = active
-            if (active && !background) {
-                externalPickerInFlight = false
-            }
             if (!active) {
                 if (background && authInFlight && _state.value != State.UNLOCKED) {
                     clearLocked(preservingPendingUnlock = true)
-                } else if (background && externalPickerInFlight && _state.value == State.UNLOCKED) {
-                    return
                 } else {
                     clearLocked(preservingPendingUnlock = !background && _state.value != State.UNLOCKED)
                 }
@@ -264,7 +250,6 @@ class DocumentVault(
 
     private fun clearLocked(preservingPendingUnlock: Boolean) {
         if (!preservingPendingUnlock) invalidateUnlockLocked()
-        externalPickerInFlight = false
         idleJob?.cancel()
         idleJob = null
         clearKeyLocked()
