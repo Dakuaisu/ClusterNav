@@ -9,7 +9,7 @@ VIDEO OF A REAL RIDE (phone locked, voice, Lock Screen, arrow on the dashboard)
 [OWNER: LINK TO THE VIDEO]
 
 TRY A RIDE WITHOUT MOVING (about 5 minutes)
-1. Open the app and tap Continue, then Finish. iOS asks about location only when a feature needs it.
+1. Open the app and tap Continue, then Get started. iOS asks about location only when a feature needs it.
 2. On the Ride tab, tap the gear at the top right. Under Advanced and diagnostics, turn on Simulation mode, then tap Done.
 3. Drag the panel up and tap Coordinates. Enter 12.9716, 77.5946 and tap Use, then Use this destination.
 4. Tap Start. A made-up ride begins and lasts just under 5 minutes.
