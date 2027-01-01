@@ -486,7 +486,7 @@ final class AppModel {
     @ObservationIgnored private var operation: Operation?
     @ObservationIgnored private var proposal: Proposal?
     var routingIsOnline: Bool { connectivity.isOnline }
-    var weatherHasArrived: Bool { arrivalFinalized }
+    var hasArrived: Bool { arrivalFinalized }
     var companionScope: (session: SessionID?, generation: RouteGeneration) { (coordinator.session, coordinator.generation) }
     var carPlayTimers: RideTimers { timers }
     var preparedPreview: (handle: PreparedRouteHandle, context: RideContext)? {

@@ -76,6 +76,7 @@ struct RideHealthTests {
         let health = RideHealthEvaluator.evaluate(input(.measured(age: .seconds(600), accuracy: 8), state: .arrived,
                                                         link: .down, voice: .held("Headset disconnected.")))
         #expect(health.directionEligible && health.items.isEmpty, "\(health.items)")
+        #expect(health.primary.message == "You've arrived.")
         #expect(RideHealthEvaluator.evaluate(input(.none, state: .arrived)).items.isEmpty)
         #expect(RideHealthEvaluator.evaluate(input(.permissionDenied, state: .arrived)).primary.action == .openSettings)
     }

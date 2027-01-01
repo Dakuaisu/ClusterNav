@@ -211,7 +211,7 @@ public enum RideHealthEvaluator {
         let stateAllows = input.navigationState == .active || input.navigationState == .arrived
         let eligible = riding && positionOK && stateAllows
         let primary = items.first ?? .init(kind: .route, severity: .ok,
-                                           message: riding ? "Guidance is current." : "Ready.", action: nil)
+                                           message: arrived ? "You've arrived." : riding ? "Guidance is current." : "Ready.", action: nil)
         return RideHealth(primary: primary, items: items, directionEligible: eligible, approaching: riding && input.approaching)
     }
 }

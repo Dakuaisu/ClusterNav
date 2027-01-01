@@ -394,7 +394,7 @@ struct ActiveRideView: View {
             .accessibilityIdentifier("rideHealth")
 
             Button { model.selectedTab = .bike } label: {
-                statusGlyph(BikeSymbol.filled, tint: model.bike.state.isReady ? .green : RideTheme.warning)
+                statusGlyph(BikeSymbol.filled, tint: model.bike.state.isReady ? RideTheme.good : RideTheme.warning)
             }
             .accessibilityLabel(LinkStatusRow.text(model.bike.state))
             .accessibilityHint("Opens the Bike tab")
@@ -402,7 +402,7 @@ struct ActiveRideView: View {
 
             Button { showingDetails = true } label: {
                 statusGlyph(!audioReady ? "speaker.slash.fill" : model.voice.isExternalOutput ? "headphones" : "speaker.wave.2.fill",
-                            tint: audioReady ? .green : RideTheme.warning)
+                            tint: audioReady ? RideTheme.good : RideTheme.warning)
             }
             .accessibilityLabel(audioDescription)
             .accessibilityHint("Opens ride details and recovery actions")
@@ -482,7 +482,7 @@ struct ActiveRideView: View {
                     Section("Ride status") {
                         Text("To \(destinationTitle)")
                         RideHealthView(health: model.health)
-                        dashboardStatus
+                        if !model.hasArrived { dashboardStatus }
                         if !ActivityAuthorizationInfo().areActivitiesEnabled {
                             Text("Live Activities are off for ClusterNav, so the Lock Screen shows no directions.")
                                 .font(.footnote).foregroundStyle(.secondary)
@@ -537,7 +537,7 @@ struct ActiveRideView: View {
                         }
                     }
 
-                    if model.mode == .live || model.ride?.phase == .toStop {
+                    if !model.hasArrived, model.mode == .live || model.ride?.phase == .toStop {
                         Section {
                             RouteOperationRow()
                                 .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
