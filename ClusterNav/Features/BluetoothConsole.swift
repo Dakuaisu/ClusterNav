@@ -175,7 +175,9 @@ final class BluetoothConsole {
     /// One read at a time, or slow answers would pile up in the bike.
     private func poll() {
         let problem: String?
-        if let rounds = unanswered {
+        if let reason = host?.diagnosticsLockReason {
+            problem = "Stopped watching: \(reason)"
+        } else if let rounds = unanswered {
             unanswered = rounds + 1
             problem = rounds >= 5 ? "The bike doesn't answer; stopped watching." : nil
         } else {
