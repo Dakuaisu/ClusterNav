@@ -253,10 +253,12 @@ struct GroupSheet: View {
                     let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
                     layout {
                         Button { model.rejoinGroup() } label: {
-                            Label {
-                                Text("Rejoin your last group").fixedSize(horizontal: false, vertical: true)
-                            } icon: {
-                                Image(systemName: "arrow.uturn.forward")
+                            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                Image(systemName: "arrow.uturn.forward").accessibilityHidden(true)
+                                Text("Rejoin your last group")
+                                    .lineLimit(nil)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                         }
                             .disabled(!group.hasName || model.groupBlocker != nil)
