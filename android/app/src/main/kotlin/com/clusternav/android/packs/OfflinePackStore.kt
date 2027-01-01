@@ -94,6 +94,23 @@ class OfflinePackStore(
     private val worker = Executors.newSingleThreadExecutor()
     private val manifestWriter = Executors.newSingleThreadExecutor()
     private val manifestWriteGen = AtomicLong(0L)
+    private val pendingPostCommit = mutableListOf<() -> Unit>()
+    private val pendingResults = mutableListOf<(Boolean) -> Unit>()
+
+    internal fun awaitPendingWrites() {
+        val mLatch = java.util.concurrent.CountDownLatch(1)
+        try {
+            manifestWriter.execute { mLatch.countDown() }
+            mLatch.await()
+        } catch (_: Exception) {
+        }
+        val wLatch = java.util.concurrent.CountDownLatch(1)
+        try {
+            worker.execute { wLatch.countDown() }
+            wLatch.await()
+        } catch (_: Exception) {
+        }
+    }
 
     private val _manifest = MutableStateFlow(PackManifest())
     val manifest: StateFlow<PackManifest> = _manifest.asStateFlow()
@@ -131,6 +148,7 @@ class OfflinePackStore(
     private val busy = mutableMapOf<String, BusyState>()
     private val progress = mutableMapOf<String, Long>()
     private val stopped = mutableSetOf<String>()
+    private val userStopped = mutableSetOf<String>()
     private val failures = mutableMapOf<String, String>()
     private val underWay = mutableSetOf<String>()
     private val resumed = mutableSetOf<String>()
@@ -175,7 +193,7 @@ class OfflinePackStore(
             val mine = installed.mapTo(mutableSetOf()) { it.id }
             val active = _manifest.value.pending.mapTo(mutableSetOf()) { it.region }
             return _catalogue.value?.regions.orEmpty().filter {
-                it.id in mine && it.id !in active && missingParts(it.id).isNotEmpty()
+                it.id in mine && it.id !in active && !it.needsNewerApp && missingParts(it.id).isNotEmpty()
             }
         }
 
@@ -314,7 +332,12 @@ class OfflinePackStore(
 
     fun download(regionId: String): String? {
         if (isBlocked) return _problem.value
+        val list = _catalogue.value
+        val source = list?.regions?.firstOrNull { it.id == regionId }
+        if (source?.needsNewerApp == true) return NEEDS_NEWER_APP
         failures.remove(regionId)
+        userStopped.remove(regionId)
+        stopped.remove(regionId)
         val existing = _manifest.value.pending.filter {
             it.region == regionId && !it.isVerified && busy[it.file] == null && it.file !in underWay
         }
@@ -323,9 +346,9 @@ class OfflinePackStore(
             saveManifest()
             bump()
         }
-        val list = _catalogue.value
-        val source = list?.regions?.firstOrNull { it.id == regionId }
-            ?: return if (existing.isEmpty()) GONE else null
+        if (source == null) {
+            return if (existing.isEmpty()) GONE else null
+        }
         val activeBuild = _manifest.value.routing?.build
             ?: _manifest.value.pending.firstOrNull { it.part == PackManifest.Part.ROUTING }?.routing?.build
         if (source.routing != null && activeBuild != null && list.routing?.build != activeBuild) {
@@ -336,16 +359,23 @@ class OfflinePackStore(
 
     fun updateAll(): String? {
         if (isBlocked) return _problem.value
-        return queueParts(updates.map { it to missingParts(it.id) })
+        val eligible = updates.filterNot { it.needsNewerApp }
+        eligible.forEach {
+            userStopped.remove(it.id)
+            stopped.remove(it.id)
+        }
+        return queueParts(eligible.map { it to missingParts(it.id) })
     }
 
     fun stop(regionId: String) {
+        userStopped.add(regionId)
         stopped.add(regionId)
         for (part in _manifest.value.pending) {
             if (part.region != regionId || part.isVerified || busy[part.file] != null) continue
             underWay.remove(part.file)
             transfers.stop(part.file, folder) { received ->
                 scope.launch {
+                    if (findPending(part.file) == null || part.file in underWay) return@launch
                     updatePending(part.file) { it.copy(received = received) }
                     progress[part.file] = received
                     saveManifest()
@@ -359,6 +389,8 @@ class OfflinePackStore(
     fun remove(regionId: String) {
         if (isBlocked) return
         failures.remove(regionId)
+        userStopped.add(regionId)
+        stopped.add(regionId)
         val region = _manifest.value.regions.firstOrNull { it.id == regionId }
         val currentBuild = _manifest.value.routing?.build
         for (part in _manifest.value.pending.filter { it.region == regionId }) {
@@ -371,13 +403,21 @@ class OfflinePackStore(
         val remainingRegions = _manifest.value.regions.filterNot { it.id == regionId }
         val routingBuild = if (remainingRegions.any { it.routing != null }) _manifest.value.routing else null
         _manifest.value = _manifest.value.copy(regions = remainingRegions, routing = routingBuild)
-        saveManifest()
-        region?.map?.let {
-            deleteMap(it.file)
+        saveManifest(
+            onCommitted = {
+                region?.map?.let {
+                    val file = folder.map(it.file)
+                    if (!isMapFileOpen(file)) runCatching { PackFolder.delete(file) }
+                }
+            },
+            onResult = { ok ->
+                if (ok && region?.routing != null && currentBuild != null) {
+                    removeRouting(regionId, currentBuild)
+                }
+            }
+        )
+        if (region?.map != null) {
             onMapPacksChange?.invoke()
-        }
-        if (region?.routing != null && currentBuild != null) {
-            removeRouting(regionId, currentBuild)
         }
         changeBuildIfComplete()
         bump()
@@ -386,29 +426,53 @@ class OfflinePackStore(
     fun removeAll() {
         _manifest.value.pending.forEach(::cancelPart)
         val mapFiles = _manifest.value.regions.mapNotNull { it.map?.file }
-        if (SafeFileIO.existsAtomic(manifestFile) && !SafeFileIO.deleteAtomic(manifestFile)) {
-            _problem.value = "Couldn't remove the offline maps."
-            bump()
-            return
+        val openMaps = mapFiles.filter { isMapFileOpen(folder.map(it)) }.toSet()
+        val clearGen = manifestWriteGen.incrementAndGet()
+        val cancelledResults = synchronized(pendingPostCommit) {
+            pendingPostCommit.clear()
+            val copy = pendingResults.toList()
+            pendingResults.clear()
+            copy
+        }
+        if (cancelledResults.isNotEmpty()) {
+            scope.launch { cancelledResults.forEach { it(false) } }
         }
         _manifest.value = PackManifest()
         isBlocked = false
         _problem.value = null
         failures.clear()
         stopped.clear()
+        userStopped.clear()
         progress.clear()
         busy.clear()
         assembled.clear()
         finished.clear()
-        val openMaps = mapFiles.filter { isMapFileOpen(folder.map(it)) }.toSet()
-        worker.execute {
-            runCatching { PackFolder.delete(folder.downloads) }
-            for (name in PackFolder.names(folder.maps)) {
-                if (name !in openMaps) runCatching { PackFolder.delete(folder.map(name)) }
+        manifestWriter.execute {
+            val deleteOk = try {
+                !SafeFileIO.existsAtomic(manifestFile) || SafeFileIO.deleteAtomic(manifestFile)
+            } catch (_: Exception) {
+                false
             }
-        }
-        enqueueRoutingJob {
-            changeRouting(PackManifest(), { PackFolder.delete(folder.routing); true }) { endRoutingJob() }
+            if (!deleteOk) {
+                scope.launch {
+                    if (manifestWriteGen.get() == clearGen) {
+                        _problem.value = "Couldn't remove the offline maps."
+                        bump()
+                    }
+                }
+                return@execute
+            }
+            worker.execute {
+                runCatching { PackFolder.delete(folder.downloads) }
+                for (name in PackFolder.names(folder.maps)) {
+                    if (name !in openMaps) runCatching { PackFolder.delete(folder.map(name)) }
+                }
+            }
+            scope.launch {
+                enqueueRoutingJob {
+                    changeRouting(PackManifest(), { PackFolder.delete(folder.routing); true }) { endRoutingJob() }
+                }
+            }
         }
         onMapPacksChange?.invoke()
         bump()
@@ -438,11 +502,20 @@ class OfflinePackStore(
         }
     }
 
-    private fun saveManifest(): Boolean {
+    private fun saveManifest(
+        onCommitted: (() -> Unit)? = null,
+        onResult: ((Boolean) -> Unit)? = null
+    ): Boolean {
         val encoded = try {
             jsonCodec.encodeToString(PackManifest.serializer(), _manifest.value)
         } catch (_: Exception) {
             return false
+        }
+        if (onCommitted != null || onResult != null) {
+            synchronized(pendingPostCommit) {
+                if (onCommitted != null) pendingPostCommit.add(onCommitted)
+                if (onResult != null) pendingResults.add(onResult)
+            }
         }
         val gen = manifestWriteGen.incrementAndGet()
         return try {
@@ -451,16 +524,42 @@ class OfflinePackStore(
                 try {
                     folder.make(folder.root)
                     writeAtomic(manifestFile, encoded)
+                    val (toRun, results) = synchronized(pendingPostCommit) {
+                        val runCopy = pendingPostCommit.toList()
+                        pendingPostCommit.clear()
+                        val resCopy = pendingResults.toList()
+                        pendingResults.clear()
+                        runCopy to resCopy
+                    }
+                    toRun.forEach { task -> worker.execute { runCatching { task() } } }
+                    scope.launch {
+                        if (gen == manifestWriteGen.get() && _problem.value == NOT_SAVED) {
+                            _problem.value = null
+                            bump()
+                        }
+                        results.forEach { it(true) }
+                    }
                 } catch (_: Exception) {
+                    val failedResults = synchronized(pendingPostCommit) {
+                        val copy = pendingResults.toList()
+                        pendingResults.clear()
+                        copy
+                    }
                     scope.launch {
                         if (gen == manifestWriteGen.get()) {
                             _problem.value = NOT_SAVED
+                            bump()
                         }
+                        failedResults.forEach { it(false) }
                     }
                 }
             }
             true
         } catch (_: Exception) {
+            synchronized(pendingPostCommit) {
+                if (onCommitted != null) pendingPostCommit.remove(onCommitted)
+                if (onResult != null) pendingResults.remove(onResult)
+            }
             false
         }
     }
@@ -584,18 +683,27 @@ class OfflinePackStore(
         val old = _manifest.value.pending.filter { it.file !in named }
         if (old.isEmpty()) return
         old.forEach(::cancelPart)
-        saveManifest()
         val inUse = _manifest.value.routing?.build
-        val orphanedBuilds = old.mapNotNull { if (it.part == PackManifest.Part.ROUTING) it.routing?.build else null }.toSet()
-        for (build in orphanedBuilds) {
-            if (build != inUse && _manifest.value.pending.none { it.part == PackManifest.Part.ROUTING && it.routing?.build == build }) {
-                worker.execute { PackFolder.delete(folder.build(build)) }
+        val orphanedBuilds = old.mapNotNull { if (it.part == PackManifest.Part.ROUTING) it.routing?.build else null }
+            .filter { build -> build != inUse && _manifest.value.pending.none { it.part == PackManifest.Part.ROUTING && it.routing?.build == build } }
+            .toSet()
+        saveManifest(
+            onCommitted = if (orphanedBuilds.isNotEmpty()) {
+                {
+                    orphanedBuilds.forEach { build -> runCatching { PackFolder.delete(folder.build(build)) } }
+                }
+            } else {
+                null
             }
-        }
+        )
     }
 
     private fun onTransferReattached(file: String) {
         val part = findPending(file) ?: return
+        if (part.region in userStopped) {
+            transfers.stop(part.file, folder) {}
+            return
+        }
         underWay.add(file)
         stopped.remove(part.region)
         bump()
@@ -603,8 +711,7 @@ class OfflinePackStore(
 
     private fun onTransferProgress(file: String, received: Long) {
         val part = findPending(file) ?: return
-        underWay.add(file)
-        stopped.remove(part.region)
+        if (file !in underWay || part.region in stopped || part.isVerified || busy[file] != null) return
         progress[file] = received
         bump()
     }
@@ -756,12 +863,24 @@ class OfflinePackStore(
             it.copy(map = PackManifest.MapInfo(map.file, map.build, map.bytes, map.minZoom, map.maxZoom))
         }
         _manifest.value = updated
-        val saved = markDone(part)
-        if (saved && old != null && old != map.file) deleteMap(old)
+        markDone(
+            part = part,
+            onCommitted = if (old != null && old != map.file) {
+                {
+                    val file = folder.map(old)
+                    if (!isMapFileOpen(file)) runCatching { PackFolder.delete(file) }
+                }
+            } else {
+                null
+            }
+        )
         onMapPacksChange?.invoke()
     }
 
-    private fun markDone(part: PackManifest.Pending): Boolean {
+    private fun markDone(
+        part: PackManifest.Pending,
+        onCommitted: (() -> Unit)? = null
+    ): Boolean {
         val pendingAfter = _manifest.value.pending.filterNot { it.file == part.file }
         _manifest.value = _manifest.value.copy(pending = pendingAfter)
         progress.remove(part.file)
@@ -770,7 +889,7 @@ class OfflinePackStore(
         assembled.remove(part.file)
         val isLast = pendingAfter.none { it.region == part.region }
         if (isLast) finished.remove(part.region) else finished[part.region] = (finished[part.region] ?: 0L) + part.bytes
-        val saved = saveManifest()
+        val saved = saveManifest(onCommitted = onCommitted)
         if (!saved) failures[part.region] = NOT_SAVED
         bump()
         return saved
@@ -885,9 +1004,8 @@ class OfflinePackStore(
                 }
                 _manifest.value = updated
                 routable = updated
-                markDone(part)
+                markDone(part, onCommitted = { runCatching { PackFolder.delete(folder.download(part.file)) } })
                 onRoutingInstalled?.invoke()
-                worker.execute { PackFolder.delete(folder.download(part.file)) }
             } else {
                 routable = _manifest.value
                 changeRoutingTiles({}, {})
@@ -941,7 +1059,30 @@ class OfflinePackStore(
             val readyFiles = currentReady.mapTo(mutableSetOf()) { it.file }
             updated = updated.copy(pending = updated.pending.filterNot { it.file in readyFiles })
             _manifest.value = updated
-            if (!saveManifest()) {
+            val archives = currentReady.map { folder.download(it.file) }
+            val submitted = saveManifest(
+                onResult = { ok ->
+                    if (ok) {
+                        changeRouting(updated, {
+                            runCatching { PackFolder.delete(folder.build(currentOld.build)) }
+                            archives.forEach { runCatching { PackFolder.delete(it) } }
+                            true
+                        }) {
+                            onRoutingInstalled?.invoke()
+                            bump()
+                            endRoutingJob()
+                        }
+                    } else {
+                        if (_manifest.value == updated) {
+                            _manifest.value = before
+                            currentReady.forEach { failures[it.region] = NOT_SAVED }
+                        }
+                        bump()
+                        endRoutingJob()
+                    }
+                }
+            )
+            if (!submitted) {
                 _manifest.value = before
                 currentReady.forEach { failures[it.region] = NOT_SAVED }
                 bump()
@@ -952,16 +1093,6 @@ class OfflinePackStore(
                 progress.remove(part.file)
                 busy.remove(part.file)
                 assembled.remove(part.file)
-            }
-            val archives = currentReady.map { folder.download(it.file) }
-            changeRouting(updated, {
-                PackFolder.delete(folder.build(currentOld.build))
-                archives.forEach { runCatching { PackFolder.delete(it) } }
-                true
-            }) {
-                onRoutingInstalled?.invoke()
-                bump()
-                endRoutingJob()
             }
             bump()
         }
@@ -1092,6 +1223,7 @@ class OfflinePackStore(
         const val SPARE_BYTES = 200_000_000L
         const val UPDATE_FIRST = "Update the regions you have first. Routes only work across regions from the same build."
         const val NOT_SAVED = "Couldn't save the download on this phone."
+        private const val NEEDS_NEWER_APP = "Update ClusterNav to download this map."
         private const val DAMAGED = "The download was damaged and has been deleted. Try again."
         private const val NO_MAP = "This isn't a map ClusterNav can read. It has been deleted."
         private const val NOT_UNPACKED = "The routes for this region couldn't be unpacked. Try again."

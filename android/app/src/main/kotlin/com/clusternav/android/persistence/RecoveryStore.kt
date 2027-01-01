@@ -206,7 +206,11 @@ class RecoveryStore(
     }
 
     private fun loadFinished(nowMs: Long): List<FinishedRide> {
-        val text = SafeFileIO.readTextAtomic(finishedFile) ?: return emptyList()
+        val text = try {
+            SafeFileIO.readTextAtomic(finishedFile)
+        } catch (_: Exception) {
+            null
+        } ?: return emptyList()
         val parsed = runCatching {
             json.decodeFromString(ListSerializer(FinishedRide.serializer()), text)
         }.getOrNull() ?: return emptyList()

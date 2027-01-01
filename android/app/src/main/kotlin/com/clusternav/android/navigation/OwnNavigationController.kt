@@ -823,7 +823,9 @@ class OwnNavigationController(
                             routeError = RouteRequestFailure.Blocked.userMessage,
                             activeContext = ctx,
                             blockedRoadsCount = blockedRoads.size,
-                            isSimulating = false
+                            isSimulating = false,
+                            activeElevation = elev,
+                            activeWaypoints = pins
                         )
                     } else {
                         applyCandidate(leadIn = null, approach = RouteApproach.between(origin, reachCoord))
@@ -1319,7 +1321,20 @@ class OwnNavigationController(
         if (!preserveBlockedRoads) blockedRoads.clear()
         previewApproach = null
         previewJoinAlong = 0.0
-        if (savedRouteRef == null) previewFollow = null
+        if (savedRouteRef == null) {
+            previewFollow = null
+        } else if (previewFollow == null) {
+            val recoveredFollow = routeLibrary?.followed(savedRouteRef)
+            if (recoveredFollow != null) {
+                previewFollow = recoveredFollow
+                val recoveredElev = routeLibrary?.elevation(savedRouteRef)
+                val recoveredPins = recoveredFollow.waypoints
+                _ui.value = _ui.value.copy(
+                    activeElevation = _ui.value.activeElevation ?: recoveredElev,
+                    activeWaypoints = _ui.value.activeWaypoints.ifEmpty { recoveredPins }
+                )
+            }
+        }
         if (s.simulationMode && savedLine == null) {
             clearWaitingPlan()
             startSimulationPreview(ctx)
@@ -1775,6 +1790,7 @@ class OwnNavigationController(
             routeErrorOverride = null,
             isCalculatingOverride = false
         )
+        val currentSavedFollow = savedRouteFollow
         _ui.value = _ui.value.copy(
             phase = OwnRidePhase.NAVIGATING,
             activeContext = ctx,
@@ -1794,8 +1810,16 @@ class OwnNavigationController(
             routeApproach = if (legFollow == null) null else approach,
             nearestSkips = if (legFollow == null) null else _ui.value.nearestSkips,
             joinsNearest = if (legFollow == null) false else _ui.value.joinsNearest,
-            activeElevation = if (savedRouteFollow == null) null else _ui.value.activeElevation,
-            activeWaypoints = if (savedRouteFollow == null) emptyList() else _ui.value.activeWaypoints,
+            activeElevation = if (currentSavedFollow == null) {
+                null
+            } else {
+                _ui.value.activeElevation ?: ctx.savedRoute?.let { routeLibrary?.elevation(it) }
+            },
+            activeWaypoints = if (currentSavedFollow == null) {
+                emptyList()
+            } else {
+                _ui.value.activeWaypoints.ifEmpty { currentSavedFollow.waypoints }
+            },
             routeBack = null
         )
         _state.value = NavigationSourceState(mode, NavigationState.Idle, null, clearedHealth.primary.message)

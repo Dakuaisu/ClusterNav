@@ -37,6 +37,9 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 sealed class PackTransferFailure {
     data object Connection : PackTransferFailure()
@@ -95,8 +98,16 @@ class OkHttpPackDownloader(
     private val observers = ConcurrentHashMap<String, ObserverEntry>()
     private val activeCalls = ConcurrentHashMap<String, okhttp3.Call>()
     private val stopping = ConcurrentHashMap.newKeySet<String>()
+    private val fileGen = ConcurrentHashMap<String, AtomicLong>()
+
+    private fun nextGen(file: String): Long =
+        fileGen.computeIfAbsent(file) { AtomicLong(0L) }.incrementAndGet()
+
+    private fun currentGen(file: String): Long =
+        fileGen[file]?.get() ?: 0L
 
     override fun start(file: String, url: String, expectedBytes: Long, mobileData: Boolean, folder: PackFolder) {
+        nextGen(file)
         stopping.remove(file)
         val ctx = context
         if (ctx != null && useWorkManager) {
@@ -153,24 +164,72 @@ class OkHttpPackDownloader(
     }
 
     override fun stop(file: String, folder: PackFolder, onStopped: (Long) -> Unit) {
+        val stopGen = nextGen(file)
         stopping.add(file)
         activeCalls.remove(file)?.cancel()
         val activeJob = jobs.remove(file)
         activeJob?.cancelled?.set(true)
         activeJob?.job?.cancel()
-        observers.remove(file)?.job?.cancel()
-        context?.let {
-            runCatching { WorkManager.getInstance(it).cancelUniqueWork(workName(file)) }
+        val observer = observers.remove(file)
+        observer?.job?.cancel()
+        val ctx = context
+        val wm = if (ctx != null && useWorkManager) {
+            try {
+                WorkManager.getInstance(ctx)
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            null
+        }
+        val cancelOp = if (wm != null) {
+            try {
+                if (observer != null) wm.cancelWorkById(observer.workId) else wm.cancelUniqueWork(workName(file))
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            null
         }
         if (activeJob != null) {
             scope.launch(Dispatchers.IO) {
-                runCatching { activeJob.job.join() }
+                try {
+                    activeJob.job.join()
+                } catch (_: Exception) {
+                }
                 val part = folder.partial(file)
-                onStopped(if (part.exists()) part.length() else 0L)
+                val len = if (part.exists()) part.length() else 0L
+                if (currentGen(file) == stopGen) stopping.remove(file)
+                withContext(Dispatchers.Main.immediate) { onStopped(len) }
+            }
+        } else if (wm != null) {
+            scope.launch(Dispatchers.IO) {
+                withTimeoutOrNull(10_000L) {
+                    try {
+                        cancelOp?.result?.get(5_000L, TimeUnit.MILLISECONDS)
+                    } catch (_: Exception) {
+                    }
+                    try {
+                        if (observer != null) {
+                            wm.getWorkInfoByIdFlow(observer.workId).first { it == null || it.state.isFinished }
+                        } else {
+                            wm.getWorkInfosForUniqueWorkFlow(workName(file)).first { infos ->
+                                infos.isEmpty() || infos.all { it.state.isFinished }
+                            }
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+                val part = folder.partial(file)
+                val len = if (part.exists()) part.length() else 0L
+                if (currentGen(file) == stopGen) stopping.remove(file)
+                withContext(Dispatchers.Main.immediate) { onStopped(len) }
             }
         } else {
             val part = folder.partial(file)
-            onStopped(if (part.exists()) part.length() else 0L)
+            val len = if (part.exists()) part.length() else 0L
+            if (currentGen(file) == stopGen) stopping.remove(file)
+            onStopped(len)
         }
     }
 
@@ -184,44 +243,68 @@ class OkHttpPackDownloader(
         val ctx = context ?: return
         if (!useWorkManager || pending.isEmpty()) return
         scope.launch(Dispatchers.IO) {
-            val wm = runCatching { WorkManager.getInstance(ctx) }.getOrNull() ?: return@launch
+            val wm = try {
+                WorkManager.getInstance(ctx)
+            } catch (_: Exception) {
+                return@launch
+            }
             for (item in pending) {
-                val infos = runCatching {
+                if (observers.containsKey(item.file) || jobs.containsKey(item.file) || stopping.contains(item.file)) {
+                    continue
+                }
+                val genBefore = currentGen(item.file)
+                val infos = try {
                     wm.getWorkInfosForUniqueWork(workName(item.file)).get()
-                }.getOrNull().orEmpty()
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                if (currentGen(item.file) != genBefore ||
+                    observers.containsKey(item.file) ||
+                    jobs.containsKey(item.file) ||
+                    stopping.contains(item.file)
+                ) {
+                    continue
+                }
                 val info = selectBestWorkInfo(infos) ?: continue
                 when (info.state) {
                     WorkInfo.State.ENQUEUED -> {
                         if (isForegroundTimeoutStop(info)) {
-                            runCatching { wm.cancelUniqueWork(workName(item.file)) }
-                            if (!stopping.remove(item.file)) {
+                            try {
+                                wm.cancelWorkById(info.id)
+                            } catch (_: Exception) {
+                            }
+                            if (!stopping.contains(item.file) && currentGen(item.file) == genBefore) {
                                 onFailed?.invoke(item.file, PackTransferFailure.TimeLimit)
                             }
-                        } else {
+                        } else if (!stopping.contains(item.file) && currentGen(item.file) == genBefore) {
                             observeWorker(ctx, item.file, info.id, item.bytes, folder)
                             onReattached?.invoke(item.file)
                         }
                     }
                     WorkInfo.State.RUNNING,
                     WorkInfo.State.BLOCKED -> {
-                        observeWorker(ctx, item.file, info.id, item.bytes, folder)
-                        onReattached?.invoke(item.file)
+                        if (!stopping.contains(item.file) && currentGen(item.file) == genBefore) {
+                            observeWorker(ctx, item.file, info.id, item.bytes, folder)
+                            onReattached?.invoke(item.file)
+                        }
                     }
                     WorkInfo.State.SUCCEEDED -> {
-                        val loc = info.outputData.getString(PackDownloadWorker.KEY_LOCATION)
-                            ?.let(::File) ?: folder.download(item.file)
-                        if (loc.exists()) {
-                            onFinished?.invoke(item.file, loc)
+                        if (!stopping.contains(item.file) && currentGen(item.file) == genBefore) {
+                            val loc = info.outputData.getString(PackDownloadWorker.KEY_LOCATION)
+                                ?.let(::File) ?: folder.download(item.file)
+                            if (loc.exists()) {
+                                onFinished?.invoke(item.file, loc)
+                            }
                         }
                     }
                     WorkInfo.State.FAILED -> {
-                        if (!stopping.remove(item.file)) {
+                        if (!stopping.contains(item.file) && currentGen(item.file) == genBefore) {
                             val failure = decodeFailure(info.outputData.getString(PackDownloadWorker.KEY_FAILURE))
                             onFailed?.invoke(item.file, failure)
                         }
                     }
                     WorkInfo.State.CANCELLED -> {
-                        if (!stopping.remove(item.file) && isForegroundTimeoutStop(info)) {
+                        if (!stopping.contains(item.file) && currentGen(item.file) == genBefore && isForegroundTimeoutStop(info)) {
                             onFailed?.invoke(item.file, PackTransferFailure.TimeLimit)
                         }
                     }
@@ -278,10 +361,14 @@ class OkHttpPackDownloader(
                             when (info.state) {
                                 WorkInfo.State.ENQUEUED -> {
                                     if (isForegroundTimeoutStop(info)) {
-                                        observers.remove(file, entry)
-                                        runCatching { wm.cancelUniqueWork(workName(file)) }
-                                        if (!stopping.remove(file)) {
-                                            onFailed?.invoke(file, PackTransferFailure.TimeLimit)
+                                        if (observers.remove(file, entry)) {
+                                            try {
+                                                wm.cancelWorkById(workId)
+                                            } catch (_: Exception) {
+                                            }
+                                            if (!stopping.remove(file)) {
+                                                onFailed?.invoke(file, PackTransferFailure.TimeLimit)
+                                            }
                                         }
                                         cancel()
                                     }
@@ -296,13 +383,13 @@ class OkHttpPackDownloader(
                                 WorkInfo.State.SUCCEEDED -> {
                                     val loc = info.outputData.getString(PackDownloadWorker.KEY_LOCATION)
                                         ?.let(::File) ?: folder.download(file)
-                                    observers.remove(file, entry)
-                                    onFinished?.invoke(file, loc)
+                                    if (observers.remove(file, entry)) {
+                                        onFinished?.invoke(file, loc)
+                                    }
                                     cancel()
                                 }
                                 WorkInfo.State.FAILED -> {
-                                    observers.remove(file, entry)
-                                    if (!stopping.remove(file)) {
+                                    if (observers.remove(file, entry) && !stopping.remove(file)) {
                                         val failure = if (isForegroundTimeoutStop(info)) {
                                             PackTransferFailure.TimeLimit
                                         } else {
@@ -313,8 +400,7 @@ class OkHttpPackDownloader(
                                     cancel()
                                 }
                                 WorkInfo.State.CANCELLED -> {
-                                    observers.remove(file, entry)
-                                    if (!stopping.remove(file) && isForegroundTimeoutStop(info)) {
+                                    if (observers.remove(file, entry) && !stopping.remove(file) && isForegroundTimeoutStop(info)) {
                                         onFailed?.invoke(file, PackTransferFailure.TimeLimit)
                                     }
                                     cancel()

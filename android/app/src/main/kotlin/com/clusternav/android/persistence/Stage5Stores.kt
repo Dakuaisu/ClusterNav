@@ -195,12 +195,12 @@ class RidePlanStore(storageDir: File) {
         persist(next)
     }
 
-    private fun load(): RidePlanList = AtomicJsonStore.readTextOrNull(file)?.let {
-        try {
+    private fun load(): RidePlanList = try {
+        AtomicJsonStore.readTextOrNull(file)?.let {
             AtomicJsonStore.json.decodeFromString(RidePlanList.serializer(), it)
-        } catch (_: Exception) {
-            null
         }
+    } catch (_: Exception) {
+        null
     } ?: RidePlanList()
 
     private fun persist(value: RidePlanList) {
@@ -256,20 +256,20 @@ class RouteLibrary(storageDir: File) {
             migrateLegacy()
             return
         }
-        if (!SafeFileIO.existsAtomic(indexFile)) {
+        if (!SafeFileIO.existsAtomic(indexFile) && !indexFile.exists()) {
             _routes.value = emptyList()
             _isBlocked.value = false
             _problem.value = null
             removeForgottenLines()
             return
         }
-        val text = AtomicJsonStore.readTextOrNull(indexFile)
-        if (text == null) {
-            _isBlocked.value = true
-            _problem.value = "Saved routes can't be read. Discard them to save new ones."
-            return
-        }
         try {
+            val text = AtomicJsonStore.readTextOrNull(indexFile)
+            if (text == null) {
+                _isBlocked.value = true
+                _problem.value = "Saved routes can't be read. Discard them to save new ones."
+                return
+            }
             val loaded = AtomicJsonStore.json.decodeFromString(
                 kotlinx.serialization.builtins.ListSerializer(SavedRoute.serializer()),
                 text
@@ -285,8 +285,8 @@ class RouteLibrary(storageDir: File) {
     }
 
     private fun migrateLegacy() {
-        val text = AtomicJsonStore.readTextOrNull(legacyFile) ?: return
         try {
+            val text = AtomicJsonStore.readTextOrNull(legacyFile) ?: return
             val legacy = AtomicJsonStore.json.decodeFromString(
                 kotlinx.serialization.builtins.ListSerializer(SavedRoute.serializer()),
                 text
@@ -528,8 +528,8 @@ class RouteLibrary(storageDir: File) {
     }
 
     fun pointsOf(id: String): List<Coordinate>? {
-        val text = AtomicJsonStore.readTextOrNull(lineFile(id)) ?: return null
         return try {
+            val text = AtomicJsonStore.readTextOrNull(lineFile(id)) ?: return null
             val values = AtomicJsonStore.json.decodeFromString(
                 ListSerializer(Double.serializer()),
                 text
@@ -919,23 +919,21 @@ class RideHistoryStore(
         discardStored()
     }
 
-    private fun loadChecked(file: File): List<RideSummary> {
+    private fun loadChecked(file: File): List<RideSummary> = try {
         val text = AtomicJsonStore.readTextOrNull(file) ?: return emptyList()
-        return try {
-            AtomicJsonStore.json.decodeFromString(ListSerializer(RideSummary.serializer()), text)
-        } catch (_: Exception) {
-            isBlocked = true
-            _problem.value = "Saved ride history couldn't be read."
-            emptyList()
-        }
+        AtomicJsonStore.json.decodeFromString(ListSerializer(RideSummary.serializer()), text)
+    } catch (_: Exception) {
+        isBlocked = true
+        _problem.value = "Saved ride history couldn't be read."
+        emptyList()
     }
 
-    private fun loadArchiveTotals(): RideHistoryArchive = AtomicJsonStore.readTextOrNull(archiveTotalsFile)?.let {
-        try {
+    private fun loadArchiveTotals(): RideHistoryArchive = try {
+        AtomicJsonStore.readTextOrNull(archiveTotalsFile)?.let {
             AtomicJsonStore.json.decodeFromString(RideHistoryArchive.serializer(), it)
-        } catch (_: Exception) {
-            null
         }
+    } catch (_: Exception) {
+        null
     } ?: RideHistoryArchive()
 
     private fun persistArchiveTotals(totals: RideHistoryArchive) {
@@ -946,15 +944,15 @@ class RideHistoryStore(
         }
     }
 
-    private fun load(file: File): List<RideSummary> = AtomicJsonStore.readTextOrNull(file)?.let {
-        try {
+    private fun load(file: File): List<RideSummary> = try {
+        AtomicJsonStore.readTextOrNull(file)?.let {
             AtomicJsonStore.json.decodeFromString(
                 ListSerializer(RideSummary.serializer()),
                 it
             )
-        } catch (_: Exception) {
-            null
         }
+    } catch (_: Exception) {
+        null
     } ?: emptyList()
 
     private fun persist(file: File, value: List<RideSummary>) {
@@ -1028,12 +1026,12 @@ class RideTrackStore(storageDir: File) {
             return
         }
         isUnavailable = false
-        val fromIndex = AtomicJsonStore.readTextOrNull(indexFile)?.let {
-            try {
+        val fromIndex = try {
+            AtomicJsonStore.readTextOrNull(indexFile)?.let {
                 AtomicJsonStore.json.decodeFromString(ListSerializer(RideTrackMetadata.serializer()), it)
-            } catch (_: Exception) {
-                null
             }
+        } catch (_: Exception) {
+            null
         }
         val diskIds = files
             .filter {
@@ -1287,12 +1285,12 @@ class RideTrackStore(storageDir: File) {
 
     private fun loadRaw(rideId: RideId): RideTrack? {
         val file = File(dir, "${rideId.raw}.json")
-        return AtomicJsonStore.readTextOrNull(file)?.let {
-            try {
+        return try {
+            AtomicJsonStore.readTextOrNull(file)?.let {
                 AtomicJsonStore.json.decodeFromString(RideTrack.serializer(), it)
-            } catch (_: Exception) {
-                null
             }
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -1302,19 +1300,19 @@ class RideTrackStore(storageDir: File) {
         val removedIds = mutableSetOf<RideId>()
         var scrubProblem: String? = null
         val candidateIds = dir.listFiles { f ->
-            f.isFile && f.name != "index.json" &&
+            f.isFile && f.name != "index.json" && f.name != "index.json.bak" &&
                 (f.name.endsWith(".json") || f.name.endsWith(".json.bak"))
         }.orEmpty()
             .map { RideId(it.name.removeSuffix(".bak").removeSuffix(".json")) }
             .toSet()
         candidateIds.forEach { id ->
             val file = File(dir, "${id.raw}.json")
-            val parsed = AtomicJsonStore.readTextOrNull(file)?.let {
-                try {
+            val parsed = try {
+                AtomicJsonStore.readTextOrNull(file)?.let {
                     AtomicJsonStore.json.decodeFromString(RideTrack.serializer(), it)
-                } catch (_: Exception) {
-                    null
                 }
+            } catch (_: Exception) {
+                null
             }
             if (parsed == null) {
                 if (deleteTrackFile(id)) {
@@ -1542,12 +1540,12 @@ class ParkedBikeStore(storageDir: File) {
         onChange?.invoke()
     }
 
-    private fun load(): ParkedBikeLocation? = AtomicJsonStore.readTextOrNull(file)?.let {
-        try {
+    private fun load(): ParkedBikeLocation? = try {
+        AtomicJsonStore.readTextOrNull(file)?.let {
             AtomicJsonStore.json.decodeFromString(ParkedBikeLocation.serializer(), it)
-        } catch (_: Exception) {
-            null
         }
+    } catch (_: Exception) {
+        null
     }
 
     companion object {
@@ -1686,8 +1684,8 @@ class IncomingInbox(storageDir: File) {
         nowMs - receivedAtMs < MAX_AGE_MS && receivedAtMs <= nowMs + FUTURE_SKEW_MS
 
     private fun load(): List<IncomingItem> {
-        val text = AtomicJsonStore.readTextOrNull(file) ?: return emptyList()
         val loaded = try {
+            val text = AtomicJsonStore.readTextOrNull(file) ?: return emptyList()
             AtomicJsonStore.json.decodeFromString(
                 kotlinx.serialization.builtins.ListSerializer(IncomingItem.serializer()),
                 text
@@ -1861,23 +1859,23 @@ class HeldRoutes(
         }
     }
 
-    private fun loadActive(): HeldRideRecord? = AtomicJsonStore.readTextOrNull(activeFile)?.let {
-        try {
+    private fun loadActive(): HeldRideRecord? = try {
+        AtomicJsonStore.readTextOrNull(activeFile)?.let {
             AtomicJsonStore.json.decodeFromString(HeldRideRecord.serializer(), it)
-        } catch (_: Exception) {
-            null
         }
+    } catch (_: Exception) {
+        null
     }
 
-    private fun load(): List<SavedRoute> = AtomicJsonStore.readTextOrNull(file)?.let {
-        try {
+    private fun load(): List<SavedRoute> = try {
+        AtomicJsonStore.readTextOrNull(file)?.let {
             AtomicJsonStore.json.decodeFromString(
                 ListSerializer(SavedRoute.serializer()),
                 it
             )
-        } catch (_: Exception) {
-            null
         }
+    } catch (_: Exception) {
+        null
     } ?: emptyList()
 
     private fun persist(value: List<SavedRoute>) {

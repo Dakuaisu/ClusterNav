@@ -65,7 +65,8 @@ class AndroidPlaceLookup(
             .ifBlank { addr.getAddressLine(0) }
     }
 
-    private fun toPlace(addr: Address, fallback: String): FoundPlace? {
+    internal fun toPlace(addr: Address, fallback: String): FoundPlace? {
+        if (!addr.hasLatitude() || !addr.hasLongitude()) return null
         val coord = Coordinate.of(addr.latitude, addr.longitude) ?: return null
         val title = listOfNotNull(addr.featureName, addr.thoroughfare, addr.locality)
             .firstOrNull { !it.isNullOrBlank() } ?: fallback
