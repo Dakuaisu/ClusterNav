@@ -9,10 +9,20 @@ enum RideTheme {
     })
     /// Text on cobalt.
     static let onCobalt = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .black : .white })
+    /// System orange is too pale for text on a light background.
+    static let warning = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark ? .systemOrange : UIColor(red: 0.69, green: 0.32, blue: 0.0, alpha: 1)
+    })
+    static let good = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark ? .systemGreen : UIColor(red: 0.08, green: 0.45, blue: 0.20, alpha: 1)
+    })
     /// Dark enough for white text.
     static let red = Color(red: 0.78, green: 0.13, blue: 0.16)
     /// Behind white text on glass, whatever the map below looks like.
     static let overMap = Color.black.opacity(0.64)
+    /// App-owned controls: while parked, and while riding with gloves on.
+    static let parkedTarget: CGFloat = 44
+    static let ridingTarget: CGFloat = 60
     /// Translucent card on a glass panel or the app backdrop.
     static let card = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.08) : UIColor(white: 1, alpha: 0.62)
@@ -163,22 +173,24 @@ struct RootView: View {
 
     private var tabs: some View {
         @Bindable var model = model
+        let due = model.garage.dueCount(now: model.clock.wallNow)
         return TabView(selection: $model.selectedTab) {
             RideView()
                 .tabItem { Label("Ride", systemImage: "location.north.line.fill") }
                 .tag(AppModel.Tab.ride)
             BikeView()
-                .tabItem { Label("Bike", systemImage: "antenna.radiowaves.left.and.right") }
-                .badge(model.garage.dueCount(now: model.clock.wallNow))
+                .returnsToRide()
+                .tabItem {
+                    Label("Bike", systemImage: "antenna.radiowaves.left.and.right")
+                        .accessibilityLabel(due == 0 ? "Bike" : "Bike, \(due) service item\(due == 1 ? "" : "s") due or coming up")
+                }
+                .badge(due)
                 .tag(AppModel.Tab.bike)
             NavigationStack { RideHistoryView() }
+                .parkedTask("Pull over to look at your rides") { model.selectedTab = .ride }
+                .returnsToRide()
                 .tabItem { Label("History", systemImage: "clock.arrow.circlepath") }
                 .tag(AppModel.Tab.history)
-            if model.diagnosticsTabEnabled {
-                DiagnosticsView()
-                    .tabItem { Label("Diagnostics", systemImage: "wrench.and.screwdriver") }
-                    .tag(AppModel.Tab.diagnostics)
-            }
         }
     }
 
@@ -251,7 +263,9 @@ struct RootView: View {
             },
             set: {
                 guard $0 == nil else { return }
-                if model.showingGroup { model.showingGroup = false } else { model.cancelDestination() }
+                if model.showingGroup { model.showingGroup = false }
+                // Also called once the sheet has closed by itself, when a failed request must stay to be read.
+                else if case .confirming = model.stage { model.cancelDestination() }
             }
         )
     }

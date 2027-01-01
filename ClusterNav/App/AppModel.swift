@@ -61,7 +61,7 @@ final class AppModel {
     }
 
     enum Tab: Hashable {
-        case ride, bike, history, diagnostics
+        case ride, bike, history
     }
 
     enum RideStage: Equatable {
@@ -81,6 +81,7 @@ final class AppModel {
         let id: RideID
         let startedAt: Date
         var metres = 0.0
+        var hasUsableFix = false
     }
 
     /// A rider-visible route calculation during a ride (reroute or replacement).
@@ -143,12 +144,6 @@ final class AppModel {
         return bike.profile.id == .bajajOTC && !bike.hasColourScreen ? provenStatusProfile : nil
     }
     var selectedTab: Tab = .ride
-    var diagnosticsTabEnabled: Bool {
-        didSet {
-            defaults.set(diagnosticsTabEnabled, forKey: Self.diagnosticsTabKey)
-            if !diagnosticsTabEnabled && selectedTab == .diagnostics { selectedTab = .ride }
-        }
-    }
     /// When the newest admitted position was measured; observable, unlike the provider's fix.
     private(set) var lastFixTime: Date?
     private(set) var routeOptions: [RouteOption] = []
@@ -346,6 +341,7 @@ final class AppModel {
     @ObservationIgnored private var published: WidgetSnapshot?
     /// A widget asked for a ride without a destination; the rider still has to say yes.
     var asksAboutFreeRide = false
+    var asksForFreeRideLocation = false
     @ObservationIgnored let heldRoutes: HeldRoutes
     /// Nil in a build without the routing library.
     let onDeviceRouter: OnDeviceRouter?
@@ -389,10 +385,6 @@ final class AppModel {
     private(set) var routeMessage: String?
     /// The way to a saved route when there are no directions to it: previewed or being ridden.
     private(set) var routeApproach: RouteApproach?
-    /// The next turn as a guess during a gap in GPS. Shown on the phone's screen only: the
-    /// dashboard and the Lock Screen can't say that it is one.
-    private(set) var estimate: GuidanceEstimate?
-    @ObservationIgnored private var estimateWarned: Int?
     @ObservationIgnored private var lastRideFix: MonotonicInstant?
     /// Runs once the group sheet has closed; two sheets can't be up at once.
     @ObservationIgnored private var afterGroupSheet: (() -> Void)?
@@ -404,14 +396,30 @@ final class AppModel {
     @ObservationIgnored let clock: RideClock
     @ObservationIgnored private let timers: RideTimers
     @ObservationIgnored let coordinator: SessionCoordinator
+    @ObservationIgnored private var positionLostAt: MonotonicInstant?
+    @ObservationIgnored private var saidPositionLost = false
+    private static let lostPositionNotice: Duration = .seconds(10)
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let locationManager = CLLocationManager()
     /// Injectable for tests; reads the app's Core Location authorisation.
     @ObservationIgnored var locationAuthorization: () -> CLAuthorizationStatus = { CLLocationManager().authorizationStatus }
+    var locationServicesEnabled: Bool?
+    @ObservationIgnored var locationServicesRefreshID = UUID()
+    @ObservationIgnored var locationServicesAreEnabled: @Sendable () -> Bool = { CLLocationManager.locationServicesEnabled() }
+    @ObservationIgnored lazy var locationAccuracyAuthorization: () -> CLAccuracyAuthorization = { [locationManager] in
+        locationManager.accuracyAuthorization
+    }
     /// Injectable for tests.
     @ObservationIgnored var isInBackground: () -> Bool = { UIApplication.shared.applicationState == .background }
     @ObservationIgnored lazy var askForAlwaysLocation: () -> Void = { [locationManager] in locationManager.requestAlwaysAuthorization() }
-    @ObservationIgnored lazy var askForLocation: () -> Void = { [locationManager] in locationManager.requestWhenInUseAuthorization() }
+    @ObservationIgnored lazy var askForLocation: () -> Void = { [weak self, locationManager, locationAnswer] in
+        locationAnswer.onAnswer = { self?.locationAnswered() }
+        locationManager.delegate = locationAnswer
+        locationManager.requestWhenInUseAuthorization()
+    }
+    @ObservationIgnored private let locationAnswer = LocationAnswer()
+    /// What the rider asked for before iOS asked about location, while it is still wanted.
+    @ObservationIgnored private var waitingForLocation: (isWanted: () -> Bool, resume: () -> Void)?
     /// Injectable for tests; the first place Apple Maps finds by this name.
     @ObservationIgnored var lookUpPlace: (String) async -> Favourite? = { await PlaceSearch.first($0) }
     /// Injectable for tests; asks Apple what is at a point.
@@ -478,7 +486,7 @@ final class AppModel {
     @ObservationIgnored private var operation: Operation?
     @ObservationIgnored private var proposal: Proposal?
     var routingIsOnline: Bool { connectivity.isOnline }
-    var weatherHasArrived: Bool { arrivalFinalized }
+    var hasArrived: Bool { arrivalFinalized }
     var companionScope: (session: SessionID?, generation: RouteGeneration) { (coordinator.session, coordinator.generation) }
     var carPlayTimers: RideTimers { timers }
     var preparedPreview: (handle: PreparedRouteHandle, context: RideContext)? {
@@ -541,7 +549,6 @@ final class AppModel {
     private static let trafficKey = "warnsOfTraffic"
     private static let weatherKey = "weatherAlongRoute"
     private static let fasterSwitchKey = "switchesToFasterRoutes"
-    private static let diagnosticsTabKey = "diagnosticsTabEnabled"
 
     init(configuration: AppConfiguration = .load(), defaults: UserDefaults = .standard,
          provider injected: LiveNavigationProvider? = nil, dependencies: AppDependencies? = nil) {
@@ -647,7 +654,6 @@ final class AppModel {
         warnsOfTraffic = defaults.object(forKey: Self.trafficKey) as? Bool ?? true
         weatherAlongRoute = defaults.bool(forKey: Self.weatherKey)
         switchesToFasterRoutes = defaults.object(forKey: Self.fasterSwitchKey) as? Bool ?? true
-        diagnosticsTabEnabled = defaults.bool(forKey: Self.diagnosticsTabKey)
         UIDevice.current.isBatteryMonitoringEnabled = true
 
         provider = injected ?? Self.makeProvider(configuration, clock: clock, timers: deps.timers, connectivity: deps.connectivity, router: deps.onDeviceRouter)
@@ -692,6 +698,11 @@ final class AppModel {
             if freeRide != nil {
                 freeRideTotals.add(fix.fix)
                 freeRide?.metres = freeRideTotals.estimatedMetres
+                if let startedAt = freeRide?.startedAt, fix.sample.timestamp >= startedAt,
+                   (0...RideHealthEvaluator.maxGuidanceAccuracy).contains(fix.sample.horizontalAccuracy),
+                   clock.now >= fix.measuredAt, clock.now < fix.expiresAt {
+                    freeRide?.hasUsableFix = true
+                }
                 tracks.add(fix.sample, now: now)
                 liveActivity.updateFree(metres: freeRideTotals.estimatedMetres, recording: isRecording)
             }
@@ -702,6 +713,18 @@ final class AppModel {
                                                   timestamp: fix.sample.timestamp,
                                                   session: session, generation: coordinator.generation)
             }
+            if mode == .live, isRiding, var current = guidance, current.state == .active,
+               current.session == coordinator.session, current.generation == coordinator.generation,
+               !guidancePositionIsEligible(fix, measured: fix.measuredAt) {
+                current.observedAt = clock.now
+                current.measurementAt = fix.measuredAt
+                current.step = nil
+                current.followingStep = nil
+                current.remainingMetres = nil
+                current.remainingSeconds = nil
+                current.destinationETA = nil
+                receive(current)
+            }
             updateHealth()
             updateCompanion()
             scheduleWake()
@@ -710,6 +733,7 @@ final class AppModel {
         provider?.onFixHandled = { [weak self] fix in
             guard let self, mode == .live, (isRiding && !arrivalFinalized) || freeRide != nil else { return }
             roadAlerts.moved(to: fix.sample, route: progressOnRoute)
+            refreshFasterOffer()
         }
         group.onSharingChange = { [weak self] on in
             guard let self else { return }
@@ -728,8 +752,8 @@ final class AppModel {
             provider?.showHazards(group.roster.hazards)
         }
         group.progressOnRoute = { [weak self] in self?.progressOnRoute }
-        group.onUrgentCallsChanged = { [weak self] in self?.updateCompanion() }
-        crashWatch.onChange = { [weak self] in self?.updateCrashPresentation() }
+        group.onUrgentCallsChanged = { [weak self] in self?.updateCompanion(); self?.refreshFasterOffer() }
+        crashWatch.onChange = { [weak self] in self?.updateCrashPresentation(); self?.refreshFasterOffer() }
         group.routeProgress = { [weak self] in self?.provider?.riddenLine }
         group.savesEnergy = { [weak self] in self.map { $0.energySaving || $0.isHot } ?? false }
         group.arrivalPlaces = { [weak self] in
@@ -875,6 +899,9 @@ final class AppModel {
 
     var diagnosticsLocked: Bool { diagnosticsLockReason != nil }
 
+    /// A real ride is under way. Whether it stands still can't be told: an old or missing position proves nothing.
+    var mayBeMoving: Bool { mode == .live && (isRiding && !arrivalFinalized || freeRide != nil) }
+
     #if DEBUG
     var diagnosticFrameIsShowing: Bool {
         _ = counters.wakes
@@ -897,10 +924,8 @@ final class AppModel {
             && bike.rememberedBikeID == nil
     }
 
-    /// iOS asks about location right after the reasons were read. Bluetooth waits for the first scan.
     func finishOnboarding() {
         defaults.set(true, forKey: Self.onboardingKey)
-        askForLocation()
     }
 
     // MARK: Destination flow
@@ -1271,10 +1296,7 @@ final class AppModel {
     var groupBlocker: String? {
         if group.relayHost == nil { return "This build has no relay for group rides yet. relay/README.md explains how to set one up." }
         if mode == .simulation { return "Turn off Simulation mode to ride with a group." }
-        switch locationAuthorization() {
-        case .denied, .restricted: return "Location access is off. Enable it in Settings > ClusterNav > Location."
-        default: return nil
-        }
+        return locationAccessProblem(requirePrecise: false)
     }
 
     func startGroup() { whenLocationIsAllowed { group.start() } }
@@ -1303,7 +1325,7 @@ final class AppModel {
     private func whenLocationIsAllowed(_ join: () -> Void) {
         guard groupBlocker == nil else { return }
         // Joining doesn't wait for the answer: friends show up either way.
-        if locationAuthorization() == .notDetermined { locationManager.requestWhenInUseAuthorization() }
+        if locationAuthorization() == .notDetermined { askForLocation() }
         join()
     }
 
@@ -1667,17 +1689,19 @@ final class AppModel {
                 refuseRoute(reason, pending: pending, message: "Accept the navigation notice first.")
                 return
             }
-            switch locationAuthorization() {
-            case .denied, .restricted:
+            if let problem = locationAccessProblem() {
                 record(.permission(.locationDenied))
-                refuseRoute(reason, pending: pending, message: "Location access is off. Enable it in Settings > ClusterNav > Location.")
+                refuseRoute(reason, pending: pending, message: problem)
                 return
-            case .notDetermined:
-                locationManager.requestWhenInUseAuthorization()
-                refuseRoute(reason, pending: pending, message: "Allow location access when asked, then try again.")
+            }
+            if locationAuthorization() == .notDetermined {
+                let message = "Location finds your position for this route. Allow it in the iOS request to continue."
+                refuseRoute(reason, pending: pending, message: message)
+                askForLocation(toResume: { [weak self] in self?.requestRoute(reason, context: proposed, pending: pending, fix: fix, quiet: quiet) },
+                               while: { [weak self] in
+                    self?.stage == .failed(pending, message) || self?.routeOperation == .failed(reason, message)
+                })
                 return
-            default:
-                break
             }
         } else if reason == .replacement, !provider.supportsTransactionalReplacement {
             refuseRoute(reason, pending: pending, message: "This navigation provider can't change the route during a ride.")
@@ -1867,16 +1891,23 @@ final class AppModel {
         provider?.checkRoute(request, secondsLeft: Double(secondsLeft)) { [weak self] check in
             guard let self else { return }
             monitor.answered(id, check, isWanted: operation == nil && isRiding,
-                             .init(fasterRoutes: looksForFasterRoutes, switches: switchesToFasterRoutes, traffic: warnsOfTraffic))
+                             .init(fasterRoutes: looksForFasterRoutes, switches: switchesToFasterRoutes, traffic: warnsOfTraffic),
+                             canPresentRoutine: RideAlertPriority.forRide(self).routine)
         }
     }
 
     func dismissTrafficDelay() { monitor.dismissTrafficDelay() }
 
+    private func refreshFasterOffer() {
+        guard isRiding else { return }
+        monitor.setOfferVisible(RideAlertPriority.forRide(self).routine, switches: switchesToFasterRoutes)
+    }
+
     private func fasterOfferUnanswered() {
         guard switchesToFasterRoutes else { return declineFasterRoute() }
         // Without a current position the turn-off may already be behind the rider.
         guard health.directionEligible else { return monitor.withdrawOffer() }
+        guard RideAlertPriority.forRide(self).automaticSwitch else { return monitor.deferOffer() }
         if takeFasterRoute() { voice.announce(SpokenLine("Switched to the faster route.", "Ahora vas por la ruta más rápida.")) }
     }
 
@@ -1908,6 +1939,7 @@ final class AppModel {
         guidance = nil
         updateNavigationState()
         updateHealth()
+        liveActivity.routeChanged()
         updateCompanion()
         provider?.guideFromLastFix()
     }
@@ -1919,7 +1951,7 @@ final class AppModel {
         if left < 100 || snapshot.state == .rerouting { return monitor.withdrawOffer() }
         // The new turn has to show early enough to be ridden calmly.
         let notice = max(200, (provider?.lastFix?.sample.speed ?? 0) * 15)
-        if switchesToFasterRoutes, left < notice { fasterOfferUnanswered() }
+        if switchesToFasterRoutes, monitor.offerIsPresented, left < notice { fasterOfferUnanswered() }
     }
 
     /// On disk only for a rider who asked for interrupted rides to be resumed.
@@ -2215,12 +2247,30 @@ final class AppModel {
             startStatus = .blocked("This route is more than two minutes old. Recalculate before starting.")
             return
         }
+        if let problem = locationAccessProblem() {
+            startStatus = .blocked(problem)
+            return
+        }
+        if locationAuthorization() == .notDetermined {
+            let waiting = StartStatus.blocked("Location finds your position for navigation. Allow it in the iOS request to continue.")
+            startStatus = waiting
+            askForLocation(toResume: { [weak self] in self?.startNavigation() }, while: { [weak self] in self?.startStatus == waiting })
+            return
+        }
         startStatus = .checking
         provider.checkStart(proposal.handle) { [weak self] check in
             guard let self, self.proposal?.handle == proposal.handle, case .preview = self.stage,
                   startStatus == .checking, !self.previewExpired else { return }
             switch check {
             case .ready:
+                if let problem = locationAccessProblem() {
+                    startStatus = .blocked(problem)
+                    return
+                }
+                guard locationAuthorization() != .notDetermined else {
+                    startStatus = .blocked("Location access is needed. Tap Start to request it again.")
+                    return
+                }
                 commitStart(proposal, pending: pending)
             case .noCurrentFix:
                 startStatus = .blocked("No current GPS fix. Move to open sky and tap Start again.")
@@ -2412,6 +2462,33 @@ final class AppModel {
         asksAboutFreeRide = freeRideMessage == nil
     }
 
+    func continueFreeRideLocationRequest() {
+        asksForFreeRideLocation = false
+        let message = freeRideMessage
+        askForLocation(toResume: { [weak self] in self?.askAboutFreeRide() },
+                       while: { [weak self] in self?.stage == .choosing && self?.freeRideMessage == message })
+    }
+
+    func askForLocation(toResume resume: @escaping () -> Void, while isWanted: @escaping () -> Bool) {
+        waitingForLocation = (isWanted, resume)
+        askForLocation()
+    }
+
+    func locationAnswered() {
+        guard locationAuthorization() != .notDetermined, let waiting = waitingForLocation else { return }
+        waitingForLocation = nil
+        if waiting.isWanted() { waiting.resume() }
+    }
+
+    func locationServicesRefreshed(previous: String?) {
+        let updated = locationAccessProblem() ?? "Location access changed. Try again."
+        func matches(_ message: String) -> Bool { message == previous || message == Self.checkingLocationServices }
+        if case .failed(let pending, let message) = stage, matches(message) { stage = .failed(pending, updated) }
+        if let message = freeRideMessage, matches(message) { freeRideMessage = updated }
+        if case .blocked(let message) = startStatus, matches(message) { startStatus = .blocked(updated) }
+        if let message = loop.message, matches(message) { loop.unavailable(updated) }
+    }
+
     /// Out without a destination: recording, the map and the group, but no directions.
     /// `recording` turns GPS tracks on, for later rides too.
     func startFreeRide(recording: Bool = false) {
@@ -2441,13 +2518,12 @@ final class AppModel {
         if mode == .simulation { return "Turn off Simulation mode first." }
         // Starting would close its recording for good.
         if recoveryOffer != nil { return "Resume or discard your unfinished ride first." }
-        switch locationAuthorization() {
-        case .denied, .restricted: return "Location access is off. Enable it in Settings > ClusterNav > Location."
-        case .notDetermined:
-            locationManager.requestWhenInUseAuthorization()
-            return "Allow location access when asked, then try again."
-        default: return nil
+        if let problem = locationAccessProblem() { return problem }
+        if locationAuthorization() == .notDetermined {
+            asksForFreeRideLocation = true
+            return "Location is needed to show your position and speed on a ride."
         }
+        return nil
     }
 
     var isRecording: Bool { tracks.isRecording || history.isRecording }
@@ -2463,10 +2539,6 @@ final class AppModel {
         liveActivity.end()
         stage = .choosing
         group.leave()
-        // Straight to what was recorded, if anything was.
-        if history.rides.contains(where: { $0.id == ride.id }) || tracks.tracks.contains(where: { $0.id == ride.id }) {
-            selectedTab = .history
-        }
         updateHealth()
     }
 
@@ -2777,7 +2849,26 @@ final class AppModel {
         return provider?.riddenLine
     }
 
-    private func receive(_ snapshot: NavigationSnapshot) {
+    private func guidancePositionIsEligible(_ fix: AdmittedFix?, measured: MonotonicInstant?) -> Bool {
+        guard let fix, let measured, measured <= clock.now, fix.measuredAt <= clock.now,
+              clock.now < measured + RideHealthEvaluator.maxMeasurementAge,
+              clock.now < fix.measuredAt + RideHealthEvaluator.maxMeasurementAge,
+              clock.now < fix.expiresAt, fix.sample.horizontalAccuracy.isFinite,
+              (0...RideHealthEvaluator.maxGuidanceAccuracy).contains(fix.sample.horizontalAccuracy) else { return false }
+        return true
+    }
+
+    private func receive(_ incoming: NavigationSnapshot) {
+        var snapshot = incoming
+        if mode == .live, snapshot.state == .active,
+           !guidancePositionIsEligible(provider?.lastFix, measured: snapshot.measurementAt) {
+            if snapshot.measurementAt == nil { snapshot.state = .noLocation }
+            snapshot.step = nil
+            snapshot.followingStep = nil
+            snapshot.remainingMetres = nil
+            snapshot.remainingSeconds = nil
+            snapshot.destinationETA = nil
+        }
         counters.snapshots += 1
         if case .success = coordinator.receive(snapshot) {
             guidance = snapshot
@@ -2817,6 +2908,7 @@ final class AppModel {
             }
             // After the directions, which would cut it.
             updateBend(snapshot)
+            refreshFasterOffer()
             updateCompanion()
             // This may be the last position for a while, and something has to notice when it is too old.
             scheduleWake()
@@ -2912,36 +3004,28 @@ final class AppModel {
         default: bike.rememberedBikeID == nil ? .notPaired : .down
         }
         let voiceState: RideHealthInput.Voice = !voiceEnabled ? .off : (voice.holdReason.map { [voice] in .held($0, speakerCanHelp: voice.holds.contains(.speakerFallback)) } ?? .ok)
-        var input = RideHealthInput(
+        let input = RideHealthInput(
             phase: phase, position: position, navigationState: navigationState, intent: intent, route: route,
             link: link, delivery: coordinator.delivery, voice: voiceState,
             approaching: routeApproach != nil, isHot: isHot)
-        var next = RideHealthEvaluator.evaluate(input)
-        let guess = isRiding && mode == .live && !arrivalFinalized && next.items.contains { $0.kind == .position }
-            ? provider?.estimate(at: clock.now) : nil
-        input.estimating = guess != nil
-        if guess != nil { next = RideHealthEvaluator.evaluate(input) }
-        if !next.estimating { showEstimate(nil) } else { showEstimate(guess) }
+        let next = RideHealthEvaluator.evaluate(input)
         if next != health { health = next }
         voice.setEligible(isRiding && health.directionEligible)
+        if health.directionEligible { refreshFasterOffer() } else { monitor.setRoutineVisibility(false) }
+        announceLostPosition()
     }
 
-    /// One early spoken warning for each turn, and word when the guessing stops.
-    private func showEstimate(_ new: GuidanceEstimate?) {
-        let had = estimate != nil
-        if had != (new != nil) { record(.estimate(on: new != nil)) }
-        if new != estimate { estimate = new }
-        guard let new else {
-            let hasFix = provider?.lastFix.map { clock.now < $0.expiresAt } ?? false
-            if had, isRiding, !arrivalFinalized, health.estimating, !hasFix, guidance.map({ !isCurrent($0) }) ?? true {
-                voice.announce(SpokenLine("Directions are paused until GPS is back.", "Indicaciones en pausa hasta que vuelva el GPS."), aboutRoute: true)
-            }
-            estimateWarned = nil
+    /// Said once for each gap that lasts: without an arrow the rider may not notice that directions have stopped.
+    private func announceLostPosition() {
+        guard isRiding, mode == .live, !arrivalFinalized, guidance != nil, health.items.contains(where: { $0.kind == .position }) else {
+            (positionLostAt, saidPositionLost) = (nil, false)
             return
         }
-        guard new.isNear || new.step.distanceMetres <= 500, estimateWarned != new.step.sequence else { return }
-        estimateWarned = new.step.sequence
-        voice.announce(new.spokenWarning, aboutRoute: true)
+        let lost = positionLostAt ?? clock.now
+        positionLostAt = lost
+        guard !saidPositionLost, clock.now >= lost + Self.lostPositionNotice else { return }
+        saidPositionLost = true
+        voice.announce(SpokenLine("Directions are paused until GPS is back.", "Indicaciones en pausa hasta que vuelva el GPS."), aboutRoute: true)
     }
 
     private func isCurrent(_ snapshot: NavigationSnapshot) -> Bool {
@@ -2959,7 +3043,7 @@ final class AppModel {
         if isRiding, let measured = guidance?.measurementAt {
             let expiry = measured + RideHealthEvaluator.maxMeasurementAge
             if expiry > clock.now { deadlines.append(expiry) }
-            if estimate != nil { deadlines.append(clock.now + .seconds(1)) }
+            if let positionLostAt, !saidPositionLost { deadlines.append(positionLostAt + Self.lostPositionNotice) }
         }
         guard let earliest = deadlines.min() else {
             wake?.cancel()
@@ -3179,6 +3263,7 @@ final class AppModel {
 
     /// Sends the status packet now (with custom values when enabled).
     func sendStatusNow() {
+        guard !diagnosticsLocked else { return }
         coordinator.phoneStatus = customStatusEnabled ? customPhoneStatus : currentPhoneStatus()
         coordinator.sendStatusNow()
     }

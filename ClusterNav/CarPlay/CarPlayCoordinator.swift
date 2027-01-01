@@ -144,7 +144,13 @@ final class CarPlayCoordinator: CarPlaySurfaceDelegate {
         let traffic = model.trafficDelay
         if state.crash != lastCrash {
             lastCrash = state.crash
-            surface.updateCrashAlert(state.crash)
+            let alert = state.crash.map { crash in
+                if model.crashWatch.incident?.id == crash.id, model.crashWatch.incident?.phase == .emergency {
+                    return CompanionCrashAlert(id: crash.id, text: "Possible crash. Check the phone when safe for emergency options.")
+                }
+                return crash
+            }
+            surface.updateCrashAlert(alert)
         }
         _ = model.lastFixTime
         let line = routeLine()
@@ -194,7 +200,7 @@ final class CarPlayCoordinator: CarPlaySurfaceDelegate {
         if let error, error != lastError {
             surface.showNavigationAlert(urgent: false) { [weak self] in
                 guard let self, connected, case .failed(_, let current) = model.stage, current == error else { return nil }
-                return current
+                return "Route unavailable. Try again when stopped."
             }
         }
         lastError = error

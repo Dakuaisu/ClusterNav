@@ -53,6 +53,19 @@ final class SystemCrashNotifications: NSObject, CrashNotificationClient, CrashNo
         }
     }
 
+    func permissionStatus(_ completion: @escaping @MainActor @Sendable (Bool?) -> Void) {
+        center.getNotificationSettings { settings in
+            let allowed: Bool?
+            switch settings.authorizationStatus {
+            case .notDetermined: allowed = nil
+            case .denied: allowed = false
+            case .authorized, .provisional, .ephemeral: allowed = settings.alertSetting == .enabled
+            @unknown default: allowed = nil
+            }
+            Task { @MainActor in completion(allowed) }
+        }
+    }
+
     func post(incident: UUID) { gate.post(incident) }
     func clear(incident: UUID) { gate.clear(incident) }
 

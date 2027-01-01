@@ -51,7 +51,7 @@ struct LockScreenActionTests {
         h.wait(6)
         await h.model.liveActivity.settle()
         let paused = try #require(sink.staleDates.last)
-        #expect(sink.updatedStates.last?.headline == "Paused" && paused == nil)
+        #expect(sink.updatedStates.last?.headline == "Guidance unavailable" && paused == nil)
         for _ in 0..<10 {
             h.wait(5)
             h.model.foregroundSafetyCheck()
@@ -164,7 +164,7 @@ struct LockScreenActionTests {
         h.wait(6)
         await h.model.liveActivity.settle()
         let expired = try #require(sink.staleDates.last)
-        #expect(sink.updatedStates.last?.detail.hasPrefix("GPS lost") == true && expired == nil)
+        #expect(sink.updatedStates.last?.detail.hasPrefix("Guidance paused") == true && expired == nil)
     }
 
     @Test func aRideWithoutADestinationIsShownInOneGo() async {
@@ -208,5 +208,23 @@ struct LockScreenActionTests {
         var state = RideActivityAttributes.ContentState(symbol: "arrow.up", headline: "300 m", detail: "", arrival: nil, remaining: "", warning: false)
         state.actions = .init(blocksRoad: true, skipsStop: nil)
         #expect(state.expired.actions == nil)
+    }
+
+    @Test func ineligibleActivityCannotPublishTurnActions() async throws {
+        let timers = ManualRideTimers(clock: ManualClock()), sink = FakeActivitySink()
+        let activity = RideLiveActivity(enabled: true, sink: sink, timers: timers, now: { timers.clock.wallNow })
+        activity.start(destination: "Office")
+        let snapshot = NavigationSnapshot(session: SessionID(), generation: RouteGeneration(0), observedAt: timers.clock.now,
+                                          state: .active, step: GuidanceStep(maneuver: .turnLeft, distanceMetres: 300))
+        let health = RideHealthEvaluator.evaluate(RideHealthInput(
+            phase: .navigating, position: .measured(age: .seconds(5), accuracy: 5), navigationState: .active,
+            intent: .clear(.noSession), route: .ok, link: .ready, delivery: .guidanceSubmitted, voice: .ok))
+        activity.update(snapshot, health: health, linkReady: true, staleDate: nil,
+                        actions: .init(blocksRoad: true, skipsStop: UUID()))
+        await activity.settle()
+        let shown = try #require(sink.updatedStates.last)
+        #expect(shown.headline == "Guidance unavailable")
+        #expect(shown.actions == nil && shown.arrival == nil && shown.remaining.isEmpty)
+        #expect(shown.symbol == "exclamationmark.triangle")
     }
 }

@@ -14,6 +14,7 @@ final class GarageStore {
         var bikes: [GarageBike] = []
         var selectedBikeID: UUID?
         var pending: Pending?
+        var confirmedServices: Set<UUID>?
     }
 
     static let maxBikes = 8
@@ -55,8 +56,14 @@ final class GarageStore {
 
     func dueCount(now: Date) -> Int {
         bikes.reduce(0) { count, bike in
-            count + bike.serviceItems.filter { $0.status(odometerKm: estimatedOdometer(for: bike.id) ?? bike.odometerKm, now: now) != .fine }.count
+            count + bike.serviceItems.filter {
+                isServiceBaselineKnown($0.id) && $0.status(odometerKm: estimatedOdometer(for: bike.id) ?? bike.odometerKm, now: now) != .fine
+            }.count
         }
+    }
+
+    func isServiceBaselineKnown(_ service: UUID) -> Bool {
+        contents.confirmedServices?.contains(service) == true
     }
 
     private func open() {
@@ -186,12 +193,15 @@ final class GarageStore {
     }
 
     @discardableResult
-    func addBike(_ bike: GarageBike) -> Bool {
+    func addBike(_ bike: GarageBike, baselineConfirmed: Bool = true) -> Bool {
         change { value in
             guard value.bikes.count < Self.maxBikes, !value.bikes.contains(where: { $0.id == bike.id }),
                   bike.odometerKm.isFinite, bike.odometerKm >= 0, bike.fuelEntries.count <= Self.maxFuelEntries,
                   bike.serviceItems.count <= Self.maxServiceItems else { return false }
             value.bikes.append(bike)
+            if baselineConfirmed {
+                value.confirmedServices = (value.confirmedServices ?? []).union(bike.serviceItems.map(\.id))
+            }
             if value.selectedBikeID == nil { value.selectedBikeID = bike.id }
             return true
         }
@@ -211,6 +221,7 @@ final class GarageStore {
         guard flush() else { return false }
         return change { value in
             guard let index = value.bikes.firstIndex(where: { $0.id == id }) else { return false }
+            value.confirmedServices?.subtract(value.bikes[index].serviceItems.map(\.id))
             value.bikes.remove(at: index)
             if value.selectedBikeID == id { value.selectedBikeID = value.bikes.first?.id }
             return true
@@ -274,28 +285,31 @@ final class GarageStore {
             guard let bike = value.bikes.firstIndex(where: { $0.id == id }),
                   let item = value.bikes[bike].serviceItems.firstIndex(where: { $0.id == service }) else { return false }
             value.bikes[bike].serviceItems.remove(at: item)
+            value.confirmedServices?.remove(service)
             return true
         }
     }
 
     @discardableResult
-    func addService(_ item: ServiceItem, to id: UUID) -> Bool {
+    func addService(_ item: ServiceItem, to id: UUID, baselineConfirmed: Bool = true) -> Bool {
         change { value in
             guard let index = value.bikes.firstIndex(where: { $0.id == id }),
                   value.bikes[index].serviceItems.count < Self.maxServiceItems else { return false }
             value.bikes[index].serviceItems.append(item)
+            if baselineConfirmed { value.confirmedServices = (value.confirmedServices ?? []).union([item.id]) }
             return true
         }
     }
 
     @discardableResult
-    func completeService(_ service: UUID, on id: UUID, now: Date) -> Bool {
-        guard flush() else { return false }
+    func completeService(_ service: UUID, on id: UUID, now: Date, odometer: Double? = nil) -> Bool {
+        guard odometer.map({ $0.isFinite && $0 >= 0 }) ?? true, flush() else { return false }
         return change { value in
             guard let bike = value.bikes.firstIndex(where: { $0.id == id }),
                   let item = value.bikes[bike].serviceItems.firstIndex(where: { $0.id == service }) else { return false }
-            value.bikes[bike].serviceItems[item].lastDoneKm = value.bikes[bike].odometerKm
+            value.bikes[bike].serviceItems[item].lastDoneKm = odometer ?? value.bikes[bike].odometerKm
             value.bikes[bike].serviceItems[item].lastDoneAt = now
+            value.confirmedServices = (value.confirmedServices ?? []).union([service])
             return true
         }
     }

@@ -76,8 +76,7 @@ final class AppReplayRunner {
     func run(_ events: [Event]) -> [String] {
         for event in events {
             apply(event)
-            let extra = (model.estimate.map { " estimate=\($0.isNear ? "near" : "\($0.step.distanceMetres)m")" } ?? "")
-                + (model.routeApproach.map { " back=\($0.compass)" } ?? "")
+            let extra = (model.routeApproach.map { " back=\($0.compass)" } ?? "")
                 + (model.group.isActive ? " group=\(model.group.connection)" : "")
                 + (offlineMaps ? " local=\(local.queries.count)" : "")
             log.append("\(event): \(stageName) health=\(model.health.directionEligible ? "go" : "paused") "

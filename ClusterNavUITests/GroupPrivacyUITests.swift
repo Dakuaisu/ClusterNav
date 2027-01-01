@@ -26,7 +26,7 @@ final class GroupPrivacyUITests: XCTestCase {
         XCTAssertTrue(field.isHittable)
         XCTAssertNotEqual(field.value as? String, "private invitation text")
         let start = app.buttons["startGroupButton"]
-        for _ in 0..<5 where !start.isHittable { app.swipeDown() }
+        for _ in 0..<5 where !start.isHittable { app.swipeUp() }
         XCTAssertTrue(start.isHittable)
         start.tap()
         if allow.waitForExistence(timeout: 5) { allow.tap() }
@@ -34,6 +34,7 @@ final class GroupPrivacyUITests: XCTestCase {
         for _ in 0..<6 where !leave.isHittable { app.swipeUp() }
         XCTAssertTrue(leave.isHittable)
         leave.tap()
+        app.alerts["Leave the group?"].buttons["Leave"].firstMatch.tap()
         let options = app.buttons["options-Rejoin your last group"]
         for _ in 0..<6 where !options.isHittable { app.swipeDown() }
         XCTAssertTrue(options.waitForExistence(timeout: 10))

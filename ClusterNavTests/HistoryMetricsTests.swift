@@ -104,6 +104,15 @@ struct HistoryMetricsTests {
         #expect(speed.samples[2].segment != speed.samples[3].segment)
         #expect(speed.samples[3].segment != speed.samples[4].segment)
         #expect(elevation.samples[1].segment != elevation.samples[2].segment)
+        #expect(speed.nearestIndex(to: start.addingTimeInterval(0.5)) != nil)
+        #expect(speed.nearestIndex(to: start.addingTimeInterval(2)) == nil, "a missing speed reading is a gap")
+        #expect(speed.nearestIndex(to: start.addingTimeInterval(6)) == nil, "a recording gap has no reading")
+        #expect(speed.nearestIndex(to: start.addingTimeInterval(3)) != nil, "an actual reading remains selectable")
+        let gap = speed.gap(at: start.addingTimeInterval(2))
+        #expect(gap?.previous.timestamp == start.addingTimeInterval(1))
+        #expect(gap?.next.timestamp == start.addingTimeInterval(3))
+        #expect(speed.gap(at: start.addingTimeInterval(1)) == nil)
+        #expect(speed.gap(at: start.addingTimeInterval(3)) == nil)
     }
 
     @Test func denseChartsBoundMarksButScrubEveryOriginalReading() throws {

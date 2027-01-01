@@ -15,11 +15,20 @@ struct OfflineMapsView: View {
         @Bindable var packs = model.packs
         List {
             problems
-            if !packs.installed.isEmpty { installed }
+            if packs.problem == nil, packs.installed.isEmpty {
+                Section("On this iPhone") { Text("No offline regions on this iPhone.").foregroundStyle(.secondary) }
+                    .listRowBackground(RideTheme.card)
+            } else if !packs.installed.isEmpty { installed }
+            if packs.problem == nil, !packs.isFetchingList, packs.catalogue != nil, packs.offered.isEmpty, packs.installed.isEmpty {
+                Section { Text("No regions are available in this list.").foregroundStyle(.secondary) }
+                    .listRowBackground(RideTheme.card)
+            }
             ForEach(packs.offered, id: \.group) { group in
                 Section(group.group) {
                     ForEach(group.regions) { region in
-                        PackRow(id: region.id, name: region.name, bytes: Self.size(region), needsNewerApp: region.needsNewerApp, refuse: refuse)
+                        PackRow(id: region.id, name: region.name, bytes: Self.size(region),
+                                requiredSpace: Self.requiredSpace(mapBytes: region.map?.bytes ?? 0, routingBytes: region.routing?.bytes ?? 0),
+                                needsNewerApp: region.needsNewerApp, refuse: refuse)
                     }
                 }
             }
@@ -30,7 +39,7 @@ struct OfflineMapsView: View {
             } header: {
                 Text("Storage")
             } footer: {
-                Text("Downloads use Wi-Fi unless you allow mobile data, and wait while Low Data Mode is on. They carry on with the phone locked. Changing this doesn't affect a download that has already begun. Offline maps are left out of backups.")
+                Text("Downloads use Wi-Fi unless you allow mobile data, and wait while Low Data Mode is on. They carry on with the phone locked. Changing this doesn't affect a download that has already begun. Extra space is needed for unpacking and 200 MB spare. Opening the list tells the host your internet address; downloads also identify the selected region. Offline maps are left out of backups.")
             }
             .listRowBackground(RideTheme.card)
             credit
@@ -58,7 +67,7 @@ struct OfflineMapsView: View {
     @ViewBuilder private var problems: some View {
         if let problem = packs.problem {
             Section {
-                Text(problem).foregroundStyle(.orange).accessibilityIdentifier("packsProblemLabel")
+                Text(problem).foregroundStyle(RideTheme.warning).accessibilityIdentifier("packsProblemLabel")
                 if packs.needsRemovingAll {
                     Button("Remove all offline maps", role: .destructive) { packs.removeAll() }.accessibilityIdentifier("packsRemoveAllButton")
                 }
@@ -75,7 +84,7 @@ struct OfflineMapsView: View {
                 .listRowBackground(RideTheme.card)
             } else if let message {
                 Section {
-                    Text(message).foregroundStyle(packs.catalogue == nil ? .orange : .secondary).accessibilityIdentifier("packsListLabel")
+                    Text(message).foregroundStyle(packs.catalogue == nil ? RideTheme.warning : .secondary).accessibilityIdentifier("packsListLabel")
                     if packs.listProblem != .newerApp {
                         Button("Try again") { packs.refreshCatalogue() }.accessibilityIdentifier("packsRetryListButton")
                     }
@@ -121,6 +130,10 @@ struct OfflineMapsView: View {
 
     static func size(_ region: PackRegion) -> Int { (region.map?.bytes ?? 0) + (region.routing?.bytes ?? 0) }
 
+    static func requiredSpace(mapBytes: Int, routingBytes: Int) -> Int64 {
+        Int64(mapBytes) + Int64(routingBytes) * 2 + 200_000_000
+    }
+
     /// For Ride settings: "None", or "2 regions · 310 MB".
     static func summary(_ regions: [PackManifest.Region]) -> String {
         guard !regions.isEmpty else { return "None" }
@@ -140,7 +153,8 @@ struct OfflineMapsView: View {
     /// What a region is doing. Nil when there is nothing to say beside its size.
     static func caption(_ status: PackStatus, heldBack: String?) -> String? {
         switch status {
-        case .available, .installed: nil
+        case .available: nil
+        case .installed(let update): update ? "Ready · Update available" : "Ready"
         case .downloading(0, _): heldBack ?? "Starting…"
         case .downloading(let received, let total): ["\(percent(received, of: total))%", heldBack ?? "of \(Format.bytes(Int64(total)))"].joined(separator: heldBack == nil ? " " : " · ")
         case .stopped(let received, let total): "Stopped at \(percent(received, of: total))%"
@@ -174,6 +188,7 @@ private struct PackRow: View {
     let bytes: Int
     /// What of it is on the phone. Nil for a region that isn't.
     var detail: String?
+    var requiredSpace: Int64?
     let needsNewerApp: Bool
     let refuse: (String?) -> Void
     var remove: (() -> Void)?
@@ -186,9 +201,14 @@ private struct PackRow: View {
         layout {
             VStack(alignment: .leading, spacing: 4) {
                 Text(name)
-                if status == .available || detail != nil || isFailed { note(detail ?? Format.bytes(Int64(bytes))) }
+                if status == .available || detail != nil || isFailed {
+                    note(detail ?? "Download \(Format.bytes(Int64(bytes)))")
+                }
+                if status == .available, let requiredSpace {
+                    note("Needs \(Format.bytes(requiredSpace)) free, including unpacking and 200 MB spare.")
+                }
                 if let caption = OfflineMapsView.caption(status, heldBack: model.packs.heldBack(id)) {
-                    isFailed ? note(caption).foregroundStyle(.orange) : note(caption)
+                    isFailed ? note(caption).foregroundStyle(RideTheme.warning) : note(caption)
                 }
                 if needsNewerApp { note("Needs a newer version of ClusterNav.") }
                 if case .downloading(let received, let total) = status {

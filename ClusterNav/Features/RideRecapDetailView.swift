@@ -52,7 +52,7 @@ struct RideRecapDetailView: View {
                         Label(Self.status(track), systemImage: track.endedAt == nil || !track.complete
                               ? "exclamationmark.circle" : "checkmark.circle")
                             .font(.subheadline.weight(.medium))
-                            .foregroundStyle(track.endedAt == nil || !track.complete ? Color.orange : Color.secondary)
+                            .foregroundStyle(track.endedAt == nil || !track.complete ? RideTheme.warning : Color.secondary)
                     }
 
                     VStack(alignment: .leading, spacing: RideRecapStyle.elementSpacing) {
@@ -64,7 +64,7 @@ struct RideRecapDetailView: View {
                                 .recapMapInset()
                         }
                         if geometry.segments.count > 1 {
-                            Text("Separate lines and points show the recorded segments; gaps are not connected.")
+                            Text("GPS was lost during this ride, so the line has gaps.")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
@@ -72,12 +72,52 @@ struct RideRecapDetailView: View {
 
                     VStack(alignment: .leading, spacing: RideRecapStyle.elementSpacing) {
                         RideRecapStats(
-                            distance: geometry.distance.map { Format.distance($0) } ?? "Not enough points",
+                            distance: geometry.distance.map { Format.distance($0) } ?? "Not recorded",
                             elapsed: Self.elapsed(track),
                             average: speeds.averageKmh.map { String(format: "%.1f km/h", $0) } ?? "Not recorded",
                             maximum: speeds.maximumKmh.map { String(format: "%.1f km/h", $0) } ?? "Not recorded")
                             .recapCard()
-                        Text("Distance is estimated from GPS within each segment, not the bike's odometer. Elapsed time includes any stops. Average speed includes recorded stops. An unfinished or incomplete track may be missing part of the ride.")
+                        Text("Distance is estimated from GPS, not the bike's odometer. Time and average speed include stops. An incomplete recording may be missing part of the ride.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    VStack(alignment: .leading, spacing: RideRecapStyle.elementSpacing) {
+                        Button {
+                            pictureTrack = track
+                        } label: {
+                            Label("Share as a picture", systemImage: "photo")
+                        }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .disabled(track.pointCount < 2)
+                        .accessibilityIdentifier("shareAsPictureButton")
+                        Button {
+                            sharingTrack = track
+                        } label: {
+                            Label("Export GPX", systemImage: "square.and.arrow.up")
+                                .frame(minHeight: RideRecapStyle.controlHeight)
+                        }
+                        .disabled(track.pointCount == 0)
+                        .accessibilityIdentifier("exportTrackButton")
+                        Button {
+                            choosingEnds = true
+                        } label: {
+                            Label("Save as a route to ride again", systemImage: "arrow.clockwise")
+                                .frame(minHeight: RideRecapStyle.controlHeight)
+                        }
+                        .disabled(track.endedAt == nil || track.pointCount < 2 || savingRoute)
+                        .accessibilityIdentifier("saveTrackAsRouteButton")
+                        .alert("Leave out the start and end?", isPresented: $choosingEnds) {
+                            Button("Leave out at least 500 m at each end") { save(track, hidingEnds: true) }
+                            Button("Save the whole ride") { save(track, hidingEnds: false) }
+                            Button("Cancel", role: .cancel) {}
+                        } message: {
+                            Text("The saved route is a separate local copy. It remains if you delete this recap. Hiding the ends does not make it anonymous.")
+                        }
+                        Text(savedRoute?.message ?? "Your own rides work as routes without any connection.")
+                            .font(.footnote)
+                            .foregroundStyle(savedRoute?.isSaved == false ? RideTheme.warning : Color.secondary)
+                        Text("Exported copies can be shared and remain wherever you save them, even after this recap is deleted.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -97,46 +137,6 @@ struct RideRecapDetailView: View {
                             }
                             .padding(.top, RideRecapStyle.elementSpacing)
                         }
-                    }
-
-                    VStack(alignment: .leading, spacing: RideRecapStyle.elementSpacing) {
-                        Button {
-                            pictureTrack = track
-                        } label: {
-                            Label("Share as a picture", systemImage: "photo")
-                                .frame(minHeight: RideRecapStyle.controlHeight)
-                        }
-                        .disabled(track.pointCount < 2)
-                        .accessibilityIdentifier("shareAsPictureButton")
-                        Button {
-                            sharingTrack = track
-                        } label: {
-                            Label("Export GPX", systemImage: "square.and.arrow.up")
-                        }
-                        .buttonStyle(PrimaryButtonStyle())
-                        .disabled(track.pointCount == 0)
-                        .accessibilityIdentifier("exportTrackButton")
-                        Button {
-                            choosingEnds = true
-                        } label: {
-                            Label("Save as a route to ride again", systemImage: "arrow.clockwise")
-                                .frame(minHeight: RideRecapStyle.controlHeight)
-                        }
-                        .disabled(track.endedAt == nil || track.pointCount < 2 || savingRoute)
-                        .accessibilityIdentifier("saveTrackAsRouteButton")
-                        .alert("Leave out the start and end?", isPresented: $choosingEnds) {
-                            Button("Leave out at least 500 m at each end") { save(track, hidingEnds: true) }
-                            Button("Save the whole ride") { save(track, hidingEnds: false) }
-                            Button("Cancel", role: .cancel) {}
-                        } message: {
-                            Text("Useful when the ride began or ended in a driveway or car park.")
-                        }
-                        Text(savedRoute?.message ?? "Your own rides work as routes without any connection.")
-                            .font(.footnote)
-                            .foregroundStyle(savedRoute?.isSaved == false ? Color.orange : Color.secondary)
-                        Text("Exported copies can be shared and remain wherever you save them, even after this recap is deleted.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
                     }
 
                     DisclosureGroup("Recording details") {
@@ -167,7 +167,7 @@ struct RideRecapDetailView: View {
                         Text(metadata.startedAt.formatted(date: .abbreviated, time: .shortened))
                             .font(.title2.weight(.semibold))
                         Label("The recorded GPS track couldn't be read.", systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(RideTheme.warning)
                     }
                 } else {
                     Text("This ride is no longer available.").foregroundStyle(.secondary)
@@ -196,10 +196,10 @@ struct RideRecapDetailView: View {
                     }
                 }
                 if let problem = model.history.problem {
-                    Text(problem).font(.footnote).foregroundStyle(.orange)
+                    Text(problem).font(.footnote).foregroundStyle(RideTheme.warning)
                 }
                 if let problem = model.tracks.problem {
-                    Text(problem).font(.footnote).foregroundStyle(.orange)
+                    Text(problem).font(.footnote).foregroundStyle(RideTheme.warning)
                 }
             }
             .frame(maxWidth: RideRecapStyle.contentWidth, alignment: .leading)
@@ -248,7 +248,7 @@ struct RideRecapDetailView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This stops recording this track if it is still in progress. The ride summary and exported copies are not deleted.")
+            Text("This stops recording this track if it is still in progress. The ride summary, separately saved routes and exported copies are not deleted.")
         }
         .alert("Delete this ride summary?", isPresented: $confirmingSummaryDelete) {
             Button("Delete ride summary", role: .destructive) {
@@ -260,7 +260,7 @@ struct RideRecapDetailView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This stops recording this summary if the ride is still in progress. The GPS track and exported copies are not deleted.")
+            Text("This stops recording this summary if the ride is still in progress. The GPS track, separately saved routes and exported copies are not deleted.")
         }
         .fileExporter(isPresented: $showingExporter, document: exportDocument,
                       contentTypes: [RideRecapGPXDocument.contentType], defaultFilename: "ClusterNav-ride.gpx") { result in
@@ -313,7 +313,7 @@ struct RideRecapDetailView: View {
 
             Label(unreadableTrack ? "The recorded GPS track couldn't be read."
                   : "No GPS track is available for this ride.", systemImage: "location.slash")
-                .foregroundStyle(unreadableTrack ? Color.orange : Color.secondary)
+                .foregroundStyle(unreadableTrack ? RideTheme.warning : Color.secondary)
         }
     }
 
@@ -384,12 +384,12 @@ private struct RideRecapStats: View {
                 Grid(alignment: .leading, horizontalSpacing: RideRecapStyle.sectionSpacing,
                      verticalSpacing: RideRecapStyle.horizontalPadding) {
                     GridRow(alignment: .top) {
-                        RideRecapStat(title: "GPS distance", value: distance)
-                        RideRecapStat(title: "Elapsed time", value: elapsed)
+                        RideRecapStat(title: "Estimated GPS distance", value: distance)
+                        RideRecapStat(title: "Elapsed including stops", value: elapsed)
                     }
                     GridRow(alignment: .top) {
-                        RideRecapStat(title: "Average speed", value: average)
-                        RideRecapStat(title: "Max speed", value: maximum)
+                        RideRecapStat(title: "Average recorded speed", value: average)
+                        RideRecapStat(title: "Maximum recorded speed", value: maximum)
                     }
                 }
                 .fixedSize(horizontal: true, vertical: false)
@@ -401,10 +401,10 @@ private struct RideRecapStats: View {
 
     private var singleColumn: some View {
         VStack(alignment: .leading, spacing: RideRecapStyle.horizontalPadding) {
-            RideRecapStat(title: "GPS distance", value: distance)
-            RideRecapStat(title: "Elapsed time", value: elapsed)
-            RideRecapStat(title: "Average speed", value: average)
-            RideRecapStat(title: "Max speed", value: maximum)
+            RideRecapStat(title: "Estimated GPS distance", value: distance)
+            RideRecapStat(title: "Elapsed including stops", value: elapsed)
+            RideRecapStat(title: "Average recorded speed", value: average)
+            RideRecapStat(title: "Maximum recorded speed", value: maximum)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -502,7 +502,7 @@ private struct RideRecapExportSheet: View {
                                  : "No recorded GPS points are available to share.")
                                 .foregroundStyle(.secondary)
                         } else {
-                            RideRecapMap(geometry: preview.geometry)
+                            RideRecapMap(geometry: preview.geometry, endsHidden: preview.hidesEnds)
                                 .recapMapInset()
                         }
                         LabeledContent("Points in the file", value: "\(preview.track.pointCount) of \(track.pointCount)")
@@ -522,7 +522,7 @@ private struct RideRecapExportSheet: View {
                             .foregroundStyle(.secondary)
                     }
 
-                    Text("The file contains these precise coordinates, their timestamps and GPS accuracy. It may also include available speed, altitude, course and navigation and dashboard data, including turn distances, states and reasons for clearing the dashboard. Anyone you share it with can see where and when you travelled; hiding the ends does not change remaining timestamps. Road names and IDs are not exported.")
+                    Text("The file contains these precise coordinates, their timestamps and GPS accuracy. It may also include available speed, altitude, course and navigation and dashboard data, including turn distances, states and reasons for clearing the dashboard. Anyone you share it with can see where and when you travelled; hiding the ends does not change remaining timestamps or make the ride anonymous. Road names and IDs are not exported. Saved or shared copies remain after you delete this recap.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
 

@@ -20,7 +20,7 @@ struct StopSuggestionsView: View {
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("stopKindPicker")
                 } footer: {
-                    Text("Asks Apple Maps for places near this route\(model.isRiding ? ", up to 30 km ahead," : "") and for the travel time through each.")
+                    Text("Asks Apple Maps for places near this route\(model.isRiding ? ", up to 30 km ahead" : ""). \(Self.source(followsSavedLine: followsSavedLine)) Fuel, opening hours and safe access aren't checked.")
                 }
 
                 switch model.stopSearch {
@@ -37,7 +37,7 @@ struct StopSuggestionsView: View {
                     }
                 case .failed(let message):
                     Section {
-                        Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                        Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(RideTheme.warning)
                             .accessibilityIdentifier("stopSearchError")
                         Button("Try again") { model.findStops(kind) }
                     }
@@ -74,7 +74,7 @@ struct StopSuggestionsView: View {
                     } header: {
                         Text("Least added time first")
                     } footer: {
-                        Text("Times are Apple Maps estimates for cars. \(model.isRiding ? "Your current route stays until the one to the stop is ready." : "Choosing a stop plans the ride again, to the stop first.")")
+                        Text("\(Self.source(followsSavedLine: followsSavedLine)) \(model.isRiding ? "Your current route stays until the one to the stop is ready." : "Choosing a stop plans the ride again, to the stop first.")")
                     }
                 }
             }
@@ -94,6 +94,16 @@ struct StopSuggestionsView: View {
     }
 
     static func added(_ seconds: Double) -> String {
-        seconds < 30 ? "No extra time" : "Adds \(Format.duration(seconds))"
+        seconds < 60 ? "Adds less than 1 min, estimated" : "Adds \(Format.duration(seconds)), estimated"
+    }
+
+    private var followsSavedLine: Bool {
+        model.isRiding && model.ride?.savedRoute != nil && model.ride?.isFinalLeg == true
+    }
+
+    static func source(followsSavedLine: Bool) -> String {
+        followsSavedLine
+            ? "Added time is an approximation from the distance off the saved line, not an Apple Maps road estimate."
+            : "Added times are Apple Maps road estimates for cars."
     }
 }

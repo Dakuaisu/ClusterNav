@@ -10,6 +10,7 @@ extension SpokenVoice {
 struct VoicePickerView: View {
     @Environment(AppModel.self) private var model
     @State private var voices: [SpokenVoice] = []
+    @State private var loaded = false
 
     static let sample = SpokenLine("In 300 metres, turn left onto MG Road.", "En 300 metros, gira a la izquierda por Calle Mayor.")
 
@@ -21,7 +22,7 @@ struct VoicePickerView: View {
                     Button("Test voice", systemImage: "speaker.wave.2.fill") { model.testVoice(Self.sample) }
                         .accessibilityIdentifier("testVoiceButton")
                     if let reason = model.voice.holdReason {
-                        Label(reason, systemImage: "speaker.slash").foregroundStyle(.orange)
+                        Label(reason, systemImage: "speaker.slash").foregroundStyle(RideTheme.warning)
                     }
                 } footer: {
                     let better = voices.isEmpty || voices.contains { $0.quality > .standard } ? ""
@@ -30,6 +31,16 @@ struct VoicePickerView: View {
                 }
                 Section("Helmet headsets") {
                     Text("Keep your headset firmware current. Check Audio Multitasking in the Sena app or Parallel Audio Streaming in the Cardo app. Cardo says Parallel Audio Streaming may not work properly with some iOS devices.")
+                }
+                if !loaded {
+                    Section { ProgressView("Finding installed voices…") }
+                } else if voices.isEmpty {
+                    Section { Text("No compatible voices found.") }
+                }
+                if loaded, let identifier = model.voiceIdentifier, !voices.contains(where: { $0.id == identifier }) {
+                    Section {
+                        Text("Your selected voice is no longer installed. Another voice is used if available.")
+                    }
                 }
                 ForEach(SpokenVoice.Quality.allCases.reversed(), id: \.self) { quality in
                     let found = voices.filter { $0.quality == quality }.sorted { ($0.language, $0.name) < ($1.language, $1.name) }
@@ -45,12 +56,18 @@ struct VoicePickerView: View {
         .rideListStyle()
         .navigationTitle("Voice")
         .navigationBarTitleDisplayMode(.inline)
-        .task { voices = await SpokenVoice.load() }
+        .task { voices = await SpokenVoice.load(); loaded = true }
         .onDisappear { model.voice.stopSample() }
     }
 
     private static func place(_ language: String) -> String {
         Locale.current.localizedString(forIdentifier: language) ?? language
+    }
+
+    static func selectionSummary(_ identifier: String?, voices: [SpokenVoice]?) -> String {
+        guard let identifier else { return "Automatic" }
+        guard let voices else { return "Finding voice…" }
+        return voices.first { $0.id == identifier }?.name ?? "Selected voice no longer installed"
     }
 
     private func row(_ name: String, detail: String?, id: String?) -> some View {

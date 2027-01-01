@@ -9,14 +9,14 @@ VIDEO OF A REAL RIDE (phone locked, voice, Lock Screen, arrow on the dashboard)
 [OWNER: LINK TO THE VIDEO]
 
 TRY A RIDE WITHOUT MOVING (about 5 minutes)
-1. Open the app and tap Continue twice. Any answer to the location question is fine.
-2. On the Ride tab, tap the gear at the top right. Under Advanced, turn on Simulation mode, then tap Done.
-3. Drag the panel up. Swipe the row of buttons that starts with Home and Work to the left and tap Coords. Enter 12.9716, 77.5946 and tap Use, then Use this destination.
+1. Open the app and tap Continue, then Get started. iOS asks about location only when a feature needs it.
+2. On the Ride tab, tap the gear at the top right. Under Advanced and diagnostics, turn on Simulation mode, then tap Done.
+3. Drag the panel up and tap Coordinates. Enter 12.9716, 77.5946 and tap Use, then Use this destination.
 4. Tap Start. A made-up ride begins and lasts just under 5 minutes.
    - Directions: the card counts down to each turn: left, right, a roundabout, slight left, a U-turn and the arrival.
    - Voice: turn the volume up. Turns are spoken as they come closer.
-   - Live Activity: lock the phone or go to the Home Screen. The next turn counts down on the Lock Screen and in the Dynamic Island for about 30 seconds. Then iOS pauses the app, because a made-up ride uses no GPS, and it shows "Guidance paused". Open the app to carry on.
-5. Tap the red stop button, then End ride. Turn Simulation mode off again under Advanced.
+   - Live Activity: lock the phone or go to the Home Screen. The next turn counts down on the Lock Screen and in the Dynamic Island for about 30 seconds. Then iOS pauses the app, because a made-up ride uses no GPS, and it shows "Guidance unavailable". Open the app to carry on.
+5. Tap the red stop button, then End ride. Turn Simulation mode off again the same way.
 
 WITHOUT A MOTORCYCLE
 All of these are normal:
@@ -46,7 +46,7 @@ Face ID opens the document vault under Bike > Garage > Documents.
 Speed camera warnings are off unless the user turns them on.
 
 TOOLS FOR CHECKING A DASHBOARD
-Ride settings (the gear) > Advanced > Show Diagnostics tab adds a tab with test frames, a Bluetooth console and a checklist, for a parked motorcycle. They send nothing without one.
+Ride settings (the gear) > Advanced and diagnostics > Diagnostics has test frames, a Bluetooth console and a checklist, for a parked motorcycle. They send nothing without one.
 
 HANDLEBAR REMOTES: optional. During a ride a Bluetooth keyboard-style remote can repeat a direction (press N). No media or volume keys are used.
 

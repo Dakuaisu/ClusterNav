@@ -9,10 +9,16 @@ import UIKit
 @MainActor
 @Observable
 final class OfflineMapController {
+    enum Unavailable: Equatable {
+        case position, coverage, unreadable
+    }
+
     private(set) var isShown = false
     /// There is a route, and it can't be drawn on this map.
     private(set) var lineWithheld = false
     private(set) var hostView: UIView?
+    private(set) var unavailable: Unavailable?
+    private(set) var mapNotFollowing = false
 
     @ObservationIgnored var onShownChange: ((Bool) -> Void)?
     @ObservationIgnored var onLongPress: ((Coordinate) -> Void)?
@@ -67,6 +73,7 @@ final class OfflineMapController {
 
     func show(_ scene: OfflineMapScene) {
         self.scene = scene
+        mapNotFollowing = scene.framing == .free
         if lineWithheld != scene.lineWithheld { lineWithheld = scene.lineWithheld }
         evaluate()
         if isShown { surface?.show(scene) }
@@ -95,6 +102,7 @@ final class OfflineMapController {
 
     func evaluate() {
         guard isOnScreen, !isInBackground() else { return }
+        updateUnavailable()
         guard let pack = wanted else {
             guard isShown, goingBack == nil else { return }
             goingBack = timers.schedule(after: signalIsWeak ? OfflineMapSwitch.weakSignalDelay : OfflineMapSwitch.returnDelay) { [weak self] in self?.goBack() }
@@ -104,6 +112,7 @@ final class OfflineMapController {
         goingBack = nil
         guard bringUp(pack) else {
             failed.insert(pack.id)
+            updateUnavailable()
             // Another pack may have the place too. If none has, Apple's map stays, or comes back at once.
             return wanted == nil ? setShown(false) : evaluate()
         }
@@ -163,7 +172,18 @@ final class OfflineMapController {
         guard let current else { return }
         failed.insert(current.id)
         _ = dropSurface()
+        updateUnavailable()
         if wanted == nil { setShown(false) } else { evaluate() }
+    }
+
+    private func updateUnavailable() {
+        guard !isOnline() else { return unavailable = nil }
+        let place = scene.rider?.at ?? scene.place
+        if let pack = OfflineMapSwitch.pack(online: false, place: place, forced: forced, packs: packs) {
+            unavailable = failed.contains(pack.id) ? .unreadable : nil
+        } else {
+            unavailable = place == nil ? .position : .coverage
+        }
     }
 
     private func appearanceChanged(dark: Bool) {

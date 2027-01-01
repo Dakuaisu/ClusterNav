@@ -4,7 +4,7 @@ extension AppModel {
     func refreshWeather() {
         guard weatherAlongRoute, mode == .live, routingIsOnline, weather.isAvailable else { return weather.pause() }
         if isRiding {
-            guard !weatherHasArrived, let context = ride, let ridden = provider?.riddenLine else { return weather.pause() }
+            guard !hasArrived, let context = ride, let ridden = provider?.riddenLine else { return weather.pause() }
             let line = ridden.line
             let points = line.ahead(from: ridden.along, metres: line.length)
             // Right after a change of route the last guidance still belongs to the old one.

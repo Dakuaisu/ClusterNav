@@ -15,7 +15,7 @@ struct ManualChecklistView: View {
             Group {
                 Section {
                     Label("Dashboard checks: parked bike, ignition on, engine off.", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(RideTheme.warning)
                     LinkStatusRow(state: model.bike.state)
                     LockBanner()
                     if let last = model.console.entries.first {
@@ -104,6 +104,8 @@ private struct CheckRow: View {
 }
 
 private struct FlowButtons: View {
+    @Environment(AppModel.self) private var model
+    @State private var pending: BluetoothConsole.Preset?
     let checkID: String
     let steps: [BluetoothConsole.Preset]
     let action: (BluetoothConsole.Preset) -> Void
@@ -111,11 +113,19 @@ private struct FlowButtons: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(steps) { step in
-                Button(step.name) { action(step) }
+                Button(step.name) { pending = step }
                     .buttonStyle(.bordered)
                     .font(.subheadline)
+                    .disabled(model.diagnosticsLocked)
                     .accessibilityIdentifier("checklistSend.\(checkID).\(step.id)")
             }
+        }
+        .alert("Send this experiment?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+               presenting: pending) { preset in
+            Button("Send") { action(preset); pending = nil }
+            Button("Cancel", role: .cancel) { pending = nil }
+        } message: { preset in
+            Text("\(preset.name) sends test bytes to \(preset.target). It may change what the dashboard shows. Use only while parked.")
         }
     }
 }

@@ -199,17 +199,19 @@ struct NextFeaturesTests {
         let writes = transport.writes.count
         h.model.startFreeRide()
         #expect(h.model.stage == .freeRide && h.model.tracks.isRecording && h.spy.requests.isEmpty)
+        #expect(h.model.freeRide?.hasUsableFix == false)
         #expect(h.model.diagnosticsLockReason != nil)
         for i in 0...20 {
             ride(Double(i) * 40)
             h.timers.advance(by: .seconds(4))
         }
         #expect(abs((h.model.freeRide?.metres ?? 0) - 800) < 45)
+        #expect(h.model.freeRide?.hasUsableFix == true)
         #expect(h.model.spokenRideStatus().hasPrefix("You've ridden"))
         #expect(transport.writes.count == writes, "nothing is sent to the dashboard")
         let id = try #require(h.model.freeRide?.id)
         h.model.stopNavigation()
-        #expect(h.model.stage == .choosing && h.model.freeRide == nil && h.spy.stops == 1 && h.model.selectedTab == .history)
+        #expect(h.model.stage == .choosing && h.model.freeRide == nil && h.spy.stops == 1 && h.model.selectedTab == .ride)
         #expect(h.model.tracks.route(id)?.pointCount == 21 && h.model.tracks.route(id)?.endedAt != nil)
         #expect(h.model.history.rides.first?.outcome == .completed)
     }
@@ -222,6 +224,18 @@ struct NextFeaturesTests {
         #expect(!h.model.tracks.isRecording)
         h.model.stopNavigation()
         #expect(h.model.tracks.tracks.isEmpty && h.model.history.rides.isEmpty && h.model.selectedTab == .ride)
+    }
+
+    @Test func justRideDistanceWaitsForAUsablePosition() {
+        h.model.startFreeRide()
+        let sample = LocationSample(coordinate: h.office, horizontalAccuracy: 51, timestamp: h.clock.wallNow)
+        h.spy.onFix?(AdmittedFix(sample: sample, measuredAt: h.clock.now, expiresAt: h.clock.now + .seconds(5)))
+        #expect(h.model.freeRide?.hasUsableFix == false)
+        h.wait(1)
+        ride(0)
+        #expect(h.model.freeRide?.hasUsableFix == true)
+        h.wait(10)
+        #expect(h.model.freeRide?.hasUsableFix == true, "the accumulated distance remains an estimate after a gap")
     }
 
     @Test func justRidingNeedsLocationAndNothingElseGoingOn() {
@@ -321,6 +335,7 @@ struct NextFeaturesTests {
         #expect((385...410).contains(climbed))
         #expect(whole.shape.flatMap { $0 }.allSatisfy { (0...1).contains($0.x) && (0...1).contains($0.y) })
         #expect(hidden.shape[0].count < whole.shape[0].count && RideCard(track(800), hidingEnds: true).shape.isEmpty)
+        #expect(whole.canShare && hidden.canShare && !RideCard(track(800), hidingEnds: true).canShare)
         let data = await RideRecapCardView.picture(hidden)
         let picture = try #require(data.flatMap { UIImage(data: $0) })
         #expect(picture.size.width * picture.scale == 1_080 && picture.size.height * picture.scale == 1_350)
@@ -392,11 +407,16 @@ struct NextFeaturesTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let snapshot = WidgetSnapshot(parkedAt: Date(timeIntervalSince1970: 1_800_000_000.25), hasHome: true)
-        #expect(!WidgetSnapshot().save(in: folder), "that is what they show without a file")
+        #expect(WidgetSnapshot.read(from: folder) == nil && WidgetSnapshot.read(from: nil) == nil)
+        #expect(WidgetSnapshot().save(in: folder), "an empty, readable snapshot is distinct from a missing file")
+        #expect(WidgetSnapshot.read(from: folder) == WidgetSnapshot())
         #expect(snapshot.save(in: folder) && WidgetSnapshot.load(from: folder) == snapshot && !snapshot.save(in: folder))
         let file = folder.appendingPathComponent("widgets.json")
         #expect(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
         #expect(WidgetSnapshot().save(in: folder) && WidgetSnapshot.load(from: folder) == WidgetSnapshot())
+        try Data("not a snapshot".utf8).write(to: file)
+        #expect(WidgetSnapshot.read(from: folder) == nil)
+        #expect(WidgetSnapshot().save(in: folder) && WidgetSnapshot.read(from: folder) == WidgetSnapshot())
         #expect(!snapshot.save(in: nil))
     }
 

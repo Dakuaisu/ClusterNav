@@ -135,6 +135,10 @@ struct GroupRideFlowTests {
         friend.groupTransport.drop()
         wait(30)
         #expect(me.model.group.markers.first?.stale == true && changes > 0)
+        let marker = try #require(me.model.group.markers.first)
+        #expect(marker.name.contains("Rider"))
+        #expect(marker.detail.contains("last known"))
+        #expect(marker.detail.contains("500 m"))
     }
 
     /// Map annotations should reuse views without carrying the previous rider's state.
@@ -891,6 +895,40 @@ struct GroupRideFlowTests {
             taken.append(point)
         }
         #expect(abs(taken[0].x - 195) < 1 && taken[0].y < 140 && taken[3].x > 340 && taken[4].y > 450)
+    }
+
+    @Test func coincidentFriendsShareOneAccessibleEdgeTarget() throws {
+        let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 390, height: 700))
+        map.setRegion(MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: 12.97, longitude: 77.59),
+                                         latitudinalMeters: 1_000, longitudinalMeters: 1_000), animated: false)
+        let layer = GroupMapLayer(map: map)
+        let farAway = north(20_000)
+        let markers = (0..<6).map { slot in
+            GroupMarker(id: UUID(), name: "Rider \(slot)", detail: "Last known", slot: slot,
+                        coordinate: farAway, course: nil, stale: true)
+        }
+        layer.show(markers, meeting: nil, animated: false)
+        let buttons = layer.subviews.compactMap { $0 as? UIButton }
+        #expect(buttons.count == 1)
+        let button = try #require(buttons.first)
+        #expect(button.bounds.width >= 60 && button.bounds.height >= 60)
+        #expect(button.accessibilityLabel?.contains("6 riders") == true)
+        #expect(button.accessibilityLabel?.contains("Rider 5") == true)
+    }
+
+    @Test func coincidentFriendsOnTheMapHaveOneLabelledMarker() throws {
+        let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 390, height: 700))
+        let layer = GroupMapLayer(map: map)
+        let markers = (0..<3).map { slot in
+            GroupMarker(id: UUID(), name: "Rider \(slot)", detail: "Nearby", slot: slot,
+                        coordinate: start, course: nil, stale: false)
+        }
+        layer.show(markers, meeting: nil, animated: false)
+        let annotations = map.annotations.compactMap { $0 as? FriendAnnotation }
+        let views = annotations.map { layer.view(for: $0) }.filter { !$0.isHidden }
+        #expect(views.count == 1)
+        #expect(views.first?.accessibilityLabel?.contains("3 riders") == true)
+        #expect(views.first?.accessibilityLabel?.contains("Rider 2") == true)
     }
 
     @Test func aCallForHelpGetsThroughEvenWithAPlanTooBigToSend() throws {

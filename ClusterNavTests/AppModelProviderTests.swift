@@ -64,8 +64,6 @@ final class SpyProvider: LiveNavigationProvider {
     var approach: RouteApproach?
     var sharpBend: SharpBend?
     var heldRoute: PlannedCandidate?
-    var guess: GuidanceEstimate?
-    func estimate(at instant: MonotonicInstant) -> GuidanceEstimate? { guess }
     var legs: [(from: Coordinate, to: Coordinate, answer: @MainActor (PlannedCandidate?) -> Void)] = []
     var cancelledLegs = 0
     func cancelLegCalculation() { cancelledLegs += 1 }
@@ -270,7 +268,12 @@ struct AppModelProviderTests {
     }
 
     private func snapshot(_ state: NavigationState, session: SessionID) -> NavigationSnapshot {
-        NavigationSnapshot(session: session, generation: RouteGeneration(0), observedAt: timers.clock.now, state: state,
+        if state == .active {
+            let now = timers.clock.now
+            let sample = LocationSample(coordinate: destination, horizontalAccuracy: 5, timestamp: timers.clock.wallNow)
+            spy.lastFix = AdmittedFix(sample: sample, measuredAt: now, expiresAt: now + .seconds(5))
+        }
+        return NavigationSnapshot(session: session, generation: RouteGeneration(0), observedAt: timers.clock.now, state: state,
                            step: GuidanceStep(maneuver: .turnLeft, distanceMetres: 200),
                            remainingMetres: 500, remainingSeconds: 60, measurementAt: timers.clock.now)
     }
@@ -402,6 +405,7 @@ struct AppModelProviderTests {
                                                              liveNavigationAuthorized: false, provenStatusProfile: nil),
                              defaults: defaults, provider: spy, dependencies: .test())
         gated.locationAuthorization = { .denied }
+        gated.locationServicesEnabled = true
         gated.propose(destination)
         gated.confirmDestination(label: "", saveAsFavourite: false)
         gated.acceptTerms()
@@ -431,25 +435,20 @@ struct AppModelProviderTests {
         #expect(spy.routeRequests == 1)
     }
 
-    @Test func diagnosticsVisibilityPersistsAndHidingSelectedTabReturnsToRide() {
-        let defaults = UserDefaults(suiteName: "DiagnosticsVisibility-\(UUID())")!
-        let configuration = AppConfiguration(navigationProvider: .apple, googleAPIKey: nil,
-                                             liveNavigationAuthorized: false, provenStatusProfile: nil)
-        let first = AppModel(configuration: configuration, defaults: defaults, provider: SpyProvider(),
-                             dependencies: .virtual(timers))
-        #expect(!first.diagnosticsTabEnabled)
-        first.diagnosticsTabEnabled = true
-        #expect(defaults.bool(forKey: "diagnosticsTabEnabled"))
-        let restored = AppModel(configuration: configuration, defaults: defaults, provider: SpyProvider(),
-                                dependencies: .virtual(timers))
-        #expect(restored.diagnosticsTabEnabled)
-        restored.selectedTab = .diagnostics
-        restored.diagnosticsTabEnabled = false
-        #expect(restored.selectedTab == .ride)
-        #expect(!defaults.bool(forKey: "diagnosticsTabEnabled"))
-        restored.selectedTab = .history
-        restored.diagnosticsTabEnabled = false
-        #expect(restored.selectedTab == .history)
+    /// A simulated ride moves nobody.
+    @Test func onlyARealRideMayBeMoving() {
+        let h = RideHarness()
+        #expect(!h.model.mayBeMoving)
+        h.startRide()
+        #expect(h.model.mayBeMoving, "also without a position, which proves nothing")
+        h.model.stopNavigation()
+        #expect(!h.model.mayBeMoving)
+        h.model.startFreeRide()
+        #expect(h.model.mayBeMoving)
+        h.model.stopNavigation()
+        h.model.setSimulationMode(true)
+        h.startRide()
+        #expect(!h.model.mayBeMoving)
     }
 
     @Test func mapSelectionRequiresCurrentUnexpiredProposalAndDoesNotStart() throws {

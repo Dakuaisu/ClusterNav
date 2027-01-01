@@ -33,13 +33,16 @@ struct ParkedBikeSection: View {
                     Text(detail(spot)).font(.caption).foregroundStyle(.secondary)
                     if spot.connectedSince {
                         Text("The bike has connected since then, so it may have moved.")
-                            .font(.caption).foregroundStyle(.orange)
+                            .font(.caption).foregroundStyle(RideTheme.warning)
                     }
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("parkedBikeStatus")
                 Button("Walk to my bike", systemImage: "figure.walk") { walk(to: location) }
                     .accessibilityIdentifier("walkToBikeButton")
+                Text("Map tiles and walking directions may need a connection.").font(.footnote).foregroundStyle(.secondary)
+            } else {
+                Text("No parking spot saved.").foregroundStyle(.secondary)
             }
             Button(parked.spot == nil ? "Save where it's parked" : "Update to where I am now", systemImage: "mappin.and.ellipse") {
                 model.saveParkedBike()
@@ -52,7 +55,7 @@ struct ParkedBikeSection: View {
                     Text("Finding your position…").foregroundStyle(.secondary)
                 }
             } else if let problem = parked.problem {
-                Text(problem).font(.footnote).foregroundStyle(.orange)
+                Text(problem).font(.footnote).foregroundStyle(RideTheme.warning)
             }
             if parked.spot != nil {
                 Button("Forget this spot", systemImage: "trash", role: .destructive) { parked.forget() }
@@ -71,8 +74,8 @@ struct ParkedBikeSection: View {
         } header: {
             Text("Parked bike")
         } footer: {
-            Text(access == .authorizedAlways ? "Saves your position when the bike disconnects. Only the latest spot is kept, on this phone."
-                 : "Saves your position when the bike disconnects during a ride or with the app open. For the rest, iOS needs Location set to Always. Only the latest spot is kept, on this phone.")
+            Text(access == .authorizedAlways ? "The latest spot stays on this phone and is replaced by the next spot. Turning off automatic saving does not delete it."
+                 : "The latest spot stays on this phone and is replaced by the next spot. Background saving needs Always location. Turning off automatic saving does not delete it.")
         }
         // Both iOS's question and its Settings leave the app for a moment.
         .onChange(of: scenePhase, initial: true) { access = model.locationAuthorization() }
@@ -80,8 +83,8 @@ struct ParkedBikeSection: View {
 
     private func detail(_ spot: ParkedSpot) -> String {
         let accuracy = "Accurate to about \(Format.metres(spot.accuracy.rounded(.up)))"
-        guard let here = model.provider?.lastFix?.sample, Date().timeIntervalSince(here.timestamp) < 60 else { return accuracy }
-        return "\(Format.distance(here.coordinate.distance(to: spot.coordinate))) away · \(accuracy)"
+        guard let here = model.provider?.lastFix?.sample, Date().timeIntervalSince(here.timestamp) < 60 else { return "Distance unavailable · \(accuracy)" }
+        return "About \(Format.distance(here.coordinate.distance(to: spot.coordinate))) away · \(accuracy)"
     }
 
     private func walk(to location: CLLocationCoordinate2D) {

@@ -37,13 +37,14 @@ struct VaultMetadataSheet: View {
     private var form: some View {
         Form {
             Picker("Kind", selection: $kind) {
-                ForEach(VaultDocument.Kind.allCases, id: \.self) { Text($0.title).tag($0) }
+                ForEach(VaultDocument.Kind.allCases, id: \.self) { Text($0.explanation).tag($0) }
             }
             .accessibilityIdentifier("vaultKindPicker")
             TextField("Title (optional)", text: $title).accessibilityIdentifier("vaultTitleField")
+            Text("If you leave the title blank, the document kind is used.").font(.footnote).foregroundStyle(.secondary)
             Toggle("Has an expiry date", isOn: $hasExpiry).accessibilityIdentifier("vaultExpiryToggle")
             if hasExpiry { DatePicker("Expires", selection: $expiry, displayedComponents: .date).accessibilityIdentifier("vaultExpiryPicker") }
-            if let problem { Text(problem).foregroundStyle(.orange) }
+            if let problem { Text(problem).foregroundStyle(RideTheme.warning) }
             if imported != nil {
                 Text("The original stays where it was. This copy stays only on this phone and is not in a backup. A new or reset phone won't have it, and turning off the phone's passcode makes it unreadable for good.")
                     .font(.footnote).foregroundStyle(.secondary)
@@ -68,7 +69,7 @@ struct VaultMetadataSheet: View {
             }
             dismiss()
         } catch VaultError.tooLarge {
-            problem = "A document can be at most 15 MB."
+            problem = "A document can be at most 15 MiB."
         } catch VaultError.tooMany {
             problem = "The vault holds at most 20 documents."
         } catch {

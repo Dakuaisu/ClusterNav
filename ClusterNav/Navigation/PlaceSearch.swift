@@ -21,10 +21,12 @@ final class PlaceSearch: NSObject {
         didSet { if query != oldValue { updateQuery() } }
     }
     private(set) var suggestions: [Suggestion] = []
+    private(set) var isSearching = false
+    private(set) var hasCompletedSearch = false
     private(set) var isResolving = false
     private(set) var errorMessage: String?
 
-    @ObservationIgnored let completer = MKLocalSearchCompleter()
+    @ObservationIgnored private(set) var completer = MKLocalSearchCompleter()
     @ObservationIgnored private var completions: [MKLocalSearchCompletion] = []
     @ObservationIgnored private let locationManager = CLLocationManager()
     @ObservationIgnored private var resolution: (id: UUID, cancel: () -> Void)?
@@ -37,6 +39,10 @@ final class PlaceSearch: NSObject {
 
     func clear() {
         query = ""
+    }
+
+    func retry() {
+        updateQuery()
     }
 
     /// Resolves a suggestion to a named coordinate.
@@ -103,15 +109,19 @@ final class PlaceSearch: NSObject {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         errorMessage = nil
         cancelResolution()
-        guard trimmed.count >= 2 else {
-            completer.cancel()
-            // The completer stays silent when it is given the same text again.
-            completer.queryFragment = ""
-            suggestions = []
-            completions = []
-            return
-        }
+        completer.cancel()
+        completer.delegate = nil
+        completer.queryFragment = ""
+        suggestions = []
+        completions = []
+        isSearching = false
+        hasCompletedSearch = false
+        guard trimmed.count >= 2 else { return }
+        completer = MKLocalSearchCompleter()
+        completer.delegate = self
+        completer.resultTypes = [.pointOfInterest, .address]
         if let region = Self.region(around: locationManager.location) { completer.region = region }
+        isSearching = true
         completer.queryFragment = trimmed
     }
 
@@ -132,28 +142,35 @@ final class PlaceSearch: NSObject {
         }
     }
 
-    private func publishResults() {
-        guard !completer.queryFragment.isEmpty else { return }
+    private func publishResults(from source: ObjectIdentifier) {
+        guard source == ObjectIdentifier(completer), !completer.queryFragment.isEmpty else { return }
         completions = Array(completer.results.prefix(8))
         suggestions = completions.enumerated().map {
             Suggestion(id: $0.offset, title: $0.element.title, subtitle: $0.element.subtitle)
         }
+        isSearching = false
+        hasCompletedSearch = true
+        errorMessage = nil
     }
 }
 
 extension PlaceSearch: MKLocalSearchCompleterDelegate {
     nonisolated func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
-        MainActor.assumeIsolated { publishResults() }
+        let source = ObjectIdentifier(completer)
+        MainActor.assumeIsolated { publishResults(from: source) }
     }
 
     nonisolated func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
+        let source = ObjectIdentifier(completer)
         let message = Self.message(for: error)
+        let nothingFound = (error as? MKError)?.code == .placemarkNotFound
         MainActor.assumeIsolated {
-            // MapKit calls it a failure when the text is cleared.
-            guard !self.completer.queryFragment.isEmpty, let message else { return }
+            guard source == ObjectIdentifier(self.completer), !self.completer.queryFragment.isEmpty else { return }
             suggestions = []
             completions = []
-            errorMessage = message
+            isSearching = false
+            hasCompletedSearch = nothingFound
+            errorMessage = hasCompletedSearch ? nil : (message ?? "Search cancelled. Try again.")
         }
     }
 }

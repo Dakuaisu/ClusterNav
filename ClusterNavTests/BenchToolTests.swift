@@ -54,6 +54,18 @@ struct BenchToolTests {
         func rawWrite(_ bytes: [UInt8], to uuid: String, withResponse: Bool) -> String? { nil }
     }
 
+    /// A ride may begin while the console is still watching the buttons.
+    @Test func watchingTheButtonsStopsWhenARideBegins() {
+        let h = RideHarness(), timers = ManualRideTimers(clock: ManualClock()), link = SlowLink()
+        let console = BluetoothConsole(bike: link, timers: timers)
+        console.host = h.model
+        console.setPolling(true)
+        h.startRide()
+        link.onConsoleEvent?(.read(characteristic: BluetoothConsole.controlChannel, bytes: [0], error: nil))
+        timers.advance(by: .seconds(2))
+        #expect(link.reads == 1 && !console.polling)
+    }
+
     @Test func buttonsAreReadOnceAtATime() {
         let timers = ManualRideTimers(clock: ManualClock()), link = SlowLink()
         let console = BluetoothConsole(bike: link, timers: timers)

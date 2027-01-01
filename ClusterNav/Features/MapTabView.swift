@@ -23,13 +23,23 @@ struct RideMap: View {
                 }
             }
             .accessibilityLabel([model.offlineMap.isShown ? "Offline map" : "Map", Self.hint(for: model)].compactMap { $0 }.joined(separator: ". "))
-            .onChange(of: insets, initial: true) { _, insets in provider.setMapInsets(insets) }
+            .onChange(of: insets, initial: true) { _, insets in
+                Self.setInsets(insets, provider: provider,
+                               preserveCamera: model.offlineMap.mapNotFollowing && !model.offlineMap.isShown)
+            }
             .onAppear { model.offlineMap.rideMapAppeared() }
             .onDisappear { model.offlineMap.rideMapDisappeared() }
         } else {
             ContentUnavailableView("Map unavailable", systemImage: "map",
                                    description: Text("This build has no live map provider."))
         }
+    }
+
+    static func setInsets(_ insets: UIEdgeInsets, provider: LiveNavigationProvider, preserveCamera: Bool) {
+        let map = preserveCamera ? provider.mapHostView as? MKMapView : nil
+        let camera = map?.camera.copy() as? MKMapCamera
+        provider.setMapInsets(insets)
+        if let map, let camera { map.setCamera(camera, animated: false) }
     }
 
     /// Nil when the panels already say everything.
@@ -47,9 +57,14 @@ struct RideMap: View {
         case .preview where model.mode == .simulation: "Simulation: route not drawn on the map"
         case .preview where model.canSuggestStops: "Tap a route, or hold to add a stop"
         case .preview: model.routeOptions.count > 1 ? "Tap a route to choose it" : nil
-        case .navigating: model.mode == .simulation ? "Simulated ride - not drawn on the map" : nil
+        case .navigating: model.mode == .simulation ? "Simulation: no route on map" : nil
         case .failed, .requesting, .atStop, .freeRide: nil
         }
+    }
+
+    static func hint(for model: AppModel, groupActive: Bool) -> String? {
+        let withheld = model.offlineMap.isShown && model.offlineMap.lineWithheld
+        return !groupActive || withheld ? hint(for: model) : nil
     }
 }
 
@@ -76,6 +91,7 @@ struct LinkNotice: View {
 /// Friends, hint and map buttons, resting on whichever panel is below them.
 struct MapControls: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Without the news above, which comes and goes.
     @Binding var steadyHeight: CGFloat
@@ -83,11 +99,30 @@ struct MapControls: View {
     var body: some View {
         if let provider = model.provider {
             VStack(spacing: 10) {
-                GroupNews()
+                if !model.isRiding || model.group.banner?.urgent == true || RideAlertPriority.forRide(model).routine {
+                    GroupNews()
+                }
                 LinkNotice()
                 VStack(spacing: 10) {
                     GroupFriends()
                     if model.offlineMap.isShown { MapCredit().frame(maxWidth: .infinity, alignment: .leading) }
+                    if model.mode == .live, let unavailable = model.offlineMap.unavailable {
+                        notice(unavailable.message)
+                    }
+                    if (model.isRiding || model.freeRide != nil), model.offlineMap.mapNotFollowing {
+                        Button { model.recenterMap() } label: {
+                            Label("Map not following. Tap to re-centre", systemImage: "location.fill")
+                                .font(.subheadline.weight(.semibold))
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, 16)
+                                .frame(maxWidth: .infinity, minHeight: RideTheme.ridingTarget, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressStyle())
+                        .mapGlassSurface(RoundedRectangle(cornerRadius: 20, style: .continuous), interactive: true)
+                        .accessibilityIdentifier("recenterNotice")
+                    }
+                    if separateHint, let hint = RideMap.hint(for: model, groupActive: model.group.isActive) { notice(hint) }
                     buttons(provider)
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { steadyHeight = $0 }
@@ -98,10 +133,10 @@ struct MapControls: View {
 
     private func buttons(_ provider: LiveNavigationProvider) -> some View {
         HStack(spacing: 12) {
-            if !model.group.isActive, let hint = RideMap.hint(for: model) {
+            if !separateHint, let hint = RideMap.hint(for: model, groupActive: model.group.isActive) {
                 Text(hint)
                     .font(.footnote.weight(.medium))
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)
                     .mapGlassSurface(Capsule())
@@ -122,6 +157,30 @@ struct MapControls: View {
             GlassCircleButton(systemImage: "location.fill") { model.recenterMap() }
                 .accessibilityLabel("Re-centre map")
                 .accessibilityIdentifier("recenterMapButton")
+        }
+    }
+
+    private var separateHint: Bool {
+        dynamicTypeSize >= .accessibility1 || (model.offlineMap.isShown && model.offlineMap.lineWithheld)
+    }
+
+    private func notice(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote.weight(.medium))
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .mapGlassSurface(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private extension OfflineMapController.Unavailable {
+    var message: String {
+        switch self {
+        case .position: "Offline map unavailable — waiting for a position."
+        case .coverage: "No offline map covers the last known place. Download one when stopped and connected."
+        case .unreadable: "Offline map could not be opened. The map may be blank."
         }
     }
 }

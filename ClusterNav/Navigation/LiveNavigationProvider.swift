@@ -237,8 +237,6 @@ protocol LiveNavigationProvider: AnyObject {
                     completion: @escaping @MainActor (RouteCheck) -> Void)
     /// Makes it the active route from where the rider is now. Synchronous and silent.
     func commitFasterRoute(_ offer: FasterRouteOffer) -> Bool
-    /// A guess at the next turn from the last speed on the route, for a gap in GPS.
-    func estimate(at instant: MonotonicInstant) -> GuidanceEstimate?
     /// A bend close ahead that the current speed doesn't suit.
     var sharpBend: SharpBend? { get }
     /// Set while guiding towards a route without directions to it.
@@ -279,7 +277,6 @@ extension LiveNavigationProvider {
     var approach: RouteApproach? { nil }
     var sharpBend: SharpBend? { nil }
     var heldRoute: PlannedCandidate? { nil }
-    func estimate(at instant: MonotonicInstant) -> GuidanceEstimate? { nil }
     func calculateLeg(from: Coordinate, to: Coordinate, preferences: RoutePreferences,
                       completion: @escaping @MainActor (PlannedCandidate?) -> Void) {}
     func cancelLegCalculation() {}

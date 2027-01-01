@@ -1,7 +1,9 @@
 import Foundation
 import RideCore
+import SwiftUI
 import Testing
 import UIKit
+import XCTest
 @testable import ClusterNav
 
 private final class LicenceLoadThread: @unchecked Sendable {
@@ -9,6 +11,55 @@ private final class LicenceLoadThread: @unchecked Sendable {
     private var main: Bool?
     func record() { lock.lock(); defer { lock.unlock() }; main = Thread.isMainThread }
     var wasMain: Bool? { lock.lock(); defer { lock.unlock() }; return main }
+}
+
+@MainActor
+final class RideCueRenderingTests: XCTestCase {
+    func testCloseTurnsRenderOnACompactScreenAtLargestText() async throws {
+        let h = RideHarness()
+        h.startRide()
+        guard case .navigating(let pending) = h.model.stage else { return XCTFail("Ride did not start") }
+        let fix = AdmittedFix(sample: LocationSample(coordinate: h.office, horizontalAccuracy: 5, timestamp: h.clock.wallNow),
+                              measuredAt: h.clock.now, expiresAt: h.clock.now + .seconds(5))
+        h.spy.lastFix = fix
+        h.model.warnsOfBends = true
+        h.spy.sharpBend = SharpBend(isLeft: true, isHairpin: true, distanceMetres: 50, isHeavy: true, along: 500)
+        let first = GuidanceStep(maneuver: .turnLeft, distanceMetres: 110, roadText: "First Cross")
+        let following = GuidanceStep(maneuver: .turnRight, distanceMetres: 30)
+        h.spy.onSnapshot?(NavigationSnapshot(session: h.session, generation: RouteGeneration(0), observedAt: h.clock.now,
+                                             state: .active, step: first, remainingMetres: 4_000, remainingSeconds: 600,
+                                             measurementAt: h.clock.now, followingStep: following))
+        XCTAssertTrue(h.model.health.directionEligible)
+        XCTAssertEqual(h.model.guidance?.followingStep?.distanceMetres, 30)
+        XCTAssertNotNil(h.model.bend)
+        XCTAssertEqual(ActiveRideView.spokenCue(first, following: following),
+                       "Turn left in 110 metres. First Cross. Then turn right 30 metres after this turn.")
+
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 375, height: 600)
+        defer { window.isHidden = true; previous?.makeKeyAndVisible() }
+        for cockpit in [false, true] {
+            let content = ActiveRideView(pending: pending, showingCockpit: .constant(cockpit),
+                                         coveredTop: .constant(0), coveredBottom: .constant(0))
+                .environment(h.model)
+                .environment(\.dynamicTypeSize, .accessibility5)
+                .background(Color.black)
+            window.rootViewController = UIHostingController(rootView: content)
+            window.makeKeyAndVisible()
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(600))
+            XCTAssertEqual(window.bounds.width, 375, accuracy: 0.5)
+            XCTAssertEqual(window.bounds.height, 600, accuracy: 0.5)
+            let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
+            let image = renderer.image { _ in XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)) }
+            let attachment = XCTAttachment(image: image)
+            attachment.name = cockpit ? "close-turns-cockpit-375-largest" : "close-turns-map-375-largest"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+    }
 }
 
 @MainActor
@@ -91,6 +142,12 @@ struct AppReviewTests {
 
     @Test func distancesNeverReadAThousandMetres() {
         #expect([994, 995, 999.9, 1_000].map(Format.distance) == ["990 m", "1.0 km", "1.0 km", "1.0 km"])
+    }
+
+    @Test func theAccessibleTurnIncludesTheFollowingTurnAfterTheFirst() {
+        let first = GuidanceStep(maneuver: .turnLeft, distanceMetres: 110)
+        let following = GuidanceStep(maneuver: .turnRight, distanceMetres: 30)
+        #expect(ActiveRideView.spokenCue(first, following: following) == "Turn left in 110 metres. Then turn right 30 metres after this turn.")
     }
 
     /// Turning any of these into a whole number would end the app.

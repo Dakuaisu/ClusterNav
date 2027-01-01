@@ -22,8 +22,7 @@ final class CrashSafetyUITests: XCTestCase {
     func testDecliningTheDisclosureLeavesDetectionOff() {
         continueAfterFailure = false
         let app = launch()
-        XCTAssertTrue(app.buttons["rideSettingsButton"].waitForExistence(timeout: 10))
-        app.buttons["rideSettingsButton"].tap()
+        openRideSettings(in: app, section: .safety)
         let toggle = app.switches["crashDetectionToggle"]
         XCTAssertTrue(reveal(toggle, in: app))
         XCTAssertEqual(toggle.value as? String, "0")
@@ -46,8 +45,7 @@ final class CrashSafetyUITests: XCTestCase {
     func testRehearsalShowsTheFullScreenCancelAction() {
         continueAfterFailure = false
         let app = launch()
-        XCTAssertTrue(app.buttons["rideSettingsButton"].waitForExistence(timeout: 10))
-        app.buttons["rideSettingsButton"].tap()
+        openRideSettings(in: app, section: .safety)
         let rehearsal = app.buttons["crashRehearsalButton"]
         XCTAssertTrue(reveal(rehearsal, in: app))
         rehearsal.tap()
@@ -65,8 +63,7 @@ final class CrashSafetyUITests: XCTestCase {
     func testRehearsalKeepsTheCancelActionReachableAtLargestTextSize() {
         continueAfterFailure = false
         let app = launch(largeText: true)
-        XCTAssertTrue(app.buttons["rideSettingsButton"].waitForExistence(timeout: 10))
-        app.buttons["rideSettingsButton"].tap()
+        openRideSettings(in: app, section: .safety)
         let rehearsal = app.buttons["crashRehearsalButton"]
         XCTAssertTrue(reveal(rehearsal, in: app))
         rehearsal.tap()

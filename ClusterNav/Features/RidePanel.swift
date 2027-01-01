@@ -88,14 +88,20 @@ struct RidePanel<Content: View, Footer: View>: View {
                     }
                 }
         }
-        .frame(height: min(max(height(for: size) - dragTranslation, minimumHeight), maximumHeight))
+        .frame(height: displayedHeight)
+        // Glass alone takes on the colour of the map, most of all over the sea.
+        .background(Color(.systemGroupedBackground).opacity(0.8))
         .clipShape(shape)
-        .glassSurface(shape, tint: Color(.systemBackground).opacity(0.55))
-        .onChange(of: height(for: size), initial: true) { _, height in onSettle(height) }
+        .glassSurface(shape, tint: Color(.systemGroupedBackground).opacity(0.8))
+        .onChange(of: displayedHeight, initial: true) { _, height in onSettle(height) }
         .onPreferenceChange(RidePanelFooterHeight.self) { footerHeight = $0 }
     }
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 30, style: .continuous) }
+
+    private var displayedHeight: CGFloat {
+        min(max(height(for: size) - dragTranslation, minimumHeight), maximumHeight)
+    }
 
     private var maximumHeight: CGFloat {
         let preferredMapSpace = min(120, availableHeight * 0.18)

@@ -12,6 +12,7 @@ struct RideCard: Sendable, Equatable {
     let climb: String?
     /// Each part from 0 to 1 in both directions, north up, in true proportion.
     let shape: [[CGPoint]]
+    var canShare: Bool { !shape.isEmpty }
 
     static let maxShapePoints = 600
 
@@ -124,6 +125,12 @@ struct RideRecapCardSheet: View {
     @State private var hideEnds = true
     @State private var ready: (hidesEnds: Bool, card: RideCard, picture: Data?)?
     @State private var width = RideRecapCardView.size.width
+    @State private var attempt = 0
+
+    private struct RenderKey: Equatable {
+        let hidesEnds: Bool
+        let attempt: Int
+    }
 
     var body: some View {
         let scale = min(width / RideRecapCardView.size.width, 1)
@@ -150,7 +157,9 @@ struct RideRecapCardSheet: View {
                     }
                     Toggle("Hide the start and end", isOn: $hideEnds)
                         .accessibilityIdentifier("hideCardEndsToggle")
-                    Text("The picture has the date, the totals and the shape of the route, without a map or place names. Someone who knows the area may still recognise the roads.")
+                    Text(hideEnds
+                         ? "The outline hides the ends; the date and totals still describe the whole ride. Someone familiar with the area may recognise it. Hidden ends do not make it anonymous."
+                         : "The picture includes the whole route outline, date and totals, without a map or place names. Someone familiar with the area may recognise it.")
                         .font(.footnote).foregroundStyle(.secondary)
                     if let ready, ready.hidesEnds == hideEnds {
                         if let picture = ready.picture {
@@ -159,10 +168,13 @@ struct RideRecapCardSheet: View {
                                 Label("Share picture", systemImage: "square.and.arrow.up")
                             }
                             .buttonStyle(PrimaryButtonStyle())
+                            .disabled(!ready.card.canShare)
                             .accessibilityIdentifier("shareCardButton")
                         } else {
-                            Label("The picture couldn't be made. Close this and try again.", systemImage: "exclamationmark.triangle")
-                                .font(.footnote).foregroundStyle(.orange)
+                            Label("The picture couldn't be made.", systemImage: "exclamationmark.triangle")
+                                .font(.footnote).foregroundStyle(RideTheme.warning)
+                            Button("Try again") { self.ready = nil; attempt += 1 }
+                                .accessibilityIdentifier("retryCardButton")
                         }
                     }
                 }
@@ -171,7 +183,7 @@ struct RideRecapCardSheet: View {
                 .padding(20)
             }
             .background(RideBackdrop())
-            .task(id: hideEnds) {
+            .task(id: RenderKey(hidesEnds: hideEnds, attempt: attempt)) {
                 let hidesEnds = hideEnds
                 let card = await Task.detached(priority: .userInitiated) { [track] in RideCard(track, hidingEnds: hidesEnds) }.value
                 guard !Task.isCancelled else { return }
@@ -181,7 +193,7 @@ struct RideRecapCardSheet: View {
             }
             .navigationTitle("Share as a picture")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
         .tint(RideTheme.cobalt)
     }

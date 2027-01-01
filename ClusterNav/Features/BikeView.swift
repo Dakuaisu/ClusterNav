@@ -1,9 +1,11 @@
+import CoreBluetooth
 import RideCore
 import SwiftUI
 
 struct BikeView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var scanned = false
 
     private var selectedBike: DiscoveredBike? {
         model.bike.discovered.first { $0.id == model.bike.rememberedBikeID }
@@ -17,6 +19,19 @@ struct BikeView: View {
         profile.id == .openHUD
             ? "Open HUD is this project's own open protocol for a display you build yourself. Its reference firmware has been compiled, and nobody has run it on a board yet. Use Check this bike while parked before you rely on it. The phone's screen and voice work either way."
             : "Its messages follow what others have published, and nobody has confirmed them with this app on a bike. Use Check this bike while parked before you rely on it. The phone's screen and voice work either way."
+    }
+
+    static func connectionStatus(_ state: BikeLinkState, authorization: CBManagerAuthorization) -> String {
+        switch state {
+        case .unavailable(.unauthorized) where authorization == .restricted:
+            "Bluetooth access is restricted on this phone. Check the device restrictions."
+        case .failed(.connectTimeout):
+            "Connection timed out. Turn the ignition on, stay close and try again."
+        case .failed(.refused(let reason)):
+            "The dashboard refused the connection: \(reason)"
+        default:
+            LinkStatusRow.text(state)
+        }
     }
 
     var body: some View {
@@ -47,14 +62,20 @@ struct BikeView: View {
                         VStack(spacing: 12) {
                             Image(systemName: searching ? "antenna.radiowaves.left.and.right" : BikeSymbol.filled)
                                 .font(.system(size: 44, weight: .semibold))
-                                .foregroundStyle(searching ? RideTheme.cobalt : .orange)
+                                .foregroundStyle(searching ? RideTheme.cobalt : RideTheme.warning)
                                 .symbolEffect(.variableColor.iterative, isActive: searching)
                                 .frame(width: 104, height: 104)
-                                .background((searching ? RideTheme.cobalt : .orange).opacity(0.14), in: Circle())
-                            Text(LinkStatusRow.text(model.bike.state))
+                                .background((searching ? RideTheme.cobalt : RideTheme.warning).opacity(0.14), in: Circle())
+                            Text(Self.connectionStatus(model.bike.state, authorization: CBManager.authorization))
                                 .font(.title3.weight(.semibold))
                                 .multilineTextAlignment(.center)
                             primaryAction
+                            Text("Phone directions work without a connected bike.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                            if scanned, model.bike.state == .idle, model.bike.discovered.isEmpty {
+                                Text("No bikes found. Turn the ignition on, stay close and scan again.")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
@@ -74,17 +95,22 @@ struct BikeView: View {
                                     VStack(alignment: .leading) {
                                         Text(bike.name).foregroundStyle(.primary)
                                         if let kind = bike.kind {
-                                            Text(kind.isExperimental ? "\(kind.name) · experimental" : kind.name)
+                                            Text("Possible \(kind.name) dashboard — confirm after connecting\(kind.isExperimental ? " · experimental" : "")")
                                                 .font(.caption).foregroundStyle(.secondary)
+                                            if kind.isExperimental {
+                                                Text("Experimental; not confirmed with this app on a bike.")
+                                                    .font(.caption).foregroundStyle(RideTheme.warning)
+                                            }
                                         }
-                                        BikeSignalView(title: "Signal", rssi: bike.rssi)
+                                        BikeSignalView(title: "Last scan", rssi: bike.rssi)
                                     }
                                     Spacer()
                                     if bike.id == model.bike.rememberedBikeID {
-                                        Image(systemName: "checkmark").foregroundStyle(.green)
+                                        Image(systemName: "checkmark").foregroundStyle(RideTheme.good)
                                     }
                                 }
                             }
+                            .accessibilityValue(bike.id == model.bike.rememberedBikeID ? "Remembered bike" : "")
                         }
                         if model.bike.state == .scanning {
                             HStack {
@@ -107,7 +133,7 @@ struct BikeView: View {
                         }
                         if model.bike.profile.id == .heroXpulse {
                             Text("This dashboard keeps its last arrow if the phone or Bluetooth stops. Don't follow an arrow that isn't counting down.")
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(RideTheme.warning)
                         }
                         if model.bike.profile.id == .openHUD {
                             Text("The display takes the place of the bike here: the app talks to one device at a time. To go back to the bike's own dashboard, tap Disconnect, scan, and pick the bike.")
@@ -141,16 +167,22 @@ struct BikeView: View {
                     }
                 }
 
-                ParkedBikeSection()
-
                 Section {
                     NavigationLink {
-                        GarageView()
+                        GarageView().parkedTask("Pull over to open the garage") { model.selectedTab = .ride }
                     } label: {
                         Label("Garage", systemImage: "wrench.and.screwdriver")
                     }
                     .accessibilityIdentifier("garageLink")
+                    NavigationLink {
+                        VaultView().parkedTask("Pull over to open your documents") { model.selectedTab = .ride }
+                    } label: {
+                        Label("Documents", systemImage: "doc.text")
+                    }
+                    .accessibilityIdentifier("documentsLink")
                 }
+
+                ParkedBikeSection()
 
                 Section {
                     NavigationLink {
@@ -178,6 +210,7 @@ struct BikeView: View {
                         Label("My dashboard isn't supported", systemImage: "questionmark.circle")
                     }
                     .accessibilityIdentifier("dashboardReportLink")
+                    .disabled(model.diagnosticsLocked)
                 }
 
                 if model.bike.rememberedBikeID != nil {
@@ -195,6 +228,9 @@ struct BikeView: View {
         }
         .sensoryFeedback(.success, trigger: model.bike.state.isReady) { wasReady, isReady in
             !wasReady && isReady
+        }
+        .onChange(of: model.bike.state) { _, state in
+            if state == .scanning { scanned = true }
         }
     }
 
@@ -272,19 +308,23 @@ struct BikeView: View {
             Button("Scan for another bike") { model.bike.scan() }
                 .accessibilityIdentifier("scanButton")
         case .unavailable(.unauthorized):
-            Button {
-                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-            } label: {
-                Text("Open Settings")
+            if CBManager.authorization != .restricted {
+                Button {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                } label: {
+                    Text("Open Settings")
+                }
+                .buttonStyle(PrimaryButtonStyle())
             }
-            .buttonStyle(PrimaryButtonStyle())
         case .unavailable(.poweredOff):
             Text("Turn Bluetooth on in Control Centre or Settings, then scan for the bike.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-        case .unavailable(.unsupported), .unavailable(.resetting):
-            EmptyView()
+        case .unavailable(.unsupported):
+            Text("Bluetooth is not supported on this phone.")
+        case .unavailable(.resetting):
+            Text("Bluetooth is restarting. Wait, then try scanning again.")
         case .idle, .failed, .needsCode, .checkingCode, .needsModel:
             if model.bike.rememberedBikeID != nil {
                 Button {
@@ -341,7 +381,7 @@ struct PodCodeEntry: View {
             } else {
                 Text("Type in the code on the dashboard").font(.headline)
                 if case .needsCode(wasWrong: true) = model.bike.state {
-                    Text("The dashboard didn't accept that code.").foregroundStyle(.orange)
+                    Text("The dashboard didn't accept that code.").foregroundStyle(RideTheme.warning)
                 }
                 TextField("6 digits", text: $code)
                     .keyboardType(.numberPad)
@@ -357,6 +397,7 @@ struct PodCodeEntry: View {
                 .disabled(code.filter(\.isWholeNumber).count != 6)
                 .accessibilityIdentifier("podPairButton")
             }
+            Button("Cancel pairing") { code = ""; model.bike.disconnect() }
         }
         .padding(.vertical, 8)
     }
@@ -392,11 +433,11 @@ private struct BikeSignalView: View {
                         }
                     }
                     .accessibilityHidden(true)
-                    Text("\(title): \(rssi) dBm").monospacedDigit()
+                    Text("\(title): \(rssi) dBm (not live)").monospacedDigit()
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(title == "Signal" ? "Signal" : "Last scan signal")
-                .accessibilityValue("\(count) of 4 bars, \(rssi) dBm")
+                .accessibilityValue("\(count) of 4 bars, \(rssi) dBm, not live")
             } else {
                 Text("\(title): unavailable")
                     .accessibilityLabel(title == "Signal" ? "Signal" : "Last scan signal")

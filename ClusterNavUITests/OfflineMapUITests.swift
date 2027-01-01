@@ -14,6 +14,8 @@ final class OfflineMapUITests: XCTestCase {
         XCTAssertTrue(map.waitForExistence(timeout: 10), "the offline map is not on screen")
         let credit = app.buttons["mapCreditButton"]
         XCTAssertTrue(credit.waitForExistence(timeout: 5) && credit.label.contains("OpenStreetMap"))
+        XCTAssertGreaterThanOrEqual(credit.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(credit.frame.height, 44)
         credit.tap()
         XCTAssertTrue(app.navigationBars["Map credits"].waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
@@ -28,6 +30,9 @@ final class OfflineMapUITests: XCTestCase {
         XCTAssertTrue(start.waitForExistence(timeout: 10))
         start.tap()
         XCTAssertTrue(app.descendants(matching: .any)["currentTurn"].waitForExistence(timeout: 10), "no turn over the offline map")
+        XCTAssertTrue(credit.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(credit.frame.width, 60)
+        XCTAssertGreaterThanOrEqual(credit.frame.height, 60)
         let stop = app.buttons["stopButton"]
         XCTAssertTrue(stop.waitForExistence(timeout: 5))
         stop.tap()

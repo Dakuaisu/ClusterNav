@@ -107,7 +107,7 @@ final class RideLiveActivity {
     /// stop can be skipped from the Lock Screen, so one that is showing is kept.
     func start(destination: String) {
         guard enabled else { return }
-        var initial = State(symbol: "location.north.line", headline: "Starting…", detail: destination, arrival: nil,
+        var initial = State(symbol: "location.circle", headline: "Starting…", detail: destination, arrival: nil,
                             remaining: "", warning: false)
         initial.medicalLine = medicalLine
         flush?.cancel()
@@ -171,7 +171,7 @@ final class RideLiveActivity {
         let time = now()
         var state = Self.state(for: snapshot, health: health, approach: approach, now: time)
         state.medicalLine = medicalLine
-        state.actions = actions
+        state.actions = health.directionEligible && snapshot.state == .active ? actions : nil
         state.destination = changedDestination
         state.bikeConnected = linkReady
         let step = snapshot.state == .active ? snapshot.step.map {
@@ -192,6 +192,21 @@ final class RideLiveActivity {
             pendingText = state
         }
         reconcile(at: time)
+    }
+
+    func routeChanged() {
+        guard activityID != nil, let shown = shownState else { return }
+        if shown.headline == "Starting…", pendingText == nil { return }
+        flush?.cancel()
+        flush = nil
+        pendingText = nil
+        stepIdentity = nil
+        latestStaleDate = nil
+        var state = State.stale
+        state.medicalLine = medicalLine
+        state.destination = changedDestination
+        state.bikeConnected = shown.bikeConnected
+        submit(state, at: now())
     }
 
     func end() {
@@ -286,14 +301,17 @@ final class RideLiveActivity {
         if snapshot.state == .arrived {
             return .init(symbol: "flag.checkered", headline: "Arrived", detail: "", arrival: nil, remaining: "", warning: false)
         }
+        if health.items.contains(where: { $0.kind == .position }) {
+            return .init(symbol: "exclamationmark.triangle", headline: "Guidance unavailable", detail: health.primary.message,
+                         arrival: nil, remaining: "", warning: true)
+        }
         guard health.directionEligible else {
             let headline = switch snapshot.state {
             case .rerouting: health.approaching ? "Ride to route" : "Rerouting…"
             case .noLocation: "No GPS"
             default: "Paused"
             }
-            let detail = health.estimating ? "No GPS signal"
-                : approach.map { "\(Format.distance($0.metres)) to the \($0.compass)" } ?? health.primary.message
+            let detail = approach.map { "\(Format.distance($0.metres)) to the \($0.compass)" } ?? health.primary.message
             return .init(symbol: snapshot.state == .rerouting ? "arrow.triangle.branch" : "exclamationmark.triangle",
                          headline: headline, detail: detail, arrival: nil, remaining: "", warning: true)
         }

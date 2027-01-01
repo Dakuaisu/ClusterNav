@@ -25,17 +25,8 @@ struct BikeSetupView: View {
                         .accessibilityIdentifier("setupProgress")
                     content
                     if let message = setup.message {
-                        Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                        Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(RideTheme.warning)
                             .accessibilityIdentifier("setupMessage")
-                    }
-                }
-                if setup.step != .report {
-                    Section {
-                        Button("Next") { setup.next() }
-                            .buttonStyle(PrimaryButtonStyle())
-                                .listRowInsets(EdgeInsets())
-                                .listRowBackground(Color.clear)
-                            .accessibilityIdentifier("setupNext")
                     }
                 }
                 if let saved = setup.savedReport(for: model.bike.rememberedBikeID) { lastCheck(saved) }
@@ -45,6 +36,11 @@ struct BikeSetupView: View {
             .listRowBackground(RideTheme.card)
         }
         .rideListStyle()
+        .bottomActions(isShown: setup.step != .report) {
+            Button("Next") { setup.next() }
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityIdentifier("setupNext")
+        }
         .animation(reduceMotion ? nil : .snappy, value: setup.step)
         .navigationTitle("Check this bike")
         .navigationBarTitleDisplayMode(.inline)
@@ -168,17 +164,34 @@ struct BikeSetupView: View {
 }
 
 private struct ObservationPicker: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let title: String
     let value: SetupObservation
     let set: @MainActor @Sendable (SetupObservation) -> Void
 
     var body: some View {
-        // Passing `set` itself crashes the Swift 6.3 compiler.
-        Picker(title, selection: Binding(get: { value }, set: { set($0) })) {
-            Text("Yes").tag(SetupObservation.pass)
-            Text("No").tag(SetupObservation.fail)
-            Text("Not sure").tag(SetupObservation.inconclusive)
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title).font(.subheadline)
+                ForEach([SetupObservation.pass, .fail, .inconclusive], id: \.self) { option in
+                    Button {
+                        set(option)
+                    } label: {
+                        Label(option == .pass ? "Yes" : option == .fail ? "No" : "Not sure",
+                              systemImage: value == option ? "checkmark.circle.fill" : "circle")
+                            .frame(maxWidth: .infinity, minHeight: RideTheme.parkedTarget, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(value == option ? .isSelected : [])
+                }
+            }
+        } else {
+            Picker(title, selection: Binding(get: { value }, set: { set($0) })) {
+                Text("Yes").tag(SetupObservation.pass)
+                Text("No").tag(SetupObservation.fail)
+                Text("Not sure").tag(SetupObservation.inconclusive)
+            }
+            .pickerStyle(.segmented)
         }
-        .pickerStyle(.segmented)
     }
 }

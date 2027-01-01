@@ -4,21 +4,24 @@ import SwiftUI
 /// What works and what doesn't, most important first, with the safe action.
 struct RideHealthView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let health: RideHealth
 
     var body: some View {
         if health.items.isEmpty {
             Label(health.primary.message, systemImage: "checkmark.seal.fill")
-                .foregroundStyle(.green)
+                .foregroundStyle(RideTheme.good)
                 .accessibilityIdentifier("rideHealth")
         } else {
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
             ForEach(Array(health.items.enumerated()), id: \.offset) { index, item in
-                HStack(alignment: .firstTextBaseline) {
+                layout {
                     Label(item.message, systemImage: Self.symbol(item))
                         .foregroundStyle(Self.tint(item.severity))
                         .font(index == 0 ? .body.weight(.semibold) : .subheadline)
-                    Spacer(minLength: 8)
-                    if let action = item.action { actionButton(action).controlSize(.large) }
+                    if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 8) }
+                    if let action = item.action { actionButton(action) }
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier(index == 0 ? "rideHealth" : "rideHealth-\(index)")
@@ -30,16 +33,18 @@ struct RideHealthView: View {
     private func actionButton(_ action: RideHealth.Action) -> some View {
         switch action {
         case .openSettings:
-            Button("Settings") {
+            Button {
                 if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            } label: {
+                Text("Settings").modifier(HealthActionLabel())
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(PressStyle())
         case .retryRoute:
-            Button("Retry") { model.requestReroute(.manual) }.buttonStyle(.bordered)
+            Button { model.requestReroute(.manual) } label: { Text("Retry").modifier(HealthActionLabel()) }.buttonStyle(PressStyle())
         case .reconnectBike:
-            Button("Connect") { model.bike.connectRemembered() }.buttonStyle(.bordered)
+            Button { model.bike.connectRemembered() } label: { Text("Connect").modifier(HealthActionLabel()) }.buttonStyle(PressStyle())
         case .allowSpeaker:
-            Button("Use speaker") { model.allowPhoneSpeaker() }.buttonStyle(.bordered)
+            Button { model.allowPhoneSpeaker() } label: { Text("Use speaker").modifier(HealthActionLabel()) }.buttonStyle(PressStyle())
         case .confirmLeg, .resumeRide:
             EmptyView()
         }
@@ -58,11 +63,23 @@ struct RideHealthView: View {
 
     static func tint(_ severity: RideHealth.Severity) -> Color {
         switch severity {
-        case .ok: .green
+        case .ok: RideTheme.good
         case .info: .secondary
-        case .warning: .orange
+        case .warning: RideTheme.warning
         case .critical: .red
         }
+    }
+}
+
+private struct HealthActionLabel: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .font(.body.weight(.semibold))
+            .foregroundStyle(.tint)
+            .padding(.horizontal, 16)
+            .frame(minWidth: 60, minHeight: 60)
+            .background(Color.primary.opacity(0.08), in: Capsule())
+            .contentShape(Capsule())
     }
 }
 
@@ -92,9 +109,9 @@ struct RouteOperationRow: View {
             .controlSize(.large)
         case .failed(let reason, let message):
             VStack(alignment: .leading, spacing: 8) {
-                Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                Label("Couldn't find a new route. Current route kept.", systemImage: "exclamationmark.triangle").foregroundStyle(RideTheme.warning)
                     .accessibilityIdentifier("rerouteError")
-                Text("The current route is kept.").font(.footnote).foregroundStyle(.secondary)
+                Text(message).font(.footnote).foregroundStyle(.secondary)
                 HStack {
                     if reason != .replacement {
                         Button("Retry") { model.requestReroute(.manual) }.buttonStyle(.bordered)
@@ -120,7 +137,7 @@ struct AtStop: View {
             Label("You've reached \(stopName.isEmpty ? "your stop" : stopName).", systemImage: "mappin.circle.fill")
                 .font(.title3.weight(.semibold))
             if case .failed(_, let message) = model.routeOperation {
-                Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(RideTheme.warning)
             }
             Button {
                 model.continueJourney()
@@ -151,7 +168,11 @@ struct EndRideQuestion: ViewModifier {
             Button("End ride", role: .destructive) { model.stopNavigation() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            if model.group.isActive { Text("You also leave the group.") }
+            if model.group.isActive {
+                Text("You also leave your group ride and stop sharing your position.")
+            } else if model.freeRide != nil {
+                Text("Rides under a minute are not kept.")
+            }
         }
     }
 }
@@ -208,7 +229,7 @@ struct WaitingDestinations: View {
                     InboxRow(item: item)
                 }
                 if let problem = model.inbox.problem {
-                    Text(problem).font(.footnote).foregroundStyle(.orange)
+                    Text(problem).font(.footnote).foregroundStyle(RideTheme.warning)
                 }
                 if model.inbox.isDiscardable {
                     Button("Discard saved destinations", role: .destructive) { confirmingDiscard = true }
@@ -231,18 +252,29 @@ struct WaitingDestinations: View {
 
 struct InboxRow: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let item: IncomingDestination
 
     var body: some View {
-        HStack {
+        let layout = dynamicTypeSize >= .accessibility1
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.label.isEmpty ? (item.isResolved ? "Shared place" : "Shared link") : item.label)
                 Text(Self.status(item)).font(.caption).foregroundStyle(.secondary)
             }
-            Spacer()
-            Button(item.status == .accepted ? "Try again" : "Open") { model.openInboxItem(item.id) }
+            .fixedSize(horizontal: false, vertical: true)
+            if dynamicTypeSize < .accessibility1 { Spacer(minLength: 8) }
+            HStack {
+                Button { model.openInboxItem(item.id) } label: {
+                    Text(item.status == .accepted ? "Try again" : "Open").frame(minWidth: 44, minHeight: 44)
+                }
                 .buttonStyle(.bordered)
                 .disabled(model.stage != .choosing)
+                RowMenu(name: item.label.isEmpty ? "shared place" : item.label) {
+                    Button("Remove", systemImage: "trash", role: .destructive) { model.discardInboxItem(item.id) }
+                }
+            }
         }
         .swipeActions {
             Button("Remove", role: .destructive) { model.discardInboxItem(item.id) }
@@ -305,13 +337,15 @@ struct QueuedDestinationsView: View {
 
     @ViewBuilder private func choices(for item: IncomingDestination) -> some View {
         if model.ride?.itinerary.isFull == false {
-            Button("Add as next stop") {
+            Button {
                 if let coordinate = item.coordinate {
                     model.addStop(RideDestination(coordinate: coordinate, label: item.label, provenance: .shared), inboxItem: item.id)
                     dismiss()
                 }
+            } label: {
+                Text("Add as next stop").frame(minWidth: 60, minHeight: 60)
             }
         }
-        Button("Replace destination") { confirming = item }
+        Button { confirming = item } label: { Text("Replace destination").frame(minWidth: 60, minHeight: 60) }
     }
 }

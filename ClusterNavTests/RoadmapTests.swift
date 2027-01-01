@@ -402,7 +402,7 @@ struct RoadmapTests {
         h.emit(.rerouting)
         #expect(h.model.spokenRideStatus() == "Your route is 3 kilometres to the north-east.")
         h.wait(20)
-        #expect(h.model.spokenRideStatus().hasPrefix("GPS lost"), "the rider has moved on since")
+        #expect(h.model.spokenRideStatus().hasPrefix("Guidance paused"), "the rider has moved on since")
         h.emit(.rerouting)
         #expect(h.speech.texts.count == 1)
         h.spy.approach = nil

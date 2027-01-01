@@ -50,13 +50,6 @@ struct SpanishVoiceTests {
         #expect(spanish.allSatisfy { text in !["left", "right", "exit", "turn", "the "].contains { text.contains($0) } })
     }
 
-    @Test func aGuessIsAnnouncedWithoutSayingNow() {
-        let far = GuidanceEstimate(step: turn(.turnLeft, 400), isNear: false).spokenWarning
-        #expect(far.spanish == "Sin GPS. En aproximadamente 400 metros, gira a la izquierda. Presta atención.")
-        #expect(far.english == "No GPS. In about 400 metres, turn left. Watch for it.")
-        #expect(!GuidanceEstimate(step: turn(.turnLeft, 50), isNear: true).spokenWarning.spanish.lowercased().contains("ahora"))
-    }
-
     @Test func theLanguageComesFromTheVoice() {
         #expect(SpeechLanguage(code: "es-MX") == .spanish && SpeechLanguage(code: "ES") == .spanish)
         #expect(SpeechLanguage(code: "en-IN") == .english && SpeechLanguage(code: "pt-BR") == .english && SpeechLanguage(code: nil) == .english)

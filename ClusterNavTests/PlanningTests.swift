@@ -18,6 +18,17 @@ struct PlanningTests {
                                     measuredAt: h.clock.now, expiresAt: h.clock.now + .seconds(5))
     }
 
+    /// It is a look through a list of turns, not guidance, so it works indoors too.
+    @Test func aRehearsalNeedsNoPositionButAPreview() {
+        let step = GuidanceStep(maneuver: .turnLeft, distanceMetres: 200, sequence: 1)
+        h.model.hearRehearsalCue(step)
+        #expect(h.speech.texts.isEmpty)
+        preview([option(0, 600, 20)])
+        h.spy.lastFix = nil
+        h.model.hearRehearsalCue(step)
+        #expect(h.speech.texts.count == 1)
+    }
+
     @Test func aShorterOrderShowsWhatItSavesByRoad() async {
         var asked = 0
         h.model.stopSearcher.legTravel = { from, to, _ in

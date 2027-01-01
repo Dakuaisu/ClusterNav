@@ -22,7 +22,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     var onPreviewRouteSelection: ((PreparedRouteHandle, RouteOption.ID) -> Void)?
 
     let name = "Apple Maps"
-    let routingLabel = "Apple Maps car route - Apple has no motorcycle routing"
+    let routingLabel = "Apple Maps car route. Apple has no motorcycle routing."
     let termsNotice = """
         YOUR USE OF THIS REAL TIME ROUTE GUIDANCE APPLICATION IS AT YOUR SOLE RISK. LOCATION DATA MAY NOT BE ACCURATE.
 
@@ -102,9 +102,6 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     /// Off the route, and the last attempt at a new one found no connection.
     private var stranded = false
     private var nextApproachRetry: MonotonicInstant?
-    private var lastSpeedOnRoute: (metresPerSecond: Double, at: MonotonicInstant)?
-    /// Weak fixes often come without a speed, but one older than this says little.
-    private static let speedLifetime: Duration = .seconds(10)
     private var prepared: [PreparedRouteHandle: Prepared] = [:]
     private var previewing: (handle: PreparedRouteHandle, option: RouteOption.ID)? {
         didSet { if (previewing == nil) != (oldValue == nil) { updateLocationRunning() } }
@@ -405,11 +402,6 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         return PlannedCandidate(route: route, line: route.steps.flatMap(\.points), option: option)
     }
 
-    func estimate(at instant: MonotonicInstant) -> GuidanceEstimate? {
-        guard guiding, let active, !active.approaching, let lastSpeedOnRoute else { return nil }
-        return active.engine.estimate(at: instant, speed: lastSpeedOnRoute.metresPerSecond)
-    }
-
     var sharpBend: SharpBend? {
         guard guiding, let active, !active.approaching, let speed = lastFix?.sample.speed else { return nil }
         return active.engine.sharpBend(speed: speed)
@@ -492,11 +484,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
               let line = RouteLine(candidate.route),
               case .onLine(let along) = line.join(from: fix.sample.coordinate, progress: 0) else { return false }
         prepared[offer.handle]?.candidates = [Self.remainder(of: candidate, line, from: along)]
-        let speed = lastSpeedOnRoute
-        guard commitPreparedRoute(offer.handle, option: offer.option.id) else { return false }
-        // A tunnel may come before the next position, and an estimate needs a speed.
-        lastSpeedOnRoute = speed
-        return true
+        return commitPreparedRoute(offer.handle, option: offer.option.id)
     }
 
     private func keep(_ candidates: [PlannedCandidate], for request: NavigationRouteRequest, origin: Coordinate,
@@ -579,7 +567,6 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                         line: RouteLine(points: candidate.route.steps.flatMap(\.points)), approaching: p.approaching)
         approach = nil
         stranded = false
-        lastSpeedOnRoute = nil
         nextApproachRetry = clock.now + Self.approachRetryInterval
         if let follow = p.request.follow {
             lineProgress = progress(on: follow, for: p.request.reason)
@@ -846,7 +833,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         guard mapView.layoutMargins != insets else { return }
         mapView.insetsLayoutMarginsFromSafeArea = false
         mapView.layoutMargins = insets
-        if !guiding, previewing != nil, !riderMovedMap { showWholeRoute() }
+        // Under a tall panel the map keeps its place instead of zooming far out.
+        if !guiding, previewing != nil, !riderMovedMap, uncoveredHeight >= Self.leastRouteHeight { showWholeRoute() }
         layoutRouteAnnotations()
         groupLayer.layoutEdges()
         publishScene()
@@ -961,11 +949,6 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         case .active, .arrived:
             stranded = false
             approach = nil
-            if let speed = fix.sample.speed {
-                lastSpeedOnRoute = (speed, fix.measuredAt)
-            } else if let last = lastSpeedOnRoute, fix.measuredAt.duration(since: last.at) > Self.speedLifetime {
-                lastSpeedOnRoute = nil
-            }
         default: approach = nil
         }
         metresToTurn = update.snapshot.state == .active ? update.snapshot.step.map { Double($0.distanceMetres) } : nil
@@ -1165,8 +1148,12 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         let rect = overlays.dropFirst().reduce(first.boundingMapRect) { $0.union($1.boundingMapRect) }
         // MapKit adds this to the layout margins, which already cover the panels. The
         // extra room at the top is for the time label standing on the route.
-        mapView.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 56, left: 28, bottom: 20, right: 28), animated: followAnimations)
+        let bottom = 20 - max(0, Self.leastRouteHeight - uncoveredHeight)
+        mapView.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 56, left: 28, bottom: bottom, right: 28), animated: followAnimations)
     }
+
+    private static let leastRouteHeight: CGFloat = 180
+    private var uncoveredHeight: CGFloat { mapView.bounds.height - mapView.layoutMargins.top - mapView.layoutMargins.bottom }
 
     nonisolated static let selectedTitle = "selected"
     nonisolated static let alternativeTitle = "alternative"
@@ -1219,11 +1206,7 @@ extension AppleNavigationProvider: MKMapViewDelegate {
     nonisolated func mapView(_ mapView: MKMapView, regionWillChangeAnimated animated: Bool) {
         MainActor.assumeIsolated {
             let gestures = mapView.subviews.flatMap { $0.gestureRecognizers ?? [] }
-            if gestures.contains(where: { $0.state == .began || $0.state == .changed || $0.state == .ended }) {
-                riderMovedMap = true
-                follows = false
-                showsGroup = false
-            }
+            if gestures.contains(where: { $0.state == .began || $0.state == .changed || $0.state == .ended }) { mapMovedByRider() }
         }
     }
 

@@ -9,9 +9,7 @@ final class WeatherUITests: XCTestCase {
                                 "-weatherAlongRoute", "NO"]
         app.launch()
 
-        let settings = app.buttons["rideSettingsButton"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 10))
-        settings.tap()
+        openRideSettings(in: app, section: .maps)
         let toggle = app.switches["weatherToggle"]
         for _ in 0..<8 where !toggle.isHittable { app.swipeUp() }
         XCTAssertTrue(toggle.isHittable && toggle.isEnabled)

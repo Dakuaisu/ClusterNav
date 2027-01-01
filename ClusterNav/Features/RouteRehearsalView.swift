@@ -12,6 +12,11 @@ struct RouteRehearsalView: View {
         let steps = model.rehearsalSteps
         List {
             Group {
+                Section {
+                    Text("Route preview - not live guidance")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
                 if steps.isEmpty {
                     Text("This route is no longer open. Go back and choose a route again.")
                         .foregroundStyle(.secondary)
@@ -23,23 +28,6 @@ struct RouteRehearsalView: View {
                             .font(.callout)
                             .foregroundStyle(.secondary)
                             .accessibilityIdentifier("rehearsalCue")
-                        HStack(spacing: 10) {
-                            stepButton("chevron.left", label: "Previous") { move(-1, in: steps) }
-                                .disabled(current == 0)
-                                .accessibilityIdentifier("rehearsalPrevious")
-                            Button {
-                                model.hearRehearsalCue(step)
-                            } label: {
-                                Label("Hear it", systemImage: "speaker.wave.2.fill")
-                            }
-                            .buttonStyle(PrimaryButtonStyle())
-                            .accessibilityIdentifier("rehearsalHear")
-                            stepButton("chevron.right", label: "Next") { move(1, in: steps) }
-                                .disabled(current >= steps.count - 1)
-                                .accessibilityIdentifier("rehearsalNext")
-                        }
-                        .padding(.vertical, 6)
-                        .listRowSeparator(.hidden)
                     } header: {
                         Text("Step \(min(current, steps.count - 1) + 1) of \(steps.count)")
                     } footer: {
@@ -50,7 +38,7 @@ struct RouteRehearsalView: View {
                         ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
                             Button {
                                 withAnimation(reduceMotion ? nil : .snappy) { current = index }
-                                model.hearRehearsalCue(step)
+                                model.voice.stopSample()
                             } label: {
                                 HStack(spacing: 12) {
                                     Image(systemName: TurnCard.symbol(for: step.maneuver))
@@ -74,6 +62,26 @@ struct RouteRehearsalView: View {
             .listRowBackground(RideTheme.card)
         }
         .rideListStyle()
+        .bottomActions(isShown: !steps.isEmpty) {
+            if !steps.isEmpty {
+                let step = steps[min(current, steps.count - 1)]
+                HStack(spacing: 10) {
+                    stepButton("chevron.left", label: "Previous") { move(-1, in: steps) }
+                        .disabled(current == 0)
+                        .accessibilityIdentifier("rehearsalPrevious")
+                    Button {
+                        model.hearRehearsalCue(step)
+                    } label: {
+                        Label("Hear it", systemImage: "speaker.wave.2.fill")
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .accessibilityIdentifier("rehearsalHear")
+                    stepButton("chevron.right", label: "Next") { move(1, in: steps) }
+                        .disabled(current >= steps.count - 1)
+                        .accessibilityIdentifier("rehearsalNext")
+                }
+            }
+        }
         .navigationTitle("Rehearse the route")
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear { model.voice.stopSample() }
@@ -96,7 +104,7 @@ struct RouteRehearsalView: View {
         // The route may have become shorter since.
         let shown = min(current, steps.count - 1)
         withAnimation(reduceMotion ? nil : .snappy) { current = min(max(shown + by, 0), steps.count - 1) }
-        model.hearRehearsalCue(steps[current])
+        model.voice.stopSample()
     }
 
     private var audioNote: String {

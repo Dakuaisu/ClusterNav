@@ -57,6 +57,22 @@ struct CrashWatchTests {
         #expect(h.watch.incident == nil && h.helps == 0 && h.allGoods == 0)
     }
 
+    @Test func countdownSpokenWarningsUseSparseMilestones() {
+        let h = CrashWatchHarness()
+        #expect(h.watch.rehearse())
+        #expect(h.alarm.spoken.count == 1)
+        h.timers.advance(by: .seconds(9))
+        #expect(h.alarm.spoken.count == 1)
+        h.timers.advance(by: .seconds(1))
+        #expect(h.alarm.spoken.count == 2)
+        h.timers.advance(by: .seconds(10))
+        #expect(h.alarm.spoken.count == 3)
+        h.timers.advance(by: .seconds(5))
+        #expect(h.alarm.spoken.count == 4)
+        h.timers.advance(by: .seconds(5))
+        #expect(h.alarm.spoken.count == 4 && h.helps == 0)
+    }
+
     @Test func rehearsalCannotSuppressDetectionOnAnActiveRide() {
         let h = CrashWatchHarness()
         h.watch.setEnabled(true)
@@ -176,5 +192,17 @@ struct CrashWatchTests {
         h.motion.status = .authorized
         h.watch.refreshMotionStatus()
         #expect(h.watch.monitoring && h.motion.starts == 2)
+    }
+
+    @Test func notificationSettingsCanChangeWithoutAnotherPermissionPrompt() {
+        let h = CrashWatchHarness()
+        h.watch.setEnabled(true)
+        #expect(h.notifications.permissionRequests == 1 && h.watch.notificationsAllowed == true)
+        h.notifications.allowed = false
+        h.watch.refreshNotificationStatus()
+        #expect(h.watch.notificationsAllowed == false && h.notifications.permissionRequests == 1)
+        h.notifications.allowed = true
+        h.watch.refreshNotificationStatus()
+        #expect(h.watch.notificationsAllowed == true && h.notifications.permissionRequests == 1)
     }
 }

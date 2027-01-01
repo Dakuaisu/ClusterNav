@@ -20,17 +20,24 @@ struct GroupStrip: View {
 
 struct GroupNews: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let group = model.group
         if group.isActive, let banner = group.banner {
             HStack(spacing: 10) {
                 Image(systemName: banner.urgent ? "exclamationmark.triangle.fill" : "person.2.wave.2.fill")
-                Text(banner.text).font(.headline).lineLimit(banner.urgent ? 5 : 2)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(banner.text).font(.headline).lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : (banner.urgent ? 5 : 2))
+                    if banner.text.hasPrefix("Sent:") {
+                        Text("Sent means the relay accepted it when confirmed, not that a friend read it. Some relays cannot confirm acceptance.")
+                            .font(.footnote)
+                    }
+                }
                 Spacer(minLength: 0)
                 if banner.urgent {
                     Button { group.dismissBanner() } label: {
-                        Image(systemName: "xmark").frame(width: 48, height: 48).contentShape(Rectangle())
+                        Image(systemName: "xmark").frame(width: RideTheme.ridingTarget, height: RideTheme.ridingTarget).contentShape(Rectangle())
                     }
                     .accessibilityLabel("Dismiss")
                 }
@@ -48,30 +55,56 @@ struct GroupNews: View {
 /// How far each friend is, on screen for as long as the rider is in a group.
 struct GroupFriends: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let group = model.group
         if group.isActive {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    if group.connection != .online {
-                        chip(name: group.connection == .connecting ? "Connecting…" : "No connection", detail: "Friends may have moved",
-                             color: .orange)
-                    } else if group.riders.isEmpty {
-                        chip(name: "Just you so far", detail: "Share the invite", color: .gray)
-                    }
-                    ForEach(group.riders) { rider in
-                        Button { model.provider?.focusOnRider(rider.id) } label: {
-                            chip(name: GroupRide.titled(rider), detail: group.detail(rider),
-                                 color: rider.isStale(at: group.now) ? .gray : GroupPalette.color(rider.slot))
-                        }
-                        .buttonStyle(PressStyle())
-                        .accessibilityHint("Shows them on the map")
-                        .accessibilityIdentifier("groupRider-\(rider.slot)")
-                    }
+            if dynamicTypeSize.isAccessibilitySize {
+                ScrollView(.vertical) {
+                    VStack(alignment: .leading, spacing: 8) { friends(group) }
                 }
+                .frame(maxHeight: 240)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) { friends(group) }
+                }
+                .scrollClipDisabled()
             }
-            .scrollClipDisabled()
+        }
+    }
+
+    /// It would cover the times standing on the routes.
+    private var choosingRoute: Bool {
+        if case .preview = model.stage { true } else { false }
+    }
+
+    @ViewBuilder
+    private func friends(_ group: GroupRide) -> some View {
+        if group.connection != .online {
+            chip(name: group.connection == .connecting ? "Connecting…" : "No connection", detail: "Friends may have moved",
+                 color: RideTheme.warning)
+        } else if group.riders.isEmpty, !choosingRoute {
+            Button { model.showingGroup = true } label: {
+                chip(name: "Just you so far", detail: "Share the invite", color: .gray)
+            }
+            .buttonStyle(PressStyle())
+            .accessibilityHint("Opens the group ride")
+            .accessibilityIdentifier("inviteChip")
+        }
+        ForEach(group.riders) { rider in
+            Button { model.provider?.focusOnRider(rider.id) } label: {
+                chip(name: GroupRide.titled(rider), detail: group.detail(rider),
+                     color: rider.isStale(at: group.now) ? .gray : GroupPalette.color(rider.slot))
+            }
+            .buttonStyle(PressStyle())
+            .disabled(model.offlineMap.isShown || model.provider == nil)
+            .accessibilityHint(model.offlineMap.isShown ? "Friends cannot be shown on the offline map" : "Shows them on the map")
+            .accessibilityIdentifier("groupRider-\(rider.slot)")
+        }
+        if model.offlineMap.isShown, !group.riders.isEmpty {
+            Text("Friends cannot be shown on the offline map.")
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -82,10 +115,12 @@ struct GroupFriends: View {
                 Text(name).font(.subheadline.weight(.bold))
                 Text(detail).font(.caption.weight(.medium)).monospacedDigit().opacity(0.8)
             }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : 240, alignment: .leading)
         }
-        .lineLimit(1)
         .padding(.horizontal, 12)
-        .frame(minHeight: 48)
+        .frame(minWidth: RideTheme.ridingTarget, maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil,
+               minHeight: RideTheme.ridingTarget, alignment: .leading)
         .mapGlassSurface(Capsule())
         .contentShape(Capsule())
     }
@@ -126,16 +161,23 @@ struct HazardTiles: View {
 
 struct HazardButton: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         if model.group.isActive {
             Button { model.openHazardPicker() } label: {
-                Label("Hazard", systemImage: "exclamationmark.triangle.fill")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity, minHeight: 60)
-                    .background(.orange, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                VStack(spacing: 2) {
+                    Image(systemName: "exclamationmark.triangle.fill").font(.title2.weight(.semibold))
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    if dynamicTypeSize < .accessibility1 { Text("Hazard").font(.caption2.weight(.semibold)) }
+                }
+                .foregroundStyle(.black)
+                .frame(minWidth: 60, maxWidth: .infinity, minHeight: 60)
+                .background(Color.orange, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
             .buttonStyle(PressStyle())
+            .accessibilityLabel("Mark a hazard")
             .disabled(!model.group.knowsPosition)
             .accessibilityIdentifier("markHazardButton")
             .sheet(isPresented: Binding(get: { model.showingHazardPicker }, set: { if !$0 { model.closeHazardPicker() } })) {
@@ -150,7 +192,9 @@ struct HazardButton: View {
                     .rideListStyle()
                     .navigationTitle("Mark a hazard")
                     .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { model.closeHazardPicker() } } }
                 }
+                .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
             }
         }
     }
@@ -160,9 +204,11 @@ struct HazardButton: View {
 struct GroupSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var pasted = ""
     @State private var pasteFailed = false
     @State private var confirmingHelp = false
+    @State private var confirmingLeave = false
 
     var body: some View {
         @Bindable var group = model.group
@@ -188,11 +234,11 @@ struct GroupSheet: View {
     @ViewBuilder
     private func notices(_ group: GroupRide) -> some View {
         if !group.isActive || group.offered != nil, let reason = model.groupBlocker {
-            Section { Label(reason, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+            Section { Label(reason, systemImage: "exclamationmark.triangle").foregroundStyle(RideTheme.warning) }
         }
         if let problem = group.problem {
             Section {
-                Text(problem).foregroundStyle(.orange).accessibilityIdentifier("groupProblem")
+                Text(problem).foregroundStyle(RideTheme.warning).accessibilityIdentifier("groupProblem")
             }
         }
     }
@@ -212,16 +258,31 @@ struct GroupSheet: View {
             Text("What friends see next to your arrow.")
         }
         Section {
+            Text("Everyone with this link can see your name, position, speed, direction and shared messages. Anyone with the link can pass it on. Sharing stops when you leave, end your ride, or 12 hours pass. Messages are encrypted; the relay can't read them.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        Section {
             if let offered = group.offered {
                 Button("Join this group", systemImage: "person.2.fill") { model.joinGroup(offered) }
                     .bold()
+                    .disabled(!group.hasName || model.groupBlocker != nil)
                     .accessibilityIdentifier("joinGroupButton")
             } else {
                 if group.rejoinable != nil {
-                    HStack {
-                        Button("Rejoin your last group", systemImage: "arrow.uturn.forward") { model.rejoinGroup() }
+                    let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                    layout {
+                        Button { model.rejoinGroup() } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                Image(systemName: "arrow.uturn.forward").accessibilityHidden(true)
+                                Text("Rejoin your last group")
+                                    .lineLimit(nil)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                            .disabled(!group.hasName || model.groupBlocker != nil)
                             .accessibilityIdentifier("rejoinGroupButton")
-                        Spacer()
+                        if !dynamicTypeSize.isAccessibilitySize { Spacer() }
                         RowMenu(name: "Rejoin your last group") {
                             Button("Forget it", systemImage: "trash", role: .destructive) { group.forget() }
                         }
@@ -230,12 +291,10 @@ struct GroupSheet: View {
                     .swipeActions { Button("Forget it", role: .destructive) { group.forget() } }
                 }
                 Button("Start a group", systemImage: "plus.circle.fill") { model.startGroup() }
+                    .disabled(!group.hasName || model.groupBlocker != nil)
                     .accessibilityIdentifier("startGroupButton")
             }
-        } footer: {
-            Text("Everyone with the link sees your live position, speed and direction until you leave, end your ride, or 12 hours pass. Messages are encrypted; the relay can't read them.")
         }
-        .disabled(!group.hasName || model.groupBlocker != nil)
         if group.offered != nil {
             Section {
                 Button("Don't join", role: .cancel) { group.dismissOffer() }.accessibilityIdentifier("declineGroupButton")
@@ -266,16 +325,18 @@ struct GroupSheet: View {
         notices(group)
         if let offered = group.offered {
             Section {
+                Text("You can be in only one group. Everyone with the other link can see your name, position, speed, direction and shared messages. Anyone with the link can pass it on. Sharing stops when you leave, end your ride, or 12 hours pass.")
+                    .font(.footnote).foregroundStyle(.secondary)
                 Button("Leave this group and join the other", systemImage: "arrow.left.arrow.right") { model.joinGroup(offered) }
                     .disabled(model.groupBlocker != nil)
                     .accessibilityIdentifier("switchGroupButton")
                 Button("Stay in this one", role: .cancel) { group.dismissOffer() }.accessibilityIdentifier("declineGroupButton")
             } header: {
                 Text("Another invitation")
-            } footer: {
-                Text("You opened an invitation to a different group. You can be in only one.")
             }
         }
+        // Until somebody joins, inviting is all there is to do.
+        if group.riders.isEmpty { invite(group) }
         Section {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
                 note("Fuel stop", "fuelpump.fill", .fuel)
@@ -296,6 +357,8 @@ struct GroupSheet: View {
         .alert("Tell everyone you need help?", isPresented: $confirmingHelp) {
             Button("Send", role: .destructive) { send(.help) }
             Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Asks this group only. This is not emergency services, and delivery is not guaranteed.")
         }
 
         Section {
@@ -308,16 +371,19 @@ struct GroupSheet: View {
         } header: {
             Text("Mark a hazard")
         } footer: {
-            Text("Use these only while stopped, or ask a pillion to.")
+            Text(group.knowsPosition ? "Use these only while stopped, or ask a pillion to. Pins expire after 30 minutes."
+                 : "Location unavailable — can't mark a hazard. Try again when a position is available.")
         }
 
         Section("Riders") {
             if group.riders.isEmpty { Text("Nobody else yet.").foregroundStyle(.secondary) }
             ForEach(group.riders) { rider in
-                HStack(spacing: 12) {
-                    Circle().fill(rider.isStale(at: group.now) ? .gray : GroupPalette.color(rider.slot)).frame(width: 14, height: 14)
-                    Text(GroupRide.titled(rider))
-                    Spacer()
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 12) {
+                        Circle().fill(rider.isStale(at: group.now) ? .gray : GroupPalette.color(rider.slot)).frame(width: 14, height: 14)
+                            .accessibilityHidden(true)
+                        Text(GroupRide.titled(rider))
+                    }
                     Text(group.detail(rider)).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
                 }
             }
@@ -340,7 +406,7 @@ struct GroupSheet: View {
                     .accessibilityIdentifier("followPlanButton")
                 }
                 if model.shareableItinerary != nil {
-                    Button(group.offeredPlan == nil ? "Share my route with the group" : "Share my route again",
+                    Button(group.offeredPlan == nil ? "Share destination and stops" : "Share destination and stops again",
                            systemImage: "square.and.arrow.up.on.square") {
                         model.sharePlanWithGroup()
                         dismiss()
@@ -351,8 +417,8 @@ struct GroupSheet: View {
             } header: {
                 Text("Shared route")
             } footer: {
-                Text(model.isRiding ? "Following replaces the rest of your ride once the new route is ready. Each phone gets its own directions there."
-                     : "Shares the destination and stops. Each phone gets its own directions there.")
+                Text(model.isRiding ? "Following replaces the rest of your ride once the new route is ready. Each phone gets its own directions; a GPX line is not shared."
+                     : "Each phone gets its own directions. A GPX line is not shared.")
             }
         }
 
@@ -375,18 +441,7 @@ struct GroupSheet: View {
             }
         }
 
-        if let link = group.link {
-            Section {
-                InviteCode(text: link.absoluteString)
-                ShareLink(item: link) { Label("Send the invite", systemImage: "square.and.arrow.up") }
-                    .accessibilityIdentifier("shareGroupButton")
-            } header: {
-                Text("Invite")
-            } footer: {
-                Text("Friends can scan this with the Camera app. Send it only to people who may see where you are.")
-            }
-        }
-
+        if !group.riders.isEmpty { invite(group) }
         Section {
             Picker("My place", selection: $group.role) {
                 Text("Rider").tag(GroupMessage.Role?.none)
@@ -401,16 +456,36 @@ struct GroupSheet: View {
             Text("Warns about friends behind you, and when you fall behind the lead. Sweep rides last.")
         }
         Section {
-            Button("Leave the group", role: .destructive) { group.leave() }
+            Button("Leave the group", role: .destructive) { confirmingLeave = true }
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("leaveGroupButton")
+                .alert("Leave the group?", isPresented: $confirmingLeave) {
+                    Button("Leave", role: .destructive) { group.leave() }.accessibilityIdentifier("confirmLeaveGroupButton")
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Your position stops being shared. Friends may still see your last place for a while.")
+                }
+        }
+    }
+
+    @ViewBuilder private func invite(_ group: GroupRide) -> some View {
+        if let link = group.link {
+            Section {
+                InviteCode(text: link.absoluteString)
+                ShareLink(item: link) { Label("Send the invite", systemImage: "square.and.arrow.up") }
+                    .accessibilityIdentifier("shareGroupButton")
+            } header: {
+                Text("Invite")
+            } footer: {
+                Text("Friends can scan this with the Camera app. Anyone with the link can pass it on. If it is shared with someone you don't trust, start a new group.")
+            }
         }
     }
 
     private var waiting: some View {
-        Label("Waiting for signal. Friends don't see it yet.", systemImage: "clock.arrow.circlepath")
+        Label("Waiting for signal. Friends may not have received it; delivery is not guaranteed.", systemImage: "clock.arrow.circlepath")
             .font(.footnote)
-            .foregroundStyle(.orange)
+            .foregroundStyle(RideTheme.warning)
             .accessibilityIdentifier("groupWaiting")
     }
 
