@@ -1201,11 +1201,7 @@ extension AppleNavigationProvider: MKMapViewDelegate {
     nonisolated func mapView(_ mapView: MKMapView, regionWillChangeAnimated animated: Bool) {
         MainActor.assumeIsolated {
             let gestures = mapView.subviews.flatMap { $0.gestureRecognizers ?? [] }
-            if gestures.contains(where: { $0.state == .began || $0.state == .changed || $0.state == .ended }) {
-                riderMovedMap = true
-                follows = false
-                showsGroup = false
-            }
+            if gestures.contains(where: { $0.state == .began || $0.state == .changed || $0.state == .ended }) { mapMovedByRider() }
         }
     }
 
