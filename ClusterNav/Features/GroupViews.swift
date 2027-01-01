@@ -189,6 +189,7 @@ struct GroupSheet: View {
     @State private var pasted = ""
     @State private var pasteFailed = false
     @State private var confirmingHelp = false
+    @State private var confirmingLeave = false
 
     var body: some View {
         @Bindable var group = model.group
@@ -443,9 +444,15 @@ struct GroupSheet: View {
             Text("Warns about friends behind you, and when you fall behind the lead. Sweep rides last.")
         }
         Section {
-            Button("Leave the group", role: .destructive) { group.leave() }
+            Button("Leave the group", role: .destructive) { confirmingLeave = true }
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("leaveGroupButton")
+                .alert("Leave the group?", isPresented: $confirmingLeave) {
+                    Button("Leave", role: .destructive) { group.leave() }.accessibilityIdentifier("confirmLeaveGroupButton")
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Your position stops being shared. Friends may still see your last place for a while.")
+                }
         }
     }
 

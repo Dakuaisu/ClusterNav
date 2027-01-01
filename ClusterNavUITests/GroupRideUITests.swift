@@ -42,6 +42,7 @@ final class GroupRideUITests: XCTestCase {
         for _ in 0..<6 where !leave.isHittable { app.swipeUp() }
         XCTAssertTrue(leave.isHittable)
         leave.tap()
+        app.alerts["Leave the group?"].buttons["Leave"].firstMatch.tap()
         let startAgain = app.buttons["startGroupButton"]
         for _ in 0..<6 where !startAgain.exists { app.swipeDown() }
         XCTAssertTrue(startAgain.waitForExistence(timeout: 10))
