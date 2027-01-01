@@ -61,6 +61,33 @@ class CarScreensRobolectricTests {
     }
 
     @Test
+    fun routePreviewScreenStartsWithPhonesSelectedRouteAndSyncsOnUpdate() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val carContext = TestCarContext.createCarContext(app)
+        val fast = RouteOption(0, "Fast", 1_500.0, 180.0, false, false, 1.0, RouteSource.ON_DEVICE)
+        val twisty = RouteOption(1, "Twisty", 2_200.0, 260.0, false, false, 4.0, RouteSource.ON_DEVICE)
+        var startedWith: Int? = null
+        val trip = CarTrip(
+            origin = coord(28.61, 77.20),
+            destination = coord(28.62, 77.21),
+            title = "Hills",
+            choices = listOf(fast, twisty),
+            selectedIndex = 1
+        )
+        val screen = CarRoutePreviewScreen(carContext, trip, {}, { startedWith = it }, {})
+        @Suppress("DEPRECATION")
+        val template = screen.onGetTemplate() as RoutePreviewNavigationTemplate
+        assertEquals(1, template.itemList?.selectedIndex)
+        template.navigateAction?.onClickDelegate?.sendClick(object : androidx.car.app.OnDoneCallback {})
+        assertEquals(1, startedWith)
+
+        screen.updateTrip(trip.copy(selectedIndex = 0))
+        @Suppress("DEPRECATION")
+        val updated = screen.onGetTemplate() as RoutePreviewNavigationTemplate
+        assertEquals(0, updated.itemList?.selectedIndex)
+    }
+
+    @Test
     fun placesScreenCapsRowsAndSanitizesBlankTitles() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val carContext = TestCarContext.createCarContext(app)

@@ -416,4 +416,32 @@ class CarNavigationCoordinatorTests {
         assertEquals("Cafe", surface.activeTrip?.title)
         assertTrue(surface.activeTrip!!.choices.isEmpty())
     }
+
+    @Test
+    fun previewCarriesPhonesSelectedIndexIncludingFourthTwistierCandidate() {
+        val dispatcher = StandardTestDispatcher()
+        val scope = TestScope(dispatcher)
+        val clock = FakeClock()
+        val ports = FakeCarPorts(clock, scope)
+        val surface = FakeCarSurface()
+        val coordinator = CarNavigationCoordinator(ports, surface)
+        coordinator.connect()
+        scope.runCurrent()
+
+        val dest = RideDestination(coordinate = coord(28.62, 77.21), label = "Hills", provenance = DestinationProvenance.MANUAL)
+        ports.ownUi.value = OwnRideUiState(
+            phase = OwnRidePhase.PREVIEW,
+            destination = dest,
+            candidates = listOf(candidate(0, "Fast"), candidate(1, "Flowing"), candidate(2, "Back road"), candidate(3, "Twisty")),
+            selectedCandidateIndex = 3
+        )
+        scope.runCurrent()
+
+        val preview = surface.previewTrip
+        assertNotNull(preview)
+        assertEquals("Twisty", preview!!.choices[preview.selectedIndex].name)
+        coordinator.startRoute(preview.selectedIndex)
+        assertEquals(3, ports.selectedCandidateIndex)
+        assertEquals(1, ports.startedCount)
+    }
 }

@@ -129,6 +129,7 @@ class CarNavigationCoordinator(
     private var fixExpiresAt: MonotonicInstant? = null
 
     private var preview: CarTrip? = null
+    private var previewCandidateIndices: List<Int> = emptyList()
     private var activeTrip: CarTrip? = null
     private var arrivedSession: SessionId? = null
     private var lastError: String? = null
@@ -201,6 +202,7 @@ class CarNavigationCoordinator(
         if (preview != null) {
             surface.hidePreview()
             preview = null
+            previewCandidateIndices = emptyList()
         }
         if (activeTrip != null) {
             surface.endGuidance(arrived = false)
@@ -249,16 +251,18 @@ class CarNavigationCoordinator(
 
     override fun previewRoute(index: Int) {
         if (!connected || !ready) return
-        ports.selectCandidate(index)
+        val candidateIndex = previewCandidateIndices.getOrElse(index) { index }
+        ports.selectCandidate(candidateIndex)
     }
 
     override fun startRoute(index: Int) {
         if (!connected || !ready) return
         val ui = ports.ownUi.value
         if (ui.phase != OwnRidePhase.PREVIEW) return
-        if (index !in ui.candidates.indices) return
-        ports.selectCandidate(index)
-        if (ports.ownUi.value.selectedCandidateIndex != index) return
+        val candidateIndex = previewCandidateIndices.getOrElse(index) { index }
+        if (candidateIndex !in ui.candidates.indices) return
+        ports.selectCandidate(candidateIndex)
+        if (ports.ownUi.value.selectedCandidateIndex != candidateIndex) return
         ports.startSelectedRoute()
     }
 
@@ -273,6 +277,7 @@ class CarNavigationCoordinator(
         if (preview != null) {
             surface.hidePreview()
             preview = null
+            previewCandidateIndices = emptyList()
         }
         when (phase) {
             OwnRidePhase.CONFIRMING, OwnRidePhase.PREVIEW -> ports.cancelDestination()
@@ -420,10 +425,25 @@ class CarNavigationCoordinator(
     private fun buildTrip(ui: OwnRideUiState, line: List<Coordinate>, fix: LocationSample?): CarTrip? {
         val destination = ui.destination?.coordinate ?: return null
         val title = ui.destination.label.ifBlank { "Destination" }
-        val options = ui.candidates.take(3).map { it.option }
-        if (options.isEmpty()) return null
+        if (ui.candidates.isEmpty()) return null
+        val indices = if (ui.candidates.size <= 3) {
+            ui.candidates.indices.toList()
+        } else if (ui.selectedCandidateIndex >= 3 && ui.selectedCandidateIndex in ui.candidates.indices) {
+            listOf(0, 1, ui.selectedCandidateIndex)
+        } else {
+            listOf(0, 1, 2)
+        }
+        val options = indices.map { ui.candidates[it].option }
+        val selected = indices.indexOf(ui.selectedCandidateIndex).takeIf { it >= 0 } ?: 0
         val origin = line.firstOrNull() ?: fix?.coordinate ?: return null
-        return CarTrip(origin = origin, destination = destination, title = title, choices = options)
+        previewCandidateIndices = indices
+        return CarTrip(
+            origin = origin,
+            destination = destination,
+            title = title,
+            choices = options,
+            selectedIndex = selected
+        )
     }
 
     private fun buildActiveTrip(ui: OwnRideUiState, line: List<Coordinate>, fix: LocationSample?): CarTrip? {

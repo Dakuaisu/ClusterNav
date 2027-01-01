@@ -552,7 +552,7 @@ class CarRoutePreviewScreen(
     private val onStart: (Int) -> Unit,
     private val onCancel: () -> Unit
 ) : Screen(carContext) {
-    private var selectedIndex = 0
+    private var selectedIndex = if (trip.choices.isEmpty()) 0 else trip.selectedIndex.coerceIn(0, trip.choices.lastIndex)
     private var dismissedByCoordinator = false
 
     init {
@@ -576,7 +576,7 @@ class CarRoutePreviewScreen(
 
     fun updateTrip(next: CarTrip) {
         trip = next
-        if (selectedIndex !in trip.choices.indices) selectedIndex = 0
+        selectedIndex = if (trip.choices.isEmpty()) 0 else trip.selectedIndex.coerceIn(0, trip.choices.lastIndex)
         invalidate()
     }
 

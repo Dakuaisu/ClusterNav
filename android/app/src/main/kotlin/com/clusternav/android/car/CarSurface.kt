@@ -28,7 +28,8 @@ data class CarTrip(
     val origin: Coordinate,
     val destination: Coordinate,
     val title: String,
-    val choices: List<RouteOption>
+    val choices: List<RouteOption>,
+    val selectedIndex: Int = 0
 )
 
 data class CarMapContent(
