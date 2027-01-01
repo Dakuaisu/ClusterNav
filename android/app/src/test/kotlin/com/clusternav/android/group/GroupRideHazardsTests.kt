@@ -103,4 +103,54 @@ class GroupRideHazardsTests {
         controller.leaveGroup()
         dir.deleteRecursively()
     }
+
+    @Test
+    fun markHazardRejectsPositionMeasuredBeforeJoiningGroup() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        val lm = shadowOf(app.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
+        lm.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+
+        val clock = ManualClock(initialWallMs = 1_767_000_000_000L)
+        val dir = File(app.noBackupFilesDir, "grp-hz-pre-${UUID.randomUUID()}").apply { mkdirs() }
+        val location = AndroidLocationSource(app, clock).apply { setForeground(true) }
+        val voice = AndroidVoiceGuide(app, clock, speechSink = { _, _ -> }, stopSink = {})
+        val transport = FakeGroupTransport()
+        val scope = TestScope(StandardTestDispatcher())
+        val controller = GroupRideController(
+            context = app,
+            clock = clock,
+            location = location,
+            voice = voice,
+            scope = scope,
+            relayHost = "relay.example",
+            transportOverride = transport,
+            storageDir = dir
+        )
+
+        val baseNanos = SystemClock.elapsedRealtimeNanos()
+        val invite = GroupInvite.generate()
+        clock.advance(2.seconds)
+        controller.startGroup(invite, "Rider")
+        scope.runCurrent()
+
+        // Deliver a GPS fix whose measured time is 2 s BEFORE joining (still admitted as <= 5 s old).
+        val preJoinLoc = gpsFix(28.5000, 77.1000, clock.wallNowMs - 2_000L).apply { elapsedRealtimeNanos = baseNanos }
+        lm.simulateLocation(preJoinLoc)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertFalse("Hazard pin must reject a position measured before joining", controller.markHazard(GroupMessage.HazardKind.POTHOLE))
+        assertTrue(controller.ui.value.hazards.isEmpty())
+
+        // Fresh post-join fix succeeds.
+        clock.advance(1.seconds)
+        val postJoinLoc = gpsFix(28.6000, 77.2000, clock.wallNowMs).apply { elapsedRealtimeNanos = baseNanos + 3_000_000_000L }
+        lm.simulateLocation(postJoinLoc)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(controller.markHazard(GroupMessage.HazardKind.POTHOLE))
+        assertEquals(1, controller.ui.value.hazards.size)
+
+        controller.leaveGroup()
+        dir.deleteRecursively()
+    }
 }

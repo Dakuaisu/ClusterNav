@@ -495,17 +495,7 @@ class GroupRideController(
         if (!_ui.value.active || expireIfEnded()) return false
         val prevMark = lastHazardMark
         if (prevMark != null && (clock.now - prevMark) < 3.seconds) return false
-        val fix = currentFix ?: run {
-            if (calls.isEmpty()) _ui.value = _ui.value.copy(latestAlert = "No current position. Nothing was marked.")
-            return false
-        }
-        val sample = fix.sample
-        val stands = (sample.cleanSpeed ?: Double.POSITIVE_INFINITY) < 1.0
-        val maxAge = if (stands) 30.seconds else 5.seconds
-        val age = clock.now - fix.measuredAt
-        if (!sample.horizontalAccuracy.isFinite() || sample.horizontalAccuracy < 0.0 ||
-            sample.horizontalAccuracy > 50.0 || age < Duration.ZERO || age > maxAge
-        ) {
+        val sample = freshAdmittedSample() ?: run {
             if (calls.isEmpty()) _ui.value = _ui.value.copy(latestAlert = "No current position. Nothing was marked.")
             return false
         }
