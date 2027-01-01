@@ -4,6 +4,7 @@ import SwiftUI
 /// What works and what doesn't, most important first, with the safe action.
 struct RideHealthView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let health: RideHealth
 
     var body: some View {
@@ -12,13 +13,15 @@ struct RideHealthView: View {
                 .foregroundStyle(RideTheme.good)
                 .accessibilityIdentifier("rideHealth")
         } else {
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
             ForEach(Array(health.items.enumerated()), id: \.offset) { index, item in
-                HStack(alignment: .firstTextBaseline) {
+                layout {
                     Label(item.message, systemImage: Self.symbol(item))
                         .foregroundStyle(Self.tint(item.severity))
                         .font(index == 0 ? .body.weight(.semibold) : .subheadline)
-                    Spacer(minLength: 8)
-                    if let action = item.action { actionButton(action).controlSize(.large) }
+                    if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 8) }
+                    if let action = item.action { actionButton(action) }
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier(index == 0 ? "rideHealth" : "rideHealth-\(index)")
@@ -33,15 +36,15 @@ struct RideHealthView: View {
             Button {
                 if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
             } label: {
-                Text("Settings").frame(minWidth: 60, minHeight: 60)
+                Text("Settings").modifier(HealthActionLabel())
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(PressStyle())
         case .retryRoute:
-            Button { model.requestReroute(.manual) } label: { Text("Retry").frame(minWidth: 60, minHeight: 60) }.buttonStyle(.bordered)
+            Button { model.requestReroute(.manual) } label: { Text("Retry").modifier(HealthActionLabel()) }.buttonStyle(PressStyle())
         case .reconnectBike:
-            Button { model.bike.connectRemembered() } label: { Text("Connect").frame(minWidth: 60, minHeight: 60) }.buttonStyle(.bordered)
+            Button { model.bike.connectRemembered() } label: { Text("Connect").modifier(HealthActionLabel()) }.buttonStyle(PressStyle())
         case .allowSpeaker:
-            Button { model.allowPhoneSpeaker() } label: { Text("Use speaker").frame(minWidth: 60, minHeight: 60) }.buttonStyle(.bordered)
+            Button { model.allowPhoneSpeaker() } label: { Text("Use speaker").modifier(HealthActionLabel()) }.buttonStyle(PressStyle())
         case .confirmLeg, .resumeRide:
             EmptyView()
         }
@@ -65,6 +68,18 @@ struct RideHealthView: View {
         case .warning: RideTheme.warning
         case .critical: .red
         }
+    }
+}
+
+private struct HealthActionLabel: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .font(.body.weight(.semibold))
+            .foregroundStyle(.tint)
+            .padding(.horizontal, 16)
+            .frame(minWidth: 60, minHeight: 60)
+            .background(Color.primary.opacity(0.08), in: Capsule())
+            .contentShape(Capsule())
     }
 }
 

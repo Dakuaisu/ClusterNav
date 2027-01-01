@@ -155,6 +155,15 @@ struct ActiveRideView: View {
                 priorityWarning
                 if dynamicTypeSize >= .accessibility1 {
                     if priority.groupHelp { GroupNews() }
+                    ViewThatFits(in: .vertical) {
+                        VStack(spacing: 12) {
+                            metrics(font: .title3)
+                            statusRow
+                        }
+                        statusRow
+                        Color.clear.frame(height: 0)
+                    }
+                    .padding(.top, 8)
                     Spacer(minLength: 0)
                 } else {
                     ScrollView {
@@ -242,7 +251,7 @@ struct ActiveRideView: View {
                     Label("Faster route, saves ~\(offer.minutes) min", systemImage: "arrow.triangle.branch")
                         .font(.headline)
                     if let detail = Self.detail(offer.option) {
-                        Text(detail).font(.subheadline).foregroundStyle(.white.opacity(0.75))
+                        Text(detail).font(.subheadline).foregroundStyle(Color.primary.opacity(0.75))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if model.switchesToFasterRoutes {
@@ -252,7 +261,7 @@ struct ActiveRideView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("fasterRoute")
                 HStack(spacing: 10) {
-                    fasterRouteButton(model.switchesToFasterRoutes ? "Cancel" : "Keep mine", fill: .white.opacity(0.16)) { model.declineFasterRoute() }
+                    fasterRouteButton(model.switchesToFasterRoutes ? "Cancel" : "Keep mine", fill: Color.primary.opacity(0.16)) { model.declineFasterRoute() }
                         .accessibilityIdentifier("keepRouteButton")
                     fasterRouteButton(model.switchesToFasterRoutes ? "Switch now" : "Switch", fill: RideTheme.cobalt, text: RideTheme.onCobalt) { model.takeFasterRoute() }
                         .disabled(!model.health.directionEligible)
@@ -299,7 +308,7 @@ struct ActiveRideView: View {
         return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
 
-    private func fasterRouteButton(_ title: String, fill: Color, text: Color = .white, perform: @escaping () -> Void) -> some View {
+    private func fasterRouteButton(_ title: String, fill: Color, text: Color = .primary, perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
             Text(title)
                 .font(.headline)
@@ -378,7 +387,9 @@ struct ActiveRideView: View {
                     Image(systemName: model.health.items.isEmpty ? "checkmark.seal.fill"
                           : RideHealthView.symbol(model.health.primary))
                         .foregroundStyle(RideHealthView.tint(model.health.primary.severity))
-                    Text(model.health.primary.message)
+                    // The turn banner already gives the reason.
+                    Text(model.health.directionEligible ? model.health.primary.message : "Guidance paused")
+                        .accessibilityLabel(model.health.primary.message)
                         .fixedSize(horizontal: false, vertical: true)
                         .multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
@@ -739,7 +750,7 @@ private struct RideHUDMetric: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.85))
+            Text(title).font(.caption.weight(.medium)).foregroundStyle(Color.primary.opacity(0.85))
             if let numericValue {
                 valueText
                     .contentTransition(.numericText(value: Double(numericValue)))
