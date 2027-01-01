@@ -99,13 +99,15 @@ private suspend fun shareGpxContentAsync(context: Context, name: String, gpxXml:
     return launchGpxShareIntent(context, file, name)
 }
 
-private fun writeGpxShareFile(context: Context, name: String, gpxXml: String): File {
-    val shares = File(context.cacheDir, "shares").apply { mkdirs() }
+internal fun writeGpxShareFile(context: Context, name: String, gpxXml: String): File {
+    val exportDir = File(context.cacheDir, "shares/gpx/${java.util.UUID.randomUUID()}").apply { mkdirs() }
     val safe = name.replace(Regex("[/\\\\:?%*|\"<>\\p{Cntrl}\\r\\n]+"), " ")
         .trim()
         .trim('.')
         .ifEmpty { "Route" }
-    return File(shares, "$safe.gpx").apply { writeText(gpxXml) }
+    val file = File(exportDir, "$safe.gpx")
+    com.clusternav.android.persistence.SafeFileIO.writeWithTempReplace(file) { tmp -> tmp.writeText(gpxXml) }
+    return file
 }
 
 private fun launchGpxShareIntent(context: Context, file: File, name: String): Boolean = try {

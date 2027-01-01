@@ -103,4 +103,18 @@ class PrivacyExportTests {
         workers.forEach { it.join() }
         assertTrue("Concurrent renderPng must not fail: ${errors.map { it.message }}", errors.isEmpty())
     }
+
+    @Test
+    fun consecutiveGpxExportsProduceDistinctFilesWithoutOverwritingTrimmedExport() {
+        val ctx = ApplicationProvider.getApplicationContext<Application>()
+        val trimmedXml = "<gpx version=\"1.1\"><trk><name>Trimmed</name></trk></gpx>"
+        val fullXml = "<gpx version=\"1.1\"><trk><name>Full</name></trk></gpx>"
+        val first = com.clusternav.android.ui.ride.writeGpxShareFile(ctx, "ClusterNav-ride", trimmedXml)
+        val second = com.clusternav.android.ui.ride.writeGpxShareFile(ctx, "ClusterNav-ride", fullXml)
+        assertTrue("First export must exist", first.exists())
+        assertTrue("Second export must exist", second.exists())
+        assertFalse("Each GPX export must use a distinct file path", first.canonicalPath == second.canonicalPath)
+        assertTrue("Trimmed export must retain its own content after second export", first.readText().contains("Trimmed"))
+        assertTrue("Second export must contain its own content", second.readText().contains("Full"))
+    }
 }

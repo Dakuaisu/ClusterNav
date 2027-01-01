@@ -662,9 +662,7 @@ fun RideRecapDetailScreen(
                                     GPXExport.trimmedRide(track.coordinates, track.gapIndices)
                                 }
                                 runCatching {
-                                    val file = File(File(context.cacheDir, "shares").apply { mkdirs() }, "ClusterNav-ride.gpx")
-                                    SafeFileIO.writeWithTempReplace(file) { it.writeText(xml) }
-                                    file
+                                    com.clusternav.android.ui.ride.writeGpxShareFile(context, "ClusterNav-ride", xml)
                                 }
                             }
                             result.onSuccess { file ->
