@@ -1,7 +1,7 @@
 import XCTest
 
 enum SettingsSection: String {
-    case audio, routes, maps, safety, display, power, privacy, places, advanced, help
+    case audio, routes, autoRide, maps, safety, display, power, privacy, places, advanced, help
 }
 
 @MainActor

@@ -37,6 +37,8 @@ struct RideSettingsView: View {
             model.voiceEnabled ? "On · \(model.voiceStyle.rawValue.capitalized)" : "Off"
         case .routes:
             model.routePreferences.curviness.title
+        case .autoRide:
+            model.autoRide.enabled ? "On" : "Off"
         case .maps:
             model.packs.problem != nil ? "Maps unavailable" : (model.packs.isOffered ? regionCount : "Road alerts")
         case .safety:

@@ -51,6 +51,7 @@ struct AppDependencies {
     var crashNotifications: (any CrashNotificationClient)? = nil
     var crashAlarm: (any CrashAlarmClient)? = nil
     var watchLink: (any WatchLink)? = nil
+    var autoRideNotices: (any AutoRideNotices)? = nil
 
     static func live() -> AppDependencies {
         let network = MobileNetwork()
@@ -60,6 +61,7 @@ struct AppDependencies {
         let packs = OfflinePackStore(directory: StorageLocation.standard, transfers: PackDownloader(configuration: isLocalFile ? .ephemeral : nil))
         let router = OnDeviceEngineFactory.make().map { OnDeviceRouter(engine: $0, packs: packs) }
         if let router { packs.changeRoutingTiles = { router.changeTiles($0, completion: $1) } }
+        let crashNotifications = SystemCrashNotifications()
         var dependencies = AppDependencies(clock: clock, timers: SystemRideTimers(), storage: StorageLocation.standard,
                         calls: CallMonitor(), speech: SystemSpeechClient(), audio: SystemAudioSessionClient(),
                         liveActivities: true, activitySink: ActivityKitSink(),
@@ -67,8 +69,9 @@ struct AppDependencies {
                         parking: CoreLocationParkingLocator(), connectivity: PathConnectivity(), networkBars: network.bars, publishWidgets: { snapshot in
                             if snapshot.save() { WidgetCenter.shared.reloadAllTimelines() }
                         }, onDeviceRouter: router, packs: packs, weatherClient: OpenMeteoWeatherClient(),
-                        crashMotion: SystemCrashMotion(clock: clock), crashNotifications: SystemCrashNotifications(),
+                        crashMotion: SystemCrashMotion(clock: clock), crashNotifications: crashNotifications,
                         crashAlarm: SystemCrashAlarm())
+        dependencies.autoRideNotices = SystemAutoRideNotices(sharing: crashNotifications)
         #if N250_WATCH
         dependencies.watchLink = SystemWatchLink()
         #endif

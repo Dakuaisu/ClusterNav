@@ -147,6 +147,11 @@ final class RideLiveActivity {
         shownStaleDate = latestStaleDate
     }
 
+    /// iOS refuses one for a ride that began in the background.
+    func startFreeIfMissing(since: Date, recording: Bool) {
+        if activityID == nil { startFree(since: since, recording: recording) }
+    }
+
     func updateFree(metres: Double, recording: Bool) {
         guard activityID != nil, let shown = shownState, let since = shown.since else { return }
         let time = now()

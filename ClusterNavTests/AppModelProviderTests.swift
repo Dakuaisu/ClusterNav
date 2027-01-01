@@ -8,6 +8,8 @@ import UIKit
 /// Spy provider: counts requests and lets the test decide when they complete.
 @MainActor
 final class SpyProvider: LiveNavigationProvider {
+    var onRoam: (() -> Void)?
+    func startRoaming() { onRoam?() }
     var onSnapshot: ((NavigationSnapshot) -> Void)?
     var onLongPress: ((Coordinate) -> Void)?
     var onRerouteNeeded: (() -> Void)?

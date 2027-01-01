@@ -102,6 +102,7 @@ final class AppModel {
     private(set) var stage: RideStage = .choosing {
         didSet {
             if stage != .choosing { loop.cancel() }
+            if isRiding || freeRide != nil { autoRide.rideStarted() } else if stage == .choosing { autoRide.rideEnded() }
             switch stage {
             case .navigating, .freeRide: break
             default: roadAlerts.stop()
@@ -429,6 +430,7 @@ final class AppModel {
     @ObservationIgnored let liveActivity: RideLiveActivity
     @ObservationIgnored private let calls: CallStateSource
     @ObservationIgnored private let parker: ParkedBikeCoordinator
+    let autoRide: AutoRide
     @ObservationIgnored private var bikeWasReady = false
     @ObservationIgnored private var callInProgress = false
     @ObservationIgnored private var consoleHoldsStatus = false
@@ -586,6 +588,7 @@ final class AppModel {
         routes = RouteLibrary(directory: deps.storage)
         parked = ParkedBikeStore(directory: deps.storage, defaults: defaults)
         parker = ParkedBikeCoordinator(store: parked, locator: deps.parking, clock: clock)
+        autoRide = AutoRide(defaults: defaults, clock: clock, timers: deps.timers, notices: deps.autoRideNotices)
         hazardPacks = HazardPackStore(directory: deps.storage)
         connectivity = deps.connectivity
         onDeviceRouter = deps.onDeviceRouter
@@ -689,6 +692,7 @@ final class AppModel {
             noteGap(before: fix)
             lastFixTime = fix.sample.timestamp
             parker.moved(to: fix.sample)
+            autoRide.rode(fix.sample)
             history.add(fix.fix, now: clock.wallNow)
             let now = clock.wallNow
             if mode == .live, isRiding || freeRide != nil {
@@ -831,6 +835,28 @@ final class AppModel {
         }
         parker.authorization = { [weak self] in self?.locationAuthorization() ?? .notDetermined }
         parker.isInBackground = { [weak self] in self?.isInBackground() ?? false }
+        autoRide.mayLocate = { [weak self] in
+            guard let self else { return false }
+            return switch locationAuthorization() {
+            case .authorizedAlways: true
+            case .authorizedWhenInUse: !isInBackground()
+            default: false
+            }
+        }
+        autoRide.canStart = { [weak self] in
+            guard let self else { return false }
+            return stage == .choosing && mode == .live && recoveryOffer == nil && locationAccessProblem() == nil
+        }
+        autoRide.start = { [weak self] in
+            self?.startFreeRide()
+            return self?.freeRide != nil
+        }
+        // Ending also leaves the group, and a fallen bike loses its link and stands still too.
+        autoRide.canEnd = { [weak self] in
+            guard let self else { return false }
+            return !group.isActive && crashWatch.incident == nil
+        }
+        autoRide.end = { [weak self] in if self?.freeRide != nil { self?.stopNavigation() } }
         recovery.onDiscard = { [weak self] in self?.heldRoutes.deleteFile() }
         connectivity.onChange = { [weak self] in self?.connectivityChanged(online: $0) }
         provider?.isOffline = { [connectivity, onDeviceRouter] in !connectivity.isOnline && !(onDeviceRouter?.canAnswer ?? false) }
@@ -3099,6 +3125,8 @@ final class AppModel {
         voice.retryIfAudible()
         bike.resumeIfGivenUp()
         group.checkConnection()
+        if let freeRide { liveActivity.startFreeIfMissing(since: freeRide.startedAt, recording: isRecording) }
+        autoRide.appBecameActive()
     }
 
     func storageBecameAvailable() {
@@ -3147,8 +3175,10 @@ final class AppModel {
             bikeWasReady = bike.state.isReady
             if bikeWasReady {
                 parker.bikeConnected()
+                autoRide.bikeConnected()
             } else {
                 parker.bikeLeft(at: provider?.lastFix?.sample, duringRide: isRiding || freeRide != nil)
+                autoRide.bikeLeft()
             }
         }
         setup.linkSpoke()

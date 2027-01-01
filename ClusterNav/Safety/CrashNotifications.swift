@@ -18,6 +18,7 @@ enum CrashNotificationIdentity {
 final class SystemCrashNotifications: NSObject, CrashNotificationClient, CrashNotificationBackend, UNUserNotificationCenterDelegate {
     var onOkay: ((UUID) -> Void)?
     var onFailure: ((UUID) -> Void)?
+    var onOtherAction: ((String) -> Void)?
     private let center = UNUserNotificationCenter.current()
     private lazy var gate: CrashNotificationGate = {
         let gate = CrashNotificationGate(backend: self, timers: SystemRideTimers())
@@ -32,13 +33,8 @@ final class SystemCrashNotifications: NSObject, CrashNotificationClient, CrashNo
     }
 
     func register(_ completion: @escaping @MainActor @Sendable (Bool) -> Void) {
-        center.getNotificationCategories { existing in
-            let action = UNNotificationAction(identifier: CrashNotificationIdentity.okayAction, title: "I'm OK")
-            let category = UNNotificationCategory(identifier: CrashNotificationIdentity.category, actions: [action], intentIdentifiers: [])
+        AppNotificationCategories.register {
             let center = UNUserNotificationCenter.current()
-            var categories = existing.filter { $0.identifier != CrashNotificationIdentity.category }
-            categories.insert(category)
-            center.setNotificationCategories(categories)
             center.getNotificationCategories { registered in
                 let ready = registered.contains { $0.identifier == CrashNotificationIdentity.category
                     && $0.actions.contains { $0.identifier == CrashNotificationIdentity.okayAction } }
@@ -94,7 +90,10 @@ final class SystemCrashNotifications: NSObject, CrashNotificationClient, CrashNo
         let action = response.actionIdentifier
         Task { @MainActor [weak self] in
             defer { completionHandler() }
-            guard let incident = CrashNotificationIdentity.incident(request: request, action: action) else { return }
+            guard let incident = CrashNotificationIdentity.incident(request: request, action: action) else {
+                self?.onOtherAction?(action)
+                return
+            }
             self?.onOkay?(incident)
         }
     }

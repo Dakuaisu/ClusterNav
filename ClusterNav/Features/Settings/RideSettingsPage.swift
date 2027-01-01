@@ -2,7 +2,7 @@ import RideCore
 import SwiftUI
 
 enum RideSettingsCategory: String, CaseIterable, Identifiable {
-    case audio, routes, maps, safety, display, power, privacy, places, advanced, help
+    case audio, routes, autoRide, maps, safety, display, power, privacy, places, advanced, help
 
     var id: String { rawValue }
 
@@ -10,6 +10,7 @@ enum RideSettingsCategory: String, CaseIterable, Identifiable {
         switch self {
         case .audio: "Audio and voice"
         case .routes: "Routes"
+        case .autoRide: "Auto-start Just ride"
         case .maps: "Maps and road alerts"
         case .safety: "Safety and emergency"
         case .display: "Display and controls"
@@ -38,6 +39,7 @@ struct RideSettingsPage: View {
                 switch category {
                 case .audio: audio
                 case .routes: routes
+                case .autoRide: AutoRideSettings()
                 case .maps: maps
                 case .safety: CrashSafetySettings()
                 case .display: display
