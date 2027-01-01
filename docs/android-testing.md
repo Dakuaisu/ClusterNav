@@ -5,8 +5,11 @@ The Android port was unit-tested on a computer and smoke-checked on a **Samsung 
 ## Phase 1: At home (no motorcycle needed)
 
 1. **Build and install the app (`arm64-v8a` debug APK)**
+   - Building and running unit tests requires **Java 21 or later**.
+   - From `android/`, run the unit test suites:
+     `./gradlew :core:test :app:testDebugUnitTest :wear:testDebugUnitTest`
    - From `android/`, build the single-ABI phone APK (debug defaults to `arm64-v8a`; pass `-Pabi=all` or `-Pabi=x86_64` for emulators):
-     `gradle :app:assembleDebug -Pabi=arm64-v8a`
+     `./gradlew :app:assembleDebug -Pabi=arm64-v8a`
    - Plug in your Android phone (USB debugging on) and install:
      `adb install -r android/app/build/outputs/apk/debug/app-debug.apk`
    - *Should happen:* ClusterNav installs and opens to the 3-page onboarding screen.
