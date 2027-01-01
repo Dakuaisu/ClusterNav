@@ -146,6 +146,20 @@ struct PillStyle: ButtonStyle {
 }
 
 extension View {
+    /// Keeps a screen's main action in thumb reach, in the same place however long the screen is.
+    func bottomActions(isShown: Bool = true, @ViewBuilder _ actions: () -> some View) -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) {
+            if isShown {
+                actions()
+                    .frame(maxWidth: 520)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+                    .frame(maxWidth: .infinity)
+                    .background(.bar)
+            }
+        }
+    }
+
     /// On a button with the system's prominent style, which turns grey while it can't be used.
     func prominentLabel() -> some View { modifier(ProminentLabel()) }
 }

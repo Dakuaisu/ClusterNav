@@ -185,6 +185,26 @@ struct DestinationPicker: View {
             FreeRideSection()
             RoundTripSection()
 
+            if !model.places.recents.isEmpty {
+                Section("Recent") {
+                    ForEach(model.places.recents) { place in
+                        Button {
+                            model.navigate(to: place)
+                        } label: {
+                            Label(place.label, systemImage: "clock.arrow.circlepath")
+                        }
+                        .accessibilityIdentifier("recent-\(place.label)")
+                    }
+                }
+            }
+
+            Section("Favourites") {
+                if model.favourites.items.isEmpty {
+                    Text("Save a destination when you confirm it, and it shows up here.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(model.favourites.items) { FavouriteRow(favourite: $0) }
+            }
             if !model.plans.items.isEmpty {
                 Section {
                     ForEach(model.plans.items) { plan in
@@ -221,26 +241,6 @@ struct DestinationPicker: View {
 
             SavedRoutesSection()
 
-            if !model.places.recents.isEmpty {
-                Section("Recent") {
-                    ForEach(model.places.recents) { place in
-                        Button {
-                            model.navigate(to: place)
-                        } label: {
-                            Label(place.label, systemImage: "clock.arrow.circlepath")
-                        }
-                        .accessibilityIdentifier("recent-\(place.label)")
-                    }
-                }
-            }
-
-            Section("Favourites") {
-                if model.favourites.items.isEmpty {
-                    Text("Save a destination when you confirm it, and it shows up here.")
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(model.favourites.items) { FavouriteRow(favourite: $0) }
-            }
             Section {
                 EmptyView()
             } footer: {
@@ -579,19 +579,7 @@ struct DestinationConfirmation: View {
                     }
 
                     Section {
-                        Button {
-                            if shortcutAlreadySet {
-                                showShortcutReplacement = true
-                            } else {
-                                confirm()
-                            }
-                        } label: {
-                            Text(model.mode == .simulation ? "Use this destination" : "Get routes")
-                        }
-                        .buttonStyle(PrimaryButtonStyle())
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                        .accessibilityIdentifier("confirmDestinationButton")
+                        EmptyView()
                     } footer: {
                         Text(footer)
                     }
@@ -599,6 +587,19 @@ struct DestinationConfirmation: View {
                 .listRowBackground(RideTheme.card)
             }
             .rideListStyle()
+            .bottomActions {
+                Button {
+                    if shortcutAlreadySet {
+                        showShortcutReplacement = true
+                    } else {
+                        confirm()
+                    }
+                } label: {
+                    Text(model.mode == .simulation ? "Use this destination" : "Get routes")
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityIdentifier("confirmDestinationButton")
+            }
             .onAppear {
                 guard !wasFavourite, model.favourites.matching(pending.coordinate) != nil else { return }
                 wasFavourite = true

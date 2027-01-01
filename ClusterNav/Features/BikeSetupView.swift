@@ -29,15 +29,6 @@ struct BikeSetupView: View {
                             .accessibilityIdentifier("setupMessage")
                     }
                 }
-                if setup.step != .report {
-                    Section {
-                        Button("Next") { setup.next() }
-                            .buttonStyle(PrimaryButtonStyle())
-                                .listRowInsets(EdgeInsets())
-                                .listRowBackground(Color.clear)
-                            .accessibilityIdentifier("setupNext")
-                    }
-                }
                 if let saved = setup.savedReport(for: model.bike.rememberedBikeID) { lastCheck(saved) }
                 Button("Start over", role: .destructive) { confirmingRestart = true }
                     .accessibilityIdentifier("setupRestart")
@@ -45,6 +36,11 @@ struct BikeSetupView: View {
             .listRowBackground(RideTheme.card)
         }
         .rideListStyle()
+        .bottomActions(isShown: setup.step != .report) {
+            Button("Next") { setup.next() }
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityIdentifier("setupNext")
+        }
         .animation(reduceMotion ? nil : .snappy, value: setup.step)
         .navigationTitle("Check this bike")
         .navigationBarTitleDisplayMode(.inline)

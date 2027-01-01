@@ -28,23 +28,6 @@ struct RouteRehearsalView: View {
                             .font(.callout)
                             .foregroundStyle(.secondary)
                             .accessibilityIdentifier("rehearsalCue")
-                        HStack(spacing: 10) {
-                            stepButton("chevron.left", label: "Previous") { move(-1, in: steps) }
-                                .disabled(current == 0)
-                                .accessibilityIdentifier("rehearsalPrevious")
-                            Button {
-                                model.hearRehearsalCue(step)
-                            } label: {
-                                Label("Hear it", systemImage: "speaker.wave.2.fill")
-                            }
-                            .buttonStyle(PrimaryButtonStyle())
-                            .accessibilityIdentifier("rehearsalHear")
-                            stepButton("chevron.right", label: "Next") { move(1, in: steps) }
-                                .disabled(current >= steps.count - 1)
-                                .accessibilityIdentifier("rehearsalNext")
-                        }
-                        .padding(.vertical, 6)
-                        .listRowSeparator(.hidden)
                     } header: {
                         Text("Step \(min(current, steps.count - 1) + 1) of \(steps.count)")
                     } footer: {
@@ -79,6 +62,26 @@ struct RouteRehearsalView: View {
             .listRowBackground(RideTheme.card)
         }
         .rideListStyle()
+        .bottomActions(isShown: !steps.isEmpty) {
+            if !steps.isEmpty {
+                let step = steps[min(current, steps.count - 1)]
+                HStack(spacing: 10) {
+                    stepButton("chevron.left", label: "Previous") { move(-1, in: steps) }
+                        .disabled(current == 0)
+                        .accessibilityIdentifier("rehearsalPrevious")
+                    Button {
+                        model.hearRehearsalCue(step)
+                    } label: {
+                        Label("Hear it", systemImage: "speaker.wave.2.fill")
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .accessibilityIdentifier("rehearsalHear")
+                    stepButton("chevron.right", label: "Next") { move(1, in: steps) }
+                        .disabled(current >= steps.count - 1)
+                        .accessibilityIdentifier("rehearsalNext")
+                }
+            }
+        }
         .navigationTitle("Rehearse the route")
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear { model.voice.stopSample() }

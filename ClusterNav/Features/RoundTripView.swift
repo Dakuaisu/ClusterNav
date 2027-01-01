@@ -60,13 +60,6 @@ private struct RoundTripSheet: View {
                     if model.loop.isSearching {
                         ProgressView("Finding roads: \(model.loop.completedLegs) legs checked")
                             .accessibilityIdentifier("roundTripProgress")
-                        Button("Stop searching", role: .cancel) { model.loop.cancel() }
-                            .accessibilityIdentifier("roundTripStopSearch")
-                    } else {
-                        Button("Find round trips", systemImage: "arrow.triangle.2.circlepath") {
-                            model.findRoundTrips(kilometres: kilometres, direction: direction)
-                        }
-                        .accessibilityIdentifier("roundTripFind")
                     }
                     if let message = model.loop.message {
                         Text(message).font(.footnote).foregroundStyle(RideTheme.warning)
@@ -105,6 +98,19 @@ private struct RoundTripSheet: View {
                 }
             }
             .rideListStyle()
+            .bottomActions {
+                if model.loop.isSearching {
+                    Button("Stop searching", role: .cancel) { model.loop.cancel() }
+                        .frame(maxWidth: .infinity, minHeight: 56)
+                        .accessibilityIdentifier("roundTripStopSearch")
+                } else {
+                    Button("Find round trips", systemImage: "arrow.triangle.2.circlepath") {
+                        model.findRoundTrips(kilometres: kilometres, direction: direction)
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .accessibilityIdentifier("roundTripFind")
+                }
+            }
             .navigationTitle("Round trip")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
