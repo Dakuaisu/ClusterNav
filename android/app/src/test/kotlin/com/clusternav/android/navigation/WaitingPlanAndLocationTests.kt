@@ -249,4 +249,97 @@ class WaitingPlanAndLocationTests {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun waitingPlaceIsConsumedWhenRidingAfterChangingPreferencesOrStyleOrStopsInPreview() {
+        val dir = createTempDirectory("inbox-pref-").toFile()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val lm = shadowOf(app.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
+        lm.setLocationEnabled(true)
+        lm.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        val clock = ManualClock(initialWallMs = 1_700_000_000_000L)
+        val scope = TestScope(StandardTestDispatcher())
+        val settings = RideSettingsStore(app).apply { update { it.copy(simulationMode = false) } }
+        val tiles = FakeRawRouteEngine.sampleTiles(File(dir, "tiles"))
+        val raw = FakeRawRouteEngine()
+        val packs = OfflinePackStore(File(dir, "packs"), catalogueAddress = null, scope = scope)
+        val router = OnDeviceRouter(FakeRoutingPackSource(tiles), raw, scope)
+        val location = AndroidLocationSource(app, clock).apply { setForeground(true) }
+        val coord = SessionCoordinator(clock)
+        val bike = ScriptedBikeTransport(clock, coord)
+        val recovery = RecoveryStore(File(dir, "rec")) { false }
+        val voice = AndroidVoiceGuide(app, clock, speechSink = { _, _ -> }, stopSink = {})
+        val inbox = com.clusternav.android.persistence.IncomingInbox(File(dir, "inbox"))
+        val nav = OwnNavigationController(
+            app, clock, location, router, packs, coord, bike, settings, recovery, voice, scope,
+            incomingInbox = inbox
+        )
+        try {
+            val baseNanos = SystemClock.elapsedRealtimeNanos() + 2_000_000_000L
+            location.acquire(LocationOwner.RIDE_TAB)
+            lm.simulateLocation(makeGpsLocation(28.6000, 77.2000, clock.wallNowMs, accuracyM = 8f, elapsedNanos = baseNanos))
+            shadowOf(Looper.getMainLooper()).idle()
+
+            val dest = RideDestination(coordinate = Coordinate.of(28.6100, 77.2050)!!, label = "Fort", provenance = DestinationProvenance.SHARED)
+            val inboxItem = inbox.add(
+                com.clusternav.android.persistence.IncomingItem(
+                    text = "fort",
+                    receivedAtMs = clock.wallNowMs,
+                    coordinate = dest.coordinate,
+                    label = dest.label,
+                    provenance = dest.provenance
+                ),
+                nowMs = clock.wallNowMs
+            )
+            inbox.setStatus(inboxItem.id, com.clusternav.android.persistence.IncomingStatus.RESERVED)
+
+            fun waitCandidates() {
+                val deadline = System.currentTimeMillis() + 3_000L
+                while (nav.ui.value.candidates.isEmpty() && System.currentTimeMillis() < deadline) {
+                    scope.runCurrent()
+                    Thread.sleep(15)
+                }
+            }
+
+            nav.planTo(dest, inboxItemId = inboxItem.id)
+            waitCandidates()
+            assertEquals(OwnRidePhase.PREVIEW, nav.ui.value.phase)
+            val originalRideId = nav.ui.value.activeContext?.id
+
+            // Changing route preference, style, and stops in preview must keep the waiting place attached.
+            clock.advance(3.seconds)
+            nav.updateRoutePreferences(avoidTolls = true, avoidHighways = false)
+            waitCandidates()
+            assertEquals(originalRideId, nav.ui.value.activeContext?.id)
+            assertEquals(
+                "Changing route preferences must not revert inbox item to PENDING",
+                com.clusternav.android.persistence.IncomingStatus.RESERVED,
+                inbox.items.value.first { it.id == inboxItem.id }.status
+            )
+
+            clock.advance(3.seconds)
+            nav.updateRouteStyle(com.clusternav.core.routing.RouteCurviness.TWISTY, prefersPaved = true)
+            waitCandidates()
+            assertEquals(originalRideId, nav.ui.value.activeContext?.id)
+
+            clock.advance(3.seconds)
+            val stop = RideDestination(coordinate = Coordinate.of(28.6050, 77.2025)!!, label = "Cafe", provenance = DestinationProvenance.MANUAL)
+            nav.changeStops(listOf(stop))
+            waitCandidates()
+            assertEquals(originalRideId, nav.ui.value.activeContext?.id)
+            assertTrue(nav.ui.value.candidates.isNotEmpty())
+
+            nav.startSelectedRoute()
+            scope.runCurrent()
+            assertEquals(OwnRidePhase.NAVIGATING, nav.ui.value.phase)
+            assertTrue(
+                "Waiting place must be removed from inbox once ridden",
+                inbox.items.value.none { it.id == inboxItem.id }
+            )
+        } finally {
+            nav.shutdown()
+            dir.deleteRecursively()
+        }
+    }
 }

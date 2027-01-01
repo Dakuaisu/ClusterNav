@@ -1250,9 +1250,24 @@ class OwnNavigationController(
             rideRoute(saved, joinsNearest = current.joinsNearest, simulated = current.isSimulating)
             return
         }
+        val keptContext = current.activeContext?.let { ctx ->
+            RideContext.of(
+                id = ctx.id,
+                itinerary = Itinerary(final = dest, stops = cleanStops),
+                preferences = ctx.preferences,
+                savedRoute = saved
+            )
+        }
         previewApproach = null
         previewJoinAlong = 0.0
-        planTo(dest, stops = cleanStops, savedRouteRef = saved, simulated = current.isSimulating)
+        planTo(
+            dest,
+            stops = cleanStops,
+            savedRouteRef = saved,
+            overrideContext = keptContext,
+            inboxItemId = currentPreviewInboxItemId(),
+            simulated = current.isSimulating
+        )
     }
 
     fun updateRoutePreferences(avoidTolls: Boolean, avoidHighways: Boolean) {
@@ -1268,7 +1283,22 @@ class OwnNavigationController(
             current.activeContext?.savedRoute == null &&
             !current.isSimulating
         ) {
-            planTo(dest, stops = current.stops, simulated = current.isSimulating)
+            val s = settingsStore.settings.value
+            val keptContext = current.activeContext?.let { ctx ->
+                RideContext.of(
+                    id = ctx.id,
+                    itinerary = Itinerary(final = dest, stops = current.stops),
+                    preferences = RoutePreferences(avoidTolls, avoidHighways, s.routeCurviness, s.prefersPaved),
+                    savedRoute = null
+                )
+            }
+            planTo(
+                dest,
+                stops = current.stops,
+                overrideContext = keptContext,
+                inboxItemId = currentPreviewInboxItemId(),
+                simulated = current.isSimulating
+            )
         }
     }
 
@@ -1288,7 +1318,22 @@ class OwnNavigationController(
             current.activeContext?.savedRoute == null &&
             !current.isSimulating
         ) {
-            planTo(dest, stops = current.stops, simulated = current.isSimulating)
+            val s = settingsStore.settings.value
+            val keptContext = current.activeContext?.let { ctx ->
+                RideContext.of(
+                    id = ctx.id,
+                    itinerary = Itinerary(final = dest, stops = current.stops),
+                    preferences = RoutePreferences(s.avoidTolls, s.avoidHighways, curviness, prefersPaved),
+                    savedRoute = null
+                )
+            }
+            planTo(
+                dest,
+                stops = current.stops,
+                overrideContext = keptContext,
+                inboxItemId = currentPreviewInboxItemId(),
+                simulated = current.isSimulating
+            )
         }
     }
 
@@ -1569,7 +1614,9 @@ class OwnNavigationController(
                 isExplicit = true,
                 onCancel = {
                     recoveryStore.clearPendingStart(clock.wallNowMs, rideId = ctx.id)
-                    if (inboxItemId != null) restorePreviewInboxItem(ctx.id, inboxItemId)
+                    if (inboxItemId != null && _ui.value.activeContext?.id != ctx.id) {
+                        restorePreviewInboxItem(ctx.id, inboxItemId)
+                    }
                 }
             ) {
                 planTo(destination, stops, savedRouteRef, savedLine, ctx, preserveBlockedRoads, inboxItemId, simulated)
@@ -2959,6 +3006,11 @@ class OwnNavigationController(
             cancelPendingRoute()
         }
         return true
+    }
+
+    private fun currentPreviewInboxItemId(): String? {
+        val currentId = _ui.value.activeContext?.id ?: return null
+        return previewInboxItem?.takeIf { it.first == currentId }?.second
     }
 
     private fun restorePreviewInboxItem(expectedRideId: RideId? = null, expectedItemId: String? = null) {
