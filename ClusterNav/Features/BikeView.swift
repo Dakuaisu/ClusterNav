@@ -106,7 +106,7 @@ struct BikeView: View {
                                     }
                                     Spacer()
                                     if bike.id == model.bike.rememberedBikeID {
-                                        Image(systemName: "checkmark").foregroundStyle(.green)
+                                        Image(systemName: "checkmark").foregroundStyle(RideTheme.good)
                                     }
                                 }
                             }

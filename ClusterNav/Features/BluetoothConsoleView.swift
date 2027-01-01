@@ -160,7 +160,7 @@ struct BluetoothConsoleView: View {
     static func color(_ kind: BluetoothConsole.Entry.Kind) -> Color {
         switch kind {
         case .sent: .blue
-        case .received: .green
+        case .received: RideTheme.good
         case .info: .secondary
         case .error: .red
         }

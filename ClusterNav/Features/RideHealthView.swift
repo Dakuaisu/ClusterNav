@@ -9,7 +9,7 @@ struct RideHealthView: View {
     var body: some View {
         if health.items.isEmpty {
             Label(health.primary.message, systemImage: "checkmark.seal.fill")
-                .foregroundStyle(.green)
+                .foregroundStyle(RideTheme.good)
                 .accessibilityIdentifier("rideHealth")
         } else {
             ForEach(Array(health.items.enumerated()), id: \.offset) { index, item in
@@ -60,7 +60,7 @@ struct RideHealthView: View {
 
     static func tint(_ severity: RideHealth.Severity) -> Color {
         switch severity {
-        case .ok: .green
+        case .ok: RideTheme.good
         case .info: .secondary
         case .warning: RideTheme.warning
         case .critical: .red

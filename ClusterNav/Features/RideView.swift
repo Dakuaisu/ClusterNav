@@ -234,7 +234,7 @@ private struct StatusChips: View {
             Chip(text: model.bike.state.isReady ? "Bike connected" : "No bike",
                  systemImage: model.bike.state.isReady ? "checkmark.circle.fill"
                      : "antenna.radiowaves.left.and.right.slash",
-                 tint: model.bike.state.isReady ? .green : RideTheme.warning)
+                 tint: model.bike.state.isReady ? RideTheme.good : RideTheme.warning)
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel(model.bike.state.isReady ? "Bike connected" : "Bike not connected")
@@ -278,7 +278,7 @@ private struct RouteChoice: View {
 
     @ViewBuilder private func tags(_ option: RouteOption) -> some View {
         if model.routeOptions.count > 1, option.id == model.routeOptions.min(by: { $0.expectedSeconds < $1.expectedSeconds })?.id {
-            Tag(text: "Fastest", tint: .green)
+            Tag(text: "Fastest", tint: RideTheme.good)
         }
         if option.id == model.twistiestRouteID { Tag(text: "Twistiest", tint: .purple) }
         if option.hasHighways { Tag(text: "Highway", tint: .blue) }
@@ -647,7 +647,7 @@ private struct PreRideReady: View {
                                    symbol: "location.circle", tint: .secondary, identifier: "readyPositionStatus")
                     ReadyIndicator(title: "Bike", status: bikeStatus, detail: LinkStatusRow.text(model.bike.state),
                                    symbol: model.bike.state.isReady ? "checkmark.circle.fill" : "exclamationmark.triangle",
-                                   tint: model.bike.state.isReady ? .green : RideTheme.warning, identifier: "readyBikeStatus")
+                                   tint: model.bike.state.isReady ? RideTheme.good : RideTheme.warning, identifier: "readyBikeStatus")
                     ReadyIndicator(title: "Audio", status: audioStatus, detail: audioDetail,
                                    symbol: model.voiceEnabled && model.voice.holdReason == nil ? "speaker.wave.2" : "speaker.slash",
                                    tint: model.voiceEnabled && model.voice.holdReason == nil ? RideTheme.cobalt : .secondary,
@@ -660,7 +660,7 @@ private struct PreRideReady: View {
                                    tint: routeReady ? RideTheme.cobalt : RideTheme.warning)
                     ReadyStatusRow(title: "Position", detail: positionDetail, systemImage: "location", tint: .secondary)
                     ReadyStatusRow(title: "Bike", detail: LinkStatusRow.text(model.bike.state), systemImage: BikeSymbol.outline,
-                                   tint: model.bike.state.isReady ? .green : RideTheme.warning)
+                                   tint: model.bike.state.isReady ? RideTheme.good : RideTheme.warning)
                     ReadyStatusRow(title: "Helmet audio", detail: audioDetail, systemImage: "headphones",
                                    tint: model.voiceEnabled && model.voice.holdReason == nil ? RideTheme.cobalt : .secondary)
                 }
@@ -942,7 +942,7 @@ struct LinkStatusRow: View {
 
     var body: some View {
         Label(Self.text(state), systemImage: state.isReady ? "checkmark.circle.fill" : "exclamationmark.triangle")
-            .foregroundStyle(state.isReady ? .green : RideTheme.warning)
+            .foregroundStyle(state.isReady ? RideTheme.good : RideTheme.warning)
     }
 
     static func text(_ state: BikeLinkState) -> String {
