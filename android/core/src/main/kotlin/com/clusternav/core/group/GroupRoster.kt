@@ -70,7 +70,7 @@ class GroupRoster {
     private val departed = mutableListOf<Pair<UUID, Long>>()
 
     fun receive(message: GroupMessage, heldFor: Duration, now: MonotonicInstant): List<Event> {
-        if (heldFor >= FORGET_AFTER) return emptyList()
+        if (heldFor < Duration.ZERO || heldFor >= FORGET_AFTER) return emptyList()
         departed.lastOrNull { it.first == message.rider }?.let { (_, leftSent) ->
             if (message.sent <= leftSent) return emptyList()
         }

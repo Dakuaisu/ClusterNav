@@ -251,12 +251,23 @@ object GoogleMapsNotificationParser {
         }
 
         val instructionText = stepDistanceAndRemainder.second.orEmpty()
-        val textClassified = if (instructionText.isNotEmpty()) {
-            classifyManeuver(instructionText, drivingSide)
+        val joinedInstruction = instructionText.replace('\n', ' ').replace(Regex("\\s+"), " ").trim()
+        var classifiedFromFirstLine = false
+        val textClassified = if (joinedInstruction.isNotEmpty()) {
+            classifyManeuver(joinedInstruction, drivingSide) ?: if (instructionText.contains('\n')) {
+                val firstLine = instructionText.substringBefore('\n').trim()
+                if (firstLine.isNotEmpty()) {
+                    classifyManeuver(firstLine, drivingSide)?.also { classifiedFromFirstLine = true }
+                } else {
+                    null
+                }
+            } else {
+                null
+            }
         } else {
             null
         }
-        val primaryClause = secondaryClauseRegex.replace(instructionText.substringBefore('·').substringBefore('•'), "").trim()
+        val primaryClause = secondaryClauseRegex.replace(joinedInstruction.substringBefore('·').substringBefore('•'), "").trim()
         if (textClassified == null && compassDepartureRegex.containsMatchIn(primaryClause)) {
             return GoogleMapsParseResult.Clear(GoogleMapsClearCause.UNRECOGNIZED_MANEUVER)
         }
@@ -275,9 +286,19 @@ object GoogleMapsNotificationParser {
 
         val (maneuver, roundaboutExit, roundaboutDirection) = classified
         val road = if (textClassified != null) {
-            extractRoad(instructionText)
+            extractRoad(joinedInstruction) ?: if (classifiedFromFirstLine) {
+                instructionText.substringAfter('\n')
+                    .lineSequence()
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() && !isOnlyTripSummary(it) }
+                    .joinToString(" ")
+                    .trim()
+                    .takeIf { it.isNotEmpty() }
+            } else {
+                null
+            }
         } else {
-            instructionText.substringBefore('·').substringBefore('•').trim()
+            joinedInstruction.substringBefore('·').substringBefore('•').trim()
                 .takeIf { it.isNotEmpty() && !isOnlyTripSummary(it) }
         }
         val remMetres = summary.remainingMetres ?: effectiveStepMetres
@@ -318,7 +339,7 @@ object GoogleMapsNotificationParser {
         } else {
             lines
         }
-        return trimmed.joinToString(" ")
+        return trimmed.joinToString("\n")
     }
 
     private fun extractStepDistance(title: String, text: String, bigText: String): Pair<Int?, String?> {
@@ -375,8 +396,10 @@ object GoogleMapsNotificationParser {
     }
 
     private fun containsTripSummary(text: String): Boolean =
-        text.contains('·') || text.contains('•') || eta12Regex.containsMatchIn(text) ||
-            durationMinsRegex.containsMatchIn(text) || durationHoursRegex.containsMatchIn(text)
+        durationMinsRegex.containsMatchIn(text) ||
+            durationHoursRegex.containsMatchIn(text) ||
+            eta12Regex.containsMatchIn(text) ||
+            eta24Regex.containsMatchIn(text)
 
     private data class Summary(
         val remainingMetres: Int? = null,

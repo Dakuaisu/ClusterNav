@@ -37,8 +37,14 @@ data class WatchSnapshot(
     fun guidanceIsFresh(nowMs: Long): Boolean =
         symbol != null && distance != null && positionIsFresh(nowMs)
 
-    fun currentCrash(nowMs: Long): WatchCrash? =
-        if (WatchTiming.isFresh(capturedAtMs, nowMs)) crash else null
+    fun currentCrash(nowMs: Long): WatchCrash? {
+        val ageMs = try {
+            Math.subtractExact(nowMs, capturedAtMs)
+        } catch (_: ArithmeticException) {
+            return null
+        }
+        return if (ageMs in WatchInbox.MAX_INBOX_CLOCK_LAG_MS..WatchTiming.MAX_AGE_MS) crash else null
+    }
 
     fun displayCrash(nowMs: Long): WatchCrash? {
         val current = crash ?: return null
@@ -47,7 +53,7 @@ data class WatchSnapshot(
         } catch (_: ArithmeticException) {
             return null
         }
-        return if (ageMs <= WatchTiming.MAX_CRASH_DISPLAY_AGE_MS) current else null
+        return if (ageMs in WatchInbox.MAX_INBOX_CLOCK_LAG_MS..WatchTiming.MAX_CRASH_DISPLAY_AGE_MS) current else null
     }
 
     fun directionAccessibilityLabel(): String = when (symbol) {
@@ -162,32 +168,39 @@ class WatchInbox {
         }
         is WatchMessage.Event -> {
             val event = message.value
-            val isSafetyEvent = event.cue == WatchCue.CRASH || event.cue == WatchCue.GROUP_SOS || event.cue == WatchCue.STOPPED
             val eventAgeMs = try {
                 Math.subtractExact(nowMs, event.sentAtMs)
             } catch (_: ArithmeticException) {
                 return null
             }
-            val eventFresh = if (isSafetyEvent) {
-                eventAgeMs in MAX_INBOX_CLOCK_LAG_MS..WatchTiming.MAX_AGE_MS
-            } else {
-                WatchTiming.isFresh(event.sentAtMs, nowMs)
-            }
+            val eventFresh = eventAgeMs in MAX_INBOX_CLOCK_LAG_MS..WatchTiming.MAX_AGE_MS
             if (!eventFresh || event.id in recentEventSet) {
                 null
             } else {
+                val snapshotAgeMs = try {
+                    Math.subtractExact(nowMs, event.snapshot.capturedAtMs)
+                } catch (_: ArithmeticException) {
+                    return null
+                }
                 val current = snapshot
                 val isSameStreamOlderRevision = current != null &&
                     current.stream == event.snapshot.stream &&
                     event.snapshot.revision < current.revision
                 val accepted = accept(event.snapshot, nowMs)
-                val admitSafetyEventWithoutDowngrade = !accepted && isSameStreamOlderRevision && when (event.cue) {
-                    WatchCue.GROUP_SOS -> true
-                    WatchCue.CRASH -> event.snapshot.crash?.id != null && current.crash?.id == event.snapshot.crash.id
-                    WatchCue.STOPPED -> current.scope == null
-                    WatchCue.ARRIVAL -> current.confirmedArrival == true && current.scope != null && current.scope == event.snapshot.scope
-                    else -> false
-                }
+                val admitSafetyEventWithoutDowngrade = !accepted &&
+                    isSameStreamOlderRevision &&
+                    snapshotAgeMs >= MAX_INBOX_CLOCK_LAG_MS &&
+                    when (event.cue) {
+                        WatchCue.GROUP_SOS -> true
+                        WatchCue.CRASH -> event.snapshot.crash?.id != null &&
+                            current.crash?.id == event.snapshot.crash.id &&
+                            current.displayCrash(nowMs) != null
+                        WatchCue.STOPPED -> current.scope == null
+                        WatchCue.ARRIVAL -> current.confirmedArrival == true &&
+                            current.scope != null &&
+                            current.scope == event.snapshot.scope
+                        else -> false
+                    }
                 if (!accepted && !admitSafetyEventWithoutDowngrade) {
                     null
                 } else {
@@ -196,7 +209,8 @@ class WatchInbox {
                         WatchCue.SHARP_BEND, WatchCue.DISTANCE, WatchCue.ARRIVAL -> true
                         WatchCue.GROUP_SOS, WatchCue.WEATHER, WatchCue.CRASH, WatchCue.STOPPED -> false
                     }
-                    if (requiresFreshPosition && !event.snapshot.positionIsFresh(nowMs)) {
+                    val targetSnapshot = if (accepted) event.snapshot else current!!
+                    if (requiresFreshPosition && !targetSnapshot.positionIsFresh(nowMs)) {
                         null
                     } else {
                         recentEvents.addLast(event.id)

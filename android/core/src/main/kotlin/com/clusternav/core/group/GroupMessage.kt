@@ -280,6 +280,7 @@ data class GroupMessage(
         fun open(frame: String, invite: GroupInvite, nowEpochSec: Double): Pair<GroupMessage, Duration>? {
             val parts = frame.split(' ', limit = 2)
             if (parts.size != 2) return null
+            if (parts[0].isEmpty() || !parts[0].all { it in '0'..'9' }) return null
             val heldMs = parts[0].toLongOrNull() ?: return null
             if (heldMs < 0L || heldMs >= 86_400_000L) return null
             val b64 = parts[1]

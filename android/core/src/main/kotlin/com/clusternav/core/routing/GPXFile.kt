@@ -177,12 +177,49 @@ data class GPXFile(
             )
         }
 
+        private fun mergeContinuousSegments(segments: List<List<Coordinate>>): List<List<Coordinate>> {
+            val nonEmpty = segments.filter { it.isNotEmpty() }
+            if (nonEmpty.size <= 1) return nonEmpty
+            val merged = mutableListOf<MutableList<Coordinate>>()
+            for (seg in nonEmpty) {
+                val prev = merged.lastOrNull()
+                if (prev != null && prev.last().distanceTo(seg.first()) <= MINIMUM_GAP_METRES) {
+                    val startIdx = if (prev.last() == seg.first()) 1 else 0
+                    for (i in startIdx until seg.size) prev.add(seg[i])
+                } else {
+                    merged.add(seg.toMutableList())
+                }
+            }
+            return merged
+        }
+
+        private fun mergeSegmentsToFit(segments: List<List<Coordinate>>): List<List<Coordinate>> {
+            val merged = mergeContinuousSegments(segments)
+            return if (merged.sumOf { minOf(it.size, 2) } <= MAX_POINTS) {
+                merged
+            } else {
+                listOf(merged.flatten())
+            }
+        }
+
         internal fun thinned(segments: List<List<Coordinate>>): List<List<Coordinate>> {
+            val input = if (segments.size > 1 && segments.sumOf { it.size } > MAX_POINTS) {
+                mergeSegmentsToFit(segments)
+            } else {
+                segments
+            }
             var spacing = MINIMUM_SPACING_METRES
             while (true) {
-                val thin = thinWithSpacing(segments, spacing)
+                val thin = thinWithSpacing(input, spacing)
                 if (thin.sumOf { it.size } <= MAX_POINTS) return thin
-                if (thin.all { it.size <= 2 }) return thinned(listOf(thin.flatten()))
+                if (thin.all { it.size <= 2 }) {
+                    val flattened = input.flatten()
+                    return if (input.size > 1 && flattened.isNotEmpty()) {
+                        thinned(listOf(flattened))
+                    } else {
+                        thin
+                    }
+                }
                 spacing *= 1.5
             }
         }
@@ -300,6 +337,7 @@ data class GPXFile(
             val waypoints = mutableListOf<Triple<Coordinate, String, String>>()
             private var trackBuffered = 0
             private var trackSpacing = MINIMUM_SPACING_METRES
+            private var trackFlattened = false
             private var routeSpacing = MINIMUM_SPACING_METRES
             private val path = mutableListOf<String>()
             private val text = StringBuilder()
@@ -337,14 +375,18 @@ data class GPXFile(
 
             private fun compactTrackIfNeeded() {
                 while (trackBuffered > MAX_POINTS) {
-                    if (track.size > 1 && track.all { it.size <= 2 }) {
-                        val flattened = track.flatten().toMutableList()
+                    if (track.size > 1) {
+                        val prevCount = track.size
+                        val merged = mergeSegmentsToFit(track)
                         track.clear()
-                        if (flattened.isNotEmpty()) track.add(flattened)
-                        trackSpacing = MINIMUM_SPACING_METRES
-                    } else {
-                        trackSpacing *= 1.5
+                        merged.forEach { track.add(it.toMutableList()) }
+                        trackBuffered = track.sumOf { it.size }
+                        if (track.size < prevCount) {
+                            if (track.size == 1) trackFlattened = true
+                            if (trackBuffered <= MAX_POINTS) break
+                        }
                     }
+                    trackSpacing *= 1.5
                     val compacted = thinWithSpacing(track, trackSpacing).filter { it.isNotEmpty() }
                     track.clear()
                     compacted.forEach { track.add(it.toMutableList()) }
@@ -375,7 +417,9 @@ data class GPXFile(
                 text.setLength(0)
                 if (elem == "trkseg") {
                     pendingTrackTail = null
-                    track.add(mutableListOf())
+                    if (!trackFlattened || track.isEmpty()) {
+                        track.add(mutableListOf())
+                    }
                     trackStats.startSegment()
                 }
                 if (path.size == 1) sawGpx = elem == "gpx"
