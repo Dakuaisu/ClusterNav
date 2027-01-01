@@ -22,7 +22,7 @@ struct SavedRoutesSection: View {
                     .accessibilityIdentifier("routeMessage")
             }
             if let problem = model.routes.problem {
-                Text(problem).font(.footnote).foregroundStyle(.orange)
+                Text(problem).font(.footnote).foregroundStyle(RideTheme.warning)
                     .accessibilityIdentifier("routesProblem")
             }
             if model.routes.isDiscardable {

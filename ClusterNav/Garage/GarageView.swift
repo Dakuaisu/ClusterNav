@@ -19,7 +19,7 @@ struct GarageView: View {
             Group {
                 if let problem = model.garage.problem {
                     Section {
-                        Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                        Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(RideTheme.warning)
                         if model.garage.isDiscardable {
                             Button("Discard stored garage", role: .destructive) { confirmingDiscard = true }
                         }
@@ -211,7 +211,7 @@ private struct GarageServiceRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Text(!model.garage.isServiceBaselineKnown(item.id) ? "Last service unknown"
                          : status == .overdue ? "Overdue" : status == .dueSoon ? "Due soon" : "Up to date")
-                        .font(.caption).foregroundStyle(!model.garage.isServiceBaselineKnown(item.id) || status == .fine ? Color.secondary : Color.orange)
+                        .font(.caption).foregroundStyle(!model.garage.isServiceBaselineKnown(item.id) || status == .fine ? Color.secondary : RideTheme.warning)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if !dynamicTypeSize.isAccessibilitySize { Spacer() }

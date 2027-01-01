@@ -18,15 +18,15 @@ struct GarageServiceSheet: View {
         NavigationStack {
             Form {
                 TextField("Service name", text: $name).accessibilityIdentifier("garageServiceNameField")
-                if let nameProblem { Text(nameProblem).foregroundStyle(.orange) }
+                if let nameProblem { Text(nameProblem).foregroundStyle(RideTheme.warning) }
                 TextField("Every km (optional)", text: $kilometres).keyboardType(.decimalPad)
                     .accessibilityIdentifier("garageServiceKilometresField")
                 TextField("Every days (optional)", text: $days).keyboardType(.numberPad)
                     .accessibilityIdentifier("garageServiceDaysField")
-                if let intervalProblem { Text(intervalProblem).foregroundStyle(.orange) }
+                if let intervalProblem { Text(intervalProblem).foregroundStyle(RideTheme.warning) }
                 Text("The last service is unknown until you record its date and odometer.")
                     .font(.footnote).foregroundStyle(.secondary)
-                if let problem { Text(problem).foregroundStyle(.orange) }
+                if let problem { Text(problem).foregroundStyle(RideTheme.warning) }
             }
             .navigationTitle("Add a service")
             .toolbar {
@@ -80,7 +80,7 @@ struct GarageRecordServiceSheet: View {
                 TextField("Odometer (km)", text: $reading).keyboardType(.decimalPad)
                     .accessibilityIdentifier("garageServiceOdometer")
                 Text("The reading is estimated. Check the bike's meter.").font(.footnote).foregroundStyle(.secondary)
-                if let problem { Text(problem).foregroundStyle(.orange) }
+                if let problem { Text(problem).foregroundStyle(RideTheme.warning) }
             }
             .navigationTitle("Record service")
             .toolbar {

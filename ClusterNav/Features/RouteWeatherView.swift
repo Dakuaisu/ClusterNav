@@ -65,14 +65,14 @@ struct WeatherForecastChip: View {
         Group {
             if dynamicTypeSize >= .accessibility1 {
                 VStack(alignment: .leading, spacing: 4) {
-                    Image(systemName: WeatherPresentation.symbol(forecast.conditions)).foregroundStyle(.orange)
+                    Image(systemName: WeatherPresentation.symbol(forecast.conditions)).foregroundStyle(RideTheme.warning)
                     Text(WeatherPresentation.accessibleLines(time: time, summary: text)).fixedSize(horizontal: false, vertical: true)
                 }
             } else {
                 Label {
                     Text("\(time) · \(text)").fixedSize(horizontal: false, vertical: true)
                 } icon: {
-                    Image(systemName: WeatherPresentation.symbol(forecast.conditions)).foregroundStyle(.orange)
+                    Image(systemName: WeatherPresentation.symbol(forecast.conditions)).foregroundStyle(RideTheme.warning)
                 }
             }
         }

@@ -37,7 +37,7 @@ struct StopSuggestionsView: View {
                     }
                 case .failed(let message):
                     Section {
-                        Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                        Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(RideTheme.warning)
                             .accessibilityIdentifier("stopSearchError")
                         Button("Try again") { model.findStops(kind) }
                     }

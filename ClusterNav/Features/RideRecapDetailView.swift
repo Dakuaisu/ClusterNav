@@ -52,7 +52,7 @@ struct RideRecapDetailView: View {
                         Label(Self.status(track), systemImage: track.endedAt == nil || !track.complete
                               ? "exclamationmark.circle" : "checkmark.circle")
                             .font(.subheadline.weight(.medium))
-                            .foregroundStyle(track.endedAt == nil || !track.complete ? Color.orange : Color.secondary)
+                            .foregroundStyle(track.endedAt == nil || !track.complete ? RideTheme.warning : Color.secondary)
                     }
 
                     VStack(alignment: .leading, spacing: RideRecapStyle.elementSpacing) {
@@ -133,7 +133,7 @@ struct RideRecapDetailView: View {
                         }
                         Text(savedRoute?.message ?? "Your own rides work as routes without any connection.")
                             .font(.footnote)
-                            .foregroundStyle(savedRoute?.isSaved == false ? Color.orange : Color.secondary)
+                            .foregroundStyle(savedRoute?.isSaved == false ? RideTheme.warning : Color.secondary)
                         Text("Exported copies can be shared and remain wherever you save them, even after this recap is deleted.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
@@ -167,7 +167,7 @@ struct RideRecapDetailView: View {
                         Text(metadata.startedAt.formatted(date: .abbreviated, time: .shortened))
                             .font(.title2.weight(.semibold))
                         Label("The recorded GPS track couldn't be read.", systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(RideTheme.warning)
                     }
                 } else {
                     Text("This ride is no longer available.").foregroundStyle(.secondary)
@@ -196,10 +196,10 @@ struct RideRecapDetailView: View {
                     }
                 }
                 if let problem = model.history.problem {
-                    Text(problem).font(.footnote).foregroundStyle(.orange)
+                    Text(problem).font(.footnote).foregroundStyle(RideTheme.warning)
                 }
                 if let problem = model.tracks.problem {
-                    Text(problem).font(.footnote).foregroundStyle(.orange)
+                    Text(problem).font(.footnote).foregroundStyle(RideTheme.warning)
                 }
             }
             .frame(maxWidth: RideRecapStyle.contentWidth, alignment: .leading)
@@ -313,7 +313,7 @@ struct RideRecapDetailView: View {
 
             Label(unreadableTrack ? "The recorded GPS track couldn't be read."
                   : "No GPS track is available for this ride.", systemImage: "location.slash")
-                .foregroundStyle(unreadableTrack ? Color.orange : Color.secondary)
+                .foregroundStyle(unreadableTrack ? RideTheme.warning : Color.secondary)
         }
     }
 

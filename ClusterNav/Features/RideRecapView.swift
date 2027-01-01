@@ -20,13 +20,13 @@ struct RideHistoryView: View {
             if let problem = model.history.problem {
                 Section {
                     Label(problem, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(RideTheme.warning)
                 }
             }
             if let problem = model.tracks.problem {
                 Section {
                     Label(problem, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(RideTheme.warning)
                 }
             }
 
@@ -301,7 +301,7 @@ private struct RideHistoryRow: View {
                 Spacer(minLength: 8)
                 Text(status)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(isIncomplete ? Color.orange : Color.secondary)
+                    .foregroundStyle(isIncomplete ? RideTheme.warning : Color.secondary)
                     .multilineTextAlignment(.trailing)
             }
             Text("\(distance) · \(duration)")
@@ -402,7 +402,7 @@ private struct RideHistorySettingsView: View {
                                                                   set: { model.history.setEnabled($0) }))
                             .accessibilityIdentifier("historyTabToggle")
                         if let problem = model.history.problem {
-                            Text(problem).font(.footnote).foregroundStyle(.orange)
+                            Text(problem).font(.footnote).foregroundStyle(RideTheme.warning)
                         }
                         if model.history.isDiscardable {
                             Button("Discard stored history", role: .destructive) { confirmingDiscard = true }
@@ -443,7 +443,7 @@ private struct RideHistorySettingsView: View {
                             }
                         .accessibilityIdentifier("trackRecordingToggle")
                         if let problem = model.tracks.problem {
-                            Text(problem).font(.footnote).foregroundStyle(.orange)
+                            Text(problem).font(.footnote).foregroundStyle(RideTheme.warning)
                         }
                         Button("Delete all GPS tracks", role: .destructive) { confirmingDeleteTracks = true }
                             .disabled(model.tracks.isUnavailable || model.tracks.tracks.isEmpty && model.tracks.problem == nil)

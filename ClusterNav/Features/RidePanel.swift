@@ -90,7 +90,7 @@ struct RidePanel<Content: View, Footer: View>: View {
         }
         .frame(height: displayedHeight)
         .clipShape(shape)
-        .glassSurface(shape, tint: Color(.systemBackground).opacity(0.55))
+        .glassSurface(shape, tint: Color(.systemBackground).opacity(0.8))
         .onChange(of: displayedHeight, initial: true) { _, height in onSettle(height) }
         .onPreferenceChange(RidePanelFooterHeight.self) { footerHeight = $0 }
     }

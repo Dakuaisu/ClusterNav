@@ -78,7 +78,7 @@ struct GroupFriends: View {
     private func friends(_ group: GroupRide) -> some View {
         if group.connection != .online {
             chip(name: group.connection == .connecting ? "Connecting…" : "No connection", detail: "Friends may have moved",
-                 color: .orange)
+                 color: RideTheme.warning)
         } else if group.riders.isEmpty {
             chip(name: "Just you so far", detail: "Share the invite", color: .gray)
         }
@@ -158,7 +158,7 @@ struct HazardButton: View {
                 Label("Hazard", systemImage: "exclamationmark.triangle.fill")
                     .font(.headline)
                     .frame(maxWidth: .infinity, minHeight: 60)
-                    .background(.orange, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .background(RideTheme.warning, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
             .buttonStyle(PressStyle())
             .disabled(!model.group.knowsPosition)
@@ -215,11 +215,11 @@ struct GroupSheet: View {
     @ViewBuilder
     private func notices(_ group: GroupRide) -> some View {
         if !group.isActive || group.offered != nil, let reason = model.groupBlocker {
-            Section { Label(reason, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+            Section { Label(reason, systemImage: "exclamationmark.triangle").foregroundStyle(RideTheme.warning) }
         }
         if let problem = group.problem {
             Section {
-                Text(problem).foregroundStyle(.orange).accessibilityIdentifier("groupProblem")
+                Text(problem).foregroundStyle(RideTheme.warning).accessibilityIdentifier("groupProblem")
             }
         }
     }
@@ -459,7 +459,7 @@ struct GroupSheet: View {
     private var waiting: some View {
         Label("Waiting for signal. Friends may not have received it; delivery is not guaranteed.", systemImage: "clock.arrow.circlepath")
             .font(.footnote)
-            .foregroundStyle(.orange)
+            .foregroundStyle(RideTheme.warning)
             .accessibilityIdentifier("groupWaiting")
     }
 

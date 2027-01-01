@@ -102,7 +102,7 @@ struct ActiveRideView: View {
             HStack(alignment: .center, spacing: 16) {
                 Image(systemName: turnSymbol ?? "exclamationmark.triangle.fill")
                     .font(.system(size: 46, weight: .bold))
-                    .foregroundStyle(turnSymbol == nil ? Color.orange : Color.cyan)
+                    .foregroundStyle(turnSymbol == nil ? RideTheme.warning : Color.cyan)
                     .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                     .frame(width: 60, height: 60)
                     .accessibilityHidden(true)
@@ -135,7 +135,7 @@ struct ActiveRideView: View {
                 VStack(spacing: 4) {
                     Image(systemName: turnSymbol ?? "exclamationmark.triangle.fill")
                         .font(.system(size: arrow * 0.86, weight: .heavy))
-                        .foregroundStyle(turnSymbol == nil ? Color.orange : Color.cyan)
+                        .foregroundStyle(turnSymbol == nil ? RideTheme.warning : Color.cyan)
                         .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                         .frame(height: arrow)
                         .accessibilityHidden(true)
@@ -219,7 +219,7 @@ struct ActiveRideView: View {
         } else if priority.routeFailure {
             Label("Couldn't find a new route. Current route kept.", systemImage: "exclamationmark.triangle.fill")
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.orange)
+                .foregroundStyle(RideTheme.warning)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -264,7 +264,7 @@ struct ActiveRideView: View {
     @ViewBuilder private var trafficCard: some View {
         if let minutes = model.trafficDelay {
             HStack(spacing: 8) {
-                Label("Traffic ahead, +\(minutes) min", systemImage: "car.2.fill").font(.headline).foregroundStyle(.orange)
+                Label("Traffic ahead, +\(minutes) min", systemImage: "car.2.fill").font(.headline).foregroundStyle(RideTheme.warning)
                     .accessibilityIdentifier("trafficDelay")
                 Spacer(minLength: 0)
                 Button { model.dismissTrafficDelay() } label: {
@@ -394,7 +394,7 @@ struct ActiveRideView: View {
             .accessibilityIdentifier("rideHealth")
 
             Button { model.selectedTab = .bike } label: {
-                statusGlyph(BikeSymbol.filled, tint: model.bike.state.isReady ? .green : .orange)
+                statusGlyph(BikeSymbol.filled, tint: model.bike.state.isReady ? .green : RideTheme.warning)
             }
             .accessibilityLabel(LinkStatusRow.text(model.bike.state))
             .accessibilityHint("Opens the Bike tab")
@@ -402,7 +402,7 @@ struct ActiveRideView: View {
 
             Button { showingDetails = true } label: {
                 statusGlyph(!audioReady ? "speaker.slash.fill" : model.voice.isExternalOutput ? "headphones" : "speaker.wave.2.fill",
-                            tint: audioReady ? .green : .orange)
+                            tint: audioReady ? .green : RideTheme.warning)
             }
             .accessibilityLabel(audioDescription)
             .accessibilityHint("Opens ride details and recovery actions")
@@ -445,7 +445,7 @@ struct ActiveRideView: View {
                 .accessibilityIdentifier("repeatInstructionButton")
             }
             HStack(spacing: 10) {
-                action("nosign", label: "Road blocked ahead", short: "Blocked", fill: model.blocked.isEmpty ? .white.opacity(0.16) : .orange.opacity(0.5)) {
+                action("nosign", label: "Road blocked ahead", short: "Blocked", fill: model.blocked.isEmpty ? .white.opacity(0.16) : RideTheme.warning.opacity(0.5)) {
                     reportingBlock = true
                 }
                 .disabled(!model.canReportBlockedRoad)

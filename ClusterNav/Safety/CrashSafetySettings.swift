@@ -32,7 +32,7 @@ struct CrashSafetySettings: View {
                         .accessibilityIdentifier("crashMotionStatus")
                     if model.crashWatch.notificationsAllowed == false {
                         Text("Notifications are unavailable. A locked-screen alert may not appear. Check notification settings on this phone.")
-                            .font(.footnote).foregroundStyle(.orange)
+                            .font(.footnote).foregroundStyle(RideTheme.warning)
                             .accessibilityIdentifier("crashNotificationsUnavailable")
                         Button("Open notification settings") {
                             if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
@@ -59,7 +59,7 @@ struct CrashSafetySettings: View {
                 .accessibilityIdentifier("crashSaveDetailsButton")
                 Button("Clear emergency details", role: .destructive) { confirmClear = true }
                     .accessibilityIdentifier("crashClearDetailsButton")
-                if let problem = model.crashEmergency.problem { Text(problem).font(.footnote).foregroundStyle(.orange) }
+                if let problem = model.crashEmergency.problem { Text(problem).font(.footnote).foregroundStyle(RideTheme.warning) }
             } header: {
                 Text("Emergency details")
             } footer: {

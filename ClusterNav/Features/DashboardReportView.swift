@@ -11,7 +11,7 @@ struct DashboardReportView: View {
                 Section {
                     switch inspector.step {
                     case .idle, .scanning, .failed:
-                        if case .failed(let reason) = inspector.step { Text(reason).foregroundStyle(.orange) }
+                        if case .failed(let reason) = inspector.step { Text(reason).foregroundStyle(RideTheme.warning) }
                         Button(inspector.step == .scanning ? "Looking…" : "Look for dashboards", systemImage: "antenna.radiowaves.left.and.right") {
                             inspector.scan()
                         }

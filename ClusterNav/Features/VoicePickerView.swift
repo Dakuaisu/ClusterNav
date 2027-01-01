@@ -22,7 +22,7 @@ struct VoicePickerView: View {
                     Button("Test voice", systemImage: "speaker.wave.2.fill") { model.testVoice(Self.sample) }
                         .accessibilityIdentifier("testVoiceButton")
                     if let reason = model.voice.holdReason {
-                        Label(reason, systemImage: "speaker.slash").foregroundStyle(.orange)
+                        Label(reason, systemImage: "speaker.slash").foregroundStyle(RideTheme.warning)
                     }
                 } footer: {
                     let better = voices.isEmpty || voices.contains { $0.quality > .standard } ? ""

@@ -72,10 +72,10 @@ struct BikeView: View {
                             }
                             Image(systemName: searching ? "antenna.radiowaves.left.and.right" : BikeSymbol.filled)
                                 .font(.system(size: 44, weight: .semibold))
-                                .foregroundStyle(searching ? RideTheme.cobalt : .orange)
+                                .foregroundStyle(searching ? RideTheme.cobalt : RideTheme.warning)
                                 .symbolEffect(.variableColor.iterative, isActive: searching)
                                 .frame(width: 104, height: 104)
-                                .background((searching ? RideTheme.cobalt : .orange).opacity(0.14), in: Circle())
+                                .background((searching ? RideTheme.cobalt : RideTheme.warning).opacity(0.14), in: Circle())
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
@@ -99,7 +99,7 @@ struct BikeView: View {
                                                 .font(.caption).foregroundStyle(.secondary)
                                             if kind.isExperimental {
                                                 Text("Experimental; not confirmed with this app on a bike.")
-                                                    .font(.caption).foregroundStyle(.orange)
+                                                    .font(.caption).foregroundStyle(RideTheme.warning)
                                             }
                                         }
                                         BikeSignalView(title: "Last scan", rssi: bike.rssi)
@@ -133,7 +133,7 @@ struct BikeView: View {
                         }
                         if model.bike.profile.id == .heroXpulse {
                             Text("This dashboard keeps its last arrow if the phone or Bluetooth stops. Don't follow an arrow that isn't counting down.")
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(RideTheme.warning)
                         }
                         if model.bike.profile.id == .openHUD {
                             Text("The display takes the place of the bike here: the app talks to one device at a time. To go back to the bike's own dashboard, tap Disconnect, scan, and pick the bike.")
@@ -375,7 +375,7 @@ struct PodCodeEntry: View {
             } else {
                 Text("Type in the code on the dashboard").font(.headline)
                 if case .needsCode(wasWrong: true) = model.bike.state {
-                    Text("The dashboard didn't accept that code.").foregroundStyle(.orange)
+                    Text("The dashboard didn't accept that code.").foregroundStyle(RideTheme.warning)
                 }
                 TextField("6 digits", text: $code)
                     .keyboardType(.numberPad)

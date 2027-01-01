@@ -9,6 +9,13 @@ enum RideTheme {
     })
     /// Text on cobalt.
     static let onCobalt = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .black : .white })
+    /// System orange is too pale for text on a light background.
+    static let warning = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark ? .systemOrange : UIColor(red: 0.69, green: 0.32, blue: 0.0, alpha: 1)
+    })
+    static let good = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark ? .systemGreen : UIColor(red: 0.08, green: 0.45, blue: 0.20, alpha: 1)
+    })
     /// Dark enough for white text.
     static let red = Color(red: 0.78, green: 0.13, blue: 0.16)
     /// Behind white text on glass, whatever the map below looks like.

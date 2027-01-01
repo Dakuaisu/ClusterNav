@@ -62,7 +62,7 @@ struct RideHealthView: View {
         switch severity {
         case .ok: .green
         case .info: .secondary
-        case .warning: .orange
+        case .warning: RideTheme.warning
         case .critical: .red
         }
     }
@@ -94,7 +94,7 @@ struct RouteOperationRow: View {
             .controlSize(.large)
         case .failed(let reason, let message):
             VStack(alignment: .leading, spacing: 8) {
-                Label("Couldn't find a new route. Current route kept.", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                Label("Couldn't find a new route. Current route kept.", systemImage: "exclamationmark.triangle").foregroundStyle(RideTheme.warning)
                     .accessibilityIdentifier("rerouteError")
                 Text(message).font(.footnote).foregroundStyle(.secondary)
                 HStack {
@@ -122,7 +122,7 @@ struct AtStop: View {
             Label("You've reached \(stopName.isEmpty ? "your stop" : stopName).", systemImage: "mappin.circle.fill")
                 .font(.title3.weight(.semibold))
             if case .failed(_, let message) = model.routeOperation {
-                Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(RideTheme.warning)
             }
             Button {
                 model.continueJourney()
@@ -214,7 +214,7 @@ struct WaitingDestinations: View {
                     InboxRow(item: item)
                 }
                 if let problem = model.inbox.problem {
-                    Text(problem).font(.footnote).foregroundStyle(.orange)
+                    Text(problem).font(.footnote).foregroundStyle(RideTheme.warning)
                 }
                 if model.inbox.isDiscardable {
                     Button("Discard saved destinations", role: .destructive) { confirmingDiscard = true }

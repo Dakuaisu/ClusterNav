@@ -172,7 +172,7 @@ struct RideRecapCardSheet: View {
                             .accessibilityIdentifier("shareCardButton")
                         } else {
                             Label("The picture couldn't be made.", systemImage: "exclamationmark.triangle")
-                                .font(.footnote).foregroundStyle(.orange)
+                                .font(.footnote).foregroundStyle(RideTheme.warning)
                             Button("Try again") { self.ready = nil; attempt += 1 }
                                 .accessibilityIdentifier("retryCardButton")
                         }

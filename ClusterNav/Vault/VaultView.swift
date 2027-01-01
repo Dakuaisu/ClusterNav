@@ -81,7 +81,7 @@ struct VaultView: View {
         List {
             Group {
                 if let problem = model.vault.problem ?? message {
-                    Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+                    Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(RideTheme.warning) }
                 }
                 if rebindSucceeded {
                     Section {
@@ -142,7 +142,7 @@ struct VaultView: View {
                                 Text(document.kind.explanation).font(.caption).foregroundStyle(.secondary)
                                 Text(document.expiryDescription(now: model.clock.wallNow)).font(.caption).foregroundStyle(.secondary)
                                 if model.vault.missingDocuments.contains(document.id) {
-                                    Text("File missing").font(.caption).foregroundStyle(.orange)
+                                    Text("File missing").font(.caption).foregroundStyle(RideTheme.warning)
                                 }
                             }
                         }
@@ -173,7 +173,7 @@ struct VaultView: View {
                     Task { await model.vault.setExpiryReminders(on) }
                 }))
                 .accessibilityIdentifier("vaultExpiryRemindersToggle")
-                if let problem = reminders.problem { Text(problem).foregroundStyle(.orange) }
+                if let problem = reminders.problem { Text(problem).foregroundStyle(RideTheme.warning) }
             } footer: {
                 Text("Local notifications may appear on the Lock Screen and show the document kind, not its title. Delivery may be delayed or suppressed.")
             }

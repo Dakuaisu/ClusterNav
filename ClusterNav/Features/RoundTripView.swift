@@ -69,7 +69,7 @@ private struct RoundTripSheet: View {
                         .accessibilityIdentifier("roundTripFind")
                     }
                     if let message = model.loop.message {
-                        Text(message).font(.footnote).foregroundStyle(.orange)
+                        Text(message).font(.footnote).foregroundStyle(RideTheme.warning)
                             .accessibilityIdentifier("roundTripMessage")
                         if model.locationAccessProblem() != nil, model.locationSettingsUseful,
                            let settings = URL(string: UIApplication.openSettingsURLString) {

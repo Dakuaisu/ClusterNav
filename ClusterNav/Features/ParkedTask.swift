@@ -27,7 +27,7 @@ struct PullOverView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Image(systemName: "hand.raised.fill").font(.largeTitle).foregroundStyle(.orange).accessibilityHidden(true)
+                Image(systemName: "hand.raised.fill").font(.largeTitle).foregroundStyle(RideTheme.warning).accessibilityHidden(true)
                 Text(title).font(.title2.weight(.bold)).accessibilityAddTraits(.isHeader).accessibilityFocused($isAtTitle)
                 Text("Directions go on meanwhile.").foregroundStyle(.white.opacity(0.85))
             }

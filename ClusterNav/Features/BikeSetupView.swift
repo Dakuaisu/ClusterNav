@@ -25,7 +25,7 @@ struct BikeSetupView: View {
                         .accessibilityIdentifier("setupProgress")
                     content
                     if let message = setup.message {
-                        Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                        Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(RideTheme.warning)
                             .accessibilityIdentifier("setupMessage")
                     }
                 }

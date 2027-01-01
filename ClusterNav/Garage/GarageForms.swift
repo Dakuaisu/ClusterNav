@@ -47,13 +47,13 @@ struct GarageBikeSheet: View {
         NavigationStack {
             Form {
                 TextField("Bike name", text: $name).accessibilityIdentifier("garageBikeNameField")
-                if let nameProblem { Text(nameProblem).foregroundStyle(.orange) }
+                if let nameProblem { Text(nameProblem).foregroundStyle(RideTheme.warning) }
                 TextField("Odometer (km)", text: $odometer).keyboardType(.decimalPad)
                     .accessibilityIdentifier("garageBikeOdometerField")
-                if let odometerProblem { Text(odometerProblem).foregroundStyle(.orange) }
+                if let odometerProblem { Text(odometerProblem).foregroundStyle(RideTheme.warning) }
                 Text("Service intervals are suggestions. The last service is unknown until you record it.")
                     .font(.footnote).foregroundStyle(.secondary)
-                if let problem { Text(problem).foregroundStyle(.orange) }
+                if let problem { Text(problem).foregroundStyle(RideTheme.warning) }
             }
             .navigationTitle("Add a bike")
             .toolbar {
@@ -95,7 +95,7 @@ struct GarageOdometerSheet: View {
             Form {
                 TextField("Odometer (km)", text: $reading).keyboardType(.decimalPad)
                     .accessibilityIdentifier("garageOdometerField")
-                if let problem { Text(problem).foregroundStyle(.orange) }
+                if let problem { Text(problem).foregroundStyle(RideTheme.warning) }
             }
             .navigationTitle("Set odometer")
             .toolbar {
@@ -154,19 +154,19 @@ struct GarageFuelSheet: View {
             Form {
                 TextField("Odometer (km)", text: $reading).keyboardType(.decimalPad)
                     .accessibilityIdentifier("garageFuelOdometerField")
-                if let readingProblem { Text(readingProblem).foregroundStyle(.orange) }
+                if let readingProblem { Text(readingProblem).foregroundStyle(RideTheme.warning) }
                 TextField("Litres", text: $litres).keyboardType(.decimalPad)
                     .accessibilityIdentifier("garageFuelLitresField")
-                if let litresProblem { Text(litresProblem).foregroundStyle(.orange) }
+                if let litresProblem { Text(litresProblem).foregroundStyle(RideTheme.warning) }
                 TextField("Cost", text: $cost).keyboardType(.decimalPad)
                     .accessibilityIdentifier("garageFuelCostField")
-                if let costProblem { Text(costProblem).foregroundStyle(.orange) }
+                if let costProblem { Text(costProblem).foregroundStyle(RideTheme.warning) }
                 Toggle("Full tank", isOn: $full).accessibilityIdentifier("garageFuelFullToggle")
                 DatePicker("Date", selection: $date, displayedComponents: .date)
                     .accessibilityIdentifier("garageFuelDatePicker")
                 Text("Two full fills are needed for an estimate. Costs use the phone's current currency and are not converted.")
                     .font(.footnote).foregroundStyle(.secondary)
-                if let problem { Text(problem).foregroundStyle(.orange) }
+                if let problem { Text(problem).foregroundStyle(RideTheme.warning) }
             }
             .navigationTitle(editing == nil ? "Add fuel" : "Edit fuel")
             .toolbar {

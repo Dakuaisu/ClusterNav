@@ -92,14 +92,14 @@ struct FreeRideView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: isLarge ? .leading : .trailing, spacing: 6) {
                 if sample == nil {
-                    Label("No GPS", systemImage: "location.slash").foregroundStyle(.orange)
+                    Label("No GPS", systemImage: "location.slash").foregroundStyle(RideTheme.warning)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Label(recordingStatus, systemImage: model.isRecording ? "record.circle" : "circle.slash")
                     .foregroundStyle(recordingStatus == "Recording" ? .red : .white.opacity(0.85))
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("freeRideRecording")
-                if model.isHot { Label("Phone is hot", systemImage: "thermometer.sun.fill").foregroundStyle(.orange) }
+                if model.isHot { Label("Phone is hot", systemImage: "thermometer.sun.fill").foregroundStyle(RideTheme.warning) }
             }
             .font(.subheadline.weight(.semibold))
         }
@@ -197,7 +197,7 @@ struct FreeRideSection: View {
             }
             .accessibilityIdentifier("justRideButton")
             if let message = model.freeRideMessage {
-                Text(message).font(.footnote).foregroundStyle(.orange)
+                Text(message).font(.footnote).foregroundStyle(RideTheme.warning)
             }
         }
     }

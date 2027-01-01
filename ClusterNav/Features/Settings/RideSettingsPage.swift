@@ -134,7 +134,7 @@ struct RideSettingsPage: View {
             }
             LabeledContent("Plays through", value: model.voice.outputDescription)
             if let reason = model.voice.holdReason {
-                Label(reason, systemImage: "speaker.slash").foregroundStyle(.orange)
+                Label(reason, systemImage: "speaker.slash").foregroundStyle(RideTheme.warning)
                 if model.voice.holds.contains(.speakerFallback) {
                     Button("Use the phone speaker") { model.allowPhoneSpeaker() }
                 }
@@ -266,7 +266,7 @@ struct RideSettingsPage: View {
             Toggle("Energy saving", isOn: $model.energySaving).accessibilityIdentifier("energyToggle")
             if model.isHot {
                 Text("Updates are temporarily reduced because the phone is hot.")
-                    .font(.footnote).foregroundStyle(.orange)
+                    .font(.footnote).foregroundStyle(RideTheme.warning)
             }
         } footer: {
             Text("Fewer Lock Screen updates and no map animations. Group position updates slow from 2 to 6 seconds. GPS accuracy, rerouting and dashboard timing are unchanged. Savings haven't been measured; the phone also reduces these updates when hot.")
@@ -279,7 +279,7 @@ struct RideSettingsPage: View {
                 get: { model.recovery.enabled },
                 set: { on in on ? (showRecoveryDisclosure = true) : model.setRecoveryEnabled(false) }))
                 .accessibilityIdentifier("recoveryToggle")
-            if let problem = model.recovery.problem { Text(problem).font(.footnote).foregroundStyle(.orange) }
+            if let problem = model.recovery.problem { Text(problem).font(.footnote).foregroundStyle(RideTheme.warning) }
             if model.recovery.isBlocked, !model.recovery.isUnavailable {
                 Button("Discard saved ride", role: .destructive) { confirmingRecoveryDiscard = true }
                     .accessibilityIdentifier("discardRecoveryFileButton")

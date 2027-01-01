@@ -67,7 +67,7 @@ struct OfflineMapsView: View {
     @ViewBuilder private var problems: some View {
         if let problem = packs.problem {
             Section {
-                Text(problem).foregroundStyle(.orange).accessibilityIdentifier("packsProblemLabel")
+                Text(problem).foregroundStyle(RideTheme.warning).accessibilityIdentifier("packsProblemLabel")
                 if packs.needsRemovingAll {
                     Button("Remove all offline maps", role: .destructive) { packs.removeAll() }.accessibilityIdentifier("packsRemoveAllButton")
                 }
@@ -84,7 +84,7 @@ struct OfflineMapsView: View {
                 .listRowBackground(RideTheme.card)
             } else if let message {
                 Section {
-                    Text(message).foregroundStyle(packs.catalogue == nil ? .orange : .secondary).accessibilityIdentifier("packsListLabel")
+                    Text(message).foregroundStyle(packs.catalogue == nil ? RideTheme.warning : .secondary).accessibilityIdentifier("packsListLabel")
                     if packs.listProblem != .newerApp {
                         Button("Try again") { packs.refreshCatalogue() }.accessibilityIdentifier("packsRetryListButton")
                     }
@@ -208,7 +208,7 @@ private struct PackRow: View {
                     note("Needs \(Format.bytes(requiredSpace)) free, including unpacking and 200 MB spare.")
                 }
                 if let caption = OfflineMapsView.caption(status, heldBack: model.packs.heldBack(id)) {
-                    isFailed ? note(caption).foregroundStyle(.orange) : note(caption)
+                    isFailed ? note(caption).foregroundStyle(RideTheme.warning) : note(caption)
                 }
                 if needsNewerApp { note("Needs a newer version of ClusterNav.") }
                 if case .downloading(let received, let total) = status {

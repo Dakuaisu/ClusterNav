@@ -12,7 +12,7 @@ struct BluetoothConsoleView: View {
             Group {
                 Section {
                     Label("Parked bike only. Ignition on, engine off.", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(RideTheme.warning)
                     LinkStatusRow(state: model.bike.state)
                     LockBanner()
                 }

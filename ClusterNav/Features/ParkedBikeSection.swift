@@ -33,7 +33,7 @@ struct ParkedBikeSection: View {
                     Text(detail(spot)).font(.caption).foregroundStyle(.secondary)
                     if spot.connectedSince {
                         Text("The bike has connected since then, so it may have moved.")
-                            .font(.caption).foregroundStyle(.orange)
+                            .font(.caption).foregroundStyle(RideTheme.warning)
                     }
                 }
                 .accessibilityElement(children: .combine)
@@ -55,7 +55,7 @@ struct ParkedBikeSection: View {
                     Text("Finding your position…").foregroundStyle(.secondary)
                 }
             } else if let problem = parked.problem {
-                Text(problem).font(.footnote).foregroundStyle(.orange)
+                Text(problem).font(.footnote).foregroundStyle(RideTheme.warning)
             }
             if parked.spot != nil {
                 Button("Forget this spot", systemImage: "trash", role: .destructive) { parked.forget() }

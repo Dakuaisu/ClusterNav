@@ -26,7 +26,7 @@ struct CrashAlertView: View {
                                 .accessibilitySortPriority(2)
                                 .accessibilityIdentifier("crashCountdown")
                             if let problem = model.crashWatch.notificationProblem {
-                                Text(problem).font(.footnote).foregroundStyle(.orange)
+                                Text(problem).font(.footnote).foregroundStyle(RideTheme.warning)
                                     .accessibilityIdentifier("crashNotificationProblem")
                             }
                             Text(incident.rehearsal
@@ -100,7 +100,7 @@ struct CrashAlertView: View {
                 Label(text, systemImage: "exclamationmark.triangle.fill").font(.largeTitle.bold())
             }
         }
-        .foregroundStyle(.orange)
+        .foregroundStyle(RideTheme.warning)
         .accessibilityElement(children: .combine)
         .accessibilityFocused($titleFocused)
         .accessibilitySortPriority(3)

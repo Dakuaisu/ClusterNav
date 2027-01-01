@@ -15,7 +15,7 @@ struct ManualChecklistView: View {
             Group {
                 Section {
                     Label("Dashboard checks: parked bike, ignition on, engine off.", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(RideTheme.warning)
                     LinkStatusRow(state: model.bike.state)
                     LockBanner()
                     if let last = model.console.entries.first {

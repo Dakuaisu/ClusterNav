@@ -142,7 +142,7 @@ struct StopsEditor: View {
             Button("Find a shorter order", systemImage: "arrow.triangle.swap") { comparing = stops }
                 .accessibilityIdentifier("shorterOrderButton")
             if order == .alreadyBest { Text("No other order is clearly quicker.").font(.footnote).foregroundStyle(.secondary) }
-            if case .unknown(let message) = order { Text(message).font(.footnote).foregroundStyle(.orange) }
+            if case .unknown(let message) = order { Text(message).font(.footnote).foregroundStyle(RideTheme.warning) }
         }
     }
 

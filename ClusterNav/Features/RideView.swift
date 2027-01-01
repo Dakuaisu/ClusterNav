@@ -167,7 +167,7 @@ struct RideView: View {
             let own = model.savedRoutes(to: pending)
             Section {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(RideTheme.warning)
                     .accessibilityIdentifier("routeError")
                 if model.locationAccessProblem() != nil, model.locationSettingsUseful,
                    let settings = URL(string: UIApplication.openSettingsURLString) {
@@ -234,7 +234,7 @@ private struct StatusChips: View {
             Chip(text: model.bike.state.isReady ? "Bike connected" : "No bike",
                  systemImage: model.bike.state.isReady ? "checkmark.circle.fill"
                      : "antenna.radiowaves.left.and.right.slash",
-                 tint: model.bike.state.isReady ? .green : .orange)
+                 tint: model.bike.state.isReady ? .green : RideTheme.warning)
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel(model.bike.state.isReady ? "Bike connected" : "Bike not connected")
@@ -282,7 +282,7 @@ private struct RouteChoice: View {
         }
         if option.id == model.twistiestRouteID { Tag(text: "Twistiest", tint: .purple) }
         if option.hasHighways { Tag(text: "Highway", tint: .blue) }
-        if option.hasTolls { Tag(text: "Tolls", tint: .orange) }
+        if option.hasTolls { Tag(text: "Tolls", tint: RideTheme.warning) }
         if option.source == .onDevice { Tag(text: "On this phone", tint: .gray) }
     }
 
@@ -354,9 +354,9 @@ private struct RouteChoice: View {
         } footer: {
             if let approach = model.routeApproach {
                 Text("No directions to this route from here. It is \(Format.distance(approach.metres)) to the \(approach.compass). You can start now: turns begin when you reach it.")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(RideTheme.warning)
             } else if model.previewIsFromEarlier {
-                Text("No connection, so this is the route calculated earlier on this ride.").foregroundStyle(.orange)
+                Text("No connection, so this is the route calculated earlier on this ride.").foregroundStyle(RideTheme.warning)
             } else if pending.savedRoute != nil {
                 Text("Follows your saved route. Turns come from its shape, so there are no road names.")
             } else if let label = model.selectedRouteLabel { Text(label) }
@@ -596,7 +596,7 @@ private struct PreviewActions: View {
         case .blocked(let reason):
             Label(reason, systemImage: "location.slash")
                 .font(.footnote)
-                .foregroundStyle(.orange)
+                .foregroundStyle(RideTheme.warning)
                 .accessibilityIdentifier("startBlocked")
             if model.locationAccessProblem() != nil, model.locationSettingsUseful,
                let settings = URL(string: UIApplication.openSettingsURLString) {
@@ -607,7 +607,7 @@ private struct PreviewActions: View {
             if model.previewExpired {
                 Label("This route is more than two minutes old.", systemImage: "clock.badge.exclamationmark")
                     .font(.footnote)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(RideTheme.warning)
                 recalculate
             }
         }
@@ -654,12 +654,12 @@ private struct PreRideReady: View {
                           alignment: .leading, spacing: 8) {
                     ReadyIndicator(title: "Route", status: routeStatus, detail: routeDetail,
                                    symbol: routeReady ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
-                                   tint: routeReady ? RideTheme.cobalt : .orange, identifier: "readyRouteStatus")
+                                   tint: routeReady ? RideTheme.cobalt : RideTheme.warning, identifier: "readyRouteStatus")
                     ReadyIndicator(title: "Position", status: positionStatus, detail: positionDetail,
                                    symbol: "location.circle", tint: .secondary, identifier: "readyPositionStatus")
                     ReadyIndicator(title: "Bike", status: bikeStatus, detail: LinkStatusRow.text(model.bike.state),
                                    symbol: model.bike.state.isReady ? "checkmark.circle.fill" : "exclamationmark.triangle",
-                                   tint: model.bike.state.isReady ? .green : .orange, identifier: "readyBikeStatus")
+                                   tint: model.bike.state.isReady ? .green : RideTheme.warning, identifier: "readyBikeStatus")
                     ReadyIndicator(title: "Audio", status: audioStatus, detail: audioDetail,
                                    symbol: model.voiceEnabled && model.voice.holdReason == nil ? "speaker.wave.2" : "speaker.slash",
                                    tint: model.voiceEnabled && model.voice.holdReason == nil ? RideTheme.cobalt : .secondary,
@@ -669,10 +669,10 @@ private struct PreRideReady: View {
                 if expanded {
                     ReadyStatusRow(title: "Route", detail: routeDetail,
                                    systemImage: "point.topleft.down.curvedto.point.bottomright.up",
-                                   tint: routeReady ? RideTheme.cobalt : .orange)
+                                   tint: routeReady ? RideTheme.cobalt : RideTheme.warning)
                     ReadyStatusRow(title: "Position", detail: positionDetail, systemImage: "location", tint: .secondary)
                     ReadyStatusRow(title: "Bike", detail: LinkStatusRow.text(model.bike.state), systemImage: BikeSymbol.outline,
-                                   tint: model.bike.state.isReady ? .green : .orange)
+                                   tint: model.bike.state.isReady ? .green : RideTheme.warning)
                     ReadyStatusRow(title: "Helmet audio", detail: audioDetail, systemImage: "headphones",
                                    tint: model.voiceEnabled && model.voice.holdReason == nil ? RideTheme.cobalt : .secondary)
                 }
@@ -954,7 +954,7 @@ struct LinkStatusRow: View {
 
     var body: some View {
         Label(Self.text(state), systemImage: state.isReady ? "checkmark.circle.fill" : "exclamationmark.triangle")
-            .foregroundStyle(state.isReady ? .green : .orange)
+            .foregroundStyle(state.isReady ? .green : RideTheme.warning)
     }
 
     static func text(_ state: BikeLinkState) -> String {
