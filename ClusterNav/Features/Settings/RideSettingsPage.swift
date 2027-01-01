@@ -30,6 +30,7 @@ struct RideSettingsPage: View {
     @State private var voices: [SpokenVoice]?
     @State private var showRecoveryDisclosure = false
     @State private var confirmingRecoveryDiscard = false
+    @State private var confirmingClearRecents = false
 
     var body: some View {
         Form {
@@ -295,8 +296,12 @@ struct RideSettingsPage: View {
         Section("Places") {
             shortcutRow("Home", place: model.places.home, shortcut: .home)
             shortcutRow("Work", place: model.places.work, shortcut: .work)
-            Button("Clear recent destinations", role: .destructive) { model.clearRecents() }
+            Button("Clear recent destinations", role: .destructive) { confirmingClearRecents = true }
                 .disabled(model.places.recents.isEmpty)
+                .alert("Clear recent destinations?", isPresented: $confirmingClearRecents) {
+                    Button("Clear", role: .destructive) { model.clearRecents() }
+                    Button("Cancel", role: .cancel) {}
+                }
         }
     }
 
