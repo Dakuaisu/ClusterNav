@@ -25,7 +25,7 @@ final class GoogleNavigationController: NSObject, LiveNavigationProvider {
     var onOfflineSceneChange: ((OfflineMapScene) -> Void)?
 
     let name = "Google"
-    let routingLabel = "Google two-wheeler route with traffic"
+    let routingLabel = "Google two-wheeler route with traffic."
     let termsNotice = "Google's navigation terms and driver-awareness notice must be accepted first."
     var sdkVersion: String? { Self.sdkVersion }
     var mapHostView: UIView { mapView }

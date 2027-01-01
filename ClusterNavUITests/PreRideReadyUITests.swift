@@ -25,16 +25,15 @@ final class PreRideReadyUITests: XCTestCase {
         let resize = app.buttons["Resize ride planning panel"]
         for _ in 0..<3 where resize.value as? String != "Expanded" { resize.tap() }
         XCTAssertEqual(resize.value as? String, "Expanded")
-        let summary = app.staticTexts["selectedRouteSummary"]
-        XCTAssertTrue(reveal(summary, in: app, scrollArea: app.collectionViews.firstMatch))
-        XCTAssertTrue(summary.label.contains("estimated"))
         let source = app.staticTexts["selectedRouteSource"]
-        XCTAssertTrue(source.exists)
+        XCTAssertTrue(reveal(source, in: app, scrollArea: app.collectionViews.firstMatch))
+        XCTAssertTrue(source.label.contains("estimates"))
         XCTAssertTrue(source.label.contains("Simulated"))
         let option = app.buttons["routeOption-0"]
         XCTAssertTrue(reveal(option, in: app, scrollArea: app.collectionViews.firstMatch))
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "the keyboard must not cover the routes")
         XCTAssertFalse(field.exists)
+        XCTAssertTrue(option.label.contains("estimated"), option.label)
         option.tap()
         XCTAssertTrue(option.isSelected)
 

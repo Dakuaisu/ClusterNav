@@ -217,8 +217,8 @@ struct RideView: View {
         case .metered(let limits):
             return "Destinations today \(usage.dayCount)/\(limits.perDay), this month \(usage.monthCount)/\(limits.perMonth). Local limit only: it resets on reinstall and does not guarantee zero Google charges."
         case .unmetered:
-            return "Routes from Apple Maps for cars - Apple has no motorcycle profile. No Google requests."
-                + (model.onDeviceRouter?.canAnswer == true ? " Without signal, routes are found on this phone where your offline maps reach." : "")
+            return "Apple Maps plans routes for cars. It has no motorcycle profile, so check that the roads suit your bike."
+                + (model.onDeviceRouter?.canAnswer == true ? " Without signal, your offline maps are used where they reach." : "")
         }
     }
 }
@@ -288,21 +288,10 @@ private struct RouteChoice: View {
 
     var body: some View {
         Section {
-            if let selected = model.routeOptions.first(where: { $0.id == model.selectedRouteID }) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Selected: \(Format.duration(selected.expectedSeconds)) · \(Format.distance(selected.distanceMetres)), estimated")
-                        .font(.headline)
-                        .accessibilityIdentifier("selectedRouteSummary")
-                    Text(source(for: selected))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("selectedRouteSource")
-                    if let first = pending.stops.first {
-                        Text("First leg to \(first.label.isEmpty ? "the first stop" : first.label). Later legs are calculated when you continue.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                }
+            if let first = pending.stops.first {
+                Text("First leg to \(first.label.isEmpty ? "the first stop" : first.label). Later legs are calculated when you continue.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
             ForEach(model.routeOptions) { option in
                 Button {
@@ -313,7 +302,8 @@ private struct RouteChoice: View {
                             .font(.title2)
                             .foregroundStyle(option.id == model.selectedRouteID ? RideTheme.cobalt : .secondary)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("\(Format.duration(option.expectedSeconds)) estimated")
+                            Text(Format.duration(option.expectedSeconds))
+                                .accessibilityLabel("\(Format.duration(option.expectedSeconds)) estimated")
                                 .font(.title3.weight(.semibold))
                                 .monospacedDigit()
                             Text("\(Format.distance(option.distanceMetres))\(option.name.isEmpty ? "" : " · via \(option.name)")")
@@ -359,7 +349,10 @@ private struct RouteChoice: View {
                 Text("No connection, so this is the route calculated earlier on this ride.").foregroundStyle(RideTheme.warning)
             } else if pending.savedRoute != nil {
                 Text("Follows your saved route. Turns come from its shape, so there are no road names.")
-            } else if let label = model.selectedRouteLabel { Text(label) }
+            } else {
+                Text("\(model.selectedRouteLabel ?? "Simulated route.") Times and distances are estimates.")
+                    .accessibilityIdentifier("selectedRouteSource")
+            }
         }
 
         if !model.weather.forecasts.isEmpty {
@@ -496,16 +489,6 @@ private struct RouteChoice: View {
             }
         }
     }
-
-    private func source(for option: RouteOption) -> String {
-        if model.mode == .simulation { return "Simulated route" }
-        if pending.savedRoute != nil || option.source == .ownLine {
-            return "Following imported line; turns are inferred without road names."
-        }
-        if option.source == .onDevice { return "On this phone, no live traffic" }
-        if option.source == .apple || model.provider?.name == "Apple Maps" { return "Apple Maps car route" }
-        return model.provider?.routingLabel ?? "Route source unavailable"
-    }
 }
 
 private struct ElevationSummary: View {
@@ -570,14 +553,22 @@ private struct PreviewActions: View {
                 .accessibilityLabel("Cancel")
                 .accessibilityIdentifier("cancelPreviewButton")
 
-                Button {
-                    model.startNavigation()
-                } label: {
-                    Label("Start", systemImage: "location.north.fill")
+                if model.previewExpired {
+                    Button { model.recalculatePreview() } label: {
+                        Label("Recalculate", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .accessibilityIdentifier("recalculatePreviewButton")
+                } else {
+                    Button {
+                        model.startNavigation()
+                    } label: {
+                        Label("Start", systemImage: "location.north.fill")
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(model.startStatus == .checking || model.selectedRouteID == nil || model.recalculation != nil)
+                    .accessibilityIdentifier("startNavigationButton")
                 }
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled(model.startStatus == .checking || model.previewExpired || model.selectedRouteID == nil || model.recalculation != nil)
-                .accessibilityIdentifier("startNavigationButton")
             }
         }
         .padding(.horizontal, 14)
@@ -602,21 +593,18 @@ private struct PreviewActions: View {
                let settings = URL(string: UIApplication.openSettingsURLString) {
                 Button("Open Settings") { openURL(settings) }
             }
-            recalculate
+            if !model.previewExpired {
+                Button("Recalculate") { model.recalculatePreview() }.frame(minHeight: 44)
+            }
         case .idle:
             if model.previewExpired {
                 Label("This route is more than two minutes old.", systemImage: "clock.badge.exclamationmark")
                     .font(.footnote)
                     .foregroundStyle(RideTheme.warning)
-                recalculate
             }
         }
     }
 
-    private var recalculate: some View {
-        Button("Recalculate") { model.recalculatePreview() }
-            .frame(minHeight: 44)
-    }
 }
 
 private struct PreRideReady: View {
@@ -645,7 +633,7 @@ private struct PreRideReady: View {
                 .accessibilityHint("Shows or hides readiness details")
                 .accessibilityIdentifier("rideReadinessButton")
 
-                Text("Review while parked. These checks are information, not a safety guarantee. Bike and audio do not block Start.")
+                Text("Check while parked. You can start without the bike or audio.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
 
@@ -695,7 +683,7 @@ private struct PreRideReady: View {
         if model.mode == .simulation { return "Simulated" }
         if model.startStatus == .checking { return "Checking" }
         if case .blocked = model.startStatus { return "Check" }
-        return model.lastFixTime == nil ? "No fix" : "Cached"
+        return model.lastFixTime == nil ? "Waiting" : "Found"
     }
 
     private var bikeStatus: String {
@@ -724,18 +712,18 @@ private struct PreRideReady: View {
         if model.previewExpired { return "Expired. Recalculate before starting." }
         guard let route = selectedRoute else { return "No route selected." }
         let name = route.name.isEmpty ? "Selected route" : route.name
-        return "\(name) · \(Format.distance(route.distanceMetres)) estimated · \(Format.duration(route.expectedSeconds)) estimated"
+        return "\(name) · \(Format.distance(route.distanceMetres)) · \(Format.duration(route.expectedSeconds)), estimated"
     }
 
     private var positionDetail: String {
-        if model.mode == .simulation { return "Simulated position; Start does not check GPS." }
+        if model.mode == .simulation { return "Simulated position. Start does not check GPS." }
         if model.startStatus == .checking { return "Checking your current position against the route start…" }
         if case .blocked(let reason) = model.startStatus { return reason }
         guard let measured = model.lastFixTime else {
-            return "No cached fix. Start checks your current position and route origin."
+            return "Waiting for GPS. Start checks that you are at the beginning of the route."
         }
         let time = measured.formatted(date: .abbreviated, time: .standard)
-        return "Last cached fix: \(time). Start checks your current position and route origin."
+        return "Last found \(time). Start checks that you are at the beginning of the route."
     }
 
     private var audioDetail: String {
