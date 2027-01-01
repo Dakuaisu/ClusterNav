@@ -189,4 +189,32 @@ class RouteWeatherCoordinatorTests {
             assertEquals(1, server.requestCount)
         }
     }
+
+    @Test
+    fun essentialVoiceSkipsPlaceLookupAndSpokenHazardWhileKeepingForecasts() = runTest {
+        val clock = FakeClock()
+        val client = FakeWeatherClient { _, samples -> rainForecasts(samples) }
+        var announceCalls = 0
+        var geocodeCalls = 0
+        val coordinator = RouteWeatherCoordinator(
+            host = "api.open-meteo.com",
+            client = client,
+            clock = clock,
+            scope = this,
+            announce = { _, _, _, _, _, _ ->
+                announceCalls += 1
+                true
+            }
+        )
+        coordinator.skipsSpokenHazards = { true }
+        coordinator.namePlace = {
+            geocodeCalls += 1
+            "Ridge"
+        }
+        coordinator.update(listOf(start, end), 3_600.0, itinerary, null, null, riding = true)
+        runCurrent()
+        assertEquals(3, coordinator.state.value.forecasts.size)
+        assertEquals("Essential voice must skip reverse geocode lookup for spoken weather", 0, geocodeCalls)
+        assertEquals("Essential voice must skip spoken weather alerts", 0, announceCalls)
+    }
 }

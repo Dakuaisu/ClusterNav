@@ -261,7 +261,7 @@ fun RideSettingsScreen(
                     HorizontalDivider()
                     ToggleRow(
                         "Weather along the route",
-                        "Checks Open-Meteo using coordinates rounded to ~1 km for hazards along your route. Skipped offline, in Data Saver and in Essential voice mode.",
+                        "Checks Open-Meteo using coordinates rounded to ~1 km for forecasts along your route. Skipped offline, in simulation and in Data Saver; spoken hazard alerts are skipped in Essential voice mode. Not tried on the road.",
                         s.weatherAlongRoute
                     ) {
                         settingsStore.update { it.copy(weatherAlongRoute = !it.weatherAlongRoute) }

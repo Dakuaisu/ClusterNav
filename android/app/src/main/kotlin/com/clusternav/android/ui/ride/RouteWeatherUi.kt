@@ -169,16 +169,23 @@ fun WeatherAttribution(
     darkSurface: Boolean = false
 ) {
     val context = LocalContext.current
-    Text(
-        text = "Weather data by Open-Meteo.com",
-        style = MaterialTheme.typography.bodySmall,
-        color = if (darkSurface) Color(0xFF90CAF9) else MaterialTheme.colorScheme.primary,
-        modifier = modifier.clickable {
-            runCatching {
-                context.startActivity(Intent(Intent.ACTION_VIEW, WeatherPresentation.SOURCE_URL.toUri()))
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = "Weather data by Open-Meteo.com",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (darkSurface) Color(0xFF90CAF9) else MaterialTheme.colorScheme.primary,
+            modifier = Modifier.clickable {
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, WeatherPresentation.SOURCE_URL.toUri()))
+                }
             }
-        }
-    )
+        )
+        Text(
+            text = "Not tried on the road.",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (darkSurface) Color(0xFFB0BEC5) else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
 }
 
 @Composable

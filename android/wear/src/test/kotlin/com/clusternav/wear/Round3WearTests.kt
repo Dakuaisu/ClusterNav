@@ -226,5 +226,7 @@ class Round3WearTests {
         alarm.onAlarmListener?.onAlarm()
         assertEquals(1, expiredCount)
         assertFalse("Turn must be expired after ambient expiry alarm fires", fresh.guidanceIsFresh(currentNow))
+        assertTrue(wearSessionFooterText(running = true).contains("Not tried on the road."))
+        assertTrue(wearSessionFooterText(running = false).contains("Not tried on the road."))
     }
 }

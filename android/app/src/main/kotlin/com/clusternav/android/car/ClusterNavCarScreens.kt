@@ -487,7 +487,7 @@ class CarNavigationScreen(
             )
         } else {
             builder.setNavigationInfo(
-                MessageInfo.Builder("Choose a place on the phone or tap Places").build()
+                MessageInfo.Builder("Choose a place on the phone or tap Places. Not tried on the road.").build()
             )
         }
         return builder.build()

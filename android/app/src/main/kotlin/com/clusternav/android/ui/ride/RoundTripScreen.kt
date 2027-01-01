@@ -174,6 +174,12 @@ fun RoundTripScreen(
                 Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
 
+            Text(
+                "Not tried on the road.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
             if (state.candidates.isNotEmpty()) {
                 Text("Routes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Row(

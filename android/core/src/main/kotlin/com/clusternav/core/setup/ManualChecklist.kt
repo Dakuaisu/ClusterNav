@@ -236,7 +236,7 @@ object ManualChecklistCatalog {
 
     private fun androidAutoSafety(): Section = Section(
         title = "Android Auto (vehicle / Desktop Head Unit)",
-        footer = "Untested on a real vehicle. Disconnect must never stop the phone ride.",
+        footer = "Not tried on the road or on a vehicle. Disconnect must never stop the phone ride.",
         checks = listOf(
             Check("auto.preview", "Route preview & start", "Destinations show Shortcuts, Favourites, Recent, and Saved routes; selecting starts preview and Start navigates."),
             Check("auto.disconnect", "Disconnect preserves phone ride", "Unplugging or closing Android Auto leaves the phone ride running."),
@@ -247,7 +247,7 @@ object ManualChecklistCatalog {
 
     private fun watchSafety(): Section = Section(
         title = "Wear OS companion (optional build)",
-        footer = "Only present in -PwatchCompanion=true builds. Default :app build has zero Play Services.",
+        footer = "Only present in -PwatchCompanion=true builds. Default :app build has zero Play Services. Not tried on a watch or on the road.",
         checks = listOf(
             Check("watch.haptics", "Turn and hazard haptics", "Turn cues pulse only when watch navigation is active; arrival step sends manoeuvre cue."),
             Check("watch.crash", "Double-pulse crash alert", "Two failure pulses at 0 s and 1 s; stops pulse 2 if acknowledged or stopped."),

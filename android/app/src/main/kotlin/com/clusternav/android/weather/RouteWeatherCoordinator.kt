@@ -80,6 +80,7 @@ class RouteWeatherCoordinator(
     var onRefresh: (() -> Unit)? = null
     /** What lies ahead on a route says nothing to a rider who has left it. */
     var isOnRoute: () -> Boolean = { true }
+    var skipsSpokenHazards: () -> Boolean = { false }
     var namePlace: suspend (Coordinate) -> String? = { null }
 
     val isAvailable: Boolean
@@ -233,7 +234,7 @@ class RouteWeatherCoordinator(
 
     private fun announceHazards() {
         val current = _state.value.forecasts
-        if (!riding || announcementJob != null || current.isEmpty()) return
+        if (!riding || announcementJob != null || current.isEmpty() || skipsSpokenHazards()) return
         val firstTemp = current.first().conditions.temperatureCelsius
         val seen = synchronized(spoken) { spoken.toMutableSet() }
         val news = mutableListOf<Pair<WeatherHazard, Coordinate>>()

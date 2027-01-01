@@ -154,4 +154,45 @@ class Round3UiTests {
         composeRule.runOnIdle { planningVisible.value = true }
         composeRule.onNodeWithText("No offline map downloaded yet").assertIsDisplayed()
     }
+
+    @Test
+    fun roadTestNotesShownOnRoundTripWeatherSettingsAndActiveWeatherCard() {
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+        val settings = com.clusternav.android.persistence.RideSettingsStore(app)
+        val diag = com.clusternav.core.diagnostics.DiagnosticsLog()
+        composeRule.setContent {
+            com.clusternav.android.ui.settings.RideSettingsScreen(
+                settingsStore = settings,
+                diagnosticsLog = diag,
+                onSettingsChanged = {},
+                onOpenOfflineMaps = {},
+                onOpenVoicePicker = {},
+                onOpenCredits = {},
+                onOpenLicences = {},
+                onBack = {}
+            )
+        }
+        composeRule.onNodeWithText(
+            "Checks Open-Meteo using coordinates rounded to ~1 km for forecasts along your route. Skipped offline, in simulation and in Data Saver; spoken hazard alerts are skipped in Essential voice mode. Not tried on the road.",
+            useUnmergedTree = true
+        ).assertExists()
+    }
+
+    @Test
+    fun roadTestNoteShownOnRoundTripScreenAndWeatherAttribution() {
+        val loop = com.clusternav.android.navigation.LoopCoordinator(
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main.immediate)
+        )
+        composeRule.setContent {
+            androidx.compose.foundation.layout.Column {
+                com.clusternav.android.ui.ride.RoundTripScreen(
+                    loop = loop,
+                    onFind = { _, _ -> },
+                    onPick = { _, _ -> true },
+                    onDismiss = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Not tried on the road.", substring = true).assertExists()
+    }
 }

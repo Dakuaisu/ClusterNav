@@ -229,4 +229,22 @@ class CarScreensRobolectricTests {
         assertEquals("Clearing guidance must send a new trip without a step", 2, navManager.tripsSent.size)
         assertTrue("New cluster trip must have no steps", navManager.tripsSent.last().steps.isEmpty())
     }
+
+    @Test
+    fun idleCarNavigationScreenNotesNotTriedOnTheRoad() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val carContext = TestCarContext.createCarContext(app)
+        val navManager = carContext.getCarService(androidx.car.app.testing.navigation.TestNavigationManager::class.java)
+        val surface = CarTemplateSurface(
+            carContext = carContext,
+            appManager = carContext.getCarService(AppManager::class.java),
+            navigationManager = navManager,
+            onMapChanged = {}
+        )
+        val screen = CarNavigationScreen(carContext, surface)
+        surface.attachRoot(screen)
+        val template = screen.onGetTemplate() as androidx.car.app.navigation.model.NavigationTemplate
+        val msg = (template.navigationInfo as androidx.car.app.navigation.model.MessageInfo).title?.toString().orEmpty()
+        assertTrue("Expected idle Car screen to note not tried on the road, got: $msg", msg.contains("Not tried on the road."))
+    }
 }

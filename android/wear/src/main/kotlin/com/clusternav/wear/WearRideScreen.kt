@@ -52,6 +52,12 @@ import com.clusternav.core.watch.WatchTiming
 import kotlinx.coroutines.delay
 import kotlin.math.ceil
 
+internal fun wearSessionFooterText(running: Boolean): String = if (running) {
+    "Watch alerts and screen are active. Not tried on the road."
+} else {
+    "Start watch session to keep alerts on wrist. Not tried on the road."
+}
+
 internal fun nextAmbientExpiryAtMs(snapshot: WatchSnapshot?, nowMs: Long): Long? {
     val s = snapshot ?: return null
     val guidanceExpiry = if (s.confirmedArrival != true && s.guidanceIsFresh(nowMs)) {
@@ -253,11 +259,7 @@ fun WearRideScreen(
                     }
 
                     Text(
-                        text = if (running) {
-                            "Watch alerts and screen are active."
-                        } else {
-                            "Start watch session to keep alerts on wrist."
-                        },
+                        text = wearSessionFooterText(running),
                         color = Color.Gray,
                         fontSize = 11.sp,
                         textAlign = TextAlign.Center

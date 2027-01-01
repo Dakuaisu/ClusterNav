@@ -362,6 +362,10 @@ class AppContainer(
         }
         groupRide.setAnnouncesArrivals(settingsStore.settings.value.groupAnnouncesArrivals)
         routeWeather.namePlace = { coord -> placeLookup.reverse(coord) }
+        routeWeather.skipsSpokenHazards = {
+            val s = settingsStore.settings.value
+            !s.voiceEnabled || s.voiceStyle == com.clusternav.core.guidance.VoiceStyle.ESSENTIAL
+        }
         ownNavigation.attachWeather(routeWeather)
         ownNavigation.onRoadAlertsStop = { roadAlerts.stop() }
         crashWatch.onChange = {
