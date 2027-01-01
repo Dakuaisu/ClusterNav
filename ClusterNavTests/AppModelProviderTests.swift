@@ -405,6 +405,7 @@ struct AppModelProviderTests {
                                                              liveNavigationAuthorized: false, provenStatusProfile: nil),
                              defaults: defaults, provider: spy, dependencies: .test())
         gated.locationAuthorization = { .denied }
+        gated.locationServicesEnabled = true
         gated.propose(destination)
         gated.confirmDestination(label: "", saveAsFavourite: false)
         gated.acceptTerms()

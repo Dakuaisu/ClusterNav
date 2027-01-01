@@ -18,12 +18,24 @@ final class RoundTripUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Round trip"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["roundTripDistance"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["roundTripDirection"].exists)
-        XCTAssertTrue(app.buttons["roundTripFind"].exists)
+        let explanation = app.staticTexts["roundTripExplanation"]
+        XCTAssertTrue(explanation.exists)
+        XCTAssertTrue(explanation.label.contains("not clockwise"))
+        let increase = app.buttons["roundTripDistance-Increment"]
+        XCTAssertTrue(increase.exists, app.debugDescription)
+        increase.tap()
+        XCTAssertTrue(app.staticTexts["Distance: 70 km"].exists)
+        let find = app.buttons["roundTripFind"]
+        for _ in 0..<16 where !find.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(find.isHittable)
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "round-trip-sheet"
         screenshot.lifetime = .keepAlways
         add(screenshot)
         app.buttons["roundTripCancel"].tap()
         XCTAssertTrue(app.navigationBars["Round trip"].waitForNonExistence(timeout: 10))
+        roundTrip.tap()
+        XCTAssertTrue(app.navigationBars["Round trip"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Distance: 70 km"].exists, "cancelling keeps the entered distance")
     }
 }

@@ -22,16 +22,22 @@ final class PreRideReadyUITests: XCTestCase {
         XCTAssertTrue(reveal(confirm, in: app))
         confirm.tap()
 
+        let resize = app.buttons["Resize ride planning panel"]
+        for _ in 0..<3 where resize.value as? String != "Expanded" { resize.tap() }
+        XCTAssertEqual(resize.value as? String, "Expanded")
+        let summary = app.staticTexts["selectedRouteSummary"]
+        XCTAssertTrue(reveal(summary, in: app, scrollArea: app.collectionViews.firstMatch))
+        XCTAssertTrue(summary.label.contains("estimated"))
+        let source = app.staticTexts["selectedRouteSource"]
+        XCTAssertTrue(source.exists)
+        XCTAssertTrue(source.label.contains("Simulated"))
         let option = app.buttons["routeOption-0"]
-        XCTAssertTrue(reveal(option, in: app, scrollArea: app.collectionViews.firstMatch, up: false))
+        XCTAssertTrue(reveal(option, in: app, scrollArea: app.collectionViews.firstMatch))
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "the keyboard must not cover the routes")
         XCTAssertFalse(field.exists)
         option.tap()
         XCTAssertTrue(option.isSelected)
 
-        let resize = app.buttons["Resize ride planning panel"]
-        for _ in 0..<3 where resize.value as? String != "Expanded" { resize.tap() }
-        XCTAssertEqual(resize.value as? String, "Expanded")
         let ready = app.buttons["Pre-Ride Ready"]
         XCTAssertTrue(reveal(ready, in: app, scrollArea: app.collectionViews.firstMatch))
         ready.tap()
@@ -40,7 +46,7 @@ final class PreRideReadyUITests: XCTestCase {
         let position = app.descendants(matching: .any)["readyPositionStatus"]
         let bike = app.descendants(matching: .any)["readyBikeStatus"]
         let audio = app.descendants(matching: .any)["readyAudioStatus"]
-        XCTAssertTrue(reveal(route, in: app, scrollArea: app.collectionViews.firstMatch))
+        XCTAssertTrue(reveal(route, in: app, scrollArea: app.collectionViews.firstMatch), app.debugDescription)
         XCTAssertTrue(route.label.contains("Synthetic demo route"))
         XCTAssertTrue(reveal(position, in: app, scrollArea: app.collectionViews.firstMatch))
         XCTAssertTrue(position.label.contains("Simulated position"))
@@ -79,16 +85,8 @@ final class PreRideReadyUITests: XCTestCase {
         for _ in 0..<3 where resize.value as? String != "Expanded" { resize.tap() }
         XCTAssertEqual(resize.value as? String, "Expanded")
 
-        let home = app.buttons["shortcut-Home"]
-        XCTAssertTrue(reveal(home, in: app, scrollArea: app.collectionViews.firstMatch, up: false))
         let coordinates = app.buttons["coordinatesButton"]
-        let rowY = home.frame.midY - app.frame.minY
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0))
-            .withOffset(CGVector(dx: 0, dy: rowY))
-        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0))
-            .withOffset(CGVector(dx: 0, dy: rowY))
-        for _ in 0..<3 where !coordinates.isHittable { start.press(forDuration: 0.05, thenDragTo: end) }
-        XCTAssertTrue(coordinates.isHittable)
+        XCTAssertTrue(reveal(coordinates, in: app, scrollArea: app.collectionViews.firstMatch))
         coordinates.tap()
     }
 
@@ -96,9 +94,13 @@ final class PreRideReadyUITests: XCTestCase {
                         scrollArea: XCUIElement? = nil, up: Bool = true) -> Bool {
         if element.waitForExistence(timeout: 3), element.isHittable { return true }
         let container = scrollArea ?? app
-        for _ in 0..<8 {
+        for _ in 0..<24 {
             if element.exists && element.isHittable { return true }
-            up ? container.swipeUp() : container.swipeDown()
+            up ? container.swipeUp(velocity: .slow) : container.swipeDown(velocity: .slow)
+        }
+        for _ in 0..<24 {
+            if element.exists && element.isHittable { return true }
+            up ? container.swipeDown(velocity: .slow) : container.swipeUp(velocity: .slow)
         }
         return element.exists && element.isHittable
     }

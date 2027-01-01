@@ -340,6 +340,7 @@ final class AppModel {
     @ObservationIgnored private var published: WidgetSnapshot?
     /// A widget asked for a ride without a destination; the rider still has to say yes.
     var asksAboutFreeRide = false
+    var asksForFreeRideLocation = false
     @ObservationIgnored let heldRoutes: HeldRoutes
     /// Nil in a build without the routing library.
     let onDeviceRouter: OnDeviceRouter?
@@ -401,6 +402,12 @@ final class AppModel {
     @ObservationIgnored private let locationManager = CLLocationManager()
     /// Injectable for tests; reads the app's Core Location authorisation.
     @ObservationIgnored var locationAuthorization: () -> CLAuthorizationStatus = { CLLocationManager().authorizationStatus }
+    var locationServicesEnabled: Bool?
+    @ObservationIgnored var locationServicesRefreshID = UUID()
+    @ObservationIgnored var locationServicesAreEnabled: @Sendable () -> Bool = { CLLocationManager.locationServicesEnabled() }
+    @ObservationIgnored lazy var locationAccuracyAuthorization: () -> CLAccuracyAuthorization = { [locationManager] in
+        locationManager.accuracyAuthorization
+    }
     /// Injectable for tests.
     @ObservationIgnored var isInBackground: () -> Bool = { UIApplication.shared.applicationState == .background }
     @ObservationIgnored lazy var askForAlwaysLocation: () -> Void = { [locationManager] in locationManager.requestAlwaysAuthorization() }
@@ -903,10 +910,8 @@ final class AppModel {
             && bike.rememberedBikeID == nil
     }
 
-    /// iOS asks about location right after the reasons were read. Bluetooth waits for the first scan.
     func finishOnboarding() {
         defaults.set(true, forKey: Self.onboardingKey)
-        askForLocation()
     }
 
     // MARK: Destination flow
@@ -1277,10 +1282,7 @@ final class AppModel {
     var groupBlocker: String? {
         if group.relayHost == nil { return "This build has no relay for group rides yet. relay/README.md explains how to set one up." }
         if mode == .simulation { return "Turn off Simulation mode to ride with a group." }
-        switch locationAuthorization() {
-        case .denied, .restricted: return "Location access is off. Enable it in Settings > ClusterNav > Location."
-        default: return nil
-        }
+        return locationAccessProblem(requirePrecise: false)
     }
 
     func startGroup() { whenLocationIsAllowed { group.start() } }
@@ -1309,7 +1311,7 @@ final class AppModel {
     private func whenLocationIsAllowed(_ join: () -> Void) {
         guard groupBlocker == nil else { return }
         // Joining doesn't wait for the answer: friends show up either way.
-        if locationAuthorization() == .notDetermined { locationManager.requestWhenInUseAuthorization() }
+        if locationAuthorization() == .notDetermined { askForLocation() }
         join()
     }
 
@@ -1413,10 +1415,22 @@ final class AppModel {
         return provider?.rehearsalSteps(proposal.handle, option: selectedRouteID) ?? []
     }
 
+    var rehearsalCanShowTurns: Bool {
+        guard case .preview = stage else { return false }
+        if mode == .simulation { return true }
+        guard locationAccessProblem() == nil,
+              locationAuthorization() == .authorizedWhenInUse || locationAuthorization() == .authorizedAlways,
+              let fix = provider?.lastFix else { return false }
+        let now = clock.now
+        return now >= fix.measuredAt && now < fix.expiresAt
+            && now.duration(since: fix.measuredAt) < RideHealthEvaluator.maxMeasurementAge
+            && (0...RideHealthEvaluator.maxGuidanceAccuracy).contains(fix.sample.horizontalAccuracy)
+    }
+
     /// Speaks one step's cue on the audio output in use now. Only in a preview: never
     /// over a ride's own directions.
     func hearRehearsalCue(_ step: GuidanceStep) {
-        guard case .preview = stage, let text = RouteRehearsal.cue(for: step, style: voiceStyle, language: voice.language) else { return }
+        guard rehearsalCanShowTurns, let text = RouteRehearsal.cue(for: step, style: voiceStyle, language: voice.language) else { return }
         voice.speakSample(text)
     }
 
@@ -1673,17 +1687,15 @@ final class AppModel {
                 refuseRoute(reason, pending: pending, message: "Accept the navigation notice first.")
                 return
             }
-            switch locationAuthorization() {
-            case .denied, .restricted:
+            if let problem = locationAccessProblem() {
                 record(.permission(.locationDenied))
-                refuseRoute(reason, pending: pending, message: "Location access is off. Enable it in Settings > ClusterNav > Location.")
+                refuseRoute(reason, pending: pending, message: problem)
                 return
-            case .notDetermined:
-                locationManager.requestWhenInUseAuthorization()
-                refuseRoute(reason, pending: pending, message: "Allow location access when asked, then try again.")
+            }
+            if locationAuthorization() == .notDetermined {
+                askForLocation()
+                refuseRoute(reason, pending: pending, message: "Location finds your position for this route. Respond to the iOS request, then try again.")
                 return
-            default:
-                break
             }
         } else if reason == .replacement, !provider.supportsTransactionalReplacement {
             refuseRoute(reason, pending: pending, message: "This navigation provider can't change the route during a ride.")
@@ -2222,12 +2234,29 @@ final class AppModel {
             startStatus = .blocked("This route is more than two minutes old. Recalculate before starting.")
             return
         }
+        if let problem = locationAccessProblem() {
+            startStatus = .blocked(problem)
+            return
+        }
+        if locationAuthorization() == .notDetermined {
+            askForLocation()
+            startStatus = .blocked("Location finds your position for navigation. Respond to the iOS request, then tap Start again.")
+            return
+        }
         startStatus = .checking
         provider.checkStart(proposal.handle) { [weak self] check in
             guard let self, self.proposal?.handle == proposal.handle, case .preview = self.stage,
                   startStatus == .checking, !self.previewExpired else { return }
             switch check {
             case .ready:
+                if let problem = locationAccessProblem() {
+                    startStatus = .blocked(problem)
+                    return
+                }
+                guard locationAuthorization() != .notDetermined else {
+                    startStatus = .blocked("Location access is needed. Tap Start to request it again.")
+                    return
+                }
                 commitStart(proposal, pending: pending)
             case .noCurrentFix:
                 startStatus = .blocked("No current GPS fix. Move to open sky and tap Start again.")
@@ -2419,6 +2448,20 @@ final class AppModel {
         asksAboutFreeRide = freeRideMessage == nil
     }
 
+    func continueFreeRideLocationRequest() {
+        asksForFreeRideLocation = false
+        askForLocation()
+    }
+
+    func locationServicesRefreshed(previous: String?) {
+        let updated = locationAccessProblem() ?? "Location access changed. Try again."
+        func matches(_ message: String) -> Bool { message == previous || message == Self.checkingLocationServices }
+        if case .failed(let pending, let message) = stage, matches(message) { stage = .failed(pending, updated) }
+        if let message = freeRideMessage, matches(message) { freeRideMessage = updated }
+        if case .blocked(let message) = startStatus, matches(message) { startStatus = .blocked(updated) }
+        if let message = loop.message, matches(message) { loop.unavailable(updated) }
+    }
+
     /// Out without a destination: recording, the map and the group, but no directions.
     /// `recording` turns GPS tracks on, for later rides too.
     func startFreeRide(recording: Bool = false) {
@@ -2448,13 +2491,12 @@ final class AppModel {
         if mode == .simulation { return "Turn off Simulation mode first." }
         // Starting would close its recording for good.
         if recoveryOffer != nil { return "Resume or discard your unfinished ride first." }
-        switch locationAuthorization() {
-        case .denied, .restricted: return "Location access is off. Enable it in Settings > ClusterNav > Location."
-        case .notDetermined:
-            locationManager.requestWhenInUseAuthorization()
-            return "Allow location access when asked, then try again."
-        default: return nil
+        if let problem = locationAccessProblem() { return problem }
+        if locationAuthorization() == .notDetermined {
+            asksForFreeRideLocation = true
+            return "Location is needed to show your position and speed on a ride."
         }
+        return nil
     }
 
     var isRecording: Bool { tracks.isRecording || history.isRecording }

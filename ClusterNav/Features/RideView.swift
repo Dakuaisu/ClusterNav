@@ -5,6 +5,8 @@ import SwiftUI
 struct RideView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showSettings = false
     @State private var panelSize: RidePanelSize = .medium
     @State private var showingCockpit = false
@@ -45,6 +47,13 @@ struct RideView: View {
             .navigationTitle("Ride")
             .sheet(isPresented: $showSettings) { RideSettingsView() }
             .modifier(FreeRideQuestion())
+            .alert("Location for Just ride", isPresented: Binding(get: { model.asksForFreeRideLocation },
+                                                                   set: { model.asksForFreeRideLocation = $0 })) {
+                Button("Continue") { model.continueFreeRideLocationRequest() }
+                Button("Not now", role: .cancel) {}
+            } message: {
+                Text("Location shows your position and speed. If you record, the GPS track is saved on this phone. Respond to iOS, then tap Just ride again.")
+            }
             .alert(model.droppedPin.map { $0.label.isEmpty ? "Place on the map" : $0.label } ?? "",
                    isPresented: Binding(get: { model.droppedPin != nil }, set: { if !$0 { model.droppedPin = nil } })) {
                 if model.canSuggestStops {
@@ -62,6 +71,9 @@ struct RideView: View {
                     case .confirming, .navigating, .freeRide: break
                     }
                 }
+            }
+            .task(id: scenePhase) {
+                if scenePhase == .active { await model.refreshLocationServices() }
             }
             .sensoryFeedback(.selection, trigger: model.selectedRouteID) { old, new in
                 old != nil && new != nil && old != new
@@ -157,6 +169,10 @@ struct RideView: View {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
                     .accessibilityIdentifier("routeError")
+                if model.locationAccessProblem() != nil, model.locationSettingsUseful,
+                   let settings = URL(string: UIApplication.openSettingsURLString) {
+                    Button("Open Settings") { openURL(settings) }
+                }
                 Button("Try again") { model.retry() }
                 Button("Choose another destination") { model.cancelDestination() }
             } header: {
@@ -272,6 +288,22 @@ private struct RouteChoice: View {
 
     var body: some View {
         Section {
+            if let selected = model.routeOptions.first(where: { $0.id == model.selectedRouteID }) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Selected: \(Format.duration(selected.expectedSeconds)) estimated · \(Format.distance(selected.distanceMetres)) estimated")
+                        .font(.headline)
+                        .accessibilityIdentifier("selectedRouteSummary")
+                    Text(source(for: selected))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("selectedRouteSource")
+                    if let first = pending.stops.first {
+                        Text("First leg to \(first.label.isEmpty ? "the first stop" : first.label). Later legs are calculated when you continue.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
             ForEach(model.routeOptions) { option in
                 Button {
                     model.selectRoute(option.id)
@@ -281,7 +313,7 @@ private struct RouteChoice: View {
                             .font(.title2)
                             .foregroundStyle(option.id == model.selectedRouteID ? RideTheme.cobalt : .secondary)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(Format.duration(option.expectedSeconds))
+                            Text("\(Format.duration(option.expectedSeconds)) estimated")
                                 .font(.title3.weight(.semibold))
                                 .monospacedDigit()
                             Text("\(Format.distance(option.distanceMetres))\(option.name.isEmpty ? "" : " · via \(option.name)")")
@@ -332,6 +364,9 @@ private struct RouteChoice: View {
 
         if !model.weather.forecasts.isEmpty {
             Section("Weather along the route") {
+                Text(WeatherPresentation.disclaimer)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                 WeatherForecastChips(forecasts: model.weather.forecasts, identifier: "weatherPreview")
                 WeatherAttribution(identifier: "weatherPreviewAttribution")
             }
@@ -352,8 +387,14 @@ private struct RouteChoice: View {
             }
         }
 
-        if let ref = pending.savedRoute, let profile = model.routes.elevation(ref) {
-            Section("Climb") { ElevationSummary(profile: profile) }
+        if let ref = pending.savedRoute {
+            Section("Climb") {
+                if let profile = model.routes.elevation(ref) {
+                    ElevationSummary(profile: profile)
+                } else {
+                    Text("Elevation unavailable in this file").foregroundStyle(.secondary)
+                }
+            }
         }
 
         if let ref = pending.savedRoute, case let pins = model.routes.waypoints(ref), !pins.isEmpty {
@@ -452,6 +493,16 @@ private struct RouteChoice: View {
             }
         }
     }
+
+    private func source(for option: RouteOption) -> String {
+        if model.mode == .simulation { return "Simulated route" }
+        if pending.savedRoute != nil || option.source == .ownLine {
+            return "Following imported line; turns are inferred without road names."
+        }
+        if option.source == .onDevice { return "On this phone, no live traffic" }
+        if option.source == .apple || model.provider?.name == "Apple Maps" { return "Apple Maps car route" }
+        return model.provider?.routingLabel ?? "Route source unavailable"
+    }
 }
 
 private struct ElevationSummary: View {
@@ -475,6 +526,10 @@ private struct ElevationSummary: View {
             .chartYScale(domain: floor...max(profile.highest, floor + 50))
             .frame(height: 64)
             .accessibilityHidden(true)
+            Text("Elevation profile: \(Format.metres(profile.ascent)) up, \(Format.metres(profile.descent)) down, highest \(Format.metres(profile.highest)), estimated from the file.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.vertical, 4)
     }
@@ -493,6 +548,7 @@ private struct ElevationSummary: View {
 
 private struct PreviewActions: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -539,6 +595,10 @@ private struct PreviewActions: View {
                 .font(.footnote)
                 .foregroundStyle(.orange)
                 .accessibilityIdentifier("startBlocked")
+            if model.locationAccessProblem() != nil, model.locationSettingsUseful,
+               let settings = URL(string: UIApplication.openSettingsURLString) {
+                Button("Open Settings") { openURL(settings) }
+            }
             recalculate
         case .idle:
             if model.previewExpired {
@@ -559,6 +619,7 @@ private struct PreviewActions: View {
 private struct PreRideReady: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var expanded = false
 
     var body: some View {
@@ -581,27 +642,25 @@ private struct PreRideReady: View {
                 .accessibilityHint("Shows or hides readiness details")
                 .accessibilityIdentifier("rideReadinessButton")
 
-                Text("Review while parked. Bike and audio do not block Start.")
+                Text("Review while parked. These checks are information, not a safety guarantee. Bike and audio do not block Start.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
 
-                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
-                    GridRow {
-                        ReadyIndicator(title: "Route", status: routeStatus, detail: routeDetail,
-                                       symbol: routeReady ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
-                                       tint: routeReady ? RideTheme.cobalt : .orange, identifier: "readyRouteStatus")
-                        ReadyIndicator(title: "Position", status: positionStatus, detail: positionDetail,
-                                       symbol: "location.circle", tint: .secondary, identifier: "readyPositionStatus")
-                    }
-                    GridRow {
-                        ReadyIndicator(title: "Bike", status: bikeStatus, detail: LinkStatusRow.text(model.bike.state),
-                                       symbol: model.bike.state.isReady ? "checkmark.circle.fill" : "exclamationmark.triangle",
-                                       tint: model.bike.state.isReady ? .green : .orange, identifier: "readyBikeStatus")
-                        ReadyIndicator(title: "Audio", status: audioStatus, detail: audioDetail,
-                                       symbol: model.voiceEnabled && model.voice.holdReason == nil ? "speaker.wave.2" : "speaker.slash",
-                                       tint: model.voiceEnabled && model.voice.holdReason == nil ? RideTheme.cobalt : .secondary,
-                                       identifier: "readyAudioStatus")
-                    }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading),
+                                         count: dynamicTypeSize >= .accessibility1 ? 1 : 2),
+                          alignment: .leading, spacing: 8) {
+                    ReadyIndicator(title: "Route", status: routeStatus, detail: routeDetail,
+                                   symbol: routeReady ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+                                   tint: routeReady ? RideTheme.cobalt : .orange, identifier: "readyRouteStatus")
+                    ReadyIndicator(title: "Position", status: positionStatus, detail: positionDetail,
+                                   symbol: "location.circle", tint: .secondary, identifier: "readyPositionStatus")
+                    ReadyIndicator(title: "Bike", status: bikeStatus, detail: LinkStatusRow.text(model.bike.state),
+                                   symbol: model.bike.state.isReady ? "checkmark.circle.fill" : "exclamationmark.triangle",
+                                   tint: model.bike.state.isReady ? .green : .orange, identifier: "readyBikeStatus")
+                    ReadyIndicator(title: "Audio", status: audioStatus, detail: audioDetail,
+                                   symbol: model.voiceEnabled && model.voice.holdReason == nil ? "speaker.wave.2" : "speaker.slash",
+                                   tint: model.voiceEnabled && model.voice.holdReason == nil ? RideTheme.cobalt : .secondary,
+                                   identifier: "readyAudioStatus")
                 }
 
                 if expanded {
@@ -662,7 +721,7 @@ private struct PreRideReady: View {
         if model.previewExpired { return "Expired. Recalculate before starting." }
         guard let route = selectedRoute else { return "No route selected." }
         let name = route.name.isEmpty ? "Selected route" : route.name
-        return "\(name) · \(Format.distance(route.distanceMetres)) · \(Format.duration(route.expectedSeconds))"
+        return "\(name) · \(Format.distance(route.distanceMetres)) estimated · \(Format.duration(route.expectedSeconds)) estimated"
     }
 
     private var positionDetail: String {

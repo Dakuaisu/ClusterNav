@@ -63,4 +63,19 @@ struct LoopFlowTests {
         metered.packs.catalogueAddress = list
         #expect(!metered.canOfferRoundTrip)
     }
+
+    @Test func roundTripsRejectInvalidOldAndFutureFixes() {
+        let h = RideHarness()
+        h.model.packs.catalogueAddress = list
+        var lookups = 0
+        h.model.loopDirections = { _ in lookups += 1; return nil }
+        for (offset, accuracy) in [(-5_000, 10.0), (1, 10.0), (0, -1.0), (0, 50.1)] {
+            let sample = LocationSample(coordinate: h.spy.origin, horizontalAccuracy: accuracy, timestamp: h.clock.wallNow)
+            h.spy.lastFix = AdmittedFix(sample: sample, measuredAt: h.clock.now + .milliseconds(offset),
+                                        expiresAt: h.clock.now + .seconds(10))
+            h.model.findRoundTrips(kilometres: 40, direction: .north)
+            #expect(h.model.loop.message?.contains("GPS") == true)
+        }
+        #expect(lookups == 0)
+    }
 }

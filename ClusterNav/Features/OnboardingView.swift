@@ -21,16 +21,30 @@ struct OnboardingView: View {
         .scrollBounceBehavior(.basedOnSize)
         // Each page begins at its top, for the eye and for VoiceOver.
         .id(explainsPermissions)
+        .onAppear { isAtTitle = true }
         .onChange(of: explainsPermissions) { _, _ in isAtTitle = true }
         .safeAreaInset(edge: .bottom) {
-            Button {
-                if explainsPermissions { return finish() }
-                withAnimation(reduceMotion ? nil : RideTheme.motion) { explainsPermissions = true }
-            } label: {
-                Text("Continue")
+            VStack(spacing: 4) {
+                Button {
+                    if explainsPermissions { return finish() }
+                    withAnimation(reduceMotion ? nil : RideTheme.motion) { explainsPermissions = true }
+                } label: {
+                    Text(explainsPermissions ? "Finish" : "Continue")
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityIdentifier("onboardingContinue")
+
+                if explainsPermissions {
+                    Button("Back") {
+                        withAnimation(reduceMotion ? nil : RideTheme.motion) { explainsPermissions = false }
+                    }
+                    .frame(minHeight: RideTheme.parkedTarget)
+                    .accessibilityIdentifier("onboardingBack")
+                }
+                Button(explainsPermissions ? "Not now" : "Explore without setup", action: finish)
+                    .frame(minHeight: RideTheme.parkedTarget)
+                    .accessibilityIdentifier("onboardingSkip")
             }
-            .buttonStyle(PrimaryButtonStyle())
-            .accessibilityIdentifier("onboardingContinue")
             .frame(maxWidth: 520)
             .padding(.horizontal, 24)
             .padding(.vertical, 12)
@@ -52,10 +66,10 @@ struct OnboardingView: View {
     @ViewBuilder private var permissions: some View {
         title("What the app asks for")
         card("location.fill", "Location",
-             "Finds routes and keeps directions going while you ride, with the phone locked too. It is also used to record rides if you turn that on, to share your position in a group ride you join, and to remember where you parked. iOS asks next.")
+             "Finds routes and gives directions while you ride, including with the phone locked. It can also record rides, share your position in a group, and remember where you parked. iOS asks when you use a feature that needs it.")
         card("antenna.radiowaves.left.and.right", "Bluetooth",
              "Only for sending turn arrows to your bike's dashboard. iOS asks when you first look for your bike on the Bike tab. Directions work without it.")
-        Text("Recorded rides and saved places stay on this phone. Apple Maps gets your position to find routes. You can change both choices in the iPhone's Settings.")
+        Text("Recorded rides stay on this phone; saved places may be included in an iPhone backup. Apple Maps receives searches and route requests. Weather and group rides are optional.")
             .font(.footnote)
             .foregroundStyle(.secondary)
     }

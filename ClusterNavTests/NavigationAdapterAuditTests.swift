@@ -132,6 +132,30 @@ struct NavigationAdapterAuditTests {
         #expect(search.completer.queryFragment.isEmpty)
     }
 
+    @Test func completionStatesKeepTheQueryAndIgnoreSupersededAnswers() {
+        let search = PlaceSearch()
+        search.query = "Unlikely place name"
+        let first = search.completer
+        #expect(search.isSearching && !search.hasCompletedSearch)
+        first.cancel()
+        search.completerDidUpdateResults(first)
+        #expect(!search.isSearching && search.hasCompletedSearch && search.suggestions.isEmpty)
+        #expect(search.query == "Unlikely place name")
+
+        search.query = "Another place"
+        let second = search.completer
+        #expect(first !== second && search.isSearching && !search.hasCompletedSearch)
+        search.completer(first, didFailWithError: URLError(.notConnectedToInternet))
+        #expect(search.errorMessage == nil && search.isSearching)
+        search.completer(second, didFailWithError: URLError(.notConnectedToInternet))
+        #expect(!search.isSearching && search.errorMessage?.contains("connection") == true)
+        search.retry()
+        #expect(search.query == "Another place" && search.isSearching && search.errorMessage == nil)
+        #expect(search.completer !== second)
+        search.clear()
+        #expect(!search.isSearching && !search.hasCompletedSearch && search.query.isEmpty)
+    }
+
     /// Two petrol stations of one chain can have the same name and the same town under it.
     @Test func theTappedOneOfTwoEqualNamesIsOpened() {
         let shown = [("Shell", "Bengaluru"), ("Shell", "Bengaluru"), ("Café", "")].enumerated().map {

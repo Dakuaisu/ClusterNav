@@ -48,15 +48,8 @@ final class SimulationUITests: XCTestCase {
         for _ in 0..<3 where resize.value as? String != "Expanded" { resize.tap() }
         XCTAssertEqual(resize.value as? String, "Expanded")
 
-        let home = app.buttons["shortcut-Home"]
-        XCTAssertTrue(reveal(home, in: app.collectionViews.firstMatch, up: false))
-        let rowY = home.frame.midY - app.frame.minY
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0))
-            .withOffset(CGVector(dx: 0, dy: rowY))
-        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0))
-            .withOffset(CGVector(dx: 0, dy: rowY))
-        for _ in 0..<3 where !chip.isHittable { start.press(forDuration: 0.05, thenDragTo: end) }
-        XCTAssertTrue(chip.isHittable, "Destination chip should be reachable by scrolling horizontally")
+        XCTAssertTrue(reveal(chip, in: app.collectionViews.firstMatch),
+                      "Destination actions should be reachable without sideways scrolling")
     }
 
     private func openCoordinates() {
@@ -75,6 +68,7 @@ final class SimulationUITests: XCTestCase {
         if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { field.tap() }
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
         field.typeText(text)
+        XCTAssertEqual(field.value as? String, text)
         let use = app.buttons["usePastedButton"]
         XCTAssertTrue(reveal(use, in: app.collectionViews.firstMatch))
         use.tap()
@@ -87,7 +81,21 @@ final class SimulationUITests: XCTestCase {
 
     func testRejectsShortPlusCode() {
         paste("7JCJ+8J")
-        XCTAssertTrue(app.staticTexts["pasteError"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.staticTexts["pasteError"].waitForExistence(timeout: 2), app.debugDescription)
+        XCTAssertEqual(app.textFields["pasteField"].value as? String, "7JCJ+8J")
+    }
+
+    func testDestinationMethodsNeedNoSidewaysScrolling() {
+        let resize = app.buttons["Resize ride planning panel"]
+        XCTAssertTrue(resize.waitForExistence(timeout: 5))
+        for _ in 0..<3 where resize.value as? String != "Expanded" { resize.tap() }
+        let list = app.collectionViews.firstMatch
+        let paste = app.buttons["pasteLinkButton"]
+        XCTAssertTrue(paste.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(paste.frame.minX, app.frame.minX)
+        XCTAssertLessThanOrEqual(paste.frame.maxX, app.frame.maxX)
+        XCTAssertTrue(reveal(app.buttons["coordinatesButton"], in: list))
+        XCTAssertTrue(reveal(app.buttons["mapPickButton"], in: list))
     }
 
     func testCancelReturnsToPicker() {
@@ -95,6 +103,22 @@ final class SimulationUITests: XCTestCase {
         XCTAssertTrue(app.buttons["cancelDestinationButton"].waitForExistence(timeout: 3))
         app.buttons["cancelDestinationButton"].tap()
         XCTAssertTrue(reveal(app.textFields["searchField"], in: app.collectionViews.firstMatch, up: false))
+    }
+
+    func testRehearsalRemainsAvailableInSimulationWithoutGPS() {
+        paste("12.9716, 77.5946")
+        let confirm = app.buttons["confirmDestinationButton"]
+        XCTAssertTrue(reveal(confirm))
+        confirm.tap()
+        let resize = app.buttons["Resize ride planning panel"]
+        for _ in 0..<3 where resize.value as? String != "Expanded" { resize.tap() }
+        let rehearsal = app.buttons["rehearseRouteLink"]
+        XCTAssertTrue(reveal(rehearsal, in: app.collectionViews.firstMatch, attempts: 24))
+        rehearsal.tap()
+        XCTAssertTrue(app.buttons["rehearsalHear"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["rehearsalWaitingForGPS"].exists)
+        app.buttons["rehearsalNext"].tap()
+        XCTAssertTrue(app.staticTexts["rehearsalCue"].exists)
     }
 
     func testConfirmStartAndStopSimulatedRide() {
@@ -308,8 +332,7 @@ final class SimulationUITests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         openSettingsSection(in: app, section: .advanced)
         let simulation = app.switches["settingsSimulationToggle"]
-        for _ in 0..<4 where !simulation.isHittable { app.swipeUp() }
-        XCTAssertTrue(simulation.isHittable, "Simulation is in Ride settings")
+        XCTAssertTrue(reveal(simulation, attempts: 16), "Simulation is in Ride settings")
         app.buttons["Done"].tap()
     }
 
@@ -531,6 +554,38 @@ final class RideTabUITests: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground)
     }
 
+    func testStopsOfferBothDirectionsAndKeepTheirOrder() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "YES", "-disableLiveActivity", "YES",
+                                "-savedPlaces", "{}", "-favourites", favourites(10...11)]
+        app.launch()
+        XCUIDevice.shared.system.open(URL(string: "n250ride://open?ll=12.9716,77.5946&name=Office")!)
+        let stops = app.buttons["stopsLink"]
+        XCTAssertTrue(stops.waitForExistence(timeout: 20))
+        for _ in 0..<16 where !stops.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(stops.isHittable)
+        stops.tap()
+        for place in 10...11 {
+            let add = app.buttons["addStop-Place \(place)"]
+            for _ in 0..<16 where !add.isHittable { app.swipeUp(velocity: .slow) }
+            XCTAssertTrue(add.isHittable)
+            add.tap()
+        }
+        let count = app.staticTexts["stopCount"]
+        for _ in 0..<16 where !count.exists { app.swipeDown(velocity: .slow) }
+        XCTAssertTrue(count.exists, app.debugDescription)
+        XCTAssertTrue(count.label.contains("2 of 8 stops"))
+        let firstMove = app.buttons["moveStopDown-0"]
+        for _ in 0..<16 where !firstMove.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(firstMove.isHittable)
+        firstMove.tap()
+        for _ in 0..<16 where !app.buttons["moveStopUp-1"].isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(app.staticTexts["stopName-1"].label.contains("Place 10"))
+        app.buttons["moveStopUp-1"].tap()
+        XCTAssertTrue(app.staticTexts["stopName-0"].label.contains("Place 10"))
+    }
+
     private func favourites(_ numbers: ClosedRange<Int>) -> String {
         let saved = numbers.map { "{\"id\":\"\(UUID())\",\"label\":\"Place \($0)\",\"coordinate\":{\"latitude\":12.\($0),\"longitude\":77.5}}" }
         return "<" + Data("{\"items\":[\(saved.joined(separator: ","))]}".utf8).map { String(format: "%02x", $0) }.joined() + ">"
@@ -550,10 +605,50 @@ final class RideTabUITests: XCTestCase {
         XCTAssertTrue(next.isHittable, "the introduction stays")
         next.tap()
         next.tap()
-        let refuse = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons
-            .matching(NSPredicate(format: "label BEGINSWITH 'Don'")).firstMatch
-        if refuse.waitForExistence(timeout: 20) { refuse.tap() }
+        XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.waitForExistence(timeout: 2),
+                       "finishing the introduction must not ask for location")
         XCTAssertTrue(join.waitForExistence(timeout: 20), "then the invitation")
+        XCTAssertTrue(app.buttons["declineGroupButton"].exists, "joining remains an explicit choice")
+        app.resetAuthorizationStatus(for: .location)
+    }
+
+    func testIntroductionCanGoBackOrBeSkipped() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.resetAuthorizationStatus(for: .location)
+        app.launchArguments += ["-hasCompletedOnboarding", "NO", "-favourites", "{}", "-simulationMode", "NO", "-disableLiveActivity", "YES"]
+        app.launch()
+        let next = app.buttons["onboardingContinue"]
+        XCTAssertTrue(next.waitForExistence(timeout: 20))
+        next.tap()
+        XCTAssertTrue(app.staticTexts["What the app asks for"].waitForExistence(timeout: 5))
+        app.buttons["onboardingBack"].tap()
+        XCTAssertTrue(app.staticTexts["Directions made for riding"].waitForExistence(timeout: 5))
+        app.buttons["onboardingSkip"].tap()
+        XCTAssertTrue(app.buttons["Resize ride planning panel"].waitForExistence(timeout: 20))
+        XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.waitForExistence(timeout: 2))
+    }
+
+    func testJustRideExplainsLocationBeforeAsking() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.resetAuthorizationStatus(for: .location)
+        app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "NO", "-disableLiveActivity", "YES",
+                                "-savedPlaces", "{}", "-favourites", "{}"]
+        app.launch()
+        let resize = app.buttons["Resize ride planning panel"]
+        XCTAssertTrue(resize.waitForExistence(timeout: 20))
+        for _ in 0..<3 where resize.value as? String != "Expanded" { resize.tap() }
+        let justRide = app.buttons["justRideButton"]
+        for _ in 0..<8 where !justRide.isHittable { app.collectionViews.firstMatch.swipeUp(velocity: .slow) }
+        for _ in 0..<8 where !justRide.isHittable { app.collectionViews.firstMatch.swipeDown(velocity: .slow) }
+        XCTAssertTrue(justRide.isHittable, app.debugDescription)
+        justRide.tap()
+        let explanation = app.alerts["Location for Just ride"]
+        XCTAssertTrue(explanation.waitForExistence(timeout: 5))
+        explanation.buttons["Not now"].tap()
+        XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.waitForExistence(timeout: 2))
+        XCTAssertFalse(app.buttons["endFreeRideButton"].exists)
         app.resetAuthorizationStatus(for: .location)
     }
 
