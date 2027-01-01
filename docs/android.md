@@ -9,9 +9,10 @@ The full feature-by-feature scope is tracked in [android-parity.md](android-pari
 - **Minimum Android version: API 29 (Android 10).** Covers modern foreground service types (`connectedDevice`, `location`), system dark theme, hardware-backed Android Keystore RSA/AES, Jetpack Compose, Jetpack Glance, MapLibre Android, and `io.github.rallista:valhalla-mobile:0.6.6`, while remaining usable on older and budget phones commonly mounted on motorcycles.
 - **Compile SDK: API 37.2; Target SDK: API 37 (Android 17).** The latest stable Jetpack Compose, AndroidX Core and OkHttp AARs require compiling against API 37.2 headers, and `targetSdk = 37` matches the `:app` and `:wear` Gradle builds.
 - **Application ID: `com.clusternav.android`.** Retains the `n250ride://` URL scheme and `https://<relayHost>/join#<secret>` invitation links for interoperability with the iPhone app and browser client.
-- **Two Gradle modules:**
+- **Three Gradle modules:**
   - `android/core`: pure Kotlin for the JVM with zero Android imports (counterpart of `Packages/RideCore`). Clocks and timers are injected so tests replay time deterministically.
   - `android/app`: Jetpack Compose with Material 3, coroutines and `Flow`, Bluetooth LE (`BluetoothGatt` + `BluetoothGattServer` for Tripper Pod), `LocationManager` GPS (no Google Play Services dependency), `TextToSpeech`, `NotificationListenerService`, MapLibre Android, Valhalla 3.9.2, WorkManager, Glance widgets, and OkHttp WebSocket for group rides.
+  - `android/wear`: optional Wear OS companion app (gated by `-PwatchCompanion=true`; the default `:app` build excludes Play Services completely and has not been tried on a watch or on the road).
 - **Shared assets and vectors without copying:**
   - `android/core` unit tests read `Packages/RideCore/Tests/RideCoreTests/Resources`, `relay/test/vectors` and `hud/vectors` directly in place.
   - `android/app` mounts `MapAssets/` directly into build-time assets via Gradle so `ride-light.json`, `ride-dark.json`, fonts and sprites stay in a single place.
