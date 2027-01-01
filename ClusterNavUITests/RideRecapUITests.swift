@@ -2,6 +2,47 @@ import XCTest
 
 final class RideRecapUITests: XCTestCase {
     @MainActor
+    func testHistorySettingsIsVisibleAndSearchCanBeCleared() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "YES", "-disableLiveActivity", "YES"]
+        app.launch()
+        app.buttons["History"].tap()
+        let settings = app.buttons["historySettingsButton"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        XCTAssertEqual(settings.label, "History settings")
+        attachScreenshot(of: app, named: "history-overview")
+        let search = app.searchFields.firstMatch
+        if !search.isHittable { app.swipeDown() }
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText(UUID().uuidString)
+        let clear = app.buttons["clearHistorySearchAndFilters"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 10))
+        if !clear.isHittable { app.keyboards.buttons["Search"].tap() }
+        XCTAssertTrue(clear.isHittable)
+        clear.tap()
+        XCTAssertTrue(clear.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testHistorySettingsRemainsReachableAtLargestTextSize() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "YES", "-disableLiveActivity", "YES",
+                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        app.buttons["History"].tap()
+        let settings = app.buttons["historySettingsButton"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10) && settings.isHittable)
+        attachScreenshot(of: app, named: "history-large-text")
+        app.swipeUp()
+        attachScreenshot(of: app, named: "history-large-text-scrolled")
+        settings.tap()
+        XCTAssertTrue(app.switches["historyTabToggle"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testHistorySettingsRecordingDisclosureCanBeCancelled() {
         continueAfterFailure = false
         let app = XCUIApplication()

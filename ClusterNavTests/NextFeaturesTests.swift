@@ -321,6 +321,7 @@ struct NextFeaturesTests {
         #expect((385...410).contains(climbed))
         #expect(whole.shape.flatMap { $0 }.allSatisfy { (0...1).contains($0.x) && (0...1).contains($0.y) })
         #expect(hidden.shape[0].count < whole.shape[0].count && RideCard(track(800), hidingEnds: true).shape.isEmpty)
+        #expect(whole.canShare && hidden.canShare && !RideCard(track(800), hidingEnds: true).canShare)
         let data = await RideRecapCardView.picture(hidden)
         let picture = try #require(data.flatMap { UIImage(data: $0) })
         #expect(picture.size.width * picture.scale == 1_080 && picture.size.height * picture.scale == 1_350)
@@ -392,11 +393,16 @@ struct NextFeaturesTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let snapshot = WidgetSnapshot(parkedAt: Date(timeIntervalSince1970: 1_800_000_000.25), hasHome: true)
-        #expect(!WidgetSnapshot().save(in: folder), "that is what they show without a file")
+        #expect(WidgetSnapshot.read(from: folder) == nil && WidgetSnapshot.read(from: nil) == nil)
+        #expect(WidgetSnapshot().save(in: folder), "an empty, readable snapshot is distinct from a missing file")
+        #expect(WidgetSnapshot.read(from: folder) == WidgetSnapshot())
         #expect(snapshot.save(in: folder) && WidgetSnapshot.load(from: folder) == snapshot && !snapshot.save(in: folder))
         let file = folder.appendingPathComponent("widgets.json")
         #expect(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
         #expect(WidgetSnapshot().save(in: folder) && WidgetSnapshot.load(from: folder) == WidgetSnapshot())
+        try Data("not a snapshot".utf8).write(to: file)
+        #expect(WidgetSnapshot.read(from: folder) == nil)
+        #expect(WidgetSnapshot().save(in: folder) && WidgetSnapshot.read(from: folder) == WidgetSnapshot())
         #expect(!snapshot.save(in: nil))
     }
 

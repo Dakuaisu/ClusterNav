@@ -131,19 +131,20 @@ final class CarPlayTemplateSurface: NSObject, CarPlaySurface, CPMapTemplateDeleg
     func updateGuidance(_ snapshot: NavigationSnapshot?, symbolName: String?) {
         guard let navigation, let activeTrip else { return }
         let step = snapshot?.state == .active ? snapshot?.step : nil
-        let text = step.map { VoicePromptPlanner.phrase($0) } ?? (snapshot?.state == .active ? "Follow the route" : "Waiting for GPS")
+        let text = step.map { VoicePromptPlanner.phrase($0) } ?? (snapshot?.state == .active ? "Follow the route" : "Guidance unavailable. Stop safely.")
+        let symbol = step == nil ? nil : symbolName
         var identity = step
         identity?.distanceMetres = 0
-        if maneuver == nil || identity != maneuverStep || text != maneuverText || symbolName != maneuverSymbol {
+        if maneuver == nil || identity != maneuverStep || text != maneuverText || symbol != maneuverSymbol {
             let next = CPManeuver()
             next.instructionVariants = [text]
-            next.symbolImage = symbolName.flatMap { UIImage(systemName: $0) }
+            next.symbolImage = symbol.flatMap { UIImage(systemName: $0) }
             if #available(iOS 17.4, *) { navigation.add([next]) }
             navigation.upcomingManeuvers = [next]
             maneuver = next
             maneuverStep = identity
             maneuverText = text
-            maneuverSymbol = symbolName
+            maneuverSymbol = symbol
         }
         let tripEstimates = estimates(metres: snapshot?.remainingMetres.map(Double.init),
                                       seconds: snapshot?.remainingSeconds.map(Double.init))

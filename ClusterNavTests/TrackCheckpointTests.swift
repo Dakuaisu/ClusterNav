@@ -293,7 +293,9 @@ struct TrackCheckpointTests {
         timers.advance(by: .seconds(20))
         let measured = timers.clock.now
         let sample = LocationSample(coordinate: point, horizontalAccuracy: 5, timestamp: timers.clock.wallNow)
-        spy.onFix?(AdmittedFix(sample: sample, measuredAt: measured, expiresAt: measured + .seconds(5)))
+        let fix = AdmittedFix(sample: sample, measuredAt: measured, expiresAt: measured + .seconds(5))
+        spy.lastFix = fix
+        spy.onFix?(fix)
         func snapshot(_ session: SessionID, _ measurement: MonotonicInstant) -> NavigationSnapshot {
             NavigationSnapshot(session: session, generation: RouteGeneration(0), observedAt: measured, state: .active,
                                step: GuidanceStep(maneuver: .unsupported, distanceMetres: 123, sequence: 7),

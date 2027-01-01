@@ -47,6 +47,14 @@ struct VoiceChoiceTests {
         #expect(RideHarness(defaults: defaults).speech.voiceIdentifier == "Tara")
     }
 
+    @Test func anUnavailableSelectionIsNotCalledAutomatic() {
+        let installed = [voice("Tara", "en-IN")]
+        #expect(VoicePickerView.selectionSummary(nil, voices: nil) == "Automatic")
+        #expect(VoicePickerView.selectionSummary("Tara", voices: nil) == "Finding voice…")
+        #expect(VoicePickerView.selectionSummary("Tara", voices: installed) == "Tara")
+        #expect(VoicePickerView.selectionSummary("Missing", voices: installed) == "Selected voice no longer installed")
+    }
+
     /// Directions must not request the Bluetooth hands-free profile.
     @Test func theVoiceSessionUsesPlaybackWithoutHandsFree() {
         #expect(SystemAudioSessionClient.category == .playback)

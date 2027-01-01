@@ -539,7 +539,9 @@ struct RideTrackTests {
             timers.advance(by: .seconds(1))
             let measured = timers.clock.now
             let fix = sample(Double(index + 1))
-            sendFix(AdmittedFix(sample: fix, measuredAt: measured, expiresAt: measured + .seconds(5)))
+            let admitted = AdmittedFix(sample: fix, measuredAt: measured, expiresAt: measured + .seconds(5))
+            spy.lastFix = admitted
+            sendFix(admitted)
             var snapshot = unsupportedSnapshot(session: session, at: measured, sequence: 7 + index)
             if index == 1 { snapshot.measurementAt = measured + .milliseconds(-250) }
             if index == 2 {

@@ -2,14 +2,36 @@ import XCTest
 
 @MainActor
 final class RouteStyleUITests: XCTestCase {
+    func testEverySettingsGroupOpensAndReturns() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "YES", "-disableLiveActivity", "YES"]
+        app.launch()
+        openRideSettings(in: app)
+        let overview = XCTAttachment(screenshot: app.screenshot())
+        overview.name = "ride-settings-groups"
+        overview.lifetime = .keepAlways
+        add(overview)
+        let groups: [(SettingsSection, String)] = [
+            (.audio, "Audio and voice"), (.routes, "Routes"), (.maps, "Maps and road alerts"),
+            (.safety, "Safety and emergency"), (.display, "Display and controls"), (.power, "Power"),
+            (.privacy, "Privacy and ride recovery"), (.places, "Places"),
+            (.advanced, "Advanced and diagnostics"), (.help, "Help, privacy and licences")
+        ]
+        for (section, title) in groups {
+            openSettingsSection(in: app, section: section)
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+        app.buttons["Done"].tap()
+    }
+
     func testRouteStylePickerIsReachableAndAppleHidesPavedPreference() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "YES", "-disableLiveActivity", "YES"]
         app.launch()
-        let settings = app.buttons["rideSettingsButton"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 10))
-        settings.tap()
+        openRideSettings(in: app, section: .routes)
         let picker = app.segmentedControls["curvinessPicker"]
         for _ in 0..<8 where !picker.isHittable { app.swipeUp() }
         XCTAssertTrue(picker.isHittable)
@@ -20,7 +42,11 @@ final class RouteStyleUITests: XCTestCase {
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         start.press(forDuration: 0.05, thenDragTo: end)
-        XCTAssertTrue(app.staticTexts["routeSettingsExplanation"].exists)
+        let details = app.buttons["How routes work"]
+        for _ in 0..<8 where !details.isHittable { app.swipeUp() }
+        XCTAssertTrue(details.isHittable)
+        details.tap()
+        XCTAssertTrue(app.staticTexts["routeSettingsExplanation"].waitForExistence(timeout: 5))
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "route-style-settings"
         screenshot.lifetime = .keepAlways
@@ -34,8 +60,12 @@ final class RouteStyleUITests: XCTestCase {
         app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "YES", "-disableLiveActivity", "YES",
                                 "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
-        XCTAssertTrue(app.buttons["rideSettingsButton"].waitForExistence(timeout: 10))
-        app.buttons["rideSettingsButton"].tap()
+        openRideSettings(in: app)
+        let overview = XCTAttachment(screenshot: app.screenshot())
+        overview.name = "ride-settings-groups-large-text"
+        overview.lifetime = .keepAlways
+        add(overview)
+        openSettingsSection(in: app, section: .routes)
         let picker = app.buttons["curvinessPicker"]
         for _ in 0..<12 where !picker.isHittable { app.swipeUp() }
         XCTAssertTrue(picker.isHittable)
@@ -44,7 +74,7 @@ final class RouteStyleUITests: XCTestCase {
         XCTAssertTrue(twisty.waitForExistence(timeout: 5))
         twisty.tap()
         let highway = app.switches["avoidHighwaysToggle"]
-        let bar = app.navigationBars["Ride settings"]
+        let bar = app.navigationBars["Routes"]
         if highway.frame.minY < bar.frame.maxY {
             let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
             let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))

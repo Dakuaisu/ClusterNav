@@ -298,11 +298,15 @@ final class SimulationUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Set Home"].waitForExistence(timeout: 5), "the launch fixture has no saved Home")
         XCTAssertTrue(app.textFields["shortcutSearchField"].exists)
         app.buttons["cancelShortcutSetupButton"].tap()
-        app.buttons["rideSettingsButton"].tap()
+        openRideSettings(in: app, section: .audio)
         let voice = app.switches["voiceToggle"]
         XCTAssertTrue(voice.waitForExistence(timeout: 5))
-        XCTAssertTrue(reveal(app.switches["avoidTollsToggle"]))
         XCTAssertFalse(app.buttons["testAudioButton"].exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        openSettingsSection(in: app, section: .routes)
+        XCTAssertTrue(reveal(app.switches["avoidTollsToggle"]))
+        app.navigationBars.buttons.firstMatch.tap()
+        openSettingsSection(in: app, section: .advanced)
         let simulation = app.switches["settingsSimulationToggle"]
         for _ in 0..<4 where !simulation.isHittable { app.swipeUp() }
         XCTAssertTrue(simulation.isHittable, "Simulation is in Ride settings")
@@ -310,7 +314,7 @@ final class SimulationUITests: XCTestCase {
     }
 
     func testHandlebarButtonsCanBeChangedAndPutBack() {
-        app.buttons["rideSettingsButton"].tap()
+        openRideSettings(in: app, section: .display)
         let link = app.buttons["handlebarButtonsLink"]
         XCTAssertTrue(reveal(link))
         link.tap()
@@ -331,6 +335,16 @@ final class SimulationUITests: XCTestCase {
         waitForExpectations(timeout: 5)
         XCTAssertTrue(reveal(picker, up: false))
         XCTAssertEqual(picker.label, "N key, Repeat the direction")
+    }
+
+    func testDiagnosticLogCanBePreviewedBeforeSharing() {
+        openRideSettings(in: app, section: .advanced)
+        let link = app.buttons["shareLogButton"]
+        XCTAssertTrue(reveal(link))
+        link.tap()
+        XCTAssertTrue(app.staticTexts["diagnosticLogPreview"].waitForExistence(timeout: 5))
+        XCTAssertTrue(reveal(app.buttons["sharePreparedLogButton"]))
+        app.buttons["Done"].tap()
     }
 
     func testConsolePresetSendsOnTap() {
@@ -383,14 +397,16 @@ final class SimulationUITests: XCTestCase {
     }
 
     func testSettingsOfferVoiceHistoryAndRecoveryChoices() {
-        let settings = app.buttons["rideSettingsButton"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        settings.tap()
+        openRideSettings(in: app, section: .audio)
         XCTAssertTrue(app.segmentedControls["voiceStylePicker"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        openSettingsSection(in: app, section: .privacy)
         let recovery = app.switches["recoveryToggle"]
         for _ in 0..<8 where !recovery.isHittable { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(openDisclosure(recovery, alert: app.alerts["Keep interrupted rides?"]), "turning it on explains first")
         app.alerts.buttons["Cancel"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        openSettingsSection(in: app, section: .help)
         let support = app.descendants(matching: .any)["supportLink"]
         for _ in 0..<4 where !support.exists { app.swipeUp() }
         XCTAssertTrue(support.exists, "Apple wants a way to reach the developer in the app")
@@ -553,9 +569,7 @@ final class RideTabUITests: XCTestCase {
 
 @MainActor
 private func openDiagnostics(in app: XCUIApplication) {
-    let settings = app.buttons["rideSettingsButton"]
-    XCTAssertTrue(settings.waitForExistence(timeout: 10))
-    settings.tap()
+    openRideSettings(in: app, section: .advanced)
     let link = app.buttons["diagnosticsLink"]
     for _ in 0..<12 where !(link.exists && link.isHittable) { app.swipeUp(velocity: .slow) }
     XCTAssertTrue(link.isHittable)

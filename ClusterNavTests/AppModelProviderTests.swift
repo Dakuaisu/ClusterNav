@@ -268,7 +268,12 @@ struct AppModelProviderTests {
     }
 
     private func snapshot(_ state: NavigationState, session: SessionID) -> NavigationSnapshot {
-        NavigationSnapshot(session: session, generation: RouteGeneration(0), observedAt: timers.clock.now, state: state,
+        if state == .active {
+            let now = timers.clock.now
+            let sample = LocationSample(coordinate: destination, horizontalAccuracy: 5, timestamp: timers.clock.wallNow)
+            spy.lastFix = AdmittedFix(sample: sample, measuredAt: now, expiresAt: now + .seconds(5))
+        }
+        return NavigationSnapshot(session: session, generation: RouteGeneration(0), observedAt: timers.clock.now, state: state,
                            step: GuidanceStep(maneuver: .turnLeft, distanceMetres: 200),
                            remainingMetres: 500, remainingSeconds: 60, measurementAt: timers.clock.now)
     }

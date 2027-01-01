@@ -699,11 +699,15 @@ struct OfflinePackStoreTests {
 
     @Test func aDownloadSaysHowFarItIs() {
         func caption(_ status: PackStatus) -> String? { OfflineMapsView.caption(status, heldBack: nil) }
-        #expect(caption(.available) == nil && caption(.installed(update: true)) == nil)
+        #expect(caption(.available) == nil)
+        #expect(caption(.installed(update: false)) == "Ready")
+        #expect(caption(.installed(update: true)) == "Ready · Update available")
         #expect(caption(.downloading(received: 0, of: 310_000_000)) == "Starting…" && caption(.downloading(received: 127_500_000, of: 310_000_000)) == "41% of 310 MB")
         #expect(caption(.downloading(received: 1, of: 310_000_000)) == "0% of 310 MB" && caption(.downloading(received: 310_000_000, of: 310_000_000)) == "100% of 310 MB")
         #expect(caption(.stopped(received: 127_500_000, of: 310_000_000)) == "Stopped at 41%" && caption(.checking) == "Checking…" && caption(.installing) == "Unpacking…" && caption(.failed("Why")) == "Why")
         #expect(OfflineMapsView.percent(5, of: 0) == 0 && OfflineMapsView.percent(9, of: 5) == 100)
+        #expect(OfflineMapsView.requiredSpace(mapBytes: 30_000_000, routingBytes: 40_000_000) == 310_000_000)
+        #expect(OfflineMapsView.requiredSpace(mapBytes: 30_000_000, routingBytes: 0) == 230_000_000)
     }
 
     @Test func aWaitingDownloadNamesWhatItWaitsFor() {

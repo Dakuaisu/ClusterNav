@@ -8,9 +8,7 @@ final class KeyboardRemoteUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-hasCompletedOnboarding", "YES", "-simulationMode", "YES", "-disableLiveActivity", "YES"]
         app.launch()
-        let settings = app.buttons["rideSettingsButton"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 10))
-        settings.tap()
+        openRideSettings(in: app, section: .display)
         let link = app.buttons["handlebarButtonsLink"]
         for _ in 0..<8 where !(link.exists && link.isHittable) { app.swipeUp() }
         link.tap()
