@@ -633,7 +633,14 @@ class AndroidBlePumpQueueTests {
             characteristicWriter = { _, _, _, _ -> true },
             servicesProvider = { listOf(svc) },
             mtuRequester = { _, _ -> true },
-            serviceDiscoverer = { true }
+            serviceDiscoverer = { true },
+            tripperServerFactory = { _, _, _ ->
+                object : TripperServerHandle {
+                    override var isOpen: Boolean = false
+                    override fun open(): Boolean { isOpen = true; return true }
+                    override fun close() { isOpen = false }
+                }
+            }
         )
         try {
             link.connect(mac)

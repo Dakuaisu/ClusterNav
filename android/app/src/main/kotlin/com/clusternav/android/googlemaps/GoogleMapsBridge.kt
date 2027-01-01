@@ -147,6 +147,7 @@ class GoogleMapsBridge(
     private var listenerInterrupted = false
 
     override fun start() {
+        if (active) return
         if (isOtherModeActive()) {
             _state.value = NavigationSourceState(
                 mode = NavigationMode.GOOGLE_MAPS,
@@ -204,11 +205,15 @@ class GoogleMapsBridge(
     fun pollActiveOnce() {
         if (!active) return
         if (!accessCheckProvider() || listenerInterrupted) {
-            clearDashboard(GoogleMapsClearCause.LISTENER_DISCONNECTED)
+            if (lastClearCause != GoogleMapsClearCause.LISTENER_DISCONNECTED) {
+                clearDashboard(GoogleMapsClearCause.LISTENER_DISCONNECTED)
+            }
             return
         }
         val activeItems = activeNotificationsProvider() ?: run {
-            clearDashboard(GoogleMapsClearCause.LISTENER_DISCONNECTED)
+            if (lastClearCause != GoogleMapsClearCause.LISTENER_DISCONNECTED) {
+                clearDashboard(GoogleMapsClearCause.LISTENER_DISCONNECTED)
+            }
             return
         }
         var turnMatch: Pair<ExtractedNotification, GoogleMapsParseResult.Turn>? = null
@@ -287,9 +292,11 @@ class GoogleMapsBridge(
                 _capturedIcons.value = iconsMap.values.sortedByDescending { it.lastSeenMs }
             }
         }
-        lastRawNotification?.let { raw ->
-            if (active) {
-                evaluateAndPublish(raw)
+        scope.launch {
+            lastRawNotification?.let { raw ->
+                if (active) {
+                    evaluateAndPublish(raw)
+                }
             }
         }
     }
@@ -309,9 +316,11 @@ class GoogleMapsBridge(
             true
         }
         if (!changed) return
-        lastRawNotification?.let { raw ->
-            if (active) {
-                evaluateAndPublish(raw)
+        scope.launch {
+            lastRawNotification?.let { raw ->
+                if (active) {
+                    evaluateAndPublish(raw)
+                }
             }
         }
     }
@@ -377,9 +386,11 @@ class GoogleMapsBridge(
             }
             userTemplates.size
         }
-        lastRawNotification?.let { raw ->
-            if (active) {
-                evaluateAndPublish(raw)
+        scope.launch {
+            lastRawNotification?.let { raw ->
+                if (active) {
+                    evaluateAndPublish(raw)
+                }
             }
         }
         return ImportLabelsResult.Success(added = added, updated = updated, total = total)
@@ -495,9 +506,11 @@ class GoogleMapsBridge(
             if (captureShareTmp.exists()) captureShareTmp.delete()
             _captureCount.value = 0
         }
-        lastRawNotification?.let { raw ->
-            if (active) {
-                evaluateAndPublish(raw)
+        scope.launch {
+            lastRawNotification?.let { raw ->
+                if (active) {
+                    evaluateAndPublish(raw)
+                }
             }
         }
     }

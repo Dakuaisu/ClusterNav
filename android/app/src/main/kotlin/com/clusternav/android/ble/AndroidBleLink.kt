@@ -128,7 +128,10 @@ class AndroidBleLink(
         @Suppress("MissingPermission")
         runCatching { activeGatt.setCharacteristicNotification(ch, enabled) }.getOrDefault(false)
     },
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val tripperServerFactory: (Context, (ByteArray) -> Unit, (Int) -> Unit) -> TripperServerHandle = { ctx, onWrite, onFail ->
+        TripperGattServer(ctx, onWrite, onFail)
+    }
 ) : BikeLinkController, ClusterWriteTransport {
 
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
@@ -184,7 +187,8 @@ class AndroidBleLink(
     private var sessionRunner: ClusterSessionRunner? = null
     private var activeLinkInfo: ClusterLinkInfo? = null
     private var tripperHandshake: TripperHandshake? = null
-    private var tripperServer: TripperGattServer? = null
+    private var tripperServer: TripperServerHandle? = null
+    private var tripperServerOwner: Pair<String, Int>? = null
     private var negotiatedMtu: Int = 23
     private var currentDeviceName: String = "Motorcycle"
     private var currentAdvertisedName: String? = null
@@ -200,8 +204,9 @@ class AndroidBleLink(
     private var tripperPinTimeoutJob: Job? = null
     private var pendingSetupJob: Job? = null
     private var releasingLink = false
+    private var forgetPendingInRelease = false
     private var releaseCancelToken = 0L
-    private var scanEpoch = 0L
+    private val scanEpoch = AtomicLong(0L)
     private var connectedEpoch: Int? = null
     private var ticking = false
     private var pendingListen: Triple<String, Int, String>? = null
@@ -391,7 +396,7 @@ class AndroidBleLink(
             return
         }
         stopScan()
-        val epochAtStart = ++scanEpoch
+        val epochAtStart = scanEpoch.incrementAndGet()
         discoveredMap.clear()
         _discovered.value = emptyList()
         val scanner = adapter?.bluetoothLeScanner ?: return
@@ -413,13 +418,13 @@ class AndroidBleLink(
         if (!started) return
         scanJob = scope.launch {
             delay(25.seconds)
-            if (scanEpoch == epochAtStart) stopScan()
+            if (scanEpoch.get() == epochAtStart) stopScan()
         }
     }
 
     @SuppressLint("MissingPermission")
     override fun stopScan() {
-        scanEpoch += 1L
+        scanEpoch.incrementAndGet()
         scanJob?.cancel()
         scanJob = null
         scanEmitJob?.cancel()
@@ -439,9 +444,9 @@ class AndroidBleLink(
 
     private val scanCallback = object : ScanCallback() {
         override fun onScanFailed(errorCode: Int) {
-            val capturedEpoch = scanEpoch
+            val capturedEpoch = scanEpoch.get()
             scope.launch {
-                if (capturedEpoch != scanEpoch || !scanning) return@launch
+                if (capturedEpoch != scanEpoch.get() || !scanning) return@launch
                 scanJob?.cancel()
                 scanJob = null
                 scanning = false
@@ -458,7 +463,7 @@ class AndroidBleLink(
         @SuppressLint("MissingPermission")
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             val device = result.device ?: return
-            val capturedEpoch = scanEpoch
+            val capturedEpoch = scanEpoch.get()
             val name = result.scanRecord?.deviceName ?: runCatching { device.name }.getOrNull().orEmpty()
             val services = result.scanRecord?.serviceUuids
                 ?.map(ParcelUuid::toString)
@@ -467,7 +472,7 @@ class AndroidBleLink(
                 .orEmpty()
             if (name.isNotBlank() || services.isNotEmpty()) {
                 scope.launch {
-                    if (capturedEpoch != scanEpoch || !scanning) return@launch
+                    if (capturedEpoch != scanEpoch.get() || !scanning) return@launch
                     val existing = discoveredMap[device.address]
                     val mergedServices = existing?.serviceUuids.orEmpty() + services
                     val effectiveName = name.ifBlank { existing?.name.orEmpty() }
@@ -523,20 +528,24 @@ class AndroidBleLink(
 
     @SuppressLint("MissingPermission")
     override fun connect(deviceId: String) {
-        stopScan()
         val reason = unavailabilityReason()
         if (reason != null) {
+            stopScan()
             _state.value = BikeLinkState.Unavailable(reason)
             return
         }
+        val device = runCatching { adapter?.getRemoteDevice(deviceId) }.getOrNull() ?: return
+        stopScan()
         releaseCancelToken += 1L
         if (releasingLink) {
+            val wasForget = forgetPendingInRelease
             releasingLink = false
+            forgetPendingInRelease = false
             teardownLink()
-            lifecycle.retire()
+            lifecycle.forget()
+            if (wasForget) coordinator.forgetDriver()
         }
         if (lifecycle.isCurrent(deviceId)) return
-        val device = runCatching { adapter?.getRemoteDevice(deviceId) }.getOrNull() ?: return
         disconnectRequestedByUser = false
         reconnectJob?.cancel()
         pendingSetupJob?.cancel()
@@ -616,14 +625,17 @@ class AndroidBleLink(
     }
 
     override fun disconnect() {
+        stopScan()
         disconnectRequestedByUser = true
         reconnectJob?.cancel()
         connectTimeoutJob?.cancel()
+        forgetPendingInRelease = false
         releasingLink = true
         val token = ++releaseCancelToken
         coordinator.clearForLinkRelease {
             if (token != releaseCancelToken) return@clearForLinkRelease
             releasingLink = false
+            forgetPendingInRelease = false
             teardownLink()
             lifecycle.forget()
             _state.value = BikeLinkState.Idle
@@ -631,6 +643,7 @@ class AndroidBleLink(
     }
 
     override fun forgetBike() {
+        stopScan()
         disconnectRequestedByUser = true
         reconnectJob?.cancel()
         connectTimeoutJob?.cancel()
@@ -646,11 +659,13 @@ class AndroidBleLink(
         _rememberedBikeId.value = null
         _rememberedBikeName.value = null
         _selectedTvsModel.value = null
+        forgetPendingInRelease = true
         releasingLink = true
         val token = ++releaseCancelToken
         coordinator.clearForLinkRelease {
             if (token != releaseCancelToken) return@clearForLinkRelease
             releasingLink = false
+            forgetPendingInRelease = false
             teardownLink()
             lifecycle.forget()
             coordinator.forgetDriver()
@@ -697,11 +712,15 @@ class AndroidBleLink(
     }
 
     override fun requestPairingCodeAgain() {
+        if (releasingLink || disconnectRequestedByUser) return
+        if (activeProfile.id != com.clusternav.core.drivers.ClusterDriverId.TRIPPER_POD) return
         val deviceId = lifecycle.target ?: return
         val activeGatt = gatt ?: return
         val info = activeLinkInfo ?: return
         val driver = activeDriver ?: return
         val epoch = lifecycle.epoch
+        if (!lifecycle.isCurrent(deviceId)) return
+        _connectedBike.value = null
         lifecycle.resetValidation(deviceId, epoch)
         coordinator.linkLost()
         pump = null
@@ -716,7 +735,10 @@ class AndroidBleLink(
         startSessionTimeout(deviceId, epoch)
         setKnowsThisPhone(deviceId, false)
         prefs.edit { remove(tripperPairedKey(deviceId)) }
-        ensureTripperServer(activeGatt, deviceId, epoch, activeProfile, driver, info)
+        if (!ensureTripperServer(activeGatt, deviceId, epoch, activeProfile, driver, info)) {
+            handleLinkEnd(deviceId, BikeLinkLifecycle.EndReason.Interrupted)
+            return
+        }
         val clk = ClusterClock.fromEpochMs(clock.wallNowMs, TimeZone.getDefault())
         val (hs, initial) = TripperHandshake.begin(paired = false, clock = clk)
         tripperHandshake = hs
@@ -1556,10 +1578,14 @@ class AndroidBleLink(
                     },
                     onButton = { event -> onDashboardButton?.invoke(event) },
                     onIncompatible = { failure ->
-                        handleLinkEnd(deviceId, BikeLinkLifecycle.EndReason.Incompatible(failure))
+                        if (lifecycle.owns(deviceId, epoch)) {
+                            handleLinkEnd(deviceId, BikeLinkLifecycle.EndReason.Incompatible(failure))
+                        }
                     },
                     onInterrupted = {
-                        handleLinkEnd(deviceId, BikeLinkLifecycle.EndReason.Interrupted)
+                        if (lifecycle.owns(deviceId, epoch)) {
+                            handleLinkEnd(deviceId, BikeLinkLifecycle.EndReason.Interrupted)
+                        }
                     }
                 )
                 sessionRunner = runner
@@ -1599,41 +1625,55 @@ class AndroidBleLink(
         driver: ClusterDriver,
         info: ClusterLinkInfo
     ): Boolean {
-        if (tripperServer?.isOpen == true) return true
+        val owner = deviceId to epoch
+        if (tripperServer?.isOpen == true && tripperServerOwner == owner) return true
         tripperServer?.close()
         tripperServer = null
-        val created = TripperGattServer(context) { bytes ->
-            scope.launch {
-                if (!lifecycle.owns(deviceId, epoch)) return@launch
-                val hs = tripperHandshake ?: return@launch
-                val clk = ClusterClock.fromEpochMs(clock.wallNowMs, TimeZone.getDefault())
-                val replies = hs.received(bytes, clk)
-                when (val s = hs.step) {
-                    is TripperHandshake.Step.NeedsPin -> {
-                        tripperPinTimeoutJob?.cancel()
-                        tripperPinTimeoutJob = null
-                        _state.value = BikeLinkState.NeedsCode(s.wasWrong)
+        tripperServerOwner = null
+        val created = tripperServerFactory(
+            context,
+            { bytes ->
+                scope.launch {
+                    if (!lifecycle.owns(deviceId, epoch)) return@launch
+                    val hs = tripperHandshake ?: return@launch
+                    val clk = ClusterClock.fromEpochMs(clock.wallNowMs, TimeZone.getDefault())
+                    val replies = hs.received(bytes, clk)
+                    when (val s = hs.step) {
+                        is TripperHandshake.Step.NeedsPin -> {
+                            tripperPinTimeoutJob?.cancel()
+                            tripperPinTimeoutJob = null
+                            _state.value = BikeLinkState.NeedsCode(s.wasWrong)
+                        }
+                        TripperHandshake.Step.CheckingPin -> _state.value = BikeLinkState.CheckingCode
+                        TripperHandshake.Step.Done -> {
+                            tripperPinTimeoutJob?.cancel()
+                            tripperPinTimeoutJob = null
+                            tripperKeepaliveJob?.cancel()
+                            tripperKeepaliveJob = null
+                            tripperServer?.close()
+                            tripperServer = null
+                            tripperServerOwner = null
+                            if (replies.any { !writeRawToNav(it) }) return@launch
+                            setKnowsThisPhone(deviceId, true)
+                            prefs.edit { putBoolean(tripperPairedKey(deviceId), true) }
+                            markNonBajajReady(gatt, deviceId, epoch, profile, driver, info)
+                            return@launch
+                        }
                     }
-                    TripperHandshake.Step.CheckingPin -> _state.value = BikeLinkState.CheckingCode
-                    TripperHandshake.Step.Done -> {
-                        tripperPinTimeoutJob?.cancel()
-                        tripperPinTimeoutJob = null
-                        tripperKeepaliveJob?.cancel()
-                        tripperKeepaliveJob = null
-                        tripperServer?.close()
-                        tripperServer = null
-                        setKnowsThisPhone(deviceId, true)
-                        prefs.edit { putBoolean(tripperPairedKey(deviceId), true) }
-                        if (replies.any { !writeRawToNav(it) }) return@launch
-                        markNonBajajReady(gatt, deviceId, epoch, profile, driver, info)
-                        return@launch
+                    replies.forEach { writeRawToNav(it) }
+                }
+            },
+            {
+                scope.launch {
+                    if (lifecycle.owns(deviceId, epoch)) {
+                        handleLinkEnd(deviceId, BikeLinkLifecycle.EndReason.Interrupted)
                     }
                 }
-                replies.forEach { writeRawToNav(it) }
             }
-        }
+        )
         return if (created.open()) {
             tripperServer = created
+            tripperServerOwner = owner
             true
         } else {
             false
@@ -1667,11 +1707,15 @@ class AndroidBleLink(
     ) {
         tripperServer?.close()
         tripperServer = null
+        tripperServerOwner = null
         tripperKeepaliveJob?.cancel()
         tripperPinTimeoutJob?.cancel()
         val paired = knowsThisPhone(deviceId) || prefs.getBoolean(tripperPairedKey(deviceId), false)
         if (!paired) {
-            ensureTripperServer(gatt, deviceId, epoch, profile, driver, info)
+            if (!ensureTripperServer(gatt, deviceId, epoch, profile, driver, info)) {
+                handleLinkEnd(deviceId, BikeLinkLifecycle.EndReason.Interrupted)
+                return
+            }
         }
         val clk = ClusterClock.fromEpochMs(clock.wallNowMs, TimeZone.getDefault())
         val (hs, initial) = TripperHandshake.begin(paired = paired, clock = clk)
@@ -1772,32 +1816,48 @@ class AndroidBleLink(
     private fun uuidMatches(full: String, shortOrFull: String): Boolean =
         BluetoothUuid.matches(full, shortOrFull)
 
+    private var handlingLinkEnd = false
+
     private fun handleLinkEnd(deviceId: String, reason: BikeLinkLifecycle.EndReason) {
-        connectTimeoutJob?.cancel()
-        teardownLink()
-        if (disconnectRequestedByUser) {
-            lifecycle.retire()
-            _state.value = BikeLinkState.Idle
-            return
-        }
-        if (unavailabilityReason() == BluetoothUnavailableReason.POWERED_OFF) {
-            lifecycle.retire()
-            _state.value = BikeLinkState.Unavailable(BluetoothUnavailableReason.POWERED_OFF)
-            return
-        }
-        val action = lifecycle.end(deviceId, reason, reconnectPolicy) ?: return
-        when (action) {
-            is BikeLinkLifecycle.EndAction.Fail -> _state.value = BikeLinkState.Failed(action.failure)
-            is BikeLinkLifecycle.EndAction.Retry -> {
-                _state.value = BikeLinkState.Reconnecting(action.attempt)
-                reconnectJob?.cancel()
-                reconnectJob = scope.launch {
-                    delay(action.delay)
-                    if (!disconnectRequestedByUser) {
-                        connect(deviceId)
+        if (handlingLinkEnd) return
+        handlingLinkEnd = true
+        try {
+            connectTimeoutJob?.cancel()
+            val wasForget = forgetPendingInRelease
+            releaseCancelToken += 1L
+            releasingLink = false
+            forgetPendingInRelease = false
+            teardownLink()
+            if (disconnectRequestedByUser) {
+                lifecycle.forget()
+                if (wasForget) coordinator.forgetDriver()
+                _state.value = BikeLinkState.Idle
+                return
+            }
+            val unavail = unavailabilityReason()
+            if (unavail == BluetoothUnavailableReason.POWERED_OFF ||
+                unavail == BluetoothUnavailableReason.UNAUTHORIZED
+            ) {
+                lifecycle.retire()
+                _state.value = BikeLinkState.Unavailable(unavail)
+                return
+            }
+            val action = lifecycle.end(deviceId, reason, reconnectPolicy) ?: return
+            when (action) {
+                is BikeLinkLifecycle.EndAction.Fail -> _state.value = BikeLinkState.Failed(action.failure)
+                is BikeLinkLifecycle.EndAction.Retry -> {
+                    _state.value = BikeLinkState.Reconnecting(action.attempt)
+                    reconnectJob?.cancel()
+                    reconnectJob = scope.launch {
+                        delay(action.delay)
+                        if (!disconnectRequestedByUser) {
+                            connect(deviceId)
+                        }
                     }
                 }
             }
+        } finally {
+            handlingLinkEnd = false
         }
     }
 
@@ -1846,6 +1906,7 @@ class AndroidBleLink(
         inFlightIsGreeting = false
         tripperServer?.close()
         tripperServer = null
+        tripperServerOwner = null
         tripperHandshake = null
         sessionRunner?.stop()
         sessionRunner = null

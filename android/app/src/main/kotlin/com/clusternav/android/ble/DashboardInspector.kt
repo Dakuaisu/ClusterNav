@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration.Companion.seconds
 
 // Strictly read-only scanner for unknown dashboards: never writes or subscribes.
@@ -60,6 +61,7 @@ class DashboardInspector(
     private val advertisedMap = LinkedHashMap<String, Device>()
     private var gatt: BluetoothGatt? = null
     private var readEpoch = 0
+    private val scanEpoch = AtomicLong(0L)
     private var timeoutJob: Job? = null
     private var mtu = 23
 
@@ -78,6 +80,7 @@ class DashboardInspector(
             return
         }
         _step.value = Step.Scanning
+        val activeScanEpoch = scanEpoch.incrementAndGet()
         runCatching {
             scanner.startScan(null, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scanCallback)
         }.onFailure {
@@ -86,6 +89,7 @@ class DashboardInspector(
         }
         timeoutJob = scope.launch {
             delay(30.seconds)
+            if (scanEpoch.get() != activeScanEpoch) return@launch
             stopScanOnly()
             if (_devices.value.isEmpty() && _step.value == Step.Scanning) {
                 _step.value = Step.Failed("Nothing was found. Turn the ignition on and stay close to the bike.")
@@ -127,12 +131,16 @@ class DashboardInspector(
                         if (!mtuOk) {
                             val discoverOk = runCatching { g.discoverServices() }.getOrDefault(false)
                             if (!discoverOk) {
+                                timeoutJob?.cancel()
+                                timeoutJob = null
                                 closeGatt()
                                 _step.value = Step.Failed("Couldn't read its Bluetooth services.")
                             }
                         }
-                    } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                    } else if (newState == BluetoothProfile.STATE_DISCONNECTED || status != BluetoothGatt.GATT_SUCCESS) {
                         if (_step.value == Step.Reading) {
+                            timeoutJob?.cancel()
+                            timeoutJob = null
                             closeGatt()
                             _step.value = Step.Failed("It ended the connection before everything was read.")
                         }
@@ -151,6 +159,8 @@ class DashboardInspector(
                     if (status == BluetoothGatt.GATT_SUCCESS) mtu = newMtu
                     val discoverOk = runCatching { g.discoverServices() }.getOrDefault(false)
                     if (!discoverOk) {
+                        timeoutJob?.cancel()
+                        timeoutJob = null
                         closeGatt()
                         _step.value = Step.Failed("Couldn't read its Bluetooth services.")
                     }
@@ -166,6 +176,8 @@ class DashboardInspector(
                     }
                     if (active == null) this@DashboardInspector.gatt = g
                     if (status != BluetoothGatt.GATT_SUCCESS) {
+                        timeoutJob?.cancel()
+                        timeoutJob = null
                         closeGatt()
                         _step.value = Step.Failed("Couldn't read its Bluetooth services.")
                         return@launch
@@ -190,6 +202,7 @@ class DashboardInspector(
                         longestUnansweredWrite = maxLen
                     )
                     timeoutJob?.cancel()
+                    timeoutJob = null
                     closeGatt()
                     _step.value = Step.Done(report.toPrettyJson())
                 }
@@ -213,11 +226,16 @@ class DashboardInspector(
             }
             return
         }
-        gatt = connected
+        if (epoch == readEpoch && _step.value == Step.Reading) {
+            gatt = connected
+        } else {
+            runCatching { connected.close() }
+        }
     }
 
     fun stop() {
         readEpoch += 1
+        scanEpoch.incrementAndGet()
         timeoutJob?.cancel()
         timeoutJob = null
         stopScanOnly()
@@ -244,8 +262,9 @@ class DashboardInspector(
 
     private val scanCallback = object : ScanCallback() {
         override fun onScanFailed(errorCode: Int) {
+            val capturedEpoch = scanEpoch.get()
             scope.launch {
-                if (_step.value != Step.Scanning) return@launch
+                if (capturedEpoch != scanEpoch.get() || _step.value != Step.Scanning) return@launch
                 timeoutJob?.cancel()
                 timeoutJob = null
                 stopScanOnly()
@@ -255,11 +274,12 @@ class DashboardInspector(
 
         @SuppressLint("MissingPermission")
         override fun onScanResult(callbackType: Int, result: ScanResult) {
+            val capturedEpoch = scanEpoch.get()
             val device = result.device ?: return
             val name = result.scanRecord?.deviceName ?: runCatching { device.name }.getOrNull() ?: return
             val services = result.scanRecord?.serviceUuids?.map(ParcelUuid::toString)?.map { it.uppercase() }.orEmpty()
             scope.launch {
-                if (_step.value != Step.Scanning) return@launch
+                if (capturedEpoch != scanEpoch.get() || _step.value != Step.Scanning) return@launch
                 val existing = advertisedMap[device.address]
                 val merged = (existing?.services.orEmpty() + services).distinct()
                 advertisedMap[device.address] = Device(device.address, name, merged, result.rssi)

@@ -11,33 +11,52 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import java.util.UUID
 
+interface TripperServerHandle {
+    val isOpen: Boolean
+    fun open(): Boolean
+    fun close()
+}
+
 // Opened only while connecting to a Royal Enfield Tripper Pod so the Pod can write
 // its pairing reply back to the phone without advertising.
 class TripperGattServer(
     private val context: Context,
-    private val onWrite: (ByteArray) -> Unit
-) {
+    private val onWrite: (ByteArray) -> Unit,
+    private val onServiceAddFailed: ((Int) -> Unit)? = null
+) : TripperServerHandle {
+    private val lock = Any()
+
     @Volatile
     private var server: BluetoothGattServer? = null
 
-    val isOpen: Boolean
-        get() = server != null
+    override val isOpen: Boolean
+        get() = synchronized(lock) { server != null }
 
     @SuppressLint("MissingPermission")
-    fun open(): Boolean {
-        if (server != null) return true
+    override fun open(): Boolean {
+        synchronized(lock) {
+            if (server != null) return true
+        }
         val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager ?: return false
         var createdRef: BluetoothGattServer? = null
         val gattServer = runCatching {
             manager.openGattServer(context, object : BluetoothGattServerCallback() {
                 override fun onServiceAdded(status: Int, service: BluetoothGattService?) {
                     if (status != BluetoothGatt.GATT_SUCCESS) {
-                        val existing = createdRef ?: return
-                        if (server === existing) {
-                            server = null
+                        val toClose = synchronized(lock) {
+                            val existing = createdRef ?: return
+                            if (server === existing) {
+                                server = null
+                                existing
+                            } else {
+                                null
+                            }
                         }
-                        runCatching { existing.clearServices() }
-                        runCatching { existing.close() }
+                        if (toClose != null) {
+                            runCatching { toClose.clearServices() }
+                            runCatching { toClose.close() }
+                            onServiceAddFailed?.invoke(status)
+                        }
                     }
                 }
 
@@ -59,8 +78,9 @@ class TripperGattServer(
                         status = BluetoothGatt.GATT_FAILURE
                     } finally {
                         if (responseNeeded) {
+                            val target = synchronized(lock) { server }
                             runCatching {
-                                server?.sendResponse(device, requestId, status, offset, value)
+                                target?.sendResponse(device, requestId, status, offset, value)
                             }
                         }
                     }
@@ -76,10 +96,23 @@ class TripperGattServer(
         )
         service.addCharacteristic(characteristic)
         // Assign before addService so Binder callbacks arriving immediately can respond.
-        server = gattServer
+        val raced = synchronized(lock) {
+            if (server != null) {
+                true
+            } else {
+                server = gattServer
+                false
+            }
+        }
+        if (raced) {
+            runCatching { gattServer.close() }
+            return true
+        }
         val added = runCatching { gattServer.addService(service) }.getOrDefault(false)
         if (!added) {
-            server = null
+            synchronized(lock) {
+                if (server === gattServer) server = null
+            }
             runCatching { gattServer.clearServices() }
             runCatching { gattServer.close() }
             return false
@@ -88,9 +121,10 @@ class TripperGattServer(
     }
 
     @SuppressLint("MissingPermission")
-    fun close() {
-        val existing = server
-        server = null
+    override fun close() {
+        val existing = synchronized(lock) {
+            server.also { server = null }
+        }
         if (existing != null) {
             runCatching { existing.clearServices() }
             runCatching { existing.close() }
