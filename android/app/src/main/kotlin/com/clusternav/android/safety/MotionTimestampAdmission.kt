@@ -13,14 +13,22 @@ class MotionTimestampAdmission {
         val after: MonotonicInstant
     )
 
+    private val tuning = CrashTuning()
     private var lastTimestampSec: Double? = null
     private var lastMeasured: MonotonicInstant? = null
     private val references = mutableListOf<Reference>()
     private var needsReference = true
 
-    fun begin(receivedUptimeSec: Double?, before: MonotonicInstant, now: MonotonicInstant) {
+    fun begin(
+        receivedUptimeSec: Double?,
+        before: MonotonicInstant,
+        now: MonotonicInstant,
+        preserveMonotonicFloor: Boolean = false
+    ) {
         lastTimestampSec = null
-        lastMeasured = null
+        if (!preserveMonotonicFloor) {
+            lastMeasured = null
+        }
         references.clear()
         needsReference = true
         if (receivedUptimeSec == null || !receivedUptimeSec.isFinite() || receivedUptimeSec < 0.0 || before > now) return
@@ -54,7 +62,6 @@ class MotionTimestampAdmission {
             references.subList(0, references.size - MAX_REFERENCES).clear()
         }
         if (!timestampSec.isFinite() || timestampSec < 0.0) return null
-        val tuning = CrashTuning()
         val ageSec = receivedUptimeSec - timestampSec
         val leadRounding = 8.0 * max(receivedUptimeSec.ulp, timestampSec.ulp) + 2.0 * RAW_CLOCK_RESOLUTION
         val maxMotionAgeSec = tuning.maximumMotionAge.inWholeMilliseconds / 1_000.0

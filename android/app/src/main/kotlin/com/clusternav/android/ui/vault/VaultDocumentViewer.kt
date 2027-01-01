@@ -90,11 +90,16 @@ fun VaultDocumentViewer(
     }
 
     val pdfLock = remember(documentId) { Any() }
-    val viewerState = remember(documentId) { object { var disposed = false } }
+    val viewerState = remember(documentId) {
+        object {
+            var disposed = false
+            var pdfBytes: ByteArray? = null
+            var version: Int = 0
+        }
+    }
     var imageBitmap by remember(documentId) { mutableStateOf<ImageBitmap?>(null) }
     var pdfPageCount by remember(documentId) { mutableIntStateOf(0) }
     var pdfPageIndex by remember(documentId) { mutableIntStateOf(0) }
-    var pdfBytes by remember(documentId) { mutableStateOf<ByteArray?>(null) }
     var pdfVersion by remember(documentId) { mutableIntStateOf(0) }
     var pdfSizeBytes by remember(documentId) { mutableStateOf<Int?>(null) }
     var problem by remember(documentId) { mutableStateOf<String?>(null) }
@@ -104,7 +109,7 @@ fun VaultDocumentViewer(
 
     BackHandler(onBack = onBack)
 
-    DisposableEffect(view) {
+    DisposableEffect(view, documentId) {
         val window = view.context.findActivity()?.window
         val priorFlags = window?.attributes?.flags ?: 0
         val hadSecure = (priorFlags and WindowManager.LayoutParams.FLAG_SECURE) != 0
@@ -115,9 +120,9 @@ fun VaultDocumentViewer(
             imageBitmap = null
             synchronized(pdfLock) {
                 viewerState.disposed = true
-                pdfBytes?.fill(0)
-                pdfBytes = null
-                pdfVersion += 1
+                viewerState.pdfBytes?.fill(0)
+                viewerState.pdfBytes = null
+                viewerState.version += 1
             }
             if (!hadSecure) window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             if (!hadKeepScreenOn) window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -128,11 +133,13 @@ fun VaultDocumentViewer(
         problem = null
         if (doc == null) {
             imageBitmap = null
-            synchronized(pdfLock) {
-                pdfBytes?.fill(0)
-                pdfBytes = null
-                pdfVersion += 1
+            val nextVersion = synchronized(pdfLock) {
+                viewerState.pdfBytes?.fill(0)
+                viewerState.pdfBytes = null
+                viewerState.version += 1
+                viewerState.version
             }
+            pdfVersion = nextVersion
             pdfPageCount = 0
             pdfPageIndex = 0
             pdfSizeBytes = null
@@ -154,37 +161,43 @@ fun VaultDocumentViewer(
                     imageBitmap = decoded
                 }
             } else {
-                val legacySizeBytes = withContext(Dispatchers.IO) {
+                val loadOutcome = withContext(Dispatchers.IO) {
                     val bytes = vault.open(doc.id)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                         val active = currentCoroutineContext().isActive
-                        synchronized(pdfLock) {
+                        val nextVersion = synchronized(pdfLock) {
                             if (!active || viewerState.disposed) {
                                 bytes.fill(0)
+                                null
                             } else {
-                                pdfBytes?.fill(0)
-                                pdfBytes = bytes
-                                pdfVersion += 1
+                                viewerState.pdfBytes?.fill(0)
+                                viewerState.pdfBytes = bytes
+                                viewerState.version += 1
+                                viewerState.version
                             }
                         }
-                        null
+                        nextVersion to null
                     } else {
                         val size = bytes.size
                         bytes.fill(0)
-                        synchronized(pdfLock) {
-                            pdfBytes?.fill(0)
-                            pdfBytes = null
-                            pdfVersion += 1
+                        val nextVersion = synchronized(pdfLock) {
+                            viewerState.pdfBytes?.fill(0)
+                            viewerState.pdfBytes = null
+                            viewerState.version += 1
+                            viewerState.version
                         }
-                        size
+                        nextVersion to size
                     }
                 }
+                val (nextVersion, legacySizeBytes) = loadOutcome
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     pdfSizeBytes = null
                     pdfPageIndex = 0
+                    if (nextVersion != null) pdfVersion = nextVersion
                 } else {
                     pdfSizeBytes = legacySizeBytes
                     pdfPageCount = 0
+                    if (nextVersion != null) pdfVersion = nextVersion
                 }
             }
         } catch (e: CancellationException) {
@@ -195,12 +208,14 @@ fun VaultDocumentViewer(
     }
 
     LaunchedEffect(pdfVersion, pdfPageIndex) {
-        val currentRef = synchronized(pdfLock) { pdfBytes } ?: return@LaunchedEffect
+        val currentRef = synchronized(pdfLock) {
+            if (viewerState.disposed || viewerState.version != pdfVersion) null else viewerState.pdfBytes
+        } ?: return@LaunchedEffect
         val expectedVersion = pdfVersion
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val rendered = withContext(Dispatchers.Default) {
                 val copy = synchronized(pdfLock) {
-                    if (viewerState.disposed || pdfBytes !== currentRef) return@withContext null
+                    if (viewerState.disposed || viewerState.pdfBytes !== currentRef) return@withContext null
                     currentRef.copyOf()
                 }
                 try {
@@ -210,18 +225,22 @@ fun VaultDocumentViewer(
                 }
             }
             val stillCurrent = synchronized(pdfLock) {
-                !viewerState.disposed && pdfVersion == expectedVersion && pdfBytes === currentRef
+                !viewerState.disposed && viewerState.version == expectedVersion && viewerState.pdfBytes === currentRef
             }
-            if (!stillCurrent) return@LaunchedEffect
+            if (!stillCurrent) {
+                rendered?.first?.recycle()
+                return@LaunchedEffect
+            }
             if (rendered != null) {
+                problem = null
                 imageBitmap = rendered.first.asImageBitmap()
                 pdfPageCount = rendered.second
                 scale = 1f
                 offsetX = 0f
                 offsetY = 0f
                 vault.touch()
-            } else if (pdfPageCount == 0) {
-                problem = "This PDF can't be displayed."
+            } else {
+                problem = "This page can't be displayed."
             }
         }
     }

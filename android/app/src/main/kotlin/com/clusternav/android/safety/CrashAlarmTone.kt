@@ -15,7 +15,7 @@ object CrashAlarmTone {
 
     fun pcmSamples(): ShortArray = ShortArray(SAMPLE_COUNT) { index ->
         val t = index.toDouble() / SAMPLE_RATE.toDouble()
-        val fade = minOf(1.0, index.toDouble() / FADE_SAMPLES, (SAMPLE_COUNT - index).toDouble() / FADE_SAMPLES)
+        val fade = minOf(1.0, index.toDouble() / FADE_SAMPLES, (SAMPLE_COUNT - 1 - index).toDouble() / FADE_SAMPLES)
         (sin(2.0 * PI * FREQUENCY_HZ * t) * fade * AMPLITUDE).roundToInt().toShort()
     }
 

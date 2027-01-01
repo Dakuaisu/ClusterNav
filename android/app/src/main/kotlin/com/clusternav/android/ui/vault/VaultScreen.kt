@@ -58,6 +58,7 @@ import com.clusternav.android.vault.VaultError
 import com.clusternav.android.vault.VaultException
 import com.clusternav.android.vault.VaultFileReader
 import com.clusternav.android.vault.VaultPendingImport
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -79,6 +80,7 @@ fun VaultScreen(
     val missing by vault.missingDocuments.collectAsStateWithLifecycle()
     val problem by vault.problem.collectAsStateWithLifecycle()
     val deletionNeedsRetry by vault.deletionNeedsRetry.collectAsStateWithLifecycle()
+    val listIsDamaged by vault.listIsDamaged.collectAsStateWithLifecycle()
     val remindersEnabledFlow = remember(vault.reminders) { vault.reminders?.enabled ?: MutableStateFlow(false) }
     val reminderProblemFlow = remember(vault.reminders) { vault.reminders?.problem ?: MutableStateFlow(null) }
     val remindersEnabled by remindersEnabledFlow.collectAsStateWithLifecycle()
@@ -135,14 +137,17 @@ fun VaultScreen(
         vault.endSystemPicker()
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
+            var imported: VaultPendingImport? = null
             try {
-                val imported = withContext(Dispatchers.IO) { VaultFileReader.read(context, uri) }
+                val loaded = withContext(Dispatchers.IO) { VaultFileReader.read(context, uri) }
+                imported = loaded
                 if (vault.state.value == DocumentVault.State.UNLOCKED && vault.isSceneActive) {
                     pendingImport?.data?.fill(0)
-                    pendingImport = imported
-                } else {
-                    imported.data.fill(0)
+                    pendingImport = loaded
+                    imported = null
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: VaultException) {
                 message = when (e.error) {
                     VaultError.TOO_LARGE -> "A document can be at most 15 MB."
@@ -151,6 +156,8 @@ fun VaultScreen(
                 }
             } catch (_: Exception) {
                 message = "Couldn't read that file. Try again."
+            } finally {
+                imported?.data?.fill(0)
             }
         }
     }
@@ -333,7 +340,8 @@ fun VaultScreen(
                 }
             }
 
-            if (vault.canDeleteAll) {
+            val showDeleteAll = listIsDamaged || deletionNeedsRetry || vault.canDeleteAll
+            if (showDeleteAll) {
                 TextButton(onClick = { confirmingDeleteAll = true }) {
                     Text("Delete all documents", color = semantic.danger)
                 }

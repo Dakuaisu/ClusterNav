@@ -181,15 +181,33 @@ class SystemCrashAlarm internal constructor(
 
     private fun requestFocus() {
         val am = audioManager ?: return
-        synchronized(lock) {
-            if (focusRequest != null) return
-            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+        val (gen, req) = synchronized(lock) {
+            if (!active || focusRequest != null) return
+            val built = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                 .setAudioAttributes(alarmSpeechAttrs)
                 .setAcceptsDelayedFocusGain(false)
                 .setOnAudioFocusChangeListener { }
                 .build()
-            if (am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            alarmGeneration to built
+        }
+        val granted = try {
+            am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        } catch (_: Exception) {
+            false
+        }
+        if (!granted) return
+        val keep = synchronized(lock) {
+            if (active && alarmGeneration == gen && focusRequest == null) {
                 focusRequest = req
+                true
+            } else {
+                false
+            }
+        }
+        if (!keep) {
+            try {
+                am.abandonAudioFocusRequest(req)
+            } catch (_: Exception) {
             }
         }
     }
