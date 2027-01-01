@@ -178,6 +178,8 @@ class RideModeSwitchUiTests {
             composeRule.onNodeWithText("ClusterNav").performClick()
             composeRule.waitForIdle()
             assertEquals(listOf(NavigationMode.OWN_NAVIGATION), selected)
+            // Empty-pack card is visible while IDLE (showPlanningPanel = true).
+            assertEquals(2, composeRule.onAllNodesWithText("Google Maps").fetchSemanticsNodes().size)
 
             nav.startSimulationRide()
             composeRule.waitForIdle()
@@ -187,13 +189,8 @@ class RideModeSwitchUiTests {
             composeRule.onNodeWithText("Cancel").performClick()
             composeRule.waitForIdle()
             assertEquals(OwnRidePhase.NAVIGATING, nav.ui.value.phase)
-            // Empty-pack card's "Google Maps" button also routes through requestModeSwitch.
-            composeRule.onAllNodesWithText("Google Maps")[1].performClick()
-            composeRule.waitForIdle()
-            composeRule.onNodeWithText("Switch navigation mode?").assertIsDisplayed()
-            composeRule.onNodeWithText("Cancel").performClick()
-            composeRule.waitForIdle()
-            assertEquals(OwnRidePhase.NAVIGATING, nav.ui.value.phase)
+            // Empty-pack card is hidden during active navigation / free ride.
+            assertEquals(1, composeRule.onAllNodesWithText("Google Maps").fetchSemanticsNodes().size)
         } finally {
             gm.stop()
             nav.shutdown()

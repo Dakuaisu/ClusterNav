@@ -699,7 +699,7 @@ private fun RideModeHeader(
 }
 
 @Composable
-private fun RideMapLayer(
+internal fun RideMapLayer(
     activePackFile: File?,
     installedPackFiles: List<File>,
     ownState: OwnRideUiState,
@@ -791,7 +791,7 @@ private fun RideMapLayer(
             onCreditsClick = onCreditsClick,
             onSelectAlternative = onSelectAlternative
         )
-    } else {
+    } else if (showPlanningPanel) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -846,6 +846,12 @@ private fun RideMapLayer(
                 }
             }
         }
+    } else {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(androidx.compose.ui.graphics.Color(0xFF0B1018))
+        )
     }
 }
 

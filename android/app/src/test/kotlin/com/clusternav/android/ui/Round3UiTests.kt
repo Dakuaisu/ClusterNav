@@ -117,4 +117,41 @@ class Round3UiTests {
         composeRule.onNodeWithText("Cancel").assertIsDisplayed()
         composeRule.onNodeWithText("Forget bike").assertIsDisplayed()
     }
+
+    @Test
+    fun noOfflineMapCardIsHiddenWhenPlanningPanelIsHiddenInFreeRide() {
+        val planningVisible = androidx.compose.runtime.mutableStateOf(false)
+        composeRule.setContent {
+            com.clusternav.android.ui.ride.RideMapLayer(
+                activePackFile = null,
+                installedPackFiles = emptyList(),
+                ownState = com.clusternav.android.navigation.OwnRideUiState(
+                    phase = if (planningVisible.value) com.clusternav.android.navigation.OwnRidePhase.IDLE
+                    else com.clusternav.android.navigation.OwnRidePhase.FREE_RIDE
+                ),
+                riderCoord = null,
+                mapInsets = com.clusternav.android.map.MapInsets(),
+                showPlanningPanel = planningVisible.value,
+                isWidePanel = false,
+                panelWidthDp = androidx.compose.ui.unit.Dp(360f),
+                mapCreditBottom = androidx.compose.ui.unit.Dp(10f),
+                energySaving = false,
+                isDark = true,
+                groupFriendMarkers = emptyList(),
+                groupHazardMarkers = emptyList(),
+                onLongPress = {},
+                onUserMovedMap = {},
+                onCreditsClick = {},
+                onSelectAlternative = {},
+                onOpenOfflineMaps = {},
+                onSwitchToGoogleMaps = {}
+            )
+        }
+        composeRule.onNodeWithText("No offline map downloaded yet").assertDoesNotExist()
+        composeRule.onNodeWithText("Offline maps").assertDoesNotExist()
+        composeRule.onNodeWithText("Google Maps").assertDoesNotExist()
+
+        composeRule.runOnIdle { planningVisible.value = true }
+        composeRule.onNodeWithText("No offline map downloaded yet").assertIsDisplayed()
+    }
 }
