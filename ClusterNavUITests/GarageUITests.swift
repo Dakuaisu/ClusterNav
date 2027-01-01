@@ -40,12 +40,12 @@ final class GarageUITests: XCTestCase {
         confirmation.buttons["Cancel"].tap()
         XCTAssertTrue(app.staticTexts["Last service unknown"].firstMatch.exists)
         let addFuelButton = app.buttons["addGarageFuelButton"]
-        for _ in 0..<5 where !addFuelButton.isHittable { app.swipeUp() }
+        for _ in 0..<5 where !addFuelButton.isHittable { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(addFuelButton.waitForExistence(timeout: 10))
         addFuel(app, odometer: "1000")
         addFuel(app, odometer: "1300")
         let consumption = app.staticTexts["garageConsumption"]
-        for _ in 0..<5 where !consumption.isHittable { app.swipeUp() }
+        for _ in 0..<5 where !consumption.isHittable { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(consumption.waitForExistence(timeout: 10))
         XCTAssertTrue(consumption.label.contains("30") && consumption.label.contains("km/L"))
         let screenshot = XCTAttachment(screenshot: app.screenshot())
@@ -54,7 +54,7 @@ final class GarageUITests: XCTestCase {
         add(screenshot)
 
         let options = app.buttons["options-fuel at \(1_300.0.formatted()) km"]
-        for _ in 0..<5 where !options.isHittable { app.swipeUp() }
+        for _ in 0..<5 where !options.isHittable { app.swipeUp(velocity: .slow) }
         options.tap()
         app.buttons["Edit"].firstMatch.tap()
         enter("1200", in: app.textFields["garageFuelOdometerField"])
@@ -106,7 +106,7 @@ final class GarageUITests: XCTestCase {
 
     private func addFuel(_ app: XCUIApplication, odometer: String) {
         let add = app.buttons["addGarageFuelButton"]
-        for _ in 0..<5 where !add.isHittable { app.swipeUp() }
+        for _ in 0..<5 where !add.isHittable { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(add.waitForExistence(timeout: 10))
         add.tap()
         let reading = app.textFields["garageFuelOdometerField"]

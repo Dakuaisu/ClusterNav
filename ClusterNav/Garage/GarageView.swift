@@ -216,7 +216,7 @@ private struct GarageServiceRow: View {
                 }
                 if !dynamicTypeSize.isAccessibilitySize { Spacer() }
                 HStack {
-                    Button("Record service") { recording = true }
+                    Button { recording = true } label: { Text("Record").accessibilityLabel("Record service") }
                         .frame(minHeight: RideTheme.parkedTarget)
                         .accessibilityIdentifier("garageServiceDone-\(item.id.uuidString)")
                         .buttonStyle(.borderless)

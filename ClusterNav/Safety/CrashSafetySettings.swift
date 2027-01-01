@@ -45,8 +45,11 @@ struct CrashSafetySettings: View {
             }
 
             Section {
-                TextField("Emergency number", text: $details.emergencyNumber)
-                    .keyboardType(.phonePad).accessibilityIdentifier("crashEmergencyNumber")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Emergency number").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+                    TextField("Emergency number", text: $details.emergencyNumber).keyboardType(.phonePad)
+                        .accessibilityIdentifier("crashEmergencyNumber")
+                }
                 TextField("Contact phone number (optional)", text: $details.contactNumber)
                     .keyboardType(.phonePad).accessibilityIdentifier("crashContactNumber")
                 TextField("Medical line (optional)", text: $details.medicalLine, axis: .vertical)

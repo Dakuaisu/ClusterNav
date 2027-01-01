@@ -77,8 +77,11 @@ struct GarageRecordServiceSheet: View {
                 LabeledContent("Service", value: item.kind.title)
                 DatePicker("Date", selection: $date, in: ...model.clock.wallNow, displayedComponents: .date)
                     .accessibilityIdentifier("garageServiceDate")
-                TextField("Odometer (km)", text: $reading).keyboardType(.decimalPad)
-                    .accessibilityIdentifier("garageServiceOdometer")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Odometer (km)").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+                    TextField("Odometer (km)", text: $reading).keyboardType(.decimalPad)
+                        .accessibilityIdentifier("garageServiceOdometer")
+                }
                 Text("The reading is estimated. Check the bike's meter.").font(.footnote).foregroundStyle(.secondary)
                 if let problem { Text(problem).foregroundStyle(RideTheme.warning) }
             }

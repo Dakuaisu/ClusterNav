@@ -48,8 +48,11 @@ struct GarageBikeSheet: View {
             Form {
                 TextField("Bike name", text: $name).accessibilityIdentifier("garageBikeNameField")
                 if let nameProblem { Text(nameProblem).foregroundStyle(RideTheme.warning) }
-                TextField("Odometer (km)", text: $odometer).keyboardType(.decimalPad)
-                    .accessibilityIdentifier("garageBikeOdometerField")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Odometer (km)").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+                    TextField("Odometer (km)", text: $odometer).keyboardType(.decimalPad)
+                        .accessibilityIdentifier("garageBikeOdometerField")
+                }
                 if let odometerProblem { Text(odometerProblem).foregroundStyle(RideTheme.warning) }
                 Text("Service intervals are suggestions. The last service is unknown until you record it.")
                     .font(.footnote).foregroundStyle(.secondary)
@@ -93,8 +96,11 @@ struct GarageOdometerSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Odometer (km)", text: $reading).keyboardType(.decimalPad)
-                    .accessibilityIdentifier("garageOdometerField")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Odometer (km)").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+                    TextField("Odometer (km)", text: $reading).keyboardType(.decimalPad)
+                        .accessibilityIdentifier("garageOdometerField")
+                }
                 if let problem { Text(problem).foregroundStyle(RideTheme.warning) }
             }
             .navigationTitle("Set odometer")
@@ -152,14 +158,23 @@ struct GarageFuelSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Odometer (km)", text: $reading).keyboardType(.decimalPad)
-                    .accessibilityIdentifier("garageFuelOdometerField")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Odometer (km)").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+                    TextField("Odometer (km)", text: $reading).keyboardType(.decimalPad)
+                        .accessibilityIdentifier("garageFuelOdometerField")
+                }
                 if let readingProblem { Text(readingProblem).foregroundStyle(RideTheme.warning) }
-                TextField("Litres", text: $litres).keyboardType(.decimalPad)
-                    .accessibilityIdentifier("garageFuelLitresField")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Litres").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+                    TextField("Litres", text: $litres).keyboardType(.decimalPad)
+                        .accessibilityIdentifier("garageFuelLitresField")
+                }
                 if let litresProblem { Text(litresProblem).foregroundStyle(RideTheme.warning) }
-                TextField("Cost", text: $cost).keyboardType(.decimalPad)
-                    .accessibilityIdentifier("garageFuelCostField")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Cost").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+                    TextField("Cost", text: $cost).keyboardType(.decimalPad)
+                        .accessibilityIdentifier("garageFuelCostField")
+                }
                 if let costProblem { Text(costProblem).foregroundStyle(RideTheme.warning) }
                 Toggle("Full tank", isOn: $full).accessibilityIdentifier("garageFuelFullToggle")
                 DatePicker("Date", selection: $date, displayedComponents: .date)
