@@ -342,4 +342,51 @@ class WaitingPlanAndLocationTests {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun changingRouteStyleBehindSettingsDoesNotTurnGpsBackOn() {
+        val dir = createTempDirectory("settings-gps-").toFile()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val lm = shadowOf(app.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
+        lm.setLocationEnabled(true)
+        lm.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        val clock = ManualClock(initialWallMs = 1_700_000_000_000L)
+        val scope = TestScope(StandardTestDispatcher())
+        val settings = RideSettingsStore(app).apply { update { it.copy(simulationMode = false) } }
+        val tiles = FakeRawRouteEngine.sampleTiles(File(dir, "tiles"))
+        val packs = OfflinePackStore(File(dir, "packs"), catalogueAddress = null, scope = scope)
+        val router = OnDeviceRouter(FakeRoutingPackSource(tiles), FakeRawRouteEngine(), scope)
+        val location = AndroidLocationSource(app, clock).apply { setForeground(true) }
+        val coord = SessionCoordinator(clock)
+        val bike = ScriptedBikeTransport(clock, coord)
+        val recovery = RecoveryStore(File(dir, "rec")) { false }
+        val voice = AndroidVoiceGuide(app, clock, speechSink = { _, _ -> }, stopSink = {})
+        val nav = OwnNavigationController(app, clock, location, router, packs, coord, bike, settings, recovery, voice, scope)
+        try {
+            nav.setRideTabVisible(true)
+            val dest = RideDestination(coordinate = Coordinate.of(28.6100, 77.2050)!!, label = "Fort", provenance = DestinationProvenance.MANUAL)
+            nav.planTo(dest)
+            assertEquals(OwnRidePhase.PREVIEW, nav.ui.value.phase)
+            assertTrue(location.activeOwners.contains(LocationOwner.PLANNING))
+
+            // Open Settings (Ride tab hidden) -> GPS owners must drop to empty.
+            nav.setRideTabVisible(false)
+            assertTrue("Expected no GPS owners while Settings is open, got ${location.activeOwners}", location.activeOwners.isEmpty())
+
+            nav.updateRouteStyle(com.clusternav.core.routing.RouteCurviness.TWISTY, prefersPaved = true)
+            assertTrue("updateRouteStyle behind Settings must not turn GPS back on: ${location.activeOwners}", location.activeOwners.isEmpty())
+
+            nav.updateRoutePreferences(avoidTolls = true, avoidHighways = false)
+            assertTrue("updateRoutePreferences behind Settings must not turn GPS back on: ${location.activeOwners}", location.activeOwners.isEmpty())
+
+            // Closing Settings re-acquires RIDE_TAB and PLANNING because waitingPlan is pending.
+            nav.setRideTabVisible(true)
+            assertTrue(location.activeOwners.contains(LocationOwner.RIDE_TAB))
+            assertTrue(location.activeOwners.contains(LocationOwner.PLANNING))
+        } finally {
+            nav.shutdown()
+            dir.deleteRecursively()
+        }
+    }
 }

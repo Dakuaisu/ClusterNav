@@ -269,6 +269,7 @@ class OwnNavigationController(
     private var pendingRouteCancel: (() -> Unit)? = null
     private var waitingPlan: WaitingPlan? = null
     private var waitingSavedRoute: WaitingSavedRoute? = null
+    private var rideTabHidden: Boolean = false
     private var sampleListenerId: UUID? = null
     private var fixListenerId: UUID? = null
     private var followCamera = FollowCamera()
@@ -412,6 +413,7 @@ class OwnNavigationController(
     }
 
     fun setRideTabVisible(visible: Boolean) {
+        rideTabHidden = !visible
         if (visible) {
             location.acquire(LocationOwner.RIDE_TAB)
             if (waitingPlan != null || waitingSavedRoute != null) {
@@ -439,7 +441,7 @@ class OwnNavigationController(
         val wp = waitingPlan
         val ws = waitingSavedRoute
         if (granted && wp != null) {
-            location.acquire(LocationOwner.PLANNING)
+            if (!rideTabHidden) location.acquire(LocationOwner.PLANNING)
             val sample = location.latestSample.value
             if (sample != null && isUsableForPlanning(sample)) {
                 waitingPlan = null
@@ -451,7 +453,7 @@ class OwnNavigationController(
                 )
             }
         } else if (granted && ws != null) {
-            location.acquire(LocationOwner.PLANNING)
+            if (!rideTabHidden) location.acquire(LocationOwner.PLANNING)
             val sample = location.latestSample.value
             if (sample != null && isUsableForPlanning(sample)) {
                 waitingSavedRoute = null
@@ -773,7 +775,7 @@ class OwnNavigationController(
         if (origin == null && (blockedRoads.isNotEmpty() || overrideContext != null)) {
             val hasPermission = location.hasFinePermission()
             waitingSavedRoute = WaitingSavedRoute(ref, joinsNearest, overrideContext, preserveBlockedRoads)
-            location.acquire(LocationOwner.PLANNING)
+            if (!rideTabHidden) location.acquire(LocationOwner.PLANNING)
             previewFollow = follow
             previewJoinAlong = 0.0
             previewApproach = null
@@ -1537,7 +1539,7 @@ class OwnNavigationController(
             cancelPendingRoute()
             retireOperation()
             waitingPlan = WaitingPlan(destination, stops, savedRouteRef, savedLine, overrideContext, preserveBlockedRoads, inboxItemId)
-            location.acquire(LocationOwner.PLANNING)
+            if (!rideTabHidden) location.acquire(LocationOwner.PLANNING)
             _ui.value = _ui.value.copy(
                 phase = OwnRidePhase.PREVIEW,
                 destination = destination,
@@ -1558,12 +1560,12 @@ class OwnNavigationController(
             return
         }
 
-        location.acquire(LocationOwner.PLANNING)
         val origin = location.latestSample.value?.takeIf(::isUsableForPlanning)?.coordinate
         if (origin == null) {
             cancelPendingRoute()
             retireOperation()
             waitingPlan = WaitingPlan(destination, stops, savedRouteRef, savedLine, overrideContext, preserveBlockedRoads, inboxItemId)
+            if (!rideTabHidden) location.acquire(LocationOwner.PLANNING)
             _ui.value = _ui.value.copy(
                 phase = OwnRidePhase.PREVIEW,
                 destination = destination,
