@@ -183,4 +183,48 @@ class Round3WearTests {
             WearOkayReceiver.okTimeoutMs = prevTimeout
         }
     }
+
+    @Test
+    fun ambientExpiryComputesDeadlineAndSchedulesAlarmInAmbientMode() {
+        val now = 1_700_000_000_000L
+        val fresh = WatchSnapshot(
+            stream = "s1",
+            revision = 1,
+            capturedAtMs = now,
+            scope = WatchScope("r1", 1),
+            symbol = "arrow.turn.up.left",
+            distance = "200 m",
+            guidanceExpiresAtMs = now + 15_000L
+        )
+        assertEquals(now + 15_000L, nextAmbientExpiryAtMs(fresh, now))
+        assertNull(nextAmbientExpiryAtMs(fresh, now + 15_000L))
+        assertNull(nextAmbientExpiryAtMs(fresh.copy(confirmedArrival = true), now))
+
+        val app = RuntimeEnvironment.getApplication() as WearApplication
+        val alarmManager = app.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+        val am = shadowOf(alarmManager)
+        var currentNow = now
+        var expiredCount = 0
+        val scheduler = AmbientExpiryScheduler(
+            alarmManager = alarmManager,
+            handler = android.os.Handler(android.os.Looper.getMainLooper()),
+            nowMs = { currentNow },
+            onExpired = { expiredCount += 1 }
+        )
+        scheduler.update(isAmbient = true, snapshot = fresh)
+        assertEquals(1, am.scheduledAlarms.size)
+        assertEquals(now + 15_000L, am.scheduledAlarms.first().triggerAtMs)
+
+        // Exiting ambient cancels the alarm cleanly.
+        scheduler.update(isAmbient = false, snapshot = fresh)
+        assertTrue("Exiting ambient must cancel expiry alarm", am.scheduledAlarms.isEmpty())
+
+        // Re-entering ambient schedules the alarm; firing invokes onExpired once.
+        scheduler.update(isAmbient = true, snapshot = fresh)
+        val alarm = am.scheduledAlarms.single()
+        currentNow = now + 15_000L
+        alarm.onAlarmListener?.onAlarm()
+        assertEquals(1, expiredCount)
+        assertFalse("Turn must be expired after ambient expiry alarm fires", fresh.guidanceIsFresh(currentNow))
+    }
 }

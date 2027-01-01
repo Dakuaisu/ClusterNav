@@ -29,7 +29,7 @@ class NoOpWatchLink : WatchLink {
 }
 
 object WatchManeuverSymbols {
-    fun symbolFor(maneuver: Maneuver): String = when (maneuver) {
+    fun symbolFor(maneuver: Maneuver): String? = when (maneuver) {
         Maneuver.STRAIGHT -> "arrow.up"
         Maneuver.TURN_LEFT, Maneuver.SHARP_LEFT, Maneuver.KEEP_LEFT, Maneuver.FORK_LEFT, Maneuver.RAMP_LEFT ->
             "arrow.turn.up.left"
@@ -44,6 +44,6 @@ object WatchManeuverSymbols {
             "arrow.triangle.turn.up.right.circle"
         Maneuver.FERRY, Maneuver.FERRY_TRAIN -> "ferry"
         Maneuver.ARRIVAL -> "flag.checkered"
-        Maneuver.UNSUPPORTED -> "arrow.up"
+        Maneuver.UNSUPPORTED -> null
     }
 }

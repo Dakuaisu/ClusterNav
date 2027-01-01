@@ -141,4 +141,44 @@ class WatchCoordinatorTests {
         link.onOkay?.invoke(WatchOkay(realId.toString(), clock.wallNowMs))
         assertEquals(listOf(realId), acked)
     }
+
+    @Test
+    fun unsupportedManeuverShowsNoDirectionAndEmitsNoCue() {
+        val clock = FakeWatchClock()
+        val companion = CompanionCoordinator()
+        val link = FakeWatchLink()
+        WatchCoordinator(
+            companion = companion,
+            clock = clock,
+            currentIncident = { null },
+            acknowledgeCrash = {},
+            link = link
+        )
+        val session = SessionId()
+        val step = GuidanceStep(maneuver = Maneuver.UNSUPPORTED, distanceMetres = 250, roadText = "Unknown", sequence = 1)
+        companion.update(
+            session = session,
+            generation = RouteGeneration(1),
+            snapshot = NavigationSnapshot(
+                session = session,
+                generation = RouteGeneration(1),
+                state = NavigationState.Active,
+                step = step,
+                remainingMetres = 500,
+                remainingSeconds = 60,
+                observedAt = clock.now,
+                measurementAt = clock.now
+            ),
+            now = clock.now,
+            eligible = true,
+            bend = null,
+            calls = emptyList(),
+            weather = emptyList()
+        )
+        val latest = link.updates.last()
+        assertNull("Unsupported maneuver must not send arrow.up or any direction symbol", latest.symbol)
+        assertNull("Unsupported maneuver must not send distance", latest.distance)
+        assertTrue("Unsupported maneuver must not be considered fresh guidance", !latest.guidanceIsFresh(clock.wallNowMs))
+        assertNull("Unsupported maneuver must not emit a haptic cue", WatchCoordinator.cueFor(com.clusternav.core.companion.CompanionFeed.Event.Approach(step)))
+    }
 }

@@ -62,15 +62,16 @@ class WatchCoordinator(
             wallMs + remainingMs
         }
         val arrived = navigation?.state == NavigationState.Arrived
+        val supportedStep = navigation?.step?.takeIf { it.maneuver != Maneuver.UNSUPPORTED }
         val symbol = if (arrived) {
             WatchManeuverSymbols.symbolFor(Maneuver.ARRIVAL)
         } else {
-            navigation?.step?.let { WatchManeuverSymbols.symbolFor(it.maneuver) }
+            supportedStep?.let { WatchManeuverSymbols.symbolFor(it.maneuver) }
         }
         val distance = if (arrived) {
             "Arrived"
         } else {
-            navigation?.step?.let { formatDistance(it.distanceMetres) }
+            supportedStep?.let { formatDistance(it.distanceMetres) }
         }
         val incident = currentIncident()?.let { inc ->
             if (!inc.rehearsal && state.crash?.id == inc.id) {
@@ -175,8 +176,8 @@ class WatchCoordinator(
                     WatchCue.RIGHT
                 Maneuver.ARRIVAL -> WatchCue.MANEUVER
                 Maneuver.STRAIGHT, Maneuver.MERGE, Maneuver.ROUNDABOUT_CLOCKWISE,
-                Maneuver.ROUNDABOUT_COUNTER_CLOCKWISE, Maneuver.FERRY, Maneuver.FERRY_TRAIN,
-                Maneuver.UNSUPPORTED -> WatchCue.MANEUVER
+                Maneuver.ROUNDABOUT_COUNTER_CLOCKWISE, Maneuver.FERRY, Maneuver.FERRY_TRAIN -> WatchCue.MANEUVER
+                Maneuver.UNSUPPORTED -> null
             }
             is CompanionFeed.Event.SharpBendAlert -> WatchCue.SHARP_BEND
             is CompanionFeed.Event.GroupSOS -> WatchCue.GROUP_SOS

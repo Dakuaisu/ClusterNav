@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -46,8 +47,30 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TimeText
+import com.clusternav.core.watch.WatchSnapshot
+import com.clusternav.core.watch.WatchTiming
 import kotlinx.coroutines.delay
 import kotlin.math.ceil
+
+internal fun nextAmbientExpiryAtMs(snapshot: WatchSnapshot?, nowMs: Long): Long? {
+    val s = snapshot ?: return null
+    val guidanceExpiry = if (s.confirmedArrival != true && s.guidanceIsFresh(nowMs)) {
+        s.guidanceExpiresAtMs
+    } else {
+        null
+    }
+    val crashExpiry = if (s.displayCrash(nowMs) != null) {
+        val target = try {
+            Math.addExact(s.capturedAtMs, WatchTiming.MAX_CRASH_DISPLAY_AGE_MS)
+        } catch (_: ArithmeticException) {
+            null
+        }
+        target?.takeIf { it > nowMs }
+    } else {
+        null
+    }
+    return listOfNotNull(guidanceExpiry, crashExpiry).minOrNull()
+}
 
 @Composable
 fun WearRideScreen(
@@ -63,13 +86,22 @@ fun WearRideScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var ambientExpiryTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(isAmbient, snapshot) {
         nowMs = System.currentTimeMillis()
     }
     val displayNowMs = if (isAmbient) {
-        remember(ambientTick, isAmbient, snapshot) { System.currentTimeMillis() }
+        remember(ambientTick, ambientExpiryTick, isAmbient, snapshot) { System.currentTimeMillis() }
     } else {
         nowMs
+    }
+    LaunchedEffect(isAmbient, snapshot, ambientTick, ambientExpiryTick) {
+        if (!isAmbient) return@LaunchedEffect
+        val currentMs = System.currentTimeMillis()
+        val expiryAt = nextAmbientExpiryAtMs(snapshot, currentMs) ?: return@LaunchedEffect
+        val waitMs = (expiryAt - currentMs).coerceAtLeast(0L) + 10L
+        delay(waitMs)
+        ambientExpiryTick += 1
     }
     val hasActiveTickContent = snapshot?.crash != null || snapshot?.guidanceExpiresAtMs != null
     LaunchedEffect(lifecycleOwner, isAmbient, hasActiveTickContent) {
@@ -354,13 +386,14 @@ private fun ManeuverGlyph(
                 path.close()
                 drawPath(path, tint)
             }
-            else -> {
+            "arrow.up" -> {
                 drawLine(tint, Offset(w * 0.5f, h * 0.85f), Offset(w * 0.5f, h * 0.20f), strokeWidth = stroke.width, cap = StrokeCap.Round)
                 path.moveTo(w * 0.28f, h * 0.40f)
                 path.lineTo(w * 0.50f, h * 0.18f)
                 path.lineTo(w * 0.72f, h * 0.40f)
                 drawPath(path, tint, style = stroke)
             }
+            else -> Unit
         }
     }
 }
