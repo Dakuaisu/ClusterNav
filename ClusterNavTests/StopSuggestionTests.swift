@@ -66,6 +66,11 @@ struct StopSuggestionTests {
         #expect(StopSuggestionsView.added(60) == "Adds 1 min, estimated")
     }
 
+    @Test func savedLineDetoursAreNotDescribedAsAppleRoadEstimates() {
+        #expect(StopSuggestionsView.source(followsSavedLine: true).contains("approximation"))
+        #expect(StopSuggestionsView.source(followsSavedLine: false).contains("Apple Maps road estimates"))
+    }
+
     /// Cancellation can arrive before the continuation is installed.
     @Test func aCancelledLegAnswersOnceEvenBeforeTheWaitIsInstalled() {
         let reply = LegTravelReply(), answers = LegTravelAnswers()
