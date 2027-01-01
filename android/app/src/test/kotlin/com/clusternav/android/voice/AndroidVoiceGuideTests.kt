@@ -330,4 +330,38 @@ class AndroidVoiceGuideTests {
             guide.shutdown()
         }
     }
+
+    @Test
+    fun stopSpeakingClearsQueuedNonRouteAnnouncement() {
+        val ctx = ApplicationProvider.getApplicationContext<Application>()
+        val clock = ManualClock()
+        val backend = FakeSpeechBackend(onPlayChime = {})
+        val guide = AndroidVoiceGuide(ctx, clock, backendOverride = backend)
+        try {
+            // Speak first announcement so the guide is busy.
+            assertTrue(guide.announce("First notice", "Primer aviso", aboutRoute = false))
+            Thread.sleep(150)
+            assertEquals(1, backend.spoken.size)
+
+            // Queue a non-route group announcement while the first one is still active.
+            guide.announce("Ravi joined the group.", "Ravi se unió al grupo.", aboutRoute = false)
+
+            // Ending Just ride calls stopSpeaking().
+            guide.stopSpeaking()
+
+            // Later speech finishes; the stale group announcement must NOT play.
+            guide.speakLine("Next ride started", "Siguiente ruta", interrupt = false)
+            Thread.sleep(150)
+            assertEquals(2, backend.spoken.size)
+            val nextId = backend.spoken.last().first
+            backend.listener?.onDone(nextId)
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            Thread.sleep(150)
+
+            val allSpoken = backend.spoken.map { it.second }
+            assertTrue("Queued group message must be dropped by stopSpeaking (spoken=$allSpoken)", allSpoken.none { it.contains("Ravi joined") })
+        } finally {
+            guide.shutdown()
+        }
+    }
 }

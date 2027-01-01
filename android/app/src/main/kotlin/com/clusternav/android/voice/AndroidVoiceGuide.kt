@@ -722,6 +722,7 @@ class AndroidVoiceGuide internal constructor(
             pendingOrSpeakingTurn = false
             activeTurnSequence = null
             isSpeakingAnnouncement = false
+            waitingAnnouncement = null
             lastSpokeAt = clock.now
             if (sink == null) {
                 try {
