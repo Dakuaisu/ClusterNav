@@ -44,7 +44,7 @@ struct VaultDocumentViewer: View {
                 pdfPage = document.index(for: page) + 1
             }
         }
-        .onAppear { show() }
+        .task { await show() }
         .onDisappear { clear() }
         .onChange(of: document == nil) { _, hidden in
             if hidden { clear(); dismiss() }
@@ -119,17 +119,20 @@ struct VaultDocumentViewer: View {
         .accessibilityIdentifier("vaultZoomIn")
     }
 
-    private func show() {
+    private func show() async {
         guard let document else { dismiss(); return }
         do {
-            let data = try model.vault.open(document.id)
-            guard let value = VaultPreview.make(data, contentType: document.contentType) else {
+            let data = try await model.vault.load(document.id)
+            let value = await VaultPreview.prepare(data, contentType: document.contentType)
+            guard !Task.isCancelled, model.vault.state == .unlocked else { return }
+            guard let value else {
                 problem = "The file is damaged or needs a separate password."
                 return
             }
             preview = value
             model.viewingVaultDocument = true
         } catch {
+            guard !Task.isCancelled else { return }
             problem = "The document isn't available. Unlock the vault and try again."
         }
     }

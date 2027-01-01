@@ -16,6 +16,7 @@ final class DocumentVault {
     nonisolated static let maxBytes = 15 * 1_024 * 1_024
     private static let maxIndexBytes = 128 * 1_024
     private static let idleTime: Duration = .seconds(120)
+    private static let activationTime: Duration = .seconds(3)
 
     let folder: URL
     let reminders: VaultExpiryReminders?
@@ -34,6 +35,7 @@ final class DocumentVault {
     @ObservationIgnored private let files: FileManager
     @ObservationIgnored private var key: SymmetricKey?
     @ObservationIgnored private var idle: TimerToken?
+    @ObservationIgnored private var activationDeadline: TimerToken?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var hasSealedFiles = false
     @ObservationIgnored private var deleting = false
@@ -74,20 +76,12 @@ final class DocumentVault {
                 return false
             }
             let candidate = try await keys.key(reason: reason)
-            if generation == attempt, !sceneIsActive {
-                let (activations, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-                pendingActivation = continuation
-                for await _ in activations {
-                    if sceneIsActive { break }
-                }
-                if generation == attempt { pendingActivation = nil }
-            }
-            guard generation == attempt, sceneIsActive, !Task.isCancelled else { return false }
+            guard generation == attempt, !Task.isCancelled else { return false }
             let indexURL = folder.appendingPathComponent("index.sealed")
             let indexExists = sealed.contains { $0.lastPathComponent == indexURL.lastPathComponent }
             let index: Index
             if indexExists {
-                let data = try read(indexURL, limit: Self.maxIndexBytes + 28)
+                let data = try Self.read(indexURL, limit: Self.maxIndexBytes + 28)
                 do {
                     let plain = try VaultCrypto.open(data, using: candidate, id: VaultCrypto.indexID, purpose: .index)
                     index = try JSONDecoder().decode(Index.self, from: plain)
@@ -117,6 +111,11 @@ final class DocumentVault {
             problem = nil
             refreshExpiryReminders()
             touch()
+            // The app stays inactive while the Face ID animation goes away. Waiting for its end
+            // would hold the documents back from the rider who has just proved who they are.
+            if !sceneIsActive {
+                activationDeadline = timers.schedule(after: Self.activationTime) { [weak self] in self?.lock() }
+            }
             return true
         } catch {
             guard generation == attempt, !Task.isCancelled else { return false }
@@ -141,7 +140,11 @@ final class DocumentVault {
 
     func sceneChanged(active: Bool, background: Bool) {
         sceneIsActive = active
-        if active { pendingActivation?.yield(()) }
+        if active {
+            activationDeadline?.cancel()
+            activationDeadline = nil
+            pendingActivation?.yield(())
+        }
         else { clear(preservingPendingUnlock: !background && state != .unlocked) }
     }
 
@@ -155,6 +158,8 @@ final class DocumentVault {
         if !preservingPendingUnlock { invalidateUnlock() }
         idle?.cancel()
         idle = nil
+        activationDeadline?.cancel()
+        activationDeadline = nil
         key = nil
         documents = []
         missingDocuments = []
@@ -178,8 +183,15 @@ final class DocumentVault {
     }
 
     func takeBiometricRebindOffer() async -> Bool {
-        guard state == .unlocked, sceneIsActive else { return false }
+        guard state == .unlocked else { return false }
         let attempt = generation
+        if !sceneIsActive {
+            let (activations, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+            pendingActivation = continuation
+            for await _ in activations where sceneIsActive { break }
+            if generation == attempt { pendingActivation = nil }
+        }
+        guard generation == attempt, state == .unlocked, sceneIsActive, !Task.isCancelled else { return false }
         do {
             let offer = try await keys.takeBiometricRebindOffer()
             return generation == attempt && state == .unlocked && sceneIsActive && offer
@@ -238,7 +250,7 @@ final class DocumentVault {
     func open(_ id: UUID) throws -> Data {
         guard state == .unlocked, let key else { throw VaultError.locked }
         guard let document = documents.first(where: { $0.id == id }), !missingDocuments.contains(id) else { throw VaultError.missing }
-        let sealed = try read(fileURL(id), limit: Self.maxBytes + 28)
+        let sealed = try Self.read(fileURL(id), limit: Self.maxBytes + 28)
         do {
             let plain = try VaultCrypto.open(sealed, using: key, id: id, purpose: .file)
             guard plain.count == document.size else { throw VaultError.corrupt }
@@ -247,6 +259,22 @@ final class DocumentVault {
         } catch {
             throw VaultError.corrupt
         }
+    }
+
+    /// Read and decrypted away from the main thread, which would otherwise stand still for a large scan.
+    func load(_ id: UUID) async throws -> Data {
+        guard state == .unlocked, let key else { throw VaultError.locked }
+        guard let document = documents.first(where: { $0.id == id }), !missingDocuments.contains(id) else { throw VaultError.missing }
+        let attempt = generation, url = fileURL(id)
+        let plain = try await Task.detached(priority: .userInitiated) {
+            let sealed = try Self.read(url, limit: Self.maxBytes + 28)
+            guard let plain = try? VaultCrypto.open(sealed, using: key, id: id, purpose: .file),
+                  plain.count == document.size else { throw VaultError.corrupt }
+            return plain
+        }.value
+        guard generation == attempt, state == .unlocked else { throw VaultError.locked }
+        touch()
+        return plain
     }
 
     func delete(_ id: UUID) throws {
@@ -322,9 +350,9 @@ final class DocumentVault {
         folder.appendingPathComponent(id.uuidString.lowercased() + ".sealed")
     }
 
-    private func read(_ url: URL, limit: Int) throws -> Data {
+    nonisolated private static func read(_ url: URL, limit: Int) throws -> Data {
         do {
-            let attributes = try files.attributesOfItem(atPath: url.path)
+            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
             guard let size = attributes[.size] as? Int, size <= limit else { throw VaultError.tooLarge }
             let data = try Data(contentsOf: url)
             guard data.count <= limit else { throw VaultError.tooLarge }

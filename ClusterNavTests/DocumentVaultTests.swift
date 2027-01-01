@@ -275,49 +275,43 @@ struct DocumentVaultTests {
         #expect(throws: VaultError.locked) { try vault.open(item.id) }
     }
 
-    enum UnlockEvent: CaseIterable { case activate, background, cancel, lock, delete }
+    enum UnlockEvent: CaseIterable { case activate, background, lock, neverActive }
 
+    /// Face ID answers before its own animation has gone and the app is active again.
     @Test(arguments: UnlockEvent.allCases)
-    func earlyFaceIDSuccessWaitsForActivation(_ event: UnlockEvent) async throws {
-        let keys = PausedVaultKeys(), vault = DocumentVault(directory: storage, keys: keys, timers: timers())
-        var result: Bool?
-        let unlocking = Task { result = await vault.unlock(reason: "Open documents") }
-        defer { unlocking.cancel(); vault.lock() }
-        for _ in 0..<1_000 {
-            if await keys.hasRequest { break }
-            await Task.yield()
-        }
-        try #require(await keys.hasRequest)
+    func documentsAppearAsSoonAsFaceIDSucceeds(_ event: UnlockEvent) async throws {
+        let clock = ManualClock(), manual = ManualRideTimers(clock: clock)
+        let keys = PausedVaultKeys(), vault = DocumentVault(directory: storage, keys: keys, timers: manual)
+        let unlocking = Task { await vault.unlock(reason: "Open documents") }
+        defer { vault.lock() }
+        await keys.waitForRequest()
         vault.sceneChanged(active: false, background: false)
         await keys.release()
-        for _ in 0..<1_000 {
-            if await keys.didReturnKey { break }
-            await Task.yield()
-        }
-        try #require(await keys.didReturnKey)
-        #expect(result == nil)
-        #expect(vault.state == .empty && vault.documents.isEmpty)
+        #expect(await unlocking.value)
+        #expect(vault.state == .unlocked, "without waiting for the app to become active")
 
         switch event {
         case .activate:
             vault.sceneChanged(active: true, background: false)
+            manual.advance(by: .seconds(10))
+            #expect(vault.state == .unlocked)
             vault.sceneChanged(active: false, background: false)
-            await Task.yield()
-            #expect(result == nil && vault.state == .empty)
-            vault.sceneChanged(active: true, background: false)
         case .background: vault.sceneChanged(active: false, background: true)
-        case .cancel: unlocking.cancel()
         case .lock: vault.lock()
-        case .delete: try await vault.deleteAll()
+        case .neverActive: manual.advance(by: .seconds(3))
         }
-        for _ in 0..<1_000 where result == nil { await Task.yield() }
-        if event == .activate {
-            #expect(result == true && vault.state == .unlocked)
-        } else {
-            #expect(result == false)
-            vault.sceneChanged(active: true, background: false)
-            #expect(vault.state == .empty && vault.documents.isEmpty)
-        }
+        #expect(vault.state != .unlocked && vault.documents.isEmpty)
+    }
+
+    @Test func aDocumentLoadedWhileTheVaultLocksIsNotHandedOver() async throws {
+        let vault = DocumentVault(directory: storage, keys: FakeVaultKeyStore(), timers: timers())
+        try #require(await vault.unlock(reason: "Open documents"))
+        let item = try vault.add(secret, kind: .licence, title: "Licence", expiry: nil, contentType: .pdf, now: now)
+        #expect(try await vault.load(item.id) == secret)
+        let loading = Task { try await vault.load(item.id) }
+        await Task.yield()
+        vault.lock()
+        await #expect(throws: VaultError.locked) { try await loading.value }
     }
 
     /// A background transition invalidates a pending authentication even after returning.

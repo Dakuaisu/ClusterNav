@@ -220,7 +220,7 @@ scripts/test.sh all    # core, relay and app
 | Suite | Covers |
 | --- | --- |
 | RideCore (615 tests) | Frame encoding against golden vectors from the upstream protocol, write scheduling, route matching, rerouting, roundabouts, ride health, and deterministic replays of route fixtures. |
-| App unit tests (1,303 tests) | The app model on virtual time: route transactions, stops, recovery, history, GPS recaps, voice, and the Apple provider adapter with scripted locations and directions. |
+| App unit tests (1,305 tests) | The app model on virtual time: route transactions, stops, recovery, history, GPS recaps, voice, and the Apple provider adapter with scripted locations and directions. |
 | Relay (113 tests) | The relay itself, and the page for joining from a browser: its codec and keys against vectors shared with the app, the list of riders, sending, positions, notes and working offline. |
 | Open HUD | The C decoder and the app's frames against the protocol's golden vectors. |
 | Offline packs (9 tests) | The scripts that cut, list and check the regions. |
