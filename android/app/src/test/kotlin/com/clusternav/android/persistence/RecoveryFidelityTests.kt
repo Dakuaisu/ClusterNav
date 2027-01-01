@@ -447,4 +447,90 @@ class RecoveryFidelityTests {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun recoveredGpxRideWithBlockedRoadAndNoGpsWaitsForFixInsteadOfLeadingThroughBlock() {
+        val dir = Files.createTempDirectory("rec-blocked-nogps-").toFile()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val lm = shadowOf(app.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
+        lm.setLocationEnabled(true)
+        lm.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        val clock = ManualClock()
+        val scope = TestScope(StandardTestDispatcher())
+        val settings = RideSettingsStore(app).apply { update { it.copy(simulationMode = false, recoveryEnabled = true) } }
+        val tiles = FakeRawRouteEngine.sampleTiles(File(dir, "tiles"))
+        val router = OnDeviceRouter(FakeRoutingPackSource(tiles), FakeRawRouteEngine(), scope)
+        val packs = OfflinePackStore(File(dir, "packs"), catalogueAddress = null, scope = scope)
+        val location = AndroidLocationSource(app, clock).apply { setForeground(true) }
+        val coord = SessionCoordinator(clock)
+        val bike = ScriptedBikeTransport(clock, coord)
+        val recovery = RecoveryStore(File(dir, "recovery"), isEnabled = { settings.settings.value.recoveryEnabled })
+        val heldRoutes = HeldRoutes(File(dir, "held"))
+        val routeLibrary = RouteLibrary(File(dir, "routes"))
+        val voice = AndroidVoiceGuide(app, clock, speechSink = { _, _ -> }, stopSink = {})
+
+        val gpxPts = (0..12).map { i ->
+            Coordinate.of(28.6000 + i * 0.0010, 77.2000 + i * 0.0005)!!
+        }
+        val gpxXml = com.clusternav.core.routing.GPXExport.route("Hill Loop", gpxPts, emptyList(), emptyList())
+        val gpxFile = com.clusternav.core.routing.GPXFile.parse(gpxXml.toByteArray(Charsets.UTF_8))
+        assertEquals(null, routeLibrary.add(gpxFile, "Hill Loop", clock.wallNowMs))
+        val savedId = routeLibrary.routes.value.first().id
+        val ref = com.clusternav.core.session.SavedRouteRef(savedId, reversed = false)
+        val rideId = RideId()
+        val ctx = RideContext.of(
+            id = rideId,
+            itinerary = Itinerary(final = RideDestination(coordinate = gpxPts.last(), label = "Hill Loop", provenance = DestinationProvenance.SAVED)),
+            savedRoute = ref
+        )!!
+        val block = BlockedRoad.of(listOf(gpxPts[2], gpxPts[3]))!!
+        recovery.recordCommitted(ctx, startedAtMs = clock.wallNowMs - 120_000L, nowMs = clock.wallNowMs - 30_000L)
+        heldRoutes.holdActive(rideId, gpxPts, listOf(block), clock.wallNowMs)
+
+        val nav = OwnNavigationController(
+            context = app,
+            clock = clock,
+            location = location,
+            router = router,
+            packs = packs,
+            coordinator = coord,
+            bikeLink = bike,
+            settingsStore = settings,
+            recoveryStore = recovery,
+            voice = voice,
+            scope = scope,
+            routeLibrary = routeLibrary,
+            heldRoutes = heldRoutes
+        )
+        try {
+            assertNull(location.latestSample.value)
+            nav.refreshRecoveryOffer()
+            nav.resumeRecoveryOffer()
+            assertTrue("Recovered GPX ride with blocked road and no GPS must not expose a startable candidate", nav.ui.value.candidates.isEmpty())
+            assertEquals(1, nav.ui.value.blockedRoadsCount)
+            nav.startSelectedRoute()
+            assertFalse("Start must wait for GPS instead of navigating through the blocked road", nav.ui.value.phase == OwnRidePhase.NAVIGATING)
+
+            // Once a GPS fix arrives near the start, rideRoute re-runs with joinFollowedLine and avoids the block.
+            val baseNanos = android.os.SystemClock.elapsedRealtimeNanos() + 2_000_000_000L
+            lm.simulateLocation(
+                com.clusternav.android.navigation.makeGpsLocation(28.6000, 77.2000, clock.wallNowMs, accuracyM = 8f, elapsedNanos = baseNanos)
+            )
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            val deadline = System.currentTimeMillis() + 3_000L
+            while (nav.ui.value.candidates.isEmpty() && nav.ui.value.routeError?.contains("Waiting") != false && System.currentTimeMillis() < deadline) {
+                scope.runCurrent()
+                Thread.sleep(20)
+            }
+            assertTrue(
+                "After GPS arrives, recovery must compute a route avoiding the block (candidates=${nav.ui.value.candidates.size}, err=${nav.ui.value.routeError})",
+                nav.ui.value.candidates.isNotEmpty() &&
+                    !nav.ui.value.candidates.first().line.any { it.distanceTo(gpxPts[2]) < 5.0 }
+            )
+        } finally {
+            nav.shutdown()
+            dir.deleteRecursively()
+        }
+    }
 }

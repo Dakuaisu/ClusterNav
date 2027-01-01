@@ -256,11 +256,19 @@ class OwnNavigationController(
         val inboxItemId: String? = null
     )
 
+    private data class WaitingSavedRoute(
+        val ref: SavedRouteRef,
+        val joinsNearest: Boolean,
+        val overrideContext: RideContext?,
+        val preserveBlockedRoads: Boolean
+    )
+
     private var activeOperation: ActiveRouteOperation? = null
     private var pendingRouteJob: Job? = null
     private var pendingRouteAction: (() -> Unit)? = null
     private var pendingRouteCancel: (() -> Unit)? = null
     private var waitingPlan: WaitingPlan? = null
+    private var waitingSavedRoute: WaitingSavedRoute? = null
     private var sampleListenerId: UUID? = null
     private var fixListenerId: UUID? = null
     private var followCamera = FollowCamera()
@@ -406,7 +414,7 @@ class OwnNavigationController(
     fun setRideTabVisible(visible: Boolean) {
         if (visible) {
             location.acquire(LocationOwner.RIDE_TAB)
-            if (waitingPlan != null) {
+            if (waitingPlan != null || waitingSavedRoute != null) {
                 location.acquire(LocationOwner.PLANNING)
             }
             onLocationPermissionChanged()
@@ -429,12 +437,25 @@ class OwnNavigationController(
             )
         )
         val wp = waitingPlan
+        val ws = waitingSavedRoute
         if (granted && wp != null) {
             location.acquire(LocationOwner.PLANNING)
             val sample = location.latestSample.value
             if (sample != null && isUsableForPlanning(sample)) {
                 waitingPlan = null
                 planTo(wp.destination, wp.stops, wp.savedRouteRef, wp.savedLine, wp.overrideContext, wp.preserveBlockedRoads, wp.inboxItemId)
+            } else {
+                _ui.value = _ui.value.copy(
+                    waitingForLocationPermission = false,
+                    routeError = "Waiting for a GPS position to calculate the route."
+                )
+            }
+        } else if (granted && ws != null) {
+            location.acquire(LocationOwner.PLANNING)
+            val sample = location.latestSample.value
+            if (sample != null && isUsableForPlanning(sample)) {
+                waitingSavedRoute = null
+                rideRoute(ws.ref, ws.joinsNearest, ws.overrideContext, ws.preserveBlockedRoads)
             } else {
                 _ui.value = _ui.value.copy(
                     waitingForLocationPermission = false,
@@ -459,6 +480,7 @@ class OwnNavigationController(
 
     private fun clearWaitingPlan() {
         waitingPlan = null
+        waitingSavedRoute = null
         location.release(LocationOwner.PLANNING)
     }
 
@@ -488,6 +510,11 @@ class OwnNavigationController(
             waitingPlan = null
             planTo(wp.destination, wp.stops, wp.savedRouteRef, wp.savedLine, wp.overrideContext, wp.preserveBlockedRoads, wp.inboxItemId)
         }
+        val ws = waitingSavedRoute
+        if (ws != null && location.hasFinePermission() && isUsableForPlanning(sample)) {
+            waitingSavedRoute = null
+            rideRoute(ws.ref, ws.joinsNearest, ws.overrideContext, ws.preserveBlockedRoads)
+        }
     }
 
     override fun start() {
@@ -512,6 +539,7 @@ class OwnNavigationController(
             )
         }
         waitingPlan = null
+        waitingSavedRoute = null
         location.release(LocationOwner.RIDE_TAB)
         location.release(LocationOwner.PLANNING)
         location.release(LocationOwner.NAVIGATION)
@@ -739,6 +767,40 @@ class OwnNavigationController(
         val side = s.drivingSide.resolved()
         val elev = library.elevation(ref)
         val pins = follow.waypoints
+
+        if (origin == null && (blockedRoads.isNotEmpty() || overrideContext != null)) {
+            val hasPermission = location.hasFinePermission()
+            waitingSavedRoute = WaitingSavedRoute(ref, joinsNearest, overrideContext, preserveBlockedRoads)
+            location.acquire(LocationOwner.PLANNING)
+            previewFollow = follow
+            previewJoinAlong = 0.0
+            previewApproach = null
+            weatherCoordinator?.pause()
+            _ui.value = _ui.value.copy(
+                phase = OwnRidePhase.PREVIEW,
+                destination = dest,
+                stops = emptyList(),
+                candidates = emptyList(),
+                isCalculating = false,
+                waitingForLocationPermission = !hasPermission,
+                routeError = if (hasPermission) {
+                    "Waiting for a GPS position to calculate the route."
+                } else {
+                    "Location permission is needed to find a route from here."
+                },
+                outsideOfflineMap = !packs.hasAnyMap(),
+                activeContext = ctx,
+                blockedRoadsCount = blockedRoads.size,
+                isSimulating = false,
+                routeApproach = null,
+                nearestSkips = null,
+                joinsNearest = joinsNearest,
+                activeElevation = elev,
+                activeWaypoints = pins,
+                savedRoutesLeadingToDestination = emptyList()
+            )
+            return
+        }
 
         val skips = if (!joinsNearest && origin != null) {
             val baseJoin = follow.line.join(origin, progress = null, resuming = false)
