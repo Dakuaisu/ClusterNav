@@ -40,15 +40,6 @@ struct DestinationPicker: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear search")
-                } else {
-                    PasteButton(payloadType: String.self) { strings in
-                        guard let text = strings.first else { return }
-                        Task { @MainActor in model.handleIncoming(text) }
-                    }
-                    .labelStyle(.iconOnly)
-                    .buttonBorderShape(.capsule)
-                    .tint(RideTheme.cobalt)
-                    .accessibilityIdentifier("pasteLinkButton")
                 }
             }
             .font(.body.weight(.medium))
@@ -60,6 +51,12 @@ struct DestinationPicker: View {
         }
         .onChange(of: searchFocused) { _, focused in
             if focused { expandPanel() }
+        }
+        .onChange(of: search.query) { old, new in
+            guard Self.isPastedLink(new, after: old) else { return }
+            search.clear()
+            searchFocused = false
+            model.handleIncoming(new)
         }
 
         let isSearching = !search.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -121,8 +118,15 @@ struct DestinationPicker: View {
         }
 
         if showCoordinates {
-            Section("Coordinates or plus code") {
+            Section("Coordinates, plus code or map link") {
                 VStack(alignment: .leading, spacing: 8) {
+                    PasteButton(payloadType: String.self) { strings in
+                        guard let text = strings.first else { return }
+                        Task { @MainActor in model.handleIncoming(text) }
+                    }
+                    .buttonBorderShape(.capsule)
+                    .tint(RideTheme.cobalt)
+                    .accessibilityIdentifier("pasteLinkButton")
                     HStack {
                         TextField("12.9716, 77.5946 or 7J4VWHC2+VG", text: $pasted)
                             .textInputAutocapitalization(.characters)
@@ -247,6 +251,11 @@ struct DestinationPicker: View {
                 Text("Copy a place from Apple Maps, Google Maps or WhatsApp and paste it here, or use Share → ClusterNav.")
             }
         }
+    }
+
+    /// Arrived in one piece: a link typed by hand must not be taken while it is still being written.
+    static func isPastedLink(_ text: String, after old: String) -> Bool {
+        text.count - old.count >= 8 && (text.contains("https://") || text.contains("http://"))
     }
 
     static func message(for error: DestinationParseError) -> String {

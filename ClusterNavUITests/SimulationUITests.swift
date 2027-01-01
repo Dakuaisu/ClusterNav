@@ -98,8 +98,9 @@ final class SimulationUITests: XCTestCase {
         XCTAssertTrue(resize.waitForExistence(timeout: 5))
         for _ in 0..<3 where resize.value as? String != "Expanded" { resize.tap() }
         let list = app.collectionViews.firstMatch
+        openCoordinates()
         let paste = app.buttons["pasteLinkButton"]
-        XCTAssertTrue(paste.waitForExistence(timeout: 5))
+        XCTAssertTrue(reveal(paste, in: list))
         XCTAssertGreaterThanOrEqual(paste.frame.minX, app.frame.minX)
         XCTAssertLessThanOrEqual(paste.frame.maxX, app.frame.maxX)
         XCTAssertTrue(reveal(app.buttons["coordinatesButton"], in: list))

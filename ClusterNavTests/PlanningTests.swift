@@ -19,6 +19,13 @@ struct PlanningTests {
     }
 
     /// It is a look through a list of turns, not guidance, so it works indoors too.
+    @Test func onlyAPastedLinkIsTakenFromTheSearchField() {
+        #expect(DestinationPicker.isPastedLink("https://maps.app.goo.gl/abc", after: ""))
+        #expect(DestinationPicker.isPastedLink("Lalbagh https://maps.apple.com/?ll=12.95,77.58", after: "Lal"))
+        #expect(!DestinationPicker.isPastedLink("https://m", after: "https://"), "still being typed")
+        #expect(!DestinationPicker.isPastedLink("Lalbagh Botanical Garden", after: ""))
+    }
+
     @Test func aRehearsalNeedsNoPositionButAPreview() {
         let step = GuidanceStep(maneuver: .turnLeft, distanceMetres: 200, sequence: 1)
         h.model.hearRehearsalCue(step)

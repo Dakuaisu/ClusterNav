@@ -33,7 +33,7 @@ To look around without riding, turn on **Ride settings → Advanced and diagnost
 
 ## Where to
 
-- **Ways to pick a place.** Search, the **Home** and **Work** shortcuts, favourites and recents, a long press on the map, coordinates or plus codes, a pasted map link, the Share sheet of another app, or Siri for Home, Work and favourites.
+- **Ways to pick a place.** Search, the **Home** and **Work** shortcuts, favourites and recents, a long press on the map, coordinates or plus codes, a map link pasted into the search field or with **Paste** under **Coordinates**, the Share sheet of another app, or Siri for Home, Work and favourites.
 - **Places without a name.** Hold a finger on the map to pick any point; its name is looked up when there is a connection. With a route open, holding offers **Add as a stop** or **Ride here instead**. It does nothing during a ride.
 - **Favourites.** Use the menu beside a favourite to rename or remove it, or to set it as Home or Work.
 - **Stops on the way.** A trip can have up to eight. Add them when confirming a destination or with **Add stops** in a live preview, and use **Move up**, **Move down** or **Remove** before the ride. Each leg ends at its stop; continuing calculates a fresh route from where you are. A stop added during a ride comes next.
