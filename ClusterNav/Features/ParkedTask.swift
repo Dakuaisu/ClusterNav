@@ -29,6 +29,7 @@ struct PullOverView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Image(systemName: "hand.raised.fill").font(.largeTitle).foregroundStyle(RideTheme.warning).accessibilityHidden(true)
                 Text(title).font(.title2.weight(.bold)).accessibilityAddTraits(.isHeader).accessibilityFocused($isAtTitle)
+                    .accessibilityIdentifier("pullOver")
                 Text("Directions go on meanwhile.").foregroundStyle(.white.opacity(0.85))
             }
             .frame(maxWidth: 520, alignment: .leading)
@@ -58,7 +59,6 @@ struct PullOverView: View {
         .background(Color.black.ignoresSafeArea())
         .environment(\.colorScheme, .dark)
         .onAppear { isAtTitle = true }
-        .accessibilityIdentifier("pullOver")
     }
 }
 
