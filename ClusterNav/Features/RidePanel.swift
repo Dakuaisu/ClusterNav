@@ -89,8 +89,10 @@ struct RidePanel<Content: View, Footer: View>: View {
                 }
         }
         .frame(height: displayedHeight)
+        // Glass alone takes on the colour of the map, most of all over the sea.
+        .background(Color(.systemGroupedBackground).opacity(0.8))
         .clipShape(shape)
-        .glassSurface(shape, tint: Color(.systemBackground).opacity(0.8))
+        .glassSurface(shape, tint: Color(.systemGroupedBackground).opacity(0.8))
         .onChange(of: displayedHeight, initial: true) { _, height in onSettle(height) }
         .onPreferenceChange(RidePanelFooterHeight.self) { footerHeight = $0 }
     }
