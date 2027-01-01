@@ -216,11 +216,14 @@ struct ActiveRideView: View {
                     .accessibilityIdentifier("sharpBend")
             }
             RoadAlertBanner()
-        } else if priority.routeFailure {
+        } else if priority.routeFailure, model.health.directionEligible {
             Label("Couldn't find a new route. Current route kept.", systemImage: "exclamationmark.triangle.fill")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(RideTheme.warning)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
     }
 
@@ -621,8 +624,7 @@ struct ActiveRideView: View {
     private var approach: RouteApproach? { model.health.directionEligible ? model.currentApproach : nil }
 
     private var pausedReason: String {
-        let reason = model.health.items.first(where: { $0.kind == .position })?.message ?? model.health.primary.message
-        return "\(reason) Wait for guidance to become current."
+        model.health.items.first(where: { $0.kind == .position })?.message ?? model.health.primary.message
     }
 
     private var cueDescription: String {
