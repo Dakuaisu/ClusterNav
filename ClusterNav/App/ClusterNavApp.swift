@@ -263,7 +263,9 @@ struct RootView: View {
             },
             set: {
                 guard $0 == nil else { return }
-                if model.showingGroup { model.showingGroup = false } else { model.cancelDestination() }
+                if model.showingGroup { model.showingGroup = false }
+                // Also called once the sheet has closed by itself, when a failed request must stay to be read.
+                else if case .confirming = model.stage { model.cancelDestination() }
             }
         )
     }
