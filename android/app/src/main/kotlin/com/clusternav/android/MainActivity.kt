@@ -1027,6 +1027,9 @@ private fun AppShell(
                             onSetRoadAlertCameras = { container.roadAlerts.setSpeedCameras(it) },
                             onOpenHazardPacks = { sub = SubScreen.HAZARD_PACKS },
                             onOpenCrashSafety = { sub = SubScreen.CRASH_SAFETY },
+                            canToggleSimulation = ownUi.phase == com.clusternav.android.navigation.OwnRidePhase.IDLE &&
+                                !groupState.active &&
+                                !container.googleMapsBridge.isRunning.collectAsStateWithLifecycle().value,
                             onBack = { sub = SubScreen.NONE }
                         )
                     }

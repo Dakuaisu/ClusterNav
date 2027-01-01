@@ -444,4 +444,54 @@ class PolishAndWiringTests {
             c.ownNavigation.stop()
         }
     }
+
+    @Test
+    fun enablingSimulationDuringRealPreviewStillRecordsRealRide() {
+        val app = ctx as ClusterNavApplication
+        val c = app.container
+        Shadows.shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val lm = Shadows.shadowOf(app.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
+        lm.setLocationEnabled(true)
+        lm.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        c.ownNavigation.stop()
+        c.settingsStore.update {
+            it.copy(
+                navigationMode = NavigationMode.OWN_NAVIGATION,
+                simulationMode = false,
+                recordRideHistory = true,
+                recordGpsTracks = true
+            )
+        }
+        val baseNanos = android.os.SystemClock.elapsedRealtimeNanos() + 2_000_000_000L
+        c.locationSource.setForeground(true)
+        c.locationSource.acquire(LocationOwner.PLANNING)
+        lm.simulateLocation(makeGpsLocation(28.6000, 77.2000, c.clock.wallNowMs, accuracyM = 8f, elapsedNanos = baseNanos))
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        val line = com.clusternav.core.routing.RouteLine.of(
+            listOf(Coordinate.of(28.6000, 77.2000)!!, Coordinate.of(28.6100, 77.2050)!!),
+            seconds = 300.0
+        )!!
+        val dest = RideDestination(coordinate = Coordinate.of(28.6100, 77.2050)!!, label = "Fort", provenance = DestinationProvenance.MANUAL)
+        try {
+            c.ownNavigation.planTo(dest, savedLine = line)
+            assertEquals(OwnRidePhase.PREVIEW, c.ownNavigation.ui.value.phase)
+            assertFalse(c.ownNavigation.ui.value.isSimulating)
+
+            // Rider flips simulationMode ON during a real preview, then taps Start.
+            c.settingsStore.update { it.copy(simulationMode = true) }
+            c.ownNavigation.startSelectedRoute()
+            val rideId = c.ownNavigation.ui.value.activeContext?.id
+            assertNotNull(rideId)
+            assertFalse(c.ownNavigation.ui.value.isSimulating)
+            assertTrue("Real ride started after flipping simulationMode must record history", c.historyStore.isRecording)
+            c.trackStore.add(rideId!!, com.clusternav.core.history.TrackPoint(28.6000, 77.2000, c.clock.wallNowMs), c.clock.wallNowMs)
+            c.trackStore.checkpoint(rideId, c.clock.wallNowMs)
+            c.trackStore.awaitPendingWrites()
+            assertNotNull("Real ride started after flipping simulationMode must record GPS track points", c.trackStore.load(rideId))
+        } finally {
+            c.ownNavigation.stop()
+            c.settingsStore.update { it.copy(simulationMode = false) }
+        }
+    }
 }

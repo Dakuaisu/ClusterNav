@@ -720,11 +720,12 @@ class OwnNavigationController(
         ref: SavedRouteRef,
         joinsNearest: Boolean = false,
         overrideContext: RideContext? = null,
-        preserveBlockedRoads: Boolean = false
+        preserveBlockedRoads: Boolean = false,
+        simulated: Boolean = settingsStore.settings.value.simulationMode
     ) {
         if (isRidePhaseActive() || isOtherModeActive()) return
         val s = settingsStore.settings.value
-        if (s.simulationMode) {
+        if (simulated) {
             _ui.value = _ui.value.copy(routeMessage = "Turn off Simulation mode to ride a saved route.")
             return
         }
@@ -993,7 +994,7 @@ class OwnNavigationController(
         val current = _ui.value
         val ref = current.activeContext?.savedRoute ?: return
         if (current.phase != OwnRidePhase.PREVIEW || nearest == current.joinsNearest) return
-        rideRoute(ref, joinsNearest = nearest)
+        rideRoute(ref, joinsNearest = nearest, simulated = current.isSimulating)
     }
 
     fun rideBack() {
@@ -1240,16 +1241,17 @@ class OwnNavigationController(
     }
 
     fun changeStops(stops: List<RideDestination>) {
-        val dest = _ui.value.destination ?: return
-        val saved = _ui.value.activeContext?.savedRoute
+        val current = _ui.value
+        val dest = current.destination ?: return
+        val saved = current.activeContext?.savedRoute
         val cleanStops = stops.take(Itinerary.MAX_STOPS)
         if (cleanStops.isEmpty() && saved != null) {
-            rideRoute(saved, joinsNearest = _ui.value.joinsNearest)
+            rideRoute(saved, joinsNearest = current.joinsNearest, simulated = current.isSimulating)
             return
         }
         previewApproach = null
         previewJoinAlong = 0.0
-        planTo(dest, stops = cleanStops, savedRouteRef = saved)
+        planTo(dest, stops = cleanStops, savedRouteRef = saved, simulated = current.isSimulating)
     }
 
     fun updateRoutePreferences(avoidTolls: Boolean, avoidHighways: Boolean) {
@@ -1265,7 +1267,7 @@ class OwnNavigationController(
             current.activeContext?.savedRoute == null &&
             !current.isSimulating
         ) {
-            planTo(dest, stops = current.stops)
+            planTo(dest, stops = current.stops, simulated = current.isSimulating)
         }
     }
 
@@ -1285,7 +1287,7 @@ class OwnNavigationController(
             current.activeContext?.savedRoute == null &&
             !current.isSimulating
         ) {
-            planTo(dest, stops = current.stops)
+            planTo(dest, stops = current.stops, simulated = current.isSimulating)
         }
     }
 
@@ -1390,7 +1392,8 @@ class OwnNavigationController(
         savedLine: RouteLine? = null,
         overrideContext: RideContext? = null,
         preserveBlockedRoads: Boolean = false,
-        inboxItemId: String? = null
+        inboxItemId: String? = null,
+        simulated: Boolean = settingsStore.settings.value.simulationMode
     ) {
         if (isRidePhaseActive() || isOtherModeActive()) {
             inboxItemId?.let { incomingInbox?.setStatus(it, IncomingStatus.PENDING) }
@@ -1435,7 +1438,7 @@ class OwnNavigationController(
                 )
             }
         }
-        if (s.simulationMode && savedLine == null) {
+        if (simulated && savedLine == null) {
             clearWaitingPlan()
             startSimulationPreview(ctx)
             return
@@ -2400,13 +2403,17 @@ class OwnNavigationController(
                     phase = OwnRidePhase.AT_STOP
                     cancelPendingRoute()
                     retireOperation()
+                    fixture?.stop()
+                    fixture = null
                     weatherCoordinator?.pause()
                     engine = null
                     routeLine = null
                     sessionId = null
                     coordinator.endSession()
                     _ui.value = _ui.value.copy(activeContext = arrival.context, stops = arrival.context.itinerary.stops)
-                    recoveryStore.recordCommitted(arrival.context, rideStartedAtMs, clock.wallNowMs)
+                    if (!_ui.value.isSimulating) {
+                        recoveryStore.recordCommitted(arrival.context, rideStartedAtMs, clock.wallNowMs)
+                    }
                 }
                 ItineraryPolicy.Arrival.Completed -> {
                     phase = OwnRidePhase.ARRIVED
@@ -2414,9 +2421,9 @@ class OwnNavigationController(
                     retireOperation()
                     weatherCoordinator?.pause()
                     location.release(LocationOwner.NAVIGATION)
-                    recoveryStore.clearRide(ctx.id, clock.wallNowMs)
-                    heldRoutes?.clearRide(ctx.id)
                     if (!_ui.value.isSimulating) {
+                        recoveryStore.clearRide(ctx.id, clock.wallNowMs)
+                        heldRoutes?.clearRide(ctx.id)
                         onRideArrived?.invoke(ctx)
                         onRideCompleted?.invoke(ctx, rideStartedAtMs, engine?.progressMetres ?: 0.0)
                     }

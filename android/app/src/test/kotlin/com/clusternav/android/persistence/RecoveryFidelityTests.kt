@@ -533,4 +533,58 @@ class RecoveryFidelityTests {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun simulatedStopDoesNotOverwriteRealRideInRecoveryJournal() {
+        val dir = Files.createTempDirectory("rec-sim-stop-").toFile()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val clock = ManualClock()
+        val scope = TestScope(StandardTestDispatcher())
+        val settings = RideSettingsStore(app).apply { update { it.copy(simulationMode = true, recoveryEnabled = true) } }
+        val tiles = FakeRawRouteEngine.sampleTiles(File(dir, "tiles"))
+        val router = OnDeviceRouter(FakeRoutingPackSource(tiles), FakeRawRouteEngine(), scope)
+        val packs = OfflinePackStore(File(dir, "packs"), catalogueAddress = null, scope = scope)
+        val location = AndroidLocationSource(app, clock).apply { setForeground(true) }
+        val coord = SessionCoordinator(clock)
+        val bike = ScriptedBikeTransport(clock, coord)
+        val recoveryDir = File(dir, "recovery")
+        val recovery = RecoveryStore(recoveryDir, isEnabled = { settings.settings.value.recoveryEnabled })
+        val realCtx = RideContext.of(
+            id = RideId(),
+            itinerary = Itinerary(final = RideDestination(coordinate = Coordinate.of(28.65, 77.25)!!, label = "Real Fort", provenance = DestinationProvenance.MANUAL))
+        )!!
+        recovery.recordCommitted(realCtx, startedAtMs = clock.wallNowMs - 60_000L, nowMs = clock.wallNowMs - 10_000L)
+
+        val voice = AndroidVoiceGuide(app, clock, speechSink = { _, _ -> }, stopSink = {})
+        val nav = OwnNavigationController(app, clock, location, router, packs, coord, bike, settings, recovery, voice, scope)
+        try {
+            val stop = RideDestination(coordinate = Coordinate.of(28.62, 77.22)!!, label = "Demo Stop", provenance = DestinationProvenance.MANUAL)
+            val dest = RideDestination(coordinate = Coordinate.of(28.63, 77.23)!!, label = "Demo End", provenance = DestinationProvenance.MANUAL)
+            nav.planTo(dest, stops = listOf(stop))
+            nav.startSelectedRoute()
+            assertTrue(nav.ui.value.isSimulating)
+
+            val arrived = com.clusternav.core.domain.NavigationSnapshot(
+                session = coord.session!!,
+                generation = com.clusternav.core.domain.RouteGeneration(0),
+                observedAt = clock.now,
+                measurementAt = clock.now,
+                state = com.clusternav.core.domain.NavigationState.Arrived
+            )
+            val method = OwnNavigationController::class.java.getDeclaredMethod(
+                "handleSnapshot",
+                com.clusternav.core.domain.NavigationSnapshot::class.java,
+                com.clusternav.core.guidance.GuidanceEstimate::class.java,
+                com.clusternav.core.guidance.SharpBend::class.java
+            ).apply { isAccessible = true }
+            method.invoke(nav, arrived, null, null)
+
+            assertEquals(OwnRidePhase.AT_STOP, nav.ui.value.phase)
+            val offer = RecoveryStore(recoveryDir) { true }.pendingOffer(clock.wallNowMs)
+            assertEquals("Simulated stop must NOT replace real ride in recovery journal", realCtx.id, offer?.rideId)
+        } finally {
+            nav.shutdown()
+            dir.deleteRecursively()
+        }
+    }
 }

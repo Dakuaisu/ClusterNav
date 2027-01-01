@@ -76,6 +76,7 @@ fun RideSettingsScreen(
     onSetRoadAlertCameras: ((Boolean) -> Unit)? = null,
     onOpenHazardPacks: (() -> Unit)? = null,
     onOpenCrashSafety: (() -> Unit)? = null,
+    canToggleSimulation: Boolean = true,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -304,8 +305,15 @@ fun RideSettingsScreen(
                     ToggleRow("Energy saving", "Reduces map animations while riding.", s.energySaving) {
                         settingsStore.update { it.copy(energySaving = !it.energySaving) }
                     }
-                    ToggleRow("Simulation mode", "Replays a synthetic ~5-minute demo loop.", s.simulationMode) {
-                        settingsStore.update { it.copy(simulationMode = !it.simulationMode) }
+                    ToggleRow(
+                        "Simulation mode",
+                        if (canToggleSimulation) "Replays a synthetic ~5-minute demo loop." else "End the current ride, preview or group first.",
+                        s.simulationMode,
+                        enabled = canToggleSimulation
+                    ) {
+                        if (canToggleSimulation) {
+                            settingsStore.update { it.copy(simulationMode = !it.simulationMode) }
+                        }
                     }
                 }
             }
@@ -384,12 +392,13 @@ private fun ToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
+    enabled: Boolean = true,
     onToggle: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .toggleable(value = checked, role = Role.Switch, onValueChange = { onToggle() }),
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = { onToggle() }),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -397,7 +406,7 @@ private fun ToggleRow(
             Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = checked, onCheckedChange = null)
+        Switch(checked = checked, enabled = enabled, onCheckedChange = null)
     }
 }
 

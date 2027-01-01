@@ -456,7 +456,7 @@ class AppContainer(
 
         ownNavigation.onRideStarted = { ctx ->
             val s = settingsStore.settings.value
-            activeRideSimulated = s.simulationMode || ownNavigation.ui.value.isSimulating
+            activeRideSimulated = ownNavigation.ui.value.isSimulating
             if (!activeRideSimulated) {
                 val nowMs = clock.wallNowMs
                 activeRideId = ctx.id
@@ -511,7 +511,7 @@ class AppContainer(
         }
         ownNavigation.onRideResumed = { ctx, startedAtMs ->
             val s = settingsStore.settings.value
-            activeRideSimulated = s.simulationMode || ownNavigation.ui.value.isSimulating
+            activeRideSimulated = ownNavigation.ui.value.isSimulating
             if (!activeRideSimulated) {
                 activeRideId = ctx.id
                 activeRideArrived = false
@@ -585,7 +585,7 @@ class AppContainer(
         }
         ownNavigation.onFreeRideStarted = { rideId, startedAtMs, recording ->
             val s = settingsStore.settings.value
-            activeRideSimulated = s.simulationMode || ownNavigation.ui.value.isSimulating
+            activeRideSimulated = ownNavigation.ui.value.isSimulating
             if (recording && !activeRideSimulated) {
                 activeRideId = rideId
                 activeRideArrived = false
