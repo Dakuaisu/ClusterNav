@@ -93,14 +93,14 @@ struct VaultView: View {
                 switch model.vault.state {
                 case .empty, .locked:
                     Section {
-                        Text("Documents stay only on this phone and are not in a backup. A new or reset phone won't have them.")
-                        Text("Locks after 2 minutes without interaction and when the app becomes inactive. Removing the phone's passcode makes copies unreadable.")
-                            .font(.footnote).foregroundStyle(.secondary)
                         if !model.vault.deletionNeedsRetry {
                             Button("Unlock documents", systemImage: "lock.open") { unlock() }
                                 .accessibilityFocused($unlockFocused)
                                 .accessibilityIdentifier("vaultUnlockButton")
                         }
+                        Text("Documents stay only on this phone and are not in a backup. A new or reset phone won't have them.")
+                        Text("Locks after 2 minutes without interaction and when the app becomes inactive. Removing the phone's passcode makes copies unreadable.")
+                            .font(.footnote).foregroundStyle(.secondary)
                     }
                 case .keyLost:
                     Section {

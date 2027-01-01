@@ -60,6 +60,12 @@ struct BikeView: View {
                         }
                     } else {
                         VStack(spacing: 12) {
+                            Image(systemName: searching ? "antenna.radiowaves.left.and.right" : BikeSymbol.filled)
+                                .font(.system(size: 44, weight: .semibold))
+                                .foregroundStyle(searching ? RideTheme.cobalt : RideTheme.warning)
+                                .symbolEffect(.variableColor.iterative, isActive: searching)
+                                .frame(width: 104, height: 104)
+                                .background((searching ? RideTheme.cobalt : RideTheme.warning).opacity(0.14), in: Circle())
                             Text(Self.connectionStatus(model.bike.state, authorization: CBManager.authorization))
                                 .font(.title3.weight(.semibold))
                                 .multilineTextAlignment(.center)
@@ -70,12 +76,6 @@ struct BikeView: View {
                                 Text("No bikes found. Turn the ignition on, stay close and scan again.")
                                     .font(.footnote).foregroundStyle(.secondary)
                             }
-                            Image(systemName: searching ? "antenna.radiowaves.left.and.right" : BikeSymbol.filled)
-                                .font(.system(size: 44, weight: .semibold))
-                                .foregroundStyle(searching ? RideTheme.cobalt : RideTheme.warning)
-                                .symbolEffect(.variableColor.iterative, isActive: searching)
-                                .frame(width: 104, height: 104)
-                                .background((searching ? RideTheme.cobalt : RideTheme.warning).opacity(0.14), in: Circle())
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
@@ -167,8 +167,6 @@ struct BikeView: View {
                     }
                 }
 
-                ParkedBikeSection()
-
                 Section {
                     NavigationLink {
                         GarageView().parkedTask("Pull over to open the garage") { model.selectedTab = .ride }
@@ -176,7 +174,15 @@ struct BikeView: View {
                         Label("Garage", systemImage: "wrench.and.screwdriver")
                     }
                     .accessibilityIdentifier("garageLink")
+                    NavigationLink {
+                        VaultView().parkedTask("Pull over to open your documents") { model.selectedTab = .ride }
+                    } label: {
+                        Label("Documents", systemImage: "doc.text")
+                    }
+                    .accessibilityIdentifier("documentsLink")
                 }
+
+                ParkedBikeSection()
 
                 Section {
                     NavigationLink {

@@ -11,11 +11,7 @@ final class VaultNavigationUITests: XCTestCase {
         let bike = app.buttons["Bike"]
         XCTAssertTrue(bike.waitForExistence(timeout: 20))
         bike.tap()
-        let garage = app.buttons["garageLink"]
-        for _ in 0..<5 where !garage.isHittable { app.swipeUp() }
-        XCTAssertTrue(garage.waitForExistence(timeout: 10))
-        garage.tap()
-        let documents = app.buttons["garageDocumentsLink"]
+        let documents = app.buttons["documentsLink"]
         for _ in 0..<5 where !documents.isHittable { app.swipeUp() }
         XCTAssertTrue(documents.waitForExistence(timeout: 10))
         documents.tap()
@@ -68,11 +64,7 @@ final class VaultNavigationUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["Bike"].waitForExistence(timeout: 20))
         app.buttons["Bike"].tap()
-        let garage = app.buttons["garageLink"]
-        for _ in 0..<10 where !garage.isHittable { app.swipeUp() }
-        XCTAssertTrue(garage.isHittable)
-        garage.tap()
-        let documents = app.buttons["garageDocumentsLink"]
+        let documents = app.buttons["documentsLink"]
         for _ in 0..<10 where !documents.isHittable { app.swipeUp() }
         XCTAssertTrue(documents.isHittable)
         documents.tap()
