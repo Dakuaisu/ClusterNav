@@ -290,7 +290,7 @@ private struct RouteChoice: View {
         Section {
             if let selected = model.routeOptions.first(where: { $0.id == model.selectedRouteID }) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Selected: \(Format.duration(selected.expectedSeconds)) estimated · \(Format.distance(selected.distanceMetres)) estimated")
+                    Text("Selected: \(Format.duration(selected.expectedSeconds)) · \(Format.distance(selected.distanceMetres)), estimated")
                         .font(.headline)
                         .accessibilityIdentifier("selectedRouteSummary")
                     Text(source(for: selected))
@@ -373,8 +373,11 @@ private struct RouteChoice: View {
         } else if model.weather.isLoading {
             Section { ProgressView("Checking weather…").accessibilityIdentifier("weatherPreviewLoading") }
         } else if model.weather.isUnavailable {
-            Section { Label("Weather is unavailable right now.", systemImage: "cloud.slash")
-                .accessibilityIdentifier("weatherPreviewUnavailable") }
+            Section {
+                Label("Weather is unavailable right now.", systemImage: "cloud.slash")
+                    .accessibilityIdentifier("weatherPreviewUnavailable")
+                Button("Try again") { model.refreshWeather() }.accessibilityIdentifier("weatherRetryButton")
+            }
         }
 
         if pending.savedRoute != nil, let skips = model.nearestSkips {
