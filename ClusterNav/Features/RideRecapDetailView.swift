@@ -64,7 +64,7 @@ struct RideRecapDetailView: View {
                                 .recapMapInset()
                         }
                         if geometry.segments.count > 1 {
-                            Text("Separate lines and points show the recorded segments; gaps are not connected.")
+                            Text("GPS was lost during this ride, so the line has gaps.")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
@@ -77,7 +77,7 @@ struct RideRecapDetailView: View {
                             average: speeds.averageKmh.map { String(format: "%.1f km/h", $0) } ?? "Not recorded",
                             maximum: speeds.maximumKmh.map { String(format: "%.1f km/h", $0) } ?? "Not recorded")
                             .recapCard()
-                        Text("Distance is estimated from GPS within each segment, not the bike's odometer. Elapsed time includes stops. Average speed is the mean of recorded speed samples, including recorded stops, not a time-weighted moving average. An unfinished or incomplete track may be missing part of the ride.")
+                        Text("Distance is estimated from GPS, not the bike's odometer. Time and average speed include stops. An incomplete recording may be missing part of the ride.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -502,7 +502,7 @@ private struct RideRecapExportSheet: View {
                                  : "No recorded GPS points are available to share.")
                                 .foregroundStyle(.secondary)
                         } else {
-                            RideRecapMap(geometry: preview.geometry)
+                            RideRecapMap(geometry: preview.geometry, endsHidden: preview.hidesEnds)
                                 .recapMapInset()
                         }
                         LabeledContent("Points in the file", value: "\(preview.track.pointCount) of \(track.pointCount)")

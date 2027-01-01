@@ -106,6 +106,7 @@ struct RideRecapGeometry: Equatable {
 
 struct RideRecapMap: View {
     let geometry: RideRecapGeometry
+    var endsHidden = false
     @State private var position: MapCameraPosition = .automatic
 
     var body: some View {
@@ -190,10 +191,6 @@ struct RideRecapMap: View {
 
     private var summary: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("\(pointCount) visible \(pointCount == 1 ? "point" : "points") · \(geometry.segments.count) \(geometry.segments.count == 1 ? "segment" : "segments")")
-            if geometry.segments.count > 1 {
-                Text("\(geometry.segments.count - 1) gaps between recorded segments. The lines are not connected across gaps.")
-            }
             if pointCount > 1 {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) {
@@ -210,8 +207,8 @@ struct RideRecapMap: View {
     }
 
     @ViewBuilder private var pointLegend: some View {
-        Label("First visible", systemImage: "circle.fill")
-        Label("Last visible", systemImage: "square.fill")
+        Label(endsHidden ? "First shown" : "Start", systemImage: "circle.fill")
+        Label(endsHidden ? "Last shown" : "End", systemImage: "square.fill")
     }
 
     private var fitButton: some View {
