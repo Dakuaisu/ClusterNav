@@ -117,7 +117,7 @@ object GoogleMapsNotificationParser {
     private val ordinalExitRegex = Regex("""\b(\d+)(?:st|nd|rd|th)?\s+exit\b""", RegexOption.IGNORE_CASE)
     private val wordOrdinalExitRegex = Regex("""\b(first|second|third|fourth|fifth|sixth|seventh|eighth)\s+exit\b""", RegexOption.IGNORE_CASE)
     private val roadSeparatorRegex = Regex("""\s+(?:onto|for|toward|towards|via|to stay on|to merge onto|on(?!\s+(?:the|your)\b|\s+(?:left|right)\s*$))\s+(.+)$""", RegexOption.IGNORE_CASE)
-    private val secondaryClauseRegex = Regex("""(?:(?:,|;|\.|·|•|\r?\n)\s*then|\s+and\s+then)\b[\s\S]*$""", RegexOption.IGNORE_CASE)
+    private val secondaryClauseRegex = Regex("""(?:(?:,|;|\.|·|•|\r?\n)\s*then|\s+(?:and\s+)?then)\b[\s\S]*$""", RegexOption.IGNORE_CASE)
     private val roadNameStripRegex = Regex("""\s(?:onto|for|towards?|on to|to stay on|via|to merge onto|(?:on|at|to)(?!\s+(?:the|your)\b|\s+(?:left|right)\s*$))\s""", RegexOption.IGNORE_CASE)
     private val compassDepartureRegex = Regex("""^head\s+(?:north(?:[\s-]?(?:east|west))?|south(?:[\s-]?(?:east|west))?|east|west|ne|nw|se|sw|n|s|e|w)(?:\b|$)|^head\s+(?:on|onto|toward|towards|via|to)\b""", RegexOption.IGNORE_CASE)
     private val leftWordRegex = Regex("""\bleft\b""", RegexOption.IGNORE_CASE)

@@ -433,4 +433,33 @@ class GoogleMapsNotificationParserTests {
         ) as GoogleMapsParseResult.Turn
         assertEquals(Maneuver.TURN_LEFT, headRd.parsed.step?.maneuver)
     }
+
+    @Test
+    fun bareThenClauseDoesNotTurnLeftIntoArrival() {
+        val left = GoogleMapsNotificationParser.parse(
+            maps(title = "200 m", text = "Turn left onto Main St then destination will be on the right"),
+            DrivingSide.LEFT,
+            ist
+        ) as GoogleMapsParseResult.Turn
+        assertEquals(NavigationState.Active, left.parsed.state)
+        assertEquals(Maneuver.TURN_LEFT, left.parsed.step?.maneuver)
+        assertEquals("Main St", left.parsed.step?.roadText)
+
+        val zeroMetres = GoogleMapsNotificationParser.parse(
+            maps(title = "0 m", text = "Turn left onto Main St then destination will be on the right"),
+            DrivingSide.LEFT,
+            ist
+        ) as GoogleMapsParseResult.Turn
+        assertEquals(NavigationState.Active, zeroMetres.parsed.state)
+        assertEquals(Maneuver.TURN_LEFT, zeroMetres.parsed.step?.maneuver)
+        assertEquals("Main St", zeroMetres.parsed.step?.roadText)
+
+        val athens = GoogleMapsNotificationParser.parse(
+            maps(title = "200 m", text = "Turn left onto Athens Rd"),
+            DrivingSide.LEFT,
+            ist
+        ) as GoogleMapsParseResult.Turn
+        assertEquals(Maneuver.TURN_LEFT, athens.parsed.step?.maneuver)
+        assertEquals("Athens Rd", athens.parsed.step?.roadText)
+    }
 }
