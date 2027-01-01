@@ -36,6 +36,7 @@ class WearCompanionModel(
 
     private val inbox = WatchInbox()
     private val crashHaptics = WatchCrashHapticState()
+    private var lastAlertedCrashId: String? = null
 
     init {
         transport.onMessage = { receive(it) }
@@ -74,7 +75,8 @@ class WearCompanionModel(
         if (previous?.crash?.id != updated?.crash?.id) {
             _actionMessage.value = null
         }
-        if (previous?.crash != null && updated?.crash == null) {
+        if (updated != null && updated.crash == null) {
+            lastAlertedCrashId = null
             onClearBackgroundAlert?.invoke()
         }
         if (previous?.scope != null && updated?.scope == null) {
@@ -88,7 +90,11 @@ class WearCompanionModel(
                 updated.crash?.id != previous?.crash?.id &&
                 updated.displayCrash(now) != null
             ) {
-                onBackgroundAlert?.invoke(WatchCue.CRASH, updated)
+                val crashId = updated.crash?.id
+                if (crashId != null && crashId != lastAlertedCrashId) {
+                    lastAlertedCrashId = crashId
+                    onBackgroundAlert?.invoke(WatchCue.CRASH, updated)
+                }
                 play(WatchHaptic.CRASH)
             }
             return
@@ -96,7 +102,13 @@ class WearCompanionModel(
         if (cue == WatchCue.STOPPED) {
             navigation.stop()
         }
-        if ((cue == WatchCue.CRASH || cue == WatchCue.GROUP_SOS) && updated != null) {
+        if (cue == WatchCue.CRASH && updated != null) {
+            val crashId = updated.displayCrash(now)?.id ?: updated.crash?.id
+            if (crashId != null && crashId != lastAlertedCrashId) {
+                lastAlertedCrashId = crashId
+                onBackgroundAlert?.invoke(cue, updated)
+            }
+        } else if (cue == WatchCue.GROUP_SOS && updated != null) {
             onBackgroundAlert?.invoke(cue, updated)
         }
         val pattern = cue.haptic(navigationActive = navigation.isActive) ?: return

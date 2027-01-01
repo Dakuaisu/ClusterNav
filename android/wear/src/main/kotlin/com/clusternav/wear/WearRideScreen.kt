@@ -2,7 +2,6 @@ package com.clusternav.wear
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -65,8 +63,13 @@ fun WearRideScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(ambientTick) {
+    LaunchedEffect(isAmbient, snapshot) {
         nowMs = System.currentTimeMillis()
+    }
+    val displayNowMs = if (isAmbient) {
+        remember(ambientTick, isAmbient, snapshot) { System.currentTimeMillis() }
+    } else {
+        nowMs
     }
     val hasActiveTickContent = snapshot?.crash != null || snapshot?.guidanceExpiresAtMs != null
     LaunchedEffect(lifecycleOwner, isAmbient, hasActiveTickContent) {
@@ -89,7 +92,7 @@ fun WearRideScreen(
                     .background(Color.Black),
                 contentAlignment = Alignment.Center
             ) {
-                val crash = snapshot?.displayCrash(nowMs)
+                val crash = snapshot?.displayCrash(displayNowMs)
                 Column(
                     modifier = Modifier.offset(x = shiftX.dp, y = shiftY.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -97,7 +100,7 @@ fun WearRideScreen(
                 ) {
                     if (crash != null) {
                         Text("Possible crash", color = Color.White, fontWeight = FontWeight.Bold)
-                    } else if (snapshot != null && snapshot!!.guidanceIsFresh(nowMs)) {
+                    } else if (snapshot != null && snapshot!!.guidanceIsFresh(displayNowMs)) {
                         Text(
                             text = snapshot!!.distance.orEmpty(),
                             color = Color.White,
@@ -121,7 +124,12 @@ fun WearRideScreen(
         val scrollState = rememberScrollState()
         val rotaryFocus = remember { FocusRequester() }
         LaunchedEffect(isAmbient) {
-            if (!isAmbient) runCatching { rotaryFocus.requestFocus() }
+            if (!isAmbient) {
+                try {
+                    rotaryFocus.requestFocus()
+                } catch (_: Exception) {
+                }
+            }
         }
         AppScaffold(timeText = { TimeText() }) {
             ScreenScaffold(scrollState = scrollState) { contentPadding ->
@@ -132,8 +140,6 @@ fun WearRideScreen(
                             behavior = RotaryScrollableDefaults.behavior(scrollState),
                             focusRequester = rotaryFocus
                         )
-                        .focusRequester(rotaryFocus)
-                        .focusable()
                         .verticalScroll(scrollState)
                         .padding(contentPadding)
                         .padding(horizontal = 16.dp, vertical = 12.dp),

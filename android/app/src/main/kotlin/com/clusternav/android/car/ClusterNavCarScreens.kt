@@ -234,7 +234,9 @@ class CarTemplateSurface(
                 dismissCurrentAlert()
                 showNextAlertIfIdle()
             }
-            rootScreen?.invalidate()
+            if (carContext.carAppApiLevel < 5) {
+                rootScreen?.invalidate()
+            }
             return
         }
         if (hiddenCrashId != null && hiddenCrashId != alert.id) {
@@ -242,13 +244,13 @@ class CarTemplateSurface(
         }
         if (hiddenCrashId == alert.id) {
             activeCrashNotice = alert.text
-            rootScreen?.invalidate()
+            if (carContext.carAppApiLevel < 5) {
+                rootScreen?.invalidate()
+            }
             return
         }
         if (showingCrashId == alert.id && showingCrashText == alert.text) return
-        if (showingCrashId == alert.id && showingAlertId != null) {
-            dismissCurrentAlert()
-        } else {
+        if (showingCrashId != alert.id) {
             alertQueue.interruptCurrent()
             dismissCurrentAlert()
         }
@@ -259,7 +261,9 @@ class CarTemplateSurface(
         showingAlertUrgent = true
         showingAlertIsGroupSos = false
         activeCrashNotice = alert.text
-        rootScreen?.invalidate()
+        if (carContext.carAppApiLevel < 5) {
+            rootScreen?.invalidate()
+        }
 
         if (carContext.carAppApiLevel < 5) {
             val hasCountdown = LEGACY_COUNTDOWN_REGEX.containsMatchIn(alert.text)
@@ -320,6 +324,8 @@ class CarTemplateSurface(
             showingCrashId = null
             showingCrashText = null
             showingAlertUrgent = false
+            showingAlertIsGroupSos = false
+            showNextAlertIfIdle()
         }
     }
 
@@ -328,48 +334,50 @@ class CarTemplateSurface(
     }
 
     private fun showNextAlertIfIdle() {
-        if (showingCrashId != null || showingAlertId != null) return
-        val next = alertQueue.next() ?: return
-        if (carContext.carAppApiLevel < 5) {
-            runCatching { CarToast.makeText(carContext, next.text, CarToast.LENGTH_LONG).show() }
-            alertQueue.finishCurrent()
-            return
-        }
-        val alertId = nextAlertId++
-        showingAlertId = alertId
-        showingAlertUrgent = next.urgent
-        showingAlertIsGroupSos = next.isGroupSOS
-        val duration = if (next.urgent) 10_000L else 6_000L
-        val carAlert = Alert.Builder(alertId, CarText.create(next.text), duration)
-            .setCallback(object : AlertCallback {
-                override fun onCancel(reason: Int) {
-                    if (showingAlertId == alertId) {
-                        showingAlertId = null
-                        showingAlertUrgent = false
-                        showingAlertIsGroupSos = false
-                        alertQueue.finishCurrent()
-                        showNextAlertIfIdle()
+        while (showingCrashId == null && showingAlertId == null) {
+            val next = alertQueue.next() ?: return
+            if (carContext.carAppApiLevel < 5) {
+                runCatching { CarToast.makeText(carContext, next.text, CarToast.LENGTH_LONG).show() }
+                alertQueue.finishCurrent()
+                return
+            }
+            val alertId = nextAlertId++
+            showingAlertId = alertId
+            showingAlertUrgent = next.urgent
+            showingAlertIsGroupSos = next.isGroupSOS
+            val duration = if (next.urgent) 10_000L else 6_000L
+            val carAlert = Alert.Builder(alertId, CarText.create(next.text), duration)
+                .setCallback(object : AlertCallback {
+                    override fun onCancel(reason: Int) {
+                        if (showingAlertId == alertId) {
+                            showingAlertId = null
+                            showingAlertUrgent = false
+                            showingAlertIsGroupSos = false
+                            alertQueue.finishCurrent()
+                            showNextAlertIfIdle()
+                        }
                     }
-                }
 
-                override fun onDismiss() {
-                    if (showingAlertId == alertId) {
-                        showingAlertId = null
-                        showingAlertUrgent = false
-                        showingAlertIsGroupSos = false
-                        alertQueue.finishCurrent()
-                        showNextAlertIfIdle()
+                    override fun onDismiss() {
+                        if (showingAlertId == alertId) {
+                            showingAlertId = null
+                            showingAlertUrgent = false
+                            showingAlertIsGroupSos = false
+                            alertQueue.finishCurrent()
+                            showNextAlertIfIdle()
+                        }
                     }
-                }
-            })
-            .build()
-        try {
-            appManager.showAlert(carAlert)
-        } catch (_: Exception) {
-            showingAlertId = null
-            showingAlertUrgent = false
-            showingAlertIsGroupSos = false
-            alertQueue.finishCurrent()
+                })
+                .build()
+            try {
+                appManager.showAlert(carAlert)
+                return
+            } catch (_: Exception) {
+                showingAlertId = null
+                showingAlertUrgent = false
+                showingAlertIsGroupSos = false
+                alertQueue.finishCurrent()
+            }
         }
     }
 

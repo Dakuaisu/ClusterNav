@@ -6,7 +6,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
 
 class WearNavigationSession(
-    private val onActiveChanged: (Boolean) -> Unit = {}
+    private val onActiveChanged: (Boolean) -> Unit = {},
+    private val onStartSession: ((String) -> Boolean)? = null,
+    private val onStopSession: (() -> Unit)? = null
 ) {
     enum class Status { STOPPED, ACTIVE }
 
@@ -24,15 +26,29 @@ class WearNavigationSession(
 
     fun start() {
         if (_status.value == Status.ACTIVE) return
-        _activeSessionId.value = UUID.randomUUID().toString()
+        val sessionId = UUID.randomUUID().toString()
+        _activeSessionId.value = sessionId
         _status.value = Status.ACTIVE
-        onActiveChanged(true)
+        if (onStartSession != null) {
+            if (!onStartSession.invoke(sessionId)) {
+                if (_activeSessionId.value == sessionId) {
+                    _activeSessionId.value = null
+                    _status.value = Status.STOPPED
+                }
+            }
+        } else {
+            onActiveChanged(true)
+        }
     }
 
     fun stop() {
         if (_status.value == Status.STOPPED && _activeSessionId.value == null) return
         _activeSessionId.value = null
         _status.value = Status.STOPPED
-        onActiveChanged(false)
+        if (onStopSession != null) {
+            onStopSession.invoke()
+        } else {
+            onActiveChanged(false)
+        }
     }
 }

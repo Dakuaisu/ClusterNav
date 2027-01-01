@@ -31,9 +31,8 @@ class WearDataListenerService : WearableListenerService() {
             for (event in dataEvents) {
                 if (event.type == DataEvent.TYPE_CHANGED && event.dataItem.uri.path == PATH_SNAPSHOT) {
                     val data = event.dataItem.data ?: continue
-                    val nodeId = event.dataItem.uri.host?.takeIf { it.isNotBlank() }
                     WatchCodec.decode(data)?.let { msg ->
-                        app.container.transport.deliverMessage(msg, nodeId)
+                        app.container.transport.deliverMessage(msg, sourceNodeId = null)
                     }
                 }
             }
@@ -97,12 +96,20 @@ class PlayServicesWearTransport(context: Context) :
         if (started) return
         try {
             capabilityClient.addListener(this, WearDataListenerService.PHONE_CAPABILITY)
+                .addOnFailureListener {
+                    started = false
+                    reachableNodes = emptyList()
+                    lastSenderNodeId = null
+                    mainHandler.post { onReachability?.invoke(false) }
+                }
             started = true
             refreshNodes()
             hydrateLatestSnapshot()
         } catch (_: Exception) {
             started = false
-            mainHandler.post { onReachability?.invoke(lastSenderNodeId != null) }
+            reachableNodes = emptyList()
+            lastSenderNodeId = null
+            mainHandler.post { onReachability?.invoke(false) }
         }
     }
 

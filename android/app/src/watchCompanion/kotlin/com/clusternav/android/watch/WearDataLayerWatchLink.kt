@@ -51,7 +51,7 @@ class WearDataLayerWatchLink(context: Context) :
                 }
             capabilityClient.addListener(this, WATCH_CAPABILITY)
                 .addOnFailureListener {
-                    runCatching { refreshNodes() }
+                    refreshNodes()
                 }
         } catch (_: Exception) {
             started = false
@@ -140,7 +140,9 @@ class WearDataLayerWatchLink(context: Context) :
                 for (nodeId in resolved) {
                     try {
                         messageClient.sendMessage(nodeId, path, bytes)
+                            .addOnFailureListener { refreshNodes() }
                     } catch (_: Exception) {
+                        refreshNodes()
                     }
                 }
             }
@@ -149,7 +151,9 @@ class WearDataLayerWatchLink(context: Context) :
         for (nodeId in nodes) {
             try {
                 messageClient.sendMessage(nodeId, path, bytes)
+                    .addOnFailureListener { refreshNodes() }
             } catch (_: Exception) {
+                refreshNodes()
             }
         }
     }

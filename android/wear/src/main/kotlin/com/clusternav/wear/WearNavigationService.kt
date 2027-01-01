@@ -11,7 +11,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -26,6 +30,7 @@ import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.Wearable
 
 class WearNavigationService : Service() {
+    private var boundSessionId: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -51,50 +56,73 @@ class WearNavigationService : Service() {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(openIntent)
 
-        runCatching {
+        try {
             OngoingActivity.Builder(this, ONGOING_NOTIFICATION_ID, builder)
                 .setStaticIcon(android.R.drawable.ic_menu_compass)
                 .setTouchIntent(openIntent)
                 .setStatus(Status.Builder().addTemplate("ClusterNav active").build())
                 .build()
                 .apply(this)
+        } catch (_: Exception) {
+        }
+        val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        } else {
+            0
         }
         val started = try {
             ServiceCompat.startForeground(
                 this,
                 ONGOING_NOTIFICATION_ID,
                 builder.build(),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                fgsType
             )
             true
         } catch (_: Exception) {
             false
         }
-        val app = application as? WearApplication
+        val nav = (application as? WearApplication)?.container?.navigation
+        val sessionId = intent?.getStringExtra(EXTRA_SESSION_ID)
         if (!started) {
-            app?.container?.navigation?.stop()
+            if (sessionId == null || nav?.activeSessionId == sessionId) {
+                nav?.stop()
+            }
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        if (intent?.action == ACTION_STOP || app?.container?.navigation?.isActive != true) {
-            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-            stopSelf(startId)
+        if (intent?.action == ACTION_STOP || nav?.isActive != true) {
+            if (nav?.isActive != true || boundSessionId == null || sessionId == null || boundSessionId == sessionId) {
+                boundSessionId = null
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                stopSelf(startId)
+            }
             return START_NOT_STICKY
         }
+        if (sessionId != null && nav.activeSessionId != sessionId) {
+            return START_NOT_STICKY
+        }
+        boundSessionId = sessionId
         return START_NOT_STICKY
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        (application as? WearApplication)?.container?.navigation?.stop()
+        val nav = (application as? WearApplication)?.container?.navigation
+        val currentBound = boundSessionId
+        if (currentBound != null && nav?.activeSessionId == currentBound) {
+            nav.stop()
+        }
+        boundSessionId = null
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf(startId)
     }
 
     override fun onDestroy() {
         val nav = (application as? WearApplication)?.container?.navigation
-        if (nav?.isActive == true) {
+        val currentBound = boundSessionId
+        if (currentBound != null && nav?.activeSessionId == currentBound) {
             nav.stop()
         }
+        boundSessionId = null
         super.onDestroy()
     }
 
@@ -104,11 +132,13 @@ class WearNavigationService : Service() {
         const val ONGOING_CHANNEL_ID = "wear_ride_ongoing"
         const val ALERT_CHANNEL_ID = "wear_ride_alerts"
         const val ONGOING_NOTIFICATION_ID = 3001
-        const val ALERT_NOTIFICATION_ID = 3002
+        const val CRASH_NOTIFICATION_ID = 3002
+        const val SOS_NOTIFICATION_ID = 3003
         const val ACTION_START = "com.clusternav.wear.START"
         const val ACTION_STOP = "com.clusternav.wear.STOP"
         const val ACTION_OKAY = "com.clusternav.wear.OKAY"
         const val EXTRA_INCIDENT_ID = "incident_id"
+        const val EXTRA_SESSION_ID = "session_id"
 
         private fun ensureChannels(context: Context) {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
@@ -131,19 +161,24 @@ class WearNavigationService : Service() {
             )
         }
 
-        fun start(context: Context) {
+        fun start(context: Context, sessionId: String? = null): Boolean {
             ensureChannels(context)
-            runCatching {
-                ContextCompat.startForegroundService(
-                    context,
-                    Intent(context, WearNavigationService::class.java).apply { action = ACTION_START }
-                )
+            return try {
+                val intent = Intent(context, WearNavigationService::class.java).apply {
+                    action = ACTION_START
+                    if (sessionId != null) putExtra(EXTRA_SESSION_ID, sessionId)
+                }
+                ContextCompat.startForegroundService(context, intent)
+                true
+            } catch (_: Exception) {
+                false
             }
         }
 
         fun stop(context: Context) {
-            runCatching {
+            try {
                 context.stopService(Intent(context, WearNavigationService::class.java))
+            } catch (_: Exception) {
             }
         }
 
@@ -199,12 +234,19 @@ class WearNavigationService : Service() {
                 )
                 builder.addAction(0, "I'm OK", okayIntent)
             }
-            runCatching { nm.notify(ALERT_NOTIFICATION_ID, builder.build()) }
+            val notificationId = if (cue == WatchCue.CRASH) CRASH_NOTIFICATION_ID else SOS_NOTIFICATION_ID
+            try {
+                nm.notify(notificationId, builder.build())
+            } catch (_: Exception) {
+            }
         }
 
         fun cancelAlert(context: Context) {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            runCatching { nm.cancel(ALERT_NOTIFICATION_ID) }
+            try {
+                nm.cancel(CRASH_NOTIFICATION_ID)
+            } catch (_: Exception) {
+            }
         }
     }
 }
@@ -214,7 +256,26 @@ class WearOkayReceiver : BroadcastReceiver() {
         if (intent.action != WearNavigationService.ACTION_OKAY) return
         val incidentId = intent.getStringExtra(WearNavigationService.EXTRA_INCIDENT_ID) ?: return
         val appContext = context.applicationContext
-        val pendingResult = goAsync()
+        val pendingResult: PendingResult? = goAsync()
+        val finished = AtomicBoolean(false)
+        val mainHandler = Handler(Looper.getMainLooper())
+        val timeout = Runnable {
+            if (finished.compareAndSet(false, true)) {
+                reportFailure(appContext, incidentId)
+                pendingResult?.finish()
+            }
+        }
+        fun finishOnce(action: () -> Unit = {}) {
+            if (!finished.compareAndSet(false, true)) return
+            mainHandler.removeCallbacks(timeout)
+            try {
+                action()
+            } finally {
+                pendingResult?.finish()
+            }
+        }
+        mainHandler.postDelayed(timeout, okTimeoutMs)
+
         val payload = WatchCodec.encode(
             WatchMessage.Okay(WatchOkay(incident = incidentId, sentAtMs = System.currentTimeMillis()))
         )
@@ -222,67 +283,59 @@ class WearOkayReceiver : BroadcastReceiver() {
         val capabilityClient = runCatching { Wearable.getCapabilityClient(appContext) }.getOrNull()
         val nodeClient = runCatching { Wearable.getNodeClient(appContext) }.getOrNull()
         if (messageClient == null || capabilityClient == null || nodeClient == null) {
-            reportFailure(appContext, incidentId)
-            pendingResult.finish()
+            finishOnce { reportFailure(appContext, incidentId) }
             return
         }
 
         fun sendToNodeIds(nodeIds: List<String>) {
+            if (finished.get()) return
             val targets = nodeIds.distinct()
             if (targets.isEmpty()) {
-                reportFailure(appContext, incidentId)
-                pendingResult.finish()
+                finishOnce { reportFailure(appContext, incidentId) }
                 return
             }
-            var remaining = targets.size
-            var anySuccess = false
-            for (nodeId in targets) {
-                try {
-                    messageClient.sendMessage(nodeId, WearDataListenerService.PATH_OKAY, payload)
-                        .addOnSuccessListener {
-                            anySuccess = true
-                            remaining -= 1
-                            if (remaining == 0) {
-                                WearNavigationService.cancelAlert(appContext)
-                                pendingResult.finish()
-                            }
-                        }
-                        .addOnFailureListener {
-                            remaining -= 1
-                            if (remaining == 0) {
-                                if (anySuccess) {
-                                    WearNavigationService.cancelAlert(appContext)
-                                } else {
-                                    reportFailure(appContext, incidentId)
-                                }
-                                pendingResult.finish()
-                            }
-                        }
-                } catch (_: Exception) {
-                    remaining -= 1
-                    if (remaining == 0) {
-                        if (anySuccess) {
+            val remaining = AtomicInteger(targets.size)
+            val anySuccess = AtomicBoolean(false)
+            fun onOneComplete(succeeded: Boolean) {
+                if (succeeded) anySuccess.set(true)
+                if (remaining.decrementAndGet() == 0) {
+                    finishOnce {
+                        if (anySuccess.get()) {
                             WearNavigationService.cancelAlert(appContext)
                         } else {
                             reportFailure(appContext, incidentId)
                         }
-                        pendingResult.finish()
                     }
+                }
+            }
+            for (nodeId in targets) {
+                try {
+                    messageClient.sendMessage(nodeId, WearDataListenerService.PATH_OKAY, payload)
+                        .addOnCompleteListener { task ->
+                            if (finished.get()) return@addOnCompleteListener
+                            onOneComplete(task.isSuccessful && !task.isCanceled)
+                        }
+                } catch (_: Exception) {
+                    onOneComplete(false)
                 }
             }
         }
 
         fun fallbackConnectedNodes() {
+            if (finished.get()) return
             try {
                 nodeClient.connectedNodes
-                    .addOnSuccessListener { nodes -> sendToNodeIds(nodes.map { it.id }) }
-                    .addOnFailureListener {
-                        reportFailure(appContext, incidentId)
-                        pendingResult.finish()
+                    .addOnCompleteListener { task ->
+                        if (finished.get()) return@addOnCompleteListener
+                        val nodes = if (task.isSuccessful && !task.isCanceled) task.result else null
+                        if (nodes != null) {
+                            sendToNodeIds(nodes.map { it.id })
+                        } else {
+                            finishOnce { reportFailure(appContext, incidentId) }
+                        }
                     }
             } catch (_: Exception) {
-                reportFailure(appContext, incidentId)
-                pendingResult.finish()
+                finishOnce { reportFailure(appContext, incidentId) }
             }
         }
 
@@ -291,11 +344,12 @@ class WearOkayReceiver : BroadcastReceiver() {
                 WearDataListenerService.PHONE_CAPABILITY,
                 CapabilityClient.FILTER_REACHABLE
             )
-                .addOnSuccessListener { info ->
-                    val ids = info.nodes.map { it.id }
+                .addOnCompleteListener { task ->
+                    if (finished.get()) return@addOnCompleteListener
+                    val info = if (task.isSuccessful && !task.isCanceled) task.result else null
+                    val ids = info?.nodes?.map { it.id }.orEmpty()
                     if (ids.isNotEmpty()) sendToNodeIds(ids) else fallbackConnectedNodes()
                 }
-                .addOnFailureListener { fallbackConnectedNodes() }
         } catch (_: Exception) {
             fallbackConnectedNodes()
         }
@@ -314,5 +368,10 @@ class WearOkayReceiver : BroadcastReceiver() {
             snapshot = snap,
             detailOverride = "Couldn't reach phone. Check the phone or tap I'm OK."
         )
+    }
+
+    companion object {
+        @Volatile
+        internal var okTimeoutMs: Long = 8_000L
     }
 }

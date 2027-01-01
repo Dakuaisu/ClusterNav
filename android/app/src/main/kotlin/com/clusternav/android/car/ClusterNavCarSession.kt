@@ -9,6 +9,7 @@ import android.graphics.Rect
 import android.view.Surface
 import androidx.car.app.AppManager
 import androidx.car.app.CarContext
+import androidx.car.app.CarToast
 import androidx.car.app.Screen
 import androidx.car.app.Session
 import androidx.car.app.SurfaceCallback
@@ -131,7 +132,22 @@ class ClusterNavCarSession : Session(), SurfaceCallback {
         }
         val query = extractGeoQuery(raw) ?: return
         navigateLookupJob = sessionScope.launch {
-            val match = app.container.placeLookup.search(query).getOrNull()?.firstOrNull() ?: return@launch
+            val result = app.container.placeLookup.search(query)
+            if (result.isFailure) {
+                try {
+                    CarToast.makeText(carContext, "Couldn't look up destination right now.", CarToast.LENGTH_LONG).show()
+                } catch (_: Exception) {
+                }
+                return@launch
+            }
+            val match = result.getOrNull()?.firstOrNull()
+            if (match == null) {
+                try {
+                    CarToast.makeText(carContext, "No match found for \"$query\".", CarToast.LENGTH_LONG).show()
+                } catch (_: Exception) {
+                }
+                return@launch
+            }
             app.container.ownNavigation.planTo(
                 RideDestination(
                     coordinate = match.coordinate,

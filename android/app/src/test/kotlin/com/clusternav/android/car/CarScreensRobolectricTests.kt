@@ -2,6 +2,9 @@ package com.clusternav.android.car
 
 import android.app.Application
 import androidx.car.app.AppManager
+import androidx.car.app.HandshakeInfo
+import androidx.car.app.HostDispatcher
+import androidx.car.app.model.Alert
 import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Row
 import androidx.car.app.navigation.NavigationManager
@@ -9,7 +12,9 @@ import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.car.app.navigation.model.RoutePreviewNavigationTemplate
 import androidx.car.app.navigation.model.RoutingInfo
 import androidx.car.app.testing.TestCarContext
+import androidx.lifecycle.LifecycleRegistry
 import androidx.test.core.app.ApplicationProvider
+import com.clusternav.core.companion.CompanionCrashAlert
 import com.clusternav.core.destinations.Coordinate
 import com.clusternav.core.destinations.Favourite
 import com.clusternav.core.domain.GuidanceStep
@@ -27,6 +32,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
 
 @RunWith(RobolectricTestRunner::class)
@@ -108,5 +114,58 @@ class CarScreensRobolectricTests {
         )
         val template = screen.onGetTemplate() as NavigationTemplate
         assertTrue(template.navigationInfo is RoutingInfo)
+    }
+
+    @Test
+    fun crashCountdownReplacesWithoutDismissFlickerAndDrainsQueueOnShowError() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val carContext = TestCarContext.createCarContext(app)
+        carContext.updateHandshakeInfo(HandshakeInfo("test-host", 5))
+        assertTrue("Expected API >= 5", carContext.carAppApiLevel >= 5)
+        val owner = object : androidx.lifecycle.LifecycleOwner {
+            override val lifecycle = LifecycleRegistry(this)
+        }
+        val shownAlerts = mutableListOf<Alert>()
+        val dismissedIds = mutableListOf<Int>()
+        var failNextCrashShow = false
+        var invalidations = 0
+        val recordingAppManager = object : AppManager(carContext, HostDispatcher(), owner.lifecycle) {
+            override fun showAlert(alert: Alert) {
+                if (failNextCrashShow) {
+                    failNextCrashShow = false
+                    throw IllegalStateException("Host rejected alert")
+                }
+                shownAlerts.add(alert)
+            }
+
+            override fun dismissAlert(alertId: Int) {
+                dismissedIds.add(alertId)
+            }
+
+            override fun invalidate() {
+                invalidations += 1
+            }
+        }
+        val surface = CarTemplateSurface(
+            carContext = carContext,
+            appManager = recordingAppManager,
+            navigationManager = carContext.getCarService(NavigationManager::class.java),
+            onMapChanged = {}
+        )
+        val root = CarNavigationScreen(carContext, surface)
+        surface.attachRoot(root)
+        val crashId = UUID.randomUUID()
+        surface.updateCrashAlert(CompanionCrashAlert(crashId, "Possible crash. Are you OK? 30 seconds."))
+        surface.updateCrashAlert(CompanionCrashAlert(crashId, "Possible crash. Are you OK? 29 seconds."))
+        assertEquals(2, shownAlerts.size)
+        assertTrue("Expected no dismissAlert when replacing active crash alert", dismissedIds.isEmpty())
+        assertTrue(shownAlerts[1].id != shownAlerts[0].id)
+
+        // Queue a Group SOS while crash is active, then throw when updating crash alert.
+        surface.showGroupSOS { "Group SOS" }
+        failNextCrashShow = true
+        surface.updateCrashAlert(CompanionCrashAlert(UUID.randomUUID(), "New crash"))
+        assertTrue("Expected queued Group SOS to show after crash showAlert threw", shownAlerts.last().title.toString().contains("Group SOS"))
+        assertEquals(0, invalidations)
     }
 }

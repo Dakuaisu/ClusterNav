@@ -10,13 +10,8 @@ class WearAppContainer(app: Application) {
     val transport = PlayServicesWearTransport(app)
     val haptics = AndroidWearHapticPlayer(app)
     val navigation = WearNavigationSession(
-        onActiveChanged = { active ->
-            if (active) {
-                WearNavigationService.start(app)
-            } else {
-                WearNavigationService.stop(app)
-            }
-        }
+        onStartSession = { sessionId -> WearNavigationService.start(app, sessionId) },
+        onStopSession = { WearNavigationService.stop(app) }
     )
     val model = WearCompanionModel(
         navigation = navigation,
