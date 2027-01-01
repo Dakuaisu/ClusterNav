@@ -82,38 +82,21 @@ struct RideRecapDetailView: View {
                             .foregroundStyle(.secondary)
                     }
 
-                    RideRecapCharts(track: track)
-                        .recapCard()
-
-                    if let summary {
-                        DisclosureGroup("Ride history details") {
-                            VStack(alignment: .leading, spacing: RideRecapStyle.elementSpacing) {
-                                LabeledContent("Outcome", value: RideHistoryView.outcome(summary.outcome))
-                                LabeledContent("Active time", value: Self.summaryTime(summary.activeSeconds))
-                                LabeledContent("Estimated distance", value: Self.summaryDistance(summary.estimatedMetres))
-                                Text("This distance is an estimate from the ride summary, not the bike's odometer.")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .padding(.top, RideRecapStyle.elementSpacing)
-                        }
-                    }
-
                     VStack(alignment: .leading, spacing: RideRecapStyle.elementSpacing) {
                         Button {
                             pictureTrack = track
                         } label: {
                             Label("Share as a picture", systemImage: "photo")
-                                .frame(minHeight: RideRecapStyle.controlHeight)
                         }
+                        .buttonStyle(PrimaryButtonStyle())
                         .disabled(track.pointCount < 2)
                         .accessibilityIdentifier("shareAsPictureButton")
                         Button {
                             sharingTrack = track
                         } label: {
                             Label("Export GPX", systemImage: "square.and.arrow.up")
+                                .frame(minHeight: RideRecapStyle.controlHeight)
                         }
-                        .buttonStyle(PrimaryButtonStyle())
                         .disabled(track.pointCount == 0)
                         .accessibilityIdentifier("exportTrackButton")
                         Button {
@@ -137,6 +120,23 @@ struct RideRecapDetailView: View {
                         Text("Exported copies can be shared and remain wherever you save them, even after this recap is deleted.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
+                    }
+
+                    RideRecapCharts(track: track)
+                        .recapCard()
+
+                    if let summary {
+                        DisclosureGroup("Ride history details") {
+                            VStack(alignment: .leading, spacing: RideRecapStyle.elementSpacing) {
+                                LabeledContent("Outcome", value: RideHistoryView.outcome(summary.outcome))
+                                LabeledContent("Active time", value: Self.summaryTime(summary.activeSeconds))
+                                LabeledContent("Estimated distance", value: Self.summaryDistance(summary.estimatedMetres))
+                                Text("This distance is an estimate from the ride summary, not the bike's odometer.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.top, RideRecapStyle.elementSpacing)
+                        }
                     }
 
                     DisclosureGroup("Recording details") {
