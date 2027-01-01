@@ -147,11 +147,11 @@ Bike not connected - follow the phone.
 Disconnected
 Pre-Ride Ready
 Scan for bike
-Guidance paused
+Guidance unavailable
 Save with the phone locked too
 Simulation mode
-Show Diagnostics tab
-Coords
+Advanced and diagnostics
+Coordinates
 Use this destination
 Get routes
 End ride

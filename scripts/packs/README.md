@@ -79,7 +79,7 @@ How often, and on which machine, is up to whoever runs it. No job does it by its
 - [ ] Name the company that hosts the packs in `docs/privacy.html`, with a link to its policy.
 - [ ] Keep the host's request logs off, or unread. Otherwise "Data Not Collected" in `docs/app-store/README.md` is no longer
       true.
-- [ ] Add to the notes for App Review, which have to stay under 4,000 bytes: "OFFLINE MAPS / Optional. Ride settings > Offline
+- [ ] Add to the notes for App Review, which have to stay under 4,000 bytes: "OFFLINE MAPS / Optional. Ride settings > Maps and road alerts > Offline
       maps lists regions with their sizes; nothing is downloaded until the user taps Download. The files are map and road
       data, no code."
 - [ ] On a phone, with a pack of 100 MB or more:

@@ -53,7 +53,7 @@ ClusterNav is not affiliated with or endorsed by Bajaj Auto, Suzuki, TVS, Royal 
 
 | Feature | What it does |
 | --- | --- |
-| **Guidance** | The app's own engine follows the route, finds a new one when you leave it, and handles roundabout exits for left- and right-hand traffic. A position older than 5 s or worse than 50 m pauses the arrows everywhere. |
+| **Guidance** | The app's own engine follows the route, finds a new one when you leave it, and handles roundabout exits for left- and right-hand traffic. A position 5 s old or older, or worse than 50 m, pauses the arrows everywhere. |
 | **Voice** | Detailed, Concise or Essential directions in English or Spanish, with adjustable headset wake. |
 | **Group alerts** | Mark hazards for friends in the app and opt into spoken arrivals. |
 | **Road alerts** | Import local hazard data for mapped speed breakers. Camera warnings are off by default. |
@@ -68,7 +68,7 @@ ClusterNav is not affiliated with or endorsed by Bajaj Auto, Suzuki, TVS, Royal 
 | **Handlebar buttons** | A Bluetooth keyboard-style remote repeats a direction, skips a stop, reports a blocked road, or re-centres and zooms the map, with the app open. |
 | **Just ride** | No destination needed: speed, time, distance, altitude, the map and your group. |
 | **Parked bike** | Saves where the bike was when it disconnected, with walking directions back to it. |
-| **Garage and documents** | Track service and fuel, and keep sealed copies of documents on this phone. |
+| **Garage and documents** | Track service and fuel (due dates start once you record a service), and keep sealed copies of documents on this phone. |
 | **Widgets and Siri** | Start for home, work or a favourite from the Home Screen or by voice. |
 | **Private by default** | Ride history, GPS tracks and ride recovery are opt-in, stay on the phone and are left out of backups. See the [privacy policy](docs/privacy.html). |
 
@@ -147,11 +147,11 @@ No bike, iPhone or API key needed, and no route is requested. It shows how the a
 
 1. Generate and open the project as above; the `Local.xcconfig` step isn't needed. Xcode must have an iOS simulator installed.
 2. Select the **ClusterNav** scheme and an iPhone simulator, then run the app.
-3. Open **Ride settings → Advanced** and turn on **Simulation mode**.
-4. On the Ride tab, tap **Coords**, enter `12.9716, 77.5946`, confirm the destination, then tap **Start**.
+3. Open **Ride settings → Advanced and diagnostics** and turn on **Simulation mode**.
+4. On the Ride tab, tap **Coordinates**, enter `12.9716, 77.5946`, confirm the destination, then tap **Start**.
 5. Watch the turn and its distance count down. Tap the red stop button and confirm **End ride** to go back.
 
-**Diagnostics**, in the same settings section, has the bench tools.
+**Diagnostics**, on the same page, has the bench tools.
 
 ## How it works
 
@@ -219,8 +219,8 @@ scripts/test.sh all    # core, relay and app
 
 | Suite | Covers |
 | --- | --- |
-| RideCore (622 tests) | Frame encoding against golden vectors from the upstream protocol, write scheduling, route matching, rerouting, roundabouts, ride health, and deterministic replays of route fixtures. |
-| App unit tests (1,262 tests) | The app model on virtual time: route transactions, stops, recovery, history, GPS recaps, voice, and the Apple provider adapter with scripted locations and directions. |
+| RideCore (615 tests) | Frame encoding against golden vectors from the upstream protocol, write scheduling, route matching, rerouting, roundabouts, ride health, and deterministic replays of route fixtures. |
+| App unit tests (1,301 tests) | The app model on virtual time: route transactions, stops, recovery, history, GPS recaps, voice, and the Apple provider adapter with scripted locations and directions. |
 | Relay (113 tests) | The relay itself, and the page for joining from a browser: its codec and keys against vectors shared with the app, the list of riders, sending, positions, notes and working offline. |
 | Open HUD | The C decoder and the app's frames against the protocol's golden vectors. |
 | Offline packs (9 tests) | The scripts that cut, list and check the regions. |

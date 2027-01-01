@@ -21,7 +21,7 @@ scripts/bootstrap-xcode.sh
 This installs the iOS simulator platform if missing, generates `ClusterNav.xcodeproj` and runs
 `scripts/test.sh core` and `scripts/test.sh app`. The default build uses Apple Maps and needs no API key or
 billing; the Google packages are commented out in `project.yml` (see section 4). Simulation mode is a separate
-switch under Ride settings > Advanced that replays a synthetic route without any route request. Result bundles go to
+switch under Ride settings > Advanced and diagnostics that replays a synthetic route without any route request. Result bundles go to
 `.omo/evidence/n250-ios-navigation/`.
 
 The optional route-weather service defaults to `N250_WEATHER_HOST = api.open-meteo.com` in `Config/App.xcconfig`.
@@ -54,7 +54,7 @@ Without a Mac, see [Install without a Mac](../README.md#install-without-a-mac). 
 that build to a GitHub release. It is a Debug build, signed only to carry the App Group's name.
 
 The app uses **Apple Maps** car routing (no key, no billing). On first use it shows Apple's required notice
-("YOUR USE OF THIS REAL TIME ROUTE GUIDANCE APPLICATION IS AT YOUR SOLE RISK …"). Ride settings → Advanced → Simulation mode
+("YOUR USE OF THIS REAL TIME ROUTE GUIDANCE APPLICATION IS AT YOUR SOLE RISK …"). Ride settings → Advanced and diagnostics → Simulation mode
 replays a synthetic route instead, with no route requests.
 
 The first build downloads the routing library, 22 MB, that finds routes on the phone. To build without it, comment out
