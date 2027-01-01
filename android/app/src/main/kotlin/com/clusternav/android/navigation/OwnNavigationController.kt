@@ -775,7 +775,6 @@ class OwnNavigationController(
         if (origin == null && (blockedRoads.isNotEmpty() || overrideContext != null)) {
             val hasPermission = location.hasFinePermission()
             waitingSavedRoute = WaitingSavedRoute(ref, joinsNearest, overrideContext, preserveBlockedRoads)
-            if (!rideTabHidden) location.acquire(LocationOwner.PLANNING)
             previewFollow = follow
             previewJoinAlong = 0.0
             previewApproach = null
@@ -803,6 +802,7 @@ class OwnNavigationController(
                 activeWaypoints = pins,
                 savedRoutesLeadingToDestination = emptyList()
             )
+            if (!rideTabHidden) location.acquire(LocationOwner.PLANNING)
             return
         }
 
@@ -1565,7 +1565,6 @@ class OwnNavigationController(
             cancelPendingRoute()
             retireOperation()
             waitingPlan = WaitingPlan(destination, stops, savedRouteRef, savedLine, overrideContext, preserveBlockedRoads, inboxItemId)
-            if (!rideTabHidden) location.acquire(LocationOwner.PLANNING)
             _ui.value = _ui.value.copy(
                 phase = OwnRidePhase.PREVIEW,
                 destination = destination,
@@ -1583,6 +1582,7 @@ class OwnNavigationController(
                 activeElevation = if (savedRouteRef == null) null else _ui.value.activeElevation,
                 activeWaypoints = if (savedRouteRef == null) emptyList() else _ui.value.activeWaypoints
             )
+            if (!rideTabHidden) location.acquire(LocationOwner.PLANNING)
             return
         }
         clearWaitingPlan()
