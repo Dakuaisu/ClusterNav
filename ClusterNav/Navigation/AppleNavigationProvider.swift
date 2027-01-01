@@ -22,7 +22,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     var onPreviewRouteSelection: ((PreparedRouteHandle, RouteOption.ID) -> Void)?
 
     let name = "Apple Maps"
-    let routingLabel = "Apple Maps car route - Apple has no motorcycle routing"
+    let routingLabel = "Apple Maps car route. Apple has no motorcycle routing."
     let termsNotice = """
         YOUR USE OF THIS REAL TIME ROUTE GUIDANCE APPLICATION IS AT YOUR SOLE RISK. LOCATION DATA MAY NOT BE ACCURATE.
 
@@ -833,7 +833,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         guard mapView.layoutMargins != insets else { return }
         mapView.insetsLayoutMarginsFromSafeArea = false
         mapView.layoutMargins = insets
-        if !guiding, previewing != nil, !riderMovedMap { showWholeRoute() }
+        // Under a tall panel the map keeps its place instead of zooming far out.
+        if !guiding, previewing != nil, !riderMovedMap, uncoveredHeight >= Self.leastRouteHeight { showWholeRoute() }
         layoutRouteAnnotations()
         groupLayer.layoutEdges()
         publishScene()
@@ -1147,8 +1148,12 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         let rect = overlays.dropFirst().reduce(first.boundingMapRect) { $0.union($1.boundingMapRect) }
         // MapKit adds this to the layout margins, which already cover the panels. The
         // extra room at the top is for the time label standing on the route.
-        mapView.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 56, left: 28, bottom: 20, right: 28), animated: followAnimations)
+        let bottom = 20 - max(0, Self.leastRouteHeight - uncoveredHeight)
+        mapView.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 56, left: 28, bottom: bottom, right: 28), animated: followAnimations)
     }
+
+    private static let leastRouteHeight: CGFloat = 180
+    private var uncoveredHeight: CGFloat { mapView.bounds.height - mapView.layoutMargins.top - mapView.layoutMargins.bottom }
 
     nonisolated static let selectedTitle = "selected"
     nonisolated static let alternativeTitle = "alternative"

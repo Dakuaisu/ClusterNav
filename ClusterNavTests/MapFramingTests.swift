@@ -70,6 +70,19 @@ struct MapFramingTests {
         #expect(map.userTrackingMode == .none && isInView(at(9_000, 0)))
     }
 
+    @Test func aTallPanelDoesNotZoomTheRouteOut() throws {
+        location.deliver(start, clock: timers.clock)
+        provider.prepareRoute(NavigationRouteRequest(operationID: UUID(), session: SessionID(), generation: RouteGeneration(0), target: at(0, 2_000),
+                                                     title: "", preferences: RoutePreferences(), reason: .initial, alternatives: true, fix: .initial)) { _ in }
+        directions.answer(.success([planned([start, at(0, 2_000)], twistiness: 20, seconds: 300)]))
+        let framed = map.visibleMapRect.height
+        #expect(isInView(at(0, 1_900)))
+        provider.setMapInsets(UIEdgeInsets(top: 100, left: 8, bottom: 660, right: 8))
+        #expect(map.visibleMapRect.height < framed * 1.1)
+        provider.setMapInsets(UIEdgeInsets(top: 100, left: 8, bottom: 300, right: 8))
+        #expect(isInView(at(0, 1_900)))
+    }
+
     @Test func panelInsetsDoNotReframeAMapTheRiderMoved() throws {
         location.deliver(start, clock: timers.clock)
         var handle: PreparedRouteHandle?
