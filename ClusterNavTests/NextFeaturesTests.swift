@@ -199,17 +199,19 @@ struct NextFeaturesTests {
         let writes = transport.writes.count
         h.model.startFreeRide()
         #expect(h.model.stage == .freeRide && h.model.tracks.isRecording && h.spy.requests.isEmpty)
+        #expect(h.model.freeRide?.hasUsableFix == false)
         #expect(h.model.diagnosticsLockReason != nil)
         for i in 0...20 {
             ride(Double(i) * 40)
             h.timers.advance(by: .seconds(4))
         }
         #expect(abs((h.model.freeRide?.metres ?? 0) - 800) < 45)
+        #expect(h.model.freeRide?.hasUsableFix == true)
         #expect(h.model.spokenRideStatus().hasPrefix("You've ridden"))
         #expect(transport.writes.count == writes, "nothing is sent to the dashboard")
         let id = try #require(h.model.freeRide?.id)
         h.model.stopNavigation()
-        #expect(h.model.stage == .choosing && h.model.freeRide == nil && h.spy.stops == 1 && h.model.selectedTab == .history)
+        #expect(h.model.stage == .choosing && h.model.freeRide == nil && h.spy.stops == 1 && h.model.selectedTab == .ride)
         #expect(h.model.tracks.route(id)?.pointCount == 21 && h.model.tracks.route(id)?.endedAt != nil)
         #expect(h.model.history.rides.first?.outcome == .completed)
     }
@@ -222,6 +224,18 @@ struct NextFeaturesTests {
         #expect(!h.model.tracks.isRecording)
         h.model.stopNavigation()
         #expect(h.model.tracks.tracks.isEmpty && h.model.history.rides.isEmpty && h.model.selectedTab == .ride)
+    }
+
+    @Test func justRideDistanceWaitsForAUsablePosition() {
+        h.model.startFreeRide()
+        let sample = LocationSample(coordinate: h.office, horizontalAccuracy: 51, timestamp: h.clock.wallNow)
+        h.spy.onFix?(AdmittedFix(sample: sample, measuredAt: h.clock.now, expiresAt: h.clock.now + .seconds(5)))
+        #expect(h.model.freeRide?.hasUsableFix == false)
+        h.wait(1)
+        ride(0)
+        #expect(h.model.freeRide?.hasUsableFix == true)
+        h.wait(10)
+        #expect(h.model.freeRide?.hasUsableFix == true, "the accumulated distance remains an estimate after a gap")
     }
 
     @Test func justRidingNeedsLocationAndNothingElseGoingOn() {

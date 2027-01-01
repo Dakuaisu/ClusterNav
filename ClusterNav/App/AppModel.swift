@@ -81,6 +81,7 @@ final class AppModel {
         let id: RideID
         let startedAt: Date
         var metres = 0.0
+        var hasUsableFix = false
     }
 
     /// A rider-visible route calculation during a ride (reroute or replacement).
@@ -690,6 +691,11 @@ final class AppModel {
             if freeRide != nil {
                 freeRideTotals.add(fix.fix)
                 freeRide?.metres = freeRideTotals.estimatedMetres
+                if let startedAt = freeRide?.startedAt, fix.sample.timestamp >= startedAt,
+                   (0...RideHealthEvaluator.maxGuidanceAccuracy).contains(fix.sample.horizontalAccuracy),
+                   clock.now >= fix.measuredAt, clock.now < fix.expiresAt {
+                    freeRide?.hasUsableFix = true
+                }
                 tracks.add(fix.sample, now: now)
                 liveActivity.updateFree(metres: freeRideTotals.estimatedMetres, recording: isRecording)
             }
@@ -720,6 +726,7 @@ final class AppModel {
         provider?.onFixHandled = { [weak self] fix in
             guard let self, mode == .live, (isRiding && !arrivalFinalized) || freeRide != nil else { return }
             roadAlerts.moved(to: fix.sample, route: progressOnRoute)
+            refreshFasterOffer()
         }
         group.onSharingChange = { [weak self] on in
             guard let self else { return }
@@ -738,8 +745,8 @@ final class AppModel {
             provider?.showHazards(group.roster.hazards)
         }
         group.progressOnRoute = { [weak self] in self?.progressOnRoute }
-        group.onUrgentCallsChanged = { [weak self] in self?.updateCompanion() }
-        crashWatch.onChange = { [weak self] in self?.updateCrashPresentation() }
+        group.onUrgentCallsChanged = { [weak self] in self?.updateCompanion(); self?.refreshFasterOffer() }
+        crashWatch.onChange = { [weak self] in self?.updateCrashPresentation(); self?.refreshFasterOffer() }
         group.routeProgress = { [weak self] in self?.provider?.riddenLine }
         group.savesEnergy = { [weak self] in self.map { $0.energySaving || $0.isHot } ?? false }
         group.arrivalPlaces = { [weak self] in
@@ -1885,16 +1892,23 @@ final class AppModel {
         provider?.checkRoute(request, secondsLeft: Double(secondsLeft)) { [weak self] check in
             guard let self else { return }
             monitor.answered(id, check, isWanted: operation == nil && isRiding,
-                             .init(fasterRoutes: looksForFasterRoutes, switches: switchesToFasterRoutes, traffic: warnsOfTraffic))
+                             .init(fasterRoutes: looksForFasterRoutes, switches: switchesToFasterRoutes, traffic: warnsOfTraffic),
+                             canPresentRoutine: RideAlertPriority.forRide(self).routine)
         }
     }
 
     func dismissTrafficDelay() { monitor.dismissTrafficDelay() }
 
+    private func refreshFasterOffer() {
+        guard isRiding else { return }
+        monitor.setOfferVisible(RideAlertPriority.forRide(self).routine, switches: switchesToFasterRoutes)
+    }
+
     private func fasterOfferUnanswered() {
         guard switchesToFasterRoutes else { return declineFasterRoute() }
         // Without a current position the turn-off may already be behind the rider.
         guard health.directionEligible else { return monitor.withdrawOffer() }
+        guard RideAlertPriority.forRide(self).automaticSwitch else { return monitor.deferOffer() }
         if takeFasterRoute() { voice.announce(SpokenLine("Switched to the faster route.", "Ahora vas por la ruta más rápida.")) }
     }
 
@@ -1938,7 +1952,7 @@ final class AppModel {
         if left < 100 || snapshot.state == .rerouting { return monitor.withdrawOffer() }
         // The new turn has to show early enough to be ridden calmly.
         let notice = max(200, (provider?.lastFix?.sample.speed ?? 0) * 15)
-        if switchesToFasterRoutes, left < notice { fasterOfferUnanswered() }
+        if switchesToFasterRoutes, monitor.offerIsPresented, left < notice { fasterOfferUnanswered() }
     }
 
     /// On disk only for a rider who asked for interrupted rides to be resumed.
@@ -2512,10 +2526,6 @@ final class AppModel {
         liveActivity.end()
         stage = .choosing
         group.leave()
-        // Straight to what was recorded, if anything was.
-        if history.rides.contains(where: { $0.id == ride.id }) || tracks.tracks.contains(where: { $0.id == ride.id }) {
-            selectedTab = .history
-        }
         updateHealth()
     }
 
@@ -2885,6 +2895,7 @@ final class AppModel {
             }
             // After the directions, which would cut it.
             updateBend(snapshot)
+            refreshFasterOffer()
             updateCompanion()
             // This may be the last position for a while, and something has to notice when it is too old.
             scheduleWake()
@@ -2987,6 +2998,7 @@ final class AppModel {
         let next = RideHealthEvaluator.evaluate(input)
         if next != health { health = next }
         voice.setEligible(isRiding && health.directionEligible)
+        if health.directionEligible { refreshFasterOffer() } else { monitor.setRoutineVisibility(false) }
         announceLostPosition()
     }
 

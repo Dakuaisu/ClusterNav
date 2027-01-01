@@ -2,15 +2,16 @@ import SwiftUI
 
 /// In sight for as long as the offline map is, as the licence of its data asks. It opens a page that works without a connection.
 struct MapCredit: View {
+    @Environment(AppModel.self) private var model
     @State private var showsCredits = false
 
     var body: some View {
         Button { showsCredits = true } label: {
             Text("Offline map · © OpenStreetMap")
                 .font(.caption2.weight(.medium))
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .padding(.horizontal, 12)
-                .frame(minHeight: 32)
+                .padding(.vertical, 8)
+                .frame(minWidth: target, minHeight: target)
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -23,6 +24,10 @@ struct MapCredit: View {
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showsCredits = false } } }
             }
         }
+    }
+
+    private var target: CGFloat {
+        model.isRiding || model.freeRide != nil ? RideTheme.ridingTarget : RideTheme.parkedTarget
     }
 }
 
