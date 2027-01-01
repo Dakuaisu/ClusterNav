@@ -225,7 +225,7 @@ class GoogleMapsPollingTests {
         bridge.start()
         assertTrue("Restarting mode must keep stale notification cleared", coordinator.intent is DashboardIntent.Clear)
 
-        // Genuine removal while stopped clears guard so re-posting the same turn works on restart.
+        // Removal while stopped must NOT clear guard against the same turn; a changed turn renews guidance.
         bridge.stop()
         bridge.onNotificationRemoved(GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE, "nav-key")
         scope.runCurrent()
@@ -235,7 +235,12 @@ class GoogleMapsPollingTests {
         shadowOf(Looper.getMainLooper()).idle()
         scope.advanceTimeBy(2_000L)
         scope.runCurrent()
-        assertTrue("Re-posting after genuine removal must show guidance", coordinator.intent is DashboardIntent.Guidance)
+        assertTrue("Re-posting the same stale turn after removal must stay cleared", coordinator.intent is DashboardIntent.Clear)
+
+        activeList = listOf(navNotification("150 m", "Turn left onto High St", clock.wallNowMs, subText = "7 min · 2.2 km · 14:30"))
+        scope.advanceTimeBy(2_000L)
+        scope.runCurrent()
+        assertTrue("A changed turn after removal must show guidance", coordinator.intent is DashboardIntent.Guidance)
 
         // Move past turn -> cleared; stop/start must stay cleared.
         clock.advance(2.seconds)
@@ -319,6 +324,86 @@ class GoogleMapsPollingTests {
         bridge.onNotificationPosted(changed.raw, null)
         scope.runCurrent()
         assertTrue("Changed distance must renew guidance", coordinator.intent is DashboardIntent.Guidance)
+        bridge.stop()
+    }
+
+    @Test
+    fun emptyPollAfterReconnectAndRemovalDoNotReviveStaleTurnAndMovedPastSurvivesGpsLoss() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val lm = shadowOf(app.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
+        val clock = ManualClock(initialWallMs = 1_767_000_000_000L)
+        val baseNanos = android.os.SystemClock.elapsedRealtimeNanos()
+        val coordinator = SessionCoordinator(clock, SessionConfiguration(freshness = 5.seconds))
+        val location = AndroidLocationSource(app, clock)
+        val scope = TestScope(StandardTestDispatcher())
+        var activeList: List<ExtractedNotification> = listOf(
+            navNotification("200 m", "Turn left onto High St", clock.wallNowMs, subText = "10 min · 3.1 km · 14:30")
+        )
+        val bridge = GoogleMapsBridge(
+            context = app,
+            clock = clock,
+            coordinator = coordinator,
+            drivingSideProvider = { DrivingSide.LEFT },
+            scope = scope,
+            activeNotificationsProvider = { activeList },
+            accessCheckProvider = { true },
+            locationSource = location
+        )
+
+        bridge.start()
+        assertTrue(coordinator.intent is DashboardIntent.Guidance)
+
+        // Become stale after 180 s unchanged.
+        clock.advance(180.seconds)
+        scope.advanceTimeBy(2_000L)
+        scope.runCurrent()
+        assertTrue(coordinator.intent is DashboardIntent.Clear)
+
+        // Listener disconnects, reconnects, one empty poll runs, then the same turn is posted again.
+        bridge.onListenerDisconnected()
+        bridge.onListenerConnected()
+        activeList = emptyList()
+        scope.advanceTimeBy(2_000L)
+        scope.runCurrent()
+        assertTrue(coordinator.intent is DashboardIntent.Clear)
+
+        val sameTurn = navNotification("200 m", "Turn left onto High St", clock.wallNowMs, subText = "9 min · 2.8 km · 14:30")
+        activeList = listOf(sameTurn)
+        bridge.onNotificationPosted(sameTurn.raw, null)
+        scope.runCurrent()
+        assertTrue("Re-posting stale turn after reconnect + empty poll must stay cleared", coordinator.intent is DashboardIntent.Clear)
+
+        // Explicit removal must not clear the guard against the exact same turn either.
+        bridge.onNotificationRemoved(GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE, sameTurn.raw.notificationKey)
+        scope.runCurrent()
+        bridge.onNotificationPosted(sameTurn.raw, null)
+        scope.runCurrent()
+        assertTrue("Re-posting stale turn after removal must stay cleared", coordinator.intent is DashboardIntent.Clear)
+
+        // A changed turn renews guidance, then moving past it latches MOVED_PAST_TURN even after GPS expires.
+        val nextTurn = navNotification("200 m", "Turn right onto Ring Rd", clock.wallNowMs, subText = "9 min · 2.8 km · 14:30")
+        activeList = listOf(nextTurn)
+        lm.simulateLocation(makeGpsLocation(28.6000, 77.2000, clock.wallNowMs, accuracyM = 10f, elapsedNanos = baseNanos + 180_000_000_000L))
+        shadowOf(Looper.getMainLooper()).idle()
+        bridge.onNotificationPosted(nextTurn.raw, null)
+        scope.runCurrent()
+        assertTrue("Changed turn must renew guidance", coordinator.intent is DashboardIntent.Guidance)
+
+        clock.advance(2.seconds)
+        lm.simulateLocation(makeGpsLocation(28.6030, 77.2000, clock.wallNowMs, accuracyM = 10f, elapsedNanos = baseNanos + 182_000_000_000L))
+        shadowOf(Looper.getMainLooper()).idle()
+        scope.advanceTimeBy(2_000L)
+        scope.runCurrent()
+        assertTrue("Moving past turn must clear dashboard", coordinator.intent is DashboardIntent.Clear)
+
+        // Advance past LocationAdmission.MAX_AGE (5 s) so GPS fix is lost/expired.
+        clock.advance(10.seconds)
+        scope.advanceTimeBy(2_000L)
+        scope.runCurrent()
+        bridge.onNotificationPosted(nextTurn.raw, null)
+        scope.runCurrent()
+        assertTrue("MOVED_PAST_TURN must stay cleared after GPS is lost", coordinator.intent is DashboardIntent.Clear)
         bridge.stop()
     }
 

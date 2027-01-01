@@ -253,7 +253,7 @@ class GoogleMapsBridge(
             return
         }
         if (lastRawNotification != null || freshnessGuard.hasActiveTurn || activeNavNotificationKey != null) {
-            freshnessGuard.clear()
+            freshnessGuard.markRemoved()
             activeNavNotificationKey = null
             lastRawNotification = null
             clearDashboard(GoogleMapsClearCause.REMOVED)
@@ -634,7 +634,7 @@ class GoogleMapsBridge(
         scope.launch {
             if (packageName != GoogleMapsNotificationParser.GOOGLE_MAPS_PACKAGE) return@launch
             if (key != null && activeNavNotificationKey != null && key != activeNavNotificationKey) return@launch
-            freshnessGuard.clear()
+            freshnessGuard.markRemoved()
             activeNavNotificationKey = null
             lastRawNotification = null
             if (!active) return@launch

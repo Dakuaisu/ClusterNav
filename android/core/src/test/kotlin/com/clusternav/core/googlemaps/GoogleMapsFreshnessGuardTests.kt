@@ -128,4 +128,27 @@ class GoogleMapsFreshnessGuardTests {
         guard.onTurn("k3", turn(150, road = "NH 48"), clock.now, far, 10.0)
         assertEquals(GoogleMapsClearCause.MOVED_PAST_TURN, guard.check(clock.now, far, 10.0))
     }
+
+    @Test
+    fun movedPastTurnIsRememberedWhenGpsIsLostUntilTurnChanges() {
+        val clock = ManualClock()
+        val guard = GoogleMapsFreshnessGuard()
+        val start = Coordinate.of(28.6000, 77.2000)!!
+        val far = Coordinate.of(28.6030, 77.2000)!!
+
+        guard.onTurn("k1", turn(200, road = "NH 48"), clock.now, start, 10.0)
+        assertEquals(GoogleMapsClearCause.MOVED_PAST_TURN, guard.check(clock.now, far, 10.0))
+
+        // GPS loss afterwards must NOT forget MOVED_PAST_TURN on the same turn.
+        guard.onTurn("k1", turn(200, road = "NH 48"), clock.now, null, null)
+        assertEquals(GoogleMapsClearCause.MOVED_PAST_TURN, guard.check(clock.now, null, null))
+
+        // Removal without a turn change must NOT forget MOVED_PAST_TURN or stale either.
+        guard.onTurn("k2", turn(200, road = "NH 48"), clock.now, null, null)
+        assertEquals(GoogleMapsClearCause.MOVED_PAST_TURN, guard.check(clock.now, null, null))
+
+        // A genuinely changed turn resets the latch.
+        guard.onTurn("k2", turn(150, road = "NH 48"), clock.now, null, null)
+        assertNull(guard.check(clock.now, null, null))
+    }
 }

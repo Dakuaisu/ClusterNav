@@ -17,9 +17,11 @@ class GoogleMapsFreshnessGuard(
     private var lastStepMetres: Int? = null
     private var anchor: Coordinate? = null
     private var anchorAccuracy: Double? = null
+    private var movedPastTurn: Boolean = false
+    private var active: Boolean = false
 
     val hasActiveTurn: Boolean
-        get() = lastChangedAt != null
+        get() = active
 
     fun onTurn(
         key: String?,
@@ -48,10 +50,12 @@ class GoogleMapsFreshnessGuard(
             lastStepMetres = parsed.step?.distanceMetres
             anchor = fix
             anchorAccuracy = fixAccuracy
+            movedPastTurn = false
         } else if (anchor == null && fix != null) {
             anchor = fix
             anchorAccuracy = fixAccuracy
         }
+        active = true
     }
 
     fun check(
@@ -62,6 +66,9 @@ class GoogleMapsFreshnessGuard(
         val changedAt = lastChangedAt ?: return null
         if ((now - changedAt) >= maxUnchanged) {
             return GoogleMapsClearCause.STALE_UNCHANGED
+        }
+        if (movedPastTurn) {
+            return GoogleMapsClearCause.MOVED_PAST_TURN
         }
         val start = anchor
         val stepMetres = lastStepMetres
@@ -76,10 +83,15 @@ class GoogleMapsFreshnessGuard(
                 stepMetres.toDouble() + roundingMargin + (anchorAccuracy ?: 0.0) + (fixAccuracy ?: 0.0)
             )
             if (start.distanceTo(fix) > allowed) {
+                movedPastTurn = true
                 return GoogleMapsClearCause.MOVED_PAST_TURN
             }
         }
         return null
+    }
+
+    fun markRemoved() {
+        active = false
     }
 
     fun clear() {
@@ -88,6 +100,8 @@ class GoogleMapsFreshnessGuard(
         lastStepMetres = null
         anchor = null
         anchorAccuracy = null
+        movedPastTurn = false
+        active = false
     }
 
     companion object {
