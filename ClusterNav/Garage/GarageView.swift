@@ -12,6 +12,8 @@ struct GarageView: View {
     @State private var newName = ""
     @State private var confirmingRemoval = false
     @State private var showingService = false
+    @State private var showsAllFuel = false
+    private static let recentFills = 3
     @State private var confirmingDiscard = false
 
     var body: some View {
@@ -37,6 +39,15 @@ struct GarageView: View {
                     Section { Text("No bikes in your garage yet.").foregroundStyle(.secondary) }
                 }
                 Section {
+                    Toggle("Service reminders", isOn: Binding(get: { model.garageReminders.enabled }, set: { on in
+                        Task { await model.garageReminders.setEnabled(on, now: model.clock.wallNow) }
+                    }))
+                    .accessibilityIdentifier("serviceRemindersToggle")
+                    if let problem = model.garageReminders.problem { Text(problem).foregroundStyle(.secondary) }
+                } footer: {
+                    Text("Optional local reminders are quiet and never spoken during a ride.")
+                }
+                Section {
                     Button("Add a bike", systemImage: "plus") { bikeForm = GarageBikeForm() }
                         .accessibilityIdentifier("addGarageBikeButton")
                     if let id = model.bike.rememberedBikeID,
@@ -47,25 +58,16 @@ struct GarageView: View {
                     }
                 }
                 .disabled(model.garage.isBlocked || model.garage.bikes.count >= GarageStore.maxBikes)
+                if let bike = model.garage.selectedBike {
+                    Section("Manage \(bike.name)") {
+                        Button("Rename") { (newName, renaming) = (bike.name, true) }
+                            .accessibilityIdentifier("renameGarageBikeButton")
+                        Button("Delete bike", role: .destructive) { confirmingRemoval = true }
+                            .accessibilityIdentifier("deleteGarageBikeButton")
+                    }
+                }
                 if model.garage.bikes.count >= GarageStore.maxBikes {
                     Text("The garage holds up to \(GarageStore.maxBikes) bikes.").font(.footnote).foregroundStyle(.secondary)
-                }
-                Section {
-                    NavigationLink {
-                        VaultView()
-                    } label: {
-                        Label("Documents", systemImage: "doc.text")
-                    }
-                    .accessibilityIdentifier("garageDocumentsLink")
-                }
-                Section {
-                    Toggle("Service reminders", isOn: Binding(get: { model.garageReminders.enabled }, set: { on in
-                        Task { await model.garageReminders.setEnabled(on, now: model.clock.wallNow) }
-                    }))
-                    .accessibilityIdentifier("serviceRemindersToggle")
-                    if let problem = model.garageReminders.problem { Text(problem).foregroundStyle(.secondary) }
-                } footer: {
-                    Text("Optional local reminders are quiet and never spoken during a ride.")
                 }
             }
             .listRowBackground(RideTheme.card)
@@ -143,31 +145,20 @@ struct GarageView: View {
             LabeledContent("Estimated odometer", value: "\(GarageFormat.number(model.garage.estimatedOdometer(for: bike.id) ?? bike.odometerKm)) km")
             Button("Set odometer") { showingOdometer = true }
                 .accessibilityIdentifier("setGarageOdometerButton")
-            Button("Rename") { (newName, renaming) = (bike.name, true) }
-                .accessibilityIdentifier("renameGarageBikeButton")
-            Button("Delete bike", role: .destructive) { confirmingRemoval = true }
-                .accessibilityIdentifier("deleteGarageBikeButton")
         } footer: {
             Text("Distance is estimated from GPS, not read from the bike. Set the odometer to correct it.")
         }
         Section {
-            ForEach(bike.serviceItems) { item in GarageServiceRow(bike: bike, item: item) }
-            Button("Add a service", systemImage: "plus") { showingService = true }
-                .disabled(bike.serviceItems.count >= GarageStore.maxServiceItems)
-                .accessibilityIdentifier("addGarageServiceButton")
-        } header: {
-            Text("Service")
-        } footer: {
-            Text("Intervals are suggestions, not a service history. Older records are unchanged, but need a confirmed date and odometer before due estimates or reminders. Check your motorcycle's maintenance schedule. Up to \(GarageStore.maxServiceItems) services per bike.")
-        }
-        Section {
+            Button("Add fuel", systemImage: "plus") { showingFuel = true }
+                .disabled(bike.fuelEntries.count >= GarageStore.maxFuelEntries)
+                .accessibilityIdentifier("addGarageFuelButton")
             if let average = bike.recentFuelAverage {
                 Text("Estimated \(GarageFormat.number(average.kilometresPerLitre)) km/L · \(GarageFormat.currency(average.costPerKilometre))/km · \(min(bike.tanks.count, 5)) full-to-full \(min(bike.tanks.count, 5) == 1 ? "interval" : "intervals")")
                     .accessibilityIdentifier("garageConsumption")
             } else {
                 Text("Add two full fills to estimate consumption.").foregroundStyle(.secondary)
             }
-            ForEach(bike.fuelEntries.reversed()) { entry in
+            ForEach(bike.fuelEntries.suffix(showsAllFuel ? bike.fuelEntries.count : Self.recentFills).reversed()) { entry in
                 HStack {
                     VStack(alignment: .leading) {
                         Text(entry.date, style: .date)
@@ -181,13 +172,24 @@ struct GarageView: View {
                     }
                 }
             }
-            Button("Add fuel", systemImage: "plus") { showingFuel = true }
-                .disabled(bike.fuelEntries.count >= GarageStore.maxFuelEntries)
-                .accessibilityIdentifier("addGarageFuelButton")
+            if bike.fuelEntries.count > Self.recentFills {
+                Button(showsAllFuel ? "Show fewer" : "Show all \(bike.fuelEntries.count) fills") { showsAllFuel.toggle() }
+                    .accessibilityIdentifier("showAllFuelButton")
+            }
         } header: {
             Text("Fuel")
         } footer: {
             Text("Estimates use up to five full-to-full intervals, including partial fills. Costs use the phone's current currency; past amounts are not converted. Up to \(GarageStore.maxFuelEntries) entries per bike.")
+        }
+        Section {
+            ForEach(bike.serviceItems) { item in GarageServiceRow(bike: bike, item: item) }
+            Button("Add a service", systemImage: "plus") { showingService = true }
+                .disabled(bike.serviceItems.count >= GarageStore.maxServiceItems)
+                .accessibilityIdentifier("addGarageServiceButton")
+        } header: {
+            Text("Service")
+        } footer: {
+            Text("Intervals are suggestions, not a service history. Older records are unchanged, but need a confirmed date and odometer before due estimates or reminders. Check your motorcycle's maintenance schedule. Up to \(GarageStore.maxServiceItems) services per bike.")
         }
     }
 }

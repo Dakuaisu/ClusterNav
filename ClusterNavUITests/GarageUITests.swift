@@ -24,7 +24,9 @@ final class GarageUITests: XCTestCase {
         name.typeText("Tourer")
         enter("1000", in: app.textFields["garageBikeOdometerField"])
         app.buttons["saveGarageBikeButton"].tap()
-        XCTAssertTrue(app.staticTexts["Last service unknown"].firstMatch.waitForExistence(timeout: 10))
+        let unknown = app.staticTexts["Last service unknown"].firstMatch
+        for _ in 0..<5 where !unknown.exists { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(unknown.waitForExistence(timeout: 10))
         let record = app.buttons["Record service"].firstMatch
         XCTAssertTrue(record.waitForExistence(timeout: 10))
         record.tap()
@@ -40,7 +42,7 @@ final class GarageUITests: XCTestCase {
         confirmation.buttons["Cancel"].tap()
         XCTAssertTrue(app.staticTexts["Last service unknown"].firstMatch.exists)
         let addFuelButton = app.buttons["addGarageFuelButton"]
-        for _ in 0..<5 where !addFuelButton.isHittable { app.swipeUp(velocity: .slow) }
+        for _ in 0..<5 where !addFuelButton.isHittable { app.swipeDown(velocity: .slow) }
         XCTAssertTrue(addFuelButton.waitForExistence(timeout: 10))
         addFuel(app, odometer: "1000")
         addFuel(app, odometer: "1300")
@@ -63,7 +65,7 @@ final class GarageUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: corrected, object: consumption)], timeout: 10), .completed)
 
         let delete = app.buttons["deleteGarageBikeButton"]
-        for _ in 0..<8 where !delete.isHittable { app.swipeDown() }
+        for _ in 0..<8 where !delete.isHittable { app.swipeUp(velocity: .slow) }
         delete.tap()
         let alert = app.alerts["Delete Tourer?"]
         XCTAssertTrue(alert.waitForExistence(timeout: 10))
