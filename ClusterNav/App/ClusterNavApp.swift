@@ -163,6 +163,7 @@ struct RootView: View {
             updateIdleTimer()
         }
         .onChange(of: model.stage) { _, _ in updateIdleTimer() }
+        .onChange(of: model.crashWatch.incident?.id) { _, _ in updateIdleTimer() }
         .onChange(of: model.navigationState) { _, _ in updateIdleTimer() }
         .onChange(of: model.guidance?.state) { _, _ in updateIdleTimer() }
         .onChange(of: model.viewingVaultDocument) { _, _ in updateIdleTimer() }
@@ -233,7 +234,7 @@ struct RootView: View {
         } else {
             navigating = false
         }
-        UIApplication.shared.isIdleTimerDisabled = scenePhase == .active && (navigating || model.viewingVaultDocument)
+        UIApplication.shared.isIdleTimerDisabled = scenePhase == .active && (navigating || model.viewingVaultDocument || model.crashWatch.incident != nil)
     }
 
     private func consumeShortcutsIfActive() {

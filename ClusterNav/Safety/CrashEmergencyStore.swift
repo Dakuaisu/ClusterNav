@@ -21,6 +21,13 @@ final class CrashEmergencyStore {
         catch { problem = "Emergency details can't be read. They have not been overwritten." }
     }
 
+    /// True when the details, unreadable before the first unlock, can be read now.
+    func reopen() -> Bool {
+        guard record.isUnavailable, let saved = try? record.load() else { return false }
+        (details, problem) = (saved, nil)
+        return true
+    }
+
     @discardableResult
     func save(_ value: CrashEmergencyDetails) -> Bool {
         let line = value.medicalLine.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -115,7 +115,10 @@ final class AppModel {
                     coordinator.phoneStatus = currentPhoneStatus()
                 }
                 autoRide.rideStarted()
-            } else if stage == .choosing { autoRide.rideEnded() }
+            } else if stage == .choosing {
+                autoRide.rideEnded()
+                autoRide.resume()
+            }
             switch stage {
             case .navigating, .freeRide: break
             default: roadAlerts.stop()
@@ -770,6 +773,7 @@ final class AppModel {
         }
         group.progressOnRoute = { [weak self] in self?.progressOnRoute }
         group.onUrgentCallsChanged = { [weak self] in self?.updateCompanion(); self?.refreshFasterOffer() }
+        crashWatch.onAlarmChange = { [weak self] in self?.voice.setCrashAlarmActive($0) }
         crashWatch.onChange = { [weak self] in self?.updateCrashPresentation(); self?.refreshFasterOffer() }
         group.routeProgress = { [weak self] in self?.provider?.riddenLine }
         group.savesEnergy = { [weak self] in self.map { $0.energySaving || $0.isHot } ?? false }
@@ -863,6 +867,7 @@ final class AppModel {
             return stage == .choosing && mode == .live && recoveryOffer == nil && !recovery.isUnavailable
                 && locationAccuracyAuthorization() == .fullAccuracy && locationAccessProblem() == nil
         }
+        autoRide.isRiding = { [weak self] in self.map { $0.isRiding || $0.freeRide != nil } ?? false }
         autoRide.start = { [weak self] in
             self?.startFreeRide()
             return self?.freeRide != nil
@@ -3164,7 +3169,7 @@ final class AppModel {
         bike.resumeIfGivenUp()
         group.checkConnection()
         if let freeRide { liveActivity.startFreeIfMissing(since: freeRide.startedAt, metres: freeRide.metres, recording: isRecording) }
-        autoRide.appBecameActive()
+        autoRide.resume()
     }
 
     func storageBecameAvailable() {
@@ -3181,6 +3186,7 @@ final class AppModel {
     private func openStoresAgain() {
         history.reopen(now: clock.wallNow)
         garage.reopen()
+        if crashEmergency.reopen() { updateCrashPresentation() }
         garageReminders.refreshSoon(now: clock.wallNow)
         inbox.reopen(now: clock.wallNow)
         tracks.reopen()

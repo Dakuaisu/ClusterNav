@@ -41,6 +41,19 @@ struct VoiceRecoveryTests {
         #expect(audio.log.last == "deactivate" && speech.stops == 2)
     }
 
+    @Test func theCrashAlarmHasTheAudioToItself() {
+        voice.speakSample("Before")
+        voice.setCrashAlarmActive(true)
+        #expect(speech.stops == 1 && audio.log.last == "deactivate")
+        voice.announce(help)
+        voice.speakSample("During")
+        voice.retryIfAudible()
+        #expect(speech.texts == ["Before"] && audio.log.last == "deactivate")
+        voice.setCrashAlarmActive(false)
+        voice.speakSample("After")
+        #expect(speech.texts.last == "After" && voice.holds.isEmpty)
+    }
+
     @Test func speechChecksForALostHeadsetBeforeTheNotificationArrives() {
         audio.isExternalOutput = false
         voice.speakSample("Private")

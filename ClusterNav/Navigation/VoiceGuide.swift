@@ -70,7 +70,7 @@ extension AudioSessionClient {
 @Observable
 final class VoiceGuide {
     enum Hold: Hashable {
-        case interruption, speakerFallback
+        case interruption, speakerFallback, crashAlarm
     }
 
     /// Nothing less important takes the place of one that waits.
@@ -153,6 +153,7 @@ final class VoiceGuide {
 
     /// Why speech is paused, for ride health; nil when it isn't.
     var holdReason: String? {
+        if holds.contains(.crashAlarm) { return "Voice paused during the crash alert." }
         if holds.contains(.speakerFallback) { return "Headset disconnected - voice paused. Allow the phone speaker?" }
         if holds.contains(.interruption) { return "Voice paused by another app." }
         if activationFailed { return "Audio unavailable - voice can't play." }
@@ -189,6 +190,7 @@ final class VoiceGuide {
     }
 
     func retryIfAudible() {
+        guard !holds.contains(.crashAlarm) else { return }
         guard holds.contains(.interruption) else { return retry() }
         guard audio.activate() else { return }
         retry()
@@ -347,7 +349,18 @@ final class VoiceGuide {
         }
     }
 
+    /// The crash alarm has the audio to itself.
+    func setCrashAlarmActive(_ on: Bool) {
+        guard holds.contains(.crashAlarm) != on else { return }
+        setHold(.crashAlarm, on)
+        report()
+    }
+
     private func say(_ prompt: VoicePrompt) {
+        guard !holds.contains(.crashAlarm) else {
+            if prompt.priority == .turn { lost = prompt }
+            return
+        }
         guard audio.activate() else {
             activationFailed = true
             if prompt.priority == .turn { lost = prompt }
