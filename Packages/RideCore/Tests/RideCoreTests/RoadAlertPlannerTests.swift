@@ -50,6 +50,12 @@ struct RoadAlertPlannerTests {
     }
 
     /// Along a hairpin the route, rather than the compass bearing, decides what is ahead.
+    @Test func nothingStraightAheadAfterATurn() throws {
+        var planner = Planner(leastLead: 150)
+        let line = try #require(RouteLine(points: [at(0, 0), at(0, 50), at(200, 50)]))
+        #expect(planner.check([candidate(1, 0, 120)], from: sample(), route: (line, 0)).isEmpty)
+    }
+
     @Test func aHairpinUsesDistanceAlongTheRoute() throws {
         let line = try #require(RouteLine(points: [at(0, 0), at(0, 400), at(30, 400), at(30, 0)]))
         let pin = candidate(1, 30, 300)
