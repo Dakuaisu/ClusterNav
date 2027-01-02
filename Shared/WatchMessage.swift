@@ -31,7 +31,8 @@ struct WatchSnapshot: Codable, Equatable, Sendable {
     }
 
     func currentCrash(at now: Date) -> WatchCrash? {
-        WatchTiming.isFresh(capturedAt, at: now) ? crash : nil
+        let age = now.timeIntervalSince(capturedAt)
+        return age.isFinite && age >= -1 ? crash : nil
     }
 
     var directionAccessibilityLabel: String {

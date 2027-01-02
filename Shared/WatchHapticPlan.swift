@@ -7,7 +7,8 @@ enum WatchHaptic: Equatable, Sendable {
 extension WatchSnapshot {
     func crashHapticIsCurrent(_ incident: UUID, navigationActive: Bool, expectedSession: UUID,
                               currentSession: UUID?, expectedRide: UUID?, at now: Date) -> Bool {
-        navigationActive && currentSession == expectedSession && scope?.session == expectedRide && currentCrash(at: now)?.id == incident
+        navigationActive && currentSession == expectedSession && scope?.session == expectedRide
+            && WatchTiming.isFresh(capturedAt, at: now) && crash?.id == incident
     }
 }
 
