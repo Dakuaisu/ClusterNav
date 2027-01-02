@@ -456,6 +456,8 @@ struct StorageTests {
         #expect(h.model.history.rides.first?.about?.title == "Office" && h.model.tracks.tracks.first?.about?.title == "Office")
         defaults.set(false, forKey: "keepsDestinations")
         let again = harness()
+        #expect(again.model.history.rides.allSatisfy { $0.about?.title == nil })
+        #expect(again.model.tracks.tracks.allSatisfy { $0.about?.title == nil })
         again.model.foregroundSafetyCheck()
         #expect(!again.model.history.rides.isEmpty && again.model.history.rides.allSatisfy { $0.about?.title == nil })
         #expect(!again.model.tracks.tracks.isEmpty && again.model.tracks.tracks.allSatisfy { $0.about?.title == nil })

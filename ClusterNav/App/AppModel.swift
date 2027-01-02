@@ -801,6 +801,7 @@ final class AppModel {
                 MainActor.assumeIsolated { self?.onDeviceRouter?.release() }
             }
         }
+        if !keepsDestinations { forgetDestinations() }
         parked.onChange = { [weak self] in self?.updateWidgets() }
         updateWidgets()
         console.host = self
