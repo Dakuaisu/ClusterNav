@@ -26,6 +26,7 @@ enum RideSettingsCategory: String, CaseIterable, Identifiable {
 struct RideSettingsPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.scenePhase) private var scenePhase
     let category: RideSettingsCategory
     let done: () -> Void
     @State private var voices: [SpokenVoice]?
@@ -58,8 +59,9 @@ struct RideSettingsPage: View {
         .toolbar {
             ToolbarItem(placement: .confirmationAction) { Button("Done", action: done) }
         }
-        .task {
-            if category == .audio { voices = await SpokenVoice.load() }
+        .task(id: scenePhase) {
+            // A voice may have been downloaded in iOS Settings meanwhile.
+            if category == .audio, scenePhase == .active { voices = await SpokenVoice.load() }
         }
         .alert("Discard the saved ride?", isPresented: $confirmingRecoveryDiscard) {
             Button("Discard", role: .destructive) { model.discardRecovery() }
