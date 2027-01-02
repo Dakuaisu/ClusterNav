@@ -34,10 +34,10 @@ final class ShareViewController: UIViewController {
         var texts: [String] = []
         var failedToRead = false
         for provider in providers.prefix(Self.maxProviders) {
-            let (text, failed) = await Self.text(from: provider)
+            let (representations, failed) = await Self.text(from: provider)
             guard !Task.isCancelled else { return }
             failedToRead = failedToRead || failed
-            if let text { texts.append(MapLinkParser.boundedShareText(text)) }
+            texts.append(contentsOf: representations)
             if let last = texts.last, SharedText.isPlaceOrInvitation(last) { break }
         }
         guard let text = SharedText.pick(from: texts) else { return status.result = failedToRead ? .unreadable : .noLocation }
@@ -49,7 +49,8 @@ final class ShareViewController: UIViewController {
     }
 
     /// Not with `loadObject`, which fails on a plain string from the share sheet.
-    private static func text(from provider: NSItemProvider) async -> (String?, Bool) {
+    private static func text(from provider: NSItemProvider) async -> ([String], Bool) {
+        var texts: [String] = []
         var failed = false
         for type in [UTType.url, .plainText] where provider.hasItemConformingToTypeIdentifier(type.identifier) {
             let (text, unreadable): (String?, Bool) = await withCheckedContinuation { continuation in
@@ -65,10 +66,15 @@ final class ShareViewController: UIViewController {
                     continuation.resume(returning: (text, error != nil || text == nil))
                 }
             }
-            if let text { return (text, false) }
+            guard !Task.isCancelled else { break }
+            if let text {
+                let bounded = MapLinkParser.boundedShareText(text)
+                texts.append(bounded)
+                if SharedText.isPlaceOrInvitation(bounded) { break }
+            }
             failed = failed || unreadable
         }
-        return (nil, failed)
+        return (texts, failed && texts.isEmpty)
     }
 }
 
