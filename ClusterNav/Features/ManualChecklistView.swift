@@ -4,9 +4,13 @@ import SwiftUI
 struct ManualChecklistView: View {
     @Environment(AppModel.self) private var model
     @State private var confirmingReset = false
+    @State private var pendingPreset: BluetoothConsole.Preset?
+
+    private static let legacySections = ManualChecklist.sections(statusProfile: .legacy55)
+    private static let v2Sections = ManualChecklist.sections(statusProfile: .v2_89)
 
     private var sections: [ManualChecklist.Section] {
-        ManualChecklist.sections(statusProfile: model.statusProfile ?? .legacy55)
+        model.statusProfile == .v2_89 ? Self.v2Sections : Self.legacySections
     }
 
     var body: some View {
@@ -31,7 +35,10 @@ struct ManualChecklistView: View {
                 ForEach(sections) { section in
                     Section {
                         ForEach(section.checks) { check in
-                            CheckRow(check: check)
+                            CheckRow(check: check) { step in
+                                let current = ManualChecklist.sections(statusProfile: model.statusProfile ?? .legacy55)
+                                pendingPreset = current.lazy.flatMap(\.checks).first { $0.id == check.id }?.steps.first { $0.id == step.id }
+                            }
                         }
                     } header: {
                         Text(section.title)
@@ -41,7 +48,7 @@ struct ManualChecklistView: View {
                 }
 
                 Section {
-                    ShareLink(item: report(sections)) {
+                    ShareLink(item: DiagnosticFile { report(sections) }, preview: SharePreview("Manual checklist results")) {
                         Label("Share results", systemImage: "square.and.arrow.up")
                     }
                     .accessibilityIdentifier("checklistShare")
@@ -56,6 +63,13 @@ struct ManualChecklistView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: model.bike.state.isReady, initial: true) { model.console.appeared() }
         .onDisappear { model.console.stop() }
+        .alert("Send this experiment?", isPresented: Binding(get: { pendingPreset != nil }, set: { if !$0 { pendingPreset = nil } }),
+               presenting: pendingPreset) { preset in
+            Button("Send") { model.console.run(preset); pendingPreset = nil }
+            Button("Cancel", role: .cancel) { pendingPreset = nil }
+        } message: { preset in
+            Text("\(preset.name) sends test bytes to \(preset.target). It may change what the dashboard shows. Use only while parked.")
+        }
         .alert("Clear every result?", isPresented: $confirmingReset) {
             Button("Reset", role: .destructive) { model.checklist.reset() }
                 .accessibilityIdentifier("checklistConfirmReset")
@@ -75,6 +89,7 @@ struct ManualChecklistView: View {
 private struct CheckRow: View {
     @Environment(AppModel.self) private var model
     let check: ManualChecklist.Check
+    let selectPreset: (BluetoothConsole.Preset) -> Void
 
     var body: some View {
         let result = model.checklist.result(check.id)
@@ -85,7 +100,7 @@ private struct CheckRow: View {
                 Label(howTo, systemImage: "hand.point.right").font(.subheadline)
             }
             if !check.steps.isEmpty {
-                FlowButtons(checkID: check.id, steps: check.steps) { model.console.run($0) }
+                FlowButtons(checkID: check.id, steps: check.steps, action: selectPreset)
             }
             Picker("Result", selection: Binding(get: { result.outcome },
                                                 set: { model.checklist.set(check.id, outcome: $0) })) {
@@ -105,7 +120,6 @@ private struct CheckRow: View {
 
 private struct FlowButtons: View {
     @Environment(AppModel.self) private var model
-    @State private var pending: BluetoothConsole.Preset?
     let checkID: String
     let steps: [BluetoothConsole.Preset]
     let action: (BluetoothConsole.Preset) -> Void
@@ -113,19 +127,12 @@ private struct FlowButtons: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(steps) { step in
-                Button(step.name) { pending = step }
+                Button(step.name) { action(step) }
                     .buttonStyle(.bordered)
                     .font(.subheadline)
                     .disabled(model.diagnosticsLocked)
                     .accessibilityIdentifier("checklistSend.\(checkID).\(step.id)")
             }
-        }
-        .alert("Send this experiment?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
-               presenting: pending) { preset in
-            Button("Send") { action(preset); pending = nil }
-            Button("Cancel", role: .cancel) { pending = nil }
-        } message: { preset in
-            Text("\(preset.name) sends test bytes to \(preset.target). It may change what the dashboard shows. Use only while parked.")
         }
     }
 }
