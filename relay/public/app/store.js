@@ -64,7 +64,11 @@ export function indexedDbBackend() {
   function open() {
     const request = indexedDB.open("clusternav-group", 1);
     request.onupgradeneeded = () => request.result.createObjectStore("kv");
-    return answer(request);
+    return answer(request).then((db) => {
+      db.onclose = () => { database = undefined; };
+      db.onversionchange = () => { db.close(); database = undefined; };
+      return db;
+    }, (error) => { database = undefined; throw error; });
   }
   const values = async (mode) => (await (database ??= open())).transaction("kv", mode).objectStore("kv");
   return {
