@@ -41,7 +41,7 @@ final class SystemAutoRideNotices: AutoRideNotices {
                 guard let self, generation == self.generation else { return }
                 let content = UNMutableNotificationContent()
                 (content.title, content.body, content.categoryIdentifier) = (title, body, category)
-                center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil), withCompletionHandler: nil)
+                self.center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil), withCompletionHandler: nil)
             }
         }
     }
