@@ -186,6 +186,8 @@ struct RideOperationAuditTests {
         let defaults = UserDefaults(suiteName: "RideOperationAudit-\(UUID())")!
         let first = RideHarness(storage: storage, defaults: defaults)
         first.model.recovery.setEnabled(true)
+        first.model.history.setEnabled(true)
+        first.model.tracks.setEnabled(true)
         let context = try #require(RideContext(itinerary: Itinerary(final: RideDestination(
             coordinate: first.office, label: "Office", provenance: .manual)), preferences: RoutePreferences()))
         first.model.recovery.recordPendingStart(context, reason: "initial", now: first.clock.wallNow)
@@ -198,6 +200,43 @@ struct RideOperationAuditTests {
         again.spy.pendingRoute?(.success(again.spy.options))
         again.model.startNavigation()
         #expect(again.model.isRiding && again.model.recovery.journal.pendingStart == nil)
+        #expect(again.model.history.isRecording && again.model.tracks.isRecording)
+    }
+
+    @Test func aGapWithoutAMeasurementHasItsOwnWake() {
+        let h = RideHarness()
+        h.startRide()
+        h.spy.onSnapshot?(NavigationSnapshot(session: h.session, generation: RouteGeneration(0),
+                                             observedAt: h.clock.now, state: .noLocation))
+        #expect(h.model.guidance?.state == .noLocation)
+        #expect(h.model.health.items.contains { $0.kind == .position })
+        h.speech.finish()
+        h.wait(9)
+        #expect(!h.speech.texts.contains { $0.contains("paused until GPS") })
+        let wakes = h.model.counters.wakes
+        h.wait(2)
+        #expect(h.model.counters.wakes > wakes)
+        #expect(h.speech.texts.filter { $0.contains("paused until GPS") }.count == 1, "\(h.speech.texts)")
+    }
+
+    @Test(arguments: [true, false]) func stoppingRetiresTheSessionBeforeTheProvider(_ atStop: Bool) {
+        let h = RideHarness()
+        h.startRide(stop: atStop ? h.fuel : nil)
+        h.spy.onStop = { [weak h] in
+            guard let h else { return }
+            #expect(h.model.coordinator.session == nil)
+            h.emit(.stopped)
+        }
+        if atStop { h.emit(.arrived) } else { h.model.stopNavigation() }
+        #expect(h.spy.stops == 1)
+        if atStop { #expect(h.spy.cancelledLegs > 0) }
+    }
+
+    @Test func diagnosticStatusEndsBeforeRiding() {
+        let h = RideHarness()
+        h.model.customStatusEnabled = true
+        h.startRide()
+        #expect(!h.model.customStatusEnabled)
     }
 
     @Test func linkExpansionIsDeduplicatedAndDoesNotOverwriteNewerMessages() async throws {

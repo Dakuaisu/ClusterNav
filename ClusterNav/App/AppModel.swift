@@ -102,7 +102,13 @@ final class AppModel {
     private(set) var stage: RideStage = .choosing {
         didSet {
             if stage != .choosing { loop.cancel() }
-            if isRiding || freeRide != nil { autoRide.rideStarted() } else if stage == .choosing { autoRide.rideEnded() }
+            if isRiding || freeRide != nil {
+                if mode == .live, customStatusEnabled {
+                    customStatusEnabled = false
+                    coordinator.phoneStatus = currentPhoneStatus()
+                }
+                autoRide.rideStarted()
+            } else if stage == .choosing { autoRide.rideEnded() }
             switch stage {
             case .navigating, .freeRide: break
             default: roadAlerts.stop()
@@ -695,7 +701,7 @@ final class AppModel {
             autoRide.rode(fix.sample)
             history.add(fix.fix, now: clock.wallNow)
             let now = clock.wallNow
-            if mode == .live, isRiding || freeRide != nil {
+            if mayBeMoving {
                 garageReminders.beginRide()
                 garage.add(fix.fix, now: now, connectedBikeID: bike.state.isReady ? bike.rememberedBikeID : nil)
             }
@@ -781,10 +787,7 @@ final class AppModel {
         }
         if onDeviceRouter != nil {
             memoryLow = NotificationToken(UIApplication.didReceiveMemoryWarningNotification) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self, !self.isRiding else { return }
-                    self.onDeviceRouter?.release()
-                }
+                MainActor.assumeIsolated { self?.onDeviceRouter?.release() }
             }
         }
         parked.onChange = { [weak self] in self?.updateWidgets() }
@@ -1994,7 +1997,7 @@ final class AppModel {
     /// that charges or counts requests.
     private func fetchNextLeg() {
         legTimer?.cancel()
-        legRequest = nil
+        cancelLegRequest()
         guard mode == .live, case .unmetered = routeGate.policy, connectivity.isOnline, let ride,
               ride.phase != .toFinal else { return }
         let last = ride.savedRoute == nil ? [ride.itinerary.final.coordinate] : []
@@ -2016,9 +2019,15 @@ final class AppModel {
         }
     }
 
+    private func cancelLegRequest() {
+        guard legRequest != nil else { return }
+        legRequest = nil
+        provider?.cancelLegCalculation()
+    }
+
     private func dropHeldRoutes() {
         legTimer?.cancel()
-        legRequest = nil
+        cancelLegRequest()
         heldRoutes.clear()
         blocked = []
     }
@@ -2323,7 +2332,7 @@ final class AppModel {
         coordinator.beginSession(proposal.session)
         proposal.expiry.cancel()
         self.proposal = nil
-        let resumed = proposal.reason == .recovery || proposal.reason == .nextLeg
+        let resumed = proposal.reason == .nextLeg || (proposal.reason == .recovery && rideStartedAt != nil)
         ride = proposal.context
         // Every figure from here on is about the way to the next stop, not to where the ride ends.
         let leg = Self.pending(for: proposal.context)
@@ -2344,7 +2353,7 @@ final class AppModel {
         case .nextLeg:
             history.continueRide(proposal.context.id)
             tracks.resume(proposal.context.id, at: now)
-        case .recovery:
+        case .recovery where resumed:
             history.resume(proposal.context.id, now: now)
             tracks.resume(proposal.context.id, at: now)
             describeResumedRide()
@@ -2558,6 +2567,7 @@ final class AppModel {
 
     private func endFreeRide() {
         guard let ride = freeRide else { return }
+        voice.reset()
         roadAlerts.stop()
         parker.rideEnds(at: provider?.lastFix?.sample)
         provider?.stop()
@@ -2610,6 +2620,7 @@ final class AppModel {
         cancelStopSearch()
         signalRetry?.cancel()
         arrivalTimer?.cancel()
+        offlineReplan?.cancel()
         if let op = operation {
             finishOperation(op)
             restoreReplacementInbox(op)
@@ -2625,11 +2636,11 @@ final class AppModel {
         default: false
         }
         if case .preview(let pending) = stage, let item = pending.inboxItem { inbox.setStatus(item, .pending) }
+        coordinator.endSession()
         fixture?.stop()
         fixture = nil
         parker.rideEnds(at: provider?.lastFix?.sample)
         provider?.stop()
-        coordinator.endSession()
         updateNavigationState()
         voice.reset()
         liveActivity.end()
@@ -2755,11 +2766,11 @@ final class AppModel {
             self.ride = next
             stage = .atStop(Self.pending(for: next))
             liveActivity.end()
+            coordinator.endSession()
             fixture?.stop()
             fixture = nil
             parker.rideEnds(at: provider?.lastFix?.sample, ridesOn: true)
             provider?.stop()
-            coordinator.endSession()
             voice.newRoute()
             history.breakSegment()
             history.checkpoint(now: clock.wallNow)
@@ -2817,7 +2828,7 @@ final class AppModel {
                 startedAt = previous.startedAt
             } else {
                 context = pending.context
-                startedAt = nil
+                startedAt = previous?.context.id == context.id ? previous?.startedAt : nil
             }
         }
         guard mode == .live else { return }
@@ -3070,8 +3081,8 @@ final class AppModel {
         if isRiding, let measured = guidance?.measurementAt {
             let expiry = measured + RideHealthEvaluator.maxMeasurementAge
             if expiry > clock.now { deadlines.append(expiry) }
-            if let positionLostAt, !saidPositionLost { deadlines.append(positionLostAt + Self.lostPositionNotice) }
         }
+        if let positionLostAt, !saidPositionLost { deadlines.append(positionLostAt + Self.lostPositionNotice) }
         guard let earliest = deadlines.min() else {
             wake?.cancel()
             wake = nil
@@ -3092,7 +3103,7 @@ final class AppModel {
         wakeAt = nil
         counters.wakes += 1
         fixture?.tick()
-        coordinator.phoneStatus = customStatusEnabled ? customPhoneStatus : currentPhoneStatus()
+        coordinator.phoneStatus = customStatusEnabled && !diagnosticsLocked ? customPhoneStatus : currentPhoneStatus()
         tellDashboardWhatElseIsAhead()
         coordinator.tick()
         updateNavigationState()
