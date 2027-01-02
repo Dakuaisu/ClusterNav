@@ -30,6 +30,7 @@ final class AutoRide {
     @ObservationIgnored var makeLocation: () -> LocationClient = { CoreLocationClient() }
     @ObservationIgnored var mayLocate: () -> Bool = { false }
     @ObservationIgnored var canStart: () -> Bool = { false }
+    @ObservationIgnored var isRiding: () -> Bool = { false }
     @ObservationIgnored var start: () -> Bool = { false }
     @ObservationIgnored var canEnd: () -> Bool = { false }
     @ObservationIgnored var end: () -> Void = {}
@@ -64,7 +65,7 @@ final class AutoRide {
         defaults.set(on, forKey: Self.key)
         if on {
             notices?.requestPermission()
-            hasChance = connected && canStart()
+            hasChance = connected && !isRiding()
             waitForMovement()
         } else {
             stopWaiting()
@@ -78,7 +79,7 @@ final class AutoRide {
         connected = true
         ending?.cancel()
         // A link that only dropped out for a moment is still the same time out.
-        if lostAt.map({ clock.now.duration(since: $0) >= Self.waitsAfterBike }) ?? true { hasChance = canStart() }
+        if lostAt.map({ clock.now.duration(since: $0) >= Self.waitsAfterBike }) ?? true { hasChance = !isRiding() }
         waitForMovement()
     }
 
@@ -89,8 +90,8 @@ final class AutoRide {
         if isRunning { endSoon() }
     }
 
-    /// With location allowed only while using the app, this is the first moment it can look.
-    func appBecameActive() { waitForMovement() }
+    /// The app was opened, the first moment it can look with location allowed only while using it, or a place was looked up.
+    func resume() { waitForMovement() }
 
     func rideStarted() {
         hasChance = false
@@ -112,7 +113,7 @@ final class AutoRide {
 
     private func waitForMovement() {
         guard enabled, connected, hasChance else { return }
-        guard canStart() else { return disarm() }
+        guard canStart() else { return stopWaiting() }
         guard !isWaiting, mayLocate() else { return }
         let location = location ?? makeLocation()
         self.location = location
@@ -126,11 +127,6 @@ final class AutoRide {
         }
     }
 
-    private func disarm() {
-        hasChance = false
-        stopWaiting()
-    }
-
     private func stopWaiting() {
         giveUp?.cancel()
         guard isWaiting else { return }
@@ -140,7 +136,7 @@ final class AutoRide {
 
     private func moved(_ sample: LocationSample) {
         guard isWaiting, sample.timestamp > lastSample else { return }
-        guard canStart() else { return disarm() }
+        guard canStart() else { return stopWaiting() }
         lastSample = sample.timestamp
         fast = isRiding(sample) ? fast + 1 : 0
         guard fast >= Self.samplesNeeded else { return }

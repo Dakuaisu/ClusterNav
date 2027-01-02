@@ -140,6 +140,18 @@ struct AutoRideTests {
         #expect(h.model.freeRide == nil && !location.isRunning)
     }
 
+    @Test func lookingUpAPlaceOnlyPausesTheWait() {
+        h.model.autoRide.setEnabled(true)
+        connect()
+        h.model.propose(h.office, label: "Office")
+        move(1, times: 1)
+        #expect(!location.isRunning)
+        h.model.cancelDestination()
+        #expect(location.isRunning, "the rider only looked")
+        move(9)
+        #expect(h.model.freeRide != nil)
+    }
+
     @Test func approximateLocationDoesNotRunTheMovementCheck() {
         h.model.locationAccuracyAuthorization = { .reducedAccuracy }
         h.model.autoRide.setEnabled(true)
