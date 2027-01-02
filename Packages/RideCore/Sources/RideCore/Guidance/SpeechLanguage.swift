@@ -4,7 +4,8 @@ public enum SpeechLanguage: Sendable, Equatable {
 
     /// From the code of a voice or a phone, e.g. "es-MX". English for anything the app can't speak.
     public init(code: String?) {
-        self = code?.lowercased().hasPrefix("es") == true ? .spanish : .english
+        let language = code?.lowercased().split(whereSeparator: { $0 == "-" || $0 == "_" }).first
+        self = language == "es" ? .spanish : .english
     }
 }
 

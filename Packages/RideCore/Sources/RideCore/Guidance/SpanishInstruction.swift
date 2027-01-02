@@ -40,7 +40,7 @@ enum SpanishInstruction {
             .keep
         } else if whole.contains(/\bincorpora(te|rte) a\b|^\s*entra (a|en) (?!(u|la (rotonda|glorieta|redoma)))/) {
             .merge
-        } else if text.contains(/\bsalida\b|^\s*(sal|baja) del\b/) {
+        } else if text.contains(/\b(salida|rampa)\b|^\s*(sal|baja) del\b/) {
             .ramp
         } else if text.contains(/\bcerrad[ao]\b/) {
             .sharp

@@ -52,6 +52,7 @@ struct SpanishVoiceTests {
 
     @Test func theLanguageComesFromTheVoice() {
         #expect(SpeechLanguage(code: "es-MX") == .spanish && SpeechLanguage(code: "ES") == .spanish)
+        #expect(SpeechLanguage(code: "est") == .english)
         #expect(SpeechLanguage(code: "en-IN") == .english && SpeechLanguage(code: "pt-BR") == .english && SpeechLanguage(code: nil) == .english)
     }
 }
