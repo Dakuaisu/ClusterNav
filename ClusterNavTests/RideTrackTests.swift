@@ -309,6 +309,25 @@ struct RideTrackTests {
         #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("\(ids[0]).json").path))
     }
 
+    @Test func fiveHoursOfOneSecondFixesFitInOneCheckpoint() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = RecordFile<RideTrack>(directory: directory, name: "track.json", schemaVersion: 1, maxBytes: 32 * 1_024 * 1_024)
+        let navigation = try #require(TrackNavigation.capture(unsupportedSnapshot(session: SessionID(), at: ManualClock().now, sequence: 1),
+                                                            intent: .clear(.unsupportedManeuver), delivery: .linkDown, linkReady: false))
+        for guided in [false, true] {
+            let points = (1...18_000).map { second in
+                RideTrackPoint(coordinate: north(Double(second) * 12.5), timestamp: start.addingTimeInterval(Double(second)),
+                               horizontalAccuracy: 4.5, altitude: 900.25, verticalAccuracy: 3.5, speed: 12.5,
+                               speedAccuracy: 0.25, course: 0, courseAccuracy: 2.5, navigation: guided ? navigation : nil)
+            }
+            let track = RideTrack(id: RideID(), startedAt: start, consentEpoch: UUID().uuidString, complete: false, segments: [points])
+            try file.save(track)
+            let bytes = try Data(contentsOf: file.url).count
+            print("Five-hour checkpoint guided=\(guided): \(bytes) bytes")
+            #expect(try file.load()?.pointCount == 18_000)
+        }
+    }
+
     @Test func theLongestRecordingCanBeReadBackAsARoute() throws {
         let long = 1.0 / 3
         let navigation = TrackNavigation(state: "active", sequence: 1_000, generation: 100, maneuver: "roundaboutCounterClockwise", stepMetres: 100_000,
