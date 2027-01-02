@@ -167,6 +167,7 @@ final class RouteMonitor {
     // MARK: Faster routes
 
     private func show(_ offer: FasterRouteOffer, switches: Bool, canPresent: Bool) {
+        if fasterRoute?.handle != offer.handle { withdrawOffer() }
         dismissTrafficDelay()
         fasterRoute = offer
         offerIsPresented = false
