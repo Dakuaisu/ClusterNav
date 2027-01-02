@@ -156,6 +156,26 @@ struct RideHistoryEntryTests {
         #expect(reloaded.tracks.first { $0.id == sparse } == unmatched)
     }
 
+    @Test func completedTrackMetricsWaitForHistoryAndSurviveRelaunch() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let id = RideID()
+        try writeLegacyIndex([(id, 1)])
+        let url = trackDirectory.appendingPathComponent("index.json")
+        let text = try String(contentsOf: url, encoding: .utf8)
+        let ended = start.timeIntervalSinceReferenceDate + 60
+        try text.replacingOccurrences(of: "\"complete\":true", with: "\"endedAt\":\(ended),\"complete\":true")
+            .write(to: url, atomically: true, encoding: .utf8)
+        var payload = track(id, at: start)
+        let coordinate = try #require(Coordinate(latitude: 12, longitude: 77))
+        payload.segments = [[RideTrackPoint(coordinate: coordinate, timestamp: start, horizontalAccuracy: 5, speed: 5)]]
+        try RecordFile<RideTrack>(directory: trackDirectory, name: "\(id).json", schemaVersion: 1, maxBytes: 4096).save(payload)
+        let store = RideTrackStore(directory: directory, defaults: defaults)
+        #expect(store.tracks.first?.maximumKmh == nil)
+        await store.findHighestPoints()
+        #expect(store.tracks.first?.maximumKmh == 18)
+        #expect(RideTrackStore(directory: directory, defaults: defaults).tracks.first?.maximumKmh == 18)
+    }
+
     @Test func legacyIndexKeepsMetadataAndPayloadWhenTrackCannotBeDecoded() throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let id = RideID()
