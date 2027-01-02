@@ -151,7 +151,11 @@ public final class GuidanceEngine {
     private let closesAtStart: Bool
     private var expectedTravelSeconds: Double
     private var configuration: GuidanceEngineConfiguration
-    private(set) lazy var bends = RoadBend.all(on: polyline, junctions: maneuvers.map { min($0.countdownAlong, $0.along)...$0.along })
+    private(set) lazy var bends = classifiedBends()
+
+    private func classifiedBends() -> [RoadBend] {
+        RoadBend.all(on: polyline, junctions: maneuvers.map { min($0.countdownAlong, $0.along)...$0.along })
+    }
     public private(set) var progressMetres = 0.0
     private var offRouteCount = 0
     private var rerouting = false
@@ -192,6 +196,7 @@ public final class GuidanceEngine {
         guard side != configuration.drivingSide else { return }
         configuration.drivingSide = side
         maneuvers = classified()
+        bends = classifiedBends()
     }
 
     private func classified() -> [PlannedManeuver] {
