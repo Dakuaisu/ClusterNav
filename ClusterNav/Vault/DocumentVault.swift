@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Observation
+import UIKit
 
 @MainActor
 @Observable
@@ -21,6 +22,9 @@ final class DocumentVault {
     let folder: URL
     let reminders: VaultExpiryReminders?
     private(set) var state: State = .empty
+    private(set) var unlocking = false
+    private(set) var captured = false
+    @ObservationIgnored private var captureObserver: NotificationToken?
     private(set) var documents: [VaultDocument] = []
     private(set) var missingDocuments: Set<UUID> = []
     private(set) var problem: String?
@@ -50,6 +54,10 @@ final class DocumentVault {
         self.timers = timers
         self.io = io
         self.files = files
+        captureObserver = NotificationToken(UIScreen.capturedDidChangeNotification) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshCapture() }
+        }
+        refreshCapture()
         do {
             hasSealedFiles = try !sealedFiles().isEmpty
             state = hasSealedFiles ? .locked : .empty
@@ -60,8 +68,20 @@ final class DocumentVault {
         }
     }
 
+    private func refreshCapture() {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        captureChanged(scenes.contains { $0.screen.isCaptured })
+    }
+
+    func captureChanged(_ active: Bool) {
+        captured = active
+        if active { lock() }
+    }
+
     func unlock(reason: String) async -> Bool {
-        guard !deleting, !deletionNeedsRetry, sceneIsActive, !Task.isCancelled else { return false }
+        guard !unlocking, !captured, state != .unlocked, !deleting, !deletionNeedsRetry, sceneIsActive, !Task.isCancelled else { return false }
+        unlocking = true
+        defer { unlocking = false }
         invalidateUnlock()
         listIsDamaged = false
         let attempt = generation
@@ -94,21 +114,24 @@ final class DocumentVault {
                 index = Index(schemaVersion: 1, documents: [])
             }
             let known = Set(index.documents.map(\.id))
+            var cleanupFailed = false
             for url in sealed where url.lastPathComponent != "index.sealed" {
                 if let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent), known.contains(id) {
                     let canonical = fileURL(id)
                     if url.lastPathComponent != canonical.lastPathComponent, !files.fileExists(atPath: canonical.path) {
-                        try files.moveItem(at: url, to: canonical)
+                        do { try files.moveItem(at: url, to: canonical) }
+                        catch { cleanupFailed = true }
                     }
                     continue
                 }
-                try files.removeItem(at: url)
+                do { try files.removeItem(at: url) }
+                catch { cleanupFailed = true }
             }
             missingDocuments = Set(index.documents.filter { !files.fileExists(atPath: fileURL($0.id).path) }.map(\.id))
             documents = index.documents
             key = candidate
             state = .unlocked
-            problem = nil
+            problem = cleanupFailed ? "Some sealed files couldn't be tidied up. Try unlocking again later." : nil
             refreshExpiryReminders()
             touch()
             // The app stays inactive while the Face ID animation goes away. Waiting for its end
@@ -141,6 +164,7 @@ final class DocumentVault {
     func sceneChanged(active: Bool, background: Bool) {
         sceneIsActive = active
         if active {
+            refreshCapture()
             activationDeadline?.cancel()
             activationDeadline = nil
             pendingActivation?.yield(())
@@ -215,19 +239,21 @@ final class DocumentVault {
 
     @discardableResult
     func add(_ data: Data, kind: VaultDocument.Kind, title: String, expiry: Date?,
-             contentType: VaultDocument.ContentType, now: Date) throws -> VaultDocument {
+             contentType: VaultDocument.ContentType, now: Date) async throws -> VaultDocument {
         guard state == .unlocked, let key else { throw VaultError.locked }
         guard documents.count < Self.maxDocuments else { throw VaultError.tooMany }
-        let plain: Data
-        switch contentType {
-        case .pdf: plain = data
-        case .image: plain = try VaultImage.jpeg(data)
-        }
-        guard !plain.isEmpty, plain.count <= Self.maxBytes else { throw VaultError.tooLarge }
+        guard data.count <= Self.maxBytes else { throw VaultError.tooLarge }
+        let attempt = generation, id = UUID()
+        let (sealed, size) = try await Task.detached(priority: .userInitiated) {
+            let plain = contentType == .image ? try VaultImage.jpeg(data) : data
+            guard !plain.isEmpty, plain.count <= Self.maxBytes else { throw VaultError.tooLarge }
+            return (try VaultCrypto.seal(plain, using: key, id: id, purpose: .file), plain.count)
+        }.value
+        guard generation == attempt, state == .unlocked, !Task.isCancelled else { throw VaultError.locked }
+        guard documents.count < Self.maxDocuments else { throw VaultError.tooMany }
         let name = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
-        let document = VaultDocument(id: UUID(), kind: kind, title: name.isEmpty ? kind.title : name,
-                                     expiry: expiry, added: now, contentType: contentType, size: plain.count)
-        let sealed = try VaultCrypto.seal(plain, using: key, id: document.id, purpose: .file)
+        let document = VaultDocument(id: id, kind: kind, title: name.isEmpty ? kind.title : name,
+                                     expiry: expiry, added: now, contentType: contentType, size: size)
         try prepareFolder()
         let url = fileURL(document.id)
         do {
@@ -243,7 +269,6 @@ final class DocumentVault {
         documents.append(document)
         hasSealedFiles = true
         refreshExpiryReminders()
-        touch()
         return document
     }
 
@@ -273,7 +298,6 @@ final class DocumentVault {
             return plain
         }.value
         guard generation == attempt, state == .unlocked else { throw VaultError.locked }
-        touch()
         return plain
     }
 

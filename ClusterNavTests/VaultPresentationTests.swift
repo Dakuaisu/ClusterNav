@@ -9,6 +9,65 @@ import UIKit
 
 @MainActor
 struct VaultPresentationTests {
+    @Test func fileImportsCheckSizeAndContentBeforePresentation() throws {
+        let directory = TestStorage.directory()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent("scan.jpg")
+        try Data(count: DocumentVault.maxBytes + 1).write(to: url)
+        #expect(throws: VaultError.tooLarge) { try VaultFileReader.contents(url) }
+        let data = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 100, height: 100)).pdfData { $0.beginPage() }
+        try data.write(to: url)
+        #expect(try VaultFileReader.contents(url).contentType == .pdf)
+        try Data("%PDF-invalid".utf8).write(to: url)
+        #expect(throws: VaultError.corrupt) { try VaultFileReader.contents(url) }
+    }
+
+    @Test func overlappingVaultScreensShareOneTouchWatcher() throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let view = VStack { Text("List").onAnyTouch {}; Text("Sheet").onAnyTouch {} }
+        window.rootViewController = UIHostingController(rootView: view)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        window.layoutIfNeeded()
+        let watchers = window.gestureRecognizers?.filter { $0 is TouchWatcher.Watcher }
+        #expect(watchers?.count == 1)
+    }
+
+    @Test func inactiveVaultRendersOnlyUnlockedDocumentsAndNeverBackgroundsThem() async throws {
+        let h = RideHarness()
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = scene.coordinateSpace.bounds
+        func root(_ phase: ScenePhase) -> some View {
+            VaultView().environment(h.model).environment(\.scenePhase, phase)
+        }
+        let host = UIHostingController(rootView: root(.inactive))
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func showsRows(_ view: UIView) -> Bool {
+            if let list = view as? UICollectionView { return !list.visibleCells.isEmpty }
+            return view.subviews.contains { showsRows($0) }
+        }
+        window.layoutIfNeeded()
+        #expect(!showsRows(window))
+        try #require(await h.model.vault.unlock(reason: "Open documents"))
+        try await h.model.vault.add(Data([1]), kind: .insurance, title: "Private", expiry: nil, contentType: .pdf, now: h.clock.wallNow)
+        for _ in 0..<50 where !showsRows(window) { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(showsRows(window))
+        host.rootView = root(.active)
+        window.layoutIfNeeded()
+        #expect(showsRows(window))
+        host.rootView = root(.inactive)
+        window.layoutIfNeeded()
+        #expect(!showsRows(window) && h.model.vault.documents.isEmpty && h.model.vault.state == .locked)
+        try #require(await h.model.vault.unlock(reason: "Open documents"))
+        host.rootView = root(.background)
+        window.layoutIfNeeded()
+        #expect(!showsRows(window) && h.model.vault.state == .locked)
+    }
+
     @Test func documentKindsAndExpiryAreDescribedInWords() {
         let today = Date(timeIntervalSince1970: 1_700_000_000)
         var document = VaultDocument(id: UUID(), kind: .registration, title: "Bike", expiry: nil,
@@ -39,7 +98,7 @@ struct VaultPresentationTests {
             $0.beginPage()
             $0.beginPage()
         }
-        let document = try h.model.vault.add(data, kind: .other, title: "Test", expiry: nil,
+        let document = try await h.model.vault.add(data, kind: .other, title: "Test", expiry: nil,
                                              contentType: .pdf, now: h.clock.wallNow)
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
@@ -95,7 +154,7 @@ struct VaultPresentationTests {
         let vault = DocumentVault(directory: directory, keys: keys, timers: timers)
         let bytes = Data("document held in memory".utf8)
         #expect(await vault.unlock(reason: "Open documents"))
-        let item = try vault.add(bytes, kind: .other, title: "Old", expiry: nil, contentType: .pdf, now: now)
+        let item = try await vault.add(bytes, kind: .other, title: "Old", expiry: nil, contentType: .pdf, now: now)
         let expiry = now.addingTimeInterval(86_400)
         try vault.update(item.id, kind: .insurance, title: "New", expiry: expiry)
         vault.lock()
@@ -109,7 +168,7 @@ struct VaultPresentationTests {
         let keys = FailingDeleteKeys()
         let vault = DocumentVault(directory: TestStorage.directory(), keys: keys, timers: SystemRideTimers())
         #expect(await vault.unlock(reason: "Open documents"))
-        _ = try vault.add(Data([1, 2]), kind: .other, title: "Test", expiry: nil,
+        _ = try await vault.add(Data([1, 2]), kind: .other, title: "Test", expiry: nil,
                           contentType: .pdf, now: Date(timeIntervalSince1970: 1_700_000_000))
         await #expect(throws: VaultError.unavailable) { try await vault.deleteAll() }
         #expect(vault.state != .empty && vault.canDeleteAll && vault.problem != nil && vault.documents.isEmpty)

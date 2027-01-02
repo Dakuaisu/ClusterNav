@@ -34,6 +34,7 @@ private actor PausedVaultKeys: VaultKeyStore {
     func exists() async throws -> Bool { false }
     func key(reason: String) async throws -> SymmetricKey {
         defer { didReturnKey = true }
+        if held != nil { return SymmetricKey(size: .bits256) }
         return await withCheckedContinuation { continuation in
             held = continuation
             started?.resume()
@@ -97,6 +98,37 @@ private actor PausedVaultDeletion: VaultKeyStore {
 
 @MainActor
 struct DocumentVaultTests {
+    @Test func orphanCleanupFailureDoesNotHideReadableDocuments() async throws {
+        let vault = DocumentVault(directory: storage, keys: FakeVaultKeyStore(), timers: timers())
+        try #require(await vault.unlock(reason: "Open documents"))
+        try await vault.add(secret, kind: .other, title: "Valid", expiry: nil, contentType: .pdf, now: now)
+        vault.lock()
+        try Data([0]).write(to: vault.folder.appendingPathComponent("orphan.sealed"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: vault.folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: vault.folder.path) }
+        #expect(await vault.unlock(reason: "Open documents"))
+        #expect(vault.documents.first?.title == "Valid" && vault.problem != nil)
+    }
+
+    @Test func twoUnlocksCannotReplaceTheFirstPrompt() async throws {
+        let keys = PausedVaultKeys(), vault = DocumentVault(directory: storage, keys: keys, timers: timers())
+        let first = Task { await vault.unlock(reason: "First") }
+        await keys.waitForRequest()
+        #expect(!(await vault.unlock(reason: "Second")))
+        await keys.release()
+        #expect(await first.value)
+    }
+
+    @Test func captureLocksAndPreventsReopeningUntilCaptureStops() async throws {
+        let vault = DocumentVault(directory: storage, keys: FakeVaultKeyStore(), timers: timers())
+        try #require(await vault.unlock(reason: "Open documents"))
+        vault.captureChanged(true)
+        #expect(vault.state != .unlocked && vault.documents.isEmpty)
+        #expect(!(await vault.unlock(reason: "Recorded")))
+        vault.captureChanged(false)
+        #expect(await vault.unlock(reason: "Open documents"))
+    }
+
     private let storage = TestStorage.directory()
     private let secret = Data("private-test-document-never-written-unsealed".utf8)
     private let now = Date(timeIntervalSince1970: 1_700_000_000)
@@ -111,7 +143,7 @@ struct DocumentVaultTests {
         let vault = DocumentVault(directory: storage, keys: keys, timers: timer, io: io)
         #expect(vault.state == .empty)
         #expect(await vault.unlock(reason: "Open documents"))
-        let document = try vault.add(secret, kind: .insurance, title: title, expiry: nil, contentType: .pdf, now: now)
+        let document = try await vault.add(secret, kind: .insurance, title: title, expiry: nil, contentType: .pdf, now: now)
         #expect(vault.documents.map(\.id) == [document.id])
         #expect(try vault.open(document.id) == secret)
         #expect(spy.recordedWrites.count == 3 && spy.recordedWrites.allSatisfy { $0.1.contains(.atomic) && $0.1.contains(.completeFileProtection) })
@@ -136,7 +168,7 @@ struct DocumentVaultTests {
     @Test func orphanedSealedFilesAreRemoved() async throws {
         let keys = FakeVaultKeyStore(), vault = DocumentVault(directory: storage, keys: keys, timers: timers())
         #expect(await vault.unlock(reason: "Open documents"))
-        _ = try vault.add(secret, kind: .licence, title: "Licence", expiry: nil, contentType: .pdf, now: now)
+        _ = try await vault.add(secret, kind: .licence, title: "Licence", expiry: nil, contentType: .pdf, now: now)
         let id = UUID(), key = try await keys.key(reason: "Open documents")
         let sealed = try VaultCrypto.seal(Data("orphan".utf8), using: key, id: id, purpose: .file)
         let orphan = vault.folder.appendingPathComponent(id.uuidString.lowercased() + ".sealed")
@@ -155,14 +187,14 @@ struct DocumentVaultTests {
         let io = RecordIO(write: { try spy.write($0, to: $1, options: [.atomic]) }, excludeFromBackup: { spy.exclude($0) })
         let vault = DocumentVault(directory: storage, keys: FakeVaultKeyStore(), timers: timers(), io: io)
         #expect(await vault.unlock(reason: "Open documents"))
-        _ = try vault.add(secret, kind: .licence, title: "Licence", expiry: nil, contentType: .pdf, now: now)
+        _ = try await vault.add(secret, kind: .licence, title: "Licence", expiry: nil, contentType: .pdf, now: now)
         #expect(spy.recordedWrites.first?.0.lastPathComponent == "index.sealed")
     }
 
     @Test func aDamagedListCanBeDiscarded() async throws {
         let keys = FakeVaultKeyStore(), vault = DocumentVault(directory: storage, keys: keys, timers: timers())
         #expect(await vault.unlock(reason: "Open documents"))
-        _ = try vault.add(secret, kind: .licence, title: "Licence", expiry: nil, contentType: .pdf, now: now)
+        _ = try await vault.add(secret, kind: .licence, title: "Licence", expiry: nil, contentType: .pdf, now: now)
         vault.lock()
         try Data("damaged".utf8).write(to: vault.folder.appendingPathComponent("index.sealed"))
         #expect(!(await vault.unlock(reason: "Open documents")))
@@ -176,7 +208,7 @@ struct DocumentVaultTests {
     @Test func missingKeyIsReportedWithoutReplacingIt() async throws {
         let keys = FakeVaultKeyStore(), vault = DocumentVault(directory: storage, keys: keys, timers: timers())
         #expect(await vault.unlock(reason: "Open documents"))
-        _ = try vault.add(secret, kind: .registration, title: "RC", expiry: nil, contentType: .pdf, now: now)
+        _ = try await vault.add(secret, kind: .registration, title: "RC", expiry: nil, contentType: .pdf, now: now)
         vault.lock()
         try await keys.delete()
         #expect(!(await vault.unlock(reason: "Open documents")))
@@ -188,7 +220,7 @@ struct DocumentVaultTests {
     @Test func lostKeyDocumentsCanBeExplicitlyDiscarded() async throws {
         let keys = FakeVaultKeyStore(), first = DocumentVault(directory: storage, keys: keys, timers: timers())
         #expect(await first.unlock(reason: "Open documents"))
-        let item = try first.add(secret, kind: .licence, title: "Private", expiry: nil, contentType: .pdf, now: now)
+        let item = try await first.add(secret, kind: .licence, title: "Private", expiry: nil, contentType: .pdf, now: now)
         first.lock()
         try await keys.delete()
         let reopened = DocumentVault(directory: storage, keys: keys, timers: timers())
@@ -206,7 +238,7 @@ struct DocumentVaultTests {
     @Test func inactivityLocksTheVault() async throws {
         let timer = timers(), vault = DocumentVault(directory: storage, keys: FakeVaultKeyStore(), timers: timer)
         #expect(await vault.unlock(reason: "Open documents"))
-        _ = try vault.add(secret, kind: .other, title: "Other", expiry: nil, contentType: .pdf, now: now)
+        _ = try await vault.add(secret, kind: .other, title: "Other", expiry: nil, contentType: .pdf, now: now)
         timer.advance(by: .seconds(119))
         #expect(vault.state == .unlocked)
         vault.touch()
@@ -224,7 +256,7 @@ struct DocumentVaultTests {
         let input = try #require(image.pngData())
         let vault = DocumentVault(directory: storage, keys: FakeVaultKeyStore(), timers: timers())
         #expect(await vault.unlock(reason: "Open documents"))
-        let item = try vault.add(input, kind: .other, title: "Photo", expiry: nil, contentType: .image, now: now)
+        let item = try await vault.add(input, kind: .other, title: "Photo", expiry: nil, contentType: .image, now: now)
         let output = try vault.open(item.id)
         let decoded = try #require(UIImage(data: output)?.cgImage)
         #expect(decoded.width == 3_000 && decoded.height <= 3_000 && output.prefix(2) == Data([0xff, 0xd8]))
@@ -256,7 +288,7 @@ struct DocumentVaultTests {
     @Test func rebindSuccessWhileInactiveKeepsVaultLockedAfterActivation() async throws {
         let keys = PausedVaultRebind(), vault = DocumentVault(directory: storage, keys: keys, timers: timers())
         try #require(await vault.unlock(reason: "Open documents"))
-        let item = try vault.add(secret, kind: .licence, title: "Licence", expiry: nil, contentType: .pdf, now: now)
+        let item = try await vault.add(secret, kind: .licence, title: "Licence", expiry: nil, contentType: .pdf, now: now)
         var result: Bool?
         let rebinding = Task { result = await vault.rebind(reason: "Update Face ID") }
         defer { rebinding.cancel(); keys.succeed(); vault.lock() }
@@ -306,7 +338,7 @@ struct DocumentVaultTests {
     @Test func aDocumentLoadedWhileTheVaultLocksIsNotHandedOver() async throws {
         let vault = DocumentVault(directory: storage, keys: FakeVaultKeyStore(), timers: timers())
         try #require(await vault.unlock(reason: "Open documents"))
-        let item = try vault.add(secret, kind: .licence, title: "Licence", expiry: nil, contentType: .pdf, now: now)
+        let item = try await vault.add(secret, kind: .licence, title: "Licence", expiry: nil, contentType: .pdf, now: now)
         #expect(try await vault.load(item.id) == secret)
         let loading = Task { try await vault.load(item.id) }
         await Task.yield()
@@ -330,7 +362,7 @@ struct DocumentVaultTests {
     @Test func knownDocumentWithUppercaseFilenameIsNotDiscarded() async throws {
         let keys = FakeVaultKeyStore(), vault = DocumentVault(directory: storage, keys: keys, timers: timers())
         #expect(await vault.unlock(reason: "Open documents"))
-        let item = try vault.add(secret, kind: .licence, title: "Licence", expiry: nil, contentType: .pdf, now: now)
+        let item = try await vault.add(secret, kind: .licence, title: "Licence", expiry: nil, contentType: .pdf, now: now)
         let lower = vault.folder.appendingPathComponent(item.id.uuidString.lowercased() + ".sealed")
         let upper = vault.folder.appendingPathComponent(item.id.uuidString.uppercased() + ".sealed")
         let intermediate = vault.folder.appendingPathComponent("rename.tmp")
@@ -345,7 +377,7 @@ struct DocumentVaultTests {
     @Test func deleteAllPreventsUnlockUntilKeyDeletionFinishes() async throws {
         let keys = PausedVaultDeletion(), vault = DocumentVault(directory: storage, keys: keys, timers: timers())
         #expect(await vault.unlock(reason: "Open documents"))
-        _ = try vault.add(secret, kind: .other, title: "Other", expiry: nil, contentType: .pdf, now: now)
+        _ = try await vault.add(secret, kind: .other, title: "Other", expiry: nil, contentType: .pdf, now: now)
         let deleting = Task { try await vault.deleteAll() }
         await keys.waitForDeletion()
         let unlockedDuringDeletion = await vault.unlock(reason: "Open documents")
@@ -358,7 +390,7 @@ struct DocumentVaultTests {
     @Test func missingFilesAreMarkedOnUnlock() async throws {
         let keys = FakeVaultKeyStore(), vault = DocumentVault(directory: storage, keys: keys, timers: timers())
         #expect(await vault.unlock(reason: "Open documents"))
-        let item = try vault.add(secret, kind: .licence, title: "Licence", expiry: nil, contentType: .pdf, now: now)
+        let item = try await vault.add(secret, kind: .licence, title: "Licence", expiry: nil, contentType: .pdf, now: now)
         try FileManager.default.removeItem(at: vault.folder.appendingPathComponent(item.id.uuidString.lowercased() + ".sealed"))
         vault.lock()
         #expect(await vault.unlock(reason: "Open documents"))
@@ -372,10 +404,10 @@ struct DocumentVaultTests {
         let io = RecordIO.vault(write: { try spy.write($0, to: $1, options: $2) }, excludeFromBackup: { spy.exclude($0) })
         let vault = DocumentVault(directory: storage, keys: keys, timers: timers(), io: io)
         #expect(await vault.unlock(reason: "Open documents"))
-        let first = try vault.add(secret, kind: .insurance, title: "Insurance", expiry: nil, contentType: .pdf, now: now)
+        let first = try await vault.add(secret, kind: .insurance, title: "Insurance", expiry: nil, contentType: .pdf, now: now)
         spy.failIndexWrites(true)
-        #expect(throws: VaultError.unavailable) {
-            try vault.add(secret, kind: .licence, title: "Licence", expiry: nil, contentType: .pdf, now: now)
+        await #expect(throws: VaultError.unavailable) {
+            try await vault.add(secret, kind: .licence, title: "Licence", expiry: nil, contentType: .pdf, now: now)
         }
         spy.failIndexWrites(false)
         vault.lock()
@@ -391,14 +423,14 @@ struct DocumentVaultTests {
         let vault = DocumentVault(directory: storage, keys: FakeVaultKeyStore(), timers: timers())
         #expect(await vault.unlock(reason: "Open documents"))
         let oversized = Data(repeating: 0, count: DocumentVault.maxBytes + 1)
-        #expect(throws: VaultError.tooLarge) {
-            try vault.add(oversized, kind: .other, title: "Large", expiry: nil, contentType: .pdf, now: now)
+        await #expect(throws: VaultError.tooLarge) {
+            try await vault.add(oversized, kind: .other, title: "Large", expiry: nil, contentType: .pdf, now: now)
         }
         for _ in 0..<DocumentVault.maxDocuments {
-            _ = try vault.add(secret, kind: .other, title: "Other", expiry: nil, contentType: .pdf, now: now)
+            _ = try await vault.add(secret, kind: .other, title: "Other", expiry: nil, contentType: .pdf, now: now)
         }
-        #expect(throws: VaultError.tooMany) {
-            try vault.add(secret, kind: .other, title: "Extra", expiry: nil, contentType: .pdf, now: now)
+        await #expect(throws: VaultError.tooMany) {
+            try await vault.add(secret, kind: .other, title: "Extra", expiry: nil, contentType: .pdf, now: now)
         }
         #expect(vault.documents.count == DocumentVault.maxDocuments)
     }

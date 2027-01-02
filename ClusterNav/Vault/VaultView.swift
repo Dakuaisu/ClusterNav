@@ -20,9 +20,13 @@ struct VaultView: View {
 
     var body: some View {
         Group {
-            if scenePhase == .active { documentList }
-            else { Color(uiColor: .systemBackground).ignoresSafeArea() }
+            if model.vault.captured {
+                Text("Stop screen recording or mirroring to open your documents.")
+            } else if scenePhase == .active || (scenePhase == .inactive && model.vault.state == .unlocked) {
+                documentList
+            } else { Color(uiColor: .systemBackground).ignoresSafeArea() }
         }
+        .privacySensitive()
         .navigationTitle("Documents")
         .fileImporter(isPresented: $importing, allowedContentTypes: [.pdf, .image]) { result in importFile(result) }
         .sheet(item: $pending) { VaultMetadataSheet(imported: $0) }
@@ -64,7 +68,12 @@ struct VaultView: View {
             Text("You can try to bind the documents to the current Face ID or Touch ID. You may need the device passcode after a change.")
         }
         .task(id: photo) { await importPhoto() }
-        .onChange(of: scenePhase) { _, phase in if phase != .active { clearImport() } }
+        .onChange(of: scenePhase) { previous, phase in
+            if phase != .active { clearImport() }
+            if phase == .background || (previous == .active && phase == .inactive && model.vault.state == .unlocked) {
+                model.vault.lock()
+            }
+        }
         .onChange(of: model.vault.state) { previous, state in
             if state != .unlocked {
                 clearImport()
@@ -80,7 +89,7 @@ struct VaultView: View {
     private var documentList: some View {
         List {
             Group {
-                if let problem = model.vault.problem ?? message {
+                if let problem = message ?? model.vault.problem {
                     Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(RideTheme.warning) }
                 }
                 if rebindSucceeded {
@@ -95,6 +104,7 @@ struct VaultView: View {
                     Section {
                         if !model.vault.deletionNeedsRetry {
                             Button("Unlock documents", systemImage: "lock.open") { unlock() }
+                                .disabled(model.vault.unlocking)
                                 .accessibilityFocused($unlockFocused)
                                 .accessibilityIdentifier("vaultUnlockButton")
                         }
@@ -190,40 +200,44 @@ struct VaultView: View {
     }
 
     private func importPhoto() async {
-        guard let photo else { return }
+        guard let photo, model.vault.state == .unlocked else { return }
         let attempt = importGeneration
+        message = nil
+        defer { if self.photo == photo, attempt == importGeneration, !Task.isCancelled { self.photo = nil } }
         do {
-            guard let data = try await photo.loadTransferable(type: Data.self) else { throw VaultError.invalidImage }
+            guard let item = try await photo.loadTransferable(type: VaultPendingImport.self) else { throw VaultError.invalidImage }
             guard !Task.isCancelled, attempt == importGeneration, scenePhase == .active, model.vault.state == .unlocked else { return }
-            pending = VaultPendingImport(data: data, contentType: .image)
-            self.photo = nil
+            pending = item
         } catch {
-            if !Task.isCancelled { message = "Couldn't read the photo. Try again." }
+            guard !Task.isCancelled, attempt == importGeneration else { return }
+            message = "Couldn't read the photo. Choose an image of at most 15 MiB."
         }
     }
 
     private func importFile(_ result: Result<URL, Error>) {
+        guard model.vault.state == .unlocked else { return }
+        message = nil
         let attempt = importGeneration
         Task {
             do {
                 let url = try result.get()
                 let imported = try await Task.detached { try VaultFileReader.read(url) }.value
                 guard attempt == importGeneration, scenePhase == .active, model.vault.state == .unlocked else { return }
-                if imported.contentType == .pdf, !VaultPreview.isPDF(imported.data) {
-                    message = "This PDF can't be read. If it has a password, remove that first."
-                    return
-                }
                 pending = imported
-            } catch VaultError.tooLarge {
-                message = "A document can be at most 15 MiB."
             } catch {
-                message = "Couldn't read that file. Try again."
+                guard attempt == importGeneration else { return }
+                switch error {
+                case VaultError.tooLarge: message = "A document can be at most 15 MiB."
+                case VaultError.corrupt: message = "This PDF can't be read. If it has a password, remove that first."
+                default: message = "Couldn't read that file. Try again."
+                }
             }
         }
     }
 
     private func clearImport() {
         importGeneration += 1
+        message = nil
         importing = false
         photo = nil
         pending = nil
