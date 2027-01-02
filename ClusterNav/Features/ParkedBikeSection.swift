@@ -8,6 +8,7 @@ struct ParkedBikeSection: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
     @State private var access: CLAuthorizationStatus?
+    @State private var confirmingForget = false
 
     var body: some View {
         @Bindable var parked = model.parked
@@ -27,10 +28,12 @@ struct ParkedBikeSection: View {
                 .allowsHitTesting(false)
                 .accessibilityLabel("Map showing where your bike was left")
                 VStack(alignment: .leading, spacing: 2) {
-                    TimelineView(.everyMinute) { _ in
-                        Text("Left here \(spot.savedAt.formatted(.relative(presentation: .named)))").font(.headline)
+                    TimelineView(.periodic(from: .now, by: 5)) { context in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Left here \(spot.savedAt.formatted(.relative(presentation: .named)))").font(.headline)
+                            Text(detail(spot, at: context.date)).font(.caption).foregroundStyle(.secondary)
+                        }
                     }
-                    Text(detail(spot)).font(.caption).foregroundStyle(.secondary)
                     if spot.connectedSince {
                         Text("The bike has connected since then, so it may have moved.")
                             .font(.caption).foregroundStyle(RideTheme.warning)
@@ -47,9 +50,15 @@ struct ParkedBikeSection: View {
             Button(parked.spot == nil ? "Save where it's parked" : "Update to where I am now", systemImage: "mappin.and.ellipse") {
                 model.saveParkedBike()
             }
-            .disabled(model.locatingParkedBike)
+            .disabled(model.locatingParkedBike || access == .denied || access == .restricted)
             .accessibilityIdentifier("saveParkedBikeButton")
-            if model.locatingParkedBike {
+            if access == .denied || access == .restricted {
+                Text(model.locationAccessProblem(requirePrecise: false) ?? "Location is unavailable.")
+                    .font(.footnote).foregroundStyle(RideTheme.warning)
+                if model.locationSettingsUseful, let settings = URL(string: UIApplication.openSettingsURLString) {
+                    Button("Open Settings") { openURL(settings) }
+                }
+            } else if model.locatingParkedBike {
                 HStack(spacing: 12) {
                     ProgressView()
                     Text("Finding your position…").foregroundStyle(.secondary)
@@ -58,8 +67,14 @@ struct ParkedBikeSection: View {
                 Text(problem).font(.footnote).foregroundStyle(RideTheme.warning)
             }
             if parked.spot != nil {
-                Button("Forget this spot", systemImage: "trash", role: .destructive) { parked.forget() }
+                Button("Forget this spot", systemImage: "trash", role: .destructive) { confirmingForget = true }
                     .accessibilityIdentifier("forgetParkedBikeButton")
+                    .alert("Forget this spot?", isPresented: $confirmingForget) {
+                        Button("Forget spot", role: .destructive) { parked.forget() }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("The saved parking spot will be deleted from this phone.")
+                    }
             }
             Toggle("Save automatically", isOn: $parked.automatic)
                 .accessibilityIdentifier("parkedBikeToggle")
@@ -81,9 +96,10 @@ struct ParkedBikeSection: View {
         .onChange(of: scenePhase, initial: true) { access = model.locationAuthorization() }
     }
 
-    private func detail(_ spot: ParkedSpot) -> String {
+    private func detail(_ spot: ParkedSpot, at now: Date) -> String {
         let accuracy = "Accurate to about \(Format.metres(spot.accuracy.rounded(.up)))"
-        guard let here = model.provider?.lastFix?.sample, Date().timeIntervalSince(here.timestamp) < 60 else { return "Distance unavailable · \(accuracy)" }
+        guard let here = model.provider?.lastFix?.sample,
+              (0..<60).contains(now.timeIntervalSince(here.timestamp)) else { return "Distance unavailable · \(accuracy)" }
         return "About \(Format.distance(here.coordinate.distance(to: spot.coordinate))) away · \(accuracy)"
     }
 
