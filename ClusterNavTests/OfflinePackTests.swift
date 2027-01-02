@@ -858,6 +858,6 @@ struct OfflinePackStoreTests {
         store.remove("gz")
         for _ in 0..<250 where router.state != .empty { try await Task.sleep(for: .milliseconds(20)) }
         #expect(router.state == .empty && !router.covers(start, end))
-        guard case .failure(.network) = await route() else { Issue.record("a route from nothing"); return }
+        guard case .failure(.noOfflineMap) = await route() else { Issue.record("a route from nothing"); return }
     }
 }

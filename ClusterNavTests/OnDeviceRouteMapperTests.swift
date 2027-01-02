@@ -83,7 +83,7 @@ struct OnDeviceRouteMapperTests {
     @Test func everyEngineManeuverHasAnAnswer() {
         let expected: [Int: Maneuver] = [
             4: .arrival, 5: .arrival, 6: .arrival, 7: .straight, 8: .straight, 9: .slightRight, 10: .turnRight, 11: .sharpRight, 12: .uTurnRight,
-            13: .uTurnLeft, 14: .sharpLeft, 15: .turnLeft, 16: .slightLeft, 18: .rampRight, 19: .rampLeft, 20: .rampRight, 21: .rampLeft, 22: .straight,
+            13: .uTurnLeft, 14: .sharpLeft, 15: .turnLeft, 16: .slightLeft, 17: .straight, 18: .rampRight, 19: .rampLeft, 20: .rampRight, 21: .rampLeft, 22: .straight,
             23: .keepRight, 24: .keepLeft, 25: .merge, 27: .roundaboutClockwise, 28: .ferry, 29: .straight, 37: .merge, 38: .merge,
         ]
         for type in Array(0...45) + [99, -1] {
@@ -141,6 +141,8 @@ struct OnDeviceRouteMapperTests {
     }
 
     @Test func alternativesComeSortedWithTheirOwnIDs() throws {
+        let mixed = try candidates(trip(short), alternates: [[:], trip([]), trip(short)])
+        #expect(mixed?.count == 2)
         let found = try #require(try candidates(trip(short, time: 700), alternates: [trip(short, time: 900), trip(short, time: 650), trip(short, time: 1)]))
         #expect(found.map(\.option.id) == [2, 0, 1] && found.map(\.option.expectedSeconds) == [650, 700, 900], "three at most")
         let real = try #require(Mapper.candidates(from: try Fixtures.data("alternates.json")))
@@ -149,7 +151,8 @@ struct OnDeviceRouteMapperTests {
 
     @Test func namesTheVoiceCannotReadAreLeftOut() {
         #expect(Mapper.roadName(["  MG Road "]) == "MG Road" && Mapper.roadName(["NH 44", "Other"]) == "NH 44" && Mapper.roadName(["Triq l-Imġarr"]) == "Triq l-Imġarr")
-        for names in [nil, [], [""], ["ಮಹಾತ್ಮ ಗಾಂಧಿ ರಸ್ತೆ"], ["१२"], ["महात्मा गांधी मार्ग", "MG Road"]] as [[String]?] { #expect(Mapper.roadName(names) == nil) }
+        #expect(Mapper.roadName(["महात्मा गांधी मार्ग", "NH 44"]) == "NH 44")
+        for names in [nil, [], [""], ["ಮಹಾತ್ಮ ಗಾಂಧಿ ರಸ್ತೆ"], ["१२"]] as [[String]?] { #expect(Mapper.roadName(names) == nil) }
     }
 
     @Test func theViaNameIsTheLongestNamedStretch() throws {
@@ -178,7 +181,7 @@ struct OnDeviceRouteMapperTests {
         let nowhere = RouteRequestFailure.unreachable("The offline map has no road near the start or the end of this trip.")
         #expect(failure(171) == nowhere && failure(441) == nowhere && failure(442) == .noRoute && failure(170) == .noOfflineMap)
         #expect(failure(154) == .other("route too long") && failure(-1) == .other("on-device -1") && failure(500) == .other("on-device 500"))
-        guard case .failure(.network) = Mapper.result(.failure(.notReady)) else { Issue.record("not ready"); return }
+        guard case .failure(.noOfflineMap) = Mapper.result(.failure(.notReady)) else { Issue.record("not ready"); return }
     }
 
     @Test func aMissingOfflineMapHasItsOwnWordsAndIsLoggedAsANetworkFailure() {

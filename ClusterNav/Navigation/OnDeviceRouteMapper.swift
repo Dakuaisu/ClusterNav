@@ -7,7 +7,7 @@ enum OnDeviceRouteMapper {
     static func result(_ answer: Result<String, OnDeviceEngineFailure>) -> Result<[PlannedCandidate], RouteRequestFailure> {
         switch answer {
         case .success(let json): candidates(from: Data(json.utf8)).map(Result.success) ?? .failure(.other("on-device answer unreadable"))
-        case .failure(.notReady): .failure(.network)
+        case .failure(.notReady): .failure(.noOfflineMap)
         case .failure(.engine(let code)): .failure(failure(code: code))
         }
     }
@@ -25,7 +25,11 @@ enum OnDeviceRouteMapper {
     // MARK: The answer
 
     private struct Answer: Decodable {
-        struct Alternate: Decodable { let trip: Trip }
+        struct Alternate: Decodable {
+            private struct Entry: Decodable { let trip: Trip }
+            let trip: Trip?
+            init(from decoder: Decoder) { trip = try? Entry(from: decoder).trip }
+        }
         let trip: Trip
         let alternates: [Alternate]?
     }
@@ -58,10 +62,11 @@ enum OnDeviceRouteMapper {
     /// Nil when any part of it makes no sense: half a route is worse than none.
     static func candidates(from json: Data) -> [PlannedCandidate]? {
         guard let answer = try? JSONDecoder().decode(Answer.self, from: json) else { return nil }
-        var found: [PlannedCandidate] = []
-        for (id, trip) in ([answer.trip] + (answer.alternates ?? []).map(\.trip)).prefix(3).enumerated() {
-            guard let candidate = candidate(trip, id: id) else { return nil }
-            found.append(candidate)
+        guard let first = candidate(answer.trip, id: 0) else { return nil }
+        var found = [first]
+        for alternate in answer.alternates ?? [] {
+            if let trip = alternate.trip, let route = candidate(trip, id: found.count) { found.append(route) }
+            if found.count == 3 { break }
         }
         return found.sorted { $0.option.expectedSeconds < $1.option.expectedSeconds }
     }
@@ -144,7 +149,7 @@ enum OnDeviceRouteMapper {
         case 1, 2, 3: nil
         case 4, 5, 6: .arrival
         // The road changes its name, goes on, or leaves a ferry.
-        case 7, 8, 22, 29: .straight
+        case 7, 8, 17, 22, 29: .straight
         case 9: .slightRight
         case 10: .turnRight
         case 11: .sharpRight
@@ -169,9 +174,9 @@ enum OnDeviceRouteMapper {
 
     /// The voices are English or Spanish and most dashboards print ASCII, so a name without a Latin letter or digit is left out.
     static func roadName(_ names: [String]?) -> String? {
-        guard let name = names?.first?.trimmingCharacters(in: .whitespacesAndNewlines),
-              name.unicodeScalars.contains(where: { $0.isASCII && $0.properties.isAlphabetic || ("0"..."9").contains($0) }) else { return nil }
-        return name
+        names?.lazy.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.first { name in
+            name.unicodeScalars.contains { $0.isASCII && $0.properties.isAlphabetic || ("0"..."9").contains($0) }
+        }
     }
 
     /// Google's polyline encoding, with six decimals and not the usual five.
