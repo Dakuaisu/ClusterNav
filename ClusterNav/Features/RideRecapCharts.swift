@@ -149,6 +149,7 @@ private struct RideRecapChartData: Sendable {
 
 struct RideRecapCharts: View {
     let track: RideTrack
+    let revision: UUID
     @State private var data: RideRecapChartData?
 
     var body: some View {
@@ -172,7 +173,7 @@ struct RideRecapCharts: View {
                 ProgressView("Preparing charts")
             }
         }
-        .task(id: track) {
+        .task(id: revision) {
             let preparation = Task.detached(priority: .userInitiated) { RideRecapChartData(track: track) }
             let result = await withTaskCancellationHandler {
                 await preparation.value

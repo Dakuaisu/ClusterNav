@@ -106,6 +106,7 @@ struct RideRecapGeometry: Equatable {
 
 struct RideRecapMap: View {
     let geometry: RideRecapGeometry
+    let revision: UUID
     var endsHidden = false
     @State private var position: MapCameraPosition = .automatic
 
@@ -179,7 +180,7 @@ struct RideRecapMap: View {
             }
         }
         .onAppear(perform: fitRoute)
-        .onChange(of: geometry) { _, _ in
+        .onChange(of: revision) { _, _ in
             // A changed preview must not retain a camera centered on hidden points.
             fitRoute()
         }
