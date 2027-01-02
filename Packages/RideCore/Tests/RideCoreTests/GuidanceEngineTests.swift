@@ -314,6 +314,19 @@ struct GuidanceEngineTests {
         #expect(try progress(course: 95) < 200, "still on the way to it")
     }
 
+    /// A ghat road whose line on the map lies well beside the real one.
+    @Test(arguments: [13.0, 16]) func aMapLineBesideTheRoadNeverSkipsToTheStretchBelow(beside: Double) throws {
+        let legs = (0..<4).flatMap { leg in leg.isMultiple(of: 2) ? [at(0, Double(leg) * 25), at(300, Double(leg) * 25)] : [at(300, Double(leg) * 25), at(0, Double(leg) * 25)] }
+        let e = try #require(GuidanceEngine(route: PlannedRoute(steps: [PlannedStep(points: legs, instructions: "")], expectedTravelSeconds: 120),
+                                            session: session, generation: RouteGeneration(0)))
+        for (t, x) in stride(from: 5.0, through: 280, by: 8).enumerated() {
+            var here = fix(x, beside, accuracy: 5, t: t)
+            (here.course, here.speed) = (90, 8)
+            _ = e.update(here)
+            #expect(abs(e.progressMetres - x) < 15, "at \(x) m")
+        }
+    }
+
     /// At walking pace there is no direction of travel, and a poor position alone can't tell the two sides apart.
     @Test func aSlowHairpinShowsInTheDistanceRidden() throws {
         let road = PlannedRoute(steps: [PlannedStep(points: [at(0, 0), at(200, 0), at(200, 20), at(0, 20)], instructions: "")], expectedTravelSeconds: 60)
