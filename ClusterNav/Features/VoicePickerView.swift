@@ -1,3 +1,4 @@
+import AVFoundation
 import RideCore
 import SwiftUI
 
@@ -9,6 +10,8 @@ extension SpokenVoice {
 
 struct VoicePickerView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var revision = 0
     @State private var voices: [SpokenVoice] = []
     @State private var loaded = false
 
@@ -56,7 +59,15 @@ struct VoicePickerView: View {
         .rideListStyle()
         .navigationTitle("Voice")
         .navigationBarTitleDisplayMode(.inline)
-        .task { voices = await SpokenVoice.load(); loaded = true }
+        .onReceive(NotificationCenter.default.publisher(for: AVSpeechSynthesizer.availableVoicesDidChangeNotification)) { _ in revision += 1 }
+        .onChange(of: scenePhase) { if scenePhase == .active { revision += 1 } }
+        .task(id: revision) {
+            loaded = false
+            let installed = await SpokenVoice.load()
+            guard !Task.isCancelled else { return }
+            voices = installed
+            loaded = true
+        }
         .onDisappear { model.voice.stopSample() }
     }
 
