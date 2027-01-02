@@ -12,6 +12,7 @@ final class CrashTraceRecorder {
     private static let key = "crashMotionTraceEnabled"
     private static let limit = 128
     private(set) var enabled: Bool
+    @ObservationIgnored var onEnabledChange: (() -> Void)?
     private(set) var sampleCount = 0
     private(set) var hasTrace = false
     @ObservationIgnored private let defaults: UserDefaults
@@ -30,7 +31,9 @@ final class CrashTraceRecorder {
     }
 
     func setEnabled(_ on: Bool) {
+        guard enabled != on else { return }
         enabled = on
+        onEnabledChange?()
         defaults.set(on, forKey: Self.key)
         if !on {
             recent = []
@@ -44,6 +47,12 @@ final class CrashTraceRecorder {
             sampleCount = 0
             hasTrace = false
         }
+    }
+
+    func endMonitoring() {
+        lastMeasured = nil
+        altitude = nil
+        captureUntil = nil
     }
 
     func record(_ sample: CrashMotionSample, at now: MonotonicInstant) {
