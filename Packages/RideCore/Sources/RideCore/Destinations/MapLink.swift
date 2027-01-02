@@ -72,7 +72,6 @@ public enum MapLinkParser {
     public static func parse(url: URL) -> MapLinkResult? {
         if url.scheme?.lowercased() == "geo" { return geo(url) }
         guard let host = url.host?.lowercased() else { return nil }
-        if shortLinkHosts.contains(host) { return .needsExpansion(url) }
         var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         // A plus sign is a space here; a real one is written %2B.
         let encoded = components?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%20")
@@ -93,9 +92,10 @@ public enum MapLinkParser {
                     return .place(coordinate, name: name)
                 }
             }
-            return nil
+            return isShortLinkHost(host) ? .needsExpansion(url) : nil
         }
 
+        if isShortLinkHost(host) { return .needsExpansion(url) }
         if isGoogleHost(host) {
             // Directions: only the stated destination counts, never the origin, a
             // waypoint or the camera position.
@@ -121,6 +121,9 @@ public enum MapLinkParser {
                let coordinate = coordinate(String(match.1), String(match.2)) {
                 return .place(coordinate, name: googlePlaceName(url))
             }
+            if let pin = query["q"], pin.lowercased().hasPrefix("loc:") {
+                return coordinateText(String(pin.dropFirst(4))).map { .place($0, name: googlePlaceName(url)) }
+            }
             for key in ["q", "query", "ll", "center"] {
                 if let value = query[key], let coordinate = coordinateText(value) {
                     return .place(coordinate, name: googlePlaceName(url))
@@ -139,7 +142,7 @@ public enum MapLinkParser {
         let body = String(url.absoluteString.dropFirst("geo:".count))
         let parts = body.split(separator: "?", maxSplits: 1).map(String.init)
         let q = parts.count > 1
-            ? URLComponents(string: "x:?" + parts[1].replacingOccurrences(of: "+", with: "%20"))?.queryItems?.first { $0.name == "q" }?.value : nil
+            ? URLComponents(string: "x:?" + parts[1].replacingOccurrences(of: "+", with: "%20"))?.queryItems?.first { $0.name.lowercased() == "q" }?.value : nil
         let name = q.flatMap { $0.firstMatch(of: /\(([^)]+)\)/).map { String($0.1) } }
         let point = parts.first.map { $0.removingPercentEncoding ?? $0 }?.split(separator: ";").first.map(String.init) ?? ""
         if let coordinate = coordinateText(point), coordinate.latitude != 0 || coordinate.longitude != 0 {
@@ -150,7 +153,7 @@ public enum MapLinkParser {
     }
 
     private static func googlePlaceName(_ url: URL) -> String? {
-        let parts = url.pathComponents
+        let parts = url.path(percentEncoded: true).components(separatedBy: "/")
         guard let index = parts.firstIndex(of: "place"), index + 1 < parts.count else { return nil }
         let raw = parts[index + 1].replacingOccurrences(of: "+", with: " ")
         let name = raw.removingPercentEncoding ?? raw
