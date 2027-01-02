@@ -1121,7 +1121,11 @@ extension BikeConnection {
             for case .button(let event) in answer { onButton?(event) }
             let next = answer.filter { if case .button = $0 { false } else { true } }
             // The question was answered in time, even if the next one can't go out just yet.
-            if !next.isEmpty { stepTimer?.cancel() }
+            if !next.isEmpty {
+                stepTimer?.cancel()
+                // The answer can precede confirmation of the write that queued its timer.
+                steps.removeAll { if case .timer = $0 { true } else { false } }
+            }
             return run(next)
         }
         if let driver {

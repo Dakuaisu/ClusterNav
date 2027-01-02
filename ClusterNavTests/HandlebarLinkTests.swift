@@ -55,6 +55,14 @@ struct HandlebarLinkTests {
         #expect(heard.events.map(\.button) == [.select, .menu], "it was asked again when the time was up")
     }
 
+    @Test func anAnswerBeforeWriteConfirmationCancelsTheQueuedTimer() {
+        let (h, bike, heard) = link(PressingSession(opening: [.write([9], to: "FFF1", response: true), .timer(milliseconds: 1_000)]))
+        bike.say([3], on: "FFF2", to: h.link)
+        bike.answerAll(h.link)
+        h.pass(.seconds(2))
+        #expect(heard.events.map(\.button) == [.next])
+    }
+
     @Test func dashboardPressesActOnlyOnceTheRiderAllowsThem() {
         let h = RideHarness(), press = HandlebarEvent(.select, .press(.short))
         h.startRide()
