@@ -36,6 +36,11 @@ struct SharpBendTests {
         return engine
     }
 
+    @Test(arguments: [10.0, 15, 25]) func aSwitchbackPastHalfATurnIsOneBend(radius: Double) {
+        let bends = engine(road((radius, 210)), at: 500).bends
+        #expect(bends.count == 1 && bends[0].turn > 180)
+    }
+
     @Test func aHairpinIsAnnouncedInTimeToSlowDown() throws {
         let engine = engine(road((15, -170)), at: 500)
         #expect(engine.bends.count == 1 && abs(engine.bends[0].radius - 15) < 8)
