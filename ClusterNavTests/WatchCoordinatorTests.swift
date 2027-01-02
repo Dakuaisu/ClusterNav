@@ -41,6 +41,35 @@ private final class WatchHarness {
 
 @MainActor
 struct WatchCoordinatorTests {
+    @Test func unchangedFreeRidesAndRepeatedMeasurementsDoNotFloodTheWatch() {
+        let h = WatchHarness()
+        _ = h.watch
+        for _ in 0..<5 {
+            h.companion.update(session: h.session, generation: RouteGeneration(0), snapshot: nil, at: h.timers.clock.now,
+                               eligible: false, bend: nil, calls: [], weather: [])
+            h.timers.advance(by: .seconds(1))
+        }
+        #expect(h.link.snapshots.count == 2)
+        for distance in 790...795 {
+            h.emit(.turnLeft, sequence: 1, distance: distance)
+            h.timers.advance(by: .milliseconds(100))
+        }
+        #expect(h.link.snapshots.count == 3)
+        h.companion.end()
+        #expect(h.link.snapshots.last?.scope == nil)
+    }
+
+    @Test func reachableWatchReceivesFreshGuidanceEvenIfContextIsDelayed() {
+        let h = WatchHarness()
+        _ = h.watch
+        for _ in 0..<7 {
+            h.emit(.turnLeft, sequence: 1)
+            h.timers.advance(by: .seconds(1))
+        }
+        #expect(h.link.immediateSnapshots.last?.guidanceIsFresh(at: h.timers.clock.wallNow) == true)
+        #expect(h.link.events.isEmpty)
+    }
+
     @Test func contextsUpdateButOnlyReachableTransitionsAreSent() {
         let h = WatchHarness()
         _ = h.watch
