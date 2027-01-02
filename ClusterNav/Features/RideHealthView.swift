@@ -6,6 +6,7 @@ struct RideHealthView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let health: RideHealth
+    let openBike: () -> Void
 
     var body: some View {
         if health.items.isEmpty {
@@ -42,7 +43,18 @@ struct RideHealthView: View {
         case .retryRoute:
             Button { model.requestReroute(.manual) } label: { Text("Retry").modifier(HealthActionLabel()) }.buttonStyle(PressStyle())
         case .reconnectBike:
-            Button { model.bike.connectRemembered() } label: { Text("Connect").modifier(HealthActionLabel()) }.buttonStyle(PressStyle())
+            if model.bike.rememberedBikeID != nil {
+                switch model.bike.state {
+                case .idle, .failed:
+                    Button { model.bike.connectRemembered() } label: { Text("Connect").modifier(HealthActionLabel()) }
+                        .buttonStyle(PressStyle())
+                case .unavailable:
+                    Button(action: openBike) { Text("Bike settings").modifier(HealthActionLabel()) }
+                        .buttonStyle(PressStyle())
+                default:
+                    EmptyView()
+                }
+            }
         case .allowSpeaker:
             Button { model.allowPhoneSpeaker() } label: { Text("Use speaker").modifier(HealthActionLabel()) }.buttonStyle(PressStyle())
         case .confirmLeg, .resumeRide:
@@ -86,6 +98,13 @@ private struct HealthActionLabel: ViewModifier {
 /// Recalculate during a ride, with progress, Cancel and Retry.
 struct RouteOperationRow: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var actionLayout: AnyLayout {
+        dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
+    }
 
     var body: some View {
         switch model.routeOperation {
@@ -99,10 +118,10 @@ struct RouteOperationRow: View {
             }
             .accessibilityIdentifier("recalculateButton")
         case .preparing(let reason):
-            HStack(spacing: 12) {
+            actionLayout {
                 ProgressView()
                 Text(reason == .replacement ? "Preparing the new route…" : "Recalculating…")
-                Spacer()
+                if !dynamicTypeSize.isAccessibilitySize { Spacer() }
                 Button("Cancel") { model.cancelRouteOperation() }.buttonStyle(.bordered)
                     .accessibilityIdentifier("cancelRerouteButton")
             }
@@ -112,7 +131,7 @@ struct RouteOperationRow: View {
                 Label("Couldn't find a new route. Current route kept.", systemImage: "exclamationmark.triangle").foregroundStyle(RideTheme.warning)
                     .accessibilityIdentifier("rerouteError")
                 Text(message).font(.footnote).foregroundStyle(.secondary)
-                HStack {
+                actionLayout {
                     if reason != .replacement {
                         Button("Retry") { model.requestReroute(.manual) }.buttonStyle(.bordered)
                             .accessibilityIdentifier("retryRerouteButton")

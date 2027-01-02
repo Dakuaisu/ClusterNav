@@ -62,17 +62,19 @@ struct WeatherForecastChip: View {
     var body: some View {
         let time = forecast.sample.arrival.formatted(date: .omitted, time: .shortened)
         let text = WeatherPresentation.summary(forecast.conditions, startTemperature: startTemperature)
+        let hazard = !WeatherHazard.at(forecast.conditions, startTemperature: startTemperature).isEmpty
+        let tint = hazard ? RideTheme.warning : Color.secondary
         Group {
             if dynamicTypeSize >= .accessibility1 {
                 VStack(alignment: .leading, spacing: 4) {
-                    Image(systemName: WeatherPresentation.symbol(forecast.conditions)).foregroundStyle(RideTheme.warning)
+                    Image(systemName: WeatherPresentation.symbol(forecast.conditions)).foregroundStyle(tint)
                     Text(WeatherPresentation.accessibleLines(time: time, summary: text)).fixedSize(horizontal: false, vertical: true)
                 }
             } else {
                 Label {
                     Text("\(time) · \(text)").fixedSize(horizontal: false, vertical: true)
                 } icon: {
-                    Image(systemName: WeatherPresentation.symbol(forecast.conditions)).foregroundStyle(RideTheme.warning)
+                    Image(systemName: WeatherPresentation.symbol(forecast.conditions)).foregroundStyle(tint)
                 }
             }
         }
@@ -89,11 +91,19 @@ struct WeatherForecastChip: View {
 
 struct WeatherAttribution: View {
     let identifier: String
+    var linksToSource = true
 
     var body: some View {
-        Link("Weather data by Open-Meteo.com", destination: WeatherPresentation.source)
-            .font(.footnote)
-            .tint(RideTheme.cobalt)
-            .accessibilityIdentifier(identifier)
+        Group {
+            if linksToSource {
+                Link("Weather data by Open-Meteo.com", destination: WeatherPresentation.source)
+                    .tint(RideTheme.cobalt)
+            } else {
+                Text("Weather data by Open-Meteo.com")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .font(.footnote)
+        .accessibilityIdentifier(identifier)
     }
 }
