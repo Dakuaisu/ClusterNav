@@ -5,7 +5,9 @@ import SwiftUI
 /// picture of them, because it would have to draw borders.
 struct OfflineMapsView: View {
     @Environment(AppModel.self) private var model
-    @State private var removing: PackManifest.Region?
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var removing: (id: String, name: String)?
+    @State private var removingAll = false
     @State private var refusal: String?
     @State private var free: Int64?
 
@@ -26,9 +28,7 @@ struct OfflineMapsView: View {
             ForEach(packs.offered, id: \.group) { group in
                 Section(group.group) {
                     ForEach(group.regions) { region in
-                        PackRow(id: region.id, name: region.name, bytes: Self.size(region),
-                                requiredSpace: Self.requiredSpace(mapBytes: region.map?.bytes ?? 0, routingBytes: region.routing?.bytes ?? 0),
-                                needsNewerApp: region.needsNewerApp, refuse: refuse)
+                        offeredRow(region)
                     }
                 }
             }
@@ -49,6 +49,19 @@ struct OfflineMapsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { packs.refreshCatalogue() }
         .onChange(of: packs.manifest, initial: true) { free = packs.free }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                free = packs.free
+                try? await Task.sleep(for: .seconds(10))
+            }
+        }
+        .alert("Remove all offline maps?", isPresented: $removingAll) {
+            Button("Remove all", role: .destructive) { packs.removeAll() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("All offline maps, routes and unfinished downloads are deleted from this iPhone.")
+        }
         .alert("Remove \(removing?.name ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { region in
             Button("Remove", role: .destructive) { packs.remove(region.id) }
             Button("Cancel", role: .cancel) {}
@@ -69,7 +82,7 @@ struct OfflineMapsView: View {
             Section {
                 Text(problem).foregroundStyle(RideTheme.warning).accessibilityIdentifier("packsProblemLabel")
                 if packs.needsRemovingAll {
-                    Button("Remove all offline maps", role: .destructive) { packs.removeAll() }.accessibilityIdentifier("packsRemoveAllButton")
+                    Button("Remove all offline maps", role: .destructive) { removingAll = true }.accessibilityIdentifier("packsRemoveAllButton")
                 }
             }
             .listRowBackground(RideTheme.card)
@@ -94,11 +107,19 @@ struct OfflineMapsView: View {
         }
     }
 
+    private func offeredRow(_ region: PackRegion) -> some View {
+        let partial = packs.manifest.pending.contains { $0.region == region.id }
+        let remove: (() -> Void)? = partial ? { removing = (region.id, region.name) } : nil
+        return PackRow(id: region.id, name: region.name, bytes: Self.size(region),
+                       requiredSpace: Self.requiredSpace(mapBytes: region.map?.bytes ?? 0, routingBytes: region.routing?.bytes ?? 0),
+                       needsNewerApp: region.needsNewerApp, refuse: refuse, remove: remove)
+    }
+
     private var installed: some View {
         Section {
             ForEach(packs.installed) { region in
                 PackRow(id: region.id, name: region.name, bytes: region.bytes, detail: Self.detail(region, packs.manifest.routing), needsNewerApp: false, refuse: refuse) {
-                    removing = region
+                    removing = (region.id, region.name)
                 }
             }
             if !packs.updates.isEmpty {
@@ -201,10 +222,10 @@ private struct PackRow: View {
         layout {
             VStack(alignment: .leading, spacing: 4) {
                 Text(name)
-                if status == .available || detail != nil || isFailed {
+                if detail != nil || bytes > 0 && (status == .available || isFailed) {
                     note(detail ?? "Download \(Format.bytes(Int64(bytes)))")
                 }
-                if status == .available, let requiredSpace {
+                if status == .available, bytes > 0, let requiredSpace {
                     note("Needs \(Format.bytes(requiredSpace)) free, including unpacking and 200 MB spare.")
                 }
                 if let caption = OfflineMapsView.caption(status, heldBack: model.packs.heldBack(id)) {
