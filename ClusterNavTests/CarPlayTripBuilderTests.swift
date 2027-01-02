@@ -12,23 +12,23 @@ struct CarPlayTripBuilderTests {
         let options = [RouteOption(id: 3, name: "First", distanceMetres: 1_500, expectedSeconds: 300, hasTolls: false, hasHighways: false),
                        RouteOption(id: 8, name: "Second", distanceMetres: 2_000, expectedSeconds: 350, hasTolls: false, hasHighways: false)]
         let model = CarPlayTrip(origin: start, destination: end, title: "Destination", choices: options)
-        let trip = CarPlayTripBuilder.make(model, previewTag: "Preview 1")
+        let trip = CarPlayTripBuilder.make(model)
         #expect(trip.routeChoices.count == 2)
-        #expect(trip.routeChoices.compactMap { CarPlayTripBuilder.routeID(for: $0, in: model) } == [3, 8])
+        #expect(trip.routeChoices.compactMap { CarPlayTripBuilder.option(for: $0, preview: trip, model: model) } == options)
         #expect(trip.routeChoices.map(\.summaryVariants) == [["First"], ["Second"]])
+        for choice in trip.routeChoices {
+            #expect(choice.additionalInformationVariants?.count == 1)
+            #expect(choice.selectionSummaryVariants?.count == 1)
+        }
     }
 
-    @Test func previewIdentitySurvivesADifferentCarPlayTripInstance() {
+    @Test func identicalTextCannotSelectAnOldPreview() throws {
         let start = Coordinate(latitude: 12.97, longitude: 77.59)!
         let end = Coordinate(latitude: 12.98, longitude: 77.60)!
         let option = RouteOption(id: 3, name: "First", distanceMetres: 1_500, expectedSeconds: 300, hasTolls: false, hasHighways: false)
         let model = CarPlayTrip(origin: start, destination: end, title: "Destination", choices: [option])
-        let token = "Preview 1"
-        let original = CarPlayTripBuilder.make(model, previewTag: token)
-        let returned = CarPlayTripBuilder.make(model, previewTag: token)
-        #expect(original !== returned && CarPlayTemplateSurface.isCurrentPreview(returned, token: token))
-        #expect(!CarPlayTemplateSurface.isCurrentPreview(returned, token: "Preview 2"))
-        #expect(!CarPlayTemplateSurface.isCurrentPreview(returned, token: nil))
+        let old = try #require(CarPlayTripBuilder.make(model).routeChoices.first)
+        #expect(CarPlayTripBuilder.option(for: old, preview: CarPlayTripBuilder.make(model), model: model) == nil)
     }
 
     @Test func previewAndRouteIdentifiersSurviveSecureCoding() throws {
@@ -36,18 +36,16 @@ struct CarPlayTripBuilderTests {
         let end = Coordinate(latitude: 12.98, longitude: 77.60)!
         let option = RouteOption(id: 3, name: "First", distanceMetres: 1_500, expectedSeconds: 300, hasTolls: false, hasHighways: false)
         let model = CarPlayTrip(origin: start, destination: end, title: "Destination", choices: [option])
-        let token = "Preview 1"
-        let original = CarPlayTripBuilder.make(model, previewTag: token)
-        original.userInfo = token
+        let original = CarPlayTripBuilder.make(model)
+        original.userInfo = "Preview 1"
         original.routeChoices.first?.userInfo = option.id
         let data = try NSKeyedArchiver.archivedData(withRootObject: original, requiringSecureCoding: true)
         let returned = try #require(try NSKeyedUnarchiver.unarchivedObject(ofClass: CPTrip.self, from: data))
         let returnedChoice = try #require(returned.routeChoices.first)
+        #expect(original.routeChoices.first == returnedChoice)
         #expect(returned.userInfo == nil && returned.routeChoices.first?.userInfo == nil)
         #expect(returned.routeChoices.first?.summaryVariants == ["First"])
-        #expect(CarPlayTemplateSurface.isCurrentPreview(returned, token: token))
-        #expect(CarPlayTripBuilder.routeID(for: returnedChoice, in: model) == 3)
-        #expect(!CarPlayTemplateSurface.isCurrentPreview(returned, token: "Preview 2"))
+        #expect(CarPlayTripBuilder.option(for: returnedChoice, preview: original, model: model) == option)
     }
 
     @Test func aDismissedCrashDoesNotInterruptUnrelatedAlertsOnEveryCountdownUpdate() {
