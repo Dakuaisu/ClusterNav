@@ -102,7 +102,7 @@ struct LockScreenRideView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 if let medical = state.medicalLine, !medical.isEmpty {
-                Text("Medical: \(medical)").font(.caption).lineLimit(2)
+                    Text("Medical: \(medical)").font(.caption).lineLimit(2)
                 }
             }
             Spacer(minLength: 0)
@@ -122,10 +122,10 @@ struct LockScreenRideView: View {
                 Text(state.headline).font(.title.weight(.bold)).monospacedDigit().lineLimit(1)
                     .minimumScaleFactor(0.7)
                 if !state.detail.isEmpty, state.detail != destination {
-                Text(state.detail).font(.subheadline).lineLimit(1).privacySensitive(!state.warning)
+                    Text(state.detail).font(.subheadline).lineLimit(1).privacySensitive(!state.warning)
                 }
                 if let medical = state.medicalLine, !medical.isEmpty {
-                Text("Medical: \(medical)").font(.caption).lineLimit(2)
+                    Text("Medical: \(medical)").font(.caption).lineLimit(2)
                 }
                 if state.arrival != nil || !state.remaining.isEmpty {
                     let lines = isNarrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 4))
