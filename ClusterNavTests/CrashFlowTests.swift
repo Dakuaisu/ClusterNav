@@ -63,6 +63,17 @@ private final class ReentryOnce {
 
 @MainActor
 struct CrashFlowTests {
+    @Test func emergencyDraftIncludesOnlyCurrentAccurateCoordinates() throws {
+        let clock = ManualClock(), point = try #require(Coordinate(latitude: 12.5, longitude: -3))
+        let sample = LocationSample(coordinate: point, horizontalAccuracy: 5, timestamp: clock.wallNow)
+        var fix = AdmittedFix(sample: sample, measuredAt: clock.now, expiresAt: clock.now + .seconds(5))
+        let plain = CrashMessageComposer.draft(fix: nil, now: clock.now)
+        #expect(CrashMessageComposer.draft(fix: fix, now: clock.now).contains("12.500000,-3.000000"))
+        #expect(CrashMessageComposer.draft(fix: fix, now: fix.expiresAt) == plain)
+        fix.sample.horizontalAccuracy = 51
+        #expect(CrashMessageComposer.draft(fix: fix, now: clock.now) == plain)
+    }
+
     @Test func syntheticCrashUsesInjectedServicesAndReachesTheCompanionFeed() throws {
         let h = CrashFlowHarness()
         h.model.crashWatch.setEnabled(true)
@@ -73,7 +84,8 @@ struct CrashFlowTests {
         #expect(!incident.rehearsal && h.notifications.posted == [incident.id])
         #expect(h.model.companion.state.crash?.id == incident.id)
         h.timers.advance(by: .seconds(1))
-        #expect(h.model.companion.state.crash?.text.contains("29 seconds") == true)
+        #expect(h.model.companion.state.crash?.text.contains("Are you OK?") == true)
+        #expect(h.model.crashWatch.incident?.remainingSeconds == 29)
         h.model.crashWatch.okay(incident.id)
         #expect(h.model.companion.state.crash == nil && h.notifications.cleared == [incident.id])
         h.model.stopNavigation()
@@ -141,7 +153,7 @@ struct CrashFlowTests {
         h.model.crashWatch.requestHelp(incident.id)
         #expect(h.model.crashWatch.incident?.helpRequested == true)
         #expect(friend.model.group.banner?.text == "Asha: needs help")
-        h.model.crashWatch.okay(incident.id)
+        h.model.crashWatch.okay(incident.id, confirmed: true)
         #expect(friend.model.group.banner?.text == "Asha: all good")
     }
 
@@ -161,7 +173,7 @@ struct CrashFlowTests {
         h.model.crashWatch.requestHelp(incident.id)
         #expect(h.model.crashWatch.incident?.helpRequested == true)
         #expect(h.model.group.banner?.text.contains("Waiting for signal") == true)
-        h.model.crashWatch.okay(incident.id)
+        h.model.crashWatch.okay(incident.id, confirmed: true)
     }
 
     @Test func okayAfterChangingGroupsNeverSendsAllGoodToTheNewGroup() throws {
@@ -186,7 +198,7 @@ struct CrashFlowTests {
         replacement.model.group.name = "Mira"
         replacement.model.joinGroup(try #require(h.model.group.membership?.invite))
         replacement.model.group.dismissBanner()
-        h.model.crashWatch.okay(incident)
+        h.model.crashWatch.okay(incident, confirmed: true)
         #expect(replacement.model.group.banner?.text != "Asha: all good")
         #expect(h.model.group.banner?.text != "Sent: all good")
     }
@@ -214,7 +226,7 @@ struct CrashFlowTests {
         h.transport.reachable = true
         h.model.group.networkChanged(online: true)
         #expect(!h.model.group.noteIsWaiting && friend.model.group.banner?.text == "Asha: needs help")
-        h.model.crashWatch.okay(incident)
+        h.model.crashWatch.okay(incident, confirmed: true)
         #expect(friend.model.group.banner?.text == "Asha: all good")
     }
 
@@ -233,7 +245,7 @@ struct CrashFlowTests {
         h.model.group.leave()
         h.model.group.rejoin()
         #expect(h.model.group.membership?.rider == original)
-        h.model.crashWatch.okay(incident)
+        h.model.crashWatch.okay(incident, confirmed: true)
         #expect(h.model.group.banner?.text == "Sent: all good")
     }
 
@@ -264,7 +276,7 @@ struct CrashFlowTests {
                 replacement.model.group.dismissBanner()
             }
         }
-        h.model.crashWatch.okay(incident)
+        h.model.crashWatch.okay(incident, confirmed: true)
         #expect(once.didRun && h.model.group.membership?.rider != original)
         #expect(replacement.model.group.banner?.text != "Asha: all good")
         #expect(h.model.group.banner?.text != "Sending: all good")
@@ -298,7 +310,7 @@ struct CrashFlowTests {
                 replacement.model.group.dismissBanner()
             }
         }
-        h.model.crashWatch.okay(incident)
+        h.model.crashWatch.okay(incident, confirmed: true)
         #expect(once.didRun && h.model.group.membership?.rider != original)
         #expect(!h.model.group.noteIsWaiting && replacement.model.group.banner?.text != "Asha: all good")
     }
@@ -333,7 +345,7 @@ struct CrashFlowTests {
                 h.model.group.say(.fuel)
             }
         }
-        h.model.crashWatch.okay(incident)
+        h.model.crashWatch.okay(incident, confirmed: true)
         #expect(once.didRun && h.model.group.noteIsWaiting)
         h.transport.reachable = true
         h.model.group.networkChanged(online: true)

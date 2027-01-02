@@ -56,6 +56,10 @@ struct GarageView: View {
                         Button("Add \(name) to your garage") { bikeForm = GarageBikeForm(linked: id, name: name) }
                             .accessibilityIdentifier("addLinkedGarageBikeButton")
                     }
+                } footer: {
+                    if model.garage.bikes.count >= GarageStore.maxBikes {
+                        Text("The garage holds up to \(GarageStore.maxBikes) bikes.")
+                    }
                 }
                 .disabled(model.garage.isBlocked || model.garage.bikes.count >= GarageStore.maxBikes)
                 if let bike = model.garage.selectedBike {
@@ -65,9 +69,6 @@ struct GarageView: View {
                         Button("Delete bike", role: .destructive) { confirmingRemoval = true }
                             .accessibilityIdentifier("deleteGarageBikeButton")
                     }
-                }
-                if model.garage.bikes.count >= GarageStore.maxBikes {
-                    Text("The garage holds up to \(GarageStore.maxBikes) bikes.").font(.footnote).foregroundStyle(.secondary)
                 }
             }
             .listRowBackground(RideTheme.card)

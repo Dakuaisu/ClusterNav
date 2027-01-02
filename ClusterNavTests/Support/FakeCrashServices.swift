@@ -21,10 +21,12 @@ final class FakeCrashNotifications: CrashNotificationClient {
     var permissionRequests = 0
     var allowed: Bool? = true
     var posted: [UUID] = []
+    var emergencies: [UUID] = []
     var cleared: [UUID] = []
     func requestPermission(_ completion: @escaping @MainActor @Sendable (Bool) -> Void) { permissionRequests += 1; completion(true) }
     func permissionStatus(_ completion: @escaping @MainActor @Sendable (Bool?) -> Void) { completion(allowed) }
     func post(incident: UUID) { posted.append(incident) }
+    func postEmergency(incident: UUID) { emergencies.append(incident) }
     func clear(incident: UUID) { cleared.append(incident) }
 }
 

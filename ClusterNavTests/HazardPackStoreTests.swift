@@ -35,6 +35,26 @@ private final class HazardOpenSpy: @unchecked Sendable {
 
 @MainActor
 struct HazardPackStoreTests {
+    @Test func lookupIncludesTheOtherSideOfARegionBoundary() async throws {
+        let store = HazardPackStore(directory: TestStorage.directory()), url = try source()
+        try change("UPDATE meta SET value='0,-1,1,1' WHERE key='bbox'", in: url)
+        _ = try await store.importPack(from: url)
+        let rider = try #require(Coordinate(latitude: -0.0001, longitude: 0))
+        let box = try #require(HazardBounds(south: -0.001, west: -0.001, north: 0.001, east: 0.02))
+        let rows = try await store.hazards(near: rider, in: box)
+        #expect(rows.contains { $0.id == 1001 })
+    }
+
+    @Test func reopeningRemovesOnlyAbandonedStagingFiles() async throws {
+        let root = TestStorage.directory(), folder = root.appending(path: "Hazards")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for name in [".import-\(UUID()).sqlite", ".backup-\(UUID()).sqlite", ".other.sqlite"] {
+            try Data().write(to: folder.appending(path: name))
+        }
+        _ = try await HazardPackStore(directory: root).installedPacks()
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == [".other.sqlite"])
+    }
+
     private func source() throws -> URL {
         let directory = TestStorage.directory()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

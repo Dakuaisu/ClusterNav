@@ -2,7 +2,6 @@ import Foundation
 import ImageIO
 import UIKit
 
-@MainActor
 enum VaultImage {
     static func jpeg(_ data: Data) throws -> Data {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { throw VaultError.invalidImage }

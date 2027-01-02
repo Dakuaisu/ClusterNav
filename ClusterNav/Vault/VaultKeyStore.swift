@@ -111,8 +111,13 @@ final class KeychainVaultKeyStore: VaultKeyStore, @unchecked Sendable {
             guard let old = self.preferred(slots), old.metadata.generation < Int.max else { throw VaultKeyError.invalidKey }
             let data = try self.read(old, context: context)
             let replacement = try self.add(data, generation: old.metadata.generation + 1, context: context)
-            guard try self.read(replacement, context: context) == data else { throw VaultKeyError.invalidKey }
-            try self.markReady(replacement, context: context)
+            do {
+                guard try self.read(replacement, context: context) == data else { throw VaultKeyError.invalidKey }
+                try self.markReady(replacement, context: context)
+            } catch {
+                try? self.deleteItems(matching: self.query(replacement.account))
+                throw error
+            }
             let current = self.readBiometry(context)
             self.setState(replacement.metadata.fingerprint.compared(with: current), fingerprint: current)
             for slot in slots { try self.deleteItems(matching: self.query(slot.account)) }

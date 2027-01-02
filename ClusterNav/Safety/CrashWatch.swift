@@ -19,6 +19,9 @@ struct CrashIncident: Identifiable, Equatable {
 @Observable
 final class CrashWatch {
     static let countdown: Duration = .seconds(30)
+    static func crossedMilestone(from previous: Int, to seconds: Int) -> Bool {
+        seconds > 0 && [20, 10, 5].contains { previous > $0 && seconds <= $0 }
+    }
     private static let enabledKey = "crashDetectionEnabled"
     private(set) var enabled: Bool
     private(set) var monitoring = false
@@ -26,6 +29,8 @@ final class CrashWatch {
     private(set) var notificationsAllowed: Bool?
     private(set) var notificationProblem: String?
     private(set) var incident: CrashIncident?
+    var confirmingAllClear: UUID?
+    @ObservationIgnored var onAlarmChange: ((Bool) -> Void)?
     private(set) var rideActive = false
     let trace: CrashTraceRecorder
     @ObservationIgnored var onChange: (() -> Void)?
@@ -61,10 +66,8 @@ final class CrashWatch {
         enabled = defaults.bool(forKey: Self.enabledKey)
         motionStatus = motion.status
         motion.onSample = { [weak self] in self?.receive($0) }
-        motion.onAltitude = { [weak self] value, measuredAt in
-            guard let self, monitoring else { return }
-            trace.recordAltitude(value, measuredAt: measuredAt, at: clock.now)
-        }
+        trace.onEnabledChange = { [weak self] in self?.updateAltitude() }
+        updateAltitude()
         motion.onStatus = { [weak self] in self?.statusChanged($0) }
         notifications.onOkay = { [weak self] in self?.okay($0) }
         notifications.onFailure = { [weak self] id in
@@ -76,12 +79,20 @@ final class CrashWatch {
 
     var companionAlert: CompanionCrashAlert? {
         guard let incident, !incident.rehearsal else { return nil }
-        let text = incident.phase == .countdown ? "Possible crash. Are you OK? \(incident.remainingSeconds) seconds."
+        let text = incident.phase == .countdown ? "Possible crash. Are you OK?"
             : "Possible crash. Check the phone for emergency options."
         return CompanionCrashAlert(id: incident.id, text: text)
     }
 
     var canRehearse: Bool { !rideActive && incident == nil }
+
+    private func updateAltitude() {
+        guard trace.enabled else { motion.onAltitude = nil; return }
+        motion.onAltitude = { [weak self] value, measuredAt in
+            guard let self, monitoring else { return }
+            trace.recordAltitude(value, measuredAt: measuredAt, at: clock.now)
+        }
+    }
 
     func setEnabled(_ on: Bool) {
         guard enabled != on else { return }
@@ -116,6 +127,7 @@ final class CrashWatch {
         } else if !wanted, monitoring {
             monitoring = false
             motion.stop()
+            trace.endMonitoring()
             detector.reset()
         }
     }
@@ -163,15 +175,21 @@ final class CrashWatch {
             notificationIncident = id
             notifications.post(incident: id)
         }
+        guard incident?.id == id else { return }
+        onAlarmChange?(true)
         alarm.start()
         announce(rehearsal: rehearsal)
         onChange?()
         schedule(id)
     }
 
-    func okay(_ id: UUID) {
+    func okay(_ id: UUID, confirmed: Bool = false) {
         guard let incident, incident.id == id else { return }
         let needsAllGood = !incident.rehearsal && incident.phase == .emergency && incident.helpRequested
+        if (needsAllGood || helpInFlight == id) && !confirmed {
+            confirmingAllClear = id
+            return
+        }
         let rider = helpMembership.flatMap { $0.incident == id ? $0.rider : nil }
         if helpInFlight == id { acknowledgedDuringHelp = id }
         dismiss(incident)
@@ -216,7 +234,10 @@ final class CrashWatch {
 
     private func schedule(_ id: UUID) {
         timer?.cancel()
-        timer = timers.schedule(after: .seconds(1)) { [weak self] in self?.tick(id) }
+        guard let incident, incident.id == id, incident.phase == .countdown else { return }
+        let left = incident.deadline.duration(since: clock.now)
+        let delay = left - .seconds(incident.remainingSeconds - 1)
+        timer = timers.schedule(after: max(.zero, delay)) { [weak self] in self?.tick(id) }
     }
 
     private func tick(_ id: UUID) {
@@ -229,19 +250,23 @@ final class CrashWatch {
             timer?.cancel()
             timer = nil
             alarm.stop()
+            onAlarmChange?(false)
             if !current.rehearsal {
-                clearNotification(id)
+                notifications.postEmergency(incident: id)
             }
             onChange?()
             return
         }
         let remaining = Int(ceil(left))
         if remaining != current.remainingSeconds {
+            let milestone = Self.crossedMilestone(from: current.remainingSeconds, to: remaining)
             current.remainingSeconds = remaining
             incident = current
             alarm.pulse()
-            if [20, 10, 5].contains(remaining) { announce(rehearsal: current.rehearsal) }
-            onChange?()
+            if milestone {
+                announce(rehearsal: current.rehearsal)
+                onChange?()
+            }
         }
         schedule(id)
     }
@@ -249,7 +274,8 @@ final class CrashWatch {
     private func dismiss(_ current: CrashIncident) {
         timer?.cancel()
         timer = nil
-        if current.phase == .countdown { alarm.stop() }
+        if current.phase == .countdown { alarm.stop(); onAlarmChange?(false) }
+        confirmingAllClear = nil
         if !current.rehearsal { clearNotification(current.id) }
         if helpMembership?.incident == current.id { helpMembership = nil }
         incident = nil
@@ -276,6 +302,7 @@ final class CrashWatch {
             if monitoring {
                 monitoring = false
                 motion.stop()
+                trace.endMonitoring()
                 detector.reset()
             }
         } else if enabled, rideActive, !monitoring {

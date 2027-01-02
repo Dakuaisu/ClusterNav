@@ -5,13 +5,16 @@ import RideCore
 @MainActor
 final class SystemCrashMotion: CrashMotionClient {
     var onSample: ((CrashMotionSample) -> Void)?
-    var onAltitude: ((Double, MonotonicInstant) -> Void)?
+    var onAltitude: ((Double, MonotonicInstant) -> Void)? {
+        didSet { updateAltitude() }
+    }
     var onStatus: ((CrashMotionStatus) -> Void)?
     private let manager = CMMotionManager()
     private let altimeter = CMAltimeter()
     private let queue: OperationQueue
     private let clock: RideClock
     private var generation: UUID?
+    private var altitudeGeneration: UUID?
     private var motionTime = MotionTimestampAdmission()
     private var altitudeTime = MotionTimestampAdmission()
     private var reported: CrashMotionStatus?
@@ -56,13 +59,12 @@ final class SystemCrashMotion: CrashMotionClient {
         let baseline = MotionUptimeClock.read()
         let now = clock.now
         motionTime.begin(receivedUptime: baseline, before: before, at: now)
-        altitudeTime.begin(receivedUptime: baseline, before: before, at: now)
         reported = nil
         report(current)
         manager.deviceMotionUpdateInterval = 0.02
         manager.startDeviceMotionUpdates(to: queue) { [weak self] data, error in
             guard let data else {
-                if error != nil { Task { @MainActor [weak self] in self?.failed(id) } }
+                if error != nil { DispatchQueue.main.async { [weak self] in self?.failed(id) } }
                 return
             }
             let gravity = CrashVector(x: data.gravity.x, y: data.gravity.y, z: data.gravity.z)
@@ -71,22 +73,33 @@ final class SystemCrashMotion: CrashMotionClient {
                                     z: data.gravity.z + data.userAcceleration.z)
             let rotation = CrashVector(x: data.rotationRate.x, y: data.rotationRate.y, z: data.rotationRate.z)
             let raw = RawMotion(timestamp: data.timestamp, total: total, gravity: gravity, rotation: rotation)
-            Task { @MainActor [weak self] in self?.receive(raw, generation: id) }
+            // FIFO from the serial sensor queue; admission still counts time waiting for main.
+            DispatchQueue.main.async { [weak self] in self?.receive(raw, generation: id) }
         }
-        if CMAltimeter.isRelativeAltitudeAvailable() {
-            altimeter.startRelativeAltitudeUpdates(to: queue) { [weak self] data, _ in
-                guard let data else { return }
-                let height = data.relativeAltitude.doubleValue
-                let timestamp = data.timestamp
-                Task { @MainActor [weak self] in self?.receiveAltitude(height, timestamp: timestamp, generation: id) }
-            }
+        updateAltitude()
+    }
+
+    private func updateAltitude() {
+        if altitudeGeneration != nil {
+            altitudeGeneration = nil
+            altimeter.stopRelativeAltitudeUpdates()
+        }
+        guard generation != nil, onAltitude != nil, CMAltimeter.isRelativeAltitudeAvailable() else { return }
+        let id = UUID(), before = clock.now
+        altitudeGeneration = id
+        altitudeTime.begin(receivedUptime: MotionUptimeClock.read(), before: before, at: clock.now)
+        altimeter.startRelativeAltitudeUpdates(to: queue) { [weak self] data, _ in
+            guard let data else { return }
+            let height = data.relativeAltitude.doubleValue
+            let timestamp = data.timestamp
+            DispatchQueue.main.async { [weak self] in self?.receiveAltitude(height, timestamp: timestamp, generation: id) }
         }
     }
 
     func stop() {
         generation = nil
         manager.stopDeviceMotionUpdates()
-        altimeter.stopRelativeAltitudeUpdates()
+        updateAltitude()
     }
 
     private func receive(_ raw: RawMotion, generation id: UUID) {
@@ -100,7 +113,7 @@ final class SystemCrashMotion: CrashMotionClient {
     }
 
     private func receiveAltitude(_ height: Double, timestamp: TimeInterval, generation id: UUID) {
-        guard generation == id, height.isFinite else { return }
+        guard altitudeGeneration == id, height.isFinite else { return }
         let before = clock.now
         let uptime = MotionUptimeClock.read()
         let now = clock.now

@@ -11,6 +11,7 @@ struct VaultMetadataSheet: View {
     @State private var hasExpiry: Bool
     @State private var expiry: Date
     @State private var problem: String?
+    @State private var saving = false
 
     init(imported: VaultPendingImport? = nil, document: VaultDocument? = nil) {
         self.imported = imported
@@ -29,6 +30,9 @@ struct VaultMetadataSheet: View {
                 form
             }
         }
+        .privacySensitive()
+        .disabled(saving)
+        .interactiveDismissDisabled(saving)
         .onAnyTouch { model.vault.touch() }
         .onChange(of: model.vault.state) { _, state in if state != .unlocked { dismiss() } }
         .onChange(of: scenePhase) { _, phase in if phase != .active { dismiss() } }
@@ -54,20 +58,25 @@ struct VaultMetadataSheet: View {
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save") { save() }.accessibilityIdentifier("saveVaultDocumentButton")
+                Button("Save") { Task { await save() } }.accessibilityIdentifier("saveVaultDocumentButton")
             }
         }
     }
 
-    private func save() {
+    private func save() async {
+        guard !saving else { return }
+        saving = true
+        defer { saving = false }
         do {
             if let document {
                 try model.vault.update(document.id, kind: kind, title: title, expiry: hasExpiry ? expiry : nil)
             } else if let imported {
-                _ = try model.vault.add(imported.data, kind: kind, title: title, expiry: hasExpiry ? expiry : nil,
+                _ = try await model.vault.add(imported.data, kind: kind, title: title, expiry: hasExpiry ? expiry : nil,
                                         contentType: imported.contentType, now: model.clock.wallNow)
             }
             dismiss()
+        } catch VaultError.invalidImage {
+            problem = "This image can't be read. Choose another photo or file."
         } catch VaultError.tooLarge {
             problem = "A document can be at most 15 MiB."
         } catch VaultError.tooMany {

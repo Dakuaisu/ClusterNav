@@ -19,6 +19,20 @@ private final class FakeCrashNotificationBackend: CrashNotificationBackend {
 
 @MainActor
 struct CrashNotificationGateTests {
+    @Test func nextIncidentRetriesRegistrationAfterTimeout() {
+        let backend = FakeCrashNotificationBackend(), timers = ManualRideTimers(clock: ManualClock())
+        let gate = CrashNotificationGate(backend: backend, timers: timers)
+        let first = UUID(), second = UUID()
+        gate.post(first)
+        let late = backend.registered
+        timers.advance(by: .seconds(10))
+        gate.clear(first)
+        gate.post(second)
+        late?(false)
+        backend.registered?(true)
+        #expect(backend.scheduled == [second])
+    }
+
     @Test func anIncidentWaitsForCategoryRegistrationAndLateSchedulingIsRemoved() {
         let backend = FakeCrashNotificationBackend()
         let gate = CrashNotificationGate(backend: backend, timers: ManualRideTimers(clock: ManualClock()))

@@ -4,6 +4,21 @@ import Testing
 @testable import ClusterNav
 
 struct CrashAlarmToneTests {
+    @MainActor @Test func alarmRetriesUnavailableAudioButCannotRestartAfterStop() {
+        let audio = FakeAudio()
+        audio.activationSucceeds = false
+        let alarm = SystemCrashAlarm(audio: audio)
+        alarm.start()
+        alarm.pulse()
+        #expect(audio.log == ["activate-failed", "activate-failed"])
+        alarm.stop()
+        let stopped = audio.log
+        alarm.pulse()
+        alarm.stop()
+        #expect(audio.log == stopped)
+        #expect(SystemAudioSessionClient.category == .playback)
+    }
+
     @Test func alarmIsAShortPlayablePCMBufferWithoutStartingPlayback() throws {
         let data = CrashAlarmTone.wav()
         #expect(String(decoding: data.prefix(4), as: UTF8.self) == "RIFF")

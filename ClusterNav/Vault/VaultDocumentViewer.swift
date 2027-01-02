@@ -9,7 +9,7 @@ struct VaultDocumentViewer: View {
     let id: UUID
     @State private var preview: VaultPreview?
     @State private var problem: String?
-    @State private var pdfView = PDFView()
+    @State private var pdfView: PDFView?
     @State private var pdfPage = 1
     @State private var imageZoom: CGFloat = 1
 
@@ -24,7 +24,8 @@ struct VaultDocumentViewer: View {
                 Color(uiColor: .systemBackground).ignoresSafeArea()
             } else if let preview {
                 switch preview {
-                case .pdf(let pdf): VaultPDFView(document: pdf, view: pdfView)
+                case .pdf(let pdf):
+                    if let pdfView { VaultPDFView(document: pdf, view: pdfView) }
                 case .image(let image): VaultZoomableImage(image: image, zoom: $imageZoom)
                 }
             } else if let problem {
@@ -33,6 +34,7 @@ struct VaultDocumentViewer: View {
                 ProgressView()
             }
         }
+        .privacySensitive()
         .navigationTitle(document?.title ?? "Documents")
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
@@ -40,7 +42,7 @@ struct VaultDocumentViewer: View {
         }
         .onAnyTouch { model.vault.touch() }
         .onReceive(NotificationCenter.default.publisher(for: .PDFViewPageChanged, object: pdfView)) { _ in
-            if let document = pdfView.document, let page = pdfView.currentPage {
+            if let pdfView, let document = pdfView.document, let page = pdfView.currentPage {
                 pdfPage = document.index(for: page) + 1
             }
         }
@@ -58,7 +60,7 @@ struct VaultDocumentViewer: View {
                 HStack {
                     Button("Previous page", systemImage: "chevron.left") {
                         model.vault.touch()
-                        pdfView.goToPreviousPage(nil)
+                        pdfView?.goToPreviousPage(nil)
                     }
                     .disabled(pdfPage <= 1)
                     .accessibilityIdentifier("vaultPreviousPage")
@@ -68,7 +70,7 @@ struct VaultDocumentViewer: View {
                     Spacer()
                     Button("Next page", systemImage: "chevron.right") {
                         model.vault.touch()
-                        pdfView.goToNextPage(nil)
+                        pdfView?.goToNextPage(nil)
                     }
                     .disabled(pdfPage >= document.pageCount)
                     .accessibilityIdentifier("vaultNextPage")
@@ -91,7 +93,7 @@ struct VaultDocumentViewer: View {
         Button("Zoom out", systemImage: "minus.magnifyingglass") {
             model.vault.touch()
             switch preview {
-            case .pdf: pdfView.zoomOut(nil)
+            case .pdf: pdfView?.zoomOut(nil)
             case .image: imageZoom = max(imageZoom / 1.4, 1)
             }
         }
@@ -101,8 +103,7 @@ struct VaultDocumentViewer: View {
             model.vault.touch()
             switch preview {
             case .pdf:
-                pdfView.autoScales = true
-                pdfView.scaleFactor = pdfView.scaleFactorForSizeToFit
+                pdfView?.autoScales = true
             case .image: imageZoom = 1
             }
         }
@@ -111,7 +112,7 @@ struct VaultDocumentViewer: View {
         Button("Zoom in", systemImage: "plus.magnifyingglass") {
             model.vault.touch()
             switch preview {
-            case .pdf: pdfView.zoomIn(nil)
+            case .pdf: pdfView?.zoomIn(nil)
             case .image: imageZoom = min(imageZoom * 1.4, 5)
             }
         }
@@ -129,6 +130,7 @@ struct VaultDocumentViewer: View {
                 problem = "The file is damaged or needs a separate password."
                 return
             }
+            if case .pdf = value { pdfView = PDFView() }
             preview = value
             model.viewingVaultDocument = true
         } catch {
@@ -138,7 +140,8 @@ struct VaultDocumentViewer: View {
     }
 
     private func clear() {
-        pdfView.document = nil
+        pdfView?.document = nil
+        pdfView = nil
         pdfPage = 1
         imageZoom = 1
         preview = nil

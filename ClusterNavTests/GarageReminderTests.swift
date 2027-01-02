@@ -5,6 +5,22 @@ import Testing
 
 @MainActor
 struct GarageReminderTests {
+    @Test func aFullNotificationQueueDoesNotDisplaceOtherRemindersAndRecovers() async {
+        let scheduler = FakeReminderScheduler(), store = GarageStore(directory: storage, now: start)
+        let item = ServiceItem(kind: .tyrePressure, everyDays: 14, lastDoneKm: 1000, lastDoneAt: start)
+        #expect(store.addBike(bike(item)))
+        for index in 0..<64 {
+            let id = "other.\(index)"
+            scheduler.requests[id] = ReminderRequest(id: id, title: "", body: "", fireAt: start, passive: true)
+        }
+        let reminders = GarageReminders(store: store, scheduler: scheduler, defaults: defaults, calendar: calendar)
+        await reminders.setEnabled(true, now: start)
+        #expect(scheduler.requests.count == 64 && reminders.problem != nil)
+        scheduler.cancel(["other.0"])
+        await reminders.refreshDates(now: start)
+        #expect(scheduler.requests.count == 64 && reminders.problem == nil)
+    }
+
     private let storage = TestStorage.directory()
     private let defaults = UserDefaults(suiteName: "garage-reminders-\(UUID())")!
     private let start = Date(timeIntervalSince1970: 1_700_000_000)
@@ -137,8 +153,10 @@ struct GarageReminderTests {
         let reminders = GarageReminders(store: store, scheduler: scheduler, defaults: defaults, calendar: calendar)
         await reminders.setEnabled(true, now: start)
         scheduler.requests["vault.example.expiry"] = ReminderRequest(id: "vault.example.expiry", title: "", body: "", fireAt: start, passive: true)
+        scheduler.deliveredIDs = Array(scheduler.requests.keys)
         await reminders.setEnabled(false, now: start)
         #expect(scheduler.requests.keys.sorted() == ["vault.example.expiry"])
+        #expect(scheduler.deliveredIDs == ["vault.example.expiry"])
     }
 
     /// Turning reminders off also cancels a request still being scheduled.

@@ -63,6 +63,44 @@ private final class RoadAlertHarness {
 
 @MainActor
 struct RoadAlertsTests {
+    @Test func slowingDownKeepsAnActiveWarningUntilExpiry() async {
+        let h = RoadAlertHarness()
+        await h.lookup.setRows([h.row(1, .bump, 100)])
+        h.move(); await h.alerts.settle()
+        h.alerts.moved(to: LocationSample(coordinate: h.at(50), horizontalAccuracy: 5, timestamp: h.clock.wallNow,
+                                         speed: 1, course: 0), route: nil)
+        #expect(h.alerts.current?.id == 1 && h.alerts.hapticCount == 1)
+        h.advance(10)
+        #expect(h.alerts.current == nil)
+    }
+
+    @Test func cameraBetweenBreakersHasItsOwnTurn() async {
+        let h = RoadAlertHarness()
+        h.alerts.speedCameras = true
+        await h.lookup.setRows([h.row(1, .bump, 60), h.row(2, .speedCamera, 100), h.row(3, .hump, 140)])
+        h.move(); await h.alerts.settle()
+        #expect(h.alerts.current?.id == 1)
+        h.move(70)
+        #expect(h.alerts.current?.id == 2)
+        h.move(110)
+        #expect(h.alerts.current?.id == 3)
+    }
+
+    @Test func failedLookupDoesNotCacheAnEmptyKilometre() async {
+        let h = RoadAlertHarness(), lookup = h.lookup
+        let alerts = RoadAlerts(store: h.store, defaults: h.defaults, clock: h.clock, timers: h.timers, voice: h.voice,
+                                now: { .now }, query: { point, box in
+            _ = await lookup.find(point, box)
+            throw HazardPack.Failure.unreadable
+        })
+        for _ in 0..<2 {
+            alerts.moved(to: LocationSample(coordinate: h.at(0), horizontalAccuracy: 5, timestamp: h.clock.wallNow), route: nil)
+            await alerts.settle()
+            h.advance(5)
+        }
+        #expect(await lookup.calls == 2)
+    }
+
     /// Position fixes must not cause a database query until the rider has moved a kilometre.
     @Test func queriesOnlyAfterMovingAKilometre() async {
         let h = RoadAlertHarness()

@@ -95,11 +95,12 @@ actor HazardPackStore {
 
     func hazards(near rider: Coordinate, in bounds: HazardBounds) async throws -> [HazardRecord] {
         try loadIfNeeded()
-        let packs = (entries ?? [:]).values.filter { $0.item.metadata.bounds.contains(rider) }.map(\.pack)
+        guard bounds.contains(rider) else { return [] }
+        let packs = (entries ?? [:]).values.filter { $0.item.metadata.bounds.intersects(bounds) }.map(\.pack)
         var seen: Set<Int64> = []
         var result: [HazardRecord] = []
         for pack in packs {
-            for item in try await pack.hazards(in: bounds) where seen.insert(item.id).inserted {
+            for item in try await pack.hazards(in: bounds, near: rider) where seen.insert(item.id).inserted {
                 result.append(item)
             }
         }
@@ -113,8 +114,17 @@ actor HazardPackStore {
                                   attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
         try protect(folder)
         var loaded: [String: Entry] = [:], damaged: [String] = []
-        let urls = try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey], options: [.skipsHiddenFiles])
+        let urls = try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey])
         for url in urls where url.pathExtension == "sqlite" {
+            let name = url.deletingPathExtension().lastPathComponent
+            if name.hasPrefix(".") {
+                if let prefix = [".import-", ".backup-"].first(where: { name.hasPrefix($0) }),
+                   UUID(uuidString: String(name.dropFirst(prefix.count))) != nil,
+                   (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+                    try? files.removeItem(at: url)
+                }
+                continue
+            }
             let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
             guard values.isRegularFile == true, values.isSymbolicLink != true, let pack = try? openPack(url) else {
                 damaged.append(url.lastPathComponent)
@@ -143,8 +153,9 @@ actor HazardPackStore {
         var copyError: Error?
         NSFileCoordinator().coordinate(readingItemAt: source, options: [], error: &coordinationError) { url in
             do {
-                let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-                guard values.isRegularFile == true, values.isSymbolicLink != true else { throw HazardPack.Failure.invalid }
+                let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+                guard values.isRegularFile == true, values.isSymbolicLink != true,
+                      let size = values.fileSize, size <= HazardPack.maximumBytes else { throw HazardPack.Failure.invalid }
                 try FileManager.default.copyItem(at: url, to: destination)
             } catch {
                 copyError = error

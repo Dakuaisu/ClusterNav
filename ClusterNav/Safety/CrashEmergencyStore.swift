@@ -23,16 +23,17 @@ final class CrashEmergencyStore {
 
     @discardableResult
     func save(_ value: CrashEmergencyDetails) -> Bool {
+        let line = value.medicalLine.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let emergency = Self.number(value.emergencyNumber, allowsEmpty: false),
               let contact = Self.number(value.contactNumber, allowsEmpty: true),
-              value.medicalLine.count <= 140 else {
+              line.count <= 140 else {
             problem = "Use phone numbers and a medical line of at most 140 characters."
             return false
         }
         var cleaned = value
         cleaned.emergencyNumber = emergency
         cleaned.contactNumber = contact
-        cleaned.medicalLine = value.medicalLine.trimmingCharacters(in: .whitespacesAndNewlines)
+        cleaned.medicalLine = line
         do {
             try record.save(cleaned)
             details = cleaned

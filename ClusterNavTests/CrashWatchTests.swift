@@ -31,6 +31,46 @@ private final class CrashWatchHarness {
 
 @MainActor
 struct CrashWatchTests {
+    @Test func delayedTicksAnnounceOnceAndDoNotSendPerSecondCompanionUpdates() {
+        let h = CrashWatchHarness()
+        h.watch.setEnabled(true)
+        h.watch.setRideActive(true)
+        var changes = 0
+        var alarmChanges: [Bool] = []
+        h.watch.onAlarmChange = { alarmChanges.append($0) }
+        h.watch.onChange = { changes += 1 }
+        h.watch.possibleCrash()
+        h.timers.clock.advance(by: .seconds(12))
+        h.watch.catchUp()
+        #expect(h.alarm.spoken.count == 2 && h.watch.incident?.remainingSeconds == 18)
+        h.timers.advance(by: .seconds(18))
+        #expect(changes <= 5 && h.alarm.stops == 1)
+        #expect(alarmChanges == [true, false] && h.notifications.emergencies == h.notifications.posted)
+        #expect(h.notifications.cleared.isEmpty && h.helps == 0)
+    }
+
+    @Test func altitudeAndTraceGapsAreLimitedToRecordingDuringARide() throws {
+        let h = CrashWatchHarness()
+        h.watch.setEnabled(true)
+        h.watch.setRideActive(true)
+        #expect(h.motion.onAltitude == nil)
+        h.watch.trace.setEnabled(true)
+        #expect(h.motion.onAltitude != nil)
+        func sample() {
+            let g = CrashVector(x: 0, y: 0, z: 1)
+            h.motion.onSample?(CrashMotionSample(measuredAt: h.timers.clock.now, totalAccelerationG: g, gravityG: g, rotationRadians: g))
+        }
+        sample()
+        h.watch.setRideActive(false)
+        h.timers.advance(by: .seconds(900))
+        h.watch.setRideActive(true)
+        sample()
+        let text = try #require(h.watch.trace.export())
+        #expect(text.contains("maximum_gap_seconds=0.000"))
+        h.watch.trace.setEnabled(false)
+        #expect(h.motion.onAltitude == nil)
+    }
+
     @Test func monitoringAndPermissionAreOffUntilExplicitlyEnabledAndRiding() {
         let h = CrashWatchHarness()
         h.watch.setRideActive(true)
@@ -125,10 +165,16 @@ struct CrashWatchTests {
         h.watch.requestHelp(id)
         #expect(h.watch.incident?.helpRequested == true && h.helps == 1)
         h.watch.catchUp()
-        #expect(h.helps == 1 && h.notifications.cleared == [id])
+        #expect(h.helps == 1 && h.notifications.cleared.isEmpty)
+        h.notifications.onOkay?(id)
+        #expect(h.watch.incident?.helpRequested == true && h.allGoods == 0)
+        #expect(h.watch.confirmingAllClear == id)
+        h.watch.confirmingAllClear = nil
         h.watch.okay(id)
-        h.watch.okay(id)
-        #expect(h.allGoods == 1 && h.watch.incident == nil)
+        #expect(h.watch.confirmingAllClear == id && h.allGoods == 0)
+        h.watch.okay(id, confirmed: true)
+        h.watch.okay(id, confirmed: true)
+        #expect(h.allGoods == 1 && h.watch.incident == nil && h.notifications.cleared == [id])
     }
 
     @Test func acknowledgingBeforeTheDeadlineSendsNothing() throws {
@@ -149,7 +195,7 @@ struct CrashWatchTests {
         h.watch.setRideActive(true)
         h.watch.possibleCrash()
         let id = try #require(h.watch.incident?.id)
-        h.onHelp = { h.watch.okay(id) }
+        h.onHelp = { h.watch.okay(id, confirmed: true) }
         h.timers.advance(by: .seconds(30))
         h.watch.requestHelp(id)
         #expect(h.watch.incident == nil && h.helps == 1 && h.allGoods == 1)
@@ -164,7 +210,7 @@ struct CrashWatchTests {
         h.watch.possibleCrash()
         let id = try #require(h.watch.incident?.id)
         let original = h.helpMembership
-        h.onHelp = { h.watch.okay(id); h.helpMembership = UUID() }
+        h.onHelp = { h.watch.okay(id, confirmed: true); h.helpMembership = UUID() }
         h.timers.advance(by: .seconds(30))
         h.watch.requestHelp(id)
         #expect(h.watch.incident == nil && h.allGoodMemberships == [original])
