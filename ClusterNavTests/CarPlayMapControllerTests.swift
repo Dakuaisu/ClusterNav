@@ -6,6 +6,39 @@ import Testing
 
 @MainActor
 struct CarPlayMapControllerTests {
+    @Test func previewLeavesTheCoveredSideOfTheMapClear() {
+        let controller = CarPlayMapController()
+        controller.loadViewIfNeeded()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 800, height: 480))
+        window.rootViewController = controller
+        window.isHidden = false
+        defer { window.isHidden = true }
+        controller.additionalSafeAreaInsets.left = 300
+        controller.view.layoutIfNeeded()
+        let start = Coordinate(latitude: 12.97, longitude: 77.59)!
+        let end = Coordinate(latitude: 12.98, longitude: 77.75)!
+        controller.show(.init(line: [start, end], fix: nil, metresToTurn: nil, markers: [], meeting: nil, isPreview: true))
+        let point = controller.map.convert(CLLocationCoordinate2D(latitude: start.latitude, longitude: start.longitude), toPointTo: controller.map)
+        #expect(point.x > 300)
+    }
+
+    @Test func followingKeepsTheRidersZoomOnTheNextFix() {
+        let controller = CarPlayMapController()
+        controller.loadViewIfNeeded()
+        controller.map.frame = CGRect(x: 0, y: 0, width: 800, height: 480)
+        func show(_ latitude: Double) {
+            let point = Coordinate(latitude: latitude, longitude: 77.59)!
+            let fix = LocationSample(coordinate: point, horizontalAccuracy: 5, timestamp: Date(), speed: 12, course: 0)
+            controller.show(.init(line: [], fix: fix, metresToTurn: 500, markers: [], meeting: nil))
+        }
+        show(12.97)
+        controller.zoom(by: 1.6)
+        let zoomed = controller.map.camera.centerCoordinateDistance
+        show(13.01)
+        #expect(abs(controller.map.camera.centerCoordinateDistance - zoomed) < zoomed * 0.1)
+        #expect(abs(controller.map.centerCoordinate.latitude - 13.01) < 0.01)
+    }
+
     @Test func aRoutePreviewIsFramedEvenWithoutACurrentFix() {
         let controller = CarPlayMapController()
         controller.loadViewIfNeeded()
