@@ -13,6 +13,14 @@ public struct BlockedRoad: Sendable, Equatable, Codable {
         self.points = points
     }
 
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        guard let road = try Self(values.decode([Coordinate].self, forKey: .points)) else {
+            throw DecodingError.dataCorruptedError(forKey: .points, in: values, debugDescription: "No road to block")
+        }
+        self = road
+    }
+
     /// The road ahead on the route being ridden, from just past the rider.
     public init?(on line: RouteLine, from along: Double, metres: Double, speed: Double) {
         self.init(line.ahead(from: along + max(50, speed * 5), metres: metres))
