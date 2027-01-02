@@ -6,10 +6,16 @@ import UIKit
 /// nobody sees, holds the focus while keys are wanted. It passes every key on and keeps none.
 struct HandlebarKeys: UIViewRepresentable {
     let handlebar: HandlebarCoordinator
+    private let isListening: Bool
+
+    init(handlebar: HandlebarCoordinator) {
+        self.handlebar = handlebar
+        isListening = handlebar.wantsKeys
+    }
 
     func makeUIView(context: Context) -> HandlebarKeyView { HandlebarKeyView(handlebar: handlebar) }
 
-    func updateUIView(_ view: HandlebarKeyView, context: Context) { view.isListening = handlebar.wantsKeys }
+    func updateUIView(_ view: HandlebarKeyView, context: Context) { view.isListening = isListening }
 }
 
 final class HandlebarKeyView: UIView {
@@ -47,7 +53,7 @@ final class HandlebarKeyView: UIView {
     /// Not at once: SwiftUI may be in the middle of drawing, and a text field may still be giving the focus up.
     private func takeFocus() {
         Task { @MainActor [weak self] in
-            guard let self, isListening, window != nil, !isFirstResponder else { return }
+            guard let self, isListening, handlebar.wantsKeys, window != nil, !isFirstResponder else { return }
             becomeFirstResponder()
         }
     }

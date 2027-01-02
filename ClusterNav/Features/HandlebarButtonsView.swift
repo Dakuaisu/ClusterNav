@@ -21,7 +21,7 @@ struct HandlebarButtonsView: View {
                             .accessibilityIdentifier("lastHandlebarActionPicker")
                     }
                 } footer: {
-                    Text("Press a button on the remote or the dashboard to see what it sends, then choose what it does. Off a ride, a press is only shown here.")
+                    Text("Press a button on the remote or the dashboard to see what it sends, then choose what it does. Ride actions are off while this screen is open.")
                 }
                 Section {
                     ForEach(handlebar.bindings.triggers(dashboard: dashboardHasButtons), id: \.self) { trigger in

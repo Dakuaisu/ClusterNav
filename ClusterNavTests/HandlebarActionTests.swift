@@ -23,6 +23,33 @@ struct HandlebarActionTests {
         #expect(seen?.input.button == .key("m") && seen?.action == .toggleVoice && seen?.at == h.clock.wallNow)
     }
 
+    @Test func learningDuringARideOnlyShowsThePressEvenIfItFinishesLater() {
+        ride()
+        let handlebar = h.model.handlebar
+        handlebar.usesDashboardButtons = true
+        handlebar.isLearning = true
+        press("m")
+        #expect(handlebar.lastSeen?.action == .toggleVoice && h.model.voiceEnabled)
+        let before = h.speech.texts.count
+        handlebar.dashboard(HandlebarEvent(.select, .tap))
+        handlebar.isLearning = false
+        h.timers.advance(by: .milliseconds(700))
+        #expect(h.speech.texts.count == before)
+    }
+
+    @Test func leavingThePreviousFieldDoesNotStealFocusFromTheNext() {
+        let handlebar = h.model.handlebar
+        handlebar.isLearning = true
+        let field = UITextField(), view = UITextView()
+        let centre = NotificationCenter.default
+        centre.post(name: UITextField.textDidBeginEditingNotification, object: field)
+        centre.post(name: UITextView.textDidBeginEditingNotification, object: view)
+        centre.post(name: UITextField.textDidEndEditingNotification, object: field)
+        #expect(!handlebar.wantsKeys)
+        centre.post(name: UITextView.textDidEndEditingNotification, object: view)
+        #expect(handlebar.wantsKeys)
+    }
+
     @Test func repeatSaysTheDirectionAgainOrThatThereIsNone() {
         ride()
         let before = h.speech.texts.count
