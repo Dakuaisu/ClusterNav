@@ -8,8 +8,8 @@ protocol WeatherClient {
 
 @MainActor
 final class OpenMeteoWeatherClient: WeatherClient {
-    enum Problem: Error { case invalidRequest, badResponse }
-    private let session: URLSession
+    enum Problem: Error { case invalidRequest, badResponse, throttled }
+    private let configuration: URLSessionConfiguration
 
     init() {
         let configuration = URLSessionConfiguration.ephemeral
@@ -17,7 +17,9 @@ final class OpenMeteoWeatherClient: WeatherClient {
         configuration.httpCookieStorage = nil
         configuration.urlCache = nil
         configuration.allowsConstrainedNetworkAccess = false
-        session = URLSession(configuration: configuration)
+        configuration.timeoutIntervalForRequest = 10
+        configuration.timeoutIntervalForResource = 20
+        self.configuration = configuration
     }
 
     func forecast(host: String, samples: [WeatherSample]) async throws -> [WeatherForecast] {
@@ -25,8 +27,9 @@ final class OpenMeteoWeatherClient: WeatherClient {
         var request = URLRequest(url: url)
         request.httpShouldHandleCookies = false
         request.setValue("WeatherClient/1.0", forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await session.data(for: request)
-        guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else { throw Problem.badResponse }
+        let (data, status) = try await BoundedResponse.read(request, configuration: configuration, limit: 2_000_000)
+        if status == 429 { throw Problem.throttled }
+        guard (200..<300).contains(status) else { throw Problem.badResponse }
         return try WeatherForecastDecoder.decode(data, for: samples)
     }
 }
