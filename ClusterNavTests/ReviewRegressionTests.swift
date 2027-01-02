@@ -1030,13 +1030,19 @@ struct VoiceCutoffTests {
         #expect(voice.outputName == "iPhone")
     }
 
-    @Test func anOtherRouteChangeStillRefreshesThePreviousOutputType() {
+    @Test(arguments: [true, false]) func aHeadsetDisconnectPausesSpeechInEitherEventOrder(_ categoryFirst: Bool) {
         let voice = VoiceGuide(speech: speech, audio: audio)
+        voice.speakSample("Before")
         audio.isExternalOutput = false
-        audio.onRouteChange?(.other)
-        audio.headsetRemoved()
-
-        #expect(voice.holds.isEmpty, "the previous route was already built-in, even though its name did not change")
+        audio.onRouteChange?(categoryFirst ? .other : .outputLost)
+        voice.speakSample("Between")
+        audio.onRouteChange?(categoryFirst ? .outputLost : .other)
+        voice.speakSample("After")
+        #expect(!voice.isExternalOutput && voice.holds == [.speakerFallback])
+        #expect(speech.texts == ["Before"] && speech.stops == 1)
+        voice.allowSpeaker()
+        voice.speakSample("Allowed")
+        #expect(speech.texts == ["Before", "Allowed"])
     }
 
     @Test func pickingAHeadsetByHandEndsThePause() {
