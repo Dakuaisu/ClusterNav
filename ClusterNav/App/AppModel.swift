@@ -403,7 +403,7 @@ final class AppModel {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let locationManager = CLLocationManager()
     /// Injectable for tests; reads the app's Core Location authorisation.
-    @ObservationIgnored var locationAuthorization: () -> CLAuthorizationStatus = { CLLocationManager().authorizationStatus }
+    @ObservationIgnored lazy var locationAuthorization: () -> CLAuthorizationStatus = { [locationManager] in locationManager.authorizationStatus }
     var locationServicesEnabled: Bool?
     @ObservationIgnored var locationServicesRefreshID = UUID()
     @ObservationIgnored var locationServicesAreEnabled: @Sendable () -> Bool = { CLLocationManager.locationServicesEnabled() }
@@ -845,7 +845,8 @@ final class AppModel {
         }
         autoRide.canStart = { [weak self] in
             guard let self else { return false }
-            return stage == .choosing && mode == .live && recoveryOffer == nil && locationAccessProblem() == nil
+            return stage == .choosing && mode == .live && recoveryOffer == nil && !recovery.isUnavailable
+                && locationAccuracyAuthorization() == .fullAccuracy && locationAccessProblem() == nil
         }
         autoRide.start = { [weak self] in
             self?.startFreeRide()

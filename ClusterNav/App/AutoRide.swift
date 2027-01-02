@@ -64,12 +64,13 @@ final class AutoRide {
         defaults.set(on, forKey: Self.key)
         if on {
             notices?.requestPermission()
-            hasChance = connected
+            hasChance = connected && canStart()
             waitForMovement()
         } else {
             stopWaiting()
             ending?.cancel()
             isRunning = false
+            notices?.clear()
         }
     }
 
@@ -77,7 +78,7 @@ final class AutoRide {
         connected = true
         ending?.cancel()
         // A link that only dropped out for a moment is still the same time out.
-        if lostAt.map({ clock.now.duration(since: $0) >= Self.waitsAfterBike }) ?? true { hasChance = true }
+        if lostAt.map({ clock.now.duration(since: $0) >= Self.waitsAfterBike }) ?? true { hasChance = canStart() }
         waitForMovement()
     }
 
@@ -110,7 +111,9 @@ final class AutoRide {
     }
 
     private func waitForMovement() {
-        guard enabled, connected, hasChance, !isWaiting, mayLocate() else { return }
+        guard enabled, connected, hasChance else { return }
+        guard canStart() else { return disarm() }
+        guard !isWaiting, mayLocate() else { return }
         let location = location ?? makeLocation()
         self.location = location
         location.onSamples = { [weak self] in $0.forEach { self?.moved($0) } }
@@ -123,6 +126,11 @@ final class AutoRide {
         }
     }
 
+    private func disarm() {
+        hasChance = false
+        stopWaiting()
+    }
+
     private func stopWaiting() {
         giveUp?.cancel()
         guard isWaiting else { return }
@@ -132,9 +140,10 @@ final class AutoRide {
 
     private func moved(_ sample: LocationSample) {
         guard isWaiting, sample.timestamp > lastSample else { return }
+        guard canStart() else { return disarm() }
         lastSample = sample.timestamp
         fast = isRiding(sample) ? fast + 1 : 0
-        guard fast >= Self.samplesNeeded, canStart() else { return }
+        guard fast >= Self.samplesNeeded else { return }
         // These positions stop only once the ride has its own: in the background iOS lets an app go on with them, but not begin.
         isStarting = true
         isRunning = start()

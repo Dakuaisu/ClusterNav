@@ -113,6 +113,32 @@ struct AutoRideTests {
         #expect(h.model.freeRide != nil)
     }
 
+    @Test func connectingDuringNavigationCannotArmTheNextRide() {
+        h.model.autoRide.setEnabled(true)
+        h.startRide()
+        connect()
+        #expect(!location.isRunning)
+        h.model.stopNavigation()
+        h.model.foregroundSafetyCheck()
+        move(9)
+        #expect(h.model.freeRide == nil && !location.isRunning)
+    }
+
+    @Test func approximateLocationDoesNotRunTheMovementCheck() {
+        h.model.locationAccuracyAuthorization = { .reducedAccuracy }
+        h.model.autoRide.setEnabled(true)
+        connect()
+        #expect(!location.isRunning)
+    }
+
+    @Test func losingPrecisionStopsTheMovementCheck() {
+        h.model.autoRide.setEnabled(true)
+        connect()
+        h.model.locationAccuracyAuthorization = { .reducedAccuracy }
+        h.model.foregroundSafetyCheck()
+        #expect(!location.isRunning)
+    }
+
     @Test func aPlannedRideGoesFirst() {
         h.model.autoRide.setEnabled(true)
         connect()

@@ -9,6 +9,7 @@ final class SystemAutoRideNotices: AutoRideNotices {
 
     var onEnd: (() -> Void)?
     private let center = UNUserNotificationCenter.current()
+    private var generation = 0
 
     /// The app has one notification delegate, which the crash alert owns.
     init(sharing crash: SystemCrashNotifications) {
@@ -27,16 +28,21 @@ final class SystemAutoRideNotices: AutoRideNotices {
     }
 
     func clear() {
+        generation += 1
         center.removePendingNotificationRequests(withIdentifiers: [Self.identifier])
         center.removeDeliveredNotifications(withIdentifiers: [Self.identifier])
     }
 
     private func post(title: String, body: String, category: String) {
         let identifier = Self.identifier
-        AppNotificationCategories.register {
-            let content = UNMutableNotificationContent()
-            (content.title, content.body, content.categoryIdentifier) = (title, body, category)
-            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
+        generation += 1
+        AppNotificationCategories.register { [weak self, generation] in
+            Task { @MainActor in
+                guard let self, generation == self.generation else { return }
+                let content = UNMutableNotificationContent()
+                (content.title, content.body, content.categoryIdentifier) = (title, body, category)
+                center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil), withCompletionHandler: nil)
+            }
         }
     }
 }
