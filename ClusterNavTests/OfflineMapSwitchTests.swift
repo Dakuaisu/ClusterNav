@@ -122,6 +122,19 @@ struct OfflineMapSwitchTests {
         #expect(!controller.isShown)
     }
 
+    @Test func aHiddenMapWaitsUntilItIsVisibleBeforeChangingBack() {
+        controller.rideMapAppeared()
+        rider(at: inside)
+        world.online = true
+        controller.connectivityChanged()
+        controller.rideMapDisappeared()
+        timers.advance(by: .seconds(5))
+        #expect(controller.isShown)
+        controller.rideMapAppeared()
+        timers.advance(by: .seconds(4))
+        #expect(!controller.isShown)
+    }
+
     @Test func appleMapComesBackThreeSecondsAfterTheConnection() {
         controller.rideMapAppeared()
         rider(at: inside)

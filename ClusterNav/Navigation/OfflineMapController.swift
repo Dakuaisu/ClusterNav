@@ -86,7 +86,11 @@ final class OfflineMapController {
         evaluate()
     }
 
-    func rideMapDisappeared() { isOnScreen = false }
+    func rideMapDisappeared() {
+        isOnScreen = false
+        goingBack?.cancel()
+        goingBack = nil
+    }
 
     /// The library may still read it, so it is not deleted while the app runs.
     func hasOpened(_ file: URL) -> Bool { opened.contains(file.lastPathComponent) }
@@ -139,8 +143,12 @@ final class OfflineMapController {
 
     /// False when the pack can't be drawn. The library doesn't say so itself, so the file is looked at first.
     private func bringUp(_ pack: OfflineMapPack) -> Bool {
-        if surface != nil, current == pack { return true }
-        if surface == nil { isDark = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.traitCollection.userInterfaceStyle }.first == .dark }
+        if surface != nil, current == pack, isShown { return true }
+        let appearance = hostView?.window?.traitCollection.userInterfaceStyle
+            ?? UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.traitCollection.userInterfaceStyle }.first
+        let dark = appearance == .dark
+        if surface != nil, current == pack, dark == isDark { return true }
+        isDark = dark
         guard Self.isMap(pack.fileURL), let style = style(for: pack) else {
             Self.log.error("a pack can't be read as a map")
             return false
