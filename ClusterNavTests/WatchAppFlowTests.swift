@@ -36,6 +36,19 @@ private final class WatchAppHarness {
 
 @MainActor
 struct WatchAppFlowTests {
+    @Test func endingGuidanceDoesNotEndAnEmergency() throws {
+        let h = WatchAppHarness()
+        h.model.crashWatch.setEnabled(true)
+        h.startRide()
+        h.model.crashWatch.possibleCrash()
+        h.timers.advance(by: .seconds(30))
+        let incident = try #require(h.model.crashWatch.incident)
+        h.model.stopNavigation()
+        #expect(h.link.snapshots.last?.crash?.id == incident.id)
+        h.link.onOkay?(WatchOkay(incident: incident.id, sentAt: h.timers.clock.wallNow))
+        #expect(h.model.crashWatch.incident == nil && h.link.snapshots.last?.crash == nil)
+    }
+
     @Test func rideTransitionsReachTheInjectedLinkAndStopClearsIt() throws {
         let h = WatchAppHarness()
         h.startRide()
