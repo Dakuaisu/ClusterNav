@@ -725,6 +725,22 @@ struct BikeLinkTests {
         #expect(network.bars() == 4 && asked == 2)
     }
 
+    @Test func aCancelledShortcutStopsWaitingForTheBike() async {
+        let bike = FakeBike(name: "PULSAR0000"), radio = FakeRadio([bike]), timers = ManualRideTimers(clock: ManualClock())
+        let model = model(radio, timers)
+        model.bike.select(DiscoveredBike(id: bike.identifier, name: "PULSAR0000", rssi: -50))
+        model.bike.disconnect()
+        let task = Task { @MainActor in
+            var waits = 0
+            _ = await model.connectBikeByVoice {
+                waits += 1
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+            return waits
+        }
+        #expect(await task.value == 1)
+    }
+
     @Test func aShortcutConnectsTheBikeThatWasChosenBefore() async {
         let bike = FakeBike(name: "PULSAR0000"), radio = FakeRadio([bike]), timers = ManualRideTimers(clock: ManualClock()), model = model(radio, timers)
         #expect(await model.connectBikeByVoice { Issue.record("nothing to wait for") } == "Choose your bike on the Bike tab first.")

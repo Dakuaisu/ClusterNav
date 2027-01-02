@@ -237,10 +237,12 @@ extension AppModel {
     func connectBikeByVoice(wait: @MainActor () async -> Void = { try? await Task.sleep(for: .seconds(1)) }) async -> String {
         guard bike.rememberedBikeID != nil else { return "Choose your bike on the Bike tab first." }
         for _ in 0..<20 {
+            guard !Task.isCancelled else { return "Connection cancelled." }
             switch bike.state {
             case .ready: return "Your bike is connected."
             case .unavailable: return "Turn Bluetooth on and allow it for ClusterNav first."
             case .needsCode, .checkingCode, .needsModel: return "Open the app to finish connecting."
+            case .failed(.serviceNotFound), .failed(.refused): return "Check the dashboard connection on the Bike tab."
             default: bike.connectRemembered()
             }
             await wait()
@@ -289,6 +291,9 @@ extension AppModel {
         guard isRiding else { return SpokenLine(Self.notRiding, "No estás en un viaje.") }
         let before = blocked.count
         reportBlockedRoad(metres: 500)
+        if case .failed(.manual, let message) = routeOperation, blocked.count > before {
+            return SpokenLine(message, "Ahora no puedo buscar un desvío.")
+        }
         return blocked.count > before
             ? SpokenLine("Looking for a way round the next 500 metres.", "Buscando un desvío para los próximos 500 metros.")
             : SpokenLine("I can't look for a way round right now.", "Ahora no puedo buscar un desvío.")
