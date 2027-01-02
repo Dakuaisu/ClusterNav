@@ -22,6 +22,27 @@ protocol ReminderScheduler {
 extension ReminderScheduler {
     func delivered() async -> [String] { [] }
     func removeDelivered(_ identifiers: [String]) {}
+
+    func scheduleIfSpace(_ request: ReminderRequest) async throws {
+        try await ReminderBudget.schedule(request, using: self)
+    }
+}
+
+@MainActor
+private enum ReminderBudget {
+    enum Failure: Error { case full }
+    private static var previous: Task<Void, Error>?
+
+    static func schedule(_ request: ReminderRequest, using scheduler: any ReminderScheduler) async throws {
+        let next = Task { [previous] in
+            _ = await previous?.result
+            let pending = await scheduler.pending()
+            guard pending.count < 64 || pending.contains(request.id) else { throw Failure.full }
+            try await scheduler.schedule(request)
+        }
+        previous = next
+        try await next.value
+    }
 }
 
 @MainActor

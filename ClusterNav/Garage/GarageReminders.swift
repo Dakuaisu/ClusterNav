@@ -20,7 +20,7 @@ final class GarageReminders {
     @ObservationIgnored private var inFlight = 0
     @ObservationIgnored private var waiters: [CheckedContinuation<Void, Never>] = []
 
-    init(store: GarageStore, scheduler: any ReminderScheduler, defaults: UserDefaults, calendar: Calendar = .current) {
+    init(store: GarageStore, scheduler: any ReminderScheduler, defaults: UserDefaults, calendar: Calendar = .autoupdatingCurrent) {
         self.store = store
         self.scheduler = scheduler
         self.defaults = defaults
@@ -48,7 +48,11 @@ final class GarageReminders {
         } else {
             await waitForScheduling()
             let identifiers = await scheduler.pending().filter { $0.hasPrefix("garage.") }
-            if revision == current, !enabled { scheduler.cancel(identifiers) }
+            let delivered = await scheduler.delivered().filter { $0.hasPrefix("garage.") }
+            if revision == current, !enabled {
+                scheduler.cancel(identifiers)
+                scheduler.removeDelivered(delivered)
+            }
         }
     }
 
@@ -81,9 +85,12 @@ final class GarageReminders {
         await waitForScheduling()
         guard enabled, !store.isBlocked, !Task.isCancelled else { return }
         let pending = await scheduler.pending()
+        let delivered = await scheduler.delivered()
         guard enabled, !Task.isCancelled else { return }
+        problem = nil
         scheduler.cancel(pending.filter { $0.hasPrefix("garage.") && !keep.contains($0) })
-        for request in requests {
+        scheduler.removeDelivered(delivered.filter { $0.hasPrefix("garage.") && !($0.hasSuffix(".distance") && keep.contains($0)) })
+        for request in requests.sorted(by: { $0.fireAt < $1.fireAt }) {
             guard enabled, !Task.isCancelled else { return }
             await schedule(request)
         }
@@ -143,7 +150,7 @@ final class GarageReminders {
                 for waiter in ready { waiter.resume() }
             }
         }
-        do { try await scheduler.schedule(request) }
+        do { try await scheduler.scheduleIfSpace(request) }
         catch { if enabled { problem = "Couldn't schedule a service reminder." } }
     }
 

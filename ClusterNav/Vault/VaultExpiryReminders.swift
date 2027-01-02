@@ -85,15 +85,12 @@ final class VaultExpiryReminders {
         let pending = await scheduler.pending()
         let delivered = await scheduler.delivered()
         guard revision == scheduleRevision else { return }
-        let obsolete = Set(pending + delivered).filter { $0.hasPrefix(Self.prefix) && !keep.contains($0) }
-        if !obsolete.isEmpty {
-            let identifiers = Array(obsolete)
-            scheduler.cancel(identifiers)
-            scheduler.removeDelivered(identifiers)
-        }
+        problem = nil
+        scheduler.cancel(pending.filter { $0.hasPrefix(Self.prefix) && !keep.contains($0) })
+        scheduler.removeDelivered(delivered.filter { $0.hasPrefix(Self.prefix) })
         for request in requests.sorted(by: { $0.fireAt < $1.fireAt }) {
             guard revision == scheduleRevision else { return }
-            do { try await scheduler.schedule(request) }
+            do { try await scheduler.scheduleIfSpace(request) }
             catch {
                 if revision == scheduleRevision { problem = "An expiry reminder couldn't be scheduled." }
             }
