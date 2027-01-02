@@ -17,7 +17,10 @@ final class RideHarness {
     let audio = FakeAudio()
     let parking = FakeParkingLocator()
     let connectivity = FakeConnectivity()
-    final class Widgets { var published: [WidgetSnapshot] = [] }
+    final class Widgets {
+        var published: [WidgetSnapshot] = []
+        var succeeds = true
+    }
     let widgets = Widgets()
     let groupTransport: FakeGroupTransport
     let model: AppModel
@@ -38,7 +41,8 @@ final class RideHarness {
                          dependencies: .virtual(timers, storage: storage, calls: calls, speech: speech, audio: audio,
                                                 activities: activities, parking: parking, groupTransport: groupTransport,
                                                 connectivity: connectivity,
-                                                publishWidgets: { [widgets] in widgets.published.append($0) }, onDeviceRouter: onDeviceRouter, mapPacks: mapPacks,
+                                                publishWidgets: { [widgets] in widgets.published.append($0); return widgets.succeeds },
+                                                onDeviceRouter: onDeviceRouter, mapPacks: mapPacks,
                                                  makeMapSurface: makeMapSurface, roadAlertQuery: roadAlertQuery))
         model.locationAuthorization = { .authorizedWhenInUse }
         model.locationServicesEnabled = true

@@ -351,7 +351,7 @@ final class AppModel {
     @ObservationIgnored private var heatChanged: NotificationToken?
     @ObservationIgnored private var memoryLow: NotificationToken?
     @ObservationIgnored private var protectedDataAvailable: NotificationToken?
-    @ObservationIgnored private let publishWidgets: @MainActor (WidgetSnapshot) -> Void
+    @ObservationIgnored private let publishWidgets: @MainActor (WidgetSnapshot) -> Bool
     @ObservationIgnored private var published: WidgetSnapshot?
     /// A widget asked for a ride without a destination; the rider still has to say yes.
     var asksAboutFreeRide = false
@@ -1559,8 +1559,7 @@ final class AppModel {
         let now = WidgetSnapshot(parkedAt: parked.spot?.savedAt, mayHaveMoved: parked.spot?.connectedSince ?? false,
                                  hasHome: places.home != nil, hasWork: places.work != nil)
         guard now != published else { return }
-        published = now
-        publishWidgets(now)
+        if publishWidgets(now) { published = now }
     }
 
     /// From a widget. Any web page can open these too, so none of them starts or sends anything.
@@ -3154,12 +3153,13 @@ final class AppModel {
         voice.retryIfAudible()
         bike.resumeIfGivenUp()
         group.checkConnection()
-        if let freeRide { liveActivity.startFreeIfMissing(since: freeRide.startedAt, recording: isRecording) }
+        if let freeRide { liveActivity.startFreeIfMissing(since: freeRide.startedAt, metres: freeRide.metres, recording: isRecording) }
         autoRide.appBecameActive()
     }
 
     func storageBecameAvailable() {
         openStoresAgain()
+        updateWidgets()
         // It can only be resumed for a day, and the app may have been waiting for longer.
         if recoveryOffer != nil || recovery.isUnavailable && ride == nil {
             lookForInterruptedRide()
