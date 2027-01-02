@@ -26,7 +26,7 @@ export function createSession({ group, rider, name, joinedAt, lastSent, admitted
   const roster = createRoster(), news = createNews(), by = cleanName(name);
   const endsAt = clock.now() + LIFETIME_MS - Math.max(wallNow() - joinedAt, 0);
   let last = lastSent === undefined ? 0 : lastSent + RELOAD_MS, savedLast = last, wasAdmitted = admitted;
-  let ended = false, isFull = false, problem = null;
+  let ended = false, finished = false, isFull = false, problem = null;
   let fix = null, lastSend = null, owed = false;
   // `interrupted` is a call for help that goes on once the newer message is over.
   let note = null, interrupted = null, noteWaits = false, meetWaits = false, waitsSince = 0;
@@ -65,7 +65,7 @@ export function createSession({ group, rider, name, joinedAt, lastSent, admitted
 
   function interval() {
     if (noteWaits || meetWaits) return TICK_MS;
-    return fix && (fix.coords.speed ?? 2) > MOVING_MPS ? TICK_MS : IDLE_MS;
+    return fix && (position()?.speed ?? 2) > MOVING_MPS ? TICK_MS : IDLE_MS;
   }
 
   function send() {
@@ -76,9 +76,8 @@ export function createSession({ group, rider, name, joinedAt, lastSent, admitted
     const carries = noteWaits || meetWaits ? { note: note?.id, meet: roster.meet?.set } : null;
     outgoing = outgoing.then(async () => {
       const sealed = await seal(group.key, encodeMessage(message));
-      if (carries) records = [...records, { id: messageId(sealed), ...carries }].slice(-MAX_RECORDS);
-      transport.send(sealed);
-    });
+      if (transport.send(sealed) && carries) records = [...records, { id: messageId(sealed), ...carries }].slice(-MAX_RECORDS);
+    }).catch(() => { owed = true; });
     if (last - savedLast >= SAVE_EVERY_MS) save();
   }
 
@@ -99,9 +98,9 @@ export function createSession({ group, rider, name, joinedAt, lastSent, admitted
   }
 
   function refused() {
+    if (ended) return;
     [ended, isFull, problem] = [true, true, "That group already has 16 riders."];
-    if (!admitted) store.forgetRide();
-    onChange();
+    outgoing = Promise.resolve(!admitted && store.forgetRide()).then(() => { finished = true; onChange(); });
   }
 
   function confirmed(id) {
@@ -130,7 +129,7 @@ export function createSession({ group, rider, name, joinedAt, lastSent, admitted
           news.handle(event, heardAt);
         }
         onChange();
-      });
+      }).catch(() => { news.say("Couldn't read a group update.", clock.now()); });
       return;
     }
     if (frame.kind === "got") confirmed(frame.id);
@@ -155,22 +154,24 @@ export function createSession({ group, rider, name, joinedAt, lastSent, admitted
     return null;
   }
 
-  async function leave() {
+  async function leave(expired = false) {
     if (ended) return;
     const goodbye = transport.state === "online" ? buildMessage({ rider, sent: stamp(), name: by, leaving: true }) : null;
     ended = true;
     const saved = save();
-    onChange();
     await outgoing;
-    transport.stop(goodbye && (await seal(group.key, encodeMessage(goodbye))));
+    const sealed = goodbye && await seal(group.key, encodeMessage(goodbye)).catch(() => null);
+    transport.stop(sealed);
     await saved;
+    if (expired) await store.forgetRide();
+    finished = true;
     onChange();
   }
 
   const session = {
     leave,
     // Also when the page is hidden: phones end hidden pages without a word.
-    save,
+    save: () => { if (!ended) return save(); },
 
     start() {
       save();
@@ -182,7 +183,7 @@ export function createSession({ group, rider, name, joinedAt, lastSent, admitted
       const now = clock.now();
       if (now >= endsAt) {
         problem = "The group ride ended after 12 hours.";
-        outgoing = leave().then(() => store.forgetRide());
+        outgoing = leave(true);
         return;
       }
       roster.prune(now);
@@ -231,7 +232,7 @@ export function createSession({ group, rider, name, joinedAt, lastSent, admitted
 
     meetHere() {
       const here = position();
-      if (ended || !here) return false;
+      if (ended || !here || here.age >= 25) return false;
       tellMeet(here.at);
       return true;
     },
@@ -259,9 +260,10 @@ export function createSession({ group, rider, name, joinedAt, lastSent, admitted
     view() {
       const now = clock.now(), here = position();
       return {
-        state: transport.state, ended, isFull, problem: trouble(), banner: news.banner(now), name: by,
+        state: transport.state, ended: finished, isFull, problem: trouble(), banner: news.banner(now), name: by,
         riders: roster.riders(now), meet: roster.meet?.at ? roster.meet : null, plan: roster.plan,
-        me: here && { at: here.at, speed: here.speed, course: here.course },
+        hazards: roster.hazards,
+        me: here && { at: here.at, speed: here.speed, course: here.course, age: here.age },
         isWaiting: (noteWaits || meetWaits) && (transport.state !== "online" || now - waitsSince > PATIENCE_MS),
       };
     },

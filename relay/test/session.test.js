@@ -2,6 +2,62 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createClock } from "../public/app/clock.js";
 import { createHarness, createTime } from "./support/fakes.js";
+import { scene } from "../public/app/sketch.js";
+
+test("bad pins don't hide a valid one, and leaving doesn't remove it early", async () => {
+  const h = await createHarness().online();
+  const pin = { id: crypto.randomUUID(), kind: "water", age: 1790, at: { latitude: 12, longitude: 77 } };
+  await h.hear({ rider: asha, name: "Asha", sent: 1, hazards: [null, { ...pin, kind: "unknown" }, pin] }, 5000);
+  await h.hear({ rider: asha, name: "Asha", sent: 2, hazards: [{ ...pin, age: 0 }] });
+  await h.hear({ rider: asha, name: "Asha", sent: 3, leaving: true });
+  const marks = () => scene([], null, null, null, h.session.view().hazards).marks;
+  assert.equal(marks().length, 1);
+  assert.equal(marks()[0].label, "Water");
+  await h.pass(5);
+  assert.equal(marks().length, 0);
+});
+
+test("a failed update does not block the next rider message", async () => {
+  let fail = false;
+  const h = await createHarness({ onChange() { if (fail) throw new Error("update failed"); } }).online();
+  fail = true;
+  await h.hear({ rider: asha, name: "Asha", sent: 1 });
+  fail = false;
+  await h.hear({ rider: asha, name: "Asha B", sent: 2 });
+  assert.equal(h.session.view().riders[0].name, "Asha B");
+});
+
+test("a failed send doesn't stop a later call for help", async () => {
+  let attempts = 0;
+  const h = createHarness({ connect: (on) => ({ state: "online", start: on.open, tick() {},
+    send() { if (++attempts === 1) throw new Error("closed"); return true; } }) });
+  h.session.start();
+  await h.settle();
+  h.session.say("help");
+  await h.pass(2);
+  assert.equal(attempts, 2);
+});
+
+test("the ride is not offered again until the goodbye is saved", async () => {
+  let finish;
+  const h = await createHarness({ store: { saveRide: () => new Promise((resolve) => { finish = resolve; }) } }).online();
+  const leaving = h.session.leave();
+  assert.equal(h.session.view().ended, false);
+  finish();
+  await leaving;
+  assert.equal(h.session.view().ended, true);
+});
+
+test("an unknown speed is moving and an old fix cannot set a meeting point", async () => {
+  const h = await createHarness().online();
+  h.session.share(h.fix(NaN));
+  await h.pass(2);
+  await h.sent();
+  await h.pass(2);
+  assert.equal((await h.sent()).length, 1);
+  await h.pass(30);
+  assert.equal(h.session.meetHere(), false);
+});
 
 const asha = "11111111-2222-4333-8444-555555555555", HOUR = 3_600;
 const names = (messages) => messages.map((message) => Object.keys(message).sort().join(" "));
@@ -255,6 +311,17 @@ test("the ride ends after twelve hours", async () => {
   assert.equal((await h.sent()).at(-1).leaving, true);
 });
 
+test("a short running interval on either side of sleep still counts the sleep", () => {
+  let perf = 0, wall = 0, hidden = false;
+  const clock = createClock({ perfNow: () => perf, wallNow: () => wall, hidden: () => hidden });
+  hidden = true;
+  clock.now();
+  [perf, wall, hidden] = [20, 120_000, false];
+  assert.equal(clock.now(), 120_000);
+  wall += 3_600_000;
+  assert.equal(clock.now(), 120_000);
+});
+
 test("a clock that stood still while the phone slept still ages the riders", async () => {
   const h = await createHarness().online();
   await h.hear({ rider: asha, sent: 1, name: "Asha", position: { at: { latitude: 13, longitude: 77 }, accuracy: 5, age: 0 } });
@@ -265,6 +332,8 @@ test("a clock that stood still while the phone slept still ages the riders", asy
   const clock = createClock({ perfNow: () => perf, wallNow: () => wall });
   [perf, wall] = [5_000, -3_600_000];
   assert.equal(clock.now(), 5_000, "a corrected clock doesn't make it go back");
+  [perf, wall] = [7_000, 7_000];
+  assert.equal(clock.now(), 7_000);
 });
 
 test("a full group is told once, and the ride is forgotten unless it was let in before", async () => {
