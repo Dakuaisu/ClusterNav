@@ -12,6 +12,7 @@ struct StopsEditor: View {
     @State private var comparing: [RideDestination]?
     @State private var order: AppModel.StopOrder?
     @AccessibilityFocusState private var focusedStop: UUID?
+    @FocusState private var searchFocused: Bool
 
     private var savedPlaces: [Favourite] {
         model.stopCandidates.filter { place in
@@ -59,6 +60,8 @@ struct StopsEditor: View {
                             TextField("Search for a place", text: $search.query)
                                 .autocorrectionDisabled()
                                 .submitLabel(.search)
+                                .focused($searchFocused)
+                                .onSubmit { searchFocused = false }
                                 .accessibilityIdentifier("stopSearchField")
                             if search.isResolving { ProgressView() }
                         }
@@ -136,6 +139,7 @@ struct StopsEditor: View {
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("useOrderButton")
                 Button("Keep current order") { order = nil }
+                    .buttonStyle(.borderless)
                     .accessibilityIdentifier("keepOrderButton")
             }
         } else {

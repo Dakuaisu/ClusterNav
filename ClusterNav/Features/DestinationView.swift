@@ -26,6 +26,7 @@ struct DestinationPicker: View {
                     .autocorrectionDisabled()
                     .submitLabel(.search)
                     .focused($searchFocused)
+                    .onSubmit { searchFocused = false }
                     .accessibilityIdentifier("searchField")
                 if model.search.isResolving || model.search.isSearching {
                     ProgressView()
@@ -50,7 +51,10 @@ struct DestinationPicker: View {
             .listRowBackground(Color.clear)
         }
         .onChange(of: searchFocused) { _, focused in
-            if focused { expandPanel() }
+            if focused {
+                showCoordinates = false
+                expandPanel()
+            }
         }
         .onChange(of: search.query) { old, new in
             guard Self.isPastedLink(new, after: old) else { return }
@@ -140,6 +144,7 @@ struct DestinationPicker: View {
                         .disabled(pasted.trimmingCharacters(in: .whitespaces).isEmpty)
                         .accessibilityIdentifier("usePastedButton")
                     }
+                    .buttonStyle(.borderless)
                     if let pasteError {
                         Text(pasteError)
                             .font(.footnote)
@@ -270,13 +275,15 @@ struct DestinationPicker: View {
     }
 
     private func usePasted() {
-        pasteError = model.proposePasted(pasted).map(Self.message)
-        guard pasteError == nil else {
-            pasteFocused = false
-            return
-        }
-        // Otherwise the keyboard comes back once the confirmation has closed, over the routes.
         pasteFocused = false
+        if let error = model.proposePasted(pasted) {
+            guard MapLinkParser.parse(pasted) != nil else {
+                pasteError = Self.message(for: error)
+                return
+            }
+            model.handleIncoming(pasted)
+        }
+        pasteError = nil
         pasted = ""
     }
 }
@@ -439,6 +446,7 @@ private struct ShortcutSetup: View {
                             .autocorrectionDisabled()
                             .submitLabel(.search)
                             .focused($searchFocused)
+                            .onSubmit { searchFocused = false }
                             .accessibilityIdentifier("shortcutSearchField")
                         if search.isResolving {
                             ProgressView()
