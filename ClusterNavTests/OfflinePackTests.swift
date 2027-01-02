@@ -106,6 +106,15 @@ struct PackDownloaderTests {
         await withCheckedContinuation { done in downloader.stop("never-asked-for.tar") { _ in done.resume() } }
     }
 
+    @Test func aStopBeforeDiscoveryRejectsLateDelivery() throws {
+        let task = URLSession.shared.downloadTask(with: address(.init()))
+        defer { task.cancel() }
+        task.taskDescription = "old.tar"
+        downloader.stop("old.tar") { _ in }
+        downloader.urlSession(.shared, downloadTask: task, didFinishDownloadingTo: try Fixtures.pack("catalog.json"))
+        #expect(heard.isEmpty)
+    }
+
     @Test func tasksFromAnEarlierLaunchAreFoundByTheirFile() async throws {
         for name in ["b.tar", "a.pmtiles"] { downloader.start(name, from: address(.init(body: Data(count: 5_000), hangs: true)), bytes: 5_000, mobileData: true, resumeData: nil) }
         let files = await withCheckedContinuation { done in downloader.running { done.resume(returning: $0) } }
@@ -460,6 +469,80 @@ struct OfflinePackStoreTests {
     }
 
     // MARK: A newer build
+
+    @Test func switchingBuildWaitsForRemovalAndHoldsTheBackgroundSession() throws {
+        let store = store()
+        try install("zz", in: store)
+        try install("zy", in: store)
+        host.name = "catalog-next.json"
+        store.refreshCatalogue()
+        _ = store.updateAll()
+        try transfers.deliver("zz-r20260201.tar")
+        var changes: [@MainActor () -> Void] = []
+        store.changeRoutingTiles = { change, done in changes.append { change(); done() } }
+        store.remove("zy")
+        var done = false
+        store.transferEvents(for: "packs") { done = true }
+        #expect(changes.count == 1 && store.routingTiles?.buildID == "20260101")
+        let remove = try #require(changes.first)
+        remove()
+        #expect(!done && changes.count == 2)
+        let swap = try #require(changes.last)
+        swap()
+        #expect(done && store.routingTiles?.buildID == "20260201" && !exists("routing/20260101"))
+    }
+
+    @Test func aBuildUpdateCanResumeAndRetry() throws {
+        let store = store()
+        try install("zz", in: store)
+        host.name = "catalog-next.json"
+        store.refreshCatalogue()
+        _ = store.updateAll()
+        store.stop("zz")
+        #expect(store.download("zz") == nil)
+        transfers.onFailed?("zz-r20260201.tar", .other, nil)
+        #expect(store.download("zz") == nil)
+        #expect(transfers.files.filter { $0 == "zz-r20260201.tar" }.count == 3)
+    }
+
+    @Test func pendingFilesAndResumesNeedSpaceToo() {
+        let first = store(free: 200_009_000)
+        #expect(first.download("zz") == nil)
+        #expect(first.download("zy") != nil)
+        first.stop("zz")
+        let later = FakePackTransfers(), again = store(transfers: later, free: 0)
+        #expect(again.download("zz") != nil && later.starts.isEmpty)
+    }
+
+    @Test func anEarlierOrphanIsStoppedEvenWithoutPendingFiles() throws {
+        try install("zz", in: store())
+        let later = FakePackTransfers()
+        later.earlier = ["old.tar"]
+        _ = store(transfers: later)
+        #expect(later.stops == ["old.tar"])
+    }
+
+    @Test func aResumeCannotCarryAnEarlierMobileDataPermission() {
+        let store = store()
+        store.usesMobileData = true
+        _ = store.download("zz")
+        transfers.resumeData = Data([1])
+        store.stop("zz")
+        store.usesMobileData = false
+        _ = store.download("zz")
+        #expect(transfers.starts.suffix(2).allSatisfy { !$0.mobileData && $0.resumeData == nil })
+    }
+
+    @Test func stoppingWhileTheMobileRuleChangesStaysStopped() {
+        let store = store()
+        _ = store.download("zz")
+        transfers.delayStops = true
+        store.usesMobileData = true
+        store.stop("zz")
+        transfers.completions.forEach { $0(nil) }
+        #expect(transfers.files == [map, routes])
+        #expect(store.status(of: "zz") == .stopped(received: 0, of: 4_223))
+    }
 
     @Test func routesChangeBuildOnlyWhenEveryRegionHasTheNewOne() throws {
         let store = store()

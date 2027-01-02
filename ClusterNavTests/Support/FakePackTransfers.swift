@@ -19,6 +19,8 @@ final class FakePackTransfers: PackTransfers {
     private(set) var stops: [String] = []
     /// What a stopped transfer leaves to go on from.
     var resumeData: Data?
+    var delayStops = false
+    var completions: [@MainActor (Data?) -> Void] = []
     /// Begun by an earlier launch.
     var earlier: [String] = []
     private(set) var asked = 0
@@ -32,6 +34,7 @@ final class FakePackTransfers: PackTransfers {
 
     func stop(_ file: String, _ kept: @escaping @MainActor (Data?) -> Void) {
         stops.append(file)
+        if delayStops { return completions.append(kept) }
         kept(resumeData)
     }
 
