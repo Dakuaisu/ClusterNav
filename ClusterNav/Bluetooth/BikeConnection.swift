@@ -66,7 +66,7 @@ final class BikeConnection: NSObject {
     @ObservationIgnored var beforeOpening: (() -> Void)?
     @ObservationIgnored private var exploring = false
     /// Services whose characteristics are still to be reported, for the console or before the link opens.
-    @ObservationIgnored private var unread: Set<ObjectIdentifier> = []
+    @ObservationIgnored private var unread: [CBUUID] = []
     @ObservationIgnored private var router = WriteCompletionRouter()
 
     @ObservationIgnored private let coordinator: SessionCoordinator
@@ -768,9 +768,6 @@ final class BikeConnection: NSObject {
                     : takes.preferredWriteMode else {
                 return endFailedLink(.incompatible(.characteristicNotWritable(id)), cancelPeripheral: true)
             }
-            if mode == .withoutResponse, peripheral?.canSendWriteWithoutResponse != true {
-                return awaitAnswer(to: .write(bytes, to: id, response: false))
-            }
             if mode == .withResponse { awaitAnswer(to: .write(bytes, to: id, response: true)) }
             peripheral?.writeValue(Data(bytes), for: found, type: mode == .withResponse ? .withResponse : .withoutResponse)
         case .wait(let milliseconds):
@@ -1028,7 +1025,7 @@ extension BikeConnection {
                 onConsoleEvent?(.explored([]))
                 return
             }
-            unread = Set(services.map(ObjectIdentifier.init))
+            unread = services.map(\.uuid)
             for service in services { peripheral.discoverCharacteristics(nil, for: service) }
             recordGatt()
             return
@@ -1043,15 +1040,16 @@ extension BikeConnection {
         let others = found.profile.otherServices.map { id in services.first { $0.uuid == CBUUID(string: id) } }
         guard !others.contains(nil) else { return endFailedLink(.incompatible(.serviceNotFound), cancelPeripheral: true) }
         // iOS still has the lists of an earlier link, so what counts is which ones it reports now.
-        unread = Set(([found.service] + others.compactMap { $0 }).map(ObjectIdentifier.init))
+        unread = ([found.service] + others.compactMap { $0 }).map(\.uuid)
         peripheral.discoverCharacteristics(found.profile.id == .bajajOTC ? [navigationUUID, statusUUID, controlUUID] + Self.colourOnly + Self.consoleOnly
             : found.profile.notify.map { [CBUUID(string: found.profile.write), CBUUID(string: $0)] }, for: found.service)
         for service in others.compactMap({ $0 }) { peripheral.discoverCharacteristics(nil, for: service) }
     }
 
-    func characteristicsFound(_ id: UUID, in service: ObjectIdentifier, failed: Bool) {
+    func characteristicsFound(_ id: UUID, in service: CBUUID, failed: Bool) {
         guard isCurrent(id), let peripheral else { return }
-        guard state == .discovering || exploring, unread.remove(service) != nil else { return }
+        guard state == .discovering || exploring, let position = unread.firstIndex(of: service) else { return }
+        unread.remove(at: position)
         if state.isReady {
             if !releasingLink { recordGatt() }
             return
@@ -1138,10 +1136,6 @@ extension BikeConnection {
 
     func readyToWrite(_ id: UUID) {
         guard isCurrent(id) else { return }
-        if let step = waitingFor, case .write(_, _, false) = step {
-            steps.insert(step, at: 0)
-            finished(step)
-        }
         pump?.transportReadyForWriteWithoutResponse()
     }
 
@@ -1201,8 +1195,8 @@ extension BikeConnection: CBPeripheralDelegate {
     }
 
     nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
-        let id = peripheral.identifier, instance = ObjectIdentifier(service), failed = error != nil
-        MainActor.assumeIsolated { characteristicsFound(id, in: instance, failed: failed) }
+        let id = peripheral.identifier, uuid = service.uuid.uuidString, failed = error != nil
+        MainActor.assumeIsolated { characteristicsFound(id, in: CBUUID(string: uuid), failed: failed) }
     }
 
     nonisolated func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {

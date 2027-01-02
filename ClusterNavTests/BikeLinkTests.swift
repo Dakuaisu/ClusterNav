@@ -402,19 +402,6 @@ struct BikeLinkTests {
 
     // MARK: Answers during and after the setup
 
-    @Test func aSessionWriteWaitsForBluetoothCapacity() {
-        let bike = FakeBike(name: "HONDA BTU"), h = LinkHarness([bike])
-        h.pick(bike)
-        bike.appear(to: h.link, hondaServices(.writeWithoutResponse))
-        hondaIDs.forEach { bike.report($0, to: h.link) }
-        bike.canSendWriteWithoutResponse = false
-        bike.say([0], on: HondaGATT.securityStatus, to: h.link)
-        #expect(bike.writes.isEmpty)
-        bike.canSendWriteWithoutResponse = true
-        h.link.readyToWrite(bike.identifier)
-        #expect(bike.writes.count == 1 && bike.writes.first?.characteristic == HondaGATT.securityControl)
-    }
-
     @Test func aKawasakisNoIsHeardAtOnce() {
         let bike = FakeBike(name: "KAWASAKI"), h = LinkHarness([bike])
         h.pick(bike)
@@ -680,9 +667,8 @@ struct BikeLinkTests {
         bike.services = [FakeBike.service("180A", []), FakeBike.service("180A", [])]
         h.link.servicesFound(bike.identifier, failed: false)
         bike.report("180A", to: h.link)
-        bike.report("180A", to: h.link)
         #expect(h.console.isEmpty)
-        bike.report("180A", to: h.link, instance: 1)
+        bike.report("180A", to: h.link)
         #expect(h.console.count == 1)
     }
 

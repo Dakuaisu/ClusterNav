@@ -52,9 +52,8 @@ final class FakeBike: @MainActor BikePeripheral {
         link.servicesFound(identifier, failed: false)
     }
 
-    func report(_ service: String, to link: BikeConnection, failed: Bool = false, instance: Int = 0) {
-        guard let found = services?.filter({ $0.uuid == CBUUID(string: service) }).dropFirst(instance).first else { return }
-        link.characteristicsFound(identifier, in: ObjectIdentifier(found), failed: failed)
+    func report(_ service: String, to link: BikeConnection, failed: Bool = false) {
+        link.characteristicsFound(identifier, in: CBUUID(string: service), failed: failed)
     }
 
     /// Answers the oldest write that is waiting for it.
