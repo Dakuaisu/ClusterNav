@@ -81,6 +81,13 @@ extension AppModel {
     @discardableResult
     func rideRoundTrip(_ id: Int, keep: Bool) -> Bool {
         guard canOfferRoundTrip, !loop.isSearching, let candidate = loop.candidates.first(where: { $0.id == id }) else { return false }
+        if recovery.isUnavailable || routes.routes.contains(where: { route in
+            route.generated == true && (recovery.journal.pendingStart?.context.savedRoute?.id == route.id
+                || recovery.journal.lastCommitted?.context.savedRoute?.id == route.id)
+        }) {
+            loop.unavailable("Resume or discard your unfinished ride first.")
+            return false
+        }
         guard let file = try? GPXFile.generated(points: candidate.points, name: "Round trip",
                                                 seconds: candidate.route.expectedTravelSeconds) else {
             loop.unavailable("That round trip could not be saved.")

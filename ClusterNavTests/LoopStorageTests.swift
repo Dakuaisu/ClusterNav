@@ -10,6 +10,19 @@ struct LoopStorageTests {
         return try GPXFile.generated(points: points, name: name, seconds: 600)
     }
 
+    @Test func anUnkeptLoopDoesNotTakeASavedRouteSlot() throws {
+        let directory = TestStorage.directory(), library = RouteLibrary(directory: directory)
+        let route = try file(77.5, name: "Route")
+        let loop = try #require(library.addGenerated(route, keep: false, now: Date()).id)
+        for _ in 0..<RouteLibrary.maxRoutes {
+            #expect(library.add(route, fallbackName: "Route", now: Date()) == nil)
+        }
+        #expect(!library.keepGenerated(loop))
+        #expect(library.followed(SavedRouteRef(id: loop)) != nil)
+        let folder = directory.appendingPathComponent("routes")
+        #expect(try folder.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+    }
+
     @Test func replacingAnUnkeptLoopPreservesImportedAndKeptRoutes() throws {
         let directory = TestStorage.directory(), library = RouteLibrary(directory: directory)
         #expect(library.add(try file(77.5, name: "Imported"), fallbackName: "Imported", now: Date()) == nil)

@@ -30,6 +30,8 @@ struct SavedRoute: Codable, Identifiable, Equatable, Sendable {
 @Observable
 final class RouteLibrary {
     static let maxRoutes = 30
+    private var hasRoom: Bool { routes.filter { $0.generated != true }.count < Self.maxRoutes }
+    private static let full = "You already have \(maxRoutes) saved routes. Remove one first."
 
     /// Newest first.
     private(set) var routes: [SavedRoute] = []
@@ -86,6 +88,7 @@ final class RouteLibrary {
     @discardableResult
     func keepGenerated(_ id: UUID) -> Bool {
         guard let i = routes.firstIndex(where: { $0.id == id && $0.generated == true }) else { return false }
+        guard hasRoom else { problem = Self.full; return false }
         var changed = routes
         changed[i].generated = nil
         return replace(with: changed)
@@ -96,9 +99,7 @@ final class RouteLibrary {
         if isBlocked { return (nil, problem ?? "Couldn't save the route on this phone.") }
         let replaced = replacingGenerated ? routes.filter { $0.generated == true } : []
         let retained = routes.filter { route in !replaced.contains { $0.id == route.id } }
-        guard retained.count < Self.maxRoutes else {
-            return (nil, "You already have \(Self.maxRoutes) saved routes. Remove one first.")
-        }
+        guard generated == true || hasRoom else { return (nil, Self.full) }
         let fallback = fallbackName.isEmpty ? "GPX route" : String(fallbackName.prefix(FavouritesList.maxLabelLength))
         let id = UUID()
         let route = SavedRoute(id: id, name: file.name ?? fallback, distanceMetres: file.distanceMetres,
@@ -110,6 +111,8 @@ final class RouteLibrary {
                                generated: generated)
         let line = lineFile(route.id)
         do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try RecordIO.real.excludeFromBackup(directory)
             try line.save(file.points.flatMap { [$0.latitude, $0.longitude] })
             try index.save([route] + retained)
         } catch {
@@ -230,10 +233,19 @@ final class RouteLibrary {
         await Task.detached(priority: .userInitiated) {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > GPXFile.maxBytes {
-                return .failure(.tooLarge)
+            var error: NSError?
+            var bytes: Data?
+            var tooLarge = false
+            NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &error) { readable in
+                if let size = try? readable.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > GPXFile.maxBytes {
+                    tooLarge = true
+                } else {
+                    bytes = try? Data(contentsOf: readable)
+                }
             }
-            guard let data = try? Data(contentsOf: url) else { return .failure(.unreadable) }
+            if tooLarge { return .failure(.tooLarge) }
+            guard error == nil, let data = bytes else { return .failure(.unreadable) }
+            guard data.count <= GPXFile.maxBytes else { return .failure(.tooLarge) }
             if let plan = GPXExport.readPlan(data) { return .success(.plan(plan)) }
             do throws(GPXFile.Problem) {
                 return .success(.route(try GPXFile.parse(data)))
