@@ -20,7 +20,7 @@ final class GarageStore {
     static let maxBikes = 8
     static let maxFuelEntries = 500
     static let maxServiceItems = 20
-    private static let checkpointInterval: TimeInterval = 60
+    private static let checkpointInterval: Duration = .seconds(60)
     private static let pendingUnlinksKey = "garagePendingDashboardUnlinks"
 
     private var contents = Contents()
@@ -35,7 +35,7 @@ final class GarageStore {
     @ObservationIgnored private let defaults: UserDefaults
     private var accumulator = RideAccumulator()
     private var recordingBike: UUID?
-    @ObservationIgnored private var lastCheckpoint: Date?
+    @ObservationIgnored private var lastCheckpoint: MonotonicInstant?
     @ObservationIgnored private var recovering = false
     @ObservationIgnored var onChange: (() -> Void)?
 
@@ -250,21 +250,23 @@ final class GarageStore {
     }
 
     @discardableResult
-    func addFuel(_ entry: FuelEntry, to id: UUID) -> Bool {
-        guard flush() else { return false }
+    func addFuel(_ entry: FuelEntry, to id: UUID, now: Date = Date()) -> Bool {
+        guard entry.date <= now, flush() else { return false }
         return change { value in
             guard let index = value.bikes.firstIndex(where: { $0.id == id }),
                   value.bikes[index].fuelEntries.count < Self.maxFuelEntries,
                   value.bikes[index].addFuel(entry) else { return false }
-            value.bikes[index].odometerKm = entry.odometerKm
-            value.bikes[index].odometerSetAt = entry.date
+            if entry.date >= value.bikes[index].odometerSetAt, entry.odometerKm >= value.bikes[index].odometerKm {
+                value.bikes[index].odometerKm = entry.odometerKm
+                value.bikes[index].odometerSetAt = entry.date
+            }
             return true
         }
     }
 
     @discardableResult
-    func updateFuel(_ entry: FuelEntry, on id: UUID) -> Bool {
-        guard flush() else { return false }
+    func updateFuel(_ entry: FuelEntry, on id: UUID, now: Date = Date()) -> Bool {
+        guard entry.date <= now, flush() else { return false }
         return change { value in
             guard let index = value.bikes.firstIndex(where: { $0.id == id }) else { return false }
             return value.bikes[index].updateFuel(entry)
@@ -353,12 +355,12 @@ final class GarageStore {
         guard let id else { return }
         if recordingBike == nil {
             recordingBike = id
-            lastCheckpoint = now
+            lastCheckpoint = fix.observedAt
         }
         accumulator.add(fix)
-        if let lastCheckpoint, now.timeIntervalSince(lastCheckpoint) >= Self.checkpointInterval {
+        if let lastCheckpoint, fix.observedAt.duration(since: lastCheckpoint) >= Self.checkpointInterval {
             let pending = Pending(bike: id, kilometres: accumulator.estimatedMetres / 1_000)
-            if change({ $0.pending = pending; return true }) { self.lastCheckpoint = now }
+            if change({ $0.pending = pending; return true }) { self.lastCheckpoint = fix.observedAt }
         }
     }
 

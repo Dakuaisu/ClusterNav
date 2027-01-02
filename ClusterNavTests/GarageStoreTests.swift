@@ -25,6 +25,37 @@ private final class GarageWriteCounter: @unchecked Sendable {
 
 @MainActor
 struct GarageStoreTests {
+    @Test func backfilledFuelLeavesTheLaterOdometerAlone() {
+        let store = GarageStore(directory: storage, now: start), first = bike()
+        #expect(store.addBike(first))
+        let fill = FuelEntry(date: start.addingTimeInterval(-86400), odometerKm: 900, litres: 5, cost: 10, isFull: true)
+        #expect(store.addFuel(fill, to: first.id))
+        #expect(store.selectedBike?.odometerKm == 1000 && store.selectedBike?.odometerSetAt == start)
+    }
+
+    @Test func futureFillIsNotRecorded() {
+        let store = GarageStore(directory: storage, now: start), first = bike()
+        #expect(store.addBike(first))
+        let fill = FuelEntry(date: .distantFuture, odometerKm: 1100, litres: 5, cost: 10, isFull: true)
+        #expect(!store.addFuel(fill, to: first.id))
+    }
+
+    @Test func checkpointSurvivesAClockCorrection() {
+        let store = GarageStore(directory: storage, now: start)
+        #expect(store.addBike(bike()))
+        store.add(fix(0, at: 0), now: start)
+        store.add(fix(100, at: 60), now: start.addingTimeInterval(-600))
+        let reopened = GarageStore(directory: storage, now: start)
+        #expect((reopened.selectedBike?.odometerKm ?? 0) > 1000)
+    }
+
+    @Test func pastedReadingsAcceptLocalGroupingWhitespaceAndDigits() {
+        let text = 12345.5.formatted(.number)
+        #expect(GarageFormat.parse(" \(text)\n") == 12345.5)
+        #expect(GarageFormat.parse("١٢٣") == 123)
+        #expect(GarageFormat.parse("12km") == nil)
+    }
+
     private let storage = TestStorage.directory()
     private let start = Date(timeIntervalSince1970: 1_700_000_000)
 

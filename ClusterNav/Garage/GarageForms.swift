@@ -18,7 +18,14 @@ enum GarageFormat {
     }
 
     static func parse(_ text: String) -> Double? {
-        Double(text.replacingOccurrences(of: Locale.current.decimalSeparator ?? ".", with: "."))
+        let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let decimal = Locale.current.decimalSeparator ?? "."
+        let group = Locale.current.groupingSeparator ?? ""
+        let parts = input.components(separatedBy: decimal)
+        guard parts.count <= 2, input.allSatisfy({ $0.isWholeNumber || String($0) == decimal || String($0) == group }),
+              parts.count == 1 || parts[1].allSatisfy(\.isWholeNumber) else { return nil }
+        guard let value = try? Double(input, format: .number, lenient: false), value.isFinite else { return nil }
+        return value
     }
 }
 
@@ -177,7 +184,7 @@ struct GarageFuelSheet: View {
                 }
                 if let costProblem { Text(costProblem).foregroundStyle(RideTheme.warning) }
                 Toggle("Full tank", isOn: $full).accessibilityIdentifier("garageFuelFullToggle")
-                DatePicker("Date", selection: $date, displayedComponents: .date)
+                DatePicker("Date", selection: $date, in: ...model.clock.wallNow, displayedComponents: .date)
                     .accessibilityIdentifier("garageFuelDatePicker")
                 Text("Two full fills are needed for an estimate. Costs use the phone's current currency and are not converted.")
                     .font(.footnote).foregroundStyle(.secondary)
@@ -201,7 +208,9 @@ struct GarageFuelSheet: View {
         guard readingProblem == nil, litresProblem == nil, costProblem == nil,
               let odometer, let litres, let cost else { return }
         let entry = FuelEntry(id: editing?.id ?? UUID(), date: date, odometerKm: odometer, litres: litres, cost: cost, isFull: full)
-        let saved = editing == nil ? model.garage.addFuel(entry, to: bike.id) : model.garage.updateFuel(entry, on: bike.id)
+        let now = model.clock.wallNow
+        let saved = editing == nil ? model.garage.addFuel(entry, to: bike.id, now: now)
+                                   : model.garage.updateFuel(entry, on: bike.id, now: now)
         if saved { return dismiss() }
         if let storageProblem = model.garage.problem { problem = storageProblem }
         else {
