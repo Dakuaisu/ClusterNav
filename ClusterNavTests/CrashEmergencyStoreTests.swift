@@ -4,6 +4,13 @@ import Testing
 
 @MainActor
 struct CrashEmergencyStoreTests {
+    @Test func spacesOutsideTheMedicalLineDoNotCountTowardsItsLimit() {
+        let store = CrashEmergencyStore(directory: TestStorage.directory())
+        let line = String(repeating: "x", count: 140)
+        #expect(store.save(CrashEmergencyDetails(medicalLine: " \(line)\n")))
+        #expect(store.details.medicalLine == line)
+    }
+
     @Test func emergencyDetailsAreStoredLocallyAndPhoneNumbersAreNormalised() {
         let directory = TestStorage.directory()
         let store = CrashEmergencyStore(directory: directory)
