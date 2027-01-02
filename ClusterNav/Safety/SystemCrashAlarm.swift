@@ -1,50 +1,55 @@
 import AVFoundation
-import AudioToolbox
 import Foundation
 import RideCore
 import UIKit
 
 @MainActor
 final class SystemCrashAlarm: CrashAlarmClient {
-    private var sound: SystemSoundID = 0
-    private var file: URL?
+    private let audio: any AudioSessionClient
+    private var player: AVAudioPlayer?
+    private var running = false
+    private var activated = false
     private let speech = AVSpeechSynthesizer()
     private let feedback = UINotificationFeedbackGenerator()
 
-    init() { speech.usesApplicationAudioSession = false }
+    init(audio: any AudioSessionClient = SystemAudioSessionClient()) {
+        self.audio = audio
+        speech.usesApplicationAudioSession = true
+    }
 
     func start() {
-        guard sound == 0 else { return }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("crash-alert-\(UUID().uuidString).wav")
-        do {
-            try CrashAlarmTone.wav().write(to: url, options: .atomic)
-            var id: SystemSoundID = 0
-            guard AudioServicesCreateSystemSoundID(url as CFURL, &id) == kAudioServicesNoError else {
-                try? FileManager.default.removeItem(at: url)
-                return
-            }
-            file = url
-            sound = id
-        } catch { return }
+        guard !running else { return }
+        running = true
+        feedback.prepare()
         pulse()
     }
 
     func pulse() {
+        guard running else { return }
         feedback.notificationOccurred(.warning)
-        if sound != 0 { AudioServicesPlayAlertSound(sound) }
+        if !activated { activated = audio.activate() }
+        guard activated else { return }
+        if player == nil { player = try? AVAudioPlayer(data: CrashAlarmTone.wav()) }
+        player?.currentTime = 0
+        if player?.play() != true { player = nil; activated = false }
     }
 
     func announce(_ line: SpokenLine) {
-        guard !speech.isSpeaking else { return }
+        guard running, activated, !speech.isSpeaking else { return }
         let language = SpeechLanguage(code: Locale.preferredLanguages.first)
         let utterance = AVSpeechUtterance(string: line.text(in: language))
+        utterance.preUtteranceDelay = player?.duration ?? 0
         utterance.voice = AVSpeechSynthesisVoice(language: language == .spanish ? "es-ES" : "en-GB")
         speech.speak(utterance)
     }
 
     func stop() {
+        guard running else { return }
+        running = false
+        player?.stop()
+        player = nil
         speech.stopSpeaking(at: .immediate)
-        if sound != 0 { AudioServicesDisposeSystemSoundID(sound); sound = 0 }
-        if let file { try? FileManager.default.removeItem(at: file); self.file = nil }
+        audio.deactivate()
+        activated = false
     }
 }
