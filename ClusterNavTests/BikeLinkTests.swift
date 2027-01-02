@@ -110,6 +110,40 @@ struct BikeLinkTests {
         #expect(h.link.state.isReady)
     }
 
+    @Test func restorationReleasesOtherLinksOnlyOnceTheRadioIsOn() {
+        let bike = FakeBike(name: "Pulsar"), other = FakeBike(name: "Other"), h = remembered(bike, state: .unknown)
+        bike.state = .connected
+        other.state = .connecting
+        h.link.restored([other, bike])
+        #expect(h.radio.cancels.isEmpty && h.states.isEmpty)
+        h.radio.state = .poweredOn
+        h.link.radioChanged()
+        h.open(bike, .bajaj)
+        h.lose(bike)
+        #expect(h.radio.cancels == [other.identifier])
+        #expect(h.states.map(\.isReady) == [false, true, false])
+    }
+
+    @Test func forgettingWhileBluetoothIsOffKeepsTheReasonAndReleasesTheBike() {
+        let h = LinkHarness()
+        weak var forgotten: FakeBike?
+        do {
+            let bike = FakeBike(name: "Pulsar")
+            forgotten = bike
+            bike.state = .connected
+            h.radio.bikes = [bike]
+            h.pick(bike)
+            h.open(bike, .bajaj)
+            bike.answerAll(h.link)
+            h.radio.bikes = []
+            h.radio.state = .poweredOff
+            h.link.radioChanged()
+            h.link.forgetBike()
+        }
+        #expect(h.link.state == .unavailable(.poweredOff))
+        #expect(forgotten == nil)
+    }
+
     // MARK: Scanning
 
     @Test func anotherBikeCanBeLookedForWhileTheOldOneIsAway() {
@@ -367,6 +401,19 @@ struct BikeLinkTests {
     }
 
     // MARK: Answers during and after the setup
+
+    @Test func aSessionWriteWaitsForBluetoothCapacity() {
+        let bike = FakeBike(name: "HONDA BTU"), h = LinkHarness([bike])
+        h.pick(bike)
+        bike.appear(to: h.link, hondaServices(.writeWithoutResponse))
+        hondaIDs.forEach { bike.report($0, to: h.link) }
+        bike.canSendWriteWithoutResponse = false
+        bike.say([0], on: HondaGATT.securityStatus, to: h.link)
+        #expect(bike.writes.isEmpty)
+        bike.canSendWriteWithoutResponse = true
+        h.link.readyToWrite(bike.identifier)
+        #expect(bike.writes.count == 1 && bike.writes.first?.characteristic == HondaGATT.securityControl)
+    }
 
     @Test func aKawasakisNoIsHeardAtOnce() {
         let bike = FakeBike(name: "KAWASAKI"), h = LinkHarness([bike])
@@ -626,6 +673,18 @@ struct BikeLinkTests {
     }
 
     // MARK: The console
+
+    @Test func explorationWaitsForBothServicesWithTheSameUUID() {
+        let (h, bike) = LinkHarness.ready("Pulsar")
+        h.link.exploreGatt()
+        bike.services = [FakeBike.service("180A", []), FakeBike.service("180A", [])]
+        h.link.servicesFound(bike.identifier, failed: false)
+        bike.report("180A", to: h.link)
+        bike.report("180A", to: h.link)
+        #expect(h.console.isEmpty)
+        bike.report("180A", to: h.link, instance: 1)
+        #expect(h.console.count == 1)
+    }
 
     @Test func theServicesAreReadOnceAndReportedOnce() {
         let (h, bike) = LinkHarness.ready("Pulsar")
