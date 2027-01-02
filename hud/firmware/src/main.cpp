@@ -31,6 +31,7 @@ volatile uint32_t changed_at = 0;
 
 class ServerEvents : public NimBLEServerCallbacks {
   void onConnect(NimBLEServer *server, NimBLEConnInfo &info) override {
+    xQueueReset(received);
     // 30 to 45 ms, latency 0, given up after 6 s: within Apple's rules for accessories.
     server->updateConnParams(info.getConnHandle(), 24, 36, 0, 600);
     changed_at = millis();
@@ -184,11 +185,10 @@ void loop() {
       ohud_connected(&state, changed_at);
     } else {
       ohud_disconnected(&state);
-      xQueueReset(received);
     }
   }
   Received item;
-  while (xQueueReceive(received, &item, 0) == pdTRUE) ohud_feed(&state, item.bytes, item.length, item.at_ms);
+  while (connected && xQueueReceive(received, &item, 0) == pdTRUE) ohud_feed(&state, item.bytes, item.length, item.at_ms);
   keep_advertising(now, was_connected);
   read_button(now);
   if (now - drawn_at >= DRAW_EVERY_MS) {
