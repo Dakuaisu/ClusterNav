@@ -234,6 +234,32 @@ struct StorageTests {
         #expect(defaults.string(forKey: "historyFinishPending") == "pending ending")
     }
 
+    @Test func aResumedRideKeepsItsEndingEvenIfTheLastSaveFails() {
+        let store = history(start), id = RideID()
+        store.setEnabled(true)
+        store.begin(id, startedAt: start, now: start)
+        let now = start.addingTimeInterval(70)
+        _ = history(now)
+        var io = RecordIO.real
+        io.write = { _, _ in throw CocoaError(.fileWriteOutOfSpace) }
+        let resumed = RideHistoryStore(directory: storage, now: now, defaults: defaults, io: io)
+        resumed.resume(id, now: now)
+        resumed.finish(.completed, now: now)
+        #expect(resumed.problem != nil)
+        #expect(history(now).isFinished(id))
+    }
+
+    @Test func settingTheClockBackDoesNotStopDrafts() {
+        let store = history(start), id = RideID()
+        store.setEnabled(true)
+        store.begin(id, startedAt: start, now: start)
+        for second in 0...61 {
+            let fix = LocationFix(coordinate: office, horizontalAccuracy: 4, observedAt: MonotonicInstant(offset: .seconds(second)))
+            store.add(fix, now: start.addingTimeInterval(Double(second) - 3600))
+        }
+        #expect((history(start).rides.first?.activeSeconds ?? 0) >= 60)
+    }
+
     @Test func aRideCutOffInItsFirstMinuteKeepsItsKind() {
         let store = history(start), id = RideID()
         store.setEnabled(true)

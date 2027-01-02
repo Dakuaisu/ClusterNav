@@ -44,6 +44,7 @@ final class RideHistoryStore {
         var accumulator: RideAccumulator
         var revision: Int
         var lastFlush: Date
+        var lastFlushFix: MonotonicInstant?
         var about: RideAbout?
     }
 
@@ -60,6 +61,7 @@ final class RideHistoryStore {
 
     @ObservationIgnored private var contents = Contents()
     @ObservationIgnored private var recording: Recording?
+    @ObservationIgnored private var needsNameSave = false
     @ObservationIgnored private let file: RecordFile<Contents>
     @ObservationIgnored private let defaults: UserDefaults
     /// Set before an opt-out is written and cleared once it is stored, so an opt-out
@@ -95,16 +97,17 @@ final class RideHistoryStore {
             contents.draft = nil
         }
         // A draft left by a stopped app becomes an interrupted ride at its last observation.
-        if var draft = contents.draft {
-            let ending = (defaults.string(forKey: Self.finishPendingKey) ?? "").split(separator: "|").map(String.init)
-            if ending.count == 3, ending[0] == draft.id.description,
-               let outcome = RideSummary.Outcome(rawValue: ending[1]), let ended = Double(ending[2]) {
-                // Totals are the last saved ones (at most one draft interval old).
-                draft.outcome = outcome
-                draft.lastObservedAt = Date(timeIntervalSince1970: ended)
-            }
+        if let draft = contents.draft {
             upsert(draft, now: now)
             contents.draft = nil
+            changed = true
+        }
+        // A resumed ride can finish before its first new draft is due.
+        let ending = (defaults.string(forKey: Self.finishPendingKey) ?? "").split(separator: "|").map(String.init)
+        if ending.count == 3, let i = contents.rides.firstIndex(where: { $0.id.description == ending[0] }),
+           let outcome = RideSummary.Outcome(rawValue: ending[1]), let ended = Double(ending[2]), ended.isFinite {
+            contents.rides[i].outcome = outcome
+            contents.rides[i].lastObservedAt = Date(timeIntervalSince1970: ended)
             changed = true
         }
         let before = contents.rides
@@ -228,10 +231,10 @@ final class RideHistoryStore {
     /// The rider no longer wants destinations kept.
     func forgetNames() {
         recording?.about?.title = nil
-        guard contents.draft?.about?.title != nil || contents.rides.contains(where: { $0.about?.title != nil }) else { return }
+        guard needsNameSave || contents.draft?.about?.title != nil || contents.rides.contains(where: { $0.about?.title != nil }) else { return }
         contents.draft?.about?.title = nil
         for index in contents.rides.indices { contents.rides[index].about?.title = nil }
-        save()
+        needsNameSave = !save()
     }
 
     private func prune(now: Date) {
@@ -244,10 +247,13 @@ final class RideHistoryStore {
     }
 
     func add(_ fix: LocationFix, now: Date) {
-        guard recording != nil else { return }
+        guard let last = recording?.lastFlush else { return }
         recording?.accumulator.add(fix)
-        if let last = recording?.lastFlush, now.timeIntervalSince(last) >= Self.draftInterval {
+        let anchor = recording?.lastFlushFix ?? fix.observedAt
+        recording?.lastFlushFix = anchor
+        if now.timeIntervalSince(last) >= Self.draftInterval || fix.observedAt.duration(since: anchor) >= .seconds(Self.draftInterval) {
             flushDraft(now: now)
+            recording?.lastFlushFix = fix.observedAt
         }
     }
 
@@ -320,7 +326,7 @@ final class RideHistoryStore {
         }
         let rows = contents.rides.map {
             Row(title: $0.title, startedAt: $0.startedAt, endedAt: $0.lastObservedAt,
-                activeMinutes: Int(($0.activeSeconds / 60).rounded()),
+                activeMinutes: Int(exactly: ($0.activeSeconds / 60).rounded()) ?? 0,
                 estimatedKilometres: ($0.estimatedMetres / 100).rounded() / 10, outcome: $0.outcome.rawValue,
                 destination: $0.about?.title)
         }
@@ -334,6 +340,7 @@ final class RideHistoryStore {
         guard var recording else { return }
         recording.revision += 1
         recording.lastFlush = now
+        recording.lastFlushFix = nil
         self.recording = recording
         contents.draft = summary(recording, outcome: .interrupted, now: now)
         save()
@@ -363,6 +370,7 @@ final class RideHistoryStore {
         guard !isBlocked else { return false }
         do {
             try file.save(contents)
+            needsNameSave = false
             defaults.removeObject(forKey: Self.finishPendingKey)
             problem = file.backupExclusionFailed ? "Ride history may be included in phone backups." : nil
             return true
