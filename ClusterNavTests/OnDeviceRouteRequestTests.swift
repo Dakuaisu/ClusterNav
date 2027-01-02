@@ -50,7 +50,7 @@ struct OnDeviceRouteRequestTests {
 
     @Test func aRerouteOnTheMoveSaysWhichWayTheRiderIsGoing() throws {
         var wanted = query()
-        for (heading, sent) in [(271.6, 272), (359.7, 0), (0, 0), (-90, 270)] as [(Double, Int)] {
+        for (heading, sent) in [(271.6, 272), (359.7, 0), (0, 0), (-90, 270), (360e18, 0)] as [(Double, Int)] {
             wanted.heading = heading
             let request = try request(wanted), places = try #require(request["locations"] as? [NSDictionary])
             #expect(places[0]["heading"] as? Int == sent && places[0]["heading_tolerance"] as? Int == 60 && places[1]["heading"] == nil, "\(heading)")
