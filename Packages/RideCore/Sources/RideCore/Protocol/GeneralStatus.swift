@@ -102,7 +102,7 @@ public enum GeneralStatusEncoder {
                                 profile: GeneralStatusProfile) -> [UInt8] {
         var b = packet
         for (offset, value) in overrides where b.indices.contains(offset) { b[offset] = value }
-        if profile == .v2_89, overrides[88] == nil {
+        if profile == .v2_89, b.indices.contains(88), overrides[88] == nil {
             b[88] = b.prefix(88).reduce(UInt8(0)) { $0 &+ $1 }
         }
         return b
