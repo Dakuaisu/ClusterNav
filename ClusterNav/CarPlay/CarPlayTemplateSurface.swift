@@ -155,14 +155,12 @@ final class CarPlayTemplateSurface: NSObject, CarPlaySurface, CPMapTemplateDeleg
     }
 
     func endGuidance(arrived: Bool) {
-        alerts.endGuidance()
+        let dismiss = alerts.endGuidance()
         if arrived { navigation?.finishTrip() } else { navigation?.cancelTrip() }
         navigation = nil
         activeTrip = nil
         maneuver = nil
-        crash = nil
-        suppressedCrash = nil
-        if showingAlert != nil { dismissCurrentAlert() }
+        if dismiss { dismissCurrentAlert() }
         else { showNextAlert() }
     }
 
