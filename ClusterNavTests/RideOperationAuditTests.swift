@@ -239,6 +239,38 @@ struct RideOperationAuditTests {
         #expect(!h.model.customStatusEnabled)
     }
 
+    @Test(arguments: [true, false]) func abandonedInitialRouteReleasesItsInboxItem(_ cancel: Bool) throws {
+        let h = RideHarness()
+        h.model.handleIncoming("geo:12.95,77.58")
+        let item = try #require(h.model.inbox.items.first)
+        h.model.confirmDestination(label: "Fuel", saveAsFavourite: false)
+        if cancel { h.model.cancelRouteOperation() } else {
+            h.spy.pendingRoute?(.failure(.network))
+            h.model.propose(h.office)
+        }
+        #expect(h.model.inbox.item(item.id)?.status == .pending)
+    }
+
+    @Test func aLinkThatGrowsBeyondTheLimitWhenEscapedIsDiscarded() {
+        let h = RideHarness()
+        let text = "https://maps.app.goo.gl/" + String(repeating: "é", count: 1_000)
+        let handoff = ShareInbox(folder: h.storage, board: UUID().uuidString)
+        #expect(handoff.put(text) == .kept)
+        h.model.checkShareInbox(handoff)
+        #expect(h.model.linkMessage == "That link is too long to keep.")
+        #expect(handoff.peek().isEmpty)
+    }
+
+    @Test func preferencesChangedDuringARequestApplyToThePreview() {
+        let h = RideHarness()
+        h.model.propose(h.office)
+        h.model.confirmDestination(label: "Office", saveAsFavourite: nil)
+        h.model.routePreferences.avoidTolls = true
+        h.spy.pendingRoute?(.success(h.spy.options))
+        h.wait(4)
+        #expect(h.spy.requests.last?.preferences.avoidTolls == true)
+    }
+
     @Test func linkExpansionIsDeduplicatedAndDoesNotOverwriteNewerMessages() async throws {
         let h = RideHarness()
         var calls = 0

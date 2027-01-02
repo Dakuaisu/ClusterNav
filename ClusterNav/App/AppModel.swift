@@ -101,6 +101,13 @@ final class AppModel {
     private(set) var simulationMode: Bool
     private(set) var stage: RideStage = .choosing {
         didSet {
+            if case .failed(let old, _) = oldValue, let item = old.inboxItem {
+                switch stage {
+                case .failed(let next, _) where next.inboxItem == item: break
+                case .confirming(let next) where next.inboxItem == item: break
+                default: if inbox.item(item)?.status == .accepted { inbox.setStatus(item, .pending) }
+                }
+            }
             if stage != .choosing { loop.cancel() }
             if isRiding || freeRide != nil {
                 if mode == .live, customStatusEnabled {
@@ -1184,6 +1191,7 @@ final class AppModel {
     /// What was asked for goes on along the new route.
     private func followStopSearch() {
         if case .searching(let kind) = stopSearch, isRiding { findStops(kind) }
+        else if stopSearch != .idle { cancelStopSearch() }
     }
 
     /// Adds the suggested stop to the ride. It lies on the leg being shown, so it comes first.
@@ -1654,7 +1662,10 @@ final class AppModel {
         } else {
             refreshWeather()
         }
-        if mode == .live, style == .twisty { searchTwistierRoute(automatically: true) }
+        if mode == .live, let proposal, proposal.context.preferences != routePreferences {
+            return recalculate(after: max(.seconds(1), routeGate.cooldown))
+        }
+        if !startsWhenReady, mode == .live, style == .twisty { searchTwistierRoute(automatically: true) }
         if startsWhenReady {
             startsWhenReady = false
             startNavigation()
@@ -1676,6 +1687,7 @@ final class AppModel {
         if mode == .live {
             guard let proposal, provider?.previewPrepared(proposal.handle, option: id) == true else { return }
         }
+        if selectedRouteID != id { cancelStopSearch() }
         selectedRouteID = id
         refreshWeather()
     }
@@ -1967,6 +1979,8 @@ final class AppModel {
     /// The turn on every screen still belongs to the route that was just replaced.
     private func guideOnNewRoute() {
         guidance = nil
+        routeApproach = nil
+        approachAnnounced = false
         updateNavigationState()
         updateHealth()
         liveActivity.routeChanged()
@@ -2162,7 +2176,7 @@ final class AppModel {
     }
 
     private func restoreReplacementInbox(_ op: Operation) {
-        if op.reason == .replacement, let item = op.pending.inboxItem {
+        if op.reason == .replacement || op.reason == .initial, let item = op.pending.inboxItem {
             inbox.setStatus(item, .pending)
         }
     }
@@ -2329,6 +2343,7 @@ final class AppModel {
         let chosen = routeOptions.first { $0.id == selected }?.expectedSeconds ?? 0
         monitor.acceptedSeconds = max(0, chosen - (routeOptions.map(\.expectedSeconds).min() ?? chosen))
         // No snapshot can have arrived yet: the provider emits only on later fixes.
+        cancelStopSearch()
         coordinator.beginSession(proposal.session)
         proposal.expiry.cancel()
         self.proposal = nil
@@ -2379,6 +2394,7 @@ final class AppModel {
     /// The route changed mid-ride (skip stop, add stop, new destination): new session, generation zero.
     private func commitReplacement(_ op: Operation) {
         let newJourney = op.context.id != ride?.id
+        if newJourney { weather.end() } else { weather.pause() }
         let targetChanged = ride?.activeTarget != op.context.activeTarget
         coordinator.beginSession(op.session)
         let now = clock.wallNow
@@ -2411,6 +2427,7 @@ final class AppModel {
     func recalculatePreview() {
         dropRecalculation()
         guard case .preview(let pending) = stage, let old = proposal else { return }
+        cancelStopSearch()
         provider?.discardPrepared(old.handle)
         old.expiry.cancel()
         proposal = nil
