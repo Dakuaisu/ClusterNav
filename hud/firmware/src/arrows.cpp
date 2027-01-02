@@ -60,7 +60,7 @@ struct Pen {
     if (number) {
       gfx.setTextDatum(lgfx::middle_center);
       gfx.setTextColor(WHITE);
-      gfx.setFont(&lgfx::fonts::FreeSansBold18pt7b);
+      gfx.setFont(&lgfx::fonts::FreeSansBold9pt7b);
       gfx.drawNumber(number, x, y);
     }
   }
