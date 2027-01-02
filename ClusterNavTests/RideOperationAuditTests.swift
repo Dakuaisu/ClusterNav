@@ -1,6 +1,7 @@
 import Foundation
 import RideCore
 import Testing
+import UIKit
 @testable import ClusterNav
 
 @MainActor
@@ -230,6 +231,17 @@ struct RideOperationAuditTests {
         if atStop { h.emit(.arrived) } else { h.model.stopNavigation() }
         #expect(h.spy.stops == 1)
         if atStop { #expect(h.spy.cancelledLegs > 0) }
+    }
+
+    @Test func memoryPressureReleasesTheRouterWithoutEndingTheRide() {
+        let router = OnDeviceRouter(engine: FakeRouteEngine(), packs: FakePacks(), executor: .immediate)
+        let h = RideHarness(onDeviceRouter: router)
+        h.startRide()
+        #expect(router.state == .ready)
+        NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
+        #expect(router.state == .idle && h.model.isRiding)
+        router.warmUp()
+        #expect(router.state == .ready)
     }
 
     @Test func diagnosticStatusEndsBeforeRiding() {

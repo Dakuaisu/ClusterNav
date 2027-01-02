@@ -27,6 +27,22 @@ struct AutoRideTests {
                                  measuredAt: h.clock.now, expiresAt: h.clock.now + .seconds(5)))
     }
 
+    @Test func disablingAutoRideClearsTheEndAction() {
+        final class Notices: AutoRideNotices {
+            var onEnd: (() -> Void)?
+            var cleared = false
+            func requestPermission() {}
+            func rideStarted() {}
+            func rideEnded() {}
+            func clear() { cleared = true }
+        }
+        let notices = Notices()
+        let auto = AutoRide(defaults: h.defaults, clock: h.clock, timers: h.timers, notices: notices)
+        auto.setEnabled(true)
+        auto.setEnabled(false)
+        #expect(notices.cleared)
+    }
+
     @Test func offUntilTurnedOn() {
         #expect(!h.model.autoRide.enabled)
         connect()
