@@ -1,6 +1,6 @@
 // Keeps the page's own files, so that a later visit opens at once and from one consistent set. A new version takes over
 // when the page is next opened, never under an open one. The number comes from the files; test/sw.test.js names it.
-const VERSION = "fbbfbae77db66450";
+const VERSION = "62da20c5ef6b87f5";
 const SHELL = [
   "/join",
   "/join.css",

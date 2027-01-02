@@ -102,7 +102,17 @@ export function createUi(document, { onRider, onNote }) {
     setText("map-problem", state === "failed" ? "The map didn't load. You still see everyone on the sketch." : "");
   }
 
+  let linkVersion = 0;
   const ui = {
+    clearLinks() {
+      linkVersion += 1;
+      for (const id of ["open-first", "open-last", "other-relay-link"]) find(id).removeAttribute("href");
+      for (const id of ["copy-link", "embedded-link"]) {
+        find(id).value = "";
+        find(id).hidden = true;
+      }
+      find("paste").value = "";
+    },
     find,
     setText,
 
@@ -126,12 +136,13 @@ export function createUi(document, { onRider, onNote }) {
       const list = rows(view, page);
       showRiders(view.riders.length ? list : [...list, { dot: "none", name: "Nobody else yet.", detail: "" }]);
       showSharing(page);
-      showMeet(view.meet, view.me);
+      showMeet(view.meet, view.me?.age >= 25 ? null : view.me);
       showPlan(view.plan);
       find("invite-now").hidden = !canInvite;
       find("invite-later").hidden = canInvite;
-      drawn = scene(view.riders, view.meet, view.plan, view.me);
+      drawn = scene(view.riders, view.meet, view.plan, view.me, view.hazards);
       const isEmpty = drawn.marks.length === 0;
+      if (map) find("map").hidden = isEmpty;
       [find("sketch").hidden, find("nowhere").hidden] = [isEmpty || Boolean(map), !isEmpty];
       drawSketch(find("sketch"), drawn);
       map?.show(drawn);
@@ -146,6 +157,7 @@ export function createUi(document, { onRider, onNote }) {
     // True for "Send". Closing it any other way is a no.
     confirm(lines) {
       const ask = find("ask");
+      if (ask.open) return Promise.resolve(false);
       find("ask-lines").replaceChildren(...lines.map((line) => make("p", "", line)));
       ask.returnValue = "";
       ask.showModal();
@@ -154,6 +166,7 @@ export function createUi(document, { onRider, onNote }) {
 
     // Where the clipboard is refused, the link can be copied by hand.
     async copy(button, field, text) {
+      const version = linkVersion;
       try {
         await navigator.clipboard.writeText(text);
         const label = button.textContent;
@@ -161,6 +174,7 @@ export function createUi(document, { onRider, onNote }) {
         button.disabled = true;
         setTimeout(() => { button.textContent = label; button.disabled = false; }, COPIED_MS);
       } catch {
+        if (version !== linkVersion) return;
         field.value = text;
         field.hidden = false;
         field.select();

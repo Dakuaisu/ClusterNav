@@ -50,7 +50,7 @@ function share() {
       if (problem?.isOver) stopSharing(shareProblem); else render();
     },
   });
-  screenLock.want(ui.find("awake").checked);
+  if (watcher) screenLock.want(ui.find("awake").checked);
   render();
 }
 
@@ -96,6 +96,7 @@ async function answerMap(answer) {
 }
 
 async function ended({ problem, isFull }) {
+  ui.clearLinks();
   clearInterval(ticker);
   release?.();
   [session, release] = [null, null];
@@ -111,6 +112,7 @@ async function ended({ problem, isFull }) {
 }
 
 function showOutside(notice) {
+  ui.clearLinks();
   ui.setText("notice", notice);
   ui.setText("paste-problem", "");
   ui.find("other-relay").hidden = true;
@@ -121,6 +123,7 @@ function showOutside(notice) {
 }
 
 async function invited(found) {
+  ui.clearLinks();
   [secret, second] = [found, null];
   group = await deriveGroup(secretBytes(secret));
   const kind = platform(navigator.userAgent, navigator.maxTouchPoints);
@@ -173,6 +176,7 @@ async function opened(found) {
 }
 
 function pasted(text) {
+  ui.clearLinks();
   const found = findInvite(text, location.host), isElsewhere = found?.relay && found.relay !== location.host.toLowerCase();
   ui.find("other-relay").hidden = !isElsewhere;
   ui.setText("paste-problem", found ? (found.kind === "incomplete" ? INCOMPLETE : "") : "That isn't a group ride link.");
@@ -217,9 +221,14 @@ function listen() {
     if (found) opened(found); else if (found === null && !session) showOutside(INCOMPLETE);
   });
   addEventListener("resize", ui.redraw);
-  for (const event of ["online", "offline"]) addEventListener(event, () => session?.wake());
+  addEventListener("offline", render);
+  addEventListener("online", () => {
+    session?.wake();
+    if (session && hasFailed && mapAllowed(prefs)) showMap();
+  });
   addEventListener("pagehide", () => session?.save());
   document.addEventListener("visibilitychange", () => {
+    clock.now();
     if (!isVisible()) return session?.save();
     session?.wake();
     watcher?.refresh();
