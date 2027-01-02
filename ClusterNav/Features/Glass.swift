@@ -129,6 +129,7 @@ struct PressStyle: ButtonStyle {
 /// Quick-action pill used inside a glass panel, where nested glass would turn muddy.
 struct PillStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -141,7 +142,7 @@ struct PillStyle: ButtonStyle {
             .background(Color.primary.opacity(configuration.isPressed ? 0.16 : 0.08), in: Capsule())
             .contentShape(Capsule())
             .opacity(isEnabled ? 1 : 0.45)
-            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
     }
 }
 

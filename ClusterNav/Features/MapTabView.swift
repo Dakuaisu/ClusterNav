@@ -123,7 +123,7 @@ struct MapControls: View {
                         .accessibilityIdentifier("recenterNotice")
                     }
                     if separateHint, let hint = RideMap.hint(for: model, groupActive: model.group.isActive) { notice(hint) }
-                    buttons(provider)
+                    GlassGroup { buttons(provider) }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { steadyHeight = $0 }
             }
