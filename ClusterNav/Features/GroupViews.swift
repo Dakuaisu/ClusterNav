@@ -116,12 +116,13 @@ struct GroupFriends: View {
 }
 
 struct HazardTiles: View {
-    let select: (GroupMessage.HazardKind) -> Void
+    let select: (GroupMessage.HazardKind) -> Bool
+    @State private var wasRefused = false
 
     var body: some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
             ForEach(GroupMessage.HazardKind.allCases, id: \.self) { kind in
-                Button { select(kind) } label: {
+                Button { wasRefused = !select(kind) } label: {
                     VStack(spacing: 6) {
                         Image(systemName: Self.symbol(kind)).font(.title2)
                         Text(kind.rawValue.capitalized).font(.subheadline.weight(.semibold)).multilineTextAlignment(.center)
@@ -135,6 +136,10 @@ struct HazardTiles: View {
             }
         }
         .buttonStyle(.plain)
+        if wasRefused {
+            Text("Couldn't mark the hazard. Wait a moment and try again.")
+                .font(.footnote).foregroundStyle(RideTheme.warning)
+        }
     }
 
     private static func symbol(_ kind: GroupMessage.HazardKind) -> String {
@@ -173,7 +178,11 @@ struct HazardButton: View {
                 NavigationStack {
                     List {
                         Section {
-                            HazardTiles { _ = model.markHazard($0) }
+                            HazardTiles { kind in
+                                guard model.group.mark(kind) else { return false }
+                                model.closeHazardPicker()
+                                return true
+                            }
                         } footer: {
                             Text("Use these only while stopped, or ask a pillion to.")
                         }
@@ -353,8 +362,9 @@ struct GroupSheet: View {
 
         Section {
             HazardTiles { kind in
-                _ = model.markHazard(kind)
+                guard model.markHazard(kind) else { return false }
                 dismiss()
+                return true
             }
             .disabled(!group.knowsPosition)
             .listRowInsets(EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10))
