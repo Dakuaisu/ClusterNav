@@ -165,6 +165,7 @@ struct HondaDriverTests {
     @Test func strangeNumbersAreBounded() {
         #expect(HondaDriver.distance(-5) == "0 m" && HondaDriver.distance(.max) == "99999.9 km")
         let long = HondaDriver.screen(39, String(repeating: "é", count: 200))
+        #expect(long.count <= ClusterProfile.honda.minimumWriteLength)
         #expect(long[26] == 32 && long.count == 61)
         for count in [Int.min, -128, -113, -1, 0, 127, .max] { #expect((0x70...0xEF).contains(HondaDriver().numbered([1, 0], count)[1])) }
     }
