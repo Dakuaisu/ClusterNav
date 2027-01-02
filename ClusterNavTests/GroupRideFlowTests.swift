@@ -57,6 +57,21 @@ struct GroupRideFlowTests {
         #expect(friend.model.group.someoneNeedsHelp)
     }
 
+    @Test func aLongPlanDoesNotWaitForEver() throws {
+        me.model.group.name = String(repeating: "🏍", count: 24)
+        try joinBoth()
+        let far = try #require(Coordinate(latitude: -12.12345678912345, longitude: -177.12345678912345))
+        me.model.group.moved(to: LocationSample(coordinate: far, horizontalAccuracy: 12.34567891234567,
+                                               timestamp: me.clock.wallNow, speed: 12.34567891234567, course: 123.4567891234567))
+        me.model.group.meet(at: far)
+        me.model.group.role = .sweep
+        me.model.group.say(.help)
+        me.model.group.offer((0...Itinerary.maxStops).map { _ in .init(at: far, label: String(repeating: "\"", count: 24)) })
+        wait(12)
+        #expect(!me.model.group.planIsWaiting)
+        #expect(friend.model.group.someoneNeedsHelp)
+    }
+
     private func wait(_ seconds: Int) {
         for _ in 0..<seconds {
             me.timers.advance(by: .seconds(1))

@@ -507,6 +507,14 @@ final class GroupRide {
                     selected = (sealed, plan != nil, hazards?.count ?? 0)
                     break choose
                 }
+                if plan != nil, hazards == nil, candidate.position != nil {
+                    candidate.position?.speed = nil
+                    candidate.position?.course = nil
+                    if let sealed = seal(candidate) {
+                        selected = (sealed, true, 0)
+                        break choose
+                    }
+                }
             }
         }
         guard let selected else { return }
