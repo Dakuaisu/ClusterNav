@@ -101,6 +101,19 @@ final class SimulationUITests: XCTestCase {
         XCTAssertTrue(app.textFields["pasteField"].waitForNonExistence(timeout: 5))
     }
 
+    func testADroppedPinCanReplaceThePreview() {
+        XCUIDevice.shared.system.open(URL(string: "n250ride://open?ll=12.9716,77.5946&name=Office")!)
+        let confirm = app.buttons["confirmDestinationButton"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        confirm.tap()
+        XCTAssertTrue(app.buttons["startNavigationButton"].waitForExistence(timeout: 15))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.22)).press(forDuration: 1)
+        let replace = app.alerts.buttons["Ride here instead"]
+        XCTAssertTrue(replace.waitForExistence(timeout: 10))
+        replace.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+    }
+
     func testRejectsShortPlusCode() {
         paste("7JCJ+8J")
         XCTAssertTrue(app.staticTexts["pasteError"].waitForExistence(timeout: 2), app.debugDescription)
