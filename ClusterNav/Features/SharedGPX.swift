@@ -20,8 +20,12 @@ struct SharedGPX: Transferable {
     var preview: SharePreview<Never, Image> { SharePreview(name, icon: Image(systemName: "map")) }
 
     var fileName: String {
-        let plain = name.components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>").union(.controlCharacters).union(.newlines))
-            .joined(separator: " ").trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: ".")))
+        let trimming = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "."))
+        var plain = name.components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>").union(.controlCharacters).union(.newlines))
+            .joined(separator: " ").trimmingCharacters(in: trimming)
+        while plain.lowercased().hasSuffix(".gpx") {
+            plain = String(plain.dropLast(4)).trimmingCharacters(in: trimming)
+        }
         return (plain.isEmpty ? "Route" : plain) + ".gpx"
     }
 }
