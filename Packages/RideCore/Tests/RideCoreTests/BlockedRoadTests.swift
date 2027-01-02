@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import RideCore
 
@@ -7,6 +8,7 @@ struct BlockedRoadTests {
     var blocked: BlockedRoad { BlockedRoad(on: line, from: 1_000, metres: 500, speed: 0)! }
 
     @Test func itStartsJustPastTheRider() throws {
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode(BlockedRoad.self, from: Data(#"{"points":[]}"#.utf8)) }
         #expect(blocked.points.first!.distance(to: at(0, 1_050)) < 2 && blocked.points.last!.distance(to: at(0, 1_550)) < 2)
         let fast = try #require(BlockedRoad(on: line, from: 1_000, metres: 2_000, speed: 25))
         #expect(fast.points.first!.distance(to: at(0, 1_125)) < 2)

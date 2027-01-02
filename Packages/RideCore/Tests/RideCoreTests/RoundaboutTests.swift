@@ -36,6 +36,23 @@ func roundaboutRoute(radius: Double, sweep: Double, instructions: String = "At t
 struct RoundaboutTests {
     let session = SessionID()
 
+    @Test func changingSidesUpdatesTheBendsExcludedByTheRing() throws {
+        var route = roundaboutRoute(radius: 40, sweep: 180)
+        route.steps.removeFirst()
+        route.steps[0].points.removeFirst(30)
+        for i in 1...20 {
+            let angle = Double(i) * .pi / 60
+            route.steps[0].points.append(at(100 * sin(angle), -60 + 100 * cos(angle)))
+        }
+        route.steps[1].points = [try #require(route.steps[0].points.last), at(250, 90)]
+        let e = try #require(GuidanceEngine(route: route, session: session, generation: RouteGeneration(0),
+                                           configuration: .init(drivingSide: .right)))
+        _ = e.bends
+        e.setDrivingSide(.left)
+        let fresh = try #require(GuidanceEngine(route: route, session: session, generation: RouteGeneration(0)))
+        #expect(e.bends == fresh.bends)
+    }
+
     func plan(_ route: PlannedRoute, side: DrivingSide = .left) throws -> GuidanceEngine.PlannedManeuver {
         let engine = try #require(GuidanceEngine(route: route, session: session, generation: RouteGeneration(0),
                                                  configuration: GuidanceEngineConfiguration(drivingSide: side)))

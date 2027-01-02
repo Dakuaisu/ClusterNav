@@ -19,6 +19,9 @@ struct RideHealthTests {
     }
 
     @Test func bikeLossIsNotGPSLoss() {
+        let phone = RideHealthEvaluator.evaluate(input(link: .notPaired))
+        #expect(phone.primary.message == "Bike not connected - follow the phone.")
+        #expect(phone.directionEligible && phone.primary.action == nil)
         let bike = RideHealthEvaluator.evaluate(input(link: .down))
         #expect(bike.directionEligible, "phone guidance continues without the bike")
         #expect(bike.primary.kind == .dashboard && bike.primary.action == .reconnectBike)

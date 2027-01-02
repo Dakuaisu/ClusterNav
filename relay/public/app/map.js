@@ -22,7 +22,8 @@ function loaded(map) {
   });
 }
 
-const nameOf = (mark) => (mark.kind === "rider" ? mark.id : mark.kind === "place" ? `place ${mark.number}` : mark.kind);
+const nameOf = (mark) => (mark.kind === "rider" ? mark.id : mark.kind === "hazard" ? `hazard ${mark.id}`
+  : mark.kind === "place" ? `place ${mark.number}` : mark.kind);
 const position = ({ at }) => [at.longitude, at.latitude];
 
 // Names come from other people, so they are only ever set as text.
@@ -37,7 +38,7 @@ function makeElement() {
 function dress({ element, arrow, dot, label }, mark) {
   element.classList.add("mark", `mark-${mark.kind}`);
   dot.className = mark.kind === "rider" ? `dot ${mark.stale ? "stale" : `slot-${mark.slot % 8}`}` : `dot ${mark.kind}`;
-  dot.textContent = mark.kind === "place" ? String(mark.number) : mark.stopped ? "II" : "";
+  dot.textContent = mark.number !== undefined ? String(mark.number) : mark.stopped ? "II" : "";
   label.textContent = mark.label;
   arrow.hidden = mark.course === undefined;
   if (mark.course !== undefined) arrow.style.transform = `rotate(${mark.course}deg)`;
@@ -85,6 +86,7 @@ function controls(map, { LngLatBounds, Marker }) {
         dress(known.parts, mark);
       }
       if (!hasFitted && marks.length) {
+        map.resize();
         hasFitted = true;
         view.fitAll(false);
       }

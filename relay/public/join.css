@@ -222,6 +222,10 @@ li .detail {
   background: none;
   border: 5px solid #fff;
 }
+.mark-me { z-index: 3; }
+.mark-rider { z-index: 2; }
+.mark-hazard, .mark-meet { z-index: 1; }
+.mark .dot.hazard { background: #ffd60a; color: #000; }
 .mark .dot.place {
   border-radius: 0;
   background: #fff;

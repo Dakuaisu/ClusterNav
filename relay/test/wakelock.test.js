@@ -2,6 +2,18 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createWakeLock } from "../public/app/wakelock.js";
 
+test("switching back on while releasing requests a fresh lock", async () => {
+  const releases = [];
+  const wakeLock = { request: async () => ({ addEventListener: (_, fn) => releases.push(fn), release() {} }) };
+  const screen = createWakeLock({ wakeLock, document: { visibilityState: "visible", addEventListener() {} }, onChange() {} });
+  await screen.want(true);
+  await screen.want(false);
+  await screen.want(true);
+  releases[0]();
+  assert.equal(screen.state, "on");
+  assert.equal(releases.length, 2);
+});
+
 function screen({ refuses = false } = {}) {
   const listeners = [], s = { asked: 0, locks: [], states: [], document: { visibilityState: "visible", addEventListener: (_, run) => listeners.push(run) } };
   s.refuses = refuses;

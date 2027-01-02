@@ -121,6 +121,19 @@ function readPlan(raw, wallNowMs) {
   return places.length > 0 && places.length <= MAX_PLACES && isNow(set, wallNowMs) ? plan : null;
 }
 
+function readHazards(items) {
+  const pins = [];
+  for (const item of items) {
+    try {
+      const { id, kind, at, age } = object(item);
+      if (!["pothole", "gravel", "water", "police", "roadblock"].includes(kind) || number(age) < 0) continue;
+      pins.push({ id: uuid(id), kind, age, at: coordinate(object(at).latitude, at.longitude) });
+      if (pins.length === 4) break;
+    } catch (error) { if (!(error instanceof Refused)) throw error; }
+  }
+  return pins;
+}
+
 function readMessage(raw, wallNowMs) {
   const { v, rider, sent, name, position, note, meet, role, plan, leaving } = object(raw);
   insist(v === VERSION);
@@ -131,6 +144,7 @@ function readMessage(raw, wallNowMs) {
   if (!absent(meet)) message.meet = readMeet(meet, wallNowMs) ?? undefined;
   if (!absent(role) && ROLES.includes(string(role))) message.role = role;
   if (!absent(plan)) message.plan = readPlan(plan, wallNowMs) ?? undefined;
+  if (Array.isArray(raw.hazards)) message.hazards = readHazards(raw.hazards);
   if (!absent(leaving)) {
     insist(typeof leaving === "boolean");
     message.leaving = leaving;

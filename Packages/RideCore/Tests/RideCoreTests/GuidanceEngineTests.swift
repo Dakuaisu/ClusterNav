@@ -344,6 +344,38 @@ struct GuidanceEngineTests {
         #expect(e.progressMetres < 170)
     }
 
+    @Test func insideCornerDriftDoesNotHoldTheTurn() throws {
+        let route = PlannedRoute(steps: [PlannedStep(points: [at(0, 0), at(0, 200)], instructions: "Turn right"),
+                                         PlannedStep(points: [at(0, 200), at(400, 200)], instructions: "Arrive")], expectedTravelSeconds: 60)
+        let e = try #require(GuidanceEngine(route: route, session: session, generation: RouteGeneration(0)))
+        for t in 0...3 { _ = e.update(fix(0, 164 + 8 * Double(t), t: t)) }
+        for t in 4...9 {
+            var sample = fix(4 + 8 * Double(t - 4), 190 + Double(t), accuracy: 7, t: t)
+            sample.course = 89
+            sample.speed = 8
+            _ = e.update(sample)
+        }
+        #expect(e.progressMetres > 235)
+    }
+
+    @Test func stoppedAtTheStartAfterAGap() throws {
+        let points = [at(0, 0), at(0, 1000), at(1000, 1000), at(1000, 0), at(0, 0)]
+        let route = PlannedRoute(steps: [PlannedStep(points: points, instructions: "Arrive")], expectedTravelSeconds: 300)
+        let e = try #require(GuidanceEngine(route: route, session: session, generation: RouteGeneration(0)))
+        _ = e.update(fix(0, 4, t: 0))
+        var parked = fix(12, 1, accuracy: 8, t: 150)
+        parked.speed = 0
+        #expect(e.update(parked).snapshot.state != .arrived)
+    }
+
+    @Test func aLongTunnelCanStillBeMatched() throws {
+        let route = PlannedRoute(steps: [PlannedStep(points: [at(0, 0), at(0, 5000)], instructions: "Arrive")], expectedTravelSeconds: 240)
+        let e = try #require(GuidanceEngine(route: route, session: session, generation: RouteGeneration(0)))
+        _ = e.update(fix(0, 10, t: 0))
+        _ = e.update(fix(0, 3200, t: 150))
+        #expect(e.progressMetres > 3190)
+    }
+
     @Test func aCornerSharperThanARightAngleIsBehindAtOnce() throws {
         let road = PlannedRoute(steps: [PlannedStep(points: [at(0, 0), at(0, 200)], instructions: "Turn sharp right onto A"),
                                         PlannedStep(points: [at(0, 200), at(306, -57)], instructions: "Arrive")], expectedTravelSeconds: 60)

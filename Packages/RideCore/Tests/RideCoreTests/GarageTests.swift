@@ -8,6 +8,9 @@ struct GarageTests {
 
     /// The suggested intervals are independent of ride-history recording.
     @Test func suggestedServicesUseTheSpecifiedIntervals() {
+        let now = Date()
+        let weekly = ServiceItem(kind: .tyrePressure, everyDays: 7, lastDoneKm: 0, lastDoneAt: now)
+        #expect(weekly.status(odometerKm: 0, now: now) == .fine)
         let items = ServiceItem.defaults(lastDoneKm: 1_000, lastDoneAt: start)
         #expect(items.map(\.kind) == [.chainLube, .engineOil, .airFilter, .brakePads, .tyrePressure, .annualService])
         #expect(items.map(\.everyKm) == [500, 5_000, 10_000, 5_000, nil, nil])

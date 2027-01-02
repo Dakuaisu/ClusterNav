@@ -8,9 +8,12 @@ const MARGIN = 32;
 const MOVING_MPS = 1;
 
 // What there is to draw, for the sketch and the map alike. The last ones lie on top.
-export function scene(riders, meet, plan, me) {
+export function scene(riders, meet, plan, me, hazards = []) {
   const marks = (plan?.places ?? []).map(({ at, label }, index) => ({ kind: "place", at, label, number: index + 1 }));
   if (meet) marks.push({ kind: "meet", at: meet.at, label: "Meet here" });
+  for (const { id, at, kind } of hazards) {
+    marks.push({ kind: "hazard", id, at, number: "!", label: kind[0].toUpperCase() + kind.slice(1) });
+  }
   for (const rider of riders) {
     if (!rider.position) continue;
     const { at, speed, course } = rider.position, moves = !rider.stale && speed > MOVING_MPS;
@@ -87,7 +90,7 @@ function drawPlace(context, { number }) {
   context.fillText(String(number), 0, 0);
 }
 
-const DRAW = { rider: drawRider, me: drawRider, meet: drawMeet, place: drawPlace };
+const DRAW = { rider: drawRider, me: drawRider, meet: drawMeet, place: drawPlace, hazard: drawPlace };
 
 // A picture without a map: north up, and nothing asked of anybody. The list says the same in words.
 export function drawSketch(canvas, drawing) {
@@ -101,16 +104,17 @@ export function drawSketch(canvas, drawing) {
   context.font = "13px system-ui";
   context.textBaseline = "middle";
   drawing.marks.forEach((mark, index) => {
-    const { x, y } = points[index], isRight = x > width * 0.6;
+    const { x, y } = points[index], isRight = x > width / 2;
+    const available = Math.max(1, (isRight ? x : width - x) - 20);
     context.save();
     context.translate(x, y);
     DRAW[mark.kind](context, mark);
     context.textAlign = isRight ? "right" : "left";
     context.lineWidth = 3;
     context.strokeStyle = "#0d1424";
-    context.strokeText(mark.label, isRight ? -16 : 16, 0);
+    context.strokeText(mark.label, isRight ? -16 : 16, 0, available);
     context.fillStyle = "#fff";
-    context.fillText(mark.label, isRight ? -16 : 16, 0);
+    context.fillText(mark.label, isRight ? -16 : 16, 0, available);
     context.restore();
   });
   if (!points.length) return;

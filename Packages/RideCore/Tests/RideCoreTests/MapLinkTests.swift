@@ -59,6 +59,11 @@ struct MapLinkTests {
         for (link, name) in [
             ("HTTPS://www.google.com/maps/place/Cubbon+Park/@12.9,77.5,15z/data=!3m1!4b1!4m6!3m5!8m2!3d12.9500!4d77.5000!16s!8m2!3d12.9763!4d77.5929", "Cubbon Park"),
             ("https://maps.apple.com/?ll=12.9763,77.5929&q=Cubbon+Park", "Cubbon Park"),
+            ("https://maps.apple/?ll=12.9763,77.5929", nil),
+            ("https://maps.apple/place?coordinate=12.9763,77.5929", nil),
+            ("https://maps.google.com/?q=loc:12.9763,77.5929", nil),
+            ("geo:0,0?Q=12.9763,77.5929", nil),
+            ("https://www.google.com/maps/place/A%2BB+%2520/@12.9763,77.5929,15z", "A+B %20"),
             ("https://www.google.com/maps/search/+12.9763,+77.5929", nil),
             ("geo:12.9763%2C77.5929", nil), ("GEO:0,0?q=12.9763,77.5929(Cubbon+Park)", "Cubbon Park"),
         ] as [(String, String?)] {

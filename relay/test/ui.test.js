@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { noteTapped } from "../public/app/ui.js";
+import { createUi, noteTapped } from "../public/app/ui.js";
+
+test("changing groups clears every copy and invitation target", async () => {
+  const element = () => ({ value: "old", href: "old", removeAttribute(key) { delete this[key]; }, addEventListener() {}, replaceChildren() {} });
+  const fields = {};
+  const getElementById = (id) => fields[id] ??= element();
+  const ui = createUi({ getElementById, createElement: element }, {});
+  ui.clearLinks();
+  for (const id of ["open-first", "open-last", "other-relay-link"]) assert.equal(fields[id].href, undefined);
+  for (const id of ["copy-link", "embedded-link", "paste"]) assert.equal(fields[id].value, "");
+  getElementById("ask").open = true;
+  assert.equal(await ui.confirm([]), false);
+});
 
 function tapped(kind, { answer = true, isSharing = true } = {}) {
   const asked = [], said = [];

@@ -1,7 +1,29 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deriveGroup } from "../public/app/crypto.js";
-import { createStore, holdRide, isCurrent, LIFETIME_MS, memoryBackend, rideFor, works } from "../public/app/store.js";
+import { createStore, holdRide, indexedDbBackend, isCurrent, LIFETIME_MS, memoryBackend, rideFor, works } from "../public/app/store.js";
+
+test("a closed database is opened again", async () => {
+  let opens = 0, db;
+  const request = (result) => {
+    const pending = { result };
+    queueMicrotask(() => pending.onsuccess());
+    return pending;
+  };
+  const previous = globalThis.indexedDB;
+  globalThis.indexedDB = { open() {
+    opens++;
+    db = { transaction: () => ({ objectStore: () => ({ get: () => request("ok") }) }) };
+    return request(db);
+  } };
+  try {
+    const backend = indexedDbBackend();
+    await backend.get("prefs");
+    db.onclose();
+    assert.equal(await backend.get("prefs"), "ok");
+    assert.equal(opens, 2);
+  } finally { globalThis.indexedDB = previous; }
+});
 
 const now = 1_800_000_000_000, secret = Uint8Array.from({ length: 16 }, (_, i) => i);
 const fragment = "AAECAwQFBgcICQoLDA0ODw", hex = "000102030405060708090a0b0c0d0e0f";

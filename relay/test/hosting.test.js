@@ -35,6 +35,9 @@ test("the page and every file under it carry one strict policy", { timeout: 20_0
     assert.equal(headers.get("content-security-policy"), POLICY, name);
     assert.ok(!POLICY.includes(","));
     assert.equal(headers.get("referrer-policy"), "no-referrer", name);
+    assert.equal(headers.get("cross-origin-opener-policy"), "same-origin", name);
+    assert.match(headers.get("strict-transport-security"), /max-age=31536000; includeSubDomains/);
+    assert.match(headers.get("permissions-policy"), /geolocation=\(self\), screen-wake-lock=\(self\)/);
     assert.equal(headers.get("x-content-type-options"), "nosniff", name);
   }
 });

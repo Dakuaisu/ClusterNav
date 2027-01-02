@@ -58,11 +58,9 @@ final class WebSocketGroupTransport: NSObject, GroupTransport, URLSessionWebSock
 
     func connect(to url: URL) {
         close(after: nil)
-        let session = self.session ?? {
-            let configuration = URLSessionConfiguration.ephemeral
-            configuration.timeoutIntervalForRequest = 60
-            return URLSession(configuration: configuration, delegate: self, delegateQueue: .main)
-        }()
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 60
+        let session = URLSession(configuration: configuration, delegate: self, delegateQueue: .main)
         self.session = session
         let task = session.webSocketTask(with: url)
         task.maximumMessageSize = Self.tooLarge
@@ -86,6 +84,7 @@ final class WebSocketGroupTransport: NSObject, GroupTransport, URLSessionWebSock
     func close(after last: String?) {
         guard let task else { return }
         self.task = nil
+        session?.finishTasksAndInvalidate()
         guard let last else { return task.cancel(with: .normalClosure, reason: nil) }
         task.send(.string(last)) { _ in task.cancel(with: .normalClosure, reason: nil) }
         // Without signal it is never sent, and the connection would stay for good.
@@ -97,8 +96,13 @@ final class WebSocketGroupTransport: NSObject, GroupTransport, URLSessionWebSock
 
     private func receive(on task: URLSessionWebSocketTask) {
         task.receive { [weak self] result in
-            Task { @MainActor in
-                guard let self, self.task === task, case .success(let message) = result else { return }
+            MainActor.assumeIsolated {
+                guard let self, self.task === task else { return }
+                guard case .success(let message) = result else {
+                    let code = task.closeCode.rawValue
+                    self.ended(task, code: code == 0 ? nil : code)
+                    return
+                }
                 if case .string(let text) = message { self.onText?(text) }
                 self.receive(on: task)
             }
@@ -108,6 +112,7 @@ final class WebSocketGroupTransport: NSObject, GroupTransport, URLSessionWebSock
     private func ended(_ task: URLSessionTask, code: Int?) {
         guard self.task === task else { return }
         self.task = nil
+        session?.invalidateAndCancel()
         onClose?(code)
     }
 

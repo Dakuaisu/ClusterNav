@@ -3,6 +3,21 @@ import { test } from "node:test";
 import { watch } from "../public/app/position.js";
 import { createTime } from "./support/fakes.js";
 
+test("immediate refusal leaves no watch or retry", () => {
+  const time = createTime(), cleared = [], problems = [];
+  const geolocation = { watchPosition(_, fail) { fail({ code: 1 }); return 8; }, clearWatch(id) { cleared.push(id); } };
+  watch({ geolocation, timers: time.timers, onProblem: (problem) => problems.push(problem) });
+  assert.deepEqual(cleared, [8]);
+  assert.equal(problems[0].isOver, true);
+  assert.deepEqual(time.waits(), []);
+});
+
+test("unknown accuracy is not a distance", () => {
+  const p = phone();
+  p.watching.fix({ coords: { latitude: 12, longitude: 77, accuracy: NaN }, timestamp: 1 });
+  assert.doesNotMatch(p.problems[0].text, /NaN/);
+});
+
 function phone() {
   const time = createTime(), p = { time, visible: true, fixes: [], problems: [], asked: [], cleared: [] };
   const geolocation = {

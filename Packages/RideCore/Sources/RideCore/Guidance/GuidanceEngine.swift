@@ -151,7 +151,11 @@ public final class GuidanceEngine {
     private let closesAtStart: Bool
     private var expectedTravelSeconds: Double
     private var configuration: GuidanceEngineConfiguration
-    private(set) lazy var bends = RoadBend.all(on: polyline, junctions: maneuvers.map { min($0.countdownAlong, $0.along)...$0.along })
+    private(set) lazy var bends = classifiedBends()
+
+    private func classifiedBends() -> [RoadBend] {
+        RoadBend.all(on: polyline, junctions: maneuvers.map { min($0.countdownAlong, $0.along)...$0.along })
+    }
     public private(set) var progressMetres = 0.0
     private var offRouteCount = 0
     private var rerouting = false
@@ -192,6 +196,7 @@ public final class GuidanceEngine {
         guard side != configuration.drivingSide else { return }
         configuration.drivingSide = side
         maneuvers = classified()
+        bends = classifiedBends()
     }
 
     private func classified() -> [PlannedManeuver] {
@@ -359,8 +364,12 @@ public final class GuidanceEngine {
                onward.offset <= fix.horizontalAccuracy + 5, onward.offset < fit.offset {
                 return onward
             }
-            if fit.along - progressMetres < 0.01 {
-                if let reached = nearest(progressMetres, progressMetres + reach), reached.offset + fix.horizontalAccuracy < fit.offset {
+            let drifting = fix.course != nil && fit.offset > fix.horizontalAccuracy + 5
+            if fit.along - progressMetres < 0.01 || drifting {
+                // While the start still fits, a gap alone is not evidence of completing a loop.
+                let nearStart = closesAtStart && progressMetres < configuration.searchAheadMetres && fit.offset <= tolerance
+                let window = nearStart || fit.along - progressMetres >= 0.01 ? min(reach, configuration.searchAheadMetres) : reach
+                if let reached = nearest(progressMetres, progressMetres + window), reached.offset + fix.horizontalAccuracy < fit.offset {
                     fit = reached
                 }
             }

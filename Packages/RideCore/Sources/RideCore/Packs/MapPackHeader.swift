@@ -15,8 +15,13 @@ public struct MapPackHeader: Equatable, Sendable {
         func number(at offset: Int) -> UInt64 { (0..<8).reduce(0) { $0 | UInt64(bytes[offset + $1]) << (8 * UInt64($1)) } }
         // Plain or packed with gzip, and drawn from lines and areas: all that the map library reads.
         guard (1...2).contains(bytes[97]), (1...2).contains(bytes[98]), bytes[99] == 1, bytes[100] <= bytes[101], bytes[101] <= 15 else { return nil }
-        let (end, overflow) = number(at: 56).addingReportingOverflow(number(at: 64))
-        guard !overflow else { return nil }
+        var end = UInt64(Self.length)
+        for offset in [8, 24, 40, 56] {
+            let start = number(at: offset), size = number(at: offset + 8)
+            let (limit, overflow) = start.addingReportingOverflow(size)
+            guard !overflow, size == 0 || start >= Self.length else { return nil }
+            end = max(end, limit)
+        }
         (minZoom, maxZoom, dataEnd) = (Int(bytes[100]), Int(bytes[101]), end)
     }
 }

@@ -51,7 +51,7 @@ public struct RoadAlertPlanner<ID: Hashable & Sendable>: Sendable {
             if let routeDistance {
                 metres = routeDistance
             } else {
-                guard abs(angle) <= 45, distance * abs(sin(angle * .pi / 180)) <= 30 else { continue }
+                guard route == nil, abs(angle) <= 45, distance * abs(sin(angle * .pi / 180)) <= 30 else { continue }
                 metres = distance
             }
             guard metres <= lead else { continue }

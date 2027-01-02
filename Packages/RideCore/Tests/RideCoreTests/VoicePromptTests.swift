@@ -6,6 +6,21 @@ import Testing
 struct VoicePromptTests {
     let session = SessionID()
 
+    @Test func anEarlyCueDoesNotReplaceTheEssentialOne() {
+        var planner = VoicePromptPlanner(style: .detailed)
+        #expect(planner.prompt(for: active(.turnRight, 1_000)) != nil)
+        planner.style = .essential
+        #expect(planner.prompt(for: active(.turnRight, 150)) != nil)
+    }
+
+    @Test func consecutiveArrivalsCanBelongToDifferentRoutes() {
+        var planner = VoicePromptPlanner()
+        var arrival = state(.arrived)
+        #expect(planner.prompt(for: arrival) != nil)
+        arrival.generation = RouteGeneration(1)
+        #expect(planner.prompt(for: arrival) != nil)
+    }
+
     func active(_ maneuver: Maneuver, _ metres: Int, road: String? = "MG Road", generation: Int = 0,
                 direction: RoundaboutDirection? = nil, sequence: Int? = nil) -> NavigationSnapshot {
         NavigationSnapshot(session: session, generation: RouteGeneration(generation), observedAt: MonotonicInstant(offset: .zero),

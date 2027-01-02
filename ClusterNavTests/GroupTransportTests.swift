@@ -18,6 +18,15 @@ struct GroupTransportTests {
         transport.onClose = { [heard] in heard.events.append("closed \($0.map(String.init) ?? "without a code")") }
     }
 
+    @Test func leavingReleasesTheTransport() async throws {
+        var client: WebSocketGroupTransport? = WebSocketGroupTransport()
+        weak var released = client
+        client?.connect(to: try await server.url())
+        client?.close(after: nil)
+        client = nil
+        try await until { released == nil }
+    }
+
     @Test func messagesGoBothWaysAndTheGoodbyeComesLast() async throws {
         server.onReady = { LocalServer.send("relay 2", on: $0) }
         transport.connect(to: try await server.url())

@@ -50,6 +50,13 @@ struct GroupRideTests {
         #expect(arrived(41) == 1)
     }
 
+    @Test func anUnnamedStopDoesNotProduceAnUnfinishedCall() {
+        var roster = GroupRoster(), watch = GroupArrivalWatch()
+        _ = roster.receive(message(1, at: at(0, 0), speed: 0), heldFor: .zero, now: time(0))
+        let stop = GroupArrivalWatch.Place(at: at(0, 0), label: "")
+        #expect(watch.check(riders: roster.riders, places: [stop], now: time(0)).isEmpty)
+    }
+
     /// Low accuracy must not cause repeated arrivals while the rider stays far away.
     @Test func aWideAccuracyRadiusDoesNotRepeatAtADistance() {
         var roster = GroupRoster(), watch = GroupArrivalWatch()
@@ -57,7 +64,7 @@ struct GroupRideTests {
         var approximate = message(1, at: at(0, 400), speed: 0)
         approximate.position?.accuracy = 500
         _ = roster.receive(approximate, heldFor: .zero, now: time(0))
-        #expect(watch.check(riders: roster.riders, places: [place], now: time(0)).count == 1)
+        #expect(watch.check(riders: roster.riders, places: [place], now: time(0)).isEmpty)
         #expect(watch.check(riders: roster.riders, places: [place], now: time(1)).isEmpty)
         #expect(watch.check(riders: roster.riders, places: [place], now: time(2)).isEmpty)
         _ = roster.receive(message(2, at: at(0, 200), speed: 0), heldFor: .zero, now: time(3))

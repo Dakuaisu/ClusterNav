@@ -61,7 +61,7 @@ public struct VoicePromptPlanner: Sendable {
 
     private var step: StepKey?
     private var stage: Stage = .none
-    private var lastState: NavigationState?
+    private var arrival: (session: SessionID, generation: RouteGeneration)?
     /// Off the route is one episode until the rider is on one again, also while GPS comes and goes.
     private var saidRerouting = false
     /// Near the limit of what counts as a position, it is lost and found every second.
@@ -121,7 +121,7 @@ public struct VoicePromptPlanner: Sendable {
     }
 
     private mutating func plan(_ snapshot: NavigationSnapshot) -> String? {
-        defer { lastState = snapshot.state }
+        if snapshot.state != .arrived { arrival = nil }
         if snapshot.state == .noLocation {
             foundAt = nil
         } else if saidLost {
@@ -138,7 +138,9 @@ public struct VoicePromptPlanner: Sendable {
             return saidLost ? nil : say("GPS signal lost.", "Se perdió la señal de GPS.")
         case .arrived:
             saidRerouting = false
-            return lastState == .arrived ? nil : say("You have arrived.", "Has llegado a tu destino.")
+            if arrival?.session == snapshot.session, arrival?.generation == snapshot.generation { return nil }
+            arrival = (snapshot.session, snapshot.generation)
+            return say("You have arrived.", "Has llegado a tu destino.")
         case .active:
             saidRerouting = false
         default:
@@ -159,7 +161,7 @@ public struct VoicePromptPlanner: Sendable {
         let phrase = phrase(next)
 
         if style == .essential {
-            guard next.maneuver != .straight, d <= Self.essentialMetres, stage == .none else { return nil }
+            guard next.maneuver != .straight, d <= Self.essentialMetres, stage < .now else { return nil }
             stage = .now
             return d <= Self.nowMetres ? now(snapshot, next) : ahead(d, phrase + chained(snapshot))
         }

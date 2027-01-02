@@ -149,7 +149,7 @@ public struct ClusterProfile: Sendable, Equatable {
         write: "64AECB40-849A-44F1-934F-ADDC4B316423", notify: nil, minimumWriteLength: 50, answersOnPhone: false)
     public static let honda = ClusterProfile(
         id: .honda, name: "Honda RoadSync", isExperimental: true, service: "8536E103-6771-4D4B-9702-287CB5E1340F",
-        write: HondaGATT.screen, notify: nil, minimumWriteLength: 60, answersOnPhone: false,
+        write: HondaGATT.screen, notify: nil, minimumWriteLength: 61, answersOnPhone: false,
         otherServices: [HondaGATT.security, HondaGATT.assignment], reportsButtons: true)
     public static let mvAgusta = ClusterProfile(
         id: .mvAgusta, name: "MV Agusta", isExperimental: true, service: "3719", write: "2345", notify: "1234",

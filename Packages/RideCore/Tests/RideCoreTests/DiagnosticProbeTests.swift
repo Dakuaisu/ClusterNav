@@ -209,6 +209,7 @@ struct CustomStatusTests {
         let legacy = GeneralStatusEncoder.applying([53: 7], to: GeneralStatusEncoder.encode(.legacy55, GeneralStatusFields(heartbeat: 1)),
                                                    profile: .legacy55)
         #expect(legacy[53] == 7 && legacy.count == 55)
+        #expect(GeneralStatusEncoder.applying([0: 7], to: [1], profile: .v2_89) == [7])
     }
 
     @Test func parsesOverrideText() {

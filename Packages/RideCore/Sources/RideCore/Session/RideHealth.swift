@@ -188,7 +188,7 @@ public enum RideHealthEvaluator {
                                    message: "Connecting to the bike - dashboard not updating.", action: nil))
             case .down, .notPaired:
                 items.append(.init(kind: .dashboard, severity: .warning,
-                                   message: "Bike not connected - follow the phone.", action: .reconnectBike))
+                                   message: "Bike not connected - follow the phone.", action: input.link == .down ? .reconnectBike : nil))
             }
 
             if input.isHot {

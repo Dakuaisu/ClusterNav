@@ -187,6 +187,8 @@ struct TileArchiveTests {
     }
 
     @Test func onlyPlainFilesAreUnpacked() throws {
+        let duplicate = member("0/002/314.gph")
+        #expect(try unpack(duplicate + duplicate + Data(count: 1024)) == .failure(.unexpectedEntry("0/002/314.gph")))
         // A symbolic link, a hard link, a folder, a record with a longer name, and GNU's own.
         for type in "2" + "1" + "5" + "x" + "g" + "L" { #expect(try unpack(member("0/002/314.gph", type: type) + Data(count: 1_024)) == .failure(.unexpectedEntry("0/002/314.gph")), "\(type)") }
         #expect(try unpack(member("0/002/314.gph", prefix: "..") + Data(count: 1_024)) == .failure(.unexpectedEntry("0/002/314.gph")))
@@ -219,6 +221,12 @@ struct MapPackHeaderTests {
             #expect(MapPackHeader(bad) == nil, "byte \(at) is \(value)")
         }
         var endless = data
+        for index in [8, 24, 40] {
+            var section = data
+            section[index] = 127
+            section[index + 8] = 42
+            #expect(MapPackHeader(section)?.dataEnd == 169)
+        }
         for i in 56..<72 { endless[i] = 0xFF }
         #expect(MapPackHeader(endless) == nil && MapPackHeader(data.prefix(100)) == nil && MapPackHeader(Data()) == nil)
     }

@@ -48,10 +48,13 @@ public struct ServiceItem: Sendable, Equatable, Codable, Identifiable {
 
     public func status(odometerKm: Double, now: Date) -> Status {
         let remainingKm = everyKm.flatMap { $0 > 0 && $0.isFinite ? lastDoneKm + $0 - odometerKm : nil }
-        let remainingSeconds = everyDays.flatMap { $0 > 0 ? lastDoneAt.addingTimeInterval(Double($0) * 86_400).timeIntervalSince(now) : nil }
+        let remainingSeconds = everyDays.flatMap { days -> TimeInterval? in
+            guard days > 0 else { return nil }
+            return Calendar.current.date(byAdding: .day, value: days, to: lastDoneAt)?.timeIntervalSince(now)
+        }
         if remainingKm.map({ $0 < 0 }) == true || remainingSeconds.map({ $0 < 0 }) == true { return .overdue }
         if let remainingKm, let everyKm, remainingKm <= everyKm / 10 { return .dueSoon }
-        if let remainingSeconds, remainingSeconds <= 7 * 86_400 { return .dueSoon }
+        if let remainingSeconds, let everyDays, remainingSeconds <= min(7, Double(everyDays) / 2) * 86_400 { return .dueSoon }
         return .fine
     }
 }

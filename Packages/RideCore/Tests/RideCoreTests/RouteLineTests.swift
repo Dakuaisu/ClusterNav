@@ -29,6 +29,13 @@ struct RouteLineTests {
     let line = RouteLine(points: leg((0, 0), (0, 1_000)) + leg((0, 1_000), (1_000, 1_000)).dropFirst()
                          + leg((1_000, 1_000), (1_000, 2_000)).dropFirst())!
 
+    @Test func aNegativeStartIsTheStart() throws {
+        let line = try #require(RouteLine(points: [at(0, 0), at(0, 500)]))
+        let route = line.route(from: 0, drivingSide: .left)
+        #expect(line.route(from: -100, drivingSide: .left) == route)
+        #expect(line.remainder(of: route, from: -100) == line.remainder(of: route, from: 0))
+    }
+
     private func maneuvers(_ route: PlannedRoute) -> [Maneuver] {
         GuidanceEngine(route: route, session: SessionID(), generation: RouteGeneration(0))?.maneuvers.map(\.maneuver) ?? []
     }
@@ -163,6 +170,10 @@ struct RouteLineTests {
     }
 
     @Test func refusesWhatCannotBeFollowed() {
+        let a = points("trkpt", [at(0, 0)]), b = points("trkpt", [at(0, 500)])
+        #expect(throws: GPXFile.Problem.noLine) {
+            try GPXFile.parse(gpx("<trk><trkseg>\(a)</trkseg><trkseg>\(b)</trkseg></trk>"))
+        }
         #expect(throws: GPXFile.Problem.unreadable) { try GPXFile.parse(Data("not xml".utf8)) }
         #expect(throws: GPXFile.Problem.unreadable) { try GPXFile.parse(Data("<kml></kml>".utf8)) }
         #expect(throws: GPXFile.Problem.noLine) { try GPXFile.parse(gpx(#"<wpt lat="1" lon="2"/>"#)) }
@@ -182,6 +193,9 @@ struct RouteLineTests {
     }
 
     @Test func theLastBendBeforeTheEndIsKept() {
+        let short = [at(0, 0), at(0, 10)]
+        let dense = leg((0, 0), (0, Double(GPXFile.maxPoints) * 20), every: 10)
+        #expect(GPXFile.thinned([dense, short]).last == short)
         let road = leg((0, 0), (0, 200_000), every: 10) + [at(6, 200_000)]
         let thin = GPXFile.thinned([road])[0]
         #expect(thin.count <= GPXFile.maxPoints && thin.last == road.last)

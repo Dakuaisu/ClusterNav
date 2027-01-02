@@ -42,6 +42,7 @@ public enum TileArchive {
         let handle = try FileHandle(forReadingFrom: archive)
         defer { try? handle.close() }
         var tiles: [Tile] = []
+        var paths: Set<String> = []
         while true {
             let header = try exactly(block, from: handle)
             if header.allSatisfy({ $0 == 0 }) {
@@ -49,6 +50,7 @@ public enum TileArchive {
                 return tiles
             }
             let tile = try member(header), place = folder.appending(path: tile.path), part = place.appendingPathExtension("part")
+            guard paths.insert(tile.path).inserted else { throw Problem.unexpectedEntry(tile.path) }
             try FileManager.default.createDirectory(at: place.deletingLastPathComponent(), withIntermediateDirectories: true)
             guard FileManager.default.createFile(atPath: part.path, contents: nil) else { throw Problem.storage }
             do {

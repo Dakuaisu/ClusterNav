@@ -156,6 +156,9 @@ test("only valid rooms are served, and only read", { timeout: 20_000 }, async ()
   const get = async (path, method = "GET") => (await fetch(`http://127.0.0.1:${port}${path}`, { method })).status;
   assert.equal(await get("/v1/room/nope"), 404);
   assert.equal(await get(`/v1/room/${room()}`), 426);
+  assert.equal(await get(`/v1/room/${room()}`, "HEAD"), 405);
+  const other = await fetch(`http://127.0.0.1:${port}/v1/room/${room()}`, { headers: { Origin: "https://other.example" } });
+  assert.equal(other.status, 403);
   assert.equal(await get("/join"), 200);
   assert.equal(await get("/join", "HEAD"), 200);
   for (const path of ["/join", `/v1/room/${room()}`]) assert.equal(await get(path, "POST"), 405);

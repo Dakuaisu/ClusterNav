@@ -19,6 +19,7 @@ export function createRoster() {
   // Whose older messages may still be on their way. The last ones are enough.
   let departed = [];
   let meet = null, plan = null;
+  const hazards = new Map();
 
   function newcomer(message, heardAt, measuredAt) {
     if (known.size >= MAX_RIDERS) {
@@ -75,6 +76,15 @@ export function createRoster() {
       }
       Object.assign(rider, { sent: message.sent, heardAt, name: message.name, role: message.role });
       if (message.position) move(rider, message.position, measuredAt);
+      for (const pin of message.hazards ?? []) {
+        const expires = heardAt + (1800 - pin.age) * 1000;
+        if (expires <= now || hazards.has(pin.id)) continue;
+        hazards.set(pin.id, { ...pin, expires });
+        if (hazards.size > 64) {
+          const oldest = [...hazards.values()].reduce((a, b) => a.expires < b.expires ? a : b);
+          hazards.delete(oldest.id);
+        }
+      }
       const note = message.note && heardNote(rider, message.note, heldMs);
       if (note) events.push({ kind: "note", rider: rider.id, name: rider.name, note });
       // It comes only in some messages, and is never withdrawn.
@@ -102,6 +112,7 @@ export function createRoster() {
     // Also one that was called off: its `at` is null, and friends who haven't heard still have to.
     get meet() { return meet; },
     get plan() { return plan; },
+    get hazards() { return [...hazards.values()]; },
 
     // This page's rider set or called off the meeting point. It must beat one from a clock that runs ahead.
     setMeet(at, by, stamp) {
@@ -110,6 +121,7 @@ export function createRoster() {
     },
 
     prune(now) {
+      for (const [id, pin] of hazards) if (pin.expires <= now) hazards.delete(id);
       for (const [id, { heardAt }] of known) if (now - heardAt >= FORGET_MS) known.delete(id);
     },
   };

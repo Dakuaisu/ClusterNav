@@ -8,6 +8,13 @@ import { createSockets, createTime } from "./support/fakes.js";
 let count = 0;
 const sealed = () => toBase64(new Uint8Array(30).fill(++count));
 
+test("a failed goodbye still closes the socket", () => {
+  const c = client().online();
+  c.sockets.last.send = () => { throw new Error("connection lost"); };
+  c.transport.stop(sealed());
+  assert.equal(c.sockets.last.closedWith, 1000);
+});
+
 function client() {
   const time = createTime(), sockets = createSockets(), seen = [], c = { time, sockets, seen, visible: true };
   const note = (kind) => (value) => seen.push(value === undefined ? kind : `${kind} ${value.kind ?? value}`);

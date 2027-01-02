@@ -124,7 +124,9 @@ export function createTransport({ url, now, timers, WebSocketImpl, isVisible, on
     stop(goodbye) {
       const wasOnline = state === "online", last = letGo();
       state = "stopped";
-      if (wasOnline && goodbye) last.send(goodbye);
+      if (wasOnline && goodbye) {
+        try { last.send(goodbye); } catch { /* The connection has already gone. */ }
+      }
       last?.close(1000);
     },
   };
