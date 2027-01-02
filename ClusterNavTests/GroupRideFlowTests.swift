@@ -37,6 +37,26 @@ struct GroupRideFlowTests {
                                            speed: speed, course: 0))
     }
 
+    @Test(arguments: [true, false]) func aPoorPositionDoesNotLoseACallForHelp(old: Bool) throws {
+        try joinBoth()
+        let sample = LocationSample(coordinate: start, horizontalAccuracy: old ? 5 : 10_001,
+                                    timestamp: me.clock.wallNow.addingTimeInterval(old ? -86_401 : 0))
+        me.model.group.moved(to: sample)
+        me.model.group.say(.help)
+        #expect(friend.model.group.someoneNeedsHelp)
+    }
+
+    @Test func aRestartWithAnEarlierClockCanStillBeHeard() throws {
+        try joinBoth()
+        me.clock.advance(by: .seconds(120))
+        me.model.group.say(.fuel)
+        me.groupTransport.drop()
+        let restarted = RideHarness(storage: me.storage, defaults: me.defaults, relay: relay)
+        restarted.model.rejoinGroup()
+        restarted.model.group.say(.help)
+        #expect(friend.model.group.someoneNeedsHelp)
+    }
+
     private func wait(_ seconds: Int) {
         for _ in 0..<seconds {
             me.timers.advance(by: .seconds(1))
@@ -185,6 +205,7 @@ struct GroupRideFlowTests {
             let marker = layer.view(for: candidate)
             #expect((marker.annotation as AnyObject?) === candidate && candidate.title != nil)
             #expect(marker.image != nil)
+            #expect(marker.bounds.width >= 44 && marker.bounds.height >= 44)
             #expect(marker.canShowCallout)
         }
         layer.showHazards([])

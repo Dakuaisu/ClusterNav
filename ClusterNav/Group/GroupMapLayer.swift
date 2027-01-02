@@ -247,10 +247,11 @@ final class GroupMapLayer: UIView {
         }
         view.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .bold))
         view.tintColor = .white
-        view.frame = CGRect(x: 0, y: 0, width: 36, height: 36)
+        view.contentMode = .center
+        view.bounds.size = CGSize(width: 44, height: 44)
         view.backgroundColor = .systemOrange
-        view.layer.cornerRadius = 18
-        view.centerOffset = CGPoint(x: 0, y: -18)
+        view.layer.cornerRadius = 22
+        view.centerOffset = CGPoint(x: 0, y: -22)
         view.displayPriority = .required
         view.canShowCallout = true
         view.isAccessibilityElement = true
@@ -266,6 +267,11 @@ final class GroupMapLayer: UIView {
         layoutEdges()
     }
 
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        layoutEdges()
+    }
+
     func layoutEdges() {
         guard let map, bounds.width > 0 else { return }
         let free = map.bounds.inset(by: map.layoutMargins).insetBy(dx: 4, dy: 4)
@@ -275,7 +281,7 @@ final class GroupMapLayer: UIView {
             if let from = Coordinate(latitude: middle.latitude, longitude: middle.longitude) {
                 for friend in friends.values.sorted(by: { $0.marker.slot < $1.marker.slot }) {
                     let point = map.convert(friend.coordinate, toPointTo: map)
-                    if free.contains(point) { continue }
+                    if free.contains(point), map.camera.pitch == 0 || map.visibleMapRect.contains(MKMapPoint(friend.coordinate)) { continue }
                     // By bearing, because a tilted map places points behind the camera wrongly.
                     let angle = (from.bearing(to: friend.marker.coordinate) - map.camera.heading) * .pi / 180
                     if let index = wanted.firstIndex(where: { $0.markers.contains { $0.coordinate == friend.marker.coordinate } }) {
@@ -300,6 +306,7 @@ final class GroupMapLayer: UIView {
             guard let marker = item.markers.first else { continue }
             let button = edges[marker.id] ?? makeEdge(marker.id)
             button.backgroundColor = marker.stale ? .systemGray : GroupPalette.uiColor(marker.slot)
+            button.viewWithTag(2)?.tintColor = button.backgroundColor == .systemYellow ? .black : .white
             button.center = item.centre
             button.viewWithTag(2)?.transform = CGAffineTransform(rotationAngle: item.angle)
             if item.markers.count == 1 {
@@ -352,6 +359,7 @@ final class GroupMapLayer: UIView {
         name.font = .systemFont(ofSize: 11, weight: .bold)
         name.textAlignment = .center
         name.textColor = .white
+        name.backgroundColor = UIColor.black.withAlphaComponent(0.7)
         name.lineBreakMode = .byTruncatingTail
         name.shadowColor = .black
         name.shadowOffset = CGSize(width: 0, height: 1)

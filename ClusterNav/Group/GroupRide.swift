@@ -37,6 +37,7 @@ final class GroupRide {
         var role: GroupMessage.Role?
         /// The relay has let this rider in. Older versions didn't write that down.
         var wasAdmitted: Bool?
+        var reservedThrough: Int64?
     }
 
     private(set) var membership: Membership?
@@ -296,7 +297,7 @@ final class GroupRide {
         admitted = false
         endsAt = clock.now + .seconds(Self.lifetime - max(clock.wallNow.timeIntervalSince(new.joinedAt), 0))
         // Friends have heard nothing from a new rider yet, so a clock that was ahead before doesn't matter any more.
-        if new.rider != lastRider { lastStamp = 0 }
+        if new.rider != lastRider { lastStamp = new.reservedThrough ?? 0 }
         lastRider = new.rider
         offered = nil
         rejoinable = nil
@@ -319,7 +320,7 @@ final class GroupRide {
         // Dated by the phone's clock as it is now, which may have been corrected since.
         rejoinable = left <= 0 ? nil : Membership(invite: membership.invite, rider: membership.rider,
                                                   joinedAt: clock.wallNow.addingTimeInterval(left - Self.lifetime),
-                                                  role: membership.role, wasAdmitted: membership.wasAdmitted)
+                                                  role: membership.role, wasAdmitted: membership.wasAdmitted, reservedThrough: lastStamp)
         if let rejoinable { try? file.replace(with: rejoinable) }
         tick?.cancel()
         retry?.cancel()
@@ -435,13 +436,19 @@ final class GroupRide {
 
     private func stamp() -> Int64 {
         lastStamp = max(Int64(clock.wallNow.timeIntervalSince1970 * 1_000), lastStamp + 1)
+        // Reserve a minute ahead so a restart cannot repeat a stamp, without writing on every fix.
+        if lastStamp > (membership?.reservedThrough ?? 0) {
+            change { $0.reservedThrough = lastStamp + 60_000 }
+        }
         return lastStamp
     }
 
     private func message(leaving: Bool? = nil) -> GroupMessage {
-        let current = position.map {
-            GroupMessage.Position(at: $0.coordinate, accuracy: max($0.horizontalAccuracy, 0), speed: $0.speed, course: $0.course,
-                                  age: max(clock.wallNow.timeIntervalSince($0.timestamp), 0))
+        let current = position.flatMap { sample -> GroupMessage.Position? in
+            let age = max(clock.wallNow.timeIntervalSince(sample.timestamp), 0)
+            guard (0...10_000).contains(sample.horizontalAccuracy), (0...86_400).contains(age) else { return nil }
+            return GroupMessage.Position(at: sample.coordinate, accuracy: sample.horizontalAccuracy,
+                                         speed: sample.speed, course: sample.course, age: age)
         }
         forgetOldNote()
         markedHazards.removeAll { clock.now.duration(since: $0.markedAt) >= .seconds(1_800) }
