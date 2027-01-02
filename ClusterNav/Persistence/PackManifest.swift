@@ -119,40 +119,51 @@ struct PackFolder: Sendable {
     }
 
     func readList(_ region: String, _ build: String) -> Listed? {
-        guard let text = try? String(contentsOf: list(region, build), encoding: .utf8) else { return nil }
+        guard let text = try? String(contentsOf: list(region, build), encoding: .utf8), text.last == "\n" else { return nil }
         var listed = Listed()
         for line in text.split(separator: "\n") {
             let parts = line.split(separator: "\t")
-            if parts.count == 2, let bytes = Int(parts[1]) { listed.tiles[String(parts[0])] = bytes }
+            guard parts.count == 2, let bytes = Int(parts[1]), bytes >= 0,
+                  parts[0].wholeMatch(of: /[0-2](\/[0-9]{3}){2,3}\.gph/) != nil else { return nil }
+            listed.tiles[String(parts[0])] = bytes
         }
-        return listed
+        return listed.tiles.isEmpty ? nil : listed
     }
 
     /// Moves what was unpacked in among the tiles of the other regions. A tile that is there already is the same one: names
     /// and bytes come from one build.
     func install(_ tiles: [TileArchive.Tile], of region: String, _ build: String) throws {
         let staged = staging(region, build), all = self.tiles(build)
+        var moved: [URL] = []
+        defer {
+            moved.forEach(Self.delete)
+            Self.delete(staged)
+        }
         for tile in tiles {
             let place = all.appending(path: tile.path), from = staged.appending(path: tile.path)
             if Self.size(place) == tile.bytes { continue }
             try make(place.deletingLastPathComponent())
-            Self.delete(place)
             try FileManager.default.moveItem(at: from, to: place)
+            moved.append(place)
         }
         let list = list(region, build)
         try Data(tiles.map { "\($0.path)\t\($0.bytes)\n" }.joined().utf8).write(to: list, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         try? RecordIO.real.excludeFromBackup(list)
-        Self.delete(staged)
+        moved.removeAll()
     }
 
     /// The tiles that no other region of the build needs. The list goes first: without it they count as no region's.
     func remove(_ region: String, _ build: String) {
-        guard let mine = readList(region, build) else { return }
+        guard let mine = readList(region, build),
+              let names = try? FileManager.default.contentsOfDirectory(atPath: self.build(build).path) else { return }
+        var needed: Set<String> = []
+        for name in names where name.hasSuffix(".list") && name != "\(region).list" {
+            guard let other = readList(String(name.dropLast(5)), build) else { return }
+            needed.formUnion(other.tiles.keys)
+        }
         Self.delete(list(region, build))
         guard !FileManager.default.fileExists(atPath: list(region, build).path) else { return }
-        let others = Self.names(in: self.build(build)).filter { $0.hasSuffix(".list") }.compactMap { readList(String($0.dropLast(5)), build) }
-        if others.isEmpty { return Self.delete(self.build(build)) }
-        let needed = Set(others.flatMap(\.tiles.keys))
+        if needed.isEmpty { return Self.delete(self.build(build)) }
         for tile in mine.tiles.keys where !needed.contains(tile) { Self.delete(tiles(build).appending(path: tile)) }
     }
 
