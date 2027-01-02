@@ -359,8 +359,12 @@ public final class GuidanceEngine {
                onward.offset <= fix.horizontalAccuracy + 5, onward.offset < fit.offset {
                 return onward
             }
-            if fit.along - progressMetres < 0.01 {
-                if let reached = nearest(progressMetres, progressMetres + reach), reached.offset + fix.horizontalAccuracy < fit.offset {
+            let drifting = fix.course != nil && fit.offset > fix.horizontalAccuracy + 5
+            if fit.along - progressMetres < 0.01 || drifting {
+                // While the start still fits, a gap alone is not evidence of completing a loop.
+                let nearStart = closesAtStart && progressMetres < configuration.searchAheadMetres && fit.offset <= tolerance
+                let window = nearStart || fit.along - progressMetres >= 0.01 ? min(reach, configuration.searchAheadMetres) : reach
+                if let reached = nearest(progressMetres, progressMetres + window), reached.offset + fix.horizontalAccuracy < fit.offset {
                     fit = reached
                 }
             }
