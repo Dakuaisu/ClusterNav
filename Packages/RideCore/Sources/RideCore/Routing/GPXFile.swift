@@ -128,9 +128,9 @@ public struct GPXFile: Sendable, Equatable {
         for part in parts.dropLast() { starts.append((starts.last ?? 0) + part.count) }
         let steps = zip(line, line.dropFirst()).map { $0.distance(to: $1) }
         let distance = steps.reduce(0, +)
-        guard distance >= 100 else { throw .noLine }
         // Where the recording was paused there is no road to draw, however far the next part is.
         let jumps = starts.reduce(0) { $0 + steps[$1 - 1] }
+        guard distance - jumps >= 100 else { throw .noLine }
         guard distance - jumps <= maxAverageSpacingMetres * Double(max(steps.count - starts.count, 1)) else { throw .tooSparse }
         var seconds: Double?
         let times = raw.compactMap(\.time)
@@ -153,7 +153,8 @@ public struct GPXFile: Sendable, Equatable {
                 var kept: [Coordinate] = []
                 for point in points where kept.last.map({ $0.distance(to: point) >= spacing }) ?? true { kept.append(point) }
                 // The end counts, but not instead of the last bend before it.
-                if let end = points.last, kept.count > 1, let last = kept.last, last != end {
+                if let end = points.last, let last = kept.last, last != end,
+                   kept.count > 1 || last.distance(to: end) >= minimumSpacingMetres {
                     if last.distance(to: end) < minimumSpacingMetres { kept[kept.count - 1] = end } else { kept.append(end) }
                 }
                 return kept

@@ -100,9 +100,9 @@ public struct RouteLine: Sendable, Equatable {
     public func route(from start: Double, leadIn: PlannedRoute? = nil, drivingSide: DrivingSide) -> PlannedRoute {
         var steps = leadIn?.steps ?? []
         // The way to the line is a route already, and it ends where the line is met.
-        let along = min(start, steps.isEmpty ? lastStart : length)
+        let along = min(max(start, 0), steps.isEmpty ? lastStart : length)
         // Its last instruction announces an arrival, but the ride carries on along the line.
-        if let last = steps.indices.last { steps[last].forgetManeuver() }
+        if let last = steps.lastIndex(where: { !$0.points.isEmpty }) { steps[last].forgetManeuver() }
         var from = along
         for corner in corners(drivingSide: drivingSide) where corner.along > along + 10 {
             steps.append(PlannedStep(points: slice(from, corner.along), instructions: corner.instructions,
@@ -116,13 +116,13 @@ public struct RouteLine: Sendable, Equatable {
 
     /// What is left of `route`, whose line this is, from `along`: maneuvers already passed are gone.
     public func remainder(of route: PlannedRoute, from start: Double) -> PlannedRoute {
-        let along = min(start, lastStart)
+        let along = min(max(start, 0), lastStart)
         var steps: [PlannedStep] = []
         var first = 0
-        for (i, step) in route.steps.enumerated() where !step.points.isEmpty {
+        for step in route.steps where !step.points.isEmpty {
             let end = first + step.points.count
             defer { first = end }
-            guard end <= alongs.count, alongs[end - 1] > along + 1 || i == route.steps.count - 1 else { continue }
+            guard end <= alongs.count, alongs[end - 1] > along + 1 || end == alongs.count else { continue }
             var kept = step
             if alongs[first] < along {
                 kept.points = [point(at: along)] + (first..<end).filter { alongs[$0] > along }.map { points[$0] }
@@ -194,8 +194,11 @@ public struct RouteLine: Sendable, Equatable {
     private func rings(_ circulation: Double) -> [(entry: Double, exit: Double)] {
         let step = 5.0, places = polyline.positions(every: step)
         guard places.count > 6 else { return [] }
-        let ways = (1..<(places.count - 1)).map { RoutePolyline.bearing(from: places[$0 - 1], to: places[$0 + 1]) ?? 0 }
-        let turns = zip(ways, ways.dropFirst()).map { RoutePolyline.turn(from: $0, to: $1) * circulation }
+        let ways = (1..<(places.count - 1)).map { RoutePolyline.bearing(from: places[$0 - 1], to: places[$0 + 1]) }
+        let turns = zip(ways, ways.dropFirst()).map { a, b -> Double in
+            guard let a, let b else { return 0 }
+            return RoutePolyline.turn(from: a, to: b) * circulation
+        }
         func swing(from start: Int) -> (end: Int, degrees: Double) {
             var end = start, degrees = 0.0
             while end < turns.count, end - start < 4, turns[end] < -5 {
