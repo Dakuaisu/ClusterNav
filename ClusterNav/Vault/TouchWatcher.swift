@@ -6,25 +6,37 @@ extension View {
     func onAnyTouch(_ action: @escaping @MainActor () -> Void) -> some View { background(TouchWatcher(action: action)) }
 }
 
-private struct TouchWatcher: UIViewRepresentable {
+struct TouchWatcher: UIViewRepresentable {
     let action: @MainActor () -> Void
 
     func makeUIView(context: Context) -> Host { Host() }
-    func updateUIView(_ view: Host, context: Context) { view.watcher.action = action }
-    static func dismantleUIView(_ view: Host, coordinator: ()) { view.watcher.view?.removeGestureRecognizer(view.watcher) }
+    func updateUIView(_ view: Host, context: Context) { view.action = action }
+    static func dismantleUIView(_ view: Host, coordinator: ()) { view.detach() }
 
     final class Host: UIView {
-        let watcher = Watcher()
+        var action: (@MainActor () -> Void)?
+        private weak var watcher: Watcher?
+        func detach() {
+            guard let watcher else { return }
+            watcher.hosts.remove(self)
+            if watcher.hosts.allObjects.isEmpty { watcher.view?.removeGestureRecognizer(watcher) }
+            self.watcher = nil
+        }
+
         override func didMoveToWindow() {
             super.didMoveToWindow()
             isUserInteractionEnabled = false
-            watcher.view?.removeGestureRecognizer(watcher)
-            window?.addGestureRecognizer(watcher)
+            detach()
+            guard let window else { return }
+            let shared = window.gestureRecognizers?.first { $0 is Watcher } as? Watcher ?? Watcher()
+            shared.hosts.add(self)
+            if shared.view == nil { window.addGestureRecognizer(shared) }
+            watcher = shared
         }
     }
 
     final class Watcher: UIGestureRecognizer {
-        var action: (@MainActor () -> Void)?
+        let hosts = NSHashTable<Host>.weakObjects()
 
         init() {
             super.init(target: nil, action: nil)
@@ -32,7 +44,7 @@ private struct TouchWatcher: UIViewRepresentable {
         }
 
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-            action?()
+            hosts.allObjects.first?.action?()
             state = .failed
         }
 
