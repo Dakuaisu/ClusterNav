@@ -6,6 +6,12 @@ struct BikeView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scanned = false
+    @State private var lastStatusChoice: (bike: UUID, profile: GeneralStatusProfile)?
+
+    private var lastStatusProfile: GeneralStatusProfile? {
+        guard let lastStatusChoice, lastStatusChoice.bike == model.bike.rememberedBikeID else { return nil }
+        return lastStatusChoice.profile
+    }
 
     private var selectedBike: DiscoveredBike? {
         model.bike.discovered.first { $0.id == model.bike.rememberedBikeID }
@@ -156,11 +162,18 @@ struct BikeView: View {
                     }
                 }
 
-                if model.bike.rememberedBikeID != nil, model.bike.profile.id == .bajajOTC,
-                   !model.bike.hasColourScreen || model.statusProfile != nil {
+                if let bike = model.bike.rememberedBikeID, model.bike.profile.id == .bajajOTC,
+                   !model.bike.hasColourScreen || model.statusProfile != nil || lastStatusProfile != nil {
                     Section {
                         Toggle("Phone battery and network on the dashboard", isOn: Binding(get: { model.statusProfile != nil },
-                                                                              set: { model.setStatusProfile($0 ? .legacy55 : nil) }))
+                                                                               set: { enabled in
+                                                                                   if enabled {
+                                                                                       model.setStatusProfile(lastStatusProfile ?? .legacy55)
+                                                                                   } else {
+                                                                                       lastStatusChoice = model.statusProfile.map { (bike, $0) }
+                                                                                       model.setStatusProfile(nil)
+                                                                                   }
+                                                                               }))
                             .accessibilityIdentifier("phoneStatusToggle")
                     } footer: {
                         Text("Turn it off if the dashboard shows it wrongly or keeps disconnecting. iOS doesn't tell apps how strong the signal is, so the bars show the kind of network: four for 4G and 5G, two for 3G, one for 2G and none without internet.")
@@ -289,7 +302,9 @@ struct BikeView: View {
     private func checkStatus(_ report: BikeCapabilityReport) -> String {
         let info = Bundle.main.infoDictionary ?? [:]
         let appVersion = "\(info["CFBundleShortVersionString"] as? String ?? "?") (\(info["CFBundleVersion"] as? String ?? "?"))"
-        return report.isCurrent(statusProfile: model.statusProfile) && report.appVersion == appVersion
+        let sameDashboard = report.dashboard == nil || report.dashboard == model.bike.profile.id.rawValue
+        let sameModel = report.model == nil || report.model == model.bike.checkedModel
+        return sameDashboard && sameModel && report.isCurrent(statusProfile: model.statusProfile) && report.appVersion == appVersion
             ? report.verdict : "Out of date - check again"
     }
 
@@ -306,6 +321,7 @@ struct BikeView: View {
         case .reconnecting:
             ProgressView()
             Button("Scan for another bike") { model.bike.scan() }
+                .buttonStyle(.borderless)
                 .accessibilityIdentifier("scanButton")
         case .unavailable(.unauthorized):
             if CBManager.authorization != .restricted {
@@ -334,6 +350,7 @@ struct BikeView: View {
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 Button("Scan for another bike") { model.bike.scan() }
+                    .buttonStyle(.borderless)
                     .accessibilityIdentifier("scanButton")
             } else {
                 Button {
@@ -398,6 +415,7 @@ struct PodCodeEntry: View {
                 .accessibilityIdentifier("podPairButton")
             }
             Button("Cancel pairing") { code = ""; model.bike.disconnect() }
+                .buttonStyle(.borderless)
         }
         .padding(.vertical, 8)
     }
