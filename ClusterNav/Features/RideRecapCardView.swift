@@ -22,8 +22,10 @@ struct RideCard: Sendable, Equatable {
         // The phone's clock may have been set back during the ride.
         time = track.endedAt.flatMap { $0 > track.startedAt ? Format.duration($0.timeIntervalSince(track.startedAt)) : nil } ?? "--"
         average = track.speedSummary.averageKmh.map { String(format: "%.0f km/h", $0) }
-        let heights = track.segments.flatMap { $0 }.map { (coordinate: $0.coordinate, elevation: $0.reliableAltitude) }
-        climb = ElevationProfile(heights, noiseMetres: 10).map { Format.metres($0.ascent) }
+        let ascents = track.segments.compactMap { segment in
+            ElevationProfile(segment.map { ($0.coordinate, $0.reliableAltitude) }, noiseMetres: 10)?.ascent
+        }
+        climb = ascents.isEmpty ? nil : Format.metres(ascents.reduce(0, +))
         shape = Self.shape((hidingEnds ? track.hidingEnds() : track).segments.map { $0.map(\.coordinate) })
     }
 
@@ -103,10 +105,16 @@ struct RideRecapCardView: View {
 
     @MainActor
     static func picture(_ card: RideCard, encode: @escaping @Sendable (UIImage) -> Data? = { $0.pngData() }) async -> Data? {
+        await renderedPicture(card, encode: encode)?.data
+    }
+
+    @MainActor
+    static func renderedPicture(_ card: RideCard, encode: @escaping @Sendable (UIImage) -> Data? = { $0.pngData() }) async -> (data: Data, image: UIImage)? {
         let renderer = ImageRenderer(content: RideRecapCardView(card: card).environment(\.dynamicTypeSize, .large))
         renderer.scale = 3
         guard let image = renderer.uiImage else { return nil }
-        return await Task.detached(priority: .userInitiated) { encode(image) }.value
+        guard let data = await Task.detached(priority: .userInitiated, operation: { encode(image) }).value else { return nil }
+        return (data, image)
     }
 }
 
@@ -123,7 +131,7 @@ struct RideRecapCardSheet: View {
     @Environment(\.dismiss) private var dismiss
     let track: RideTrack
     @State private var hideEnds = true
-    @State private var ready: (hidesEnds: Bool, card: RideCard, picture: Data?)?
+    @State private var ready: (hidesEnds: Bool, card: RideCard, picture: (data: Data, image: UIImage)?)?
     @State private var width = RideRecapCardView.size.width
     @State private var attempt = 0
 
@@ -163,8 +171,8 @@ struct RideRecapCardSheet: View {
                         .font(.footnote).foregroundStyle(.secondary)
                     if let ready, ready.hidesEnds == hideEnds {
                         if let picture = ready.picture {
-                            ShareLink(item: RideCardPicture(data: picture),
-                                      preview: SharePreview("Ride", image: Image(uiImage: UIImage(data: picture) ?? UIImage()))) {
+                            ShareLink(item: RideCardPicture(data: picture.data),
+                                      preview: SharePreview("Ride", image: Image(uiImage: picture.image))) {
                                 Label("Share picture", systemImage: "square.and.arrow.up")
                             }
                             .buttonStyle(PrimaryButtonStyle())
@@ -187,7 +195,7 @@ struct RideRecapCardSheet: View {
                 let hidesEnds = hideEnds
                 let card = await Task.detached(priority: .userInitiated) { [track] in RideCard(track, hidingEnds: hidesEnds) }.value
                 guard !Task.isCancelled else { return }
-                let picture = await RideRecapCardView.picture(card)
+                let picture = await RideRecapCardView.renderedPicture(card)
                 guard !Task.isCancelled else { return }
                 ready = (hidesEnds, card, picture)
             }
