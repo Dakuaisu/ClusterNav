@@ -324,7 +324,7 @@ final class BikeSetupModel {
 
     func observeArrow(_ observation: SetupObservation) {
         report.arrowAppeared = observation
-        if observation != .pass { report.stopFrameVisual = .inconclusive }
+        if observation != .pass, report.stopFrameVisual == .notRun { report.stopFrameVisual = .inconclusive }
     }
 
     /// Step two, only after the rider saw the arrow: turn navigation off.
