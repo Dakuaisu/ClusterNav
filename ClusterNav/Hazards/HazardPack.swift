@@ -22,6 +22,15 @@ struct HazardBounds: Sendable, Equatable {
         guard (south...north).contains(point.latitude) else { return false }
         return west <= east ? (west...east).contains(point.longitude) : point.longitude >= west || point.longitude <= east
     }
+
+    var longitudeRanges: [ClosedRange<Double>] {
+        west <= east ? [west...east] : [west...180, -180...east]
+    }
+
+    func intersects(_ other: HazardBounds) -> Bool {
+        guard south <= other.north, north >= other.south else { return false }
+        return longitudeRanges.contains { range in other.longitudeRanges.contains { range.overlaps($0) } }
+    }
 }
 
 enum HazardKind: Int32, Sendable {
@@ -77,6 +86,7 @@ actor HazardPack {
     }
 
     static var hasRTree: Bool { sqlite3_compileoption_used("ENABLE_RTREE") != 0 }
+    static let maximumBytes = 250 * 1_024 * 1_024
     private static let scale = 10_000_000.0
     nonisolated let metadata: HazardPackMetadata
     private let connection: HazardConnection
@@ -86,6 +96,8 @@ actor HazardPack {
         guard url.isFileURL else { throw Failure.unreadable }
         guard let handle = try? FileHandle(forReadingFrom: url) else { throw Failure.unreadable }
         defer { try? handle.close() }
+        guard try handle.seekToEnd() <= UInt64(Self.maximumBytes) else { throw Failure.invalid }
+        try handle.seek(toOffset: 0)
         guard let header = try? handle.read(upToCount: 20), header.count == 20,
               header[18] == 1, header[19] == 1 else { throw Failure.invalid }
         var database: OpaquePointer?
@@ -96,13 +108,23 @@ actor HazardPack {
             throw Failure.unreadable
         }
         do {
-            guard try Self.number("PRAGMA application_id", in: database) == 0x434E4856,
+            sqlite3_limit(database, SQLITE_LIMIT_LENGTH, 64 * 1024)
+            guard sqlite3_exec(database, "PRAGMA trusted_schema=OFF; PRAGMA query_only=ON", nil, nil, nil) == SQLITE_OK,
+                  try Self.number("PRAGMA trusted_schema", in: database) == 0,
+                  try Self.number("PRAGMA application_id", in: database) == 0x434E4856,
                   try Self.number("PRAGMA user_version", in: database) == 1 else { throw Failure.invalid }
+            let tables = """
+            SELECT count(*) FROM pragma_table_list WHERE schema='main' AND
+                ((name='meta' AND type='table') OR (name='hazard' AND type='virtual'))
+            """
+            guard try Self.number(tables, in: database) == 2,
+                  try Self.number("SELECT count(*) FROM sqlite_schema WHERE name='hazard' AND lower(sql) LIKE '%using rtree_i32(%'", in: database) == 1 else { throw Failure.invalid }
             let metadata = try Self.readMetadata(in: database)
             var statement: OpaquePointer?
             let sql = """
                 SELECT id, min_lat, min_lon, kind, bearing, oneway FROM hazard
-                WHERE max_lat >= ?1 AND min_lat <= ?2 AND max_lon >= ?3 AND min_lon <= ?4 LIMIT 200
+                WHERE max_lat >= ?1 AND min_lat <= ?2 AND max_lon >= ?3 AND min_lon <= ?4
+                  AND min_lat = max_lat AND min_lon = max_lon AND kind BETWEEN 1 AND 4
                 """
             guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
                 throw Failure.invalid
@@ -115,26 +137,44 @@ actor HazardPack {
         }
     }
 
-    func hazards(in bounds: HazardBounds) throws -> [HazardRecord] {
-        let longitudeRanges: [(Double, Double)] = bounds.west <= bounds.east
-            ? [(bounds.west, bounds.east)] : [(bounds.west, 180), (-180, bounds.east)]
-        var rows: [HazardRecord] = []
-        for (west, east) in longitudeRanges {
+    func hazards(in bounds: HazardBounds, near rider: Coordinate? = nil) throws -> [HazardRecord] {
+        let mid = (bounds.west + bounds.east) / 2
+        let longitude = bounds.west <= bounds.east ? mid : (mid > 0 ? mid - 180 : mid + 180)
+        guard let centre = rider ?? Coordinate(latitude: (bounds.south + bounds.north) / 2, longitude: longitude) else { throw Failure.invalid }
+        var cameras = Nearest(), breakers = Nearest()
+        for range in bounds.longitudeRanges {
             let statement = connection.query
             defer { sqlite3_reset(statement); sqlite3_clear_bindings(statement) }
             let values = [floor(bounds.south * Self.scale), ceil(bounds.north * Self.scale),
-                          floor(west * Self.scale), ceil(east * Self.scale)]
+                          floor(range.lowerBound * Self.scale), ceil(range.upperBound * Self.scale)]
             for (index, value) in values.enumerated() {
                 guard sqlite3_bind_int64(statement, Int32(index + 1), Int64(value)) == SQLITE_OK else { throw Failure.invalid }
             }
-            while rows.count < 200 {
+            while true {
+                try Task.checkCancellation()
                 let result = sqlite3_step(statement)
                 if result == SQLITE_DONE { break }
                 guard result == SQLITE_ROW else { throw Failure.invalid }
-                if let row = Self.record(from: statement) { rows.append(row) }
+                guard let row = Self.record(from: statement) else { continue }
+                if row.kind == .speedCamera { cameras.add(row, near: centre) }
+                else { breakers.add(row, near: centre) }
             }
         }
-        return rows
+        return (cameras.closest() + breakers.closest()).sorted { $0.distance < $1.distance }.map(\.record)
+    }
+
+    private struct Nearest {
+        typealias Match = (record: HazardRecord, distance: Double)
+        private var matches: [Match] = []
+
+        mutating func add(_ record: HazardRecord, near centre: Coordinate) {
+            matches.append((record, centre.distance(to: record.at)))
+            if matches.count == 400 { matches = closest() }
+        }
+
+        func closest() -> [Match] {
+            Array(matches.sorted { $0.distance < $1.distance }.prefix(200))
+        }
     }
 
     private static func record(from statement: OpaquePointer) -> HazardRecord? {
@@ -160,16 +200,20 @@ actor HazardPack {
 
     private static func readMetadata(in database: OpaquePointer) throws -> HazardPackMetadata {
         var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(database, "SELECT key,value FROM meta", -1, &statement, nil) == SQLITE_OK,
+        guard sqlite3_prepare_v2(database, "SELECT key,value FROM meta LIMIT 33", -1, &statement, nil) == SQLITE_OK,
               let statement else { throw Failure.invalid }
         defer { sqlite3_finalize(statement) }
         var values: [String: String] = [:]
         while true {
             let result = sqlite3_step(statement)
             if result == SQLITE_DONE { break }
-            guard result == SQLITE_ROW, let key = sqlite3_column_text(statement, 0),
+            guard result == SQLITE_ROW, values.count < 32,
+                  sqlite3_column_type(statement, 0) == SQLITE_TEXT, sqlite3_column_type(statement, 1) == SQLITE_TEXT,
+                  let key = sqlite3_column_text(statement, 0),
                   let value = sqlite3_column_text(statement, 1) else { throw Failure.invalid }
-            values[String(cString: key)] = String(cString: value)
+            let name = String(cString: key)
+            guard values[name] == nil else { throw Failure.invalid }
+            values[name] = String(cString: value)
         }
         guard values["format"] == "clusternav-hazards", let region = values["region"], !region.isEmpty,
               let source = values["source"], !source.isEmpty, let sourceDate = values["source_date"], !sourceDate.isEmpty,

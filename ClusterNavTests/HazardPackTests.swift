@@ -6,6 +6,38 @@ import Testing
 
 @MainActor
 struct HazardPackTests {
+    @Test func metadataMustBeABoundedTable() throws {
+        let view = try fixture(), many = try fixture()
+        try change("ALTER TABLE meta RENAME TO original; CREATE VIEW meta AS SELECT * FROM original", in: view)
+        try change((1...33).map { "INSERT INTO meta(key,value) VALUES('extra\($0)','x');" }.joined(), in: many)
+        #expect(throws: HazardPack.Failure.self) { try HazardPack(url: view) }
+        #expect(throws: HazardPack.Failure.self) { try HazardPack(url: many) }
+    }
+
+    @Test func denseBreakersDoNotCrowdOutNearbyCameras() async throws {
+        let url = try fixture()
+        try change("DELETE FROM hazard;" + (1...250).map { id in
+            "INSERT INTO hazard(id,min_lat,max_lat,min_lon,max_lon,kind,bearing,oneway) VALUES(\(id),0,0,100000,100000,2,NULL,0);"
+        }.joined() + "INSERT INTO hazard(id,min_lat,max_lat,min_lon,max_lon,kind,bearing,oneway) VALUES(300,0,0,0,0,1,NULL,0)", in: url)
+        let box = try #require(HazardBounds(south: -0.02, west: -0.02, north: 0.02, east: 0.02))
+        let pack = try HazardPack(url: url)
+        let rows = try await pack.hazards(in: box)
+        #expect(rows.first?.id == 300 && rows.count == 201)
+    }
+
+    @Test func aHazardViewIsNotAnRTree() throws {
+        let url = try fixture()
+        try change("ALTER TABLE hazard RENAME TO original; CREATE VIEW hazard AS SELECT * FROM original", in: url)
+        #expect(throws: HazardPack.Failure.self) { try HazardPack(url: url) }
+    }
+
+    @Test func intersectionWrapsAtTheDateLine() throws {
+        let crossing = try #require(HazardBounds(south: -1, west: 179, north: 1, east: -179))
+        let west = try #require(HazardBounds(south: 0, west: -180, north: 2, east: -179.5))
+        let other = try #require(HazardBounds(south: 0, west: -10, north: 1, east: 10))
+        #expect(crossing.intersects(west) && west.intersects(crossing) && !other.intersects(crossing))
+    }
+
     private func file(_ name: String) throws -> URL {
         let directory = TestStorage.directory()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
