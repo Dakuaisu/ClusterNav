@@ -28,13 +28,15 @@ final class PlaceSearch: NSObject {
 
     @ObservationIgnored private(set) var completer = MKLocalSearchCompleter()
     @ObservationIgnored private var completions: [MKLocalSearchCompletion] = []
-    @ObservationIgnored private let locationManager = CLLocationManager()
+    private static let locationManager = CLLocationManager()
+    @ObservationIgnored private let timers: RideTimers
+    @ObservationIgnored private var queryTimer: TimerToken?
+    @ObservationIgnored private var resolutionTimer: TimerToken?
     @ObservationIgnored private var resolution: (id: UUID, cancel: () -> Void)?
 
-    override init() {
+    init(timers: RideTimers = SystemRideTimers()) {
+        self.timers = timers
         super.init()
-        completer.delegate = self
-        completer.resultTypes = [.pointOfInterest, .address]
     }
 
     func clear() {
@@ -49,10 +51,10 @@ final class PlaceSearch: NSObject {
     func resolve(_ suggestion: Suggestion, whenFound: @escaping @MainActor (Coordinate, String) -> Void) {
         guard let index = Self.index(of: suggestion, in: completions.map { ($0.title, $0.subtitle) }) else { return }
         let search = MKLocalSearch(request: MKLocalSearch.Request(completion: completions[index]))
-        resolve(title: suggestion.title, start: { reply in
-            search.start { response, _ in
+        resolveResult(title: suggestion.title, start: { reply in
+            search.start { response, error in
                 // MapKit guarantees this callback on the main queue.
-                MainActor.assumeIsolated { reply(response?.mapItems.first) }
+                MainActor.assumeIsolated { reply(response?.mapItems.first, error) }
             }
         }, cancel: search.cancel, completion: whenFound)
     }
@@ -66,15 +68,27 @@ final class PlaceSearch: NSObject {
 
     func resolve(title: String, start: (@escaping @MainActor (MKMapItem?) -> Void) -> Void,
                  cancel: @escaping () -> Void, completion: @escaping @MainActor (Coordinate, String) -> Void) {
+        resolveResult(title: title, start: { reply in start { reply($0, nil) } }, cancel: cancel, completion: completion)
+    }
+
+    private func resolveResult(title: String, start: (@escaping @MainActor (MKMapItem?, Error?) -> Void) -> Void,
+                               cancel: @escaping () -> Void, completion: @escaping @MainActor (Coordinate, String) -> Void) {
         cancelResolution()
         let id = UUID()
         resolution = (id, cancel)
         isResolving = true
         errorMessage = nil
-        start { [weak self] item in
+        resolutionTimer = timers.schedule(after: .seconds(15)) { [weak self] in
+            guard let self, resolution?.id == id else { return }
+            cancelResolution()
+            errorMessage = Self.message(for: URLError(.timedOut))
+        }
+        start { [weak self] item, error in
             guard let self, self.resolution?.id == id else { return }
+            self.resolutionTimer?.cancel()
             self.resolution = nil
             self.isResolving = false
+            if let error { return self.errorMessage = Self.message(for: error) }
             guard let point = item.map(Self.coordinate),
                   let coordinate = Coordinate(latitude: point.latitude, longitude: point.longitude) else {
                 self.errorMessage = "Couldn't find that place. Try another result."
@@ -87,13 +101,17 @@ final class PlaceSearch: NSObject {
     static func first(_ name: String) async -> Favourite? {
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = name
-        if let region = region(around: CLLocationManager().location) { request.region = region }
-        guard let item = try? await MKLocalSearch(request: request).start().mapItems.first else { return nil }
+        if let region = region(around: locationManager.location) { request.region = region }
+        let search = MKLocalSearch(request: request)
+        let timeout = SystemRideTimers().schedule(after: .seconds(15)) { search.cancel() }
+        defer { timeout.cancel() }
+        guard !Task.isCancelled, let item = try? await search.start().mapItems.first, !Task.isCancelled else { return nil }
         let point = coordinate(item)
         return Coordinate(latitude: point.latitude, longitude: point.longitude).map { Favourite(label: item.name ?? name, coordinate: $0) }
     }
 
     private func cancelResolution() {
+        resolutionTimer?.cancel()
         guard let resolution else { return }
         self.resolution = nil
         isResolving = false
@@ -109,6 +127,7 @@ final class PlaceSearch: NSObject {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         errorMessage = nil
         cancelResolution()
+        queryTimer?.cancel()
         completer.cancel()
         completer.delegate = nil
         completer.queryFragment = ""
@@ -117,11 +136,22 @@ final class PlaceSearch: NSObject {
         isSearching = false
         hasCompletedSearch = false
         guard trimmed.count >= 2 else { return }
+        isSearching = true
+        queryTimer = timers.schedule(after: .milliseconds(250)) { [weak self] in self?.submit(trimmed) }
+    }
+
+    private func submit(_ trimmed: String) {
         completer = MKLocalSearchCompleter()
         completer.delegate = self
         completer.resultTypes = [.pointOfInterest, .address]
-        if let region = Self.region(around: locationManager.location) { completer.region = region }
-        isSearching = true
+        if let region = Self.region(around: Self.locationManager.location) { completer.region = region }
+        queryTimer = timers.schedule(after: .seconds(15)) { [weak self] in
+            guard let self, isSearching else { return }
+            completer.delegate = nil
+            completer.cancel()
+            isSearching = false
+            errorMessage = Self.message(for: URLError(.timedOut))
+        }
         completer.queryFragment = trimmed
     }
 
@@ -144,6 +174,7 @@ final class PlaceSearch: NSObject {
 
     private func publishResults(from source: ObjectIdentifier) {
         guard source == ObjectIdentifier(completer), !completer.queryFragment.isEmpty else { return }
+        queryTimer?.cancel()
         completions = Array(completer.results.prefix(8))
         suggestions = completions.enumerated().map {
             Suggestion(id: $0.offset, title: $0.element.title, subtitle: $0.element.subtitle)
@@ -166,11 +197,12 @@ extension PlaceSearch: MKLocalSearchCompleterDelegate {
         let nothingFound = (error as? MKError)?.code == .placemarkNotFound
         MainActor.assumeIsolated {
             guard source == ObjectIdentifier(self.completer), !self.completer.queryFragment.isEmpty else { return }
+            queryTimer?.cancel()
             suggestions = []
             completions = []
             isSearching = false
             hasCompletedSearch = nothingFound
-            errorMessage = hasCompletedSearch ? nil : (message ?? "Search cancelled. Try again.")
+            errorMessage = hasCompletedSearch ? nil : message
         }
     }
 }

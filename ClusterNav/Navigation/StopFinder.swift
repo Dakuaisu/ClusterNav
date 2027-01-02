@@ -32,6 +32,29 @@ final class RequestLine {
         startNext()
     }
 
+    func timed(timers: RideTimers = SystemRideTimers(), expired: @escaping () -> Void,
+               start: @escaping (@escaping @MainActor (() -> Void) -> Void) -> () -> Void) {
+        add { done in
+            var live = true
+            var timeout: TimerToken?
+            let cancel = start { answer in
+                guard live else { return }
+                live = false
+                timeout?.cancel()
+                answer()
+                done()
+            }
+            guard live else { return {} }
+            timeout = timers.schedule(after: .seconds(15)) {
+                live = false
+                cancel()
+                expired()
+                done()
+            }
+            return { live = false; timeout?.cancel(); cancel() }
+        }
+    }
+
     func cancel() {
         let stopped = running.values
         (waiting, running) = ([], [:])
@@ -55,28 +78,39 @@ final class RequestLine {
 final class MapKitStopFinder: StopFinderClient {
     private var generation = 0
     private let line = RequestLine(atOnce: 4)
+    private var throttled = false
+
+    func record(_ error: Error?) {
+        if (error as? MKError)?.code == .loadingThrottled { throttled = true }
+    }
 
     func places(_ kind: StopKind, near points: [Coordinate], radius: Double,
                 completion: @escaping @MainActor ([StopCandidate]?) -> Void) {
         let mine = generation
         guard !points.isEmpty else { return completion([]) }
         let tally = Tally(outstanding: points.count)
+        func count(_ found: [StopCandidate]?) {
+            if let found {
+                tally.succeeded = true
+                tally.candidates += found
+            }
+            tally.outstanding -= 1
+            if tally.outstanding == 0 { completion(tally.succeeded ? tally.candidates : nil) }
+        }
         for point in points {
-            line.add { done in
+            line.timed(expired: { count(nil) }) { [self] finish in
+                guard !throttled else { finish { count(nil) }; return {} }
                 let request = MKLocalPointsOfInterestRequest(center: Self.location(point), radius: radius)
                 request.pointOfInterestFilter = MKPointOfInterestFilter(including: Self.categories(kind))
                 let search = MKLocalSearch(request: request)
                 search.start { response, error in
                     let found = Self.found(response?.mapItems, error)
                     MainActor.assumeIsolated {
-                        done()
                         guard mine == self.generation else { return }
-                        if let found {
-                            tally.succeeded = true
-                            tally.candidates += found
+                        finish {
+                            self.record(error)
+                            count(found)
                         }
-                        tally.outstanding -= 1
-                        if tally.outstanding == 0 { completion(tally.succeeded ? tally.candidates : nil) }
                     }
                 }
                 return search.cancel
@@ -87,7 +121,8 @@ final class MapKitStopFinder: StopFinderClient {
     func travelSeconds(from origin: Coordinate, to destination: Coordinate, preferences: RoutePreferences,
                        completion: @escaping @MainActor (Double?) -> Void) {
         let mine = generation
-        line.add { done in
+        line.timed(expired: { completion(nil) }) { [self] finish in
+            guard !throttled else { finish { completion(nil) }; return {} }
             let request = MKDirections.Request()
             request.source = MKMapItem(placemark: MKPlacemark(coordinate: Self.location(origin)))
             request.destination = MKMapItem(placemark: MKPlacemark(coordinate: Self.location(destination)))
@@ -95,11 +130,14 @@ final class MapKitStopFinder: StopFinderClient {
             request.tollPreference = preferences.avoidTolls ? .avoid : .any
             request.highwayPreference = preferences.avoidHighways ? .avoid : .any
             let directions = MKDirections(request: request)
-            directions.calculateETA { response, _ in
+            directions.calculateETA { response, error in
                 let seconds = response?.expectedTravelTime
                 MainActor.assumeIsolated {
-                    done()
-                    if mine == self.generation { completion(seconds) }
+                    guard mine == self.generation else { return }
+                    finish {
+                        self.record(error)
+                        completion(seconds)
+                    }
                 }
             }
             return directions.cancel
@@ -108,6 +146,7 @@ final class MapKitStopFinder: StopFinderClient {
 
     func cancel() {
         generation += 1
+        throttled = false
         line.cancel()
     }
 
@@ -212,6 +251,12 @@ struct LegTravel: Equatable, Sendable {
         request.tollPreference = preferences.avoidTolls ? .avoid : .any
         request.highwayPreference = preferences.avoidHighways ? .avoid : .any
         let reply = LegTravelReply(), directions = LegTravelDirections(request)
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(15))
+            reply.answer(nil)
+            directions.cancel()
+        }
+        defer { timeout.cancel() }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { done in
                 reply.install { done.resume(returning: $0) }

@@ -1,5 +1,6 @@
 import Foundation
 import MapKit
+import RideCore
 import Testing
 @testable import ClusterNav
 
@@ -8,6 +9,8 @@ private final class ScriptedManager: CLLocationManager {
     nonisolated(unsafe) private(set) var starts = 0
     nonisolated(unsafe) private(set) var stops = 0
     override var authorizationStatus: CLAuthorizationStatus { status }
+    nonisolated(unsafe) var precision = CLAccuracyAuthorization.fullAccuracy
+    override var accuracyAuthorization: CLAccuracyAuthorization { precision }
     override func startUpdatingLocation() { starts += 1 }
     override func stopUpdatingLocation() { stops += 1 }
 }
@@ -43,6 +46,9 @@ struct NavigationAdapterAuditTests {
         manager.status = .authorizedWhenInUse
         client.locationManagerDidChangeAuthorization(manager)
         #expect(manager.starts == 2 && refusals == 2, "allowed again in the middle of a ride")
+        manager.precision = .reducedAccuracy
+        client.locationManagerDidChangeAuthorization(manager)
+        #expect(manager.starts == 2 && refusals == 3)
         client.stop()
         client.locationManagerDidChangeAuthorization(manager)
         #expect(manager.starts == 2)
@@ -125,16 +131,25 @@ struct NavigationAdapterAuditTests {
 
     /// MapKit gives no results for the same text twice in a row, even after `cancel()`.
     @Test func clearedTextCanBeSearchedForAgain() {
-        let search = PlaceSearch()
+        let timers = ManualRideTimers(clock: ManualClock())
+        let search = PlaceSearch(timers: timers)
+        let first = search.completer
+        search.query = "Cubbon"
+        timers.advance(by: .milliseconds(200))
         search.query = "Cubbon Park"
+        timers.advance(by: .milliseconds(200))
+        #expect(search.completer === first && first.queryFragment.isEmpty)
+        timers.advance(by: .milliseconds(50))
         #expect(search.completer.queryFragment == "Cubbon Park")
         search.clear()
         #expect(search.completer.queryFragment.isEmpty)
     }
 
     @Test func completionStatesKeepTheQueryAndIgnoreSupersededAnswers() {
-        let search = PlaceSearch()
+        let timers = ManualRideTimers(clock: ManualClock())
+        let search = PlaceSearch(timers: timers)
         search.query = "Unlikely place name"
+        timers.advance(by: .milliseconds(250))
         let first = search.completer
         #expect(search.isSearching && !search.hasCompletedSearch)
         first.cancel()
@@ -143,6 +158,7 @@ struct NavigationAdapterAuditTests {
         #expect(search.query == "Unlikely place name")
 
         search.query = "Another place"
+        timers.advance(by: .milliseconds(250))
         let second = search.completer
         #expect(first !== second && search.isSearching && !search.hasCompletedSearch)
         search.completer(first, didFailWithError: URLError(.notConnectedToInternet))
@@ -150,6 +166,7 @@ struct NavigationAdapterAuditTests {
         search.completer(second, didFailWithError: URLError(.notConnectedToInternet))
         #expect(!search.isSearching && search.errorMessage?.contains("connection") == true)
         search.retry()
+        timers.advance(by: .milliseconds(250))
         #expect(search.query == "Another place" && search.isSearching && search.errorMessage == nil)
         #expect(search.completer !== second)
         search.clear()
@@ -188,8 +205,14 @@ struct NavigationAdapterAuditTests {
     }
 
     @Test func clearingTheTextIsNoFailedSearch() {
-        let search = PlaceSearch()
+        let timers = ManualRideTimers(clock: ManualClock())
+        let search = PlaceSearch(timers: timers)
         search.query = "Cubbon Park"
+        timers.advance(by: .milliseconds(250))
+        search.completer(search.completer, didFailWithError: URLError(.cancelled))
+        #expect(search.errorMessage == nil)
+        search.retry()
+        timers.advance(by: .milliseconds(250))
         search.completer(search.completer, didFailWithError: URLError(.notConnectedToInternet))
         #expect(search.errorMessage != nil)
         search.clear()
@@ -201,6 +224,30 @@ struct NavigationAdapterAuditTests {
         #expect(MapKitStopFinder.found(nil, MKError(.placemarkNotFound)) == [])
         #expect(MapKitStopFinder.found([mapItem(named: "Pump")], nil)?.map(\.name) == ["Pump"])
         #expect(MapKitStopFinder.found(nil, URLError(.notConnectedToInternet)) == nil && MapKitStopFinder.found(nil, MKError(.loadingThrottled)) == nil)
+    }
+
+    @Test func throttlingStopsTheRemainingRequestsInABatch() {
+        let finder = MapKitStopFinder()
+        finder.record(MKError(.loadingThrottled))
+        let here = Coordinate(latitude: 12, longitude: 77)!
+        var answers = 0
+        finder.travelSeconds(from: here, to: here, preferences: RoutePreferences()) { if $0 == nil { answers += 1 } }
+        #expect(answers == 1)
+    }
+
+    @Test func aSilentSearchFreesItsSlotAndIgnoresLateReplies() {
+        let timers = ManualRideTimers(clock: ManualClock())
+        let line = RequestLine(atOnce: 1)
+        var events: [String] = []
+        var late: (@MainActor () -> Void)?
+        line.timed(timers: timers, expired: { events.append("expired") }) { finish in
+            late = { finish { events.append("late") } }
+            return { events.append("cancel") }
+        }
+        line.add { _ in events.append("next"); return {} }
+        timers.advance(by: .seconds(15))
+        late?()
+        #expect(events == ["cancel", "expired", "next"])
     }
 
     @Test func aDirectionIsNamedWhateverTheBearing() {
@@ -223,6 +270,17 @@ struct NavigationAdapterAuditTests {
         offline.onChange = { news.append($0) }
         offline.update(false, nil)
         #expect(news == [true, false, false] && !offline.isOnline)
+    }
+
+    @Test func networkPolicyChangesAreNewsOnTheSameInterface() {
+        let paths = PathConnectivity(watching: false)
+        var news: [Bool] = []
+        paths.onChange = { news.append($0) }
+        paths.update(true, "en0", expensive: true)
+        paths.update(true, "en0", expensive: true, constrained: true)
+        paths.update(true, "en0", expensive: true, constrained: true)
+        #expect(news == [true, true] && paths.isConstrained && paths.isExpensive)
+        #expect(MobileNetwork.technology(for: "missing", lines: ["other": "LTE"]) == "LTE")
     }
 
     /// As Apple answered for a pass closed in winter, an island and the open sea.
