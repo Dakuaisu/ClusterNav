@@ -36,9 +36,7 @@ final class PathConnectivity: Connectivity {
             let network = path.availableInterfaces.first?.name
             let (expensive, constrained) = (path.isExpensive, path.isConstrained)
             MainActor.assumeIsolated {
-                guard let self else { return }
-                (self.isExpensive, self.isConstrained) = (expensive, constrained)
-                self.update(online, network)
+                self?.update(online, network, expensive: expensive, constrained: constrained)
             }
         }
         monitor.start(queue: .main)
@@ -46,9 +44,10 @@ final class PathConnectivity: Connectivity {
 
     deinit { monitor.cancel() }
 
-    func update(_ online: Bool, _ network: String?) {
+    func update(_ online: Bool, _ network: String?, expensive: Bool = false, constrained: Bool = false) {
         // The first answer only names the connection that was assumed anyway.
-        let isNews = online != isOnline || network != self.network && !isFirst
+        let isNews = online != isOnline || network != self.network && !isFirst || expensive != isExpensive || constrained != isConstrained
+        (isExpensive, isConstrained) = (expensive, constrained)
         (isOnline, self.network, isFirst) = (online, network, false)
         if isNews { onChange?(online) }
     }
