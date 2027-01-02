@@ -27,6 +27,7 @@ struct DirectionsQuery: Sendable, Equatable {
     var avoiding: [BlockedRoad] = []
     var curviness: RouteCurviness = .fast
     var prefersPaved = false
+    var localOnly = false
 }
 
 /// A route candidate as plain values, whichever engine found it: MapKit objects never leave their client.
@@ -83,6 +84,7 @@ final class CoreLocationClient: NSObject, LocationClient, CLLocationManagerDeleg
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard manager.accuracyAuthorization == .fullAccuracy else { return }
         let samples = locations.compactMap { location in
             Coordinate(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude).map {
                 LocationSample(coordinate: $0, horizontalAccuracy: location.horizontalAccuracy, timestamp: location.timestamp,
@@ -95,12 +97,14 @@ final class CoreLocationClient: NSObject, LocationClient, CLLocationManagerDeleg
     }
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        let status = manager.authorizationStatus
+        let status = manager.authorizationStatus, reduced = manager.accuracyAuthorization == .reducedAccuracy
         MainActor.assumeIsolated {
             switch status {
             case .denied, .restricted: onAuthorizationDenied?()
             // Allowed again in Settings, perhaps in the middle of a ride.
-            case .authorizedAlways, .authorizedWhenInUse: if isRunning { self.manager.startUpdatingLocation() }
+            case .authorizedAlways, .authorizedWhenInUse:
+                if reduced { onAuthorizationDenied?() }
+                else if isRunning { self.manager.startUpdatingLocation() }
             default: break
             }
         }
@@ -146,14 +150,18 @@ final class MapKitDirectionsClient: DirectionsClient {
             let planned = (response?.routes ?? []).prefix(3).enumerated().map { Self.planned($0.element, id: $0.offset) }
                 .sorted { $0.option.expectedSeconds < $1.option.expectedSeconds }
             let failure = error.map(Self.failure)
-            MainActor.assumeIsolated {
+            Task { @MainActor in
                 guard mine == self.generation else { return }
                 self.directions = nil
-                if planned.isEmpty {
-                    completion(.failure(failure ?? .noRoute))
-                } else {
-                    completion(.success(planned))
-                }
+                guard !planned.isEmpty else { return completion(.failure(failure ?? .noRoute)) }
+                let scored = await Task.detached(priority: .userInitiated) {
+                    planned.map { candidate in
+                        var candidate = candidate
+                        candidate.option.twistiness = Twistiness.score(candidate.route)
+                        return candidate
+                    }
+                }.value
+                if mine == self.generation { completion(.success(scored)) }
             }
         }
     }
@@ -174,7 +182,7 @@ final class MapKitDirectionsClient: DirectionsClient {
         let option = RouteOption(id: id, name: route.name, distanceMetres: route.distance,
                                  expectedSeconds: route.expectedTravelTime,
                                  hasTolls: route.hasTolls, hasHighways: route.hasHighways,
-                                 twistiness: Twistiness.score(planned), source: .apple)
+                                 source: .apple)
         return PlannedCandidate(route: planned,
                                 line: coordinates(route.polyline), option: option)
     }
