@@ -27,7 +27,8 @@ struct HistoryMetrics {
             $0.startedAt <= now && (period == .recent ? $0.startedAt >= firstDay : !archived.contains($0.id))
         }
         let older = period == .allTime ? archive : .init()
-        var longest = older.longestMetres
+        let archivedCount = max(0, older.rides)
+        var longest = archivedCount > 0 ? Self.valid(older.longestMetres) ?? 0 : 0
         var distance = 0.0, duration = 0.0
         var distances = 0, durations = 0, missingDistances = 0, missingTimes = 0
         var elapsedTimes = 0, incompleteTracks = 0
@@ -59,9 +60,9 @@ struct HistoryMetrics {
             }
         }
 
-        rideCount = rides.count + older.rides
-        distanceMetres = distances + older.rides == 0 ? nil : distance + older.metres
-        durationSeconds = durations + older.rides == 0 ? nil : duration + older.seconds
+        rideCount = rides.count + min(archivedCount, Int.max - rides.count)
+        distanceMetres = Self.total(distance, count: distances, archived: archivedCount > 0 ? older.metres : nil)
+        durationSeconds = Self.total(duration, count: durations, archived: archivedCount > 0 ? older.seconds : nil)
         longestMetres = longest > 0 ? longest : nil
         // Tracks outlive summaries, so an archived ride may still have one.
         highestMetres = entries.filter { $0.startedAt <= now && (period == .allTime || $0.startedAt >= firstDay) }
@@ -70,6 +71,11 @@ struct HistoryMetrics {
         missingTimeCount = missingTimes
         elapsedTimeCount = elapsedTimes
         incompleteTrackCount = incompleteTracks
+    }
+
+    private static func total(_ recent: Double, count: Int, archived: Double?) -> Double? {
+        if let archived = valid(archived), let combined = valid(recent + archived) { return combined }
+        return count > 0 ? recent : nil
     }
 
     private static func valid(_ value: Double?) -> Double? {
