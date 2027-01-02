@@ -366,7 +366,7 @@ public final class SessionCoordinator {
     private func record(_ event: ClusterWriteEvent) {
         let outcome: DashboardDelivery
         switch event {
-        case .failed(.status), .timedOut(.status), .rejectedTooLarge(.status, _, _): return
+        case .failed(.status), .rejectedTooLarge(.status, _, _): return
         case .clearAcknowledged: outcome = .clearTransportAcknowledged
         case .clearHandedOff: outcome = .clearHandedOffWithoutResponse
         case .failed, .timedOut, .rejectedTooLarge, .unhealthy: outcome = .deliveryUncertain
@@ -455,7 +455,8 @@ public final class SessionCoordinator {
         if snapshot.state == .active, awaitMeasurementAfterReroute != nil {
             return .clear(.notGuiding(.rerouting))
         }
-        guard clock.now < (snapshot.measurementAt ?? snapshot.observedAt) + configuration.freshness else {
+        let measuredAt = snapshot.measurementAt ?? snapshot.observedAt
+        guard measuredAt <= clock.now, clock.now < measuredAt + configuration.freshness else {
             return .clear(.stale)
         }
 

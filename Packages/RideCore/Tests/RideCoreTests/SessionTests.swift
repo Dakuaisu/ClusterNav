@@ -235,6 +235,25 @@ struct SessionCoordinatorTests {
         #expect(TbtFrameSummary(frame: transport.navigationWrites.last!)?.icon == ClusterIcon.turnRight)
     }
 
+    @Test func futureMeasurementsAreNotGuidance() {
+        let (c, _) = makeCoordinator()
+        c.beginSession(SessionID())
+        var snapshot = active(c)
+        snapshot.measurementAt = clock.now + .milliseconds(1)
+        c.receive(snapshot)
+        #expect(c.intent == .clear(.stale))
+    }
+
+    @Test func aStatusTimeoutStallsGuidanceToo() {
+        let (c, pump) = makeCoordinator(profile: .legacy55)
+        c.linkReady(pump)
+        ack(pump)
+        #expect(pump.inFlightChannel == .status)
+        clock.advance(by: .seconds(5))
+        c.tick()
+        #expect(pump.stalled && c.delivery == .deliveryUncertain)
+    }
+
     @Test func validQuietGuidanceIsResentNotCleared() {
         let (c, pump) = makeCoordinator()
         c.beginSession(SessionID())
