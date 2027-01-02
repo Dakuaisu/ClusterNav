@@ -59,14 +59,23 @@ struct CrashAlertView: View {
                     .accessibilitySortPriority(1)
                 }
                 .onAppear { titleFocused = true }
-                .onChange(of: incident.remainingSeconds) { _, seconds in
-                    if [20, 10, 5].contains(seconds), UIAccessibility.isVoiceOverRunning {
+                .onChange(of: incident.remainingSeconds) { previous, seconds in
+                    if CrashWatch.crossedMilestone(from: previous, to: seconds), UIAccessibility.isVoiceOverRunning {
                         UIAccessibility.post(notification: .announcement, argument: "\(seconds) seconds remaining")
                     }
                 }
             }
         }
         .interactiveDismissDisabled()
+        .alert("Clear the help request?", isPresented: Binding(
+            get: { model.crashWatch.confirmingAllClear != nil },
+            set: { if !$0 { model.crashWatch.confirmingAllClear = nil } }
+        ), presenting: model.crashWatch.confirmingAllClear) { id in
+            Button("I'm OK, tell my group") { model.crashWatch.okay(id, confirmed: true) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("This asks your group to clear the request. The all-clear may not be delivered.")
+        }
         .alert("Call emergency services?", isPresented: $confirmsCall) {
             Button("Call \(model.crashEmergency.details.emergencyNumber)") {
                 openedCallOrMessage = true
@@ -83,7 +92,10 @@ struct CrashAlertView: View {
             Text("This phone is not currently set up to compose a text message.")
         }
         .sheet(isPresented: $showsMessage) {
-            CrashMessageComposer(recipient: model.crashEmergency.details.contactNumber)
+            CrashMessageComposer(recipient: model.crashEmergency.details.contactNumber,
+                                 draft: CrashMessageComposer.draft(fix: model.provider?.lastFix, now: model.clock.now)) { result in
+                if result != .cancelled { openedCallOrMessage = true }
+            }
         }
     }
 
@@ -128,12 +140,13 @@ struct CrashAlertView: View {
             .buttonStyle(.bordered).controlSize(.large)
             .accessibilityIdentifier("crashCallButton")
         Button("Message saved contact") {
-            if MFMessageComposeViewController.canSendText() { openedCallOrMessage = true; showsMessage = true }
+            if MFMessageComposeViewController.canSendText() { showsMessage = true }
             else { messageUnavailable = true }
         }
         .buttonStyle(.bordered).controlSize(.large)
         .disabled(model.crashEmergency.details.contactNumber.isEmpty)
         .accessibilityIdentifier("crashMessageButton")
+        Text("The draft includes your location if available. Check it before sending.").font(.footnote)
         if !model.crashEmergency.details.medicalLine.isEmpty {
             Text("Medical: \(model.crashEmergency.details.medicalLine)").privacySensitive()
         }
