@@ -13,6 +13,7 @@ struct RideRecapDetailView: View {
     @State private var showingExporter = false
     @State private var exportDocument: RideRecapGPXDocument?
     @State private var preparingExport = false
+    @State private var exportRequest: UUID?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var actionError: String?
     @State private var savedRoute: (isSaved: Bool, message: String)?
@@ -24,6 +25,7 @@ struct RideRecapDetailView: View {
 
     /// Everything drawn from the track, worked out once per load rather than per render.
     private struct Recap: Sendable {
+        let revision = UUID()
         let track: RideTrack
         let geometry: RideRecapGeometry
         let speeds: RideTrack.SpeedSummary
@@ -60,7 +62,7 @@ struct RideRecapDetailView: View {
                             Text("No recorded GPS points are available to show on the map.")
                                 .foregroundStyle(.secondary)
                         } else {
-                            RideRecapMap(geometry: geometry)
+                        RideRecapMap(geometry: geometry, revision: recap.revision)
                                 .recapMapInset()
                         }
                         if geometry.segments.count > 1 {
@@ -122,7 +124,7 @@ struct RideRecapDetailView: View {
                             .foregroundStyle(.secondary)
                     }
 
-                    RideRecapCharts(track: track)
+                    RideRecapCharts(track: track, revision: recap.revision)
                         .recapCard()
 
                     if let summary {
@@ -223,16 +225,21 @@ struct RideRecapDetailView: View {
         .navigationTitle("Ride recap")
         .navigationBarTitleDisplayMode(.inline)
         // The file picker opens only once this sheet has gone: two can't be presented at once.
-        .sheet(item: $sharingTrack, onDismiss: { showingExporter = exportDocument != nil }) { track in
+        .sheet(item: $sharingTrack, onDismiss: {
+            exportRequest = nil
+            preparingExport = false
+            showingExporter = exportDocument != nil
+        }) { track in
             RideRecapExportSheet(track: track, isPreparing: preparingExport) { previewed in
                 guard !preparingExport else { return }
+                let request = UUID()
+                exportRequest = request
                 preparingExport = true
                 Task {
-                    defer { preparingExport = false }
                     // A long ride is megabytes of text.
                     let document = await Task.detached(priority: .userInitiated) { RideRecapGPXDocument(track: previewed) }.value
                     // The sheet may have been closed meanwhile.
-                    guard sharingTrack != nil else { return }
+                    guard exportRequest == request, sharingTrack != nil else { return }
                     exportDocument = document
                     sharingTrack = nil
                 }
@@ -322,7 +329,7 @@ struct RideRecapDetailView: View {
         return track.complete ? "Complete" : "Incomplete"
     }
 
-    private static func summaryTime(_ seconds: TimeInterval) -> String {
+    static func summaryTime(_ seconds: TimeInterval) -> String {
         guard seconds.isFinite, seconds >= 0, seconds < TimeInterval(Int.max) else { return "Not recorded" }
         return elapsed(seconds)
     }
@@ -333,7 +340,8 @@ struct RideRecapDetailView: View {
     }
 
     private static func elapsed(_ seconds: TimeInterval) -> String {
-        if (0..<60).contains(seconds) { return "\(Int(seconds.rounded())) sec" }
+        let rounded = seconds.rounded()
+        if (0..<60).contains(rounded) { return "\(Int(rounded)) sec" }
         return Format.duration(seconds)
     }
 
@@ -474,7 +482,8 @@ private struct RideRecapExportSheet: View {
     private struct Preview: Sendable {
         let hidesEnds: Bool
         let track: RideTrack
-        let geometry: RideRecapGeometry
+    let geometry: RideRecapGeometry
+    let revision = UUID()
 
         init(_ track: RideTrack, hidingEnds: Bool) {
             hidesEnds = hidingEnds
@@ -502,7 +511,7 @@ private struct RideRecapExportSheet: View {
                                  : "No recorded GPS points are available to share.")
                                 .foregroundStyle(.secondary)
                         } else {
-                            RideRecapMap(geometry: preview.geometry, endsHidden: preview.hidesEnds)
+                    RideRecapMap(geometry: preview.geometry, revision: preview.revision, endsHidden: preview.hidesEnds)
                                 .recapMapInset()
                         }
                         LabeledContent("Points in the file", value: "\(preview.track.pointCount) of \(track.pointCount)")

@@ -305,6 +305,20 @@ struct NextFeaturesTests {
 
     // MARK: Ride picture
 
+    @Test func theRidePictureDoesNotInferClimbingAcrossARecordingGap() {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        func segment(_ offset: Int, at altitude: Double) -> [RideTrackPoint] {
+            (offset..<offset + 5).map { i in
+                RideTrackPoint(coordinate: FakeDirections.point(h.office, x: Double(i) * 20, y: 0),
+                               timestamp: start.addingTimeInterval(Double(i)), horizontalAccuracy: 5,
+                               altitude: altitude, verticalAccuracy: 4, speed: 20)
+            }
+        }
+        let track = RideTrack(id: RideID(), startedAt: start, consentEpoch: "test", endedAt: start.addingTimeInterval(100),
+                              complete: true, segments: [segment(0, at: 100), segment(50, at: 250)])
+        #expect(RideCard(track, hidingEnds: false).climb == "0 m")
+    }
+
     /// Encoding the rendered image should not hold up the ride screen.
     @Test func ridePictureEncodingRunsOffTheMainThread() async {
         let date = Date(timeIntervalSince1970: 1_700_000_000)

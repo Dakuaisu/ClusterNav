@@ -7,17 +7,21 @@ struct FreeRideView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var confirmingEnd = false
-    @State private var showingSettings = false
-    @State private var showingDetails = false
+    @State private var sheet: Sheet?
     @State private var cardHeight: CGFloat = 0
     @State private var steadyControls: CGFloat = 48
     @Binding var coveredTop: CGFloat
     @Binding var coveredBottom: CGFloat
     #if DEBUG
     var onControlsEvaluation: (() -> Void)?
+    var opensDetailsOnAppearance = false
     #endif
 
     private static let shape = RoundedRectangle(cornerRadius: 30, style: .continuous)
+    private enum Sheet: String, Identifiable {
+        case settings, details
+        var id: Self { self }
+    }
 
     var body: some View {
         VStack(spacing: 10) {
@@ -37,13 +41,20 @@ struct FreeRideView: View {
         .padding(.horizontal, 10)
         .padding(.bottom, 8)
         .environment(\.colorScheme, .dark)
-        .sheet(isPresented: $showingSettings) { RideSettingsView() }
-        .sheet(isPresented: $showingDetails) {
-            NavigationStack {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    ScrollView { metrics(at: context.date).padding() }
-                        .navigationTitle("Ride details")
-                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showingDetails = false } } }
+        #if DEBUG
+        .onAppear { if opensDetailsOnAppearance { sheet = .details } }
+        #endif
+        .sheet(item: $sheet) { page in
+            switch page {
+            case .settings:
+                RideSettingsView()
+            case .details:
+                NavigationStack {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        ScrollView { metrics(at: context.date, overMap: false).padding() }
+                            .navigationTitle("Ride details")
+                            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { sheet = nil } } }
+                    }
                 }
             }
         }
@@ -126,10 +137,10 @@ struct FreeRideView: View {
             HStack(spacing: 10) {
                 HazardButton()
                 if dynamicTypeSize >= .accessibility1 {
-                    button("ellipsis", "Ride details", .white.opacity(0.16)) { showingDetails = true }
+                    button("ellipsis", "Ride details", .white.opacity(0.16)) { sheet = .details }
                         .accessibilityIdentifier("freeRideDetailsButton")
                 }
-                button("gearshape.fill", "Ride settings", .white.opacity(0.16)) { showingSettings = true }
+                button("gearshape.fill", "Ride settings", .white.opacity(0.16)) { sheet = .settings }
                 button("stop.fill", "End ride", RideTheme.red) { confirmingEnd = true }
                     .accessibilityIdentifier("endFreeRideButton")
             }
@@ -138,20 +149,23 @@ struct FreeRideView: View {
         .glassSurface(Self.shape, tint: RideTheme.overMap)
     }
 
-    private func metrics(at date: Date) -> some View {
+    private func metrics(at date: Date, overMap: Bool = true) -> some View {
         let layout = dynamicTypeSize >= .xxxLarge
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        let titleStyle = overMap ? AnyShapeStyle(.white.opacity(0.85)) : AnyShapeStyle(.secondary)
         return layout {
-            metric("Time", model.freeRide.map { Format.clock(date.timeIntervalSince($0.startedAt)) } ?? "--")
-            metric("Distance", model.freeRide.flatMap { $0.hasUsableFix ? "~" + Format.distance($0.metres) : nil } ?? "--", estimated: true)
-            metric("Altitude", sample(at: date)?.altitude.map { "~" + Format.metres($0) } ?? "--", estimated: true)
+            metric("Time", model.freeRide.map { Format.clock(date.timeIntervalSince($0.startedAt)) } ?? "--", titleStyle: titleStyle)
+            metric("Distance", model.freeRide.flatMap { $0.hasUsableFix ? "~" + Format.distance($0.metres) : nil } ?? "--",
+                   titleStyle: titleStyle, estimated: true)
+            metric("Altitude", sample(at: date)?.altitude.map { "~" + Format.metres($0) } ?? "--",
+                   titleStyle: titleStyle, estimated: true)
         }
     }
 
 
-    private func metric(_ title: String, _ value: String, estimated: Bool = false) -> some View {
+    private func metric(_ title: String, _ value: String, titleStyle: AnyShapeStyle, estimated: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.85))
+            Text(title).font(.caption.weight(.medium)).foregroundStyle(titleStyle)
             Text(value).font(.system(.title2, design: .rounded).weight(.bold)).monospacedDigit()
                 .fixedSize(horizontal: false, vertical: true)
         }

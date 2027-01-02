@@ -24,7 +24,7 @@ struct BikeSetupView: View {
                         .accessibilityValue("Step \(setup.step.rawValue + 1) of \(BikeSetupModel.Step.allCases.count)")
                         .accessibilityIdentifier("setupProgress")
                     content
-                    if let message = setup.message {
+                    if setup.step == .report, let message = setup.message {
                         Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(RideTheme.warning)
                             .accessibilityIdentifier("setupMessage")
                     }
@@ -37,9 +37,15 @@ struct BikeSetupView: View {
         }
         .rideListStyle()
         .bottomActions(isShown: setup.step != .report) {
-            Button("Next") { setup.next() }
-                .buttonStyle(PrimaryButtonStyle())
-                .accessibilityIdentifier("setupNext")
+            VStack(alignment: .leading, spacing: 8) {
+                if let message = setup.message {
+                    Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(RideTheme.warning)
+                        .accessibilityIdentifier("setupMessage")
+                }
+                Button("Next") { setup.next() }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .accessibilityIdentifier("setupNext")
+            }
         }
         .animation(reduceMotion ? nil : .snappy, value: setup.step)
         .navigationTitle("Check this bike")
@@ -111,6 +117,7 @@ struct BikeSetupView: View {
             ForEach(BikeSetupModel.samples) { sample in
                 VStack(alignment: .leading, spacing: 6) {
                     Button("Send: \(sample.label)") { setup.send(sample) }
+                        .buttonStyle(.borderless)
                     ObservationPicker(title: "Did the dashboard show it?",
                                       value: setup.report.samples[sample.id] ?? .notRun) { setup.observe(sample, $0) }
                 }

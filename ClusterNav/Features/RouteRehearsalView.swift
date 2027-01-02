@@ -75,6 +75,7 @@ struct RouteRehearsalView: View {
                         Label("Hear it", systemImage: "speaker.wave.2.fill")
                     }
                     .buttonStyle(PrimaryButtonStyle())
+                    .disabled(RouteRehearsal.cue(for: step, style: model.voiceStyle, language: model.voice.language) == nil)
                     .accessibilityIdentifier("rehearsalHear")
                     stepButton("chevron.right", label: "Next") { move(1, in: steps) }
                         .disabled(current >= steps.count - 1)

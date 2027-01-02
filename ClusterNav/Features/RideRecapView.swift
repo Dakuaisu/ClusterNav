@@ -391,6 +391,7 @@ private struct RideHistorySettingsView: View {
     @State private var confirmingDeleteSummaries = false
     @State private var confirmingDiscard = false
     @State private var confirmingDeleteTracks = false
+    @State private var confirmingForgetDestinations = false
     @State private var actionError: String?
 
     var body: some View {
@@ -409,8 +410,17 @@ private struct RideHistorySettingsView: View {
                                 .accessibilityIdentifier("discardHistoryButton")
                         }
                         Toggle("Remember destinations", isOn: Binding(get: { model.keepsDestinations },
-                                                                      set: { model.keepsDestinations = $0 }))
+                                                                       set: { enabled in
+                                                                           if enabled { model.keepsDestinations = true }
+                                                                           else { confirmingForgetDestinations = true }
+                                                                       }))
                             .accessibilityIdentifier("destinationsToggle")
+                            .alert("Forget saved destinations?", isPresented: $confirmingForgetDestinations) {
+                                Button("Forget names", role: .destructive) { model.keepsDestinations = false }
+                                Button("Cancel", role: .cancel) {}
+                            } message: {
+                                Text("This removes the saved destination names from ride summaries and GPS tracks. It cannot be undone.")
+                            }
                         if !model.history.rides.isEmpty {
                             ShareLink(item: SummariesFile { [model] in model.history.exportJSON() }, preview: SharePreview("Ride summaries")) {
                                 Label("Export summaries (JSON)", systemImage: "square.and.arrow.up")

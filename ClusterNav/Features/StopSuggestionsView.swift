@@ -8,6 +8,7 @@ struct StopSuggestionsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var kind = StopKind.fuel
+    var onSelection: (() -> Void)? = nil
 
     var body: some View {
         List {
@@ -55,12 +56,13 @@ struct StopSuggestionsView: View {
                             }
                         }
                         .frame(height: 220)
+                        .allowsHitTesting(false)
                         .listRowInsets(EdgeInsets())
                         .accessibilityLabel("Map of the suggested stops")
                         ForEach(stops) { stop in
                             Button {
                                 model.chooseStop(stop)
-                                dismiss()
+                                if let onSelection { onSelection() } else { dismiss() }
                             } label: {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(stop.name).foregroundStyle(Color.primary)

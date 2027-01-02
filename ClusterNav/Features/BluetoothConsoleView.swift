@@ -5,6 +5,10 @@ struct BluetoothConsoleView: View {
     @Environment(AppModel.self) private var model
     @State private var presetProfile: GeneralStatusProfile = .legacy55
     @State private var pendingPreset: BluetoothConsole.Preset?
+    @State private var confirmingClearLog = false
+
+    private static let legacyPresets = BluetoothConsole.presets(statusProfile: .legacy55)
+    private static let v2Presets = BluetoothConsole.presets(statusProfile: .v2_89)
 
     var body: some View {
         @Bindable var console = model.console
@@ -72,8 +76,10 @@ struct BluetoothConsoleView: View {
                         Text("V2").tag(GeneralStatusProfile.v2_89)
                     }
                     .pickerStyle(.segmented)
-                    ForEach(BluetoothConsole.presets(statusProfile: presetProfile)) { preset in
-                        Button(preset.name) { pendingPreset = preset }
+                    ForEach(presetProfile == .legacy55 ? Self.legacyPresets : Self.v2Presets) { preset in
+                        Button(preset.name) {
+                            pendingPreset = BluetoothConsole.presets(statusProfile: presetProfile).first { $0.id == preset.id }
+                        }
                     }
                 } header: {
                     Text("Experiments")
@@ -113,8 +119,10 @@ struct BluetoothConsoleView: View {
                 .disabled(model.diagnosticsLocked)
 
                 Section {
-                    ShareLink(item: console.exportText) { Label("Share log", systemImage: "square.and.arrow.up") }
-                    Button("Clear log", role: .destructive) { console.clearLog() }
+                    ShareLink(item: DiagnosticFile { [console] in console.exportText }, preview: SharePreview("Bluetooth log")) {
+                        Label("Share log", systemImage: "square.and.arrow.up")
+                    }
+                    Button("Clear log", role: .destructive) { confirmingClearLog = true }
                     ForEach(console.entries) { entry in
                         VStack(alignment: .leading, spacing: 2) {
                             Text("\(entry.time.formatted(date: .omitted, time: .standard)) · \(BluetoothConsole.short(entry.channel))")
@@ -136,6 +144,10 @@ struct BluetoothConsoleView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: model.bike.state.isReady, initial: true) { model.console.appeared() }
         .onDisappear { model.console.stop() }
+        .alert("Clear Bluetooth log?", isPresented: $confirmingClearLog) {
+            Button("Clear log", role: .destructive) { console.clearLog() }
+            Button("Cancel", role: .cancel) {}
+        }
         .alert("Write to an unknown channel?", isPresented: $console.confirmingUnknown) {
             Button("Send anyway", role: .destructive) { console.send(confirmed: true) }
             Button("Cancel", role: .cancel) {}
@@ -199,6 +211,7 @@ struct LockBanner: View {
                 Button(isRide ? "End ride" : "Close route", role: .destructive) {
                     if isRide { confirmingEnd = true } else { model.endRideForDiagnostics() }
                 }
+                .buttonStyle(.borderless)
                 .accessibilityIdentifier("unlockDiagnosticsButton")
             }
             .modifier(EndRideQuestion(isPresented: $confirmingEnd))

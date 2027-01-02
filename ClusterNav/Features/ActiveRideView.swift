@@ -9,6 +9,7 @@ struct ActiveRideView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showingDetails = false
+    @State private var opensGroupAfterDetails = false
     @State private var showingSettings = false
     @State private var confirmingEnd = false
     @State private var reportingBlock = false
@@ -38,7 +39,12 @@ struct ActiveRideView: View {
         #if os(iOS)
         .statusBarHidden(showingCockpit)
         #endif
-        .sheet(isPresented: $showingDetails) { details }
+        .sheet(isPresented: $showingDetails, onDismiss: {
+            if opensGroupAfterDetails {
+                opensGroupAfterDetails = false
+                model.showingGroup = true
+            }
+        }) { details }
         .alert("Road blocked ahead?", isPresented: $reportingBlock) {
             Button("Avoid the next 500 m") { model.reportBlockedRoad(metres: 500) }
             Button("Avoid the next 2 km") { model.reportBlockedRoad(metres: 2_000) }
@@ -90,7 +96,7 @@ struct ActiveRideView: View {
             if priority.routine {
                 fasterRouteCard
                 trafficCard
-                weatherCard
+                weatherCard()
             }
             metrics(font: .title3)
             statusRow
@@ -178,7 +184,7 @@ struct ActiveRideView: View {
                             if priority.routine {
                                 fasterRouteCard
                                 trafficCard
-                                weatherCard
+                                weatherCard()
                             }
                             if priority.groupHelp || priority.routine { GroupNews() }
                             GroupFriends()
@@ -224,7 +230,6 @@ struct ActiveRideView: View {
                     .accessibilityLabel("\(kind) \(direction), \(distance) metres")
                     .accessibilityIdentifier("sharpBend")
             }
-            RoadAlertBanner()
         } else if priority.routeFailure, model.health.directionEligible {
             Label("Couldn't find a new route. Current route kept.", systemImage: "exclamationmark.triangle.fill")
                 .font(.subheadline.weight(.semibold))
@@ -234,6 +239,7 @@ struct ActiveRideView: View {
                 .padding(.vertical, 8)
                 .background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
+        if model.crashWatch.incident == nil { RoadAlertBanner() }
     }
 
     @ViewBuilder private var rideBackButton: some View {
@@ -287,12 +293,12 @@ struct ActiveRideView: View {
         }
     }
 
-    @ViewBuilder private var weatherCard: some View {
+    @ViewBuilder private func weatherCard(linksToSource: Bool = false) -> some View {
         if !model.weather.forecasts.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 Label("Weather along the route", systemImage: "cloud.sun.fill").font(.headline)
                 WeatherForecastChips(forecasts: model.weather.forecasts, identifier: "weatherRide")
-                WeatherAttribution(identifier: "weatherRideAttribution")
+                WeatherAttribution(identifier: "weatherRideAttribution", linksToSource: linksToSource)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier("weatherRideCard")
@@ -500,7 +506,10 @@ struct ActiveRideView: View {
                 Group {
                     Section("Ride status") {
                         Text("To \(destinationTitle)")
-                        RideHealthView(health: model.health)
+                        RideHealthView(health: model.health) {
+                            showingDetails = false
+                            model.selectedTab = .bike
+                        }
                         if !model.hasArrived { dashboardStatus }
                         if !ActivityAuthorizationInfo().areActivitiesEnabled {
                             Text("Live Activities are off for ClusterNav, so the Lock Screen shows no directions.")
@@ -512,21 +521,33 @@ struct ActiveRideView: View {
                     }
 
                     if dynamicTypeSize >= .accessibility1 {
+                        Section {
+                            rideBackButton
+                            Button(model.voiceEnabled ? "Mute spoken directions" : "Unmute spoken directions",
+                                   systemImage: model.voiceEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill") {
+                                model.voiceEnabled.toggle()
+                            }
+                            .accessibilityIdentifier("detailsMuteButton")
+                            Button("Open Bike tab", systemImage: BikeSymbol.filled) {
+                                showingDetails = false
+                                model.selectedTab = .bike
+                            }
+                        }
                         if let road = currentStep?.roadText, !road.isEmpty {
                             Section("Current road") { Text(road) }
                         }
                         Section("Trip estimates") { metrics(font: .title3) }
                         if model.group.isActive {
                             Section("Group ride") {
-                                GroupFriends()
-                                Button("Open group ride", systemImage: "person.2") { model.showingGroup = true }
+                                GroupFriends(openGroup: openGroupFromDetails)
+                                Button("Open group ride", systemImage: "person.2", action: openGroupFromDetails)
                             }
                         }
                         if priority.routine {
                             Section("Road ahead") {
                                 fasterRouteCard
                                 trafficCard
-                                weatherCard
+                                weatherCard(linksToSource: !model.mayBeMoving)
                             }
                         }
                     }
@@ -547,7 +568,7 @@ struct ActiveRideView: View {
                     if model.canSuggestStops {
                         Section {
                             NavigationLink {
-                                StopSuggestionsView()
+                                StopSuggestionsView(onSelection: { showingDetails = false })
                             } label: {
                                 Label("Fuel, food or rest ahead", systemImage: "fuelpump.fill")
                                     .frame(minHeight: 60)
@@ -595,6 +616,11 @@ struct ActiveRideView: View {
                 }
             }
         }
+    }
+
+    private func openGroupFromDetails() {
+        opensGroupAfterDetails = true
+        showingDetails = false
     }
 
     @ViewBuilder

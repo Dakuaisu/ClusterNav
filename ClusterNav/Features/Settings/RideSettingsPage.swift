@@ -124,13 +124,10 @@ struct RideSettingsPage: View {
             Toggle("Speak group ride news", isOn: $model.speaksGroupNews)
                 .disabled(!model.voiceEnabled)
                 .accessibilityIdentifier("groupVoiceToggle")
-            Toggle("Announce arrivals", isOn: $group.announcesArrivals)
-                .disabled(!model.voiceEnabled || !model.speaksGroupNews)
+            Toggle("Show group arrivals", isOn: $group.announcesArrivals)
                 .accessibilityIdentifier("groupArrivalsToggle")
             if !model.voiceEnabled {
                 Text("Turn on spoken directions to change voice settings.").font(.footnote).foregroundStyle(.secondary)
-            } else if !model.speaksGroupNews {
-                Text("Turn on group ride news to announce arrivals.").font(.footnote).foregroundStyle(.secondary)
             }
             if model.voiceEnabled && model.headsetWake == .off {
                 Text("Choose a headset wake mode to change its lead time.").font(.footnote).foregroundStyle(.secondary)
@@ -230,6 +227,9 @@ struct RideSettingsPage: View {
             Section {
                 Toggle("Weather along the route", isOn: $model.weatherAlongRoute)
                     .disabled(!model.weather.isAvailable).accessibilityIdentifier("weatherToggle")
+                if model.weather.isAvailable {
+                    WeatherAttribution(identifier: "weatherSettingsAttribution")
+                }
             } footer: {
                 Text(model.weather.isAvailable
                      ? "Off until enabled. Rounded route points and your internet address go to Open-Meteo. Weather is not checked in simulation or without a connection. Arrival times are estimates; forecasts cover only two days and can miss conditions. No warning does not mean the road is clear."

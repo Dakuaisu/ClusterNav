@@ -87,6 +87,33 @@ final class SimulationUITests: XCTestCase {
                       || app.descendants(matching: .any)["simulationBadge"].exists)
     }
 
+    func testCoordinatesAcceptAMapLink() {
+        paste("https://maps.apple.com/?ll=12.9716,77.5946")
+        XCTAssertTrue(app.buttons["confirmDestinationButton"].waitForExistence(timeout: 10))
+    }
+
+    func testFocusingSearchClosesCoordinates() {
+        openCoordinates()
+        XCTAssertTrue(app.textFields["pasteField"].exists)
+        let search = app.textFields["searchField"]
+        XCTAssertTrue(reveal(search, in: app.collectionViews.firstMatch, up: false))
+        search.tap()
+        XCTAssertTrue(app.textFields["pasteField"].waitForNonExistence(timeout: 5))
+    }
+
+    func testADroppedPinCanReplaceThePreview() {
+        XCUIDevice.shared.system.open(URL(string: "n250ride://open?ll=12.9716,77.5946&name=Office")!)
+        let confirm = app.buttons["confirmDestinationButton"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        confirm.tap()
+        XCTAssertTrue(app.buttons["startNavigationButton"].waitForExistence(timeout: 15))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.22)).press(forDuration: 1)
+        let replace = app.alerts.buttons["Ride here instead"]
+        XCTAssertTrue(replace.waitForExistence(timeout: 10))
+        replace.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+    }
+
     func testRejectsShortPlusCode() {
         paste("7JCJ+8J")
         XCTAssertTrue(app.staticTexts["pasteError"].waitForExistence(timeout: 2), app.debugDescription)
@@ -179,6 +206,14 @@ final class SimulationUITests: XCTestCase {
         XCTAssertTrue(stop.waitForExistence(timeout: 20))
         XCTAssertTrue(stop.isHittable && app.frame.contains(stop.frame), "in sight without scrolling")
         capture("ride-map-largest")
+        app.buttons["Ride details and controls"].tap()
+        let mute = app.buttons["detailsMuteButton"]
+        XCTAssertTrue(reveal(mute, in: app.collectionViews.firstMatch))
+        let initialMuteLabel = mute.label
+        mute.tap()
+        XCTAssertNotEqual(mute.label, initialMuteLabel)
+        mute.tap()
+        app.buttons["Done"].tap()
         cockpit.tap()
         XCTAssertEqual(cockpit.label, "Show map")
         XCTAssertTrue(stop.isHittable && app.frame.contains(stop.frame))
@@ -220,12 +255,14 @@ final class SimulationUITests: XCTestCase {
         if reason.waitForExistence(timeout: 3) { reason.buttons["Continue"].tap() }
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let allow = springboard.buttons["Allow While Using App"]
+        let recording = app.alerts["Record this ride?"]
         if allow.waitForExistence(timeout: 3) {
             allow.tap()
-            XCTAssertTrue(find())
-            justRide.tap()
+            if !recording.waitForExistence(timeout: 5) {
+                XCTAssertTrue(find())
+                justRide.tap()
+            }
         }
-        let recording = app.alerts["Record this ride?"]
         XCTAssertTrue(recording.waitForExistence(timeout: 10))
         recording.buttons["Ride without recording"].tap()
         let end = app.buttons["endFreeRideButton"]
@@ -235,6 +272,7 @@ final class SimulationUITests: XCTestCase {
         if largestText {
             app.buttons["freeRideDetailsButton"].tap()
             XCTAssertTrue(app.navigationBars["Ride details"].waitForExistence(timeout: 5))
+            capture("just-ride-details-largest")
             XCTAssertTrue(app.descendants(matching: .any)["freeRideMetric-Distance"].exists)
             app.buttons["Done"].tap()
         }

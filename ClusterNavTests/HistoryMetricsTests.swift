@@ -200,6 +200,16 @@ struct HistoryMetricsTests {
         #expect(old.matches(.all) && !old.matches(.routes) && !old.matches(.free) && old.matches("december"))
     }
 
+    @Test func invalidArchivedMetricsCannotContaminateValidTotals() {
+        let date = Date(timeIntervalSince1970: 1_790_000_000)
+        let id = RideID()
+        let recent = RideHistoryEntry(id: id, startedAt: date,
+                                      summary: summary(id, at: date, distance: 100, seconds: 60), track: nil)
+        let archive = RideHistoryStore.Archive(rides: 1, metres: -.infinity, seconds: -10, longestMetres: .infinity)
+        let all = HistoryMetrics(entries: [recent], period: .allTime, archive: archive, now: date)
+        #expect(all.rideCount == 2 && all.distanceMetres == 100 && all.durationSeconds == 60 && all.longestMetres == 100)
+    }
+
     @Test func ridesTooOldToKeepStayInTheTotals() throws {
         let directory = TestStorage.directory(), defaults = UserDefaults(suiteName: UUID().uuidString)!
         let start = Date(timeIntervalSince1970: 1_790_000_000)

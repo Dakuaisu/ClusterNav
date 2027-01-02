@@ -7,6 +7,9 @@ struct DiagnosticsView: View {
     @Environment(AppModel.self) private var model
     @State private var rightGlyph = false
     @State private var nibble = 0
+    @State private var confirmingDeleteLog = false
+
+    private var isBajaj: Bool { model.bike.profile.id == .bajajOTC }
 
     private let samples: [(String, Maneuver, Int, RoundaboutDirection?)] = [
         ("Left 250 m", .turnLeft, 250, nil),
@@ -23,6 +26,7 @@ struct DiagnosticsView: View {
     var body: some View {
         List {
             Group {
+                if isBajaj {
                 Section {
                     NavigationLink {
                         BluetoothConsoleView()
@@ -39,10 +43,9 @@ struct DiagnosticsView: View {
                 } footer: {
                     Text("Send raw bytes to the dashboard and watch its buttons, or test every feature the owner's manual lists. Parked bike only.")
                 }
-
-                if model.bike.profile.id != .bajajOTC {
+                } else {
                     Section {
-                        Text("Your bike has a \(model.bike.profile.name) dashboard. Only the test frames below work with it; the other tools here are for Bajaj dashboards.")
+                        Text("Your bike has a \(model.bike.profile.name) dashboard. The raw packet tools are only for Bajaj; you can still send the test frames below.")
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -68,6 +71,7 @@ struct DiagnosticsView: View {
                 }
                 .disabled(model.diagnosticsLocked)
 
+                if isBajaj {
                 Section {
                     Picker("Glyph", selection: $rightGlyph) {
                         Text("Left arrow (85), clockwise").tag(false)
@@ -98,6 +102,7 @@ struct DiagnosticsView: View {
                 .disabled(model.diagnosticsLocked)
 
                 CustomStatusSection()
+                }
 
                 Section {
                     LabeledContent("Wakes", value: "\(model.counters.wakes)")
@@ -129,7 +134,7 @@ struct DiagnosticsView: View {
                     ShareLink(item: DiagnosticFile { [model] in model.diagnosticsExport() }, preview: SharePreview("ClusterNav log")) {
                         Label("Share diagnostics", systemImage: "square.and.arrow.up")
                     }
-                    Button("Delete diagnostics log", role: .destructive) { model.clearDiagnostics() }
+                    Button("Delete diagnostics log", role: .destructive) { confirmingDeleteLog = true }
                 } header: {
                     Text("Diagnostics (\(model.diagnostics.entries.count) events)")
                 } footer: {
@@ -148,6 +153,13 @@ struct DiagnosticsView: View {
         .rideListStyle()
         .navigationTitle("Diagnostics")
         .navigationBarTitleDisplayMode(.inline)
+        .onDisappear { model.customStatusEnabled = false }
+        .alert("Delete diagnostics log?", isPresented: $confirmingDeleteLog) {
+            Button("Delete log", role: .destructive) { model.clearDiagnostics() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("All saved diagnostic events will be deleted from this phone.")
+        }
     }
 }
 

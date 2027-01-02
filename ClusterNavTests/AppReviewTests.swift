@@ -15,6 +15,32 @@ private final class LicenceLoadThread: @unchecked Sendable {
 
 @MainActor
 final class RideCueRenderingTests: XCTestCase {
+    func testJustRideDetailsRenderInLightAppearanceAtLargestText() async throws {
+        let h = RideHarness()
+        h.model.startFreeRide()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        window.overrideUserInterfaceStyle = .light
+        window.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
+        defer { window.isHidden = true; previous?.makeKeyAndVisible() }
+        let content = FreeRideView(coveredTop: .constant(0), coveredBottom: .constant(0), opensDetailsOnAppearance: true)
+            .environment(h.model)
+            .environment(\.dynamicTypeSize, .accessibility5)
+        let host = UIHostingController(rootView: content)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertNotNil(host.presentedViewController)
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
+        }
+        let attachment = XCTAttachment(image: image)
+        attachment.name = "just-ride-details-light-largest"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     func testCloseTurnsRenderOnACompactScreenAtLargestText() async throws {
         let h = RideHarness()
         h.startRide()
@@ -160,6 +186,16 @@ struct AppReviewTests {
         #expect(Format.distance(-20) == "0 m" && Format.metres(-12.4) == "-12 m" && Format.metres(900.6) == "901 m")
         #expect(Format.duration(20) == "1 min" && Format.duration(5_400) == "1 h 30 min")
         #expect(Format.clock(65) == "1:05" && Format.clock(3_845) == "1:04:05" && Format.clock(-5) == "0:00")
+    }
+
+    @Test func recapSecondsRollOverToMinutes() {
+        #expect(RideRecapDetailView.summaryTime(59.4) == "59 sec")
+        #expect(RideRecapDetailView.summaryTime(59.5) == "1 min")
+    }
+
+    @Test func aSharedRouteHasOnlyOneGPXExtension() {
+        #expect(SharedGPX(name: "Hill route.GPX") { nil }.fileName == "Hill route.gpx")
+        #expect(SharedGPX(name: "Hill route") { nil }.fileName == "Hill route.gpx")
     }
 
     @Test func aPlaceWithoutANameIsCalledByWhereItIs() {

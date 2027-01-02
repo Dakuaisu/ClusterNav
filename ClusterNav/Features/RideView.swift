@@ -143,8 +143,12 @@ struct RideView: View {
         case .choosing, .confirming:
             if model.showsGarageDueOnRide {
                 Section {
-                    Label("A service is due or coming up", systemImage: "wrench.and.screwdriver")
-                        .accessibilityIdentifier("garageDueRow")
+                    NavigationLink {
+                        GarageView()
+                    } label: {
+                        Label("A service is due or coming up", systemImage: "wrench.and.screwdriver")
+                    }
+                    .accessibilityIdentifier("garageDueRow")
                 }
             }
             if model.recoveryOffer != nil { RecoveryPrompt() }
@@ -577,6 +581,18 @@ private struct PreviewActions: View {
     }
 
     @ViewBuilder private var startMessage: some View {
+        if model.recalculation != nil {
+            HStack(spacing: 8) {
+                ProgressView()
+                Text("Updating routes…")
+            }
+            .font(.footnote)
+        } else {
+            startStatusMessage
+        }
+    }
+
+    @ViewBuilder private var startStatusMessage: some View {
         switch model.startStatus {
         case .checking:
             HStack(spacing: 8) {
@@ -637,32 +653,36 @@ private struct PreRideReady: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
 
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading),
-                                         count: dynamicTypeSize >= .accessibility1 ? 1 : 2),
-                          alignment: .leading, spacing: 8) {
-                    ReadyIndicator(title: "Route", status: routeStatus, detail: routeDetail,
-                                   symbol: routeReady ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
-                                   tint: routeReady ? RideTheme.cobalt : RideTheme.warning, identifier: "readyRouteStatus")
-                    ReadyIndicator(title: "Position", status: positionStatus, detail: positionDetail,
-                                   symbol: "location.circle", tint: .secondary, identifier: "readyPositionStatus")
-                    ReadyIndicator(title: "Bike", status: bikeStatus, detail: LinkStatusRow.text(model.bike.state),
-                                   symbol: model.bike.state.isReady ? "checkmark.circle.fill" : "exclamationmark.triangle",
-                                   tint: model.bike.state.isReady ? RideTheme.good : RideTheme.warning, identifier: "readyBikeStatus")
-                    ReadyIndicator(title: "Audio", status: audioStatus, detail: audioDetail,
-                                   symbol: model.voiceEnabled && model.voice.holdReason == nil ? "speaker.wave.2" : "speaker.slash",
-                                   tint: model.voiceEnabled && model.voice.holdReason == nil ? RideTheme.cobalt : .secondary,
-                                   identifier: "readyAudioStatus")
-                }
-
                 if expanded {
                     ReadyStatusRow(title: "Route", detail: routeDetail,
-                                   systemImage: "point.topleft.down.curvedto.point.bottomright.up",
-                                   tint: routeReady ? RideTheme.cobalt : RideTheme.warning)
+                                    systemImage: "point.topleft.down.curvedto.point.bottomright.up",
+                                    tint: routeReady ? RideTheme.cobalt : RideTheme.warning)
+                        .accessibilityIdentifier("readyRouteStatus")
                     ReadyStatusRow(title: "Position", detail: positionDetail, systemImage: "location", tint: .secondary)
+                        .accessibilityIdentifier("readyPositionStatus")
                     ReadyStatusRow(title: "Bike", detail: LinkStatusRow.text(model.bike.state), systemImage: BikeSymbol.outline,
-                                   tint: model.bike.state.isReady ? RideTheme.good : RideTheme.warning)
+                                    tint: model.bike.state.isReady ? RideTheme.good : RideTheme.warning)
+                        .accessibilityIdentifier("readyBikeStatus")
                     ReadyStatusRow(title: "Helmet audio", detail: audioDetail, systemImage: "headphones",
-                                   tint: model.voiceEnabled && model.voice.holdReason == nil ? RideTheme.cobalt : .secondary)
+                                    tint: model.voiceEnabled && model.voice.holdReason == nil ? RideTheme.cobalt : .secondary)
+                        .accessibilityIdentifier("readyAudioStatus")
+                } else {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading),
+                                             count: dynamicTypeSize.isAccessibilitySize ? 1 : 2),
+                              alignment: .leading, spacing: 8) {
+                        ReadyIndicator(title: "Route", status: routeStatus, detail: routeDetail,
+                                       symbol: routeReady ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+                                       tint: routeReady ? RideTheme.cobalt : RideTheme.warning, identifier: "readyRouteStatus")
+                        ReadyIndicator(title: "Position", status: positionStatus, detail: positionDetail,
+                                       symbol: "location.circle", tint: .secondary, identifier: "readyPositionStatus")
+                        ReadyIndicator(title: "Bike", status: bikeStatus, detail: LinkStatusRow.text(model.bike.state),
+                                       symbol: model.bike.state.isReady ? "checkmark.circle.fill" : "exclamationmark.triangle",
+                                       tint: model.bike.state.isReady ? RideTheme.good : RideTheme.warning, identifier: "readyBikeStatus")
+                        ReadyIndicator(title: "Audio", status: audioStatus, detail: audioDetail,
+                                       symbol: model.voiceEnabled && model.voice.holdReason == nil ? "speaker.wave.2" : "speaker.slash",
+                                       tint: model.voiceEnabled && model.voice.holdReason == nil ? RideTheme.cobalt : .secondary,
+                                       identifier: "readyAudioStatus")
+                    }
                 }
             }
         }
@@ -683,7 +703,7 @@ private struct PreRideReady: View {
         if model.mode == .simulation { return "Simulated" }
         if model.startStatus == .checking { return "Checking" }
         if case .blocked = model.startStatus { return "Check" }
-        return model.lastFixTime == nil ? "Waiting" : "Found"
+        return model.lastFixTime == nil ? "Waiting" : "Last known"
     }
 
     private var bikeStatus: String {

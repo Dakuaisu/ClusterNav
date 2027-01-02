@@ -93,7 +93,7 @@ struct RidePanel<Content: View, Footer: View>: View {
         .background(Color(.systemGroupedBackground).opacity(0.8))
         .clipShape(shape)
         .glassSurface(shape, tint: Color(.systemGroupedBackground).opacity(0.8))
-        .onChange(of: displayedHeight, initial: true) { _, height in onSettle(height) }
+        .onChange(of: height(for: size), initial: true) { _, height in onSettle(height) }
         .onPreferenceChange(RidePanelFooterHeight.self) { footerHeight = $0 }
     }
 
@@ -107,7 +107,7 @@ struct RidePanel<Content: View, Footer: View>: View {
         let preferredMapSpace = min(120, availableHeight * 0.18)
         let minimumMapSpace = min(80, availableHeight * 0.15)
         let spaceForControls = min(availableHeight - minimumMapSpace, Self.handleHeight + footerHeight + 72)
-        return max(0, min(availableHeight - preferredMapSpace, limit), spaceForControls)
+        return max(0, min(max(availableHeight - preferredMapSpace, spaceForControls), limit))
     }
 
     private var minimumHeight: CGFloat {
