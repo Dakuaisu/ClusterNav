@@ -68,8 +68,9 @@ extension AppModel {
             navigate(to: place)
             return nil
         case .free:
+            selectedTab = .ride
             startFreeRide()
-            return freeRideMessage
+            return asksForFreeRideLocation ? nil : freeRideMessage
         }
     }
 

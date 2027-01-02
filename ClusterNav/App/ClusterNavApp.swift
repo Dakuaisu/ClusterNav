@@ -134,7 +134,7 @@ struct RootView: View {
             case .group: GroupSheet()
             }
         }
-        .alert("Route preview", isPresented: shortcutMessageBinding) {
+        .alert("Ride shortcut", isPresented: shortcutMessageBinding) {
             Button("OK") { shortcutMessage = nil }
         } message: {
             Text(shortcutMessage ?? "")
