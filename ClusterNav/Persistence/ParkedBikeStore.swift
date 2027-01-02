@@ -162,7 +162,14 @@ private final class BackgroundTime {
     }
 
     func end() {
-        UIApplication.shared.endBackgroundTask(task)
+        guard task != .invalid else { return }
+        let finished = task
         task = .invalid
+        UIApplication.shared.endBackgroundTask(finished)
+    }
+
+    deinit {
+        guard task != .invalid else { return }
+        Task { @MainActor [task] in UIApplication.shared.endBackgroundTask(task) }
     }
 }

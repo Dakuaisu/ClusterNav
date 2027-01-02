@@ -57,9 +57,7 @@ final class ParkedBikeCoordinator {
         if let recent, FixRequirement(maxAge: 15, maxAccuracy: 30).accepts(recent, now: now) {
             return store.save(recent, manual: false)
         }
-        locate(manual: false, orUse: recent.flatMap {
-            FixRequirement(maxAge: 60, maxAccuracy: 100).accepts($0, now: now) ? $0 : nil
-        })
+        locate(manual: false, orUse: recent)
     }
 
     /// After losing the link on the move: every stop from then on may be the last one.
@@ -95,7 +93,10 @@ final class ParkedBikeCoordinator {
         locator.locate { [weak self] sample in
             guard let self else { return }
             (isLocating, locatesForRider) = (false, false)
-            if let sample = sample ?? fallback { store.save(sample, manual: manual) } else { store.missed(manual: manual, needsAlways: isRefused) }
+            let usable = fallback.flatMap {
+                FixRequirement(maxAge: 60, maxAccuracy: 100).accepts($0, now: self.clock.wallNow) ? $0 : nil
+            }
+            if let sample = sample ?? usable { store.save(sample, manual: manual) } else { store.missed(manual: manual, needsAlways: isRefused) }
         }
     }
 }

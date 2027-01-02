@@ -50,6 +50,16 @@ struct RoadmapTests {
         #expect(h.model.parked.spot?.coordinate == point(0, 2_000), "the last stop counts")
     }
 
+    @Test func aFailedParkingFixDoesNotSaveAnOldPosition() {
+        h.startRide()
+        loseBike(at: point(0, 0), speed: 14)
+        h.wait(61)
+        h.model.stopNavigation()
+        #expect(h.parking.requests == 1)
+        h.parking.pending?(nil)
+        #expect(h.model.parked.spot == nil)
+    }
+
     @Test func walkingAwayLeavesTheBikeWhereItStopped() {
         h.startRide()
         loseBike(at: point(0, 0), speed: 14)
