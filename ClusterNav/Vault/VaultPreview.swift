@@ -7,18 +7,24 @@ enum VaultPreview {
     case pdf(PDFDocument)
     case image(UIImage)
 
-    static func isPDF(_ data: Data) -> Bool { PDFDocument(data: data).map { !$0.isLocked } ?? false }
+    nonisolated static func isPDF(_ data: Data) -> Bool { readablePDF(data) != nil }
+
+    nonisolated private static func readablePDF(_ data: Data) -> PDFDocument? {
+        guard let document = PDFDocument(data: data), !document.isLocked, document.pageCount > 0 else { return nil }
+        return document
+    }
 
     /// An image is unpacked before it is shown, which otherwise happens on the main thread.
     static func prepare(_ data: Data, contentType: VaultDocument.ContentType) async -> VaultPreview? {
-        guard case .image(let image)? = make(data, contentType: contentType) else { return make(data, contentType: contentType) }
+        let preview = make(data, contentType: contentType)
+        guard case .image(let image)? = preview else { return preview }
         return .image(await image.byPreparingForDisplay() ?? image)
     }
 
     static func make(_ data: Data, contentType: VaultDocument.ContentType) -> VaultPreview? {
         switch contentType {
         case .pdf:
-            guard let document = PDFDocument(data: data), !document.isLocked else { return nil }
+            guard let document = readablePDF(data) else { return nil }
             return .pdf(document)
         case .image:
             guard let image = UIImage(data: data) else { return nil }
