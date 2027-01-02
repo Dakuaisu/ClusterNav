@@ -64,9 +64,10 @@ export class Room extends DurableObject {
   }
 
   webSocketMessage(socket, data) {
-    const keep = typeof data === "string" && data.startsWith("keep ");
+    if (typeof data !== "string" || data.length > MAX_MESSAGE + 5) return close(socket, 4002, "bad message");
+    const keep = data.startsWith("keep ");
     const message = keep ? data.slice("keep ".length) : data;
-    if (typeof message !== "string" || message.length > MAX_MESSAGE || !SEALED.test(message)) {
+    if (message.length > MAX_MESSAGE || !SEALED.test(message)) {
       return close(socket, 4002, "bad message");
     }
     const now = Date.now();
@@ -74,9 +75,13 @@ export class Room extends DurableObject {
     const before = socket.deserializeAttachment() ?? {};
     const count = before.second === second ? before.count + 1 : 1;
     // Nor is it confirmed, so the phone sends it again.
-    if (count > MAX_PER_SECOND) return;
+    if (count > MAX_PER_SECOND) {
+      if (before.flood === second - 1) return close(socket, 1008, "rate limit");
+      if (before.flood !== second) socket.serializeAttachment({ ...before, flood: second });
+      return;
+    }
     const messages = keep ? { kept: message, keptAt: now } : { kept: before.kept, keptAt: before.keptAt, last: message };
-    socket.serializeAttachment({ at: now, second, count, ...messages });
+    socket.serializeAttachment({ at: now, second, count, flood: before.flood, ...messages });
     for (const other of this.ctx.getWebSockets()) {
       if (other !== socket) send(other, `0 ${message}`);
     }
@@ -94,12 +99,14 @@ export class Room extends DurableObject {
 
 export default {
   async fetch(request, env) {
-    const { pathname } = new URL(request.url);
+    const { pathname, origin } = new URL(request.url);
     const room = pathname.match(/^\/v1\/room\/([0-9a-f]{32})$/)?.[1];
     if (!room) return new Response("Not found", { status: 404 });
-    if (!["GET", "HEAD"].includes(request.method)) {
-      return new Response("Method not allowed", { status: 405, headers: { allow: "GET, HEAD" } });
+    if (request.method !== "GET") {
+      return new Response("Method not allowed", { status: 405, headers: { allow: "GET" } });
     }
+    const source = request.headers.get("Origin");
+    if (source !== null && source !== origin) return new Response("Forbidden", { status: 403 });
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return new Response("Expected a WebSocket", { status: 426 });
     }
