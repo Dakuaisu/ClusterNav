@@ -12,6 +12,40 @@ struct HazardPacksView: View {
 
     var body: some View {
         List {
+            rows.listRowBackground(RideTheme.card)
+        }
+        .rideListStyle()
+        .navigationTitle("Road alert data")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await refresh() }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { result in
+            switch result {
+            case .success(let url):
+                Task {
+                    do { _ = try await store.importPack(from: url); onChange(); await refresh() }
+                    catch { problem = error.localizedDescription }
+                }
+            case .failure(let error): problem = error.localizedDescription
+            }
+        }
+        .alert("Remove hazard data?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { pack in
+            Button("Remove", role: .destructive) {
+                Task {
+                    do { try await store.remove(id: pack.id); onChange(); await refresh() }
+                    catch { problem = error.localizedDescription }
+                }
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: { pack in
+            Text("Remove road alert data for \(pack.metadata.region) from this phone? The original file and offline map regions are not removed.")
+        }
+        .alert("Hazard data", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+            Button("OK", role: .cancel) { }
+        } message: { Text(problem ?? "") }
+    }
+
+    private var rows: some View {
+        Group {
             Section("Installed") {
                 if packs.isEmpty {
                     Text("No road alert data installed.").foregroundStyle(.secondary)
@@ -53,35 +87,6 @@ struct HazardPacksView: View {
                     .accessibilityIdentifier("hazardCoverageNote")
             }
         }
-        .listRowBackground(RideTheme.card)
-        .rideListStyle()
-        .navigationTitle("Road alert data")
-        .navigationBarTitleDisplayMode(.inline)
-        .task { await refresh() }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { result in
-            switch result {
-            case .success(let url):
-                Task {
-                    do { _ = try await store.importPack(from: url); onChange(); await refresh() }
-                    catch { problem = error.localizedDescription }
-                }
-            case .failure(let error): problem = error.localizedDescription
-            }
-        }
-        .alert("Remove hazard data?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { pack in
-            Button("Remove", role: .destructive) {
-                Task {
-                    do { try await store.remove(id: pack.id); onChange(); await refresh() }
-                    catch { problem = error.localizedDescription }
-                }
-            }
-            Button("Cancel", role: .cancel) { }
-        } message: { pack in
-            Text("Remove road alert data for \(pack.metadata.region) from this phone? The original file and offline map regions are not removed.")
-        }
-        .alert("Hazard data", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
-            Button("OK", role: .cancel) { }
-        } message: { Text(problem ?? "") }
     }
 
     private func refresh() async {
