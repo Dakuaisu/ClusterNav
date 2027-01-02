@@ -20,8 +20,12 @@ final class MobileNetwork {
         return {
             let lines = telephony.serviceCurrentRadioAccessTechnology ?? [:]
             // With two SIMs, the one that is used for data.
-            return telephony.dataServiceIdentifier.map { lines[$0] } ?? lines.values.first
+            return technology(for: telephony.dataServiceIdentifier, lines: lines)
         }
+    }
+
+    static func technology(for identifier: String?, lines: [String: String]) -> String? {
+        identifier.flatMap { lines[$0] } ?? lines.values.first
     }
 
     /// Asks iOS only every few seconds, though the dashboard is told more often.

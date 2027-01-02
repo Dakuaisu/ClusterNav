@@ -206,23 +206,18 @@ final class OfflinePackStore {
     // MARK: The list
 
     static let fetchList: Fetch = { address, answer in
-        if address.isFileURL { return answer(try? Data(contentsOf: address)) }
-        Task { @MainActor in
+        Task.detached(priority: .utility) {
+            let limit = 2_000_000
+            if address.isFileURL {
+                guard let file = try? FileHandle(forReadingFrom: address) else { return await answer(nil) }
+                defer { try? file.close() }
+                return await answer(try? file.read(upToCount: limit + 1))
+            }
             let configuration = URLSessionConfiguration.ephemeral
             configuration.timeoutIntervalForResource = 20
             configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-            let session = URLSession(configuration: configuration)
-            defer { session.finishTasksAndInvalidate() }
-            guard let (bytes, response) = try? await session.bytes(from: address), (response as? HTTPURLResponse)?.statusCode == 200 else { return answer(nil) }
-            var data = Data()
-            do {
-                for try await byte in bytes {
-                    data.append(byte)
-                    // More than any list has; it is refused as too large.
-                    if data.count > 2_000_000 { break }
-                }
-            } catch { return answer(nil) }
-            answer(data)
+            let response = try? await BoundedResponse.read(URLRequest(url: address), configuration: configuration, limit: limit)
+            await answer(response?.status == 200 ? response?.data : nil)
         }
     }
 
@@ -285,15 +280,19 @@ final class OfflinePackStore {
     /// Nil when it has begun, or else why it hasn't.
     func download(_ id: String) -> String? {
         guard !isBlocked else { return problem }
-        failures[id] = nil
         let begun = manifest.pending.filter { $0.region == id && !$0.isVerified && busy[$0.file] == nil && !underWay.contains($0.file) }
         if !begun.isEmpty {
+            if let refusal = noRoom(for: begun) { return refusal }
             begun.forEach(begin)
             save()
+            return nil
         }
-        guard let list = catalogue, let source = list.regions.first(where: { $0.id == id }) else { return begun.isEmpty ? Self.gone : nil }
+        guard let list = catalogue, let source = list.regions.first(where: { $0.id == id }) else { return Self.gone }
         let build = manifest.routing?.build ?? manifest.pending.first { $0.part == .routing }?.routing?.build
-        if source.routing != nil, let build, list.routing?.build != build { return Self.updateFirst }
+        if source.routing != nil, let build, list.routing?.build != build {
+            guard manifest.regions.contains(where: { $0.id == id && $0.routing != nil }) else { return Self.updateFirst }
+            if assembled[source.routing?.file ?? ""] != nil { changeBuildIfComplete(); return failures[id] }
+        }
         return queue([(source, missing(for: id))])
     }
 
@@ -344,7 +343,15 @@ final class OfflinePackStore {
     private static let spare = 200_000_000
 
     private func noRoom(for pending: [PackManifest.Pending]) -> String? {
-        let needed = Int64(pending.reduce(Self.spare) { $0 + $1.bytes * ($1.part == .routing ? 2 : 1) })
+        let names = Set(pending.map(\.file))
+        let others = manifest.pending.filter { !names.contains($0.file) && assembled[$0.file] == nil && (!stopped.contains($0.region) || underWay.contains($0.file) || busy[$0.file] != nil) }
+        var needed = Int64(Self.spare)
+        for part in pending + others {
+            let resuming = part.mobileData == usesMobileData && exists(folder.resume(part.file))
+            let received = underWay.contains(part.file) ? progress[part.file] ?? part.received : (resuming ? part.received : 0)
+            if !part.isVerified { needed += Int64(max(0, part.bytes - received)) }
+            if part.part == .routing { needed += Int64(part.bytes) }
+        }
         guard let free, free < needed else { return nil }
         return "Not enough free space. This needs \(Format.bytes(needed)) and \(Format.bytes(free)) is free."
     }
@@ -353,7 +360,9 @@ final class OfflinePackStore {
         stopped.remove(part.region)
         failures[part.region] = nil
         underWay.insert(part.file)
-        let resume = try? Data(contentsOf: folder.resume(part.file))
+        // Resume data embeds the original request, including its cellular policy.
+        let resume = part.mobileData == usesMobileData ? try? Data(contentsOf: folder.resume(part.file)) : nil
+        PackFolder.delete(folder.resume(part.file))
         change(part.file) { entry in
             entry.mobileData = usesMobileData
             if resume == nil { entry.received = 0 }
@@ -362,14 +371,16 @@ final class OfflinePackStore {
         if resume == nil { resumed.remove(part.file) } else { resumed.insert(part.file) }
         Self.log.info("download of \(part.file, privacy: .public) begins, \(part.bytes) bytes")
         transfers.start(part.file, from: part.address, bytes: Int64(part.bytes), mobileData: usesMobileData, resumeData: resume)
-        PackFolder.delete(folder.resume(part.file))
     }
 
     func stop(_ id: String) {
         stopped.insert(id)
         for part in manifest.pending where part.region == id && !part.isVerified && busy[part.file] == nil {
             underWay.remove(part.file)
-            transfers.stop(part.file) { [weak self] in self?.keep($0, of: part.file) }
+            transfers.stop(part.file) { [weak self] data in
+                guard let self, stopped.contains(id), entry(part.file)?.mobileData == part.mobileData else { return }
+                keep(data, of: part.file)
+            }
         }
     }
 
@@ -388,10 +399,10 @@ final class OfflinePackStore {
 
     /// The rule about mobile data is fixed when a download begins. One that has received nothing can begin again under the new one.
     private func restartWhatHasNotBegun() {
-        for part in manifest.pending where !part.isVerified && busy[part.file] == nil && !stopped.contains(part.region) && (progress[part.file] ?? 0) == 0 {
+        for part in manifest.pending where !part.isVerified && busy[part.file] == nil && !stopped.contains(part.region) && (progress[part.file] ?? part.received) == 0 {
             underWay.remove(part.file)
             transfers.stop(part.file) { [weak self] _ in
-                guard let self, let part = entry(part.file), !underWay.contains(part.file) else { return }
+                guard let self, let part = entry(part.file), !underWay.contains(part.file), !stopped.contains(part.region), busy[part.file] == nil, !part.isVerified else { return }
                 begin(part)
                 save()
             }
@@ -645,24 +656,33 @@ final class OfflinePackStore {
     }
 
     private func changeBuildIfComplete() {
-        guard let old = manifest.routing else { return }
-        let ready = manifest.pending.filter { $0.part == .routing && $0.routing?.build != old.build && assembled[$0.file] != nil }
+        guard !assembled.isEmpty else { return }
+        routingJob { [weak self] in self?.switchBuild() }
+    }
+
+    private func switchBuild() {
+        guard let old = manifest.routing else { return endRoutingJob() }
+        let candidates = manifest.pending.filter { $0.part == .routing && $0.routing?.build != old.build && assembled[$0.file] != nil }
         let needed = Set(manifest.regions.filter { $0.routing != nil }.map(\.id))
-        guard let new = ready.first?.routing, needed.isSubset(of: ready.filter { $0.routing == new }.map(\.region)) else { return }
+        guard let new = candidates.compactMap(\.routing).first(where: { build in
+            needed.isSubset(of: candidates.filter { $0.routing == build }.map(\.region))
+        }) else { return endRoutingJob() }
+        let ready = candidates.filter { $0.routing == new }
         let before = manifest
         manifest.routing = new
-        for part in ready where part.routing == new { manifest.update(part.source) { $0.routing = assembled[part.file] } }
+        for part in ready { manifest.update(part.source) { $0.routing = assembled[part.file] } }
         manifest.pending.removeAll { entry in ready.contains { $0.file == entry.file } }
         guard save() else {
             manifest = before
-            return ready.forEach { failures[$0.region] = Self.notSaved }
+            ready.forEach { failures[$0.region] = Self.notSaved }
+            return endRoutingJob()
         }
         for part in ready { (progress[part.file], busy[part.file], assembled[part.file]) = (nil, nil, nil) }
         let archives = ready.map { folder.download($0.file) }
         changeRouting(to: manifest, { [folder] in
             PackFolder.delete(folder.build(old.build))
             archives.forEach(PackFolder.delete)
-        }, {})
+        }) { [weak self] in self?.endRoutingJob() }
         Self.log.info("routes now come from build \(new.build, privacy: .public)")
     }
 
@@ -672,13 +692,19 @@ final class OfflinePackStore {
         guard !isBlocked else { return }
         failures[id] = nil
         let region = manifest.regions.first { $0.id == id }, build = manifest.routing?.build
-        for part in manifest.pending where part.region == id {
+        let before = manifest
+        manifest.pending.removeAll { $0.region == id }
+        manifest.regions.removeAll { $0.id == id }
+        if !manifest.regions.contains(where: { $0.routing != nil }) { manifest.routing = nil }
+        guard save() else {
+            manifest = before
+            failures[id] = Self.notSaved
+            return
+        }
+        for part in before.pending where part.region == id {
             if part.part == .routing, let new = part.routing?.build, new != build, assembled[part.file] != nil { removeAssembled(id, new) }
             cancel(part)
         }
-        manifest.regions.removeAll { $0.id == id }
-        if !manifest.regions.contains(where: { $0.routing != nil }) { manifest.routing = nil }
-        save()
         if let map = region?.map {
             deleteMap(map.file)
             onMapPacksChange?()
@@ -790,19 +816,23 @@ final class OfflinePackStore {
     private func goOn(_ found: [String: Found], leftOver: [String]) {
         var asked: [PackManifest.Pending] = []
         for part in manifest.pending {
-            switch found[part.file] ?? .nothing {
+            guard let state = found[part.file], busy[part.file] == nil else { continue }
+            switch state {
             case .listed(let list):
-                guard let routing = part.source.routing else { continue }
+                guard let routing = part.source.routing, let build = part.routing?.build else { continue }
                 let installed = PackManifest.Routing(bytes: routing.bytes, tiles: list.tiles.count, largestTile: list.largest, probe: routing.probe)
                 if manifest.routing == nil || manifest.routing?.build == part.routing?.build {
                     routingJob { [weak self] in
                         guard let self else { return }
+                        guard entry(part.file) != nil else { return endRoutingJob() }
                         var target = manifest
                         target.routing = part.routing
                         target.update(part.source) { $0.routing = installed }
                         changeRouting(to: target, {}) { [weak self] in
-                            self?.adoptRouting(part, installed)
-                            self?.endRoutingJob()
+                            guard let self else { return }
+                            if entry(part.file) != nil { adoptRouting(part, installed) }
+                            else { removeRouting(part.region, build) }
+                            endRoutingJob()
                         }
                     }
                 } else {
@@ -817,9 +847,8 @@ final class OfflinePackStore {
                 asked.append(part)
             }
         }
-        changeBuildIfComplete()
         if let build = manifest.routing?.build { leftOver.forEach { removeRouting($0, build) } }
-        guard !asked.isEmpty else { return }
+        changeBuildIfComplete()
         transfers.running { [weak self] files in
             guard let self else { return }
             for part in asked where entry(part.file) != nil && busy[part.file] == nil {

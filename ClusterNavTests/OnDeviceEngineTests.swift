@@ -62,7 +62,7 @@ struct OnDeviceEngineTests {
 
     @Test(.enabled(if: isThere)) func anEmptyTileDirectoryFailsTheCheck() async throws {
         let empty = TestStorage.directory(), setup = try setup(empty)
-        guard case .failure(.network) = await route(setup.router) else { Issue.record("an answer from nothing"); return }
+        guard case .failure(.noOfflineMap) = await route(setup.router) else { Issue.record("an answer from nothing"); return }
         #expect(setup.router.state == .broken(code: 171), "\(setup.router.state)")
     }
 
@@ -79,7 +79,7 @@ struct OnDeviceEngineTests {
             }
         }
         await change(nil) { try? FileManager.default.moveItem(at: tiles, to: aside) }
-        guard case .failure(.network) = await route(setup.router) else { Issue.record("an answer without tiles"); return }
+        guard case .failure(.noOfflineMap) = await route(setup.router) else { Issue.record("an answer without tiles"); return }
         #expect(setup.router.state == .empty)
         await change(had) { try? FileManager.default.moveItem(at: aside, to: tiles) }
         #expect(!(try await route(setup.router).get()).isEmpty)

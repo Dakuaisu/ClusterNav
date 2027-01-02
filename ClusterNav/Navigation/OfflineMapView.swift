@@ -66,6 +66,8 @@ final class OfflineMapView: NSObject, OfflineMapSurface {
     }
 
     func setStyle(_ json: String) -> Bool {
+        hasLoaded = false
+        glide = nil
         (routeSource, pinSource, riderSource) = (nil, nil, nil)
         // The layers below come back in `didFinishLoading`, which runs in here.
         map.styleJSON = json
@@ -186,7 +188,9 @@ final class OfflineMapView: NSObject, OfflineMapSurface {
     private func frame(after old: OfflineMapScene, animated: Bool = true) {
         let glides = animated && scene.animates && hasLoaded
         switch scene.framing {
-        case .free: drawRider(at: scene.rider?.at)
+        case .free:
+            glide = nil
+            drawRider(at: scene.rider?.at)
         case .route where scene.line.count >= 2:
             drawRider(at: scene.rider?.at)
             guard scene.line != old.line || scene.framing != old.framing || scene.insets != old.insets else { return }
@@ -197,6 +201,7 @@ final class OfflineMapView: NSObject, OfflineMapSurface {
 
     private func follow(_ old: OfflineMapScene, glides: Bool) {
         guard let rider = scene.rider else {
+            glide = nil
             if !hasFramedRider, let place = scene.place, place != old.place || scene.framing != old.framing {
                 map.setCamera(MLNMapCamera(lookingAtCenter: Self.location(place), acrossDistance: 1_500, pitch: 0, heading: 0), animated: false)
             }
@@ -213,7 +218,7 @@ final class OfflineMapView: NSObject, OfflineMapSurface {
                                   heading: rider.course ?? (hasFramedRider ? now.heading : 0))
         }
         hasFramedRider = true
-        guard glides, let from = old.rider?.at, scene.pose != nil else {
+        guard glides, let from = old.rider?.at, scene.pose != nil, from.distance(to: rider.at) <= 100 else {
             glide = nil
             map.setCamera(camera, animated: false)
             return drawRider(at: rider.at)
@@ -247,7 +252,12 @@ final class OfflineMapView: NSObject, OfflineMapSurface {
             bounds.ne = CLLocationCoordinate2D(latitude: max(bounds.ne.latitude, place.latitude), longitude: max(bounds.ne.longitude, place.longitude))
         }
         glide = nil
-        map.setVisibleCoordinateBounds(bounds, edgePadding: UIEdgeInsets(top: 56, left: 28, bottom: 20, right: 28), animated: animated, completionHandler: nil)
+        let height = map.bounds.height - map.contentInset.top - map.contentInset.bottom
+        let width = map.bounds.width - map.contentInset.left - map.contentInset.right
+        guard height > 0, width > 0 else { return }
+        let scale = min(1, height / 152, width / 112)
+        let padding = UIEdgeInsets(top: 56 * scale, left: 28 * scale, bottom: 20 * scale, right: 28 * scale)
+        map.setVisibleCoordinateBounds(bounds, edgePadding: padding, animated: animated, completionHandler: nil)
     }
 
     // MARK: Touches

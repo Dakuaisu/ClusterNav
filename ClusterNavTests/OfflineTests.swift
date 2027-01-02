@@ -479,6 +479,35 @@ struct OfflineProviderTests {
         #expect(last?.state == .active && last?.step?.maneuver == .turnLeft && abs((last?.step?.distanceMetres ?? 0) - 180) < 5)
     }
 
+    @Test func aKnownOfflineInitialRequestDoesNotAskApple() {
+        provider.isOffline = { true }
+        let answer = ask(provider, request(.initial))
+        #expect(directions.queries.isEmpty)
+        guard case .failure(.network) = answer() else { Issue.record("Expected a network failure"); return }
+    }
+
+    @Test func losingPermissionWhileRoamingClearsThePosition() {
+        provider.startRoaming()
+        location.deliver(origin, clock: timers.clock)
+        #expect(provider.lastFix != nil)
+        location.onAuthorizationDenied?()
+        #expect(provider.lastFix == nil)
+    }
+
+    @Test func thePhoneHasItsOwnTimeAfterWaitingForApple() throws {
+        let phone = FakeDirections()
+        let client = FallbackDirectionsClient(online: directions, onDevice: phone, mode: .onFailure, timers: timers,
+                                              isOnline: { true }, canAnswer: { true }, covers: { _ in true })
+        let provider = AppleNavigationProvider(clock: timers.clock, timers: timers, defaults: UserDefaults(suiteName: UUID().uuidString)!,
+                                               location: location, directions: client, legDirections: FakeDirections())
+        let answer = ask(provider, request(.recovery, fallback: FakeDirections.route(from: origin)))
+        timers.advance(by: .seconds(13))
+        #expect(phone.isWaiting && answer() == nil)
+        if phone.isWaiting { phone.answer(found()) }
+        #expect(try answer()?.get().options.first?.source == .onDevice)
+        #expect(directions.queries.count == 1)
+    }
+
     // MARK: A phone that can find routes itself
 
     /// Without a connection. Apple is `directions`, and nobody ought to ask it.

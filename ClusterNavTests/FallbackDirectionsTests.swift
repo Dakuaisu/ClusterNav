@@ -81,17 +81,17 @@ struct FallbackDirectionsTests {
         #expect(said(ask(client())) == ["noOfflineMap"] && asked == [0, 0])
     }
 
-    @Test func withNoOfflineMapsNothingChanges() {
+    @Test func withNoOfflineMapsOnlyAnOnlineRequestAsksApple() {
         phone.canAnswer = false
         for isOnline in [true, false] {
             phone.isOnline = isOnline
             let heard = ask(client())
             timers.advance(by: .seconds(30))
-            #expect(heard.answers.isEmpty && apple.isWaiting)
-            apple.answer(.failure(.network))
+            #expect(apple.isWaiting == isOnline)
+            if isOnline { apple.answer(.failure(.network)) }
             #expect(said(heard) == ["network"])
         }
-        #expect(asked == [2, 0])
+        #expect(asked == [1, 0])
     }
 
     @Test func aNetworkFailureFallsBackToThePhone() {
@@ -103,7 +103,27 @@ struct FallbackDirectionsTests {
         #expect(said(heard) == ["onDevice"] && asked == [1, 1])
     }
 
-    @Test(arguments: [RouteRequestFailure.noRoute, .unreachable("closed"), .throttled, .other("x")]) func anyOtherRefusalFromAppleStands(_ failure: RouteRequestFailure) {
+    @Test func aDetourAfterFallbackDoesNotSpendAnotherAppleRequest() throws {
+        let client = client(), heard = ask(client)
+        apple.answer(.failure(.throttled))
+        local.answer(route(.onDevice))
+        var detour = try #require(apple.queries.first)
+        detour.localOnly = client.usedPhone
+        client.calculate(detour) { heard.answers.append($0) }
+        local.answer(route(.onDevice))
+        #expect(asked == [1, 2] && said(heard) == ["onDevice", "onDevice"])
+    }
+
+    @Test(arguments: [RouteRequestFailure.throttled, .timedOut]) func aTemporaryRefusalOnlyAsksThePhone(_ failure: RouteRequestFailure) {
+        let heard = ask(client())
+        apple.answer(.failure(failure))
+        timers.advance(by: .seconds(6))
+        #expect(asked == [1, 1])
+        if local.isWaiting { local.answer(route(.onDevice)) }
+        #expect(said(heard) == ["onDevice"])
+    }
+
+    @Test(arguments: [RouteRequestFailure.noRoute, .unreachable("closed"), .other("x")]) func anyOtherRefusalFromAppleStands(_ failure: RouteRequestFailure) {
         let heard = ask(client())
         apple.answer(.failure(failure))
         #expect(said(heard) == ["\(failure)"] && asked == [1, 0])
@@ -128,11 +148,11 @@ struct FallbackDirectionsTests {
         #expect(said(heard) == ["apple"])
     }
 
-    @Test func whenThePhoneFailsTooTheNetworkIsBlamed() {
+    @Test func aLocalFailureIsNotBlamedOnTheNetwork() {
         let heard = ask(client())
         apple.answer(.failure(.network))
-        local.answer(.failure(.other("on-device 500")))
-        #expect(said(heard) == ["network"])
+        local.answer(.failure(.noOfflineMap))
+        #expect(said(heard) == ["noOfflineMap"])
     }
 
     @Test func aCancelledCalculationNeverAnswers() {

@@ -61,6 +61,7 @@ final class PackDownloader: NSObject, PackTransfers, URLSessionDownloadDelegate 
     private var tasks: [String: URLSessionDownloadTask] = [:]
     /// Their end is no failure.
     private var stopping: Set<Int> = []
+    private var stopped: Set<String> = []
     private var delivered: [@MainActor () -> Void] = []
 
     /// Nil for the background session. Tests and files on this Mac need another.
@@ -76,6 +77,8 @@ final class PackDownloader: NSObject, PackTransfers, URLSessionDownloadDelegate 
     }
 
     func start(_ file: String, from address: URL, bytes: Int64, mobileData: Bool, resumeData: Data?) {
+        stopped.remove(file)
+        if let old = tasks[file] { discard(old) }
         let task = resumeData.map { session.downloadTask(withResumeData: $0) } ?? session.downloadTask(with: Self.request(address, mobileData: mobileData))
         task.taskDescription = file
         task.countOfBytesClientExpectsToReceive = bytes
@@ -84,9 +87,21 @@ final class PackDownloader: NSObject, PackTransfers, URLSessionDownloadDelegate 
     }
 
     func stop(_ file: String, _ kept: @escaping @MainActor (Data?) -> Void) {
+        stopped.insert(file)
         guard let task = tasks.removeValue(forKey: file) else { return kept(nil) }
         stopping.insert(task.taskIdentifier)
         task.cancel { data in DispatchQueue.main.async { MainActor.assumeIsolated { kept(data) } } }
+    }
+
+    private func discard(_ task: URLSessionTask) {
+        if stopping.insert(task.taskIdentifier).inserted { task.cancel() }
+    }
+
+    private func currentFile(_ task: URLSessionTask) -> String? {
+        guard let file = task.taskDescription, !stopping.contains(task.taskIdentifier), !stopped.contains(file) else { return nil }
+        // Background delivery may precede getAllTasks on a cold launch.
+        if let active = tasks[file], active.taskIdentifier != task.taskIdentifier { return nil }
+        return file
     }
 
     func running(_ found: @escaping @MainActor ([String]) -> Void) {
@@ -94,7 +109,8 @@ final class PackDownloader: NSObject, PackTransfers, URLSessionDownloadDelegate 
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     for task in all.compactMap({ $0 as? URLSessionDownloadTask }) where task.state == .running || task.state == .suspended {
-                        guard let self, let file = task.taskDescription, self.tasks[file] == nil else { continue }
+                        guard let self else { continue }
+                        guard let file = self.currentFile(task) else { self.discard(task); continue }
                         self.tasks[file] = task
                     }
                     found(self?.tasks.keys.sorted() ?? [])
@@ -115,21 +131,21 @@ final class PackDownloader: NSObject, PackTransfers, URLSessionDownloadDelegate 
     nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytes: Int64, totalBytesWritten received: Int64,
                                 totalBytesExpectedToWrite expected: Int64) {
         MainActor.assumeIsolated {
-            guard let file = downloadTask.taskDescription else { return }
+            guard let file = currentFile(downloadTask) else { return }
             onProgress?(file, received, expected)
         }
     }
 
     nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didResumeAtOffset offset: Int64, expectedTotalBytes expected: Int64) {
         MainActor.assumeIsolated {
-            guard let file = downloadTask.taskDescription else { return }
+            guard let file = currentFile(downloadTask) else { return }
             onProgress?(file, offset, expected)
         }
     }
 
     nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         MainActor.assumeIsolated {
-            guard let file = downloadTask.taskDescription else { return }
+            guard let file = currentFile(downloadTask) else { return }
             tasks[file] = nil
             // The page that says "not found" is a finished download too.
             switch (downloadTask.response as? HTTPURLResponse)?.statusCode {
@@ -142,7 +158,7 @@ final class PackDownloader: NSObject, PackTransfers, URLSessionDownloadDelegate 
 
     nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         MainActor.assumeIsolated {
-            guard stopping.remove(task.taskIdentifier) == nil, let error, let file = task.taskDescription else { return }
+            guard stopping.remove(task.taskIdentifier) == nil, let error, let file = currentFile(task) else { return }
             tasks[file] = nil
             onFailed?(file, Self.failure(error), (error as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data)
         }

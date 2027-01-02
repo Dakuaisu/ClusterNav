@@ -33,7 +33,7 @@ enum OnDeviceRouteRequest {
     static func json(for query: DirectionsQuery) -> String {
         var from = Body.Location(lat: query.origin.latitude, lon: query.origin.longitude, type: "break")
         if let heading = query.heading, heading.isFinite {
-            let whole = Int(heading.rounded()) % 360
+            let whole = Int(heading.truncatingRemainder(dividingBy: 360).rounded()) % 360
             from.heading = whole < 0 ? whole + 360 : whole
             from.heading_tolerance = 60
         }

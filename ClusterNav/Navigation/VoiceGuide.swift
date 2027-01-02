@@ -106,6 +106,8 @@ final class VoiceGuide {
     @ObservationIgnored private let now: () -> ContinuousClock.Instant
     @ObservationIgnored private let speech: SpeechClient
     @ObservationIgnored private let audio: AudioSessionClient
+    @ObservationIgnored private let timers: RideTimers
+    @ObservationIgnored private var watchdog: TimerToken?
     @ObservationIgnored private var planner: VoicePromptPlanner
     @ObservationIgnored private var enabled = true
     @ObservationIgnored private var current: (tag: Int, prompt: VoicePrompt)?
@@ -133,7 +135,8 @@ final class VoiceGuide {
     @ObservationIgnored private var callActive = false
 
     init(speech: SpeechClient, audio: AudioSessionClient, style: VoiceStyle = .detailed,
-         now: @escaping () -> ContinuousClock.Instant = { .now }) {
+         timers: RideTimers = SystemRideTimers(), now: @escaping () -> ContinuousClock.Instant = { .now }) {
+        self.timers = timers
         self.now = now
         self.speech = speech
         self.audio = audio
@@ -351,8 +354,18 @@ final class VoiceGuide {
             return
         }
         activationFailed = false
+        if audio.isExternalOutput != isExternalOutput { routeChanged(.other) }
+        guard !holds.contains(.speakerFallback) else {
+            if prompt.priority == .turn { lost = prompt }
+            return
+        }
         nextTag += 1
         current = (nextTag, prompt)
+        watchdog = timers.schedule(after: .seconds(30)) { [weak self, tag = nextTag] in
+            guard let self, current?.tag == tag else { return }
+            speech.stop()
+            finished(tag)
+        }
         let asleep = lastSound.map { now() - $0 > Self.headsetSleepsAfter } ?? true
         speech.speak(prompt.text, tag: nextTag, wake: asleep && audio.isExternalOutput ? wake : .off, lead: wakeLead)
         lastSound = now()
@@ -360,6 +373,8 @@ final class VoiceGuide {
 
     private func finished(_ tag: Int) {
         guard current?.tag == tag else { return }
+        watchdog?.cancel()
+        watchdog = nil
         (current, announcing) = (nil, nil)
         lastSound = now()
         let next = pending
@@ -376,6 +391,8 @@ final class VoiceGuide {
     /// The headset that played this is awake.
     private func stopSpeaking() {
         guard current != nil else { return }
+        watchdog?.cancel()
+        watchdog = nil
         lastSound = now()
         (current, announcing) = (nil, nil)
         speech.stop()
@@ -469,7 +486,7 @@ final class VoiceGuide {
         outputName = audio.outputName
         isHandsFreeOutput = audio.isHandsFreeOutput
         switch change {
-        case .outputLost where wasExternal && !isExternal:
+        case _ where wasExternal && !isExternal:
             setHold(.speakerFallback, true)
         // Picked by hand in Control Center, it isn't reported as added.
         case _ where isExternal && holds.contains(.speakerFallback):
@@ -523,6 +540,7 @@ final class SystemSpeechClient: NSObject, SpeechClient, AVSpeechSynthesizerDeleg
     private var voice: AVSpeechSynthesisVoice?
     private var voicesChanged: NotificationToken?
     private var tone: AVAudioPlayer?
+    private var silentWake: (lead: Duration, data: Data)?
 
     init(_ make: @escaping () -> AVSpeechSynthesizer = { AVSpeechSynthesizer() }) {
         self.make = make
@@ -560,9 +578,12 @@ final class SystemSpeechClient: NSObject, SpeechClient, AVSpeechSynthesizerDeleg
         let id = UUID()
         objc_setAssociatedObject(utterance, Self.utteranceIDPointer, id, .OBJC_ASSOCIATION_RETAIN)
         tags[id] = tag
+        if wake == .silent, silentWake?.lead != lead {
+            silentWake = (lead, HeadsetChime.wave(seconds: lead.seconds, amplitude: 0.001))
+        }
         let sound: Data? = switch wake {
         case .off: nil
-        case .silent: HeadsetChime.wave(seconds: lead.seconds, amplitude: 0.001)
+        case .silent: silentWake?.data
         case .chime: HeadsetChime.wave
         }
         if let sound, let player = try? AVAudioPlayer(data: sound) {
@@ -657,7 +678,9 @@ final class SystemAudioSessionClient: AudioSessionClient {
 
     func activate() -> Bool {
         do {
-            try session.setCategory(Self.category, mode: Self.mode, options: Self.options)
+            if !active || session.category != Self.category || session.mode != Self.mode || session.categoryOptions != Self.options {
+                try session.setCategory(Self.category, mode: Self.mode, options: Self.options)
+            }
             try session.setActive(true)
             active = true
             return true

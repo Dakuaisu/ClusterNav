@@ -28,6 +28,25 @@ struct VoiceRecoveryTests {
 
     private let help = SpokenLine("Ravi: needs help", "")
 
+    @Test func aMissingSpeechCompletionReleasesAudioAndLateCallbacksAreIgnored() {
+        let timers = ManualRideTimers(clock: clock)
+        let guide = VoiceGuide(speech: speech, audio: audio, timers: timers)
+        guide.speakSample("One")
+        guide.announce(help)
+        timers.advance(by: .seconds(31))
+        #expect(speech.stops == 1 && speech.texts.count == 2)
+        speech.finish(1)
+        #expect(audio.log.last == "activate")
+        timers.advance(by: .seconds(31))
+        #expect(audio.log.last == "deactivate" && speech.stops == 2)
+    }
+
+    @Test func speechChecksForALostHeadsetBeforeTheNotificationArrives() {
+        audio.isExternalOutput = false
+        voice.speakSample("Private")
+        #expect(speech.texts.isEmpty && voice.holds == [.speakerFallback])
+    }
+
     /// On a new iPad simulator iOS never answered the question, and the app stayed white. The end of a call that never was is part of every launch.
     @Test func launchingDoesNotWaitForTheSpeechService() {
         let h = RideHarness()

@@ -22,6 +22,11 @@ final class FallbackDirectionsClient: DirectionsClient {
     private let covers: @MainActor (DirectionsQuery) -> Bool
     private var generation = 0
     private var patience: TimerToken?
+    private(set) var usedPhone = false
+
+    func mayFallBack(_ query: DirectionsQuery) -> Bool {
+        mode == .onFailure && !query.localOnly && isOnline() && canAnswer() && covers(query)
+    }
 
     init(online: DirectionsClient, onDevice: DirectionsClient, mode: Mode, timers: RideTimers, isOnline: @escaping @MainActor () -> Bool,
          canAnswer: @escaping @MainActor () -> Bool, covers: @escaping @MainActor (DirectionsQuery) -> Bool) {
@@ -36,6 +41,7 @@ final class FallbackDirectionsClient: DirectionsClient {
 
     func calculate(_ query: DirectionsQuery, completion: @escaping @MainActor (Result<[PlannedCandidate], RouteRequestFailure>) -> Void) {
         cancel()
+        usedPhone = false
         let mine = generation
         let answer: @MainActor (Result<[PlannedCandidate], RouteRequestFailure>) -> Void = { [weak self] result in
             guard let self, mine == generation else { return }
@@ -43,22 +49,27 @@ final class FallbackDirectionsClient: DirectionsClient {
             cancel()
             completion(result)
         }
-        guard isOnline() || !canAnswer() else {
+        guard isOnline() && !query.localOnly else {
+            guard canAnswer() else { return answer(.failure(.network)) }
+            usedPhone = true
             return covers(query) ? onDevice.calculate(query, completion: answer) : answer(.failure(.noOfflineMap))
         }
-        guard mode == .onFailure, isOnline(), canAnswer(), covers(query) else { return online.calculate(query, completion: answer) }
-        let askThePhone: @MainActor () -> Void = { [weak self] in
-            guard let self, mine == generation else { return }
+        guard mayFallBack(query) else { return online.calculate(query, completion: answer) }
+        let askThePhone: @MainActor (RouteRequestFailure) -> Void = { [weak self] reason in
+            guard let self, mine == generation, !usedPhone else { return }
+            usedPhone = true
             patience?.cancel()
             online.cancel()
             onDevice.calculate(query) { result in
-                // The phone's own reason would hide the real one: with a better signal Apple would have answered.
-                answer(result.mapError { _ in .network })
+                answer(result.mapError { reason == .throttled ? reason : $0 })
             }
         }
-        patience = timers.schedule(after: Self.onlinePatience, askThePhone)
-        online.calculate(query) { result in
-            if case .failure(.network) = result { askThePhone() } else { answer(result) }
+        patience = timers.schedule(after: Self.onlinePatience) { askThePhone(.timedOut) }
+        online.calculate(query) { [weak self] result in
+            guard let self, mine == generation, !usedPhone else { return }
+            if case .failure(let reason) = result, [.network, .timedOut, .throttled].contains(reason) {
+                askThePhone(reason)
+            } else { answer(result) }
         }
     }
 

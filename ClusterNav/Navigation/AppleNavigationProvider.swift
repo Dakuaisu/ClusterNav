@@ -38,13 +38,13 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     private struct Prepared {
         let request: NavigationRouteRequest
         var candidates: [PlannedCandidate]
-        let origin: Coordinate
+        var origin: Coordinate
         /// Where on the followed line this route joins it.
         let joinAlong: Double
         /// No directions to the line could be had: the rider finds their own way to it.
         let approaching: Bool
         /// When the route was last asked for.
-        let askedAt: MonotonicInstant
+        var askedAt: MonotonicInstant
     }
 
     private struct Active {
@@ -261,7 +261,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                     // included. Where the phone can find routes itself, the reason given is the real one.
                     let failure = self.isOffline() ? .network : failure
                     let isUnreachable = if case .unreachable = failure { true } else { false }
-                    guard failure == .network || failure == .noOfflineMap || isUnreachable else { return answered(.failure(failure)) }
+                    guard [.network, .noOfflineMap, .timedOut, .throttled].contains(failure) || isUnreachable else { return answered(.failure(failure)) }
                     if request.reason.keepsSession { self.stranded = true }
                     // Where Apple knows no way to a saved line, the rider may. A route calculated earlier
                     // could lead through a road that has been closed since.
@@ -270,7 +270,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                 }
             }
             // Nobody can answer: not Apple, and not the phone either.
-            if !canWait, self.isOffline() { return answer(.failure(.network)) }
+            if self.isOffline() { return answer(.failure(.network)) }
             Self.log.info("directions request started reason=\(request.reason.rawValue, privacy: .public)")
             self.calculate(query, avoiding: request.avoiding, canWait: canWait, completion: answer)
         }
@@ -287,7 +287,9 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     private func ask(_ query: DirectionsQuery, canWait: Bool,
                      completion: @escaping @MainActor (Result<[PlannedCandidate], RouteRequestFailure>) -> Void) {
         patience?.cancel()
-        patience = canWait ? nil : timers.schedule(after: Self.directionsPatience) { [weak self] in
+        let fallback = directions as? FallbackDirectionsClient
+        let extra = fallback?.mayFallBack(query) == true ? FallbackDirectionsClient.onlinePatience : .zero
+        patience = canWait ? nil : timers.schedule(after: Self.directionsPatience + extra) { [weak self] in
             self?.directions.cancel()
             completion(.failure(.network))
         }
@@ -303,7 +305,9 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
             guard let self, !blocked.isEmpty, case .success(let candidates) = result else { return completion(result) }
             let clear = Self.clear(candidates, of: blocked)
             if !clear.isEmpty { return completion(.success(clear)) }
-            findWayRound(blocked.last?.waysRound.flatMap { $0 }[...] ?? [], query, avoiding: blocked, found: [], completion: completion)
+            var detour = query
+            detour.localOnly = (directions as? FallbackDirectionsClient)?.usedPhone == true
+            findWayRound(blocked.last?.waysRound.flatMap { $0 }[...] ?? [], detour, avoiding: blocked, found: [], completion: completion)
         }
     }
 
@@ -322,12 +326,14 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         }
         /// A lost connection, or the edge of the offline map, says nothing about the roads, so it ends the search.
         func isAnswer(_ result: Result<[PlannedCandidate], RouteRequestFailure>) -> Bool {
-            guard case .failure(let failure) = result, [.network, .noOfflineMap, .throttled, .cancelled].contains(failure) else { return true }
+            guard case .failure(let failure) = result, [.network, .noOfflineMap, .throttled, .timedOut, .cancelled].contains(failure) else { return true }
             completion(best.map { .success([$0]) } ?? .failure(failure))
             return false
         }
         let next: @MainActor (PlannedCandidate?) -> Void = { [weak self] way in
-            self?.findWayRound(places.dropFirst(), query, avoiding: blocked, found: found + [way].compactMap { $0 }, completion: completion)
+            var nextQuery = query
+            if (self?.directions as? FallbackDirectionsClient)?.usedPhone == true { nextQuery.localOnly = true }
+            self?.findWayRound(places.dropFirst(), nextQuery, avoiding: blocked, found: found + [way].compactMap { $0 }, completion: completion)
         }
         var there = query, onward = query
         there.destination = place
@@ -337,6 +343,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
         ask(there, canWait: false) { [weak self] result in
             guard isAnswer(result) else { return }
             guard let first = (try? result.get()).flatMap({ Self.clear($0, of: blocked).first }) else { return next(nil) }
+            if (self?.directions as? FallbackDirectionsClient)?.usedPhone == true { onward.localOnly = true }
             self?.ask(onward, canWait: false) { result in
                 guard isAnswer(result) else { return }
                 guard let self, let second = (try? result.get()).flatMap({ Self.clear($0, of: blocked).first }) else { return next(nil) }
@@ -484,6 +491,8 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
               let line = RouteLine(candidate.route),
               case .onLine(let along) = line.join(from: fix.sample.coordinate, progress: 0) else { return false }
         prepared[offer.handle]?.candidates = [Self.remainder(of: candidate, line, from: along)]
+        prepared[offer.handle]?.origin = fix.sample.coordinate
+        prepared[offer.handle]?.askedAt = fix.measuredAt
         return commitPreparedRoute(offer.handle, option: offer.option.id)
     }
 
@@ -973,7 +982,7 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
                 let candidate = current.follow.map { self.candidate(following: $0, from: along, leadIn: nil) }
                     ?? Self.remainder(of: current.candidate, line, from: along)
                 guard let joined = GuidanceEngine(route: candidate.route, session: engine.session, generation: engine.generation,
-                                                  configuration: engineConfiguration) else { return true }
+                                                  configuration: engineConfiguration) else { break }
                 active = Active(engine: joined, candidate: candidate, follow: current.follow, joinAlong: along,
                                 line: RouteLine(candidate.route))
                 approach = nil
@@ -1056,6 +1065,9 @@ final class AppleNavigationProvider: NSObject, LiveNavigationProvider {
     }
 
     private func permissionDenied() {
+        lastFix = nil
+        lastSample = nil
+        publishScene()
         let waiting = waiters
         waiters = []
         for waiter in waiting {
@@ -1205,9 +1217,17 @@ extension AppleNavigationProvider: MKMapViewDelegate {
 
     nonisolated func mapView(_ mapView: MKMapView, regionWillChangeAnimated animated: Bool) {
         MainActor.assumeIsolated {
-            let gestures = mapView.subviews.flatMap { $0.gestureRecognizers ?? [] }
-            if gestures.contains(where: { $0.state == .began || $0.state == .changed || $0.state == .ended }) { mapMovedByRider() }
+            if Self.isMoving(mapView) { mapMovedByRider() }
         }
+    }
+
+    static func isMoving(_ view: UIView) -> Bool {
+        if view.gestureRecognizers?.contains(where: { gesture in
+            guard [.began, .changed, .ended].contains(gesture.state) else { return false }
+            if let tap = gesture as? UITapGestureRecognizer { return tap.numberOfTapsRequired == 2 || tap.numberOfTouchesRequired == 2 }
+            return gesture is UIPanGestureRecognizer || gesture is UIPinchGestureRecognizer || gesture is UIRotationGestureRecognizer
+        }) == true { return true }
+        return view.subviews.contains { isMoving($0) }
     }
 
     nonisolated func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {

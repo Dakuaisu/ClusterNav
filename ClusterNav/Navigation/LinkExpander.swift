@@ -11,7 +11,7 @@ enum LinkExpander {
 
     /// Whether a URL may be fetched at all (the first hop or any redirect target).
     static func mayFollow(_ url: URL) -> Bool {
-        guard url.scheme?.lowercased() == "https", url.user == nil, url.password == nil,
+        guard url.scheme?.lowercased() == "https", url.port == nil || url.port == 443, url.user == nil, url.password == nil,
               let host = url.host?.lowercased(), !host.isEmpty, !isIPLiteral(host) else { return false }
         return MapLinkParser.isShortLinkHost(host) || MapLinkParser.isGoogleHost(host)
             || MapLinkParser.isAppleMapsHost(host)
@@ -24,22 +24,33 @@ enum LinkExpander {
     static func expand(_ url: URL) async -> URL? {
         guard mayFollow(url) else { return nil }
         let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
         configuration.timeoutIntervalForResource = 2 * timeout
         let session = URLSession(configuration: configuration, delegate: RedirectGuard(), delegateQueue: nil)
-        defer { session.finishTasksAndInvalidate() }
+        defer { session.invalidateAndCancel() }
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = "HEAD"
-        return (try? await session.data(for: request).1).flatMap(end)
+        guard let response = try? await session.bytes(for: request).1 as? HTTPURLResponse else { return nil }
+        guard response.statusCode == 405 else { return end(of: response) }
+        guard let target = response.url, mayFollow(target), !Task.isCancelled else { return nil }
+        request.url = target
+        request.httpMethod = "GET"
+        return (try? await session.bytes(for: request).1).flatMap(end)
     }
 
     /// Where the redirects led. Nil when one was refused: the answer is then that redirect itself.
     static func end(of response: URLResponse) -> URL? {
         guard let response = response as? HTTPURLResponse, !(300..<400).contains(response.statusCode),
               let final = response.url, mayFollow(final) else { return nil }
-        guard isConsentPage(final) else { return final }
-        // The page about cookies is no place itself, only what it leads on to.
-        return URLComponents(url: final, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "continue" }?.value
-            .flatMap(URL.init(string:)).flatMap { mayFollow($0) && !isConsentPage($0) ? $0 : nil }
+        var target = final
+        for _ in 0..<maxRedirects where isConsentPage(target) {
+            let items = URLComponents(url: target, resolvingAgainstBaseURL: false)?.queryItems
+            guard let value = items?.first(where: { $0.name == "continue" })?.value,
+                  let next = URL(string: value), mayFollow(next) else { return nil }
+            target = next
+        }
+        return isConsentPage(target) ? nil : target
     }
 
     private static func isConsentPage(_ url: URL) -> Bool { url.host?.lowercased().hasPrefix("consent.") == true }
@@ -56,9 +67,8 @@ private final class RedirectGuard: NSObject, URLSessionTaskDelegate, @unchecked 
             return redirects
         }
         guard count <= LinkExpander.maxRedirects, let url = request.url, LinkExpander.mayFollow(url) else { return nil }
-        // After a 303 it would download the page.
         var request = request
-        request.httpMethod = "HEAD"
+        request.httpMethod = task.originalRequest?.httpMethod ?? "HEAD"
         return request
     }
 }
