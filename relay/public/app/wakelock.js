@@ -8,11 +8,13 @@ export function createWakeLock({ wakeLock, document, onChange }) {
     onChange();
   }
 
+  let request = 0;
   async function ask() {
     if (!wakeLock || !isWanted || lock || document.visibilityState !== "visible") return;
+    const own = ++request;
     try {
       const given = await wakeLock.request("screen");
-      if (!isWanted || lock) return void given.release();
+      if (own !== request || !isWanted || lock) return await given.release();
       lock = given;
       given.addEventListener("release", () => {
         if (lock !== given) return;
@@ -21,7 +23,7 @@ export function createWakeLock({ wakeLock, document, onChange }) {
       });
       change("on");
     } catch {
-      if (isWanted) change("refused");
+      if (own === request && isWanted) change("refused");
     }
   }
 
@@ -31,7 +33,13 @@ export function createWakeLock({ wakeLock, document, onChange }) {
     async want(on) {
       isWanted = on;
       if (on) return ask();
-      if (lock) return lock.release();
+      request += 1;
+      if (lock) {
+        const old = lock;
+        lock = null;
+        change("off");
+        return old.release();
+      }
       if (state === "refused") change("off");
     },
   };
