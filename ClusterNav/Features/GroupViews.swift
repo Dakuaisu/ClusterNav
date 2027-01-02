@@ -2,22 +2,6 @@ import CoreImage.CIFilterBuiltins
 import RideCore
 import SwiftUI
 
-/// News from the group and how far each friend is, in the cockpit.
-struct GroupStrip: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        if model.group.isActive {
-            VStack(alignment: .leading, spacing: 8) {
-                GroupNews()
-                GroupFriends()
-            }
-            .animation(reduceMotion ? nil : .snappy, value: model.group.banner)
-        }
-    }
-}
-
 struct GroupNews: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -56,20 +40,27 @@ struct GroupNews: View {
 struct GroupFriends: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    var openGroup: (() -> Void)? = nil
 
     var body: some View {
         let group = model.group
         if group.isActive {
-            if dynamicTypeSize.isAccessibilitySize {
-                ScrollView(.vertical) {
-                    VStack(alignment: .leading, spacing: 8) { friends(group) }
+            VStack(alignment: .leading, spacing: 8) {
+                if dynamicTypeSize.isAccessibilitySize {
+                    ScrollView(.vertical) {
+                        VStack(alignment: .leading, spacing: 8) { friends(group) }
+                    }
+                    .frame(maxHeight: 240)
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) { friends(group) }
+                    }
+                    .scrollClipDisabled()
                 }
-                .frame(maxHeight: 240)
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) { friends(group) }
+                if model.offlineMap.isShown, !group.riders.isEmpty {
+                    Text("Friends cannot be shown on the offline map.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-                .scrollClipDisabled()
             }
         }
     }
@@ -85,7 +76,9 @@ struct GroupFriends: View {
             chip(name: group.connection == .connecting ? "Connecting…" : "No connection", detail: "Friends may have moved",
                  color: RideTheme.warning)
         } else if group.riders.isEmpty, !choosingRoute {
-            Button { model.showingGroup = true } label: {
+            Button {
+                if let openGroup { openGroup() } else { model.showingGroup = true }
+            } label: {
                 chip(name: "Just you so far", detail: "Share the invite", color: .gray)
             }
             .buttonStyle(PressStyle())
@@ -101,10 +94,6 @@ struct GroupFriends: View {
             .disabled(model.offlineMap.isShown || model.provider == nil)
             .accessibilityHint(model.offlineMap.isShown ? "Friends cannot be shown on the offline map" : "Shows them on the map")
             .accessibilityIdentifier("groupRider-\(rider.slot)")
-        }
-        if model.offlineMap.isShown, !group.riders.isEmpty {
-            Text("Friends cannot be shown on the offline map.")
-                .font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -311,6 +300,7 @@ struct GroupSheet: View {
                         if !pasteFailed { pasted = "" }
                     }
                     .disabled(pasted.isEmpty)
+                    .buttonStyle(.borderless)
                 }
                 if pasteFailed { Text("That isn't a group ride link.").font(.footnote).foregroundStyle(.red) }
             }
@@ -515,37 +505,46 @@ struct GroupSheet: View {
 /// Its own view, so it is drawn once per invite and not each time a friend moves.
 struct InviteCode: View {
     @Environment(\.scenePhase) private var scenePhase
+    @State private var prepared: (text: String, image: UIImage)?
     let text: String
     /// Slow to make.
-    private static let context = CIContext()
+    nonisolated private static let context = CIContext()
 
     static func revealsCode(in phase: ScenePhase) -> Bool { phase == .active }
 
     var body: some View {
-        if Self.revealsCode(in: scenePhase), let code = Self.qrCode(text) {
-            Image(uiImage: code)
-                .interpolation(.none)
-                .resizable()
-                .scaledToFit()
-                .padding(12)
-                .background(.white, in: RoundedRectangle(cornerRadius: 16))
-                .frame(maxWidth: 210)
-                .frame(maxWidth: .infinity)
-                .accessibilityLabel("QR code to join this group")
-                .privacySensitive()
-        } else if !Self.revealsCode(in: scenePhase) {
-            Text("Invite hidden")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, minHeight: 180)
-                .accessibilityIdentifier("groupInviteHidden")
+        let visible = Self.revealsCode(in: scenePhase)
+        Group {
+            if visible, let prepared, prepared.text == text {
+                Image(uiImage: prepared.image)
+                    .interpolation(.none)
+                    .resizable()
+                    .scaledToFit()
+                    .padding(12)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 16))
+                    .frame(maxWidth: 210)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel("QR code to join this group")
+                    .privacySensitive()
+            } else if !visible {
+                Text("Invite hidden")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 180)
+                    .accessibilityIdentifier("groupInviteHidden")
+            }
+        }
+        .task(id: visible ? text : nil) {
+            guard visible else { prepared = nil; return }
+            let image = await Task.detached(priority: .userInitiated) { [text] in Self.qrCode(text) }.value
+            guard !Task.isCancelled else { return }
+            prepared = image.map { (text, UIImage(cgImage: $0)) }
         }
     }
 
-    private static func qrCode(_ text: String) -> UIImage? {
+    nonisolated private static func qrCode(_ text: String) -> CGImage? {
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(text.utf8)
-        guard let image = filter.outputImage, let drawn = context.createCGImage(image, from: image.extent) else { return nil }
-        return UIImage(cgImage: drawn)
+        return filter.outputImage.flatMap { context.createCGImage($0, from: $0.extent) }
     }
 }

@@ -2,6 +2,32 @@ import XCTest
 
 @MainActor
 final class GroupRideUITests: XCTestCase {
+    func testTappingTheInviteFieldDoesNotOpenItsLink() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments += ["-hasCompletedOnboarding", "YES", "-simulationMode", "NO", "-groupRiderName", "", "-groupLoopback"]
+        app.launch()
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
+        if allow.waitForExistence(timeout: 3) { allow.tap() }
+        let group = app.buttons["groupButton"]
+        XCTAssertTrue(group.waitForExistence(timeout: 10))
+        group.tap()
+        let field = app.textFields["groupLinkField"]
+        for _ in 0..<8 where !field.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(field.isHittable)
+        field.tap()
+        field.typeText("not an invite")
+        let open = app.buttons["Open"]
+        XCTAssertTrue(open.isEnabled)
+        let cell = app.cells.containing(.textField, identifier: "groupLinkField").firstMatch
+        XCTAssertTrue(cell.exists)
+        cell.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.5)).tap()
+        let failure = app.staticTexts["That isn't a group ride link."]
+        XCTAssertFalse(failure.waitForExistence(timeout: 2), "Tapping the row margin must not run Open")
+        open.tap()
+        XCTAssertTrue(failure.waitForExistence(timeout: 5))
+    }
+
     func testAGroupCanSendANoteAndBeLeftWithoutARelay() {
         continueAfterFailure = false
         let app = XCUIApplication()
