@@ -22,6 +22,7 @@ protocol CrashNotificationClient: AnyObject {
     func requestPermission(_ completion: @escaping @MainActor @Sendable (Bool) -> Void)
     func permissionStatus(_ completion: @escaping @MainActor @Sendable (Bool?) -> Void)
     func post(incident: UUID)
+    func postEmergency(incident: UUID)
     func clear(incident: UUID)
 }
 
@@ -50,6 +51,7 @@ final class NoCrashNotifications: CrashNotificationClient {
     func requestPermission(_ completion: @escaping @MainActor @Sendable (Bool) -> Void) { completion(false) }
     func permissionStatus(_ completion: @escaping @MainActor @Sendable (Bool?) -> Void) { completion(false) }
     func post(incident: UUID) {}
+    func postEmergency(incident: UUID) {}
     func clear(incident: UUID) {}
 }
 

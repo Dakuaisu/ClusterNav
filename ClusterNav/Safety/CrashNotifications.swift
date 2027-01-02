@@ -20,6 +20,7 @@ final class SystemCrashNotifications: NSObject, CrashNotificationClient, CrashNo
     var onFailure: ((UUID) -> Void)?
     var onOtherAction: ((String) -> Void)?
     private let center = UNUserNotificationCenter.current()
+    private var emergency: UUID?
     private lazy var gate: CrashNotificationGate = {
         let gate = CrashNotificationGate(backend: self, timers: SystemRideTimers())
         gate.onFailure = { [weak self] in self?.onFailure?($0) }
@@ -63,18 +64,49 @@ final class SystemCrashNotifications: NSObject, CrashNotificationClient, CrashNo
     }
 
     func post(incident: UUID) { gate.post(incident) }
-    func clear(incident: UUID) { gate.clear(incident) }
+    func clear(incident: UUID) {
+        if emergency == incident { emergency = nil }
+        gate.clear(incident)
+    }
+
+    func postEmergency(incident: UUID) {
+        emergency = incident
+        schedule(incident) { [weak self] success in
+            guard let self else { return }
+            guard emergency == incident else { remove(incident); return }
+            if !success { onFailure?(incident) }
+        }
+    }
 
     func schedule(_ incident: UUID, completion: @escaping @MainActor @Sendable (Bool) -> Void) {
-        let content = UNMutableNotificationContent()
-        content.title = "Possible crash"
-        content.body = "Tap I'm OK to stop the alarm, or open the app to get help. Nothing is sent by itself."
-        content.categoryIdentifier = CrashNotificationIdentity.category
-        content.sound = .default
-        let identifier = CrashNotificationIdentity.request(for: incident)
-        center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil)) { error in
+        let request = Self.request(incident, emergency: emergency == incident)
+        center.add(request) { error in
             let success = error == nil
             Task { @MainActor in completion(success) }
+        }
+    }
+
+    static func request(_ incident: UUID, emergency: Bool) -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = "Possible crash"
+        content.interruptionLevel = .timeSensitive
+        if emergency {
+            content.body = "Open ClusterNav for emergency options. No call or message is made automatically."
+        } else {
+            content.body = "Tap I'm OK to stop the alarm, or open the app to get help. Nothing is sent by itself."
+            content.categoryIdentifier = CrashNotificationIdentity.category
+            content.sound = .default
+        }
+        return UNNotificationRequest(identifier: CrashNotificationIdentity.request(for: incident), content: content, trigger: nil)
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                             withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void) {
+        let id = notification.request.identifier
+        if CrashNotificationIdentity.incident(request: id, action: CrashNotificationIdentity.okayAction) != nil {
+            completionHandler([.list, .banner])
+        } else {
+            completionHandler([.list])
         }
     }
 
