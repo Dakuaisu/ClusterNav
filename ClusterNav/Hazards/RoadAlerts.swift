@@ -40,6 +40,7 @@ final class RoadAlerts {
     @ObservationIgnored private var pending: [HazardRecord] = []
     @ObservationIgnored private var currentRecords: [HazardRecord] = []
     @ObservationIgnored private var centre: Coordinate?
+    @ObservationIgnored private var retryAfter: MonotonicInstant?
     @ObservationIgnored private var latest: (sample: LocationSample, route: (line: RouteLine, along: Double)?)?
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
@@ -61,13 +62,15 @@ final class RoadAlerts {
     func moved(to sample: LocationSample, route: (line: RouteLine, along: Double)?) {
         guard isCurrent(sample) else { latest = nil; dismiss(); return }
         latest = (sample, route)
-        if current != nil && !currentRecords.contains(where: { record in
+        let braking = (sample.speed ?? 0) < 3
+        if current != nil && !braking && !currentRecords.contains(where: { record in
             candidates.contains { $0.id == record.id } && isAhead(record, from: sample, route: route)
         }) {
             dismiss()
         }
         evaluate(sample, route: route)
-        guard loading == nil, centre.map({ $0.distance(to: sample.coordinate) >= Self.refreshDistance }) ?? true else { return }
+        guard loading == nil, retryAfter.map({ clock.now >= $0 }) ?? true,
+              centre.map({ $0.distance(to: sample.coordinate) >= Self.refreshDistance }) ?? true else { return }
         load(around: sample.coordinate)
     }
 
@@ -76,6 +79,7 @@ final class RoadAlerts {
         loading?.cancel()
         loading = nil
         centre = nil
+        retryAfter = nil
         candidates = []
         pending = []
         planner = RoadAlertPlanner<Int64>(leastLead: 150)
@@ -88,6 +92,7 @@ final class RoadAlerts {
         loading?.cancel()
         loading = nil
         centre = nil
+        retryAfter = nil
         candidates = []
         pending = []
         latest = nil
@@ -107,8 +112,13 @@ final class RoadAlerts {
             let result = try? await query(point, bounds)
             guard let self, !Task.isCancelled, generation == request else { return }
             loading = nil
+            guard let result else {
+                retryAfter = clock.now + .seconds(5)
+                return
+            }
+            retryAfter = nil
             centre = point
-            candidates = result ?? []
+            candidates = result
             if let latest { moved(to: latest.sample, route: latest.route) }
         }
     }
@@ -130,9 +140,9 @@ final class RoadAlerts {
         let waiting = pending.filter { allows($0.kind) }.map { RoadAlertPlanner<Int64>.Candidate(id: $0.id, at: $0.at, bearing: $0.bearing, oneway: $0.oneway) }
         let found = check.check(waiting, from: sample, route: route).sorted { $0.metres < $1.metres }
         guard let first = found.first, let record = pending.first(where: { $0.id == first.id }) else { return }
-        let breakerIDs = Set(found.compactMap { alert in
-            pending.first { $0.id == alert.id && ($0.kind == .bump || $0.kind == .hump) }?.id
-        })
+        let breakerIDs = Set(found.prefix { alert in
+            pending.contains { $0.id == alert.id && ($0.kind == .bump || $0.kind == .hump) }
+        }.map(\.id))
         let breakers = breakerIDs.count
         let grouped = record.kind == .bump || record.kind == .hump
         let selected = grouped ? pending.filter { breakerIDs.contains($0.id) } : [record]
