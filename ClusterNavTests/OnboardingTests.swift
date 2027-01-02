@@ -42,6 +42,28 @@ struct OnboardingTests {
         #expect(h.model.locationAccessProblem() == nil && !h.model.locationSettingsUseful)
     }
 
+    @Test func deniedLocationDoesNotSpendTheAlwaysRequest() {
+        let h = RideHarness()
+        var requests = 0
+        h.model.askForAlwaysLocation = { requests += 1 }
+        h.model.locationAuthorization = { .denied }
+        #expect(!h.model.askForAlwaysParking() && requests == 0)
+        h.model.locationAuthorization = { .authorizedWhenInUse }
+        #expect(h.model.askForAlwaysParking() && requests == 1)
+    }
+
+    @Test func restoringPermissionRemovesTheOldRefusal() async {
+        let h = RideHarness()
+        h.model.locationAuthorization = { .denied }
+        h.model.askAboutFreeRide()
+        #expect(h.model.freeRideMessage != nil)
+        h.model.locationAuthorization = { .authorizedAlways }
+        h.model.locationAccuracyAuthorization = { .fullAccuracy }
+        h.model.locationServicesAreEnabled = { true }
+        await h.model.refreshLocationServices()
+        #expect(h.model.freeRideMessage == nil)
+    }
+
     @Test func locationServicesAreCheckedAwayFromTheMainThread() async {
         let h = RideHarness()
         h.model.locationServicesAreEnabled = { !Thread.isMainThread }
