@@ -7,6 +7,31 @@ import Testing
 
 @MainActor
 struct VaultKeyStoreTests {
+    @Test func failedRebindRemovesOnlyTheUnverifiedReplacement() async throws {
+        let service = "vault-test-\(UUID())"
+        let query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: service]
+        defer { SecItemDelete(query as CFDictionary) }
+        let original = KeychainVaultKeyStore(service: service)
+        let key = try await original.key(reason: "Open documents")
+        func accounts() throws -> [String] {
+            var request = query
+            request[kSecReturnAttributes] = true
+            request[kSecMatchLimit] = kSecMatchLimitAll
+            var result: CFTypeRef?
+            try #require(SecItemCopyMatching(request as CFDictionary, &result) == errSecSuccess)
+            let rows = try #require(result as? [[String: Any]])
+            return rows.compactMap { $0[kSecAttrAccount as String] as? String }
+        }
+        let before = try accounts()
+        let store = KeychainVaultKeyStore(service: service, copyMatching: { request, result in
+            if let account = request[kSecAttrAccount] as? String, !before.contains(account) { return errSecUserCanceled }
+            return SecItemCopyMatching(request as CFDictionary, &result)
+        })
+        await #expect(throws: VaultKeyError.self) { try await store.rebind(reason: "Update Face ID") }
+        #expect(try accounts() == before)
+        #expect(try await original.key(reason: "Open documents") == key)
+    }
+
     /// A newly created key is reused until the rider explicitly deletes it.
     @Test func simulatorKeychainKeepsOneDeviceKey() async throws {
         let store = KeychainVaultKeyStore(service: "vault-test-\(UUID().uuidString)", account: "key")
