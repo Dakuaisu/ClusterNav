@@ -16,16 +16,27 @@ final class CrashNotificationGate {
     private var active: Set<UUID> = []
     private var waiting: [UUID] = []
     private var timeout: TimerToken?
+    private var attempt = 0
     var onFailure: ((UUID) -> Void)?
 
     init(backend: any CrashNotificationBackend, timers: RideTimers) {
         self.backend = backend
         self.timers = timers
-        backend.register { [weak self] in self?.registered($0) }
+        register()
+    }
+
+    private func register() {
+        registration = .waiting
+        attempt += 1
+        backend?.register { [weak self, attempt] ready in
+            guard let self, self.attempt == attempt else { return }
+            registered(ready)
+        }
     }
 
     func post(_ incident: UUID) {
         guard active.insert(incident).inserted else { return }
+        if registration == .failed { register() }
         switch registration {
         case .waiting:
             waiting.append(incident)
