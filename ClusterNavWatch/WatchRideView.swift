@@ -5,10 +5,16 @@ struct WatchRideView: View {
     let model: WatchCompanionModel
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            ScrollView {
-                VStack(spacing: 8) {
-                    content(at: context.date)
+        ScrollView {
+            VStack(spacing: 8) {
+                if let deadline = model.snapshot?.crash?.deadline, deadline > Date() {
+                    TimelineView(.periodic(from: .now, by: 1)) { content(at: $0.date) }
+                } else if let expiry = model.snapshot?.guidanceExpiresAt, expiry > Date() {
+                    TimelineView(.explicit([Date(), expiry])) { content(at: $0.date) }
+                } else {
+                    content(at: Date())
+                }
+                if model.snapshot?.crash == nil {
                     Button(model.navigation.isActive || model.navigation.status == .requesting ? "Stop cues" : "Start cues") {
                         if model.navigation.isActive || model.navigation.status == .requesting {
                             model.navigation.stop()
@@ -18,11 +24,11 @@ struct WatchRideView: View {
                     }
                     .accessibilityIdentifier("watchStartStop")
                     Text(sessionStatus).font(.footnote).foregroundStyle(.secondary)
-                    if !model.reachable { Text("Phone not reachable. Cues may be missed.").font(.footnote) }
-                    if let message = model.actionMessage { Text(message).font(.footnote) }
                 }
-                .frame(maxWidth: .infinity)
+                if !model.reachable { Text("Phone not reachable. Cues may be missed.").font(.footnote) }
+                if let message = model.actionMessage { Text(message).font(.footnote) }
             }
+            .frame(maxWidth: .infinity)
         }
         .background(Color.black)
         .foregroundStyle(.white)

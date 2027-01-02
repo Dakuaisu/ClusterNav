@@ -99,12 +99,15 @@ struct WatchMessageTests {
         #expect(!okay.isFresh(at: now.addingTimeInterval(-1.001)))
     }
 
-    @Test func oldPhoneStateCannotOfferAnIncidentAcknowledgement() {
+    @Test func aCrashOutlastsTheDirectionAndCountdown() {
         let id = UUID()
         var state = snapshot()
         state.crash = WatchCrash(id: id, deadline: now.addingTimeInterval(30))
         #expect(state.currentCrash(at: now)?.id == id)
-        #expect(state.currentCrash(at: now.addingTimeInterval(5.001)) == nil)
+        #expect(state.currentCrash(at: now.addingTimeInterval(6))?.id == id)
+        #expect(state.currentCrash(at: now.addingTimeInterval(31))?.id == id)
+        state.crash = WatchCrash(id: id, deadline: nil)
+        #expect(state.currentCrash(at: now.addingTimeInterval(60))?.id == id)
         #expect(state.currentCrash(at: now.addingTimeInterval(-1.001)) == nil)
     }
 }

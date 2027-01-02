@@ -19,6 +19,8 @@ final class WatchNavigationSession: NSObject, CLLocationManagerDelegate {
         super.init()
         manager.delegate = self
         manager.activityType = .automotiveNavigation
+        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        manager.distanceFilter = 250
     }
 
     func setForeground(_ active: Bool) {
@@ -69,6 +71,8 @@ final class WatchNavigationSession: NSObject, CLLocationManagerDelegate {
                 status = .denied
             } else if wantsStart {
                 startIfAllowed()
+            } else if status == .denied {
+                status = .stopped
             }
         }
     }

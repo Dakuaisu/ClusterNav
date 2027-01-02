@@ -14,8 +14,7 @@ final class CarPlayTemplateSurface: NSObject, CarPlaySurface, CPMapTemplateDeleg
     private var cancelEnabled = false
     private var previewModel: CarPlayTrip?
     private var previewTrip: CPTrip?
-    private var previewToken: String?
-    private var previewNumber = 0
+    private var changingPlaces = false
     private var previewVisible = false
     private var activeTrip: CPTrip?
     private var navigation: CPNavigationSession?
@@ -55,6 +54,7 @@ final class CarPlayTemplateSurface: NSObject, CarPlaySurface, CPMapTemplateDeleg
     func setControls(placesEnabled: Bool, cancelEnabled: Bool) {
         self.placesEnabled = placesEnabled
         self.cancelEnabled = cancelEnabled
+        if !placesEnabled { closePlaces() }
         updateButtons()
     }
 
@@ -73,7 +73,14 @@ final class CarPlayTemplateSurface: NSObject, CarPlaySurface, CPMapTemplateDeleg
         return button
     }
 
+    private func closePlaces() {
+        guard !changingPlaces, interface.topTemplate is CPListTemplate else { return }
+        changingPlaces = true
+        interface.popToRootTemplate(animated: false) { [weak self] _, _ in self?.changingPlaces = false }
+    }
+
     func showPlaces(_ sections: [CarPlayPlaceSection]) {
+        guard placesEnabled, !changingPlaces, interface.topTemplate === template else { return }
         var remaining = CPListTemplate.maximumItemCount
         var result: [CPListSection] = []
         for section in sections.prefix(CPListTemplate.maximumSectionCount) where remaining > 0 {
@@ -83,8 +90,8 @@ final class CarPlayTemplateSurface: NSObject, CarPlaySurface, CPMapTemplateDeleg
                 let item = CPListItem(text: place.title, detailText: nil)
                 item.handler = { [weak self] _, completion in
                     completion()
-                    guard let self else { return }
-                    interface.popToRootTemplate(animated: true, completion: nil)
+                    guard let self, placesEnabled, !changingPlaces, interface.topTemplate is CPListTemplate else { return }
+                    closePlaces()
                     delegate?.selectDestination(place.destination)
                 }
                 return item
@@ -96,16 +103,18 @@ final class CarPlayTemplateSurface: NSObject, CarPlaySurface, CPMapTemplateDeleg
             empty.isEnabled = false
             result = [CPListSection(items: [empty])]
         }
-        interface.pushTemplate(CPListTemplate(title: "Places", sections: result), animated: true, completion: nil)
+        changingPlaces = true
+        interface.pushTemplate(CPListTemplate(title: "Places", sections: result), animated: true) { [weak self] _, _ in
+            guard let self else { return }
+            changingPlaces = false
+            if !placesEnabled { closePlaces() }
+        }
     }
 
     func showPreview(_ trip: CarPlayTrip) {
-        previewNumber += 1
-        let token = "Preview \(previewNumber)"
-        let built = CarPlayTripBuilder.make(trip, previewTag: token)
+        let built = CarPlayTripBuilder.make(trip)
         previewModel = trip
         previewTrip = built
-        previewToken = token
         previewVisible = true
         template.showTripPreviews([built], textConfiguration: nil)
         if let first = trip.choices.first {
@@ -155,14 +164,12 @@ final class CarPlayTemplateSurface: NSObject, CarPlaySurface, CPMapTemplateDeleg
     }
 
     func endGuidance(arrived: Bool) {
-        alerts.endGuidance()
+        let dismiss = alerts.endGuidance()
         if arrived { navigation?.finishTrip() } else { navigation?.cancelTrip() }
         navigation = nil
         activeTrip = nil
         maneuver = nil
-        crash = nil
-        suppressedCrash = nil
-        if showingAlert != nil { dismissCurrentAlert() }
+        if dismiss { dismissCurrentAlert() }
         else { showNextAlert() }
     }
 
@@ -271,29 +278,23 @@ final class CarPlayTemplateSurface: NSObject, CarPlaySurface, CPMapTemplateDeleg
         }
     }
 
-    static func isCurrentPreview(_ trip: CPTrip, token: String?) -> Bool {
-        guard let token else { return false }
-        return trip.routeChoices.contains { choice in
-            choice.additionalInformationVariants?.contains(where: { $0.hasSuffix(" · \(token)") }) == true
-        }
-    }
-
     static func shouldInterruptForCrash(_ alert: CompanionCrashAlert?, suppressed: UUID?, showingCrash: UUID?) -> Bool {
         if let alert { return alert.id != suppressed && alert.id != showingCrash }
         return showingCrash != nil
     }
 
     func mapTemplate(_ mapTemplate: CPMapTemplate, selectedPreviewFor trip: CPTrip, using routeChoice: CPRouteChoice) {
-        guard previewVisible, Self.isCurrentPreview(trip, token: previewToken), let previewModel,
-              let id = CarPlayTripBuilder.routeID(for: routeChoice, in: previewModel) else { return }
-        delegate?.previewRoute(id)
+        guard previewVisible, let previewTrip, let previewModel,
+              let option = CarPlayTripBuilder.option(for: routeChoice, preview: previewTrip, model: previewModel) else { return }
+        template.updateEstimates(estimates(metres: option.distanceMetres, seconds: option.expectedSeconds), for: trip)
+        delegate?.previewRoute(option.id)
     }
 
     func mapTemplate(_ mapTemplate: CPMapTemplate, startedTrip trip: CPTrip, using routeChoice: CPRouteChoice) {
-        guard previewVisible, Self.isCurrentPreview(trip, token: previewToken), let previewModel,
-              let id = CarPlayTripBuilder.routeID(for: routeChoice, in: previewModel) else { return }
-        previewTrip = trip
-        delegate?.startRoute(id)
+        guard previewVisible, let previewTrip, let previewModel,
+              let option = CarPlayTripBuilder.option(for: routeChoice, preview: previewTrip, model: previewModel) else { return }
+        self.previewTrip = trip
+        delegate?.startRoute(option.id)
     }
 
     func mapTemplateDidCancelNavigation(_ mapTemplate: CPMapTemplate) { delegate?.cancelRoute() }

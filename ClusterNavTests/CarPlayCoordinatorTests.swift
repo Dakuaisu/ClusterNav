@@ -120,6 +120,36 @@ struct CarPlayCoordinatorTests {
         coordinator.disconnect()
     }
 
+    @Test func connectingInAnEmergencyUsesSafeWordingEvenAfterEndingTheRide() async throws {
+        let (h, _, original, crash) = try activeCrash()
+        original.disconnect()
+        h.timers.advance(by: .seconds(30))
+        let surface = FakeCarPlaySurface()
+        let coordinator = CarPlaySceneBootstrap.connect(surface: surface) { h.model }
+        #expect(surface.crash?.text == "Possible crash. Check the phone when safe for emergency options.")
+        h.model.stopNavigation()
+        await settle()
+        #expect(surface.crash?.id == crash.id)
+        coordinator.acknowledgeCrash(crash.id)
+        #expect(h.model.crashWatch.incident == nil)
+        coordinator.disconnect()
+    }
+
+    @Test func addingAStopReplacesTheCarPlayTrip() async throws {
+        let h = RideHarness()
+        h.spy.riddenLine = (try #require(RouteLine(points: [h.spy.origin, h.office], seconds: 1_200)), 0)
+        h.startRide()
+        h.emit()
+        let surface = FakeCarPlaySurface()
+        let coordinator = CarPlaySceneBootstrap.connect(surface: surface) { h.model }
+        h.wait()
+        h.model.addStop(RideDestination(coordinate: h.fuel.coordinate, label: "Fuel", provenance: .manual))
+        h.spy.pendingRoute?(.success(h.spy.options))
+        await settle()
+        #expect(surface.trips.last?.destination == h.fuel.coordinate && surface.ended == [false])
+        coordinator.disconnect()
+    }
+
     @Test func staleCrashAlertCannotAcknowledgeANewerIncident() throws {
         let (h, surface, coordinator, first) = try activeCrash()
         let stale = CarPlayTemplateSurface.makeNavigationAlert(text: first.text, crashID: first.id, delegate: surface.delegate) { _ in }
@@ -255,6 +285,26 @@ struct CarPlayCoordinatorTests {
         coordinator.disconnect()
     }
 
+    @Test func endingGuidanceWithoutLeavingTheGroupKeepsItsCallUntilWithdrawn() throws {
+        let relay = FakeRelay(), h = RideHarness(relay: relay), friend = RideHarness(relay: relay)
+        h.model.group.name = "Asha"
+        friend.model.group.name = "Ravi"
+        h.startRide()
+        h.emit()
+        h.model.startGroup()
+        friend.model.joinGroup(try #require(h.model.group.membership?.invite))
+        let surface = FakeCarPlaySurface()
+        surface.holdsCurrentAlerts = true
+        let coordinator = CarPlaySceneBootstrap.connect(surface: surface) { h.model }
+        friend.model.group.say(.help)
+        let call = try #require(surface.queuedAlerts.first?.currentText)
+        h.model.stopNavigation(keepingGroup: true)
+        #expect(call() == "Ravi: needs help")
+        friend.model.group.say(.allGood)
+        #expect(call() == nil)
+        coordinator.disconnect()
+    }
+
     @Test func anIdleMapClearsItsPositionExactlyWhenTheFixExpires() {
         let h = RideHarness()
         let sample = LocationSample(coordinate: h.office, horizontalAccuracy: 5, timestamp: h.clock.wallNow)
@@ -304,6 +354,9 @@ struct CarPlayCoordinatorTests {
         h.spy.pendingRoute?(.success(h.spy.options))
         await settle()
         #expect(surface.previews.last?.choices.count == 2)
+        h.model.selectRoute(2)
+        await settle()
+        #expect(surface.previews.last?.choices.first?.id == 2)
         h.spy.holdStartChecks = true
         coordinator.startRoute(2)
         let late = try #require(h.spy.heldStartCheck)

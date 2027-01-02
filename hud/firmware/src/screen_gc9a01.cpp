@@ -70,7 +70,7 @@ void turn_ahead(const Scene &scene) {
   const ohud_nav_t &nav = scene.nav;
   char text[24], left[12], arrival[8] = "--";
   if (const char *spoken = icon_words(nav.icon)) {
-    words(spoken, 78, WHITE, &lgfx::fonts::FreeSansBold12pt7b);
+    words(spoken, 56, WHITE, &lgfx::fonts::FreeSansBold12pt7b);
   } else {
     draw_arrow(canvas, nav.icon, nav.exit_number, nav.exit_direction, MIDDLE, 70, 84);
   }
@@ -85,12 +85,14 @@ void turn_ahead(const Scene &scene) {
     road[length++] = *c >= 0x20 && *c <= 0x7E ? *c : '?';
   }
   road[length] = '\0';
+  canvas.setFont(&lgfx::fonts::FreeSans9pt7b);
+  while (length && canvas.textWidth(road) > 196) road[--length] = '\0';
   words(road, 172, GREY, &lgfx::fonts::FreeSans9pt7b);
 
   distance(nav.remaining_m, left, sizeof left);
   if (nav.eta_min != OHUD_UNKNOWN_16) snprintf(arrival, sizeof arrival, "%02u:%02u", nav.eta_min / 60u, nav.eta_min % 60u);
   snprintf(text, sizeof text, "%s  %s", left, arrival);
-  words(text, 200, WHITE, &lgfx::fonts::FreeSans9pt7b);
+  words(canvas.textWidth(text) <= 160 ? text : arrival, 195, WHITE, &lgfx::fonts::FreeSans9pt7b);
 }
 
 void marks(const Scene &scene) {
@@ -137,13 +139,13 @@ void screen_draw(const Scene &scene) {
         words("Arrived", 176, WHITE, &lgfx::fonts::FreeSansBold18pt7b);
       } else {
         turn_ahead(scene);
+        marks(scene);
       }
-      marks(scene);
       break;
   }
   if (scene.help) {
-    canvas.fillRoundRect(MIDDLE - 40, 208, 80, 26, 6, RED);
-    words("HELP", 221, WHITE, &lgfx::fonts::FreeSansBold12pt7b);
+    canvas.fillRoundRect(MIDDLE - 40, 206, 80, 24, 6, RED);
+    words("HELP", 218, WHITE, &lgfx::fonts::FreeSansBold12pt7b);
   }
   canvas.pushSprite(0, 0);
 }

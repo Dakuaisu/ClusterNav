@@ -48,12 +48,14 @@ struct CarPlayAlertQueueTests {
         #expect(queue.next() == nil)
     }
 
-    @Test func endingGuidanceRetainsADisplayedSOSForDismissalCompletion() {
+    @Test func endingGuidanceDoesNotDismissADisplayedSOS() {
         var call: String? = "Ravi needs help"
         var queue = CarPlayAlertQueue()
         queue.enqueueGroupSOS { call }
         #expect(queue.next()?.text == "Ravi needs help")
-        queue.endGuidance()
+        let dismiss = queue.endGuidance()
+        #expect(!dismiss)
+        queue.interruptCurrent()
         call = "Ravi S needs help"
         #expect(queue.next()?.text == "Ravi S needs help")
         #expect(queue.next() == nil)
@@ -102,6 +104,7 @@ struct CarPlayAlertQueueTests {
         queue.enqueueGroupSOS { "Ravi needs help" }
         #expect(queue.next()?.text == "Ravi needs help")
         queue.endGuidance()
+        queue.interruptCurrent()
         let first = CarPlayTemplateSurface.nextAlert(crash: crash, suppressed: nil, alerts: &queue)
         #expect(first?.id == crash.id)
         let second = CarPlayTemplateSurface.nextAlert(crash: nil, suppressed: nil, alerts: &queue)

@@ -24,9 +24,12 @@ final class HandlebarCoordinator {
     /// For the settings screen, which names each press.
     private(set) var lastSeen: Seen?
     /// That screen is open.
-    var isLearning = false
+    var isLearning = false {
+        didSet { if isLearning != oldValue { linkLost() } }
+    }
     /// A text field has the keyboard, and its letters are not for the ride.
     private(set) var isTypingText = false
+    @ObservationIgnored private var editor: ObjectIdentifier?
 
     @ObservationIgnored var isOnRide: () -> Bool = { false }
     /// The flag says that the button is being held.
@@ -51,7 +54,14 @@ final class HandlebarCoordinator {
         usesDashboardButtons = defaults.bool(forKey: Self.dashboardKey)
         for (name, isTyping) in [(UITextField.textDidBeginEditingNotification, true), (UITextView.textDidBeginEditingNotification, true),
                                  (UITextField.textDidEndEditingNotification, false), (UITextView.textDidEndEditingNotification, false)] {
-            typing.append(NotificationToken(name) { [weak self] _ in MainActor.assumeIsolated { self?.isTypingText = isTyping } })
+            typing.append(NotificationToken(name) { [weak self] notification in
+                let id = notification.object.map { ObjectIdentifier($0 as AnyObject) }
+                MainActor.assumeIsolated {
+                    guard let self, isTyping || self.editor == id else { return }
+                    self.editor = isTyping ? id : nil
+                    self.isTypingText = isTyping
+                }
+            })
         }
     }
 
@@ -95,7 +105,7 @@ final class HandlebarCoordinator {
     private func act(_ input: HandlebarInput) {
         let action = bindings.action(for: input.button, input.press)
         lastSeen = Seen(input: input, at: clock.wallNow, action: action)
-        guard isOnRide(), input.button.isKey || usesDashboardButtons, let action, !input.isRepeat || action.mayRepeat,
+        guard !isLearning, isOnRide(), input.button.isKey || usesDashboardButtons, let action, !input.isRepeat || action.mayRepeat,
               passedOnAt[action].map({ clock.now.duration(since: $0) >= action.guardTime }) ?? true else { return }
         passedOnAt[action] = clock.now
         onAction?(action, input.isRepeat)

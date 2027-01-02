@@ -38,9 +38,12 @@ struct CarPlayAlertQueue {
 
     mutating func removeAll() { alerts.removeAll(); current = nil }
 
-    mutating func endGuidance() {
+    @discardableResult
+    mutating func endGuidance() -> Bool {
         alerts.removeAll { !$0.groupSOS }
+        guard let current, !current.groupSOS || current.currentText() == nil else { return false }
         interruptCurrent()
+        return true
     }
 
     mutating func interruptCurrent() {

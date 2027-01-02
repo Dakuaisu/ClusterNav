@@ -24,8 +24,10 @@ final class CompanionCoordinator {
     }
 
     func end() {
+        let crash = state.crash
         let events = feed.end()
         state = feed.state
+        state.crash = crash
         publishState()
         publish(events)
     }

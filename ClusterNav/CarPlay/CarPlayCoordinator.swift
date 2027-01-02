@@ -22,6 +22,7 @@ final class CarPlayCoordinator: CarPlaySurfaceDelegate {
     private var stateObserver: UUID?
     private var preview: CarPlayTrip?
     private var activeTrip: CarPlayTrip?
+    private var activeSession: SessionID?
     private var arrivedSession: SessionID?
     private var lastTraffic: Int?
     private var lastError: String?
@@ -71,6 +72,7 @@ final class CarPlayCoordinator: CarPlaySurfaceDelegate {
         if preview != nil { surface.hidePreview(); preview = nil }
         if activeTrip != nil { surface.endGuidance(arrived: false); activeTrip = nil }
         surface.updateCrashAlert(nil)
+        lastCrash = nil
         surface.delegate = nil
     }
 
@@ -142,16 +144,7 @@ final class CarPlayCoordinator: CarPlaySurfaceDelegate {
         let stage = model.stage
         let state = model.companion.state
         let traffic = model.trafficDelay
-        if state.crash != lastCrash {
-            lastCrash = state.crash
-            let alert = state.crash.map { crash in
-                if model.crashWatch.incident?.id == crash.id, model.crashWatch.incident?.phase == .emergency {
-                    return CompanionCrashAlert(id: crash.id, text: "Possible crash. Check the phone when safe for emergency options.")
-                }
-                return crash
-            }
-            surface.updateCrashAlert(alert)
-        }
+        updateCrash(state.crash)
         _ = model.lastFixTime
         let line = routeLine()
         let fix = currentFix()
@@ -175,8 +168,13 @@ final class CarPlayCoordinator: CarPlaySurfaceDelegate {
             }
         case .navigating(let pending):
             if preview != nil { surface.hidePreview(); preview = nil }
+            if activeTrip != nil, activeSession != state.session {
+                surface.endGuidance(arrived: false)
+                activeTrip = nil
+            }
             if activeTrip == nil, arrivedSession != state.session,
                let trip = trip(to: pending, line: line, fix: fix) {
+                activeSession = state.session
                 activeTrip = trip
                 surface.beginGuidance(trip)
             }
@@ -243,8 +241,13 @@ final class CarPlayCoordinator: CarPlaySurfaceDelegate {
 
     private func trip(to pending: AppModel.PendingDestination, line: [Coordinate], fix: LocationSample?) -> CarPlayTrip? {
         guard let origin = line.first ?? fix?.coordinate, !model.routeOptions.isEmpty else { return nil }
+        var choices = model.routeOptions
+        if let index = choices.firstIndex(where: { $0.id == model.selectedRouteID }), index != 0 {
+            let selected = choices.remove(at: index)
+            choices.insert(selected, at: 0)
+        }
         return CarPlayTrip(origin: origin, destination: pending.coordinate, title: RideView.title(pending),
-                           choices: Array(model.routeOptions.prefix(3)))
+                           choices: Array(choices.prefix(3)))
     }
 
     private func receive(_ events: [CompanionFeed.Event]) {
@@ -259,17 +262,21 @@ final class CarPlayCoordinator: CarPlaySurfaceDelegate {
                     return Self.bendText(current)
                 })
             case .groupSOS(let call):
-                surface.showGroupSOS(currentText: currentAlert(sameGeneration: false) { state in
-                    state.calls.first { $0.id == call.id }?.text
-                })
+                let connection = connectionID, session = model.companion.state.session
+                surface.showGroupSOS { [weak self] in
+                    guard let self, connected, ready, connectionID == connection else { return nil }
+                    let state = model.companion.state
+                    guard state.session == nil || state.session == session else { return nil }
+                    let calls = state.session == nil ? model.group.companionCalls : state.calls
+                    return calls.first { $0.id == call.id }?.text
+                }
             case .weather(let hazard):
                 surface.showNavigationAlert(urgent: false, currentText: currentAlert { state in
                     state.weather.contains(hazard) ? Self.weatherText(hazard) : nil
                 })
             case .crash(let alert):
                 guard let current = model.companion.state.crash, current.id == alert.id else { continue }
-                lastCrash = current
-                surface.updateCrashAlert(current)
+                updateCrash(current)
             case .arrival:
                 if model.companion.state.navigation?.state == .arrived { finishArrival(session: model.companion.state.session) }
             case .stopped:
@@ -279,11 +286,22 @@ final class CarPlayCoordinator: CarPlaySurfaceDelegate {
         }
     }
 
+    private func updateCrash(_ current: CompanionCrashAlert?) {
+        var alert = current
+        if let current, let incident = model.crashWatch.incident, incident.id == current.id, incident.phase == .emergency {
+            alert = CompanionCrashAlert(id: current.id, text: "Possible crash. Check the phone when safe for emergency options.")
+        }
+        guard alert != lastCrash else { return }
+        lastCrash = alert
+        surface.updateCrashAlert(alert)
+    }
+
     private func showExistingAlerts() {
         let state = model.companion.state
         var events: [CompanionFeed.Event] = []
         if let crash = state.crash { events.append(.crash(crash)) }
-        events += state.calls.map { .groupSOS($0) }
+        let calls = state.session == nil ? model.group.companionCalls : state.calls
+        events += calls.map { .groupSOS($0) }
         if let bend = state.bend { events.append(.sharpBend(bend)) }
         events += state.weather.map { .weather($0) }
         receive(events)
@@ -296,14 +314,14 @@ final class CarPlayCoordinator: CarPlaySurfaceDelegate {
         activeTrip = nil
     }
 
-    private func currentAlert(sameGeneration: Bool = true, _ text: @escaping (CompanionFeed.State) -> String?) -> () -> String? {
+    private func currentAlert(_ text: @escaping (CompanionFeed.State) -> String?) -> () -> String? {
         let session = model.companion.state.session
         let generation = model.companion.state.generation
         let connection = connectionID
         return { [weak self] in
             guard let self, connected, ready, connectionID == connection else { return nil }
             let state = model.companion.state
-            guard state.session == session, !sameGeneration || state.generation == generation else { return nil }
+            guard state.session == session, state.generation == generation else { return nil }
             return text(state)
         }
     }

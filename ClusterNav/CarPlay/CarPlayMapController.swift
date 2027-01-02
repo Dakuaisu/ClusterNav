@@ -69,7 +69,11 @@ final class CarPlayMapController: UIViewController, MKMapViewDelegate {
     }
 
     func zoom(by factor: Double) {
-        guard factor.isFinite, factor > 0 else { return }
+        guard factor.isFinite, factor > 0, factor != 1 else { return }
+        if follows, let fix = content?.fix {
+            if camera.nudge(by: factor < 1 ? -1 : 1) { follow(fix, metresToTurn: content?.metresToTurn) }
+            return
+        }
         let distance = min(max(map.camera.centerCoordinateDistance * factor, 150), 100_000)
         let next = MKMapCamera(lookingAtCenter: map.camera.centerCoordinate, fromDistance: distance,
                                pitch: map.camera.pitch, heading: map.camera.heading)

@@ -22,6 +22,10 @@ final class WatchCoordinator {
     private let stream = UUID()
     private var revision: UInt64 = 0
     private var latest: WatchSnapshot?
+    private var lastMeasurement: MonotonicInstant?
+    private var lastContext: MonotonicInstant?
+    private var lastImmediate: MonotonicInstant?
+    private var immediateRevision: UInt64?
 
     init(companion: CompanionCoordinator, clock: RideClock, crash: CrashWatch, link: any WatchLink) {
         self.clock = clock
@@ -51,19 +55,38 @@ final class WatchCoordinator {
                 ? wall.addingTimeInterval(max(0, incident.deadline.duration(since: now).seconds)) : nil
             return WatchCrash(id: incident.id, deadline: deadline)
         }
+        let transition = latest == nil || latest?.scope != scope || latest?.symbol != symbol
+            || latest?.crash?.id != incident?.id || (latest?.crash?.deadline == nil) != (incident?.deadline == nil)
+            || (lastMeasurement == nil) != (navigation?.measurementAt == nil)
+        guard transition || lastMeasurement != navigation?.measurementAt || latest?.distance != distance else { return }
+        lastMeasurement = navigation?.measurementAt
         revision += 1
         let snapshot = WatchSnapshot(stream: stream, revision: revision, capturedAt: wall, scope: scope,
                                      symbol: symbol, distance: distance, guidanceExpiresAt: expiry, crash: incident,
                                      confirmedArrival: navigation?.state == .arrived ? true : nil)
+        let clearing = latest?.crash != nil && incident == nil || latest?.symbol != nil && symbol == nil
         latest = snapshot
-        link.update(snapshot)
+        if transition || lastContext.map({ now.duration(since: $0) >= .seconds(1) }) ?? true {
+            lastContext = now
+            link.update(snapshot)
+        }
+        let refreshDue = lastImmediate.map { now.duration(since: $0) >= .seconds(4) } ?? true
+        if link.isReachable, clearing || (snapshot.guidanceIsFresh(at: wall) && refreshDue) { sendSnapshot(snapshot) }
+    }
+
+    private func sendSnapshot(_ snapshot: WatchSnapshot) {
+        guard immediateRevision != snapshot.revision else { return }
+        immediateRevision = snapshot.revision
+        lastImmediate = clock.now
+        link.sendSnapshot(snapshot)
     }
 
     private func send(_ events: [CompanionFeed.Event]) {
         guard link.isReachable, let latest else { return }
+        lastImmediate = clock.now
         for event in events {
             if case .newStep = event {
-                link.sendSnapshot(latest)
+                sendSnapshot(latest)
             } else if let cue = Self.cue(for: event) {
                 link.send(WatchEvent(id: UUID(), sentAt: clock.wallNow, snapshot: latest, cue: cue))
             }
