@@ -1,6 +1,7 @@
 import Foundation
 import RideCore
 import Testing
+import UIKit
 @testable import ClusterNav
 
 @MainActor
@@ -186,6 +187,8 @@ struct RideOperationAuditTests {
         let defaults = UserDefaults(suiteName: "RideOperationAudit-\(UUID())")!
         let first = RideHarness(storage: storage, defaults: defaults)
         first.model.recovery.setEnabled(true)
+        first.model.history.setEnabled(true)
+        first.model.tracks.setEnabled(true)
         let context = try #require(RideContext(itinerary: Itinerary(final: RideDestination(
             coordinate: first.office, label: "Office", provenance: .manual)), preferences: RoutePreferences()))
         first.model.recovery.recordPendingStart(context, reason: "initial", now: first.clock.wallNow)
@@ -198,6 +201,86 @@ struct RideOperationAuditTests {
         again.spy.pendingRoute?(.success(again.spy.options))
         again.model.startNavigation()
         #expect(again.model.isRiding && again.model.recovery.journal.pendingStart == nil)
+        #expect(again.model.history.isRecording && again.model.tracks.isRecording)
+    }
+
+    @Test func aGapWithoutAMeasurementHasItsOwnWake() {
+        let h = RideHarness()
+        h.startRide()
+        h.spy.onSnapshot?(NavigationSnapshot(session: h.session, generation: RouteGeneration(0),
+                                             observedAt: h.clock.now, state: .noLocation))
+        #expect(h.model.guidance?.state == .noLocation)
+        #expect(h.model.health.items.contains { $0.kind == .position })
+        h.speech.finish()
+        h.wait(9)
+        #expect(!h.speech.texts.contains { $0.contains("paused until GPS") })
+        let wakes = h.model.counters.wakes
+        h.wait(2)
+        #expect(h.model.counters.wakes > wakes)
+        #expect(h.speech.texts.filter { $0.contains("paused until GPS") }.count == 1, "\(h.speech.texts)")
+    }
+
+    @Test(arguments: [true, false]) func stoppingRetiresTheSessionBeforeTheProvider(_ atStop: Bool) {
+        let h = RideHarness()
+        h.startRide(stop: atStop ? h.fuel : nil)
+        h.spy.onStop = { [weak h] in
+            guard let h else { return }
+            #expect(h.model.coordinator.session == nil)
+            h.emit(.stopped)
+        }
+        if atStop { h.emit(.arrived) } else { h.model.stopNavigation() }
+        #expect(h.spy.stops == 1)
+        if atStop { #expect(h.spy.cancelledLegs > 0) }
+    }
+
+    @Test func memoryPressureReleasesTheRouterWithoutEndingTheRide() {
+        let router = OnDeviceRouter(engine: FakeRouteEngine(), packs: FakePacks(), executor: .immediate)
+        let h = RideHarness(onDeviceRouter: router)
+        h.startRide()
+        #expect(router.state == .ready)
+        NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
+        #expect(router.state == .idle && h.model.isRiding)
+        router.warmUp()
+        #expect(router.state == .ready)
+    }
+
+    @Test func diagnosticStatusEndsBeforeRiding() {
+        let h = RideHarness()
+        h.model.customStatusEnabled = true
+        h.startRide()
+        #expect(!h.model.customStatusEnabled)
+    }
+
+    @Test(arguments: [true, false]) func abandonedInitialRouteReleasesItsInboxItem(_ cancel: Bool) throws {
+        let h = RideHarness()
+        h.model.handleIncoming("geo:12.95,77.58")
+        let item = try #require(h.model.inbox.items.first)
+        h.model.confirmDestination(label: "Fuel", saveAsFavourite: false)
+        if cancel { h.model.cancelRouteOperation() } else {
+            h.spy.pendingRoute?(.failure(.network))
+            h.model.propose(h.office)
+        }
+        #expect(h.model.inbox.item(item.id)?.status == .pending)
+    }
+
+    @Test func aLinkThatGrowsBeyondTheLimitWhenEscapedIsDiscarded() {
+        let h = RideHarness()
+        let text = "https://maps.app.goo.gl/" + String(repeating: "é", count: 1_000)
+        let handoff = ShareInbox(folder: h.storage, board: UUID().uuidString)
+        #expect(handoff.put(text) == .kept)
+        h.model.checkShareInbox(handoff)
+        #expect(h.model.linkMessage == "That link is too long to keep.")
+        #expect(handoff.peek().isEmpty)
+    }
+
+    @Test func preferencesChangedDuringARequestApplyToThePreview() {
+        let h = RideHarness()
+        h.model.propose(h.office)
+        h.model.confirmDestination(label: "Office", saveAsFavourite: nil)
+        h.model.routePreferences.avoidTolls = true
+        h.spy.pendingRoute?(.success(h.spy.options))
+        h.wait(4)
+        #expect(h.spy.requests.last?.preferences.avoidTolls == true)
     }
 
     @Test func linkExpansionIsDeduplicatedAndDoesNotOverwriteNewerMessages() async throws {

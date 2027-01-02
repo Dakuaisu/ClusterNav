@@ -165,6 +165,16 @@ struct StopSuggestionTests {
         #expect(h.spy.routeRequests == 1)
     }
 
+    @Test func reworkingAPreviewEndsItsSearch() {
+        preview()
+        finder.holdPlaces = true
+        h.model.findStops(.fuel)
+        h.model.recalculatePreview()
+        #expect(h.model.stopSearch == .idle)
+        finder.heldPlaces?([])
+        #expect(h.model.stopSearch == .idle)
+    }
+
     @Test func aLateAnswerForAClosedPreviewIsIgnored() {
         preview()
         finder.holdPlaces = true

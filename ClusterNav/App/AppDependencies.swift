@@ -33,7 +33,7 @@ struct AppDependencies {
     var connectivity: Connectivity
     /// Of the mobile network, from 0 to 4.
     var networkBars: @MainActor () -> Int = { 4 }
-    var publishWidgets: @MainActor (WidgetSnapshot) -> Void = { _ in }
+    var publishWidgets: @MainActor (WidgetSnapshot) -> Bool = { _ in true }
     var groupTransport: @MainActor () -> GroupTransport = { WebSocketGroupTransport() }
     /// Nil in a build without the routing library.
     var onDeviceRouter: OnDeviceRouter?
@@ -67,7 +67,9 @@ struct AppDependencies {
                         liveActivities: true, activitySink: ActivityKitSink(),
                         bluetoothWaits: CBManager.authorization == .notDetermined,
                         parking: CoreLocationParkingLocator(), connectivity: PathConnectivity(), networkBars: network.bars, publishWidgets: { snapshot in
-                            if snapshot.save() { WidgetCenter.shared.reloadAllTimelines() }
+                            guard snapshot.save() else { return false }
+                            WidgetCenter.shared.reloadAllTimelines()
+                            return true
                         }, onDeviceRouter: router, packs: packs, weatherClient: OpenMeteoWeatherClient(),
                         crashMotion: SystemCrashMotion(clock: clock), crashNotifications: crashNotifications,
                         crashAlarm: SystemCrashAlarm())

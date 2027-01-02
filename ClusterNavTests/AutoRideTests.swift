@@ -27,6 +27,22 @@ struct AutoRideTests {
                                  measuredAt: h.clock.now, expiresAt: h.clock.now + .seconds(5)))
     }
 
+    @Test func disablingAutoRideClearsTheEndAction() {
+        final class Notices: AutoRideNotices {
+            var onEnd: (() -> Void)?
+            var cleared = false
+            func requestPermission() {}
+            func rideStarted() {}
+            func rideEnded() {}
+            func clear() { cleared = true }
+        }
+        let notices = Notices()
+        let auto = AutoRide(defaults: h.defaults, clock: h.clock, timers: h.timers, notices: notices)
+        auto.setEnabled(true)
+        auto.setEnabled(false)
+        #expect(notices.cleared)
+    }
+
     @Test func offUntilTurnedOn() {
         #expect(!h.model.autoRide.enabled)
         connect()
@@ -111,6 +127,32 @@ struct AutoRideTests {
         h.model.bike.disconnect()
         h.wait(1_000)
         #expect(h.model.freeRide != nil)
+    }
+
+    @Test func connectingDuringNavigationCannotArmTheNextRide() {
+        h.model.autoRide.setEnabled(true)
+        h.startRide()
+        connect()
+        #expect(!location.isRunning)
+        h.model.stopNavigation()
+        h.model.foregroundSafetyCheck()
+        move(9)
+        #expect(h.model.freeRide == nil && !location.isRunning)
+    }
+
+    @Test func approximateLocationDoesNotRunTheMovementCheck() {
+        h.model.locationAccuracyAuthorization = { .reducedAccuracy }
+        h.model.autoRide.setEnabled(true)
+        connect()
+        #expect(!location.isRunning)
+    }
+
+    @Test func losingPrecisionStopsTheMovementCheck() {
+        h.model.autoRide.setEnabled(true)
+        connect()
+        h.model.locationAccuracyAuthorization = { .reducedAccuracy }
+        h.model.foregroundSafetyCheck()
+        #expect(!location.isRunning)
     }
 
     @Test func aPlannedRideGoesFirst() {

@@ -94,11 +94,13 @@ final class FakeActivitySink: ActivitySink {
     var updateDelay: Duration = .zero
 
     private(set) var startedUntil: Date?
+    private(set) var initialHeadline: String?
     var isGone = false
 
     func start(destination: String, state: RideActivityAttributes.ContentState, staleDate: Date?) -> String? {
         calls.append(.start(destination))
         startedUntil = staleDate
+        initialHeadline = state.headline
         isGone = false
         return "activity"
     }
@@ -144,7 +146,7 @@ extension AppDependencies {
                         parking: FakeParkingLocator = FakeParkingLocator(),
                         groupTransport: GroupTransport = FakeGroupTransport(),
                         connectivity: Connectivity = FakeConnectivity(), networkBars: Int = 4, radio: FakeRadio? = nil,
-                        publishWidgets: @escaping @MainActor (WidgetSnapshot) -> Void = { _ in },
+                        publishWidgets: @escaping @MainActor (WidgetSnapshot) -> Bool = { _ in true },
                         onDeviceRouter: OnDeviceRouter? = nil, packs: OfflinePackStore? = nil, mapPacks: (any MapPackSource)? = nil,
                           makeMapSurface: OfflineMapController.MakeSurface? = nil,
                           reminderScheduler: FakeReminderScheduler = FakeReminderScheduler(),

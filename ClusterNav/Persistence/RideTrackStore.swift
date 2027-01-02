@@ -166,6 +166,7 @@ final class RideTrackStore {
     @ObservationIgnored private var pendingFinishes: [RideID: (token: UUID, draft: RideTrackMetadata)] = [:]
     /// Said again after every recording, because only deleting all tracks gets rid of those files.
     @ObservationIgnored private var unreadableTracks: String?
+    @ObservationIgnored private var needsNameSave = false
     /// Something couldn't be opened, which says nothing about what is in it.
     private(set) var isUnavailable = false
     /// Checkpoints are encoded and written here: a long ride takes long enough to drop
@@ -224,8 +225,7 @@ final class RideTrackStore {
         var changed = index.count != known
         unreadable = unreadable || index.contains { $0.unreadable == true }
         for position in index.indices where stored.contains(index[position].id)
-            && (index[position].needsMetricsBackfill
-                || (index[position].finishing == true || index[position].endedAt == nil) && index[position].unreadable != true) {
+            && (index[position].finishing == true || index[position].endedAt == nil) && index[position].unreadable != true {
             do {
                 guard let track = try trackFile(index[position].id).load() else { continue }
                 // The app may have stopped after the track was written but before its index was updated.
@@ -332,27 +332,44 @@ final class RideTrackStore {
     }
 
     func forgetNames() {
-        guard index.contains(where: { $0.about?.title != nil }) else { return }
+        guard needsNameSave || index.contains(where: { $0.about?.title != nil }) else { return }
         for position in index.indices { index[position].about?.title = nil }
+        needsNameSave = true
         saveIndex()
         publish()
     }
 
     /// Tracks from before the highest point was kept, read one at a time off the main thread.
     func findHighestPoints() async {
-        for id in index.filter({ $0.knowsHighest != true && $0.endedAt != nil }).map(\.id) {
+        var changed = false
+        defer {
+            if changed { saveIndex(); publish() }
+        }
+        for entry in index where entry.endedAt != nil && (entry.needsMetricsBackfill || entry.knowsHighest != true) {
+            let id = entry.id
             let url = trackFile(id).url
             let read = await readAfterWrites(url)
             guard !Task.isCancelled else { return }
-            guard let position = index.firstIndex(where: { $0.id == id }) else { continue }
+            var updated = entry
             switch read {
-            case .success(let track?): index[position].updateHighest(from: track)
+            case .success(let track?):
+                updated = await Task.detached(priority: .utility) {
+                    var result = entry
+                    if result.needsMetricsBackfill { result.updateMetrics(from: track) }
+                    else { result.updateHighest(from: track) }
+                    return result
+                }.value
             case .success(nil), .failure(.unavailable): continue
             // It won't be readable the next time either.
-            case .failure: index[position].knowsHighest = true
+            case .failure:
+                updated.knowsHighest = true
+                updated.metricsVersion = RideTrackMetadata.currentMetricsVersion
+                updated.unreadable = true
             }
-            saveIndex()
-            publish()
+            guard let position = index.firstIndex(of: entry) else { continue }
+            index[position] = updated
+            if updated.unreadable == true { unreadableTracks = Self.unreadable; problem = Self.unreadable }
+            changed = true
         }
     }
 
@@ -693,7 +710,7 @@ final class RideTrackStore {
             draft.finishing = true
             return draft
         }
-        try? indexFile.save(durable)
+        if (try? indexFile.save(durable)) != nil { needsNameSave = false }
     }
 
     private func record(_ track: RideTrack, calculatingMetrics: Bool = true) {

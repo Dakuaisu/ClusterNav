@@ -251,6 +251,13 @@ struct SavedPlaceShortcutTests {
         #expect(h.model.showParkedBike().hasSuffix("The bike has connected since then, so it may have moved."))
     }
 
+    @Test func justRideAsksForLocationWithoutARoutePreviewError() {
+        let h = RideHarness()
+        h.model.locationAuthorization = { .notDetermined }
+        #expect(h.model.rideByVoice(.free) == nil)
+        #expect(h.model.asksForFreeRideLocation)
+    }
+
     @Test func justRidingAndEndingByVoice() {
         let h = RideHarness()
         #expect(h.model.endRideByVoice() == AppModel.notRiding && h.model.blockRoadByVoice().english == AppModel.notRiding)

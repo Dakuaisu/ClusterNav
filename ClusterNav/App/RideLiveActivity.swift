@@ -135,10 +135,10 @@ final class RideLiveActivity {
     static let freeRenewal: TimeInterval = 60
     static let freeLifetime: TimeInterval = 180
 
-    func startFree(since: Date, recording: Bool) {
+    func startFree(since: Date, metres: Double = 0, recording: Bool) {
         end()
         guard enabled else { return }
-        var state = Self.freeState(since: since, metres: 0, recording: recording)
+        var state = Self.freeState(since: since, metres: metres, recording: recording)
         state.medicalLine = medicalLine
         lastSubmit = now()
         latestStaleDate = lastSubmit.addingTimeInterval(Self.freeLifetime)
@@ -148,8 +148,8 @@ final class RideLiveActivity {
     }
 
     /// iOS refuses one for a ride that began in the background.
-    func startFreeIfMissing(since: Date, recording: Bool) {
-        if activityID == nil { startFree(since: since, recording: recording) }
+    func startFreeIfMissing(since: Date, metres: Double, recording: Bool) {
+        if activityID == nil { startFree(since: since, metres: metres, recording: recording) }
     }
 
     func updateFree(metres: Double, recording: Bool) {

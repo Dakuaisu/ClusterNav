@@ -4,32 +4,34 @@ import RideCore
 
 extension AppModel {
     static let checkingLocationServices = "Location is unavailable. Checking Location Services; try again shortly."
+    static let locationDenied = "Location access is off. Enable it in Settings > ClusterNav > Location."
+    static let servicesOff = "Location Services are off for this iPhone. Turn them on in Settings > Privacy & Security > Location Services."
+    static let locationRestricted = "Location access is restricted on this iPhone. Live location features are unavailable."
+    static let precisionOff = "Precise Location is off. Turn it on in Settings > ClusterNav > Location for current turn guidance."
 
     func refreshLocationServices() async {
-        let previous = locationAccessProblem()
         let id = UUID()
         locationServicesRefreshID = id
-        locationServicesEnabled = nil
         let check = locationServicesAreEnabled
         let enabled = await Task.detached(priority: .utility) { check() }.value
         guard !Task.isCancelled, locationServicesRefreshID == id else { return }
         locationServicesEnabled = enabled
-        locationServicesRefreshed(previous: previous)
+        locationServicesRefreshed()
     }
 
     func locationAccessProblem(requirePrecise: Bool = true) -> String? {
         switch locationAuthorization() {
         case .denied:
             switch locationServicesEnabled {
-            case true: return "Location access is off. Enable it in Settings > ClusterNav > Location."
-            case false: return "Location Services are off for this iPhone. Turn them on in Settings > Privacy & Security > Location Services."
+            case true: return Self.locationDenied
+            case false: return Self.servicesOff
             case nil: return Self.checkingLocationServices
             }
         case .restricted:
-            return "Location access is restricted on this iPhone. Live location features are unavailable."
+            return Self.locationRestricted
         case .authorizedAlways, .authorizedWhenInUse:
             if requirePrecise && locationAccuracyAuthorization() == .reducedAccuracy {
-                return "Precise Location is off. Turn it on in Settings > ClusterNav > Location for current turn guidance."
+                return Self.precisionOff
             }
             return nil
         case .notDetermined:
@@ -81,6 +83,13 @@ extension AppModel {
     @discardableResult
     func rideRoundTrip(_ id: Int, keep: Bool) -> Bool {
         guard canOfferRoundTrip, !loop.isSearching, let candidate = loop.candidates.first(where: { $0.id == id }) else { return false }
+        if recovery.isUnavailable || routes.routes.contains(where: { route in
+            route.generated == true && (recovery.journal.pendingStart?.context.savedRoute?.id == route.id
+                || recovery.journal.lastCommitted?.context.savedRoute?.id == route.id)
+        }) {
+            loop.unavailable("Resume or discard your unfinished ride first.")
+            return false
+        }
         guard let file = try? GPXFile.generated(points: candidate.points, name: "Round trip",
                                                 seconds: candidate.route.expectedTravelSeconds) else {
             loop.unavailable("That round trip could not be saved.")

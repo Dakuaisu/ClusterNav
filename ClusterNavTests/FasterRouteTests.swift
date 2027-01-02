@@ -29,6 +29,18 @@ struct FasterRouteTests {
         return offer
     }
 
+    @Test func replacingADeferredOfferDiscardsItsPreparedRoute() throws {
+        let monitor = RouteMonitor(clock: h.clock, timers: h.timers, voice: h.model.voice)
+        monitor.onDiscard = { [h] in h.spy.discardPrepared($0) }
+        let first = offer(), next = offer()
+        monitor.answered(monitor.beginCheck(), RouteCheck(offer: first), isWanted: true,
+                         .init(fasterRoutes: true, switches: false, traffic: false), canPresentRoutine: false)
+        monitor.answered(monitor.beginCheck(), RouteCheck(offer: next), isWanted: true,
+                         .init(fasterRoutes: true, switches: false, traffic: false))
+        #expect(h.spy.discarded.contains(first.handle))
+        #expect(monitor.fasterRoute == next)
+    }
+
     @Test func aFasterRouteIsAskedAboutAndOnlyTakenOnATap() throws {
         h.model.switchesToFasterRoutes = false
         let offer = try offered()

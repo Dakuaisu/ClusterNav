@@ -47,6 +47,10 @@ final class IncomingLinkRouter {
     /// It is saved to the inbox first; it opens straight away only between rides.
     @discardableResult
     func receive(_ text: String) -> Bool {
+        receive(text, fromHandoff: false)
+    }
+
+    private func receive(_ text: String, fromHandoff: Bool) -> Bool {
         if opensGroup(text) { return true }
         let added: IncomingInbox.AddResult
         switch MapLinkParser.parse(text) {
@@ -56,7 +60,7 @@ final class IncomingLinkRouter {
             added = inbox.add(coordinate: nil, label: "", link: url.absoluteString, now: clock.wallNow)
         case nil:
             message = "No location found in what was shared."
-            return false
+            return fromHandoff
         }
         switch added {
         case .added(let id), .duplicate(let id):
@@ -66,6 +70,7 @@ final class IncomingLinkRouter {
             message = "Ten destinations are already waiting. Remove one first."
         case .tooLarge:
             message = "That link is too long to keep."
+            return fromHandoff
         case .storageFailed:
             message = "Couldn't save that destination on this phone."
         }
@@ -76,6 +81,7 @@ final class IncomingLinkRouter {
     func receive(_ coordinate: Coordinate, label: String) {
         switch inbox.add(coordinate: coordinate, label: label, link: nil, now: clock.wallNow) {
         case .added(let id), .duplicate(let id): openOrKeep(id)
+        case .full: message = "Ten destinations are already waiting. Remove one first."
         default: message = "Couldn't save that destination on this phone."
         }
     }
@@ -84,7 +90,7 @@ final class IncomingLinkRouter {
     func collect(from handoff: ShareInbox) {
         var handled: Set<String> = []
         for text in handoff.peek() where !handled.contains(text) {
-            if receive(text) || MapLinkParser.parse(text) == nil { handled.insert(text) }
+            if receive(text, fromHandoff: true) { handled.insert(text) }
         }
         handoff.discard(handled)
     }
@@ -108,9 +114,9 @@ final class IncomingLinkRouter {
             inbox.setStatus(id, .failed("No location in this link."))
             return
         }
-        guard expanding.insert(id).inserted else { return }
         latest = id
         message = Self.opening
+        guard expanding.insert(id).inserted else { return }
         Task { [weak self] in
             let expanded = await self?.expand(link)
             guard let self else { return }

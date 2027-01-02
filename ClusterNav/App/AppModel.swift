@@ -101,8 +101,21 @@ final class AppModel {
     private(set) var simulationMode: Bool
     private(set) var stage: RideStage = .choosing {
         didSet {
+            if case .failed(let old, _) = oldValue, let item = old.inboxItem {
+                switch stage {
+                case .failed(let next, _) where next.inboxItem == item: break
+                case .confirming(let next) where next.inboxItem == item: break
+                default: if inbox.item(item)?.status == .accepted { inbox.setStatus(item, .pending) }
+                }
+            }
             if stage != .choosing { loop.cancel() }
-            if isRiding || freeRide != nil { autoRide.rideStarted() } else if stage == .choosing { autoRide.rideEnded() }
+            if isRiding || freeRide != nil {
+                if mode == .live, customStatusEnabled {
+                    customStatusEnabled = false
+                    coordinator.phoneStatus = currentPhoneStatus()
+                }
+                autoRide.rideStarted()
+            } else if stage == .choosing { autoRide.rideEnded() }
             switch stage {
             case .navigating, .freeRide: break
             default: roadAlerts.stop()
@@ -338,7 +351,7 @@ final class AppModel {
     @ObservationIgnored private var heatChanged: NotificationToken?
     @ObservationIgnored private var memoryLow: NotificationToken?
     @ObservationIgnored private var protectedDataAvailable: NotificationToken?
-    @ObservationIgnored private let publishWidgets: @MainActor (WidgetSnapshot) -> Void
+    @ObservationIgnored private let publishWidgets: @MainActor (WidgetSnapshot) -> Bool
     @ObservationIgnored private var published: WidgetSnapshot?
     /// A widget asked for a ride without a destination; the rider still has to say yes.
     var asksAboutFreeRide = false
@@ -403,7 +416,7 @@ final class AppModel {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let locationManager = CLLocationManager()
     /// Injectable for tests; reads the app's Core Location authorisation.
-    @ObservationIgnored var locationAuthorization: () -> CLAuthorizationStatus = { CLLocationManager().authorizationStatus }
+    @ObservationIgnored lazy var locationAuthorization: () -> CLAuthorizationStatus = { [locationManager] in locationManager.authorizationStatus }
     var locationServicesEnabled: Bool?
     @ObservationIgnored var locationServicesRefreshID = UUID()
     @ObservationIgnored var locationServicesAreEnabled: @Sendable () -> Bool = { CLLocationManager.locationServicesEnabled() }
@@ -695,7 +708,7 @@ final class AppModel {
             autoRide.rode(fix.sample)
             history.add(fix.fix, now: clock.wallNow)
             let now = clock.wallNow
-            if mode == .live, isRiding || freeRide != nil {
+            if mayBeMoving {
                 garageReminders.beginRide()
                 garage.add(fix.fix, now: now, connectedBikeID: bike.state.isReady ? bike.rememberedBikeID : nil)
             }
@@ -770,6 +783,10 @@ final class AppModel {
             voice.announce(line, importance: importance, whileRelevant: relevant)
         }
         weather.isOnRoute = { [weak self] in self?.guidance.map { $0.state == .active } ?? true }
+        weather.canSpeak = { [weak self] in
+            guard let self else { return false }
+            return voiceEnabled && voiceStyle != .essential && voice.holds.isEmpty
+        }
         if dependencies == nil {
             heatChanged = NotificationToken(ProcessInfo.thermalStateDidChangeNotification) { [weak self] _ in
                 MainActor.assumeIsolated { self?.thermalStateChanged(ProcessInfo.processInfo.thermalState) }
@@ -781,12 +798,10 @@ final class AppModel {
         }
         if onDeviceRouter != nil {
             memoryLow = NotificationToken(UIApplication.didReceiveMemoryWarningNotification) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self, !self.isRiding else { return }
-                    self.onDeviceRouter?.release()
-                }
+                MainActor.assumeIsolated { self?.onDeviceRouter?.release() }
             }
         }
+        if !keepsDestinations { forgetDestinations() }
         parked.onChange = { [weak self] in self?.updateWidgets() }
         updateWidgets()
         console.host = self
@@ -845,7 +860,8 @@ final class AppModel {
         }
         autoRide.canStart = { [weak self] in
             guard let self else { return false }
-            return stage == .choosing && mode == .live && recoveryOffer == nil && locationAccessProblem() == nil
+            return stage == .choosing && mode == .live && recoveryOffer == nil && !recovery.isUnavailable
+                && locationAccuracyAuthorization() == .fullAccuracy && locationAccessProblem() == nil
         }
         autoRide.start = { [weak self] in
             self?.startFreeRide()
@@ -1180,6 +1196,7 @@ final class AppModel {
     /// What was asked for goes on along the new route.
     private func followStopSearch() {
         if case .searching(let kind) = stopSearch, isRiding { findStops(kind) }
+        else if stopSearch != .idle { cancelStopSearch() }
     }
 
     /// Adds the suggested stop to the ride. It lies on the leg being shown, so it comes first.
@@ -1479,6 +1496,8 @@ final class AppModel {
 
     /// False when iOS has asked before: it doesn't ask twice, and only its Settings can change the answer.
     func askForAlwaysParking() -> Bool {
+        let access = locationAuthorization()
+        guard access != .denied, access != .restricted else { return false }
         guard !defaults.bool(forKey: Self.askedAlwaysKey) else { return false }
         defaults.set(true, forKey: Self.askedAlwaysKey)
         askForAlwaysLocation()
@@ -1547,8 +1566,7 @@ final class AppModel {
         let now = WidgetSnapshot(parkedAt: parked.spot?.savedAt, mayHaveMoved: parked.spot?.connectedSince ?? false,
                                  hasHome: places.home != nil, hasWork: places.work != nil)
         guard now != published else { return }
-        published = now
-        publishWidgets(now)
+        if publishWidgets(now) { published = now }
     }
 
     /// From a widget. Any web page can open these too, so none of them starts or sends anything.
@@ -1650,7 +1668,10 @@ final class AppModel {
         } else {
             refreshWeather()
         }
-        if mode == .live, style == .twisty { searchTwistierRoute(automatically: true) }
+        if mode == .live, let proposal, proposal.context.preferences != routePreferences {
+            return recalculate(after: max(.seconds(1), routeGate.cooldown))
+        }
+        if !startsWhenReady, mode == .live, style == .twisty { searchTwistierRoute(automatically: true) }
         if startsWhenReady {
             startsWhenReady = false
             startNavigation()
@@ -1672,6 +1693,7 @@ final class AppModel {
         if mode == .live {
             guard let proposal, provider?.previewPrepared(proposal.handle, option: id) == true else { return }
         }
+        if selectedRouteID != id { cancelStopSearch() }
         selectedRouteID = id
         refreshWeather()
     }
@@ -1963,6 +1985,8 @@ final class AppModel {
     /// The turn on every screen still belongs to the route that was just replaced.
     private func guideOnNewRoute() {
         guidance = nil
+        routeApproach = nil
+        approachAnnounced = false
         updateNavigationState()
         updateHealth()
         liveActivity.routeChanged()
@@ -1993,7 +2017,7 @@ final class AppModel {
     /// that charges or counts requests.
     private func fetchNextLeg() {
         legTimer?.cancel()
-        legRequest = nil
+        cancelLegRequest()
         guard mode == .live, case .unmetered = routeGate.policy, connectivity.isOnline, let ride,
               ride.phase != .toFinal else { return }
         let last = ride.savedRoute == nil ? [ride.itinerary.final.coordinate] : []
@@ -2015,9 +2039,15 @@ final class AppModel {
         }
     }
 
+    private func cancelLegRequest() {
+        guard legRequest != nil else { return }
+        legRequest = nil
+        provider?.cancelLegCalculation()
+    }
+
     private func dropHeldRoutes() {
         legTimer?.cancel()
-        legRequest = nil
+        cancelLegRequest()
         heldRoutes.clear()
         blocked = []
     }
@@ -2152,7 +2182,7 @@ final class AppModel {
     }
 
     private func restoreReplacementInbox(_ op: Operation) {
-        if op.reason == .replacement, let item = op.pending.inboxItem {
+        if op.reason == .replacement || op.reason == .initial, let item = op.pending.inboxItem {
             inbox.setStatus(item, .pending)
         }
     }
@@ -2319,10 +2349,11 @@ final class AppModel {
         let chosen = routeOptions.first { $0.id == selected }?.expectedSeconds ?? 0
         monitor.acceptedSeconds = max(0, chosen - (routeOptions.map(\.expectedSeconds).min() ?? chosen))
         // No snapshot can have arrived yet: the provider emits only on later fixes.
+        cancelStopSearch()
         coordinator.beginSession(proposal.session)
         proposal.expiry.cancel()
         self.proposal = nil
-        let resumed = proposal.reason == .recovery || proposal.reason == .nextLeg
+        let resumed = proposal.reason == .nextLeg || (proposal.reason == .recovery && rideStartedAt != nil)
         ride = proposal.context
         // Every figure from here on is about the way to the next stop, not to where the ride ends.
         let leg = Self.pending(for: proposal.context)
@@ -2343,7 +2374,7 @@ final class AppModel {
         case .nextLeg:
             history.continueRide(proposal.context.id)
             tracks.resume(proposal.context.id, at: now)
-        case .recovery:
+        case .recovery where resumed:
             history.resume(proposal.context.id, now: now)
             tracks.resume(proposal.context.id, at: now)
             describeResumedRide()
@@ -2369,6 +2400,7 @@ final class AppModel {
     /// The route changed mid-ride (skip stop, add stop, new destination): new session, generation zero.
     private func commitReplacement(_ op: Operation) {
         let newJourney = op.context.id != ride?.id
+        if newJourney { weather.end() } else { weather.pause() }
         let targetChanged = ride?.activeTarget != op.context.activeTarget
         coordinator.beginSession(op.session)
         let now = clock.wallNow
@@ -2401,6 +2433,7 @@ final class AppModel {
     func recalculatePreview() {
         dropRecalculation()
         guard case .preview(let pending) = stage, let old = proposal else { return }
+        cancelStopSearch()
         provider?.discardPrepared(old.handle)
         old.expiry.cancel()
         proposal = nil
@@ -2506,12 +2539,15 @@ final class AppModel {
         if waiting.isWanted() { waiting.resume() }
     }
 
-    func locationServicesRefreshed(previous: String?) {
-        let updated = locationAccessProblem() ?? "Location access changed. Try again."
-        func matches(_ message: String) -> Bool { message == previous || message == Self.checkingLocationServices }
+    func locationServicesRefreshed() {
+        let problem = locationAccessProblem()
+        let updated = problem ?? "Location access changed. Try again."
+        func matches(_ message: String) -> Bool {
+            [Self.checkingLocationServices, Self.servicesOff, Self.locationDenied, Self.locationRestricted, Self.precisionOff].contains(message)
+        }
         if case .failed(let pending, let message) = stage, matches(message) { stage = .failed(pending, updated) }
-        if let message = freeRideMessage, matches(message) { freeRideMessage = updated }
-        if case .blocked(let message) = startStatus, matches(message) { startStatus = .blocked(updated) }
+        if let message = freeRideMessage, matches(message) { freeRideMessage = problem }
+        if case .blocked(let message) = startStatus, matches(message) { startStatus = problem.map(StartStatus.blocked) ?? .idle }
         if let message = loop.message, matches(message) { loop.unavailable(updated) }
     }
 
@@ -2557,6 +2593,7 @@ final class AppModel {
 
     private func endFreeRide() {
         guard let ride = freeRide else { return }
+        voice.reset()
         roadAlerts.stop()
         parker.rideEnds(at: provider?.lastFix?.sample)
         provider?.stop()
@@ -2609,6 +2646,7 @@ final class AppModel {
         cancelStopSearch()
         signalRetry?.cancel()
         arrivalTimer?.cancel()
+        offlineReplan?.cancel()
         if let op = operation {
             finishOperation(op)
             restoreReplacementInbox(op)
@@ -2624,11 +2662,11 @@ final class AppModel {
         default: false
         }
         if case .preview(let pending) = stage, let item = pending.inboxItem { inbox.setStatus(item, .pending) }
+        coordinator.endSession()
         fixture?.stop()
         fixture = nil
         parker.rideEnds(at: provider?.lastFix?.sample)
         provider?.stop()
-        coordinator.endSession()
         updateNavigationState()
         voice.reset()
         liveActivity.end()
@@ -2754,11 +2792,11 @@ final class AppModel {
             self.ride = next
             stage = .atStop(Self.pending(for: next))
             liveActivity.end()
+            coordinator.endSession()
             fixture?.stop()
             fixture = nil
             parker.rideEnds(at: provider?.lastFix?.sample, ridesOn: true)
             provider?.stop()
-            coordinator.endSession()
             voice.newRoute()
             history.breakSegment()
             history.checkpoint(now: clock.wallNow)
@@ -2816,7 +2854,7 @@ final class AppModel {
                 startedAt = previous.startedAt
             } else {
                 context = pending.context
-                startedAt = nil
+                startedAt = previous?.context.id == context.id ? previous?.startedAt : nil
             }
         }
         guard mode == .live else { return }
@@ -3069,8 +3107,8 @@ final class AppModel {
         if isRiding, let measured = guidance?.measurementAt {
             let expiry = measured + RideHealthEvaluator.maxMeasurementAge
             if expiry > clock.now { deadlines.append(expiry) }
-            if let positionLostAt, !saidPositionLost { deadlines.append(positionLostAt + Self.lostPositionNotice) }
         }
+        if let positionLostAt, !saidPositionLost { deadlines.append(positionLostAt + Self.lostPositionNotice) }
         guard let earliest = deadlines.min() else {
             wake?.cancel()
             wake = nil
@@ -3091,7 +3129,7 @@ final class AppModel {
         wakeAt = nil
         counters.wakes += 1
         fixture?.tick()
-        coordinator.phoneStatus = customStatusEnabled ? customPhoneStatus : currentPhoneStatus()
+        coordinator.phoneStatus = customStatusEnabled && !diagnosticsLocked ? customPhoneStatus : currentPhoneStatus()
         tellDashboardWhatElseIsAhead()
         coordinator.tick()
         updateNavigationState()
@@ -3125,12 +3163,13 @@ final class AppModel {
         voice.retryIfAudible()
         bike.resumeIfGivenUp()
         group.checkConnection()
-        if let freeRide { liveActivity.startFreeIfMissing(since: freeRide.startedAt, recording: isRecording) }
+        if let freeRide { liveActivity.startFreeIfMissing(since: freeRide.startedAt, metres: freeRide.metres, recording: isRecording) }
         autoRide.appBecameActive()
     }
 
     func storageBecameAvailable() {
         openStoresAgain()
+        updateWidgets()
         // It can only be resumed for a day, and the app may have been waiting for longer.
         if recoveryOffer != nil || recovery.isUnavailable && ride == nil {
             lookForInterruptedRide()

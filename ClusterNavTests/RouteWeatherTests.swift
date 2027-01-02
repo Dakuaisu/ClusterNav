@@ -126,6 +126,35 @@ struct RouteWeatherTests {
         #expect(h.speech.texts.filter { $0.contains("Rain near Hilltown") }.count == 1)
     }
 
+    @Test func aMutedRideDoesNotLookUpNamesForSpeech() async {
+        let h = WeatherHarness()
+        var requests = 0
+        h.model.voiceEnabled = false
+        h.model.weather.namePlace = { _ in requests += 1; return nil }
+        h.model.weatherAlongRoute = true
+        h.preview()
+        await h.settle()
+        h.model.startNavigation()
+        await h.settle()
+        #expect(!h.model.weather.forecasts.isEmpty && requests == 0)
+    }
+
+    @Test func halfARouteUsesHalfItsExpectedTimeWithoutAnETA() async throws {
+        let h = WeatherHarness()
+        let line = try #require(h.spy.riddenLine?.line)
+        h.spy.riddenLine = (line, line.length / 2)
+        let step = PlannedStep(points: h.spy.line, instructions: "Arrive")
+        let route = PlannedRoute(steps: [step], expectedTravelSeconds: 1_200)
+        h.spy.heldRoute = PlannedCandidate(route: route, line: h.spy.line, option: h.spy.options[0])
+        h.preview()
+        h.model.startNavigation()
+        h.model.weatherAlongRoute = true
+        h.model.refreshWeather()
+        await h.settle()
+        let arrival = try #require(h.client.requests.last?.last?.arrival)
+        #expect(abs(arrival.timeIntervalSince(h.timers.clock.wallNow) - 600) < 1)
+    }
+
     @Test func aPlaceIsNamedFromItsRoundedPosition() async {
         let h = WeatherHarness()
         var asked: [Coordinate] = []

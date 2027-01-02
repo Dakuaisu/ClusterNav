@@ -25,6 +25,7 @@ final class StopSearchCoordinator {
     /// Searches Apple Maps around the previewed route, or the road ahead on a ride, and ranks what it finds by the
     /// minutes each stop adds. One search at a time.
     func find(_ kind: StopKind, along basis: Basis?) {
+        current = nil
         finder.cancel()
         guard let basis, let origin = basis.line.first, basis.line.count >= 2 else {
             state = .failed("Stops can be suggested only for an open route with room for another stop.")
@@ -46,7 +47,8 @@ final class StopSearchCoordinator {
         }
         finder.places(kind, near: StopPlanner.searchPoints(along: line),
                       radius: StopPlanner.searchRadius(along: line)) { [weak self] found in
-            guard let self, current == token, basis.isCurrent() else { return }
+            guard let self, current == token else { return }
+            guard basis.isCurrent() else { return cancel() }
             guard let found else {
                 state = .failed("Couldn't search Apple Maps. Check your connection and try again.")
                 return
@@ -69,7 +71,8 @@ final class StopSearchCoordinator {
             let timing = StopTiming(outstanding: ways.count)
             for way in ways {
                 finder.travelSeconds(from: way[0], to: way[1], preferences: basis.preferences) { [weak self] seconds in
-                    guard let self, current == token, basis.isCurrent() else { return }
+                    guard let self, current == token else { return }
+                    guard basis.isCurrent() else { return cancel() }
                     timing.seconds[way] = seconds
                     timing.outstanding -= 1
                     guard timing.outstanding == 0 else { return }
@@ -89,8 +92,8 @@ final class StopSearchCoordinator {
     }
 
     func cancel() {
-        finder.cancel()
         current = nil
+        finder.cancel()
         state = .idle
     }
 

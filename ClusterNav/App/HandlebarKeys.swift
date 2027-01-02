@@ -6,12 +6,7 @@ import UIKit
 /// nobody sees, holds the focus while keys are wanted. It passes every key on and keeps none.
 struct HandlebarKeys: UIViewRepresentable {
     let handlebar: HandlebarCoordinator
-    private let isListening: Bool
-
-    init(handlebar: HandlebarCoordinator) {
-        self.handlebar = handlebar
-        isListening = handlebar.wantsKeys
-    }
+    let isListening: Bool
 
     func makeUIView(context: Context) -> HandlebarKeyView { HandlebarKeyView(handlebar: handlebar) }
 

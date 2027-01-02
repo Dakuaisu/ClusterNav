@@ -66,6 +66,24 @@ struct LockScreenActionTests {
         #expect(sink.updatedStates.last?.headline == "Arrived" && arrived == nil)
     }
 
+    @Test func openingDuringJustRideShowsDistanceImmediately() {
+        let timers = ManualRideTimers(clock: ManualClock()), sink = FakeActivitySink()
+        let activity = RideLiveActivity(enabled: true, sink: sink, timers: timers, now: { timers.clock.wallNow })
+        activity.startFreeIfMissing(since: timers.clock.wallNow, metres: 12_000, recording: true)
+        #expect(sink.initialHeadline == Format.distance(12_000))
+    }
+
+    @Test func aWidgetSaveIsRetriedUntilItSucceeds() {
+        let h = RideHarness()
+        h.widgets.succeeds = false
+        h.model.setShortcut(.home, label: "Home", coordinate: h.office)
+        let attempts = h.widgets.published.count
+        h.widgets.succeeds = true
+        h.model.storageBecameAvailable()
+        h.model.storageBecameAvailable()
+        #expect(h.widgets.published.count == attempts + 1 && h.widgets.published.last?.hasHome == true)
+    }
+
     @Test func aRideStartedRightAfterTheAppKeepsItsCard() async {
         let timers = ManualRideTimers(clock: ManualClock()), sink = FakeActivitySink()
         let activity = RideLiveActivity(enabled: true, sink: sink, timers: timers, now: { timers.clock.wallNow })
