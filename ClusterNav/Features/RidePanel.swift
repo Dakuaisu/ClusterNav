@@ -107,7 +107,7 @@ struct RidePanel<Content: View, Footer: View>: View {
         let preferredMapSpace = min(120, availableHeight * 0.18)
         let minimumMapSpace = min(80, availableHeight * 0.15)
         let spaceForControls = min(availableHeight - minimumMapSpace, Self.handleHeight + footerHeight + 72)
-        return max(0, min(max(availableHeight - preferredMapSpace, spaceForControls), limit))
+        return max(0, min(availableHeight - preferredMapSpace, limit), spaceForControls)
     }
 
     private var minimumHeight: CGFloat {
