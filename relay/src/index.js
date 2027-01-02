@@ -71,17 +71,22 @@ export class Room extends DurableObject {
       return close(socket, 4002, "bad message");
     }
     const now = Date.now();
-    const second = Math.floor(now / 1000);
     const before = socket.deserializeAttachment() ?? {};
+    let second = Math.floor(now / 1000);
+    // The clock may step back slightly, which must not start another allowance.
+    if (second + 1 === before.second) second = before.second;
     const count = before.second === second ? before.count + 1 : 1;
     // Nor is it confirmed, so the phone sends it again.
     if (count > MAX_PER_SECOND) {
-      if (before.flood === second - 1) return close(socket, 1008, "rate limit");
-      if (before.flood !== second) socket.serializeAttachment({ ...before, flood: second });
+      if (before.flood === second) return;
+      const floods = before.flood === second - 1 ? before.floods + 1 : 1;
+      // A single burst can touch two seconds, but not three.
+      if (floods > 2) return close(socket, 1008, "rate limit");
+      socket.serializeAttachment({ ...before, flood: second, floods });
       return;
     }
     const messages = keep ? { kept: message, keptAt: now } : { kept: before.kept, keptAt: before.keptAt, last: message };
-    socket.serializeAttachment({ at: now, second, count, flood: before.flood, ...messages });
+    socket.serializeAttachment({ at: now, second, count, flood: before.flood, floods: before.floods, ...messages });
     for (const other of this.ctx.getWebSockets()) {
       if (other !== socket) send(other, `0 ${message}`);
     }
