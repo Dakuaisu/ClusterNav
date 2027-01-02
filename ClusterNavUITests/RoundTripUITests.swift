@@ -12,7 +12,7 @@ final class RoundTripUITests: XCTestCase {
         XCTAssertTrue(resize.waitForExistence(timeout: 20))
         for _ in 0..<3 where resize.value as? String != "Expanded" { resize.tap() }
         let roundTrip = app.buttons["roundTripButton"]
-        for _ in 0..<8 where !roundTrip.isHittable { app.collectionViews.firstMatch.swipeUp() }
+        for _ in 0..<8 where !roundTrip.isHittable { app.collectionViews.firstMatch.swipeUp(velocity: .slow) }
         XCTAssertTrue(roundTrip.isHittable)
         roundTrip.tap()
         XCTAssertTrue(app.navigationBars["Round trip"].waitForExistence(timeout: 10))
