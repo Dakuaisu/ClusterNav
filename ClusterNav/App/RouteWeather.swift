@@ -20,6 +20,7 @@ final class RouteWeather {
     @ObservationIgnored var onForecastsChanged: (() -> Void)?
     /// What lies ahead on a route says nothing to a rider who has left it.
     @ObservationIgnored var isOnRoute: () -> Bool = { true }
+    @ObservationIgnored var canSpeak: () -> Bool = { true }
     @ObservationIgnored var namePlace: (Coordinate) async -> String? = { _ in nil }
     @ObservationIgnored private let host: String?
     @ObservationIgnored private let client: (any WeatherClient)?
@@ -136,7 +137,7 @@ final class RouteWeather {
     }
 
     private func announceHazards() {
-        guard riding, announcement == nil, let first = forecasts.first else { return }
+        guard riding, canSpeak(), isOnRoute(), announcement == nil, let first = forecasts.first else { return }
         var seen = spoken
         var news: [(WeatherHazard, Coordinate)] = []
         for forecast in forecasts {
@@ -148,17 +149,20 @@ final class RouteWeather {
         guard !news.isEmpty else { return }
         let id = requestID
         announcement = Task { [weak self] in
-            guard let self else { return }
+            guard let self, requestID == id else { return }
+            defer { if requestID == id { announcement = nil } }
             var names: [Coordinate: String] = [:]
             for (_, coordinate) in news where names[coordinate] == nil {
+                guard canSpeak(), isOnRoute() else { return }
                 names[coordinate] = await namePlace(WeatherRequest.rounded(coordinate)) ?? ""
                 guard !Task.isCancelled, requestID == id, riding else { return }
             }
             let lines = news.map { hazard, coordinate in Self.line(for: hazard, place: names[coordinate] ?? "") }
             guard !Task.isCancelled, requestID == id, riding else { return }
-            announcement = nil
             voice.announce(SpokenLine(lines.map(\.english).joined(separator: " "), lines.map(\.spanish).joined(separator: " ")),
-                           aboutRoute: true, importance: .routine, whileRelevant: { [weak self] in self?.riding == true && self?.isOnRoute() == true },
+                           aboutRoute: true, importance: .routine, whileRelevant: { [weak self] in
+                               self?.requestID == id && self?.riding == true && self?.isOnRoute() == true
+                           },
                            didStart: { [weak self] in self?.spoken.formUnion(news.map(\.0)) })
         }
     }

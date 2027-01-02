@@ -783,6 +783,10 @@ final class AppModel {
             voice.announce(line, importance: importance, whileRelevant: relevant)
         }
         weather.isOnRoute = { [weak self] in self?.guidance.map { $0.state == .active } ?? true }
+        weather.canSpeak = { [weak self] in
+            guard let self else { return false }
+            return voiceEnabled && voiceStyle != .essential && voice.holds.isEmpty
+        }
         if dependencies == nil {
             heatChanged = NotificationToken(ProcessInfo.thermalStateDidChangeNotification) { [weak self] _ in
                 MainActor.assumeIsolated { self?.thermalStateChanged(ProcessInfo.processInfo.thermalState) }
@@ -1491,6 +1495,8 @@ final class AppModel {
 
     /// False when iOS has asked before: it doesn't ask twice, and only its Settings can change the answer.
     func askForAlwaysParking() -> Bool {
+        let access = locationAuthorization()
+        guard access != .denied, access != .restricted else { return false }
         guard !defaults.bool(forKey: Self.askedAlwaysKey) else { return false }
         defaults.set(true, forKey: Self.askedAlwaysKey)
         askForAlwaysLocation()
@@ -2532,12 +2538,15 @@ final class AppModel {
         if waiting.isWanted() { waiting.resume() }
     }
 
-    func locationServicesRefreshed(previous: String?) {
-        let updated = locationAccessProblem() ?? "Location access changed. Try again."
-        func matches(_ message: String) -> Bool { message == previous || message == Self.checkingLocationServices }
+    func locationServicesRefreshed() {
+        let problem = locationAccessProblem()
+        let updated = problem ?? "Location access changed. Try again."
+        func matches(_ message: String) -> Bool {
+            [Self.checkingLocationServices, Self.servicesOff, Self.locationDenied, Self.locationRestricted, Self.precisionOff].contains(message)
+        }
         if case .failed(let pending, let message) = stage, matches(message) { stage = .failed(pending, updated) }
-        if let message = freeRideMessage, matches(message) { freeRideMessage = updated }
-        if case .blocked(let message) = startStatus, matches(message) { startStatus = .blocked(updated) }
+        if let message = freeRideMessage, matches(message) { freeRideMessage = problem }
+        if case .blocked(let message) = startStatus, matches(message) { startStatus = problem.map(StartStatus.blocked) ?? .idle }
         if let message = loop.message, matches(message) { loop.unavailable(updated) }
     }
 
