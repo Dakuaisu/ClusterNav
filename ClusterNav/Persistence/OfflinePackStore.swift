@@ -206,23 +206,18 @@ final class OfflinePackStore {
     // MARK: The list
 
     static let fetchList: Fetch = { address, answer in
-        if address.isFileURL { return answer(try? Data(contentsOf: address)) }
-        Task { @MainActor in
+        Task.detached(priority: .utility) {
+            let limit = 2_000_000
+            if address.isFileURL {
+                guard let file = try? FileHandle(forReadingFrom: address) else { return await answer(nil) }
+                defer { try? file.close() }
+                return await answer(try? file.read(upToCount: limit + 1))
+            }
             let configuration = URLSessionConfiguration.ephemeral
             configuration.timeoutIntervalForResource = 20
             configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-            let session = URLSession(configuration: configuration)
-            defer { session.finishTasksAndInvalidate() }
-            guard let (bytes, response) = try? await session.bytes(from: address), (response as? HTTPURLResponse)?.statusCode == 200 else { return answer(nil) }
-            var data = Data()
-            do {
-                for try await byte in bytes {
-                    data.append(byte)
-                    // More than any list has; it is refused as too large.
-                    if data.count > 2_000_000 { break }
-                }
-            } catch { return answer(nil) }
-            answer(data)
+            let response = try? await BoundedResponse.read(URLRequest(url: address), configuration: configuration, limit: limit)
+            await answer(response?.status == 200 ? response?.data : nil)
         }
     }
 
