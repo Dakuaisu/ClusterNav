@@ -434,6 +434,17 @@ final class GroupRide {
 
     var here: Coordinate? { position?.coordinate }
 
+    func meetHere() {
+        guard let position, clock.wallNow.timeIntervalSince(position.timestamp) <= Self.meetingFixAge else {
+            problem = "No current position. Try again in a moment."
+            return
+        }
+        problem = nil
+        meet(at: position.coordinate)
+    }
+
+    private static let meetingFixAge: TimeInterval = 30
+
     private func stamp() -> Int64 {
         lastStamp = max(Int64(clock.wallNow.timeIntervalSince1970 * 1_000), lastStamp + 1)
         // Reserve a minute ahead so a restart cannot repeat a stamp, without writing on every fix.

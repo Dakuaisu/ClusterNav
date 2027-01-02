@@ -431,7 +431,7 @@ struct GroupSheet: View {
                     .accessibilityIdentifier("rideToMeetingButton")
                 Button("Call it off", systemImage: "flag.slash", role: .destructive) { group.meet(at: nil) }
             }
-            Button("Meet where I am", systemImage: "mappin.and.ellipse") { group.meet(at: group.here) }
+            Button("Meet where I am", systemImage: "mappin.and.ellipse") { group.meetHere() }
                 .disabled(!group.knowsPosition)
                 .accessibilityIdentifier("meetHereButton")
             if let target = model.ride?.activeTarget {

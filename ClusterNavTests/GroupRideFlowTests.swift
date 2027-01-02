@@ -786,6 +786,16 @@ struct GroupRideFlowTests {
         #expect(!me.model.group.knowsPosition)
     }
 
+    @Test func meetingWhereIAmNeedsACurrentPositionAndKeepsThePointSetBefore() {
+        me.model.startGroup()
+        move(me, to: start)
+        me.model.group.meetHere()
+        #expect(me.model.group.meetingPoint?.at == start && me.model.group.problem == nil)
+        me.wait(60)
+        me.model.group.meetHere()
+        #expect(me.model.group.meetingPoint?.at == start && me.model.group.problem?.contains("No current position") == true)
+    }
+
     /// Gloves tap twice, and the sheet takes a moment to close.
     @Test func aSecondTapDoesNotUndoTheFirst() throws {
         try joinBoth()
